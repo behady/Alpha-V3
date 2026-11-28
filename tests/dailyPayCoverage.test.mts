@@ -35,6 +35,7 @@ const CANNOT_MOVE_A_SHARE: Record<string, string> = {
   "src/lib/paymentRecovery.ts": "reads ledger to find misallocated payments",
   "src/lib/reports/loadReportData.server.ts": "reads ledger for reports",
   "src/lib/revenueRecovery.ts": "reads ledger to find missed charges",
+  "src/lib/sara/answers.server.ts": "reads ledger for the assistant's ready answers; writes nothing (its only .set is on a Map)",
   "src/lib/server/companySheetData.ts": "reads ledger for the insurance company sheet",
   "src/lib/serverLogger.ts": "writes system_logs",
 };
