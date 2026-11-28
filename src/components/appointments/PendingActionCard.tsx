@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, CalendarClock, Loader2, MessageCircle, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarClock, CalendarPlus, Loader2, MessageCircle, Wallet } from "lucide-react";
 
 /**
  * The confirmation card for something the assistant has prepared but not done.
@@ -17,7 +17,7 @@ import { AlertTriangle, ArrowRight, CalendarClock, Loader2, MessageCircle, Walle
 
 export interface PendingAction {
   id: string;
-  kind: "delete" | "appointment_update" | "payment" | "whatsapp";
+  kind: "delete" | "appointment_update" | "appointment_create" | "payment" | "whatsapp";
   collection: string;
   documentId: string;
   summary: Record<string, unknown>;
@@ -32,6 +32,7 @@ export interface PendingAction {
 
 const KIND_META = {
   appointment_update: { icon: CalendarClock, tone: "teal" },
+  appointment_create: { icon: CalendarPlus, tone: "teal" },
   payment: { icon: Wallet, tone: "emerald" },
   whatsapp: { icon: MessageCircle, tone: "sky" },
   delete: { icon: AlertTriangle, tone: "rose" },
@@ -88,6 +89,27 @@ export default function PendingActionCard({
             ))}
           </div>
         ) : null}
+
+        {/* New appointment — the booking as it will be stored */}
+        {action.kind === "appointment_create" && (
+          <div className="space-y-1">
+            {([
+              [isAr ? "اليوم" : "Day", action.summary?.date],
+              [isAr ? "الساعة" : "Time", action.summary?.time],
+              [isAr ? "الطبيب" : "Dentist", action.summary?.doctor],
+              [isAr ? "الزيارة" : "For", action.summary?.treatment],
+              [isAr ? "المدة" : "Length", action.summary?.duration],
+              [isAr ? "الفرع" : "Branch", action.summary?.branch],
+            ] as [string, unknown][])
+              .filter(([, value]) => value !== undefined && value !== null && value !== "")
+              .map(([label, value]) => (
+                <div key={label} className="flex items-center gap-2 text-[12px]">
+                  <span className="text-slate-400 font-bold w-16 shrink-0">{label}</span>
+                  <span className="font-black text-slate-800" dir="auto">{String(value)}</span>
+                </div>
+              ))}
+          </div>
+        )}
 
         {action.note && (
           <p className="text-[11px] text-ink-muted bg-surface-subtle border border-slate-200/60 rounded-lg px-2.5 py-2 leading-relaxed">

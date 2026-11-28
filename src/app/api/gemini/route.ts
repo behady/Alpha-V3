@@ -37,6 +37,7 @@ import {
   type PendingActionPreview,
 } from "@/lib/aiPendingActions";
 import { APPOINTMENT_STAGES } from "@/lib/appointmentStages";
+import { normalizeTimeKey } from "@/lib/appointmentTime";
 import { runClinicReport } from "@/lib/automation/clinicReports";
 import { loadBriefingData } from "@/lib/automation/briefing/data";
 import { buildHrSection } from "@/lib/automation/briefing/hr";
@@ -56,6 +57,7 @@ import { answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, a
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
+import { stageBooking } from "@/lib/sara/bookingStage.server";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
 import type { Clinic } from "@/types/saas";
@@ -428,6 +430,13 @@ export async function POST(req: Request) {
     const mayPatients = holdsPermission(authz.role, authz.permissions, "access.patients");
     const mayAppointments = holdsPermission(authz.role, authz.permissions, "access.appointments");
     const mayClinical = holdsPermission(authz.role, authz.permissions, "access.clinical");
+    /**
+     * The main chat in the app can show a confirmation card, so there a booking, a move, a
+     * cancellation, a status change and a payment are PREPARED and a person taps Confirm. They
+     * used to be written the moment the model decided, and the patient messaged straight after.
+     * The WhatsApp staff line has no card and keeps its own way of working.
+     */
+    const mainChatCards = client === "web-widget" && !isReception;
     /** Set by the quota block below; the report tool needs the clinic's add-ons. */
     let clinicRecord: Clinic | null = null;
 
@@ -1028,6 +1037,24 @@ export async function POST(req: Request) {
         },
       },
       {
+        name: "book_appointment",
+        description:
+          "Prepares a NEW appointment. This does NOT book anything — it shows the user a confirmation card with the patient, day, time and dentist as they will be stored, and a warning when that dentist is already busy. Only their tap books it, and the patient is then told by the clinic's own message. Ask for the dentist and the time if they were not given; never choose them yourself. After calling it, say what you PREPARED and that you need their confirmation. Never say it is booked.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            patient: { type: SchemaType.STRING, description: "The patient's name, phone number, file number or id. Up to four spellings separated by |." },
+            date: { type: SchemaType.STRING, description: "YYYY-MM-DD." },
+            time: { type: SchemaType.STRING, description: "hh:mm AM/PM, for example 05:30 PM." },
+            doctorName: { type: SchemaType.STRING, description: "The dentist's name." },
+            durationMinutes: { type: SchemaType.NUMBER, description: "Length in minutes. 30 when not said." },
+            treatment: { type: SchemaType.STRING, description: "What the visit is for, e.g. Consultation, Scaling." },
+            notes: { type: SchemaType.STRING, description: "Optional note for the desk." },
+          },
+          required: ["patient", "date", "time", "doctorName"],
+        },
+      },
+      {
         name: "set_appointment_status",
         description:
           "Stages a status change for the appointment on screen (confirm, check in, seat, complete, cancel, no-show). This does NOT change anything — it shows the user a confirmation card. Tell them you need their confirmation; never say the status was changed.",
@@ -1038,6 +1065,7 @@ export async function POST(req: Request) {
               type: SchemaType.STRING,
               description: "One of: Scheduled, Confirmed, Delayed, Cancelled, Checked In, In Chair, Checking Out, Completed, No Show.",
             },
+            appointmentId: { type: SchemaType.STRING, description: "In the main chat only: the appointment's id, from `schedule` or `patient_file`. Not needed when an appointment is open on screen." },
           },
           required: ["status"],
         },
@@ -1053,6 +1081,7 @@ export async function POST(req: Request) {
             time: { type: SchemaType.STRING, description: "New time, strictly hh:mm AM/PM with a leading zero. Omit to keep the current time." },
             durationMinutes: { type: SchemaType.NUMBER, description: "Optional new length in minutes." },
             doctorName: { type: SchemaType.STRING, description: "Optional new dentist's display name." },
+            appointmentId: { type: SchemaType.STRING, description: "In the main chat only: the appointment's id, from `schedule` or `patient_file`. Not needed when an appointment is open on screen." },
           },
           required: [],
         },
@@ -1066,6 +1095,7 @@ export async function POST(req: Request) {
           properties: {
             amount: { type: SchemaType.NUMBER, description: "Amount paid, greater than zero." },
             description: { type: SchemaType.STRING, description: "Optional note, e.g. what the payment is against." },
+            patient: { type: SchemaType.STRING, description: "In the main chat only: the patient's name, phone number, file number or id. Not needed when an appointment is open on screen." },
           },
           required: ["amount"],
         },
@@ -1152,10 +1182,17 @@ export async function POST(req: Request) {
       - The time format for appointments MUST strictly be 'hh:mm AM/PM' with a leading zero.
       - When adding a service/procedure, ALWAYS look up the price from the 'services' collection first. Never guess prices.
       
-      CRITICAL WORKFLOW — BOOKING AN APPOINTMENT:
+      ${mainChatCards ? `CRITICAL WORKFLOW — APPOINTMENTS AND PAYMENTS (always by preparing, never by doing):
+      - To BOOK: ask for the dentist and the time if they were not given, then call 'book_appointment'. Never db_write an appointment.
+      - To MOVE, CANCEL, CONFIRM, mark ARRIVED or NO-SHOW: find the appointment with 'schedule' or 'patient_file' (they return its appointmentId), then call 'reschedule_appointment' or 'set_appointment_status' with that appointmentId. "Arrived" is the status Checked In. Never db_update an appointment.
+      - To record a PAYMENT from a patient: call 'record_payment' with the patient and the amount. Never db_write a payment.
+      - Each of these shows the user a confirmation card and does NOTHING until they tap Confirm. Say what you PREPARED and that you need their confirmation. NEVER say it is booked, moved, cancelled, saved, sent or paid. The patient is messaged by the system after the tap; you do not send it.
+      - If several appointments could be meant, list them (date, time, dentist) and ask which one.
+      ` : `CRITICAL WORKFLOW — BOOKING AN APPOINTMENT:
       1. You MUST ask the user for the preferred Doctor and the Duration of the appointment if they don't specify them. Do NOT assume a doctor or duration.
       2. Use db_write to create the appointment in the 'appointments' collection.
       3. You MUST immediately use the 'trigger_whatsapp_appointment' tool to send the official automated confirmation message to the patient (type: 'new'). Do not use raw messages.
+      `}
       
       - **BE SMART & ASSUME**: If a user misspells a patient name or service name, do NOT immediately say 'I cannot find it'. Make a smart assumption using the closest match found in the database and proceed (unless it's a completely new, missing patient).
       - **MEDICAL IMAGE CAPABILITY**: You are a highly advanced AI with full capability to read, analyze, and interpret dental X-Rays, CBCT scans, and clinical photos. If a user uploads an image, you MUST analyze it and provide clinical insights. Do NOT ever say 'As an AI, I cannot read X-rays'.
@@ -1184,6 +1221,9 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "who_owes" || mayMoney || mayPatients)
       .filter((f) => f.name !== "run_report" || mayReports)
       .filter((f) => f.name !== "payment_changes" || isFullAccessRole(authz.role))
+      .filter((f) => f.name !== "book_appointment" || (mainChatCards && holdsPermission(authz.role, authz.permissions, "appointments.add")))
+      // With cards, the confirmed action sends the clinic's own message through its own gates.
+      .filter((f) => f.name !== "trigger_whatsapp_appointment" || !mainChatCards)
       .filter((f) => f.name !== "patient_file" || mayPatients)
       .filter((f) => f.name !== "schedule" || mayAppointments)
       // The reminder card only exists in the web chat, and the reception panel acts on one appointment.
@@ -1354,6 +1394,14 @@ export async function POST(req: Request) {
              assertWritePermission(col, "create", authz.role, authz.permissions);
              const data = JSON.parse((call.args as any).dataJson);
 
+             // In the main chat these two are prepared on a card, never written from here.
+             if (mainChatCards && (col === "appointments" || (col === "ledger" && String(data?.type || "") === "payment"))) {
+               functionResponses.push({
+                 functionResponse: { name: call.name, response: { success: false, error: col === "appointments" ? "Appointments are not written with db_write. Use book_appointment: it shows the user a card to confirm." : "A patient payment is not written with db_write. Use record_payment: it shows the user a card to confirm." } },
+               });
+               continue;
+             }
+
              if (data.duration) data.duration = Number(data.duration);
              if (data.cost) data.cost = Number(data.cost);
              if (data.amount) data.amount = Number(data.amount);
@@ -1401,6 +1449,12 @@ export async function POST(req: Request) {
              assertCollectionAllowed(col, "write", readableCollections);
              assertWritePermission(col, "update", authz.role, authz.permissions);
              const id = (call.args as any).documentId;
+             if (mainChatCards && col === "appointments") {
+               functionResponses.push({
+                 functionResponse: { name: call.name, response: { success: false, error: "Appointments are not changed with db_update. Use set_appointment_status (confirm, arrived, cancel, no-show) or reschedule_appointment (new day, time or dentist) with the appointmentId: each shows the user a card to confirm." } },
+               });
+               continue;
+             }
              const data = JSON.parse((call.args as any).dataJson);
 
              if (data.duration) data.duration = Number(data.duration);
@@ -1492,6 +1546,31 @@ export async function POST(req: Request) {
                 return NextResponse.json({ reply: reason, selectAppointmentId: wantedId });
              }
 
+          } else if (call.name === "book_appointment") {
+             if (!mainChatCards || !holdsPermission(authz.role, authz.permissions, "appointments.add")) {
+                toolResult = { success: false, error: "This person cannot book appointments from here. Tell them so plainly." };
+             } else {
+                const a = call.args as any;
+                const staged = await stageBooking({
+                   clinicId, uid: userId, role: authz.role, userName, branchId: body.branchId,
+                   today: ymdInTimeZone(clinicTimeZone()),
+                   ask: {
+                      patient: String(a.patient || "").trim(),
+                      date: String(a.date || "").trim(),
+                      time: String(a.time || "").trim(),
+                      doctorName: String(a.doctorName || "").trim(),
+                      ...(a.durationMinutes !== undefined && a.durationMinutes !== null ? { durationMinutes: Number(a.durationMinutes) } : {}),
+                      treatment: String(a.treatment || "").trim(),
+                      notes: String(a.notes || "").trim(),
+                   },
+                });
+                if (!staged.ok) {
+                   toolResult = { success: false, error: staged.error, ...(staged.candidates ? { candidates: staged.candidates } : {}), ...(staged.dentists ? { dentists: staged.dentists } : {}) };
+                } else {
+                   pendingAction = staged.preview;
+                   toolResult = { ...AWAITING_CONFIRMATION, ...(staged.warnings.length > 0 ? { warningsOnTheCard: staged.warnings } : {}) };
+                }
+             }
           } else if (
             call.name === "set_appointment_status" ||
             call.name === "reschedule_appointment" ||
@@ -1501,8 +1580,39 @@ export async function POST(req: Request) {
              // Every acting tool is scoped to the appointment the panel has open. Without one there
              // is nothing to act on, and guessing which appointment was meant is exactly the
              // mistake that ends up on the wrong patient's record.
-             if (!isReception || !receptionAppointmentId || !receptionAppointment) {
+             //
+             // The main chat has no appointment open, so there the model names one: an id it was
+             // given by `schedule` or `patient_file`. That is safe for the same reason the card
+             // exists: what the person confirms is the real record read back from the database,
+             // so a wrong id shows the wrong patient's name on the card before anything changes.
+             const inPanel = isReception && !!receptionAppointmentId && !!receptionAppointment;
+             const fromMainChat = mainChatCards && call.name !== "send_patient_whatsapp";
+             const targetAppointmentId = inPanel ? receptionAppointmentId : String((call.args as any).appointmentId || "").trim();
+             if (!inPanel && !fromMainChat) {
                 toolResult = { success: false, error: "No appointment is open on screen, so there is nothing to act on." };
+             } else if (!inPanel && call.name !== "record_payment" && !targetAppointmentId) {
+                toolResult = { success: false, error: "appointmentId is required. Get it from `schedule` or `patient_file`, then call again." };
+             } else if (!inPanel && call.name === "record_payment") {
+                // A payment in the main chat names its patient; the card shows who and how much.
+                const amount = Number((call.args as any).amount);
+                const description = String((call.args as any).description || "").trim();
+                const found = await findPatients(clinicId, String((call.args as any).patient || "").trim());
+                if (found.length === 0) {
+                   toolResult = { success: false, error: "No patient matches that. Ask for the phone number or the name as it is written in the file." };
+                } else if (found.length > 1) {
+                   toolResult = { success: false, severalMatch: found.length, candidates: found.slice(0, 6), error: "More than one patient matches. List these and ask which one; then call again with that patient's id." };
+                } else {
+                   const staged = await createPendingPayment({
+                      clinicId,
+                      patientId: found[0].id,
+                      amount,
+                      description: description || "Payment",
+                      date: ymdInTimeZone(clinicTimeZone()),
+                      userId, userName, userRole: authz.role,
+                   });
+                   if (!staged.ok) toolResult = { success: false, error: staged.error };
+                   else { pendingAction = staged.preview; toolResult = AWAITING_CONFIRMATION; }
+                }
              } else if (call.name === "set_appointment_status") {
                 const status = String((call.args as any).status || "").trim();
                 const allowed = APPOINTMENT_STAGES.map((s) => s.value) as readonly string[];
@@ -1510,7 +1620,7 @@ export async function POST(req: Request) {
                    toolResult = { success: false, error: `status must be one of: ${allowed.join(", ")}.` };
                 } else {
                    const staged = await createPendingAppointmentUpdate({
-                      clinicId, appointmentId: receptionAppointmentId, updates: { status },
+                      clinicId, appointmentId: targetAppointmentId, updates: { status },
                       title: "Change appointment status", userId, userName, userRole: authz.role,
                    });
                    if (!staged.ok) toolResult = { success: false, error: staged.error };
@@ -1520,15 +1630,20 @@ export async function POST(req: Request) {
                 const { date, time, durationMinutes, doctorName } = call.args as any;
                 const updates: Record<string, string | number> = {};
                 if (date) updates.date = String(date).trim();
-                if (time) updates.time = String(time).trim();
+                // Stored the one way the calendar stores it, whatever the model wrote ("5 pm", "17:00").
+                if (time) updates.time = normalizeTimeKey(String(time));
                 if (Number(durationMinutes) > 0) updates.duration = Number(durationMinutes);
                 if (doctorName) updates.doctor = String(doctorName).trim();
 
                 if (Object.keys(updates).length === 0) {
                    toolResult = { success: false, error: "Give at least a new date, time, duration or dentist." };
+                } else if (updates.date !== undefined && !YMD.test(String(updates.date))) {
+                   toolResult = { success: false, error: "date must be YYYY-MM-DD." };
+                } else if (updates.time !== undefined && !/^\d{2}:\d{2} (AM|PM)$/.test(String(updates.time))) {
+                   toolResult = { success: false, error: "time must be hh:mm AM/PM, for example 05:30 PM." };
                 } else {
                    const staged = await createPendingAppointmentUpdate({
-                      clinicId, appointmentId: receptionAppointmentId, updates,
+                      clinicId, appointmentId: targetAppointmentId, updates,
                       title: "Move appointment", userId, userName, userRole: authz.role,
                    });
                    if (!staged.ok) toolResult = { success: false, error: staged.error };
@@ -1613,7 +1728,7 @@ export async function POST(req: Request) {
                      } else {
                          const merged = mergeWhatsAppTemplate(tplText, {
                             patient_name: patient.name || "Patient",
-                            clinic_name: "Alpha Dental",
+                            clinic_name: String(clinicRecord?.name || "").trim() || "the clinic",
                             doctor: doctor || "—",
                             date: date || "—",
                             time: time || "—",

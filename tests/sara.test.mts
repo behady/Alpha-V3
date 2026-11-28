@@ -10,6 +10,7 @@
 //   6. A report digest that carries the whole table instead of its first rows.
 //   7. A schedule or patient-file answer that counts a cancelled visit, or shows a screen the asker lacks.
 //   8. A reminder round reported as sent when it was not.
+//   9. A booking written on a guess: a past day, no dentist, or a clash nobody was shown.
 //
 // Run with tsx: npm run test:sara
 import assert from "node:assert/strict";
@@ -26,6 +27,7 @@ import { reportHtml } from "../src/lib/sara/printTables";
 import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfSections } from "../src/lib/sara/schedule";
 import { buildPatientFile, findLookalikes, matchPatients, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
 import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
+import { bookingWarnings, checkBookingAsk } from "../src/lib/sara/bookingCheck";
 
 let checks = 0;
 function ok(condition: unknown, message: string) {
@@ -452,5 +454,24 @@ ok(reminderSummary({ sent: 0, queued: 0, failed: 0, skipped: { patient_automatio
 ok(reminderSummary(tally, true).includes("اتبعت التذكير لـ 2 من 8"), "and in Arabic");
 eq(outcomeOf({ tools: ["find_patient", "patient_file"], noAnswer: false, deep: false, acted: false }), "ready", "a patient-file answer is logged as a ready answer");
 eq(outcomeOf({ tools: ["schedule"], noAnswer: false, deep: false, acted: false }), "ready", "a schedule answer is logged as a ready answer");
+
+// --- 13. A booking is prepared, never guessed --------------------------------------------------------
+
+eq(checkBookingAsk({ date: "2026-12-01", time: "5:30 pm", doctorName: "Omar" }, "2026-11-28"), { ok: true, time: "05:30 PM", duration: 30 }, "a time is stored the calendar's way, and a visit is 30 minutes unless said");
+eq(checkBookingAsk({ date: "2026-12-01", time: "17:30", doctorName: "Omar", durationMinutes: 45 }, "2026-11-28"), { ok: true, time: "05:30 PM", duration: 45 }, "24-hour input lands in the same stored form");
+ok(!checkBookingAsk({ date: "2026-11-27", time: "05:30 PM", doctorName: "Omar" }, "2026-11-28").ok, "a day that has passed is refused");
+ok(!checkBookingAsk({ date: "next sunday", time: "05:30 PM", doctorName: "Omar" }, "2026-11-28").ok, "a date that is not a date is refused");
+ok(!checkBookingAsk({ date: "2026-12-01", time: "evening", doctorName: "Omar" }, "2026-11-28").ok, "a time that is not a clock time is refused");
+ok(!checkBookingAsk({ date: "2026-12-01", time: "05:30 PM", doctorName: " " }, "2026-11-28").ok, "no dentist named: the assistant must ask, never choose");
+ok(!checkBookingAsk({ date: "2026-12-01", time: "05:30 PM", doctorName: "Omar", durationMinutes: 0 }, "2026-11-28").ok, "a zero-minute visit is refused");
+
+const DAY = [
+  { id: "d1", time: "05:00 PM", duration: 60, status: "Scheduled", doctor: "Dr. Omar Sherif", doctorId: "omar", patientId: "p7", patientName: "Ahmed" },
+  { id: "d2", time: "05:30 PM", duration: 30, status: "Cancelled", doctor: "Dr. Omar Sherif", doctorId: "omar", patientId: "p8", patientName: "Sara" },
+  { id: "d3", time: "10:00 AM", duration: 30, status: "Confirmed", doctor: "Dr. Hana Mostafa", doctorId: "hana", patientId: "p1", patientName: "Mona" },
+];
+const clash = bookingWarnings({ sameDay: DAY, patientId: "p1", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "05:30 PM", duration: 30 });
+ok(clash.length === 2 && clash[0].includes("already has an appointment at that time (Ahmed)") && clash[1].includes("already has an appointment that day at 10:00 AM"), "the card says the dentist is busy, and that the patient is already booked that day; a cancelled slot blocks nothing");
+eq(bookingWarnings({ sameDay: DAY, patientId: "p9", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "07:00 PM", duration: 30 }), [], "a free time for a patient with no other visit has no warning");
 
 console.log(`sara: ${checks} checks passed`);

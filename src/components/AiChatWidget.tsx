@@ -2,7 +2,7 @@
 
 import React, { Suspense, useState, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { X, Send, Loader2, Trash2, Zap, AlertTriangle, GraduationCap, Sparkles, MessageCircle, LifeBuoy, Bug, Lightbulb, Camera, ImagePlus, FileText } from "lucide-react";
+import { X, Send, Loader2, Trash2, Zap, GraduationCap, Sparkles, MessageCircle, LifeBuoy, Bug, Lightbulb, Camera, ImagePlus, FileText } from "lucide-react";
 import { useClinic } from "@/context/ClinicContext";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -16,6 +16,7 @@ import { handleManualWhatsApp } from "@/lib/whatsappManual";
 import { printAssistantDocument } from "@/lib/assistantDocumentPdf";
 import { printAssistantReport, type PrintableReport } from "@/lib/sara/printTables";
 import { reminderSummary, sendReminders, type ReminderOffer } from "@/lib/sara/sendReminders";
+import PendingActionCard, { type PendingAction } from "@/components/appointments/PendingActionCard";
 import { installErrorBreadcrumbs, getErrorBreadcrumbs } from "@/lib/errorBreadcrumbs";
 import { TUTORIALS, tutorialsFor } from "@/lib/tutorials";
 import { RECEPTIONIST_NAME } from "@/lib/receptionist";
@@ -49,19 +50,6 @@ interface ChatMessage {
   deepOffer?: { credits: number; question: string };
   /** Reminders the assistant prepared for patients who have not confirmed. Nothing is sent until the tap. */
   remind?: ReminderOffer;
-}
-
-/**
- * A destructive action the assistant has staged but not performed. The summary comes from the
- * stored document, not from the model's description of it, so what is shown here is the record
- * that will actually be deleted.
- */
-interface PendingAction {
-  id: string;
-  kind: "delete";
-  collection: string;
-  documentId: string;
-  summary: Record<string, unknown>;
 }
 
 /**
@@ -264,12 +252,13 @@ export default function AiChatWidget() {
         role: "assistant",
         content:
           decision !== "approve"
-            ? (isAr ? "تم الإلغاء. لم يتم حذف أي شيء." : "Cancelled — nothing was deleted.")
+            ? (isAr ? "تم الإلغاء. لم يتغير أي شيء." : "Cancelled. Nothing was changed.")
             : data.manual
               ? (isAr
                   ? "✅ الرسالة جاهزة — افتح واتساب من التنبيه عشان تبعتها."
                   : "✅ Message ready — open WhatsApp from the prompt to send it.")
-              : (isAr ? "✅ تم تنفيذ الطلب." : "✅ Done."),
+              // The server says what it did and whether the patient was told; that sentence is the truth.
+              : `✅ ${typeof data.message === "string" && data.message.trim() ? data.message.trim() : isAr ? "تم تنفيذ الطلب." : "Done."}`,
         timestamp: new Date(),
       });
       setPendingFor(mode, null);
@@ -903,55 +892,11 @@ export default function AiChatWidget() {
                 </div>
               </div>
             ))}
+            {/* Prepared, not done: a delete, a booking, a move, a status change or a payment. */}
             {pendingAction && (
               <div className="flex justify-start">
-                <div className="max-w-[90%] bg-surface border border-rose-200 rounded-2xl rounded-tl-sm shadow-sm overflow-hidden">
-                  <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-100 flex items-center gap-2">
-                    <AlertTriangle size={13} className="text-rose-600 shrink-0" />
-                    <p className="text-[11px] font-black uppercase tracking-widest text-rose-600">
-                      {isAr ? "تأكيد الحذف" : "Confirm deletion"}
-                    </p>
-                  </div>
-                  <div className="px-4 py-3 space-y-2">
-                    <p className="text-[12px] text-ink-body leading-relaxed">
-                      {isAr
-                        ? "سيتم حذف هذا السجل نهائياً. راجع التفاصيل قبل التأكيد:"
-                        : "This record will be permanently deleted. Check the details before confirming:"}
-                    </p>
-                    <div className="rounded-xl bg-surface-subtle border border-slate-200/60 px-3 py-2 space-y-1">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                        {pendingAction.collection}
-                      </p>
-                      {Object.entries(pendingAction.summary).length === 0 ? (
-                        <p className="text-[12px] font-mono text-ink-muted">{pendingAction.documentId}</p>
-                      ) : (
-                        Object.entries(pendingAction.summary).map(([key, value]) => (
-                          <div key={key} className="flex gap-2 text-[12px]">
-                            <span className="text-slate-400 shrink-0">{key}</span>
-                            <span className="font-bold text-slate-700 break-all">{String(value)}</span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        onClick={() => handleResolveAction("approve")}
-                        disabled={resolvingAction}
-                        className="flex-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-3 py-2 rounded-xl font-black text-[11px] uppercase tracking-widest transition-all active:scale-[0.98]"
-                      >
-                        {resolvingAction
-                          ? (isAr ? "..." : "...")
-                          : (isAr ? "حذف" : "Delete")}
-                      </button>
-                      <button
-                        onClick={() => handleResolveAction("reject")}
-                        disabled={resolvingAction}
-                        className="flex-1 bg-surface hover:bg-surface-subtle disabled:opacity-50 text-slate-700 border border-line px-3 py-2 rounded-xl font-black text-[11px] uppercase tracking-widest transition-all active:scale-[0.98]"
-                      >
-                        {isAr ? "إلغاء" : "Cancel"}
-                      </button>
-                    </div>
-                  </div>
+                <div className="w-full max-w-[90%]">
+                  <PendingActionCard action={pendingAction} isAr={isAr} resolving={resolvingAction} onResolve={(decision) => void handleResolveAction(decision)} />
                 </div>
               </div>
             )}
