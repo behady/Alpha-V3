@@ -266,6 +266,11 @@ export interface BotFacts {
   walkIn?: string;
   /** Instalments and payment plans. */
   installments?: string;
+  /**
+   * How a patient can pay: cash, card, InstaPay, a wallet. "بتقبلوا فيزا؟" is asked every week and
+   * had nowhere to be written, so the assistant handed each one to the desk.
+   */
+  payment?: string;
   /** Current offers or the discount policy — including "we don't discount", which is an answer. */
   offers?: string;
   /** A Google Maps link. "ابعتلي اللوكيشن" wants a pin, and a street address is not one. */

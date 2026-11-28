@@ -15,6 +15,7 @@ import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { EMPTY_LAYER } from "../src/lib/botPro/layer";
 import { proRulebook } from "../src/lib/botPro/proPrompt";
 import { asksForExtra, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
+import { petNames, withoutPetNames } from "../src/lib/botPro/tone";
 
 async function test(name: string, fn: () => Promise<void> | void) {
   await fn();
@@ -410,6 +411,68 @@ await test("a time the patient has neither seen nor named is offered, not booked
     reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
   ]);
   assert.deepEqual(await answerWithPro(args({ question: q }), { model: stubborn, context: makeContext({ thread: [{ author: "patient", text: q }] }), sink: fakeSink() }), { kind: "handoff", topic: "other" });
+});
+
+await test("a patient with an appointment nobody has mentioned yet: the model is told first, and an offer without it is sent back", async () => {
+  const a = appt();
+  const p = person({ upcoming: [a] });
+  const NOTE = /لسه متقالش للمريض/;
+  const offer = `عندي ${label(TODAY, "05:00 PM", "")}، تحب أحجزلك؟`;
+  const reminded = `حضرتك عندك ميعاد ${arabicDayLabel(a.date)} الساعة ${arabicTimeLabel(a.time)}. تحب ميعاد زيادة ولا تغيير؟`;
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "answer", reply: offer }),
+    reply({ action: "answer", reply: reminded }),
+  ]);
+  const r = await answerWithPro(args(), { model, context: makeContext({ person: p }), sink: fakeSink() });
+  assert.match(model.systems[0], NOTE);
+  assert.match(model.systems[0], new RegExp(arabicDayLabel(a.date)));
+  assert.equal(model.calls.length, 3);
+  assert.match(lastText(model.calls[2]), /ابدأ ردك بميعاده/);
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.text, reminded);
+
+  // An answer that offers no time (the address, a price) is left alone.
+  const plain = fakeModel([reply({ action: "answer", reply: "العنوان مدينة نصر" })]);
+  await answerWithPro(args(), { model: plain, context: makeContext({ person: p }), sink: fakeSink() });
+  assert.equal(plain.calls.length, 1);
+
+  // Already told in this chat, or no appointment at all: no note, and the offer goes straight out.
+  const thread = [{ author: "bot" as const, text: reminded }, { author: "patient" as const, text: "عايز احجز تنضيف الساعة 5" }];
+  const told = fakeModel([call("find_slots", { from: TODAY, to: TODAY }), reply({ action: "answer", reply: offer })]);
+  await answerWithPro(args(), { model: told, context: makeContext({ person: p, thread }), sink: fakeSink() });
+  assert.doesNotMatch(told.systems[0], NOTE);
+  assert.equal(told.calls.length, 2);
+  const none = fakeModel([call("find_slots", { from: TODAY, to: TODAY }), reply({ action: "answer", reply: offer })]);
+  await answerWithPro(args(), { model: none, context: makeContext(), sink: fakeSink() });
+  assert.doesNotMatch(none.systems[0], NOTE);
+  assert.equal(none.calls.length, 2);
+});
+
+await test("pet names: asked once to drop them, then taken out; ordinary politeness is left alone", async () => {
+  assert.deepEqual(petNames("معلش يا قمر، مفيش دكتور بالاسم ده"), ["يا قمر"]);
+  assert.deepEqual(petNames("يا فندم حضرتك منورة يا أستاذة منى"), []);
+  assert.deepEqual(petNames("تحت عيني ورم من امبارح"), []);
+  assert.equal(withoutPetNames("معلش يا قمر، مفيش دكتور بالاسم ده"), "معلش، مفيش دكتور بالاسم ده");
+  assert.equal(withoutPetNames("ولا يهمك، عيونى. عندي السبت"), "ولا يهمك. عندي السبت");
+  assert.equal(withoutPetNames("يا حبيبتي سلامة حضرتك، الف سلامة"), "سلامة حضرتك، الف سلامة");
+  assert.equal(withoutPetNames("من عيني يا ستي، ولا يهمك"), "ولا يهمك");
+  assert.equal(withoutPetNames("سلامتك يا ست الكل، الوجع البسيط وارد"), "سلامتك، الوجع البسيط وارد");
+  assert.equal(withoutPetNames("عيني, أحجزلك السبت؟"), "أحجزلك السبت؟");
+
+  const model = fakeModel([
+    reply({ action: "answer", reply: "معلش يا قمر، العنوان مدينة نصر" }),
+    reply({ action: "answer", reply: "معلش يا قمر، العنوان مدينة نصر" }),
+  ]);
+  const r = await answerWithPro(args(), { model, context: makeContext(), sink: fakeSink() });
+  assert.equal(model.calls.length, 2);
+  assert.match(lastText(model.calls[1]), /يا قمر/);
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.text, "معلش، العنوان مدينة نصر");
+  // A hand-off's own sentence is cleaned too, with no extra round.
+  const handoff = fakeModel([reply({ action: "handoff_medical", reply: "يا حبيبتي ألف سلامة، الدكتور هيرد عليكي حالاً" })]);
+  const h = await answerWithPro(args(), { model: handoff, context: makeContext(), sink: fakeSink() });
+  assert.deepEqual(h, { kind: "handoff", topic: "medical", text: "ألف سلامة، الدكتور هيرد عليكي حالاً" });
 });
 
 await test("plain text instead of a tool call: unavailable no_reply_tool", async () => {

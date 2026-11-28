@@ -64,6 +64,7 @@ FIELDS YOU MAY FILL (inside "facts"):
 - durations: how long appointments or treatments take.
 - sessions: the usual number of sessions for longer treatments.
 - installments: instalments and payment plans.
+- payment: the ways a patient can pay (cash, card, InstaPay, wallet), only if the owner said so.
 - offers: current offers or the discount policy (including "we do not discount").
 - offersUntil: the last day of the offers, as YYYY-MM-DD, only if the owner gave a date.
 - insurance: which insurers or corporate schemes are accepted.

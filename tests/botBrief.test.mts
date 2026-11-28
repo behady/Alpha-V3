@@ -59,8 +59,8 @@ test("briefLines renders each field", () => {
 
 test("counts", () => {
   assert.equal(factsFilled({ offers: "x", parking: "" }).filled, 1);
-  assert.equal(factsFilled(undefined).total, 14);
-  assert.equal(BOT_FACT_KEYS.length, 14);
+  assert.equal(factsFilled(undefined).total, 15);
+  assert.equal(BOT_FACT_KEYS.length, 15);
   assert.equal(briefFilled({ focus: "x", tone: "short" }, "note").filled, 3);
   assert.equal(briefFilled(undefined, "  ").filled, 0);
   assert.equal(briefFilled(undefined, undefined).total, 6);

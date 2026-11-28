@@ -796,6 +796,9 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       factConsultation: language === "ar" ? "الكشف (البوت بيختم بيه عرض الحجز)" : "Consultation terms (used in the booking invitation)",
       factConsultationPh:
         language === "ar" ? "مثال: الكشف مجاني / الكشف 200 ج.م وبيتخصم من العلاج" : "e.g. Consultation is free / 200 EGP, deducted from treatment",
+      factPayment: language === "ar" ? "طرق الدفع" : "Ways to pay",
+      factPaymentPh:
+        language === "ar" ? "مثال: كاش، فيزا وماستر كارد، وإنستاباي. مفيش رسوم زيادة على الكارت." : "e.g. Cash, Visa and Mastercard, and InstaPay. No card surcharge.",
       factOffersUntil: language === "ar" ? "العرض ساري لغاية" : "Offer valid until",
       factOffersUntilPh: "2026-12-31",
       factOffers: language === "ar" ? "العروض والخصومات" : "Offers and discounts",
@@ -1560,6 +1563,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
             { key: "durations" as const, label: txt.factDurations, ph: txt.factDurationsPh },
             { key: "sessions" as const, label: txt.factSessions, ph: txt.factSessionsPh },
             { key: "installments" as const, label: txt.factInstallments, ph: txt.factInstallmentsPh },
+            { key: "payment" as const, label: txt.factPayment, ph: txt.factPaymentPh },
             { key: "offers" as const, label: txt.factOffers, ph: txt.factOffersPh },
             { key: "offersUntil" as const, label: txt.factOffersUntil, ph: txt.factOffersUntilPh },
             { key: "insurance" as const, label: txt.factInsurance, ph: txt.factInsurancePh },

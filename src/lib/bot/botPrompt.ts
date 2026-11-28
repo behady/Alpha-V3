@@ -139,6 +139,7 @@ export function factLines(facts?: BotFacts): string {
   const rows: Array<[string, string | undefined]> = [
     ["الحضور من غير ميعاد", facts.walkIn],
     ["التقسيط", facts.installments],
+    ["طرق الدفع", facts.payment],
     ["العروض والخصومات", facts.offers],
     ["الباركن", facts.parking],
     /*

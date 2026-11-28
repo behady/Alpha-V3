@@ -18,6 +18,7 @@ const LABELS: Record<string, { ar: string; en: string }> = {
   "facts.durations": { ar: "الجلسة بتاخد قد ايه", en: "How long appointments take" },
   "facts.sessions": { ar: "عدد الجلسات", en: "Number of sessions" },
   "facts.installments": { ar: "التقسيط", en: "Instalments" },
+  "facts.payment": { ar: "طرق الدفع", en: "Ways to pay" },
   "facts.offers": { ar: "العروض والخصومات", en: "Offers and discounts" },
   "facts.offersUntil": { ar: "العرض ساري لغاية", en: "Offer valid until" },
   "facts.insurance": { ar: "التأمين الطبي", en: "Insurance" },

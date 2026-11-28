@@ -262,11 +262,11 @@ export function bookingDocFrom(a: BookingAnswers): Record<string, unknown> {
 export type AnswerMode = "off" | "bot" | "both" | "ai";
 
 /**
- * The bot facts the wizard asks for: the six questions patients ask most that every clinic can
+ * The bot facts the wizard asks for: the seven questions patients ask most that every clinic can
  * answer in one line. The rest of BotFacts (aftercare, sessions, dentists…) is longer writing and
  * stays on the Bot screen.
  */
-export const SETUP_FACT_KEYS = ["consultation", "installments", "walkIn", "parking", "mapsUrl", "insurance"] as const;
+export const SETUP_FACT_KEYS = ["consultation", "installments", "payment", "walkIn", "parking", "mapsUrl", "insurance"] as const;
 export type SetupFactKey = (typeof SETUP_FACT_KEYS)[number];
 
 export type WhatsAppAnswers = {

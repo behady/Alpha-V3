@@ -30,6 +30,7 @@ import { asksForExtra, namesSlotTime, slotWasSaid, toldAboutAppointment } from "
 import { allowedNumbers, checkReply, wantsArabicOnly, wrongScript, type Violation } from "./checks";
 import type { ProAppointment } from "./person";
 import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
+import { petNames, withoutPetNames } from "./tone";
 import { firestoreProSink, loadProContext, PRO_CREDITS_PER_REPLY, PRO_THREAD_LINES, type ProArgs, type ProContext, type ProSink } from "./proContext";
 import { normalizeForMatch, PRO_TOOL_DECLARATIONS, runTool, type ToolEnv } from "./tools";
 
@@ -249,7 +250,10 @@ function threadContents(thread: AiThreadLine[], question: string): Content[] {
 const apptLabel = (a: ProAppointment, hideDoctor = false) =>
   `${arabicDayLabel(a.date)} الساعة ${arabicTimeLabel(a.time)}${!hideDoctor && a.doctor?.trim() ? ` مع ${a.doctor.trim()}` : ""}`;
 
-function violationNote(vs: Violation[], question: string, arabicOnly = false): string {
+/** A reply rule this file adds to the red lines: a pet name is asked away once, then taken out. */
+type TurnViolation = Violation | { rule: "pet_name"; detail: string };
+
+function violationNote(vs: TurnViolation[], question: string, arabicOnly = false): string {
   const arabicQuestion = (question.match(/[؀-ۿ]/g) || []).length >= (question.match(/[A-Za-z]/g) || []).length;
   const lines = vs.map((v) => {
     switch (v.rule) {
@@ -266,6 +270,8 @@ function violationNote(vs: Violation[], question: string, arabicOnly = false): s
           : "المريض كتب بالإنجليزي أو فرانكو وردك جه بالعربي. أعد نفس الرد بنفس لغة رسالته.";
       case "claims_human":
         return "ممنوع تقول إنك إنسان أو تنكر إنك مساعد آلي. لو المريض سأل، قول الحقيقة ببساطة.";
+      case "pet_name":
+        return `دي عيادة: ممنوع ألفاظ التدليل مع المريض (${v.detail}). أعد نفس الرد من غيرها — "حضرتك" و"يا فندم" كفاية.`;
       case "never_say":
         return `العيادة طلبت متتقالش العبارات دي: ${v.detail}. أعد نفس الرد من غيرها.`;
       default:
@@ -281,6 +287,13 @@ const bookedNote = (upcoming: ProAppointment[], action: string, hideDoctor = fal
 /** The model marked the booking as an extra one, but the chat shows no sign the patient knows of the first. */
 const notToldNote = (upcoming: ProAppointment[], hideDoctor = false) =>
   `(ملاحظة من النظام: الحجز ده متعملش. في ميعاد جاي محجوز بالفعل على الرقم ده: ${upcoming.map((a) => apptLabel(a, hideDoctor)).join("، ")}، والمريض لسه متقالوش عليه في المحادثة دي ومطلبش صراحةً ميعاد زيادة. متحجزش ومتفتحش الحجز دلوقتي: ابعت action answer تفكّره بميعاده باليوم والتاريخ والساعة، واسأله عايز ميعاد زيادة ولا يغيّر ميعاده.)`;
+
+/** Appended to the turn layer while the patient has an appointment this chat has not mentioned. */
+const untoldNote = (upcoming: ProAppointment[], hideDoctor = false) =>
+  `(ملاحظة من النظام: على الرقم ده ميعاد جاي لسه متقالش للمريض في المحادثة دي: ${upcoming.map((a) => apptLabel(a, hideDoctor)).join("، ")}. لو بيسأل عن حجز أو ميعاد أو خدمة، ابدأ ردك بيه — اليوم والتاريخ والساعة — قبل ما تعرض أي ميعاد جديد.)`;
+
+const REMIND_FIRST_NOTE =
+  "(ملاحظة من النظام: الرد ده متبعتش. انت عرضت ميعاد جديد من غير ما تقول للمريض إن عنده ميعاد محجوز بالفعل. ابدأ ردك بميعاده — اليوم والتاريخ والساعة — واسأله عايز ميعاد زيادة ولا يغيّر ميعاده.)";
 
 const UNSEEN_SLOT_NOTE =
   "(ملاحظة من النظام: الحجز ده متعملش. الميعاد ده المريض لسه مشافوش ومقالش ساعته، فمينفعش يتحجز من غير اختياره. ابعت action answer تعرض عليه ميعادين من اللي find_slots رجّعتهم واستنى رده.)";
@@ -375,7 +388,11 @@ async function runTurn(
   // Said before the model answers, exactly when an Arabic reply would be sent back by the script
   // check below: Flash-Lite answered English in Arabic every time, and the correction costs a round.
   const latinNote = wrongScript(question, ARABIC_PROBE, arabicOnly) ? `\n${LATIN_REPLY_NOTE}` : "";
-  const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}${latinNote}`;
+  // An appointment on this number that the clinic's side of the chat has not named yet. The current
+  // model opens with it unasked; Flash-Lite offered new times first and reminded a message late.
+  const untold = person.upcoming.length > 0 && !person.degraded && !toldAboutAppointment(person.upcoming, ctx.thread);
+  const remindNote = untold ? `\n${untoldNote(person.upcoming, hideDoctors)}` : "";
+  const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}${latinNote}${remindNote}`;
   const system = `${rulebook}\n${rest}`;
   const systemParts: ProSystemParts = { rulebook, rest };
   const contents: unknown[] = threadContents(ctx.thread, question);
@@ -429,6 +446,7 @@ async function runTurn(
   let corrected = false;
   let warnedBooked = false;
   let warnedUnseen = false;
+  let warnedRemind = false;
   let rechecked = false;
   let dropBooking = false;
   // A search the model already made this turn, by tool and arguments: answered again from here.
@@ -479,14 +497,17 @@ async function runTurn(
     const r = readReply(fc.args ?? {});
     trace.action = r.action;
     trace.raw = r.reply.slice(0, 1000);
-    const violations = check(r.reply);
+    const violations: TurnViolation[] = check(r.reply);
+    const pets = petNames(r.reply);
+    if (pets.length) violations.push({ rule: "pet_name", detail: pets.join("، ") });
     trace.violations.push(...violations.map((v) => `${v.rule}: ${v.detail}`));
     // The wrong script earns one nudge, never a hand-off: a wrong-language answer beats no answer.
-    const blocking = violations.filter((v) => v.rule !== "script");
+    // A pet name likewise: one nudge, and what is left is taken out of the text below.
+    const blocking = violations.filter((v) => v.rule !== "script" && v.rule !== "pet_name");
 
     if (!SPOKEN.has(r.action)) {
       // A hand-off's words are optional; ones that cross a red line are simply not sent.
-      const text = blocking.length ? "" : r.reply.slice(0, 700);
+      const text = blocking.length ? "" : withoutPetNames(r.reply).slice(0, 700);
       const topic =
         r.action === "handoff_medical" ? "medical" : r.action === "handoff_complaint" ? "complaint" : r.action === "handoff_staff" ? "staff" : "other";
       return { kind: "handoff", topic, ...(text ? { text } : {}) };
@@ -499,6 +520,18 @@ async function runTurn(
         continue;
       }
       if (blocking.length) return { kind: "handoff", topic: blocking.some((v) => v.rule === "drug") ? "medical" : "other" };
+    }
+    if (pets.length) r.reply = withoutPetNames(r.reply);
+
+    // A new time offered to someone who has not been told about the appointment they already have.
+    if (untold && r.action === "answer" && !warnedRemind && round < MAX_ROUNDS) {
+      const said = [{ author: "bot" as const, text: r.reply }];
+      const offers = [...shown.values()].some((s) => slotWasSaid(s.key, said));
+      if (offers && !toldAboutAppointment(person.upcoming, said)) {
+        warnedRemind = true;
+        respond({ rejected: true, note: REMIND_FIRST_NOTE });
+        continue;
+      }
     }
 
     // Any upcoming visit on the number, whoever's it is. A degraded read is not "none" but is not
