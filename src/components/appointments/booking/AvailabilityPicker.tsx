@@ -2,17 +2,57 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onSnapshot, query, where } from "firebase/firestore";
-import { Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { getClinicCollection } from "@/lib/db-utils";
 import type { ConflictCandidate } from "@/lib/appointmentConflicts";
 import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { clinicDayBoundsMinutes, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
-import { buildDaySlots, dateKeysFrom, isClinicOffDay, slotGrid, stripStartFor, type SlotCell } from "@/lib/bookingSlots";
+import {
+  addDaysKey,
+  buildDaySlots,
+  dateKeysFrom,
+  freeCountWorthShowing,
+  isClinicOffDay,
+  isPastSlot,
+  slotGrid,
+  stripStartFor,
+  usualRoomFor,
+  type SlotCell,
+} from "@/lib/bookingSlots";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import { doctorFieldFromPicker, GENERAL_DOCTOR_VALUE, generalDoctorLabel, isGeneralDoctorValue } from "@/lib/generalDentist";
 import { formatDayLabel, formatTimeLabel, todayKey } from "./PatientTimeline";
 
+/** The phone's sideways strip: two weeks, swiped. */
 const STRIP_DAYS = 14;
+/** The desktop strip: one week on screen, with arrows to the next. */
+const WEEK_DAYS = 7;
+/** Days of appointments one listener covers: the week on screen and the next, so paging is instant. */
+const RANGE_DAYS = 14;
+
+/**
+ * The room a person last picked for a dentist, on this computer. A front desk is one computer, so
+ * this is the clinic's own habit; it beats the count of this fortnight's bookings, which may be thin.
+ */
+const roomMemoryKey = (branchId: string, dentist: string) => `alpha.booking.room.${branchId}.${dentist}`;
+function rememberedRoom(branchId: string, dentist: string): string | null {
+  try {
+    return window.localStorage.getItem(roomMemoryKey(branchId, dentist));
+  } catch {
+    return null;
+  }
+}
+function rememberRoom(branchId: string, dentist: string, roomId: string) {
+  try {
+    if (roomId) window.localStorage.setItem(roomMemoryKey(branchId, dentist), roomId);
+  } catch {
+    /* private window: the fortnight's count still works */
+  }
+}
+
+// Pressable things shrink a touch under the finger, so the press is felt before anything else
+// changes. Colour and border are listed by name: `transition-all` would animate layout too.
+const pressable = "transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100";
 
 type Props = {
   language: string;
@@ -36,6 +76,12 @@ type Props = {
   setBranchId?: (v: string) => void;
   roomId?: string;
   setRoomId?: (v: string) => void;
+  /**
+   * A new booking in a branch with several rooms: fill the room with the dentist's usual one (the
+   * room last picked for them on this computer, else the one they are booked in most this
+   * fortnight). Off for an existing visit, whose saved room must never be swapped behind the desk.
+   */
+  autoRoom?: boolean;
   /**
    * The phone layout of the booking popup: the fortnight scrolls sideways instead of squeezing
    * seven days across, the times sit three to a row, and labels sit above their fields. Same
@@ -76,13 +122,29 @@ export default function AvailabilityPicker({
   setBranchId,
   roomId = "",
   setRoomId,
+  autoRoom = false,
   phone = false,
 }: Props) {
   const isAr = language === "ar";
   const today = todayKey();
-  const stripStart = stripStartFor(today, date, STRIP_DAYS);
-  const days = useMemo(() => dateKeysFrom(stripStart, STRIP_DAYS), [stripStart]);
-  const rangeKey = `${days[0]}|${days[days.length - 1]}`;
+  const shownDays = phone ? STRIP_DAYS : WEEK_DAYS;
+  // The first day on screen. It follows the chosen date (a date picked off-screen brings its week
+  // with it), but paging with the arrows moves it without touching the date.
+  const [stripStart, setStripStart] = useState(() => stripStartFor(today, date, shownDays));
+  useEffect(() => {
+    setStripStart((start) => {
+      const last = addDaysKey(start, shownDays - 1);
+      return date && (date < start || date > last) ? stripStartFor(today, date, shownDays) : start;
+    });
+  }, [date, shownDays, today]);
+  const days = useMemo(() => dateKeysFrom(stripStart, shownDays), [stripStart, shownDays]);
+  const canPageBack = stripStart > today;
+  const pageWeek = (dir: 1 | -1) =>
+    setStripStart((start) => {
+      const next = addDaysKey(start, dir * WEEK_DAYS);
+      return next < today && start >= today ? today : next;
+    });
+  const rangeKey = `${stripStart}|${addDaysKey(stripStart, RANGE_DAYS - 1)}`;
 
   // The whole fortnight in one listener: every day's "free" count needs its appointments, and a
   // date-range query on one field needs no extra index.
@@ -127,7 +189,35 @@ export default function AvailabilityPicker({
   const selectedBranch = branches.find((b) => b.id === branchId) || null;
   const rooms = selectedBranch?.rooms ?? [];
 
+  // The dentist's usual room, for a new booking. Only ever fills a room nobody chose: once a person
+  // picks one, it stays theirs. `roomAutoRef` says whether the room on screen is our guess, so a
+  // change of dentist can swap a guess but never a choice.
+  const roomAutoRef = useRef(false);
+  const dentistKey = doctorIdFor(doctor, doctors) || doctorFieldFromPicker(doctor);
+  const roomIdsKey = rooms.map((r) => r.id).join("|");
+  useEffect(() => {
+    if (!autoRoom || !setRoomId || !loaded || !branchId || rooms.length < 2) return;
+    if (roomId && !roomAutoRef.current) return;
+    const ids = rooms.map((r) => r.id);
+    const remembered = dentistKey ? rememberedRoom(branchId, dentistKey) : null;
+    const rows = Object.values(range!.byDate).flat() as (ConflictCandidate & { date?: string })[];
+    const pick =
+      (remembered && ids.includes(remembered) ? remembered : null) ??
+      usualRoomFor(rows, { id: doctorIdFor(doctor, doctors), name: doctorFieldFromPicker(doctor) }, ids);
+    if ((pick || "") === roomId) return;
+    roomAutoRef.current = !!pick;
+    setRoomId(pick || "");
+  }, [autoRoom, loaded, branchId, roomIdsKey, dentistKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickRoom = (id: string) => {
+    roomAutoRef.current = false;
+    if (dentistKey && branchId) rememberRoom(branchId, dentistKey, id);
+    setRoomId?.(id);
+  };
+  const roomIsGuess = autoRoom && roomAutoRef.current && !!roomId;
+
   const grid = gridFor(date, doctor, time || null);
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const freeToday = grid.filter((s) => !s.busy).length;
   const offDay = isClinicOffDay(date, sched.offDays);
 
@@ -217,7 +307,7 @@ export default function AvailabilityPicker({
             )}
             <select
               value={roomId}
-              onChange={(e) => setRoomId?.(e.target.value)}
+              onChange={(e) => pickRoom(e.target.value)}
               disabled={!selectedBranch || rooms.length === 0}
               aria-label={isAr ? "الغرفة" : "Room"}
               className={`${selectClass} min-w-0 flex-1 disabled:bg-surface-subtle disabled:text-ink-faint`}
@@ -237,6 +327,11 @@ export default function AvailabilityPicker({
                 </option>
               ))}
             </select>
+            {roomIsGuess && (
+              <p className="basis-full text-[13px] text-ink-muted">
+                {isAr ? "دي الغرفة اللي الدكتور ده بيشتغل فيها عادةً — غيّرها لو محتاج." : "This dentist's usual room — change it if needed."}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -253,7 +348,7 @@ export default function AvailabilityPicker({
                 onClick={() => setDuration(o.value)}
                 aria-pressed={duration === o.value}
                 data-tour={o.value === durationOptions[0].value ? "booking-duration" : undefined}
-                className={`h-10 rounded-lg px-4 font-figure text-sm font-semibold transition-colors ${
+                className={`h-10 rounded-lg px-4 font-figure text-sm font-semibold ${pressable} ${
                   duration === o.value ? "bg-ink-slab text-white shadow-sm" : "text-ink-body hover:bg-surface hover:text-ink"
                 }`}
               >
@@ -296,37 +391,70 @@ export default function AvailabilityPicker({
           </label>
         </div>
         )}
-        <div ref={stripRef} className={phone ? "no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1" : "grid grid-cols-7 gap-2"}>
-          {days.map((k) => {
-            const [y, m, d] = k.split("-").map(Number);
-            const closed = isClinicOffDay(k, sched.offDays);
-            const n = loaded && !closed ? freeCount(k, doctor) : null;
-            const selected = k === date;
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setDate(k)}
-                aria-pressed={selected}
-                aria-label={`${formatDayLabel(k, isAr)}${closed ? (isAr ? "، العيادة قافلة" : ", clinic closed") : n !== null ? `, ${countLabel(n)}` : ""}`}
-                className={`grid ${phone ? "w-[62px] shrink-0 snap-start" : "min-w-0"} justify-items-center gap-0.5 rounded-xl border py-2.5 transition-colors ${
-                  selected
-                    ? "border-ink-slab bg-ink-slab text-white"
-                    : closed
-                      ? "border-dashed border-line bg-transparent text-ink-faint hover:border-line-strong"
-                      : "border-line-strong bg-surface text-ink hover:border-ink"
-                }`}
-              >
-                <span className={`text-xs font-semibold uppercase tracking-wide ${selected ? "text-white/75" : "text-ink-body"}`}>
-                  {k === today ? (isAr ? "النهارده" : "Today") : new Date(y, m - 1, d).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { weekday: "short" })}
-                </span>
-                <span className={`font-figure ${phone ? "text-xl" : "text-2xl"} font-semibold leading-tight`}>{d}</span>
-                <span className={`text-xs font-medium ${selected ? "text-white/75" : n === 0 ? "text-danger" : "text-ink-body"}`}>
-                  {closed ? (isAr ? "قافلة" : "Closed") : n === null ? "·" : n === 0 ? (isAr ? "مليان" : "Full") : isAr ? `${n} فاضي` : `${n} free`}
-                </span>
-              </button>
-            );
-          })}
+        <div className={phone ? "" : "flex items-stretch gap-2"}>
+          {!phone && (
+            // Arrows sit on the reading edges: "earlier" at the start of the line, "later" at its end.
+            <button
+              type="button"
+              onClick={() => pageWeek(-1)}
+              disabled={!canPageBack}
+              aria-label={isAr ? "الأسبوع اللي قبله" : "Previous week"}
+              className={`grid w-10 shrink-0 place-items-center rounded-xl border border-line-strong bg-surface text-ink-body hover:border-ink hover:text-ink disabled:pointer-events-none disabled:opacity-30 ${pressable}`}
+            >
+              <ChevronLeft size={18} className="rtl:rotate-180" aria-hidden="true" />
+            </button>
+          )}
+          <div ref={stripRef} className={phone ? "no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1" : "grid min-w-0 flex-1 grid-cols-7 gap-2"}>
+            {days.map((k) => {
+              const [y, m, d] = k.split("-").map(Number);
+              const closed = isClinicOffDay(k, sched.offDays);
+              const n = loaded && !closed ? freeCount(k, doctor) : null;
+              const selected = k === date;
+              // Only a day filling up says how many are left; a calm day says nothing.
+              const note = closed
+                ? isAr ? "قافلة" : "Closed"
+                : n === 0
+                  ? isAr ? "مليان" : "Full"
+                  : n !== null && freeCountWorthShowing(n, slots.length)
+                    ? isAr ? `${n} فاضي بس` : `only ${n} free`
+                    : "";
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setDate(k)}
+                  aria-pressed={selected}
+                  aria-label={`${formatDayLabel(k, isAr)}${closed ? (isAr ? "، العيادة قافلة" : ", clinic closed") : n !== null ? `, ${countLabel(n)}` : ""}`}
+                  className={`grid ${phone ? "w-[62px] shrink-0 snap-start" : "min-w-0"} justify-items-center gap-0.5 rounded-xl border py-2.5 ${pressable} ${
+                    selected
+                      ? "border-ink-slab bg-ink-slab text-white"
+                      : closed
+                        ? "border-dashed border-line bg-transparent text-ink-faint hover:border-line-strong"
+                        : "border-line-strong bg-surface text-ink hover:border-ink"
+                  }`}
+                >
+                  <span className={`text-xs font-semibold uppercase tracking-wide ${selected ? "text-white/75" : "text-ink-body"}`}>
+                    {k === today ? (isAr ? "النهارده" : "Today") : new Date(y, m - 1, d).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { weekday: "short" })}
+                  </span>
+                  <span className={`font-figure ${phone ? "text-xl" : "text-2xl"} font-semibold leading-tight`}>{d}</span>
+                  {/* The line keeps its height when empty, so the tiles never change size. */}
+                  <span className={`min-h-4 text-xs font-medium leading-4 ${selected ? "text-white/75" : n === 0 ? "text-danger" : "text-ink-body"}`}>
+                    {note || " "}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {!phone && (
+            <button
+              type="button"
+              onClick={() => pageWeek(1)}
+              aria-label={isAr ? "الأسبوع اللي بعده" : "Next week"}
+              className={`grid w-10 shrink-0 place-items-center rounded-xl border border-line-strong bg-surface text-ink-body hover:border-ink hover:text-ink ${pressable}`}
+            >
+              <ChevronRight size={18} className="rtl:rotate-180" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -379,19 +507,30 @@ export default function AvailabilityPicker({
                     <div className={phone ? "grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))]" : "grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2"}>
                       {cells.map((s) => {
                         const selected = s.current;
+                        // Gone by today: faded, still pickable — a visit is sometimes logged after it happened.
+                        const past = isPastSlot(s.time, date, today, nowMinutes, dayStartMinutes);
                         return (
                           <button
                             key={s.time}
                             type="button"
                             onClick={() => setTime(s.time)}
                             aria-pressed={selected}
-                            title={s.busy ? (isAr ? "محجوز — لو اخترته هيسألك قبل الحفظ" : "Booked — saving will ask before double-booking") : undefined}
-                            className={`flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-1.5 font-figure text-[15px] font-medium tabular-nums transition-colors ${
+                            aria-label={`${formatTimeLabel(s.time, isAr)}${past ? (isAr ? "، الوقت عدّى" : ", already passed") : ""}`}
+                            title={
+                              s.busy
+                                ? isAr ? "محجوز — لو اخترته هيسألك قبل الحفظ" : "Booked — saving will ask before double-booking"
+                                : past
+                                  ? isAr ? "الوقت ده عدّى النهارده" : "This time has already passed today"
+                                  : undefined
+                            }
+                            className={`flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-1.5 font-figure text-[15px] font-medium tabular-nums ${pressable} ${
                               selected
                                 ? `border-accent bg-accent font-bold text-ink-on-accent shadow-sm ${s.busy ? "ring-2 ring-danger ring-offset-1" : ""}`
                                 : s.busy
-                                  ? "border-danger/40 bg-danger-tint text-danger hover:border-danger"
-                                  : "border-line-strong bg-surface text-ink hover:border-ink hover:bg-surface-subtle"
+                                  ? `border-danger/40 bg-danger-tint text-danger hover:border-danger ${past ? "opacity-50" : ""}`
+                                  : past
+                                    ? "border-dashed border-line bg-transparent text-ink-faint hover:border-line-strong hover:text-ink-body"
+                                    : "border-line-strong bg-surface text-ink hover:border-ink hover:bg-surface-subtle"
                             }`}
                           >
                             {formatTimeLabel(s.time, isAr)}

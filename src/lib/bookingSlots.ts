@@ -6,7 +6,7 @@
  * grid (shown red) rather than disappearing: the desk can see the day's shape, and can still
  * double-book on purpose — the save-time warning asks first, exactly as before.
  */
-import { findDoctorConflicts, findRoomConflicts, type ConflictCandidate } from "@/lib/appointmentConflicts";
+import { findDoctorConflicts, findRoomConflicts, isReleasedAppointment, normalizeDoctorName, type ConflictCandidate } from "@/lib/appointmentConflicts";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { clinicDayBoundsMinutes, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 
@@ -32,6 +32,67 @@ function toKey(d: Date): string {
 export function dateKeysFrom(startKey: string, count: number): string[] {
   const base = parseKey(startKey);
   return Array.from({ length: count }, (_, i) => toKey(new Date(base.getFullYear(), base.getMonth(), base.getDate() + i)));
+}
+
+/** The date key `days` days after `key` (before it, when `days` is negative). */
+export function addDaysKey(key: string, days: number): string {
+  const base = parseKey(key);
+  return toKey(new Date(base.getFullYear(), base.getMonth(), base.getDate() + days));
+}
+
+/**
+ * Has this start time already gone by? Only today's times can have. A late clinic's after-midnight
+ * times belong to the end of the evening, so they count as later than the evening, not earlier.
+ */
+export function isPastSlot(time: string, dateKey: string, todayKey: string, nowMinutes: number, dayStartMinutes: number): boolean {
+  if (!dateKey || dateKey !== todayKey) return false;
+  const m = parseApptTimeToMinutes(time);
+  const ordered = m < dayStartMinutes ? m + 24 * 60 : m;
+  return ordered < nowMinutes;
+}
+
+/**
+ * Is a day's free count worth printing under it? Only when the day is filling up — a third of its
+ * times or fewer still free — or full. A row of fourteen identical "24 free" says nothing.
+ */
+export function freeCountWorthShowing(free: number, total: number): boolean {
+  if (total <= 0) return false;
+  return free <= Math.max(2, Math.floor(total / 3));
+}
+
+/**
+ * The room this dentist is most often booked in, among `appointments`, limited to `roomIds` (the
+ * chosen branch's rooms). Cancelled and no-show visits do not count. A tie goes to the room of the
+ * latest visit. `null` when the dentist is unknown or has no visit in any of those rooms.
+ */
+export function usualRoomFor(
+  appointments: (Pick<ConflictCandidate, "doctor" | "doctorId" | "roomId" | "status"> & { date?: string | null })[],
+  dentist: { id?: string | null; name?: string | null },
+  roomIds: readonly string[],
+): string | null {
+  const wantedId = String(dentist.id || "").trim();
+  const wantedName = normalizeDoctorName(dentist.name);
+  if (!wantedId && !wantedName) return null;
+  const counts = new Map<string, { n: number; latest: string }>();
+  for (const a of appointments) {
+    const room = String(a.roomId || "");
+    if (!room || !roomIds.includes(room) || isReleasedAppointment(a.status)) continue;
+    const apptId = String(a.doctorId || "").trim();
+    const mine = wantedId && apptId ? apptId === wantedId : !!wantedName && normalizeDoctorName(a.doctor) === wantedName;
+    if (!mine) continue;
+    const prev = counts.get(room) || { n: 0, latest: "" };
+    const date = String(a.date || "");
+    counts.set(room, { n: prev.n + 1, latest: date > prev.latest ? date : prev.latest });
+  }
+  let best: string | null = null;
+  let bestScore = { n: 0, latest: "" };
+  for (const [room, score] of counts) {
+    if (score.n > bestScore.n || (score.n === bestScore.n && score.latest > bestScore.latest)) {
+      best = room;
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 /** Is this date one of the clinic's weekly days off ("friday", …)? */

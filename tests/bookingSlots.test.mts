@@ -4,6 +4,10 @@
 // grid would show a time as free and then the Save button would say it is not.
 import assert from "node:assert/strict";
 import {
+  addDaysKey,
+  freeCountWorthShowing,
+  isPastSlot,
+  usualRoomFor,
   buildDaySlots,
   dateKeysFrom,
   isClinicOffDay,
@@ -95,5 +99,51 @@ const noRoom = slotGrid(slots, roomDay, { duration: 30, doctorId: "d1", doctorNa
 assert.equal(noRoom.find((s) => s.time === "11:00 AM")!.busy, false, "with no room chosen, another dentist's room does not block Mona");
 const otherRoom = slotGrid(slots, roomDay, { duration: 30, doctorId: "d1", doctorName: "Dr. Mona", roomId: "room-b" });
 assert.equal(otherRoom.find((s) => s.time === "11:00 AM")!.busy, false, "room B is free at 11");
+
+// --- week paging -------------------------------------------------------------------------------
+assert.equal(addDaysKey("2026-11-28", 7), "2026-12-05", "a week on crosses the month");
+assert.equal(addDaysKey("2026-01-03", -7), "2025-12-27", "a week back crosses the year");
+
+// --- times already gone by ---------------------------------------------------------------------
+const noonish = 12 * 60 + 31; // 12:31
+assert.equal(isPastSlot("09:00 AM", "2026-11-28", "2026-11-28", noonish, 9 * 60), true, "this morning has gone");
+assert.equal(isPastSlot("12:30 PM", "2026-11-28", "2026-11-28", noonish, 9 * 60), true, "12:30 is a minute ago");
+assert.equal(isPastSlot("01:00 PM", "2026-11-28", "2026-11-28", noonish, 9 * 60), false, "this afternoon is still ahead");
+assert.equal(isPastSlot("09:00 AM", "2026-11-29", "2026-11-28", noonish, 9 * 60), false, "tomorrow's morning is not past");
+assert.equal(isPastSlot("12:30 AM", "2026-11-28", "2026-11-28", 23 * 60, 20 * 60), false, "a late clinic's 00:30 comes after 11pm");
+
+// --- free counts worth showing -----------------------------------------------------------------
+assert.equal(freeCountWorthShowing(24, 24), false, "an empty day says nothing");
+assert.equal(freeCountWorthShowing(9, 24), false, "plenty left");
+assert.equal(freeCountWorthShowing(8, 24), true, "a third left: worth a look");
+assert.equal(freeCountWorthShowing(0, 24), true, "full");
+assert.equal(freeCountWorthShowing(2, 4), true, "a short day still warns at two");
+
+// --- the dentist's usual room ------------------------------------------------------------------
+const roomsSeen = [
+  { doctorId: "d1", doctor: "Dr. Mona", roomId: "room-a", date: "2026-11-20", status: "Completed" },
+  { doctorId: "d1", doctor: "Dr. Mona", roomId: "room-b", date: "2026-11-21", status: "Confirmed" },
+  { doctorId: "d1", doctor: "Dr. Mona", roomId: "room-b", date: "2026-11-22", status: "Confirmed" },
+  { doctorId: "d1", doctor: "Dr. Mona", roomId: "room-a", date: "2026-11-23", status: "Cancelled" },
+  { doctorId: "d2", doctor: "Dr. Karim", roomId: "room-a", date: "2026-11-24", status: "Confirmed" },
+  { doctor: "Dr. Karim", roomId: "room-a", date: "2026-11-25", status: "Confirmed" },
+];
+assert.equal(usualRoomFor(roomsSeen, { id: "d1", name: "Dr. Mona" }, ["room-a", "room-b"]), "room-b", "Mona: B twice beats A once (the cancelled one does not count)");
+assert.equal(usualRoomFor(roomsSeen, { id: "d2", name: "Dr. Karim" }, ["room-a", "room-b"]), "room-a", "Karim, by id and by name on an old row");
+assert.equal(usualRoomFor(roomsSeen, { id: "d1", name: "Dr. Mona" }, ["room-a"]), "room-a", "only the chosen branch's rooms count");
+assert.equal(usualRoomFor(roomsSeen, { id: "d9", name: "Dr. New" }, ["room-a", "room-b"]), null, "a dentist with no visits has no usual room");
+assert.equal(usualRoomFor(roomsSeen, {}, ["room-a", "room-b"]), null, "the General dentist has no usual room");
+assert.equal(
+  usualRoomFor(
+    [
+      { doctorId: "d1", roomId: "room-a", date: "2026-11-20" },
+      { doctorId: "d1", roomId: "room-b", date: "2026-11-26" },
+    ],
+    { id: "d1" },
+    ["room-a", "room-b"],
+  ),
+  "room-b",
+  "a tie goes to the latest visit's room",
+);
 
 console.log("bookingSlots: all checks passed");
