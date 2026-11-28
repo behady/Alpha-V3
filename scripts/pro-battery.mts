@@ -14,6 +14,7 @@
  *   DRY_REPLY="..."          (--dry only) the fixed reply the fake model sends
  *   CACHE=1                  use the shared rulebook cache (writes its name to system_config)
  *   PACE_MS=5000             wait this long per model call after each turn (rate-limited keys)
+ *   TRACE=1                  print every tool call the model makes and what the tool answered
  *
  * By default the built-in conversation set (scripts/lib/battery-conversations.ts, the same one
  * probe-model-battery.mts uses) is replayed first, then the clinic's saved cases. Built-in
@@ -56,6 +57,7 @@ const DRY = process.argv.includes("--dry");
 // cache off unless CACHE=1 asks for it (the words the model reads are the same either way).
 const WITH_CACHE = process.env.CACHE === "1";
 const PACE_MS = Number(process.env.PACE_MS) || 0;
+const TRACE = process.env.TRACE === "1";
 
 function loadEnv() {
   const f = path.resolve(process.cwd(), process.env.ENV_FILE || ".env.local");
@@ -96,9 +98,16 @@ type Usage = { calls: number; inTok: number; outTok: number; thoughtTok: number;
 /** Wraps a model to read the token counts off each response; a model without usage adds nothing. */
 function metered(inner: ProModel, usage: Usage): ProModel {
   return {
-    async send(contents, system) {
-      const turn = await inner.send(contents, system);
+    async send(contents, system, parts, opts) {
+      const turn = await inner.send(contents, system, parts, opts);
       usage.calls += 1;
+      if (TRACE) {
+        // What the model just read (the last tool result) and what it asked for next.
+        const last = (contents as Array<{ parts?: Array<{ functionResponse?: { response?: unknown } }> }>)[contents.length - 1];
+        const fr = last?.parts?.[0]?.functionResponse?.response;
+        if (fr) console.log(`      <- ${JSON.stringify(fr).slice(0, 400)}`);
+        console.log(`      -> ${turn.functionCall ? `${turn.functionCall.name} ${JSON.stringify(turn.functionCall.args).slice(0, 300)}` : `TEXT ${String(turn.text || "").slice(0, 200)}`}`);
+      }
       const u = (turn.usage as { usageMetadata?: Record<string, unknown> } | undefined)?.usageMetadata;
       if (u) {
         const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);

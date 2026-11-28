@@ -17,7 +17,7 @@
  *
  * Run: npm run test:pro-answer
  */
-import { FunctionCallingMode, GoogleGenerativeAI, type Content, type GenerativeModel, type Part } from "@google/generative-ai";
+import { FunctionCallingMode, GoogleGenerativeAI, type Content, type GenerationConfig, type GenerativeModel, type Part } from "@google/generative-ai";
 import { createUsageMeter, type AiUsageMeter } from "@/lib/aiCreditLog";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { AI_DEFAULT_ACK, type AiReplyResult, type AiThreadLine } from "@/lib/bot/aiReply";
@@ -26,7 +26,7 @@ import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
 import { dossierLines } from "@/lib/bot/patientDossier";
 import { branchNumbersOf } from "@/lib/bot/ownerRules";
-import { allowedNumbers, checkReply, wantsArabicOnly, type Violation } from "./checks";
+import { allowedNumbers, checkReply, wantsArabicOnly, wrongScript, type Violation } from "./checks";
 import type { ProAppointment } from "./person";
 import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
 import { firestoreProSink, loadProContext, PRO_CREDITS_PER_REPLY, PRO_THREAD_LINES, type ProArgs, type ProContext, type ProSink } from "./proContext";
@@ -70,7 +70,8 @@ export interface ProSystemParts {
 }
 
 export interface ProModel {
-  send(contents: unknown[], systemInstruction: string, parts?: ProSystemParts): Promise<ProTurn>;
+  /** `replyOnly`: the turn's last round, where the only tool the model may call is `reply`. */
+  send(contents: unknown[], systemInstruction: string, parts?: ProSystemParts, opts?: { replyOnly?: boolean }): Promise<ProTurn>;
 }
 
 /** Marks the clinic-and-patient half when it travels as the opening turn instead of the system text. */
@@ -84,8 +85,19 @@ export function geminiProModel(apiKey: string, modelName: string): ProModel {
   const genAI = new GoogleGenerativeAI(apiKey);
   const tools = [{ functionDeclarations: PRO_TOOL_DECLARATIONS }];
   const toolConfig = { functionCallingConfig: { mode: FunctionCallingMode.ANY } };
-  const generationConfig = { temperature: 0.35, maxOutputTokens: 8192 };
+  // How hard the model thinks before each round: GEMINI_PRO_THINKING = minimal | low | medium | high,
+  // or a token budget. Unset sends nothing, so the model runs on its own default as it always has
+  // (Flash thinks by default; Flash-Lite does not think at all unless told to).
+  const thinking = (process.env.GEMINI_PRO_THINKING || "").trim().toLowerCase();
+  const thinkingConfig = /^\d+$/.test(thinking)
+    ? { thinkingBudget: Number(thinking) }
+    : ["minimal", "low", "medium", "high"].includes(thinking)
+    ? { thinkingLevel: thinking }
+    : null;
+  // The SDK's type predates thinkingConfig; the API reads it.
+  const generationConfig = { temperature: 0.35, maxOutputTokens: 8192, ...(thinkingConfig ? { thinkingConfig } : {}) } as GenerationConfig;
   let built: { system: string; model: GenerativeModel } | null = null;
+  let builtReplyOnly: { system: string; model: GenerativeModel } | null = null;
   // Once a cached call fails in this process, the rest of its turns go inline.
   let cacheBroken = false;
 
@@ -94,6 +106,20 @@ export function geminiProModel(apiKey: string, modelName: string): ProModel {
       built = { system: systemInstruction, model: genAI.getGenerativeModel({ model: modelName, systemInstruction, tools, toolConfig, generationConfig }) };
     }
     return built.model;
+  };
+
+  /*
+   * The last round: the same prompt and tools, but Google is told the only call it may return is
+   * `reply`. A model that keeps searching (Flash-Lite did, on one message in fourteen) then has to
+   * answer with what it already found, instead of the patient getting nothing. Always inline: a
+   * request that uses the cache cannot change the tool settings stored in it.
+   */
+  const replyOnlyModel = (systemInstruction: string): GenerativeModel => {
+    if (!builtReplyOnly || builtReplyOnly.system !== systemInstruction) {
+      const only = { functionCallingConfig: { mode: FunctionCallingMode.ANY, allowedFunctionNames: ["reply"] } };
+      builtReplyOnly = { system: systemInstruction, model: genAI.getGenerativeModel({ model: modelName, systemInstruction, tools, toolConfig: only, generationConfig }) };
+    }
+    return builtReplyOnly.model;
   };
 
   /*
@@ -111,10 +137,12 @@ export function geminiProModel(apiKey: string, modelName: string): ProModel {
   };
 
   return {
-    async send(contents, systemInstruction, halves) {
+    async send(contents, systemInstruction, halves, opts) {
       let response;
-      const viaCache = halves?.rulebook && halves.rest.trim() ? await cached(halves).catch(() => null) : null;
-      if (viaCache && halves) {
+      const viaCache = !opts?.replyOnly && halves?.rulebook && halves.rest.trim() ? await cached(halves).catch(() => null) : null;
+      if (opts?.replyOnly) {
+        ({ response } = await replyOnlyModel(systemInstruction).generateContent({ contents: contents as Content[] }));
+      } else if (viaCache && halves) {
         // The clinic and the patient open the conversation, marked as the system's, and a neutral
         // model turn keeps the user/model alternation the API expects.
         const withRest = [
@@ -252,6 +280,13 @@ const bookedNote = (upcoming: ProAppointment[], action: string, hideDoctor = fal
 const newBookingNote = (added: ProAppointment[], hideDoctor = false) =>
   `(ملاحظة من النظام: لسه حالاً اتسجل ميعاد جديد على الرقم ده: ${added.map((a) => apptLabel(a, hideDoctor)).join("، ")}. راجع ردك على الأساس ده: متحجزش ولا تفتح الحجز تاني إلا لو المريض عايز ميعاد زيادة فعلاً (extraAppointment: true).)`;
 
+/** Any Arabic sentence: what the script check is asked about, to learn whether Arabic would be the wrong answer. */
+const ARABIC_PROBE = "أهلاً بحضرتك، تحت أمرك";
+const LATIN_REPLY_NOTE =
+  "(ملاحظة من النظام: آخر رسالة من المريض مكتوبة بحروف لاتينية. اكتب reply بنفس لغة رسالته — إنجليزي لو كتب إنجليزي، فرانكو لو كتب فرانكو — مش بالحروف العربية.)";
+const SAME_SEARCH_NOTE = "(ملاحظة من النظام: ده نفس البحث اللي عملته قبل كده ودي نفس نتيجته. متكررش البحث — رد على المريض بـ reply.)";
+const LAST_LOOKUP_NOTE = "(ملاحظة من النظام: ده آخر بحث في الدور ده. النداء الجاي لازم يكون reply باللي معاك.)";
+
 type Trace = { rounds: number; toolsCalled: string[]; violations: string[]; modelMs: number; action: string; raw: string; degraded: boolean };
 
 /** The loop itself. Throws only on a model error or the deadline; the caller turns that into unavailable. */
@@ -325,7 +360,12 @@ async function runTurn(
   // The clinic layer sits between the fixed rulebook and the turn; empty, it adds no line at all.
   const clinicLayer = proClinicLayer(ctx.layer);
   const rulebook = proRulebook({ clinical: input.clinical, canBook, ...(hideDoctors ? { hideDoctorNames: true } : {}), ...(args.phoneHidden === true ? { phoneHidden: true } : {}) });
-  const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}`;
+  // The owner's own words decide the language check: an Arabic-only clinic is never pushed into English.
+  const arabicOnly = wantsArabicOnly([...(ctx.layer?.rules ?? []), coaching || ""]);
+  // Said before the model answers, exactly when an Arabic reply would be sent back by the script
+  // check below: Flash-Lite answered English in Arabic every time, and the correction costs a round.
+  const latinNote = wrongScript(question, ARABIC_PROBE, arabicOnly) ? `\n${LATIN_REPLY_NOTE}` : "";
+  const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}${latinNote}`;
   const system = `${rulebook}\n${rest}`;
   const systemParts: ProSystemParts = { rulebook, rest };
   const contents: unknown[] = threadContents(ctx.thread, question);
@@ -349,8 +389,6 @@ async function runTurn(
   const toolOutputs: string[] = [];
   const appts = () => [...ctx.person.upcoming, ...ctx.person.past, ...person.upcoming, ...person.past];
   const labels = () => [...shown.values()].map((s) => s.label);
-  // The owner's own words decide the language check: an Arabic-only clinic is never pushed into English.
-  const arabicOnly = wantsArabicOnly([...(ctx.layer?.rules ?? []), coaching || ""]);
   const check = (reply: string) =>
     checkReply({
       question,
@@ -382,10 +420,13 @@ async function runTurn(
   let warnedBooked = false;
   let rechecked = false;
   let dropBooking = false;
+  // A search the model already made this turn, by tool and arguments: answered again from here.
+  const asked = new Map<string, Record<string, unknown>>();
 
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const t0 = Date.now();
-    const res = await timed(() => model.send(contents, system, systemParts));
+    const lastRound = round === MAX_ROUNDS;
+    const res = await timed(() => model.send(contents, system, systemParts, lastRound ? { replyOnly: true } : undefined));
     trace.modelMs += Date.now() - t0;
     trace.rounds = round;
     meter.add(res.usage ?? {});
@@ -400,8 +441,12 @@ async function runTurn(
       contents.push({ role: "user", parts: [{ functionResponse: { name: fc.name, response } }] });
 
     if (fc.name !== "reply") {
+      // No round is left to read a tool's answer in.
+      if (lastRound) break;
       const toolArgs = { ...(fc.args ?? {}) };
       if (fc.name === "find_slots") toolArgs.doctor = realDoctor(toolArgs.doctor, ctx.doctors);
+      const asking = `${fc.name} ${JSON.stringify(Object.entries(toolArgs).sort(([a], [b]) => a.localeCompare(b)))}`;
+      const before = asked.get(asking);
       const safe = async (): Promise<Record<string, unknown>> => {
         try {
           return await runTool(fc.name, toolArgs, env);
@@ -409,9 +454,14 @@ async function runTurn(
           return { error: "tool_failed" };
         }
       };
-      const out = await timed(safe);
-      if (fc.name === "get_price" || fc.name === "get_patient_file") toolOutputs.push(JSON.stringify(out));
-      respond(out);
+      const out = before ?? (await timed(safe));
+      if (!before) {
+        if (!out.error) asked.set(asking, out);
+        if (fc.name === "get_price" || fc.name === "get_patient_file") toolOutputs.push(JSON.stringify(out));
+      }
+      // The rulebook's "3 look-ups at most", said again at the moment it bites.
+      const notes = [before ? SAME_SEARCH_NOTE : "", round === MAX_ROUNDS - 1 ? LAST_LOOKUP_NOTE : ""].filter(Boolean);
+      respond(notes.length ? { ...out, system: notes.join(" ") } : out);
       continue;
     }
 

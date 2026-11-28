@@ -68,16 +68,19 @@ function makeContext(over: Partial<ProContext> = {}, spy: Spy = { freeTimesDocto
 
 type Step = { functionCall?: { name: string; args: Record<string, unknown> }; text?: string } | "hang";
 
-function fakeModel(script: Step[]): ProModel & { calls: unknown[][]; systems: string[] } {
+function fakeModel(script: Step[]): ProModel & { calls: unknown[][]; systems: string[]; replyOnly: boolean[] } {
   const calls: unknown[][] = [];
   const systems: string[] = [];
+  const replyOnly: boolean[] = [];
   let i = 0;
   return {
     calls,
     systems,
-    async send(contents, system) {
+    replyOnly,
+    async send(contents, system, _parts, opts) {
       calls.push(JSON.parse(JSON.stringify(contents)));
       systems.push(system);
+      replyOnly.push(opts?.replyOnly === true);
       const step = script[i++] ?? { text: "..." };
       if (step === "hang") return new Promise(() => {});
       return step;
@@ -268,6 +271,55 @@ await test("tools only, never reply: unavailable no_reply_tool after 4 rounds", 
   const r = await answerWithPro(args(), { model, context: makeContext(), sink: fakeSink() });
   assert.deepEqual(r, { kind: "unavailable", reason: "no_reply_tool" });
   assert.equal(model.calls.length, 4);
+});
+
+await test("the last round may only be a reply, and the round before it is told so", async () => {
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    call("get_price", { service: "تنضيف" }),
+    call("get_patient_file", { patientId: "p1" }),
+    reply({ action: "answer", reply: "أهلاً" }),
+  ]);
+  const r = await answerWithPro(args(), { model, context: makeContext(), sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  assert.deepEqual(model.replyOnly, [false, false, false, true]);
+  // What the model read before its last round: the third tool's answer, and that only reply is left.
+  assert.match(lastText(model.calls[3]), /reply/);
+  assert.match(lastText(model.calls[3]), /آخر/);
+  assert.doesNotMatch(lastText(model.calls[2]), /آخر/);
+});
+
+await test("the same search asked twice is answered from the first, with a nudge to reply", async () => {
+  const spy: Spy = { freeTimesDoctors: [] };
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    call("find_slots", { to: TODAY, from: TODAY }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+  ]);
+  const r = await answerWithPro(args(), { model, context: makeContext({}, spy), sink: fakeSink() });
+  assert.equal(spy.freeTimesDoctors.length, 1);
+  assert.match(lastText(model.calls[2]), /"s1"/);
+  assert.match(lastText(model.calls[2]), /نفس/);
+  assert.equal(r.kind, "answer");
+  if (r.kind !== "answer") return;
+  // The repeat did not offer the same hour a second time under a new id.
+  assert.equal(r.slotsShown?.length, 1);
+  assert.equal(r.bookSlot, slotKey(TODAY, "05:00 PM", ""));
+});
+
+await test("a message in Latin letters is flagged to the model before it answers; an Arabic one changes nothing", async () => {
+  const ask = async (question: string, over: Partial<ProArgs> = {}) => {
+    const model = fakeModel([reply({ action: "answer", reply: "Hello, how can I help?" })]);
+    await answerWithPro(args({ question, ...over }), { model, context: makeContext({ thread: [{ author: "patient", text: question }] }), sink: fakeSink() });
+    return model.systems[0];
+  };
+  const NOTE = /مكتوبة بحروف لاتينية/;
+  assert.match(await ask("hi, I'd like to book a cleaning please"), NOTE);
+  assert.match(await ask("3ayez a7gez tandeef"), NOTE);
+  assert.doesNotMatch(await ask("عايز احجز تنضيف"), NOTE);
+  // Too short to tell, and a clinic whose owner wrote "Arabic only": no note.
+  assert.doesNotMatch(await ask("ok"), NOTE);
+  assert.doesNotMatch(await ask("hi, I'd like to book a cleaning please", { coaching: "الرد بالعربي فقط مهما كتب المريض" }), NOTE);
 });
 
 await test("plain text instead of a tool call: unavailable no_reply_tool", async () => {

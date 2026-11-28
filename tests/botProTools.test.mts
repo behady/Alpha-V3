@@ -134,12 +134,33 @@ await test("get_patient_file allows person.patientId even when family is empty (
 await test("get_price matches Arabic through the definite article and alef/ya/ta-marbuta forms", async () => {
   const env = makeEnv();
   assert.deepEqual(await runTool("get_price", { service: "تقويم" }, env), { matches: [{ name: "تقويم معدني", price: 15000 }] });
-  assert.deepEqual(await runTool("get_price", { service: "زراعة" }, env), { matches: [] });
+  assert.deepEqual((await runTool("get_price", { service: "زراعة" }, env)).matches, []);
   assert.equal(((await runTool("get_price", { service: "التقويم" }, env)).matches as unknown[]).length, 1);
   const env2 = makeEnv({ prices: [{ name: "الزراعة الفورية", price: 9000 }, { name: "Whitening", price: 2000 }] });
   assert.equal(((await runTool("get_price", { service: "زراعه" }, env2)).matches as unknown[]).length, 1);
   assert.equal(((await runTool("get_price", { service: "فوريه" }, env2)).matches as unknown[]).length, 1);
   assert.equal(((await runTool("get_price", { service: "WHITEN" }, env2)).matches as unknown[]).length, 1);
+});
+
+await test("get_price finds an English price list from an Arabic word, and the other way round", async () => {
+  const env = makeEnv({ prices: [{ name: "Orthodontic Consultation", price: 300 }, { name: "Scaling & Polishing", price: 600 }, { name: "زراعة سن", price: 9000 }] });
+  assert.deepEqual(await runTool("get_price", { service: "تقويم" }, env), { matches: [{ name: "Orthodontic Consultation", price: 300 }] });
+  assert.deepEqual(await runTool("get_price", { service: "التنضيف" }, env), { matches: [{ name: "Scaling & Polishing", price: 600 }] });
+  assert.deepEqual(await runTool("get_price", { service: "implant" }, env), { matches: [{ name: "زراعة سن", price: 9000 }] });
+  // A word of the same language still wins over its translation.
+  const both = makeEnv({ prices: [{ name: "Orthodontic Consultation", price: 300 }, { name: "تقويم معدني", price: 15000 }] });
+  assert.deepEqual((await runTool("get_price", { service: "تقويم" }, both)).matches, [{ name: "تقويم معدني", price: 15000 }, { name: "Orthodontic Consultation", price: 300 }]);
+});
+
+await test("get_price on a miss hands back the clinic's own list, so the model does not search again", async () => {
+  const env = makeEnv({ prices: [{ name: "Orthodontic Consultation", price: 300 }, { name: "Whitening", price: 2000 }] });
+  const r = await runTool("get_price", { service: "بوتوكس" }, env);
+  assert.deepEqual(r.matches, []);
+  assert.deepEqual(r.services, [{ name: "Orthodontic Consultation", price: 300 }, { name: "Whitening", price: 2000 }]);
+  // Never more than 30, and nothing at all when the clinic keeps prices off WhatsApp (empty list).
+  const many = makeEnv({ prices: Array.from({ length: 50 }, (_, i) => ({ name: `Service ${i}`, price: i })) });
+  assert.equal(((await runTool("get_price", { service: "بوتوكس" }, many)).services as unknown[]).length, 30);
+  assert.deepEqual(await runTool("get_price", { service: "تقويم" }, makeEnv({ prices: [] })), { matches: [] });
 });
 
 await test("get_price caps at 5 and never invents", async () => {
