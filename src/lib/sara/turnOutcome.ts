@@ -64,6 +64,7 @@ export const READY_TOOLS = new Set([
   "who_owes",
   "patient_file",
   "lab_work",
+  "insurance_approvals",
   "schedule",
   "run_report",
   "payment_changes",

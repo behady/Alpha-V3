@@ -22,6 +22,9 @@ import { parseDentalLabs, LABS_SETTINGS_DOC } from "@/lib/dentalLabs";
 import { LAB_PAYMENTS_COLLECTION, type LabPayment } from "@/lib/labAccounts";
 import { LAB_CASES_COLLECTION, type LabCase } from "@/lib/labCases";
 import { buildLabAnswer, type LabAnswer, type LabFilter } from "./labAnswer";
+import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insurance/claims";
+import { parsePayers } from "@/lib/payers";
+import { buildApprovals, type ApprovalFilter, type Approvals } from "./approvalsAnswer";
 
 type Row = Record<string, unknown> & { id: string };
 type Snap = { docs: { id: string; data: () => Record<string, unknown> }[] };
@@ -306,4 +309,42 @@ export async function answerLab(args: {
       bookedPatientIds: booked,
     }),
   };
+}
+
+/**
+ * Insurance approvals. Open ones for "waiting" and "expiring"; one month's sheet by the two fields
+ * the server keeps for exactly that (`workMonths`, `sheetMonth`); or one patient's.
+ */
+export async function answerApprovals(args: { clinicId: string; today: string; filter: ApprovalFilter; days?: number; month?: string; company?: string; patientId?: string }): Promise<Approvals> {
+  const { clinicId, filter } = args;
+  const claims = adminClinicCollection(clinicId, CLAIMS_COLLECTION);
+  const month = String(args.month || "");
+
+  const [snaps, payersSnap] = await Promise.all([
+    filter === "patient"
+      ? Promise.all([claims.where("patientId", "==", String(args.patientId || "")).get()])
+      : filter === "month"
+        ? Promise.all([claims.where("workMonths", "array-contains", month).get(), claims.where("sheetMonth", "==", month).get()])
+        : Promise.all([claims.where("status", "in", ["approved", "treated"]).get()]),
+    adminClinicDoc(clinicId, "settings", "payers").get(),
+  ]);
+
+  const byId = new Map<string, InsuranceClaim>();
+  for (const snap of snaps) {
+    for (const d of snap.docs) {
+      const claim = parseClaim(d.id, d.data());
+      if (claim) byId.set(d.id, claim);
+    }
+  }
+
+  return buildApprovals({
+    claims: [...byId.values()],
+    payers: parsePayers(payersSnap.data() ?? null).map((p) => ({ id: p.id, name: p.name })),
+    today: args.today,
+    filter,
+    days: args.days,
+    month,
+    company: args.company,
+    patientId: args.patientId,
+  });
 }

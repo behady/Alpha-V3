@@ -53,8 +53,10 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerLab, answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { answerApprovals, answerLab, answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
+import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
+import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -432,6 +434,8 @@ export async function POST(req: Request) {
     const mayAppointments = holdsPermission(authz.role, authz.permissions, "access.appointments");
     const mayClinical = holdsPermission(authz.role, authz.permissions, "access.clinical");
     const mayLab = holdsPermission(authz.role, authz.permissions, "access.lab");
+    // The Insurance page's own gate for the approvals list.
+    const mayApprovals = holdsPermission(authz.role, authz.permissions, "patients.edit");
     /**
      * The main chat in the app can show a confirmation card, so there a booking, a move, a
      * cancellation, a status change and a payment are PREPARED and a person taps Confirm. They
@@ -916,6 +920,23 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "insurance_approvals",
+        description:
+          "Insurance approvals (MetLife, NextCare, AXA papers), as the Insurance page reads them. ALWAYS use this for approval questions. filter: 'waiting' approved and not treated yet, or treated with a service still open; 'expiring' open approvals that run out within `days` (default 7) or already have; 'month' the approvals on one month's sheet with what the company approved and whether the sheet was sent (give `month` as YYYY-MM, and `company` for one company); 'patient' one patient's approvals (give `patient`). For a contract company with no approval papers (e.g. GASCO), or for what the companies owe, use run_report with 'insurance' or 'payers' instead.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            filter: { type: SchemaType.STRING, description: "waiting | expiring | month | patient" },
+            days: { type: SchemaType.INTEGER, description: "For 'expiring': how many days ahead." },
+            month: { type: SchemaType.STRING, description: "For 'month': YYYY-MM." },
+            company: { type: SchemaType.STRING, description: "Only this insurance company, by name." },
+            patient: { type: SchemaType.STRING, description: "For 'patient': the patient's name, phone, file number or id." },
+            pdf: { type: SchemaType.BOOLEAN, description: "true when the person asked for a PDF or the full list." }
+          },
+          required: ["filter"]
+        }
+      },
+      {
         name: "remind_unconfirmed",
         description:
           "Prepares appointment reminders for every patient on one day who has not confirmed yet. It sends NOTHING: it shows the user a card with how many messages would go out, and only their tap sends them. Use it for 'send a reminder to tomorrow's patients' / 'remind the ones who did not confirm'. After calling it, say how many patients are on the card and that you need their confirmation.",
@@ -1247,6 +1268,7 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "patient_file" || mayPatients)
       .filter((f) => f.name !== "schedule" || mayAppointments)
       .filter((f) => f.name !== "lab_work" || mayLab)
+      .filter((f) => f.name !== "insurance_approvals" || mayApprovals)
       // The reminder card only exists in the web chat, and the reception panel acts on one appointment.
       .filter((f) => f.name !== "remind_unconfirmed" || (mayAppointments && client === "web-widget" && !isReception))
       // A PDF can only be delivered where there is a phone to deliver it to.
@@ -2460,6 +2482,39 @@ export async function POST(req: Request) {
                    });
                    toolResult = { success: true, ...patientFileDigest(file), pdfAttached: pdfReady };
                 }
+             }
+          } else if (call.name === "insurance_approvals") {
+             const a = call.args as any;
+             const filter = String(a.filter || "waiting") as ApprovalFilter;
+             const month = String(a.month || "").trim();
+             const onePatient = filter === "patient" && mayApprovals ? await findPatients(clinicId, String(a.patient || "").trim()) : [];
+             if (!mayApprovals) {
+                toolResult = { success: false, error: "This person does not have the insurance approvals on their screens. Tell them so plainly." };
+             } else if (!(await clinicHasFeature(clinicId, "insurance"))) {
+                toolResult = { success: false, error: "Insurance approvals are not switched on for this clinic. Say so plainly." };
+             } else if (!APPROVAL_FILTERS.includes(filter)) {
+                toolResult = { success: false, error: `filter must be one of: ${APPROVAL_FILTERS.join(", ")}.` };
+             } else if (filter === "month" && !/^\d{4}-\d{2}$/.test(month)) {
+                toolResult = { success: false, error: "month must be YYYY-MM." };
+             } else if (filter === "patient" && onePatient.length !== 1) {
+                toolResult = onePatient.length === 0
+                   ? { success: false, error: "No patient matches that. Ask for the phone number or the name as it is written in the file." }
+                   : { success: false, candidates: onePatient.slice(0, 6), error: "More than one patient matches. List these and ask which one; then call again with that patient's id." };
+             } else {
+                const today = ymdInTimeZone(clinicTimeZone());
+                const approvals = await answerApprovals({
+                   clinicId, today, filter, month,
+                   days: Number(a.days) || undefined,
+                   company: String(a.company || "").trim() || undefined,
+                   patientId: onePatient[0]?.id,
+                });
+                const pdfReady = attachPdf({
+                   title: answerLang === "ar" ? "موافقات التأمين" : "Insurance approvals",
+                   subtitle: filter === "month" ? month : today,
+                   sections: approvalsPdfSections(approvals, answerLang === "ar"),
+                   asked: a.pdf === true,
+                });
+                toolResult = { success: true, ...approvalsDigest(approvals), ...(onePatient[0] ? { patient: onePatient[0].name } : {}), pdfAttached: pdfReady };
              }
           } else if (call.name === "lab_work") {
              const a = call.args as any;
