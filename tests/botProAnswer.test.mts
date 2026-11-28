@@ -14,6 +14,7 @@ import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { EMPTY_LAYER } from "../src/lib/botPro/layer";
 import { proRulebook } from "../src/lib/botPro/proPrompt";
+import { asksForExtra, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
 
 async function test(name: string, fn: () => Promise<void> | void) {
   await fn();
@@ -46,7 +47,7 @@ function makeContext(over: Partial<ProContext> = {}, spy: Spy = { freeTimesDocto
     todayKey: TODAY,
     person: p,
     reloadPerson: async () => p,
-    thread: [{ author: "patient", text: "عايز احجز تنضيف" }],
+    thread: [{ author: "patient", text: "عايز احجز تنضيف الساعة 5" }],
     prices: [{ name: "تنضيف", price: 500 }],
     priceLines: "تنضيف: يبدأ من 500 ج.م",
     doctors: ["Mohamed Ehab", "Sara Ali"],
@@ -110,7 +111,7 @@ function args(over: Partial<ProArgs> = {}): ProArgs {
   return {
     clinicId: "c1",
     clinicName: "Alpha",
-    question: "عايز احجز تنضيف",
+    question: "عايز احجز تنضيف الساعة 5",
     history: [],
     mode: "sales",
     canBook: true,
@@ -236,7 +237,7 @@ await test("already booked + extraAppointment: true books", async () => {
     call("find_slots", { from: TODAY, to: TODAY }),
     reply({ action: "book_slot", reply: "تمام", slotId: "s1", extraAppointment: true }),
   ]);
-  const r = await answerWithPro(args(), { model, context: makeContext({ person: p }), sink: fakeSink() });
+  const r = await answerWithPro(args({ question: "عايز ميعاد زيادة الساعة 5" }), { model, context: makeContext({ person: p }), sink: fakeSink() });
   assert.equal(r.kind, "answer");
   if (r.kind === "answer") assert.equal(r.bookSlot, slotKey(TODAY, "05:00 PM", ""));
   assert.equal(model.calls.length, 2);
@@ -261,7 +262,7 @@ await test("re-check with the same appointments changes nothing", async () => {
   const p = person({ upcoming: [appt()] });
   const ctx = makeContext({ person: p, reloadPerson: async () => person({ upcoming: [appt()] }) });
   const model = fakeModel([reply({ action: "open_booking", reply: "تمام", extraAppointment: true })]);
-  const r = await answerWithPro(args(), { model, context: ctx, sink: fakeSink() });
+  const r = await answerWithPro(args({ question: "عايز ميعاد زيادة الساعة 5" }), { model, context: ctx, sink: fakeSink() });
   assert.equal(model.calls.length, 1);
   assert.equal(r.kind, "answer");
 });
@@ -320,6 +321,95 @@ await test("a message in Latin letters is flagged to the model before it answers
   // Too short to tell, and a clinic whose owner wrote "Arabic only": no note.
   assert.doesNotMatch(await ask("ok"), NOTE);
   assert.doesNotMatch(await ask("hi, I'd like to book a cleaning please", { coaching: "الرد بالعربي فقط مهما كتب المريض" }), NOTE);
+});
+
+await test("booking guards read the chat: told about the appointment, asked for an extra, named or saw the time", () => {
+  const a = appt({ date: "2026-12-02", time: "06:00 PM" });
+  assert.equal(toldAboutAppointment([a], [{ author: "bot", text: "حضرتك عندك ميعاد يوم الأربعاء 2/12 الساعة 6:00 م" }]), true);
+  assert.equal(toldAboutAppointment([a], [{ author: "bot", text: "ميعادك ٢/١٢ يا فندم" }]), true);
+  assert.equal(toldAboutAppointment([a], [{ author: "bot", text: "عندي السبت 12/12 أو الأحد 22/12" }]), false);
+  assert.equal(toldAboutAppointment([a], [{ author: "patient", text: "ميعادي 2/12" }]), false);
+  assert.equal(asksForExtra("عايزة ميعاد زيادة للتبييض"), true);
+  assert.equal(asksForExtra("I'd like another appointment"), true);
+  assert.equal(asksForExtra("عايزة احجز كشف"), false);
+  const key = slotKey("2026-11-29", "06:00 PM", "");
+  for (const q of ["الساعه ٦", "بكره الساعه 6 المغرب", "هو معاد سته", "6:00 تمام"]) assert.equal(namesSlotTime(q, key), true, q);
+  for (const q of ["الاول", "تمام", "16:00", "رقمي 01006000000"]) assert.equal(namesSlotTime(q, key), false, q);
+  assert.equal(namesSlotTime("طيب بكره الساعه اربع العصر", slotKey("2026-11-29", "04:00 PM", "")), true);
+  assert.equal(slotWasSaid(key, [{ author: "bot", text: "عندي الأحد 29/11 الساعة 6:00 م أو الإثنين 30/11 الساعة 2:30 م" }]), true);
+  assert.equal(slotWasSaid(key, [{ author: "bot", text: "عندي الأحد 29/11 الساعة 2:30 م" }]), false);
+});
+
+await test("already booked + extraAppointment on a patient who was never told and never asked: sent back, nothing booked", async () => {
+  const p = person({ upcoming: [appt()] });
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1", extraAppointment: true }),
+    reply({ action: "answer", reply: "حضرتك عندك ميعاد بالفعل، تحبي ميعاد زيادة ولا تغيير؟" }),
+  ]);
+  const r = await answerWithPro(args(), { model, context: makeContext({ person: p }), sink: fakeSink() });
+  assert.equal(model.calls.length, 3);
+  // The note names the appointment and says the patient has not heard of it.
+  assert.match(lastText(model.calls[2]), new RegExp(arabicDayLabel(addDays(TODAY, 3))));
+  assert.match(lastText(model.calls[2]), /لسه متقالوش/);
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.bookSlot, undefined);
+  // A model that insists is not allowed to tell the patient it booked: the desk takes it.
+  const stubborn = fakeModel([
+    reply({ action: "open_booking", reply: "اختار الميعاد", extraAppointment: true }),
+    reply({ action: "open_booking", reply: "اختار الميعاد", extraAppointment: true }),
+  ]);
+  assert.deepEqual(await answerWithPro(args(), { model: stubborn, context: makeContext({ person: p }), sink: fakeSink() }), { kind: "handoff", topic: "other" });
+});
+
+await test("already booked + extraAppointment once the clinic's side of the chat named the appointment: books", async () => {
+  const a = appt();
+  const p = person({ upcoming: [a] });
+  const thread = [
+    { author: "patient" as const, text: "عايز احجز تنضيف الساعة 5" },
+    { author: "bot" as const, text: `حضرتك عندك ميعاد ${arabicDayLabel(a.date)} الساعة ${arabicTimeLabel(a.time)}، تحب ميعاد زيادة؟` },
+    { author: "patient" as const, text: "ايوه الساعة 5" },
+  ];
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1", extraAppointment: true }),
+  ]);
+  const r = await answerWithPro(args({ question: "ايوه الساعة 5" }), { model, context: makeContext({ person: p, thread }), sink: fakeSink() });
+  assert.equal(model.calls.length, 2);
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.bookSlot, slotKey(TODAY, "05:00 PM", ""));
+});
+
+await test("a time the patient has neither seen nor named is offered, not booked", async () => {
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+    reply({ action: "answer", reply: `عندي ${label(TODAY, "05:00 PM", "")}، يناسبك؟` }),
+  ]);
+  const q = "الاول";
+  const r = await answerWithPro(args({ question: q }), { model, context: makeContext({ thread: [{ author: "patient", text: q }] }), sink: fakeSink() });
+  assert.equal(model.calls.length, 3);
+  assert.match(lastText(model.calls[2]), /لسه مشافوش/);
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.bookSlot, undefined);
+  // Seen on the turn before (the conversation's offered slots): booked straight away.
+  const seen = fakeModel([reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" })]);
+  const r2 = await answerWithPro(args({ question: q, previousSlotKeys: [slotKey(TODAY, "05:00 PM", "")] }), { model: seen, context: makeContext({ thread: [{ author: "patient", text: q }] }), sink: fakeSink() });
+  assert.equal(r2.kind, "answer");
+  if (r2.kind === "answer") assert.equal(r2.bookSlot, slotKey(TODAY, "05:00 PM", ""));
+  // Offered in an earlier message of the chat, even with nothing saved on the conversation: booked.
+  const said = fakeModel([call("find_slots", { from: TODAY, to: TODAY }), reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" })]);
+  const thread = [{ author: "bot" as const, text: `عندي ${label(TODAY, "05:00 PM", "")}` }, { author: "patient" as const, text: q }];
+  const r3 = await answerWithPro(args({ question: q }), { model: said, context: makeContext({ thread }), sink: fakeSink() });
+  assert.equal(r3.kind, "answer");
+  if (r3.kind === "answer") assert.equal(r3.bookSlot, slotKey(TODAY, "05:00 PM", ""));
+  // A model that books it again anyway: the desk takes it, and no "booked" text is sent.
+  const stubborn = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+  ]);
+  assert.deepEqual(await answerWithPro(args({ question: q }), { model: stubborn, context: makeContext({ thread: [{ author: "patient", text: q }] }), sink: fakeSink() }), { kind: "handoff", topic: "other" });
 });
 
 await test("plain text instead of a tool call: unavailable no_reply_tool", async () => {
@@ -553,7 +643,7 @@ await test("already booked + open_booking twice without extraAppointment: the me
 await test("already booked + open_booking with extraAppointment: true opens the menu", async () => {
   const p = person({ upcoming: [appt()] });
   const model = fakeModel([reply({ action: "open_booking", reply: "اختار الميعاد", extraAppointment: true })]);
-  const r = await answerWithPro(args(), { model, context: makeContext({ person: p }), sink: fakeSink() });
+  const r = await answerWithPro(args({ question: "عايز ميعاد زيادة الساعة 5" }), { model, context: makeContext({ person: p }), sink: fakeSink() });
   assert.equal(r.kind, "answer");
   if (r.kind === "answer") assert.equal(r.openBooking, true);
   assert.equal(model.calls.length, 1);

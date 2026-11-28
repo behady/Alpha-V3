@@ -208,6 +208,8 @@ async function main() {
     const caseId = c.id;
     console.log(`=== case ${caseId}${c.clinical ? " (dentist mode)" : ""}${c.known ? " (known patient)" : ""}${c.note ? `  — ${c.note}` : ""}`);
     const thread: AiThreadLine[] = [];
+    // What the last turn offered, as production keeps it on the conversation (pendingSlots).
+    let offeredKeys: string[] = [];
     const who = c.known ? proKnownPerson(real.todayKey, real.doctors[0] || "") : { person: PRO_STRANGER, patient: { known: false, gender: "unknown" } as AiPatientContext };
 
     for (let i = 0; i < turns.length; i++) {
@@ -232,6 +234,7 @@ async function main() {
         clinical: c.clinical,
         patient: who.patient,
         thread: [...thread],
+        previousSlotKeys: offeredKeys,
       };
 
       const t0 = Date.now();
@@ -242,6 +245,7 @@ async function main() {
       const text = replyTextOf(result);
       // An independent second look at the delivered text (the brain already checks, this proves it).
       const shown = result.kind === "answer" ? result.slotsShown ?? [] : [];
+      if (shown.length) offeredKeys = shown.map((s) => s.key);
       const breaks = text
         ? checkReply({
             question: t.q,

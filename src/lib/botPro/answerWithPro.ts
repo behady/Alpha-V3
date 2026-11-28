@@ -26,6 +26,7 @@ import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
 import { dossierLines } from "@/lib/bot/patientDossier";
 import { branchNumbersOf } from "@/lib/bot/ownerRules";
+import { asksForExtra, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
 import { allowedNumbers, checkReply, wantsArabicOnly, wrongScript, type Violation } from "./checks";
 import type { ProAppointment } from "./person";
 import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
@@ -277,6 +278,13 @@ function violationNote(vs: Violation[], question: string, arabicOnly = false): s
 const bookedNote = (upcoming: ProAppointment[], action: string, hideDoctor = false) =>
   `(ملاحظة من النظام: الحجز ده متعملش. في ميعاد جاي محجوز بالفعل على الرقم ده: ${upcoming.map((a) => apptLabel(a, hideDoctor)).join("، ")}. لو المريض عايز ميعاد زيادة فعلاً (مش تغيير)، ابعت ${action} تاني ومعاه extraAppointment: true. لو عايز يغيّر ميعاده اختار reschedule. وإلا فكّره بميعاده.)`;
 
+/** The model marked the booking as an extra one, but the chat shows no sign the patient knows of the first. */
+const notToldNote = (upcoming: ProAppointment[], hideDoctor = false) =>
+  `(ملاحظة من النظام: الحجز ده متعملش. في ميعاد جاي محجوز بالفعل على الرقم ده: ${upcoming.map((a) => apptLabel(a, hideDoctor)).join("، ")}، والمريض لسه متقالوش عليه في المحادثة دي ومطلبش صراحةً ميعاد زيادة. متحجزش ومتفتحش الحجز دلوقتي: ابعت action answer تفكّره بميعاده باليوم والتاريخ والساعة، واسأله عايز ميعاد زيادة ولا يغيّر ميعاده.)`;
+
+const UNSEEN_SLOT_NOTE =
+  "(ملاحظة من النظام: الحجز ده متعملش. الميعاد ده المريض لسه مشافوش ومقالش ساعته، فمينفعش يتحجز من غير اختياره. ابعت action answer تعرض عليه ميعادين من اللي find_slots رجّعتهم واستنى رده.)";
+
 const newBookingNote = (added: ProAppointment[], hideDoctor = false) =>
   `(ملاحظة من النظام: لسه حالاً اتسجل ميعاد جديد على الرقم ده: ${added.map((a) => apptLabel(a, hideDoctor)).join("، ")}. راجع ردك على الأساس ده: متحجزش ولا تفتح الحجز تاني إلا لو المريض عايز ميعاد زيادة فعلاً (extraAppointment: true).)`;
 
@@ -310,6 +318,8 @@ async function runTurn(
   const dayLabel: ToolEnv["dayLabel"] = hideDoctors ? (day, time) => ctx.dayLabel(day, time, "") : ctx.dayLabel;
   const shown: ToolEnv["shown"] = new Map();
   const previousSlots = seedPrevious(args.previousSlotKeys, { ...ctx, dayLabel }, shown);
+  // What the patient was offered on an earlier turn: a pick from these is theirs to make.
+  const offeredBefore = new Set([...shown.values()].map((s) => s.key));
   const env: ToolEnv = {
     todayKey: ctx.todayKey,
     openDays: ctx.openDays,
@@ -418,6 +428,7 @@ async function runTurn(
   const firstIds = new Set(ctx.person.upcoming.map((a) => a.id));
   let corrected = false;
   let warnedBooked = false;
+  let warnedUnseen = false;
   let rechecked = false;
   let dropBooking = false;
   // A search the model already made this turn, by tool and arguments: answered again from here.
@@ -494,13 +505,30 @@ async function runTurn(
     // "booked" either: the booking writer re-checks the slot itself. Opening the booking menu is
     // the same new booking, so it follows the same rule; once dropped, the text is still sent.
     const booking = r.action === "book_slot" || r.action === "open_booking";
-    if (booking && canBook && person.upcoming.length > 0 && !person.degraded && !r.extraAppointment) {
+    // The model's word that this is an extra appointment counts only when the chat backs it: the
+    // clinic's side already named the appointment they have, or the patient asked for one more.
+    const extra = r.extraAppointment && (toldAboutAppointment(person.upcoming, ctx.thread) || asksForExtra(question));
+    if (booking && canBook && person.upcoming.length > 0 && !person.degraded && !extra) {
       if (!warnedBooked && round < MAX_ROUNDS) {
         warnedBooked = true;
-        respond({ rejected: true, note: bookedNote(person.upcoming, r.action, hideDoctors) });
+        respond({ rejected: true, note: r.extraAppointment ? notToldNote(person.upcoming, hideDoctors) : bookedNote(person.upcoming, r.action, hideDoctors) });
         continue;
       }
+      // Insisting on "extra" would send "booked" for a booking that is not made: the desk takes it.
+      if (r.extraAppointment) return { kind: "handoff", topic: "other" };
       dropBooking = true;
+    }
+
+    // A time may be booked only if the patient chose it: offered on an earlier turn, said in an
+    // earlier message, or named by the hour in this one. Found a moment ago is not chosen.
+    if (r.action === "book_slot" && canBook && !dropBooking) {
+      const chosen = shown.get(r.slotId) ?? [...shown.values()].find((s) => s.key === r.slotId);
+      if (chosen && !offeredBefore.has(chosen.key) && !namesSlotTime(question, chosen.key) && !slotWasSaid(chosen.key, ctx.thread)) {
+        if (warnedUnseen || round >= MAX_ROUNDS) return { kind: "handoff", topic: "other" };
+        warnedUnseen = true;
+        respond({ rejected: true, note: UNSEEN_SLOT_NOTE });
+        continue;
+      }
     }
 
     if (!rechecked && !dropBooking && canBook && (r.action === "book_slot" || r.action === "open_booking")) {
