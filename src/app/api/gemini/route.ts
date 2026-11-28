@@ -52,7 +52,9 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerMoney, answerPaymentChanges, answerWhoOwes } from "@/lib/sara/answers.server";
+import { answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes } from "@/lib/sara/answers.server";
+import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
+import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
@@ -424,6 +426,8 @@ export async function POST(req: Request) {
     const mayMoney = seesMoney(authz.role, authz.permissions);
     const mayReports = holdsPermission(authz.role, authz.permissions, "access.reports");
     const mayPatients = holdsPermission(authz.role, authz.permissions, "access.patients");
+    const mayAppointments = holdsPermission(authz.role, authz.permissions, "access.appointments");
+    const mayClinical = holdsPermission(authz.role, authz.permissions, "access.clinical");
     /** Set by the quota block below; the report tool needs the clinic's add-ons. */
     let clinicRecord: Clinic | null = null;
 
@@ -851,6 +855,50 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "patient_file",
+        description:
+          "One patient's whole file, already worked out: phone, age, allergies and medical history, insurance, how they heard about the clinic, who treats them, the last visit and what was done, the next appointment, treatment still left, treatment done, what they were charged, paid and still owe with their payments, and what is missing from the file. ALWAYS use this for any question about one patient — never db_read on patients, appointments, clinical_notes or ledger for it. Get patientId from find_patient first. Pass `tooth` when the question is about one tooth, and duplicates: true only when asked whether the patient is registered twice. When moreInPdf is true, say the full statement is in the PDF.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            patientId: { type: SchemaType.STRING, description: "The patient's id, from find_patient." },
+            tooth: { type: SchemaType.STRING, description: "A tooth number (e.g. 36) when the question is about that tooth." },
+            duplicates: { type: SchemaType.BOOLEAN, description: "true only for 'is this patient registered twice'." },
+            pdf: { type: SchemaType.BOOLEAN, description: "true when the person asked for a statement, a PDF, a printout or the full list." }
+          },
+          required: ["patientId"]
+        }
+      },
+      {
+        name: "schedule",
+        description:
+          "The clinic's appointments for a day or a period, already counted: how many are booked, confirmed, not confirmed, in the clinic, completed, cancelled and no-shows, per day and per dentist, with the list. ALWAYS use this for 'who is coming today / tomorrow', 'how many appointments this week', 'who did not show up', 'who cancelled', 'who has not confirmed', 'who is my next patient' — never db_read on appointments. filter: 'all' the booked appointments; 'next' the next patients today; 'unconfirmed' not confirmed yet; 'no_show' did not show up; 'cancelled'. Set mine: true when the person says MY patients / MY schedule / my next patient. It does NOT know free times: use suggest_appointment_slots for those. When moreInPdf is true, say the full list is in the PDF.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            startDate: { type: SchemaType.STRING, description: "Start date (YYYY-MM-DD)" },
+            endDate: { type: SchemaType.STRING, description: "End date (YYYY-MM-DD). The same as startDate for one day." },
+            filter: { type: SchemaType.STRING, description: "all | next | unconfirmed | no_show | cancelled" },
+            doctorName: { type: SchemaType.STRING, description: "Only this dentist's appointments." },
+            mine: { type: SchemaType.BOOLEAN, description: "true for the asker's own appointments." },
+            pdf: { type: SchemaType.BOOLEAN, description: "true when the person asked for a PDF, to be sent the schedule, a printout or the full list." }
+          },
+          required: ["startDate", "endDate", "filter"]
+        }
+      },
+      {
+        name: "remind_unconfirmed",
+        description:
+          "Prepares appointment reminders for every patient on one day who has not confirmed yet. It sends NOTHING: it shows the user a card with how many messages would go out, and only their tap sends them. Use it for 'send a reminder to tomorrow's patients' / 'remind the ones who did not confirm'. After calling it, say how many patients are on the card and that you need their confirmation.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            date: { type: SchemaType.STRING, description: "The day of the appointments (YYYY-MM-DD). Today or later." }
+          },
+          required: ["date"]
+        }
+      },
+      {
         name: "run_clinic_report",
         description:
           "Counts procedures, appointments or revenue over a date range, optionally broken down by dentist or by procedure type. USE THIS for any 'how many / how much' question (e.g. 'how many crowns did Dr Ahmed do this month'). The totals are computed from the records, not estimated — never do this arithmetic yourself. The result includes a coverage section; if it reports unattributed records or unmatched procedure names you MUST mention that the figure excludes them rather than presenting it as complete.",
@@ -1136,6 +1184,10 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "who_owes" || mayMoney || mayPatients)
       .filter((f) => f.name !== "run_report" || mayReports)
       .filter((f) => f.name !== "payment_changes" || isFullAccessRole(authz.role))
+      .filter((f) => f.name !== "patient_file" || mayPatients)
+      .filter((f) => f.name !== "schedule" || mayAppointments)
+      // The reminder card only exists in the web chat, and the reception panel acts on one appointment.
+      .filter((f) => f.name !== "remind_unconfirmed" || (mayAppointments && client === "web-widget" && !isReception))
       // A PDF can only be delivered where there is a phone to deliver it to.
       .filter((f) => f.name !== "send_pdf_document" || clientIsWhatsappStaff)
       .filter((f) => f.name !== "open_appointment" || clientHasAppointmentPanel)
@@ -1183,6 +1235,14 @@ export async function POST(req: Request) {
     let reportPdf: { title: string; subtitle?: string; language: "ar" | "en"; sections: PdfSection[] } | null = null;
 
     const YMD = /^\d{4}-\d{2}-\d{2}$/;
+    /**
+     * A staged round of appointment reminders. Like a pending action it does nothing until the
+     * person taps the card; unlike one, the tap calls the clinic's own reminder sender, so its
+     * rules (opt-outs, chosen channel, one reminder per visit) are not repeated here.
+     */
+    let remindOffer: { date: string; count: number; appointmentIds: string[]; names: string[] } | null = null;
+    /** One card never sends more than this many reminders. */
+    const REMIND_MAX = 80;
     const answerLang: "ar" | "en" = /[؀-ۿ]/.test(String(prompt || "")) ? "ar" : "en";
     /**
      * Hands a ready answer's full tables to whoever can show them: the web chat always gets
@@ -1219,7 +1279,7 @@ export async function POST(req: Request) {
         role: String(authz.role || ""),
         client: isReception ? "web-reception" : client || "android",
         question: typeof prompt === "string" ? prompt : "",
-        outcome: outcomeOf({ tools: toolsUsed, noAnswer: opts.noAnswer === true, deep: deepSearch, acted: pendingAction !== null }),
+        outcome: outcomeOf({ tools: toolsUsed, noAnswer: opts.noAnswer === true, deep: deepSearch, acted: pendingAction !== null || remindOffer !== null }),
         tools: toolsUsed,
         ceilingHit: budget.hit,
         deepOffered: opts.deepOffered === true,
@@ -2213,6 +2273,87 @@ export async function POST(req: Request) {
                 });
                 toolResult = { success: true, period: `${startDate} to ${endDate}`, ...paymentChangesDigest(changes), pdfAttached: pdfReady };
              }
+          } else if (call.name === "patient_file") {
+             const patientId = String((call.args as any).patientId || "").trim();
+             if (!mayPatients) {
+                toolResult = { success: false, error: "This person does not have access to patient files. Tell them so plainly." };
+             } else if (!patientId) {
+                toolResult = { success: false, error: "patientId is required. Find the patient with find_patient first." };
+             } else {
+                const today = ymdInTimeZone(clinicTimeZone());
+                const file = await answerPatientFile({
+                   clinicId,
+                   patientId,
+                   today,
+                   sees: { appointments: mayAppointments, clinical: mayClinical },
+                   tooth: String((call.args as any).tooth || "").trim() || undefined,
+                   duplicates: (call.args as any).duplicates === true,
+                });
+                if (!file) {
+                   toolResult = { success: false, error: "No patient with that id exists in this clinic. Use find_patient." };
+                } else {
+                   const pdfReady = attachPdf({
+                      title: answerLang === "ar" ? "كشف حساب المريض" : "Patient statement",
+                      subtitle: [file.name, today].filter(Boolean).join(" · "),
+                      sections: patientFilePdfSections(file, answerLang === "ar"),
+                      asked: (call.args as any).pdf === true,
+                   });
+                   toolResult = { success: true, ...patientFileDigest(file), pdfAttached: pdfReady };
+                }
+             }
+          } else if (call.name === "schedule" || call.name === "remind_unconfirmed") {
+             const reminding = call.name === "remind_unconfirmed";
+             const timeZone = clinicTimeZone();
+             const today = ymdInTimeZone(timeZone);
+             const startDate = String((call.args as any)[reminding ? "date" : "startDate"] || "");
+             const endDate = reminding ? startDate : String((call.args as any).endDate || "");
+             const filter = (reminding ? "unconfirmed" : String((call.args as any).filter || "all")) as ScheduleFilter;
+             if (!mayAppointments) {
+                toolResult = { success: false, error: "This person does not have access to the appointments. Tell them so plainly." };
+             } else if (!YMD.test(startDate) || !YMD.test(endDate) || startDate > endDate) {
+                toolResult = { success: false, error: "Dates must be YYYY-MM-DD, start on or before end." };
+             } else if (!SCHEDULE_FILTERS.includes(filter)) {
+                toolResult = { success: false, error: `filter must be one of: ${SCHEDULE_FILTERS.join(", ")}.` };
+             } else if (reminding && startDate < today) {
+                toolResult = { success: false, error: "That day has passed. A reminder is only for today or a later day." };
+             } else {
+                const answer = await answerSchedule({
+                   clinicId, uid: userId, role: authz.role, startDate, endDate, filter,
+                   dentist: String((call.args as any).doctorName || "").trim() || undefined,
+                   mine: (call.args as any).mine === true,
+                   branchId: body.branchId,
+                   today,
+                   nowTime: new Date().toLocaleTimeString("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }),
+                });
+                if (!answer.ok) {
+                   toolResult = { success: false, error: answer.error };
+                } else if (reminding) {
+                   const lines = answer.schedule.lines;
+                   if (lines.length === 0) {
+                      toolResult = { success: true, count: 0, message: "Everyone booked that day has already confirmed, or nobody is booked. There is nobody to remind; say so." };
+                   } else {
+                      // Nothing is sent here. The card's button calls the clinic's own reminder
+                      // sender once per appointment, which keeps its rules: opted-out patients,
+                      // the clinic's chosen channel, and no second reminder for the same visit.
+                      const offer = {
+                         date: startDate,
+                         count: Math.min(REMIND_MAX, lines.length),
+                         appointmentIds: lines.slice(0, REMIND_MAX).map((l) => l.id),
+                         names: lines.slice(0, 6).map((l) => l.patient),
+                      };
+                      remindOffer = offer;
+                      toolResult = { ...AWAITING_CONFIRMATION, count: offer.count, date: startDate, firstNames: offer.names };
+                   }
+                } else {
+                   const pdfReady = answer.schedule.lines.length === 0 ? false : attachPdf({
+                      title: answerLang === "ar" ? "جدول المواعيد" : "Appointments",
+                      subtitle: [startDate === endDate ? startDate : `${startDate} → ${endDate}`, answer.schedule.dentist, answer.branchLabel].filter(Boolean).join(" · "),
+                      sections: schedulePdfSections(answer.schedule, answerLang === "ar"),
+                      asked: (call.args as any).pdf === true,
+                   });
+                   toolResult = { success: true, ...scheduleDigest(answer.schedule), ...(answer.branchLabel ? { branch: answer.branchLabel } : {}), pdfAttached: pdfReady };
+                }
+             }
           } else if (call.name === "find_patient") {
              const searchQuery = (call.args as any).searchQuery;
              // Every `find_patient` call read the clinic's entire patient book and filtered it
@@ -2275,7 +2416,7 @@ export async function POST(req: Request) {
        * (a confirmation card) is an answer in itself and needs no rescue.
        */
       const stillWantsTool = (result.response.functionCalls()?.length || 0) > 0;
-      if (needsRescue(replyText, stillWantsTool) && !(pendingAction && !stillWantsTool)) {
+      if (needsRescue(replyText, stillWantsTool) && !((pendingAction || remindOffer) && !stillWantsTool)) {
          try {
             const modelTurn = result.response.candidates?.[0]?.content;
             const rescueContents = stillWantsTool
@@ -2304,7 +2445,7 @@ export async function POST(req: Request) {
       }
 
       // Still nothing: say so, charge nothing, and keep it out of the next question's history.
-      const noAnswer = needsRescue(replyText, false) && !pendingAction;
+      const noAnswer = needsRescue(replyText, false) && !pendingAction && !remindOffer;
       if (noAnswer) replyText = noAnswerText(prompt);
       else if (!replyText.trim()) replyText = answerLang === "ar" ? "تمام." : "Done.";
 
@@ -2321,6 +2462,7 @@ export async function POST(req: Request) {
          ...(noAnswer ? { noAnswer: true } : {}),
          ...(offerDeep ? { deepSearchOffer: { credits: DEEP_SEARCH_CREDITS } } : {}),
          ...(reportPdf ? { reportPdf } : {}),
+         ...(remindOffer ? { remindOffer } : {}),
          ...(documentToSend ? { document: documentToSend } : {}),
       });
 

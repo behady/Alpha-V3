@@ -15,6 +15,7 @@ import { currentBranchId, withBranch } from "@/lib/branchScope";
 import { handleManualWhatsApp } from "@/lib/whatsappManual";
 import { printAssistantDocument } from "@/lib/assistantDocumentPdf";
 import { printAssistantReport, type PrintableReport } from "@/lib/sara/printTables";
+import { reminderSummary, sendReminders, type ReminderOffer } from "@/lib/sara/sendReminders";
 import { installErrorBreadcrumbs, getErrorBreadcrumbs } from "@/lib/errorBreadcrumbs";
 import { TUTORIALS, tutorialsFor } from "@/lib/tutorials";
 import { RECEPTIONIST_NAME } from "@/lib/receptionist";
@@ -46,6 +47,8 @@ interface ChatMessage {
   pdf?: PrintableReport;
   /** A deeper search the server offered for this question (Owner/Admin only). */
   deepOffer?: { credits: number; question: string };
+  /** Reminders the assistant prepared for patients who have not confirmed. Nothing is sent until the tap. */
+  remind?: ReminderOffer;
 }
 
 /**
@@ -122,6 +125,7 @@ export default function AiChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState("");
   const [resolvingAction, setResolvingAction] = useState(false);
+  const [sendingReminders, setSendingReminders] = useState(false);
 
   const [assistantMode, setAssistantMode] = useState<AssistantMode>("normal");
   const [attachScreenshot, setAttachScreenshot] = useState(true);
@@ -280,6 +284,31 @@ export default function AiChatWidget() {
       setPendingFor(mode, null);
     } finally {
       setResolvingAction(false);
+    }
+  };
+
+  /**
+   * The reminder card's two buttons. Sending goes through the clinic's own reminder sender, one
+   * appointment at a time; the result is said in plain words, never "sent" for what was not.
+   */
+  const handleReminders = async (offer: ReminderOffer, decision: "send" | "cancel") => {
+    if (sendingReminders) return;
+    const mode = assistantMode;
+    const say = (content: string) => pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content, timestamp: new Date() });
+    if (decision === "cancel") {
+      say(isAr ? "تم الإلغاء. ماتبعتش أي تذكير." : "Cancelled. No reminder was sent.");
+      return;
+    }
+    setSendingReminders(true);
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) throw new Error(isAr ? "انتهت الجلسة. سجّل الدخول مرة أخرى." : "Session expired. Please sign in again.");
+      const tally = await sendReminders({ clinicId: clinicId || "", appointmentIds: offer.appointmentIds, idToken });
+      say(reminderSummary(tally, isAr));
+    } catch (err: any) {
+      say(`⚠️ ${err.message || (isAr ? "حدث خطأ غير متوقع" : "An unexpected error occurred")}`);
+    } finally {
+      setSendingReminders(false);
     }
   };
 
@@ -504,6 +533,7 @@ export default function AiChatWidget() {
         ...(data.noAnswer || !data.reply ? { noAnswer: true } : {}),
         ...(data.reportPdf?.title && Array.isArray(data.reportPdf.sections) ? { pdf: data.reportPdf as PrintableReport } : {}),
         ...(Number(data.deepSearchOffer?.credits) > 0 ? { deepOffer: { credits: Number(data.deepSearchOffer.credits), question: prompt } } : {}),
+        ...(Array.isArray(data.remindOffer?.appointmentIds) && data.remindOffer.appointmentIds.length > 0 ? { remind: data.remindOffer as ReminderOffer } : {}),
       };
 
       pushMessage(mode, assistantMsg);
@@ -831,6 +861,43 @@ export default function AiChatWidget() {
                       >
                         {isAr ? `ابحث أعمق (${msg.deepOffer.credits} رصيد)` : `Search deeper (${msg.deepOffer.credits} credits)`}
                       </button>
+                    </div>
+                  )}
+                  {/* Prepared, not sent: the tap is what sends. Gone once anything follows it. */}
+                  {msg.remind && msg.id === messages[messages.length - 1]?.id && (
+                    <div className="mt-2 rounded-xl border border-line bg-surface-subtle px-3 py-2">
+                      <p className="text-[12px] font-bold text-ink-body">
+                        {isAr
+                          ? `تذكير لـ ${msg.remind.count} مريض لم يؤكدوا · ${msg.remind.date}`
+                          : `Reminder to ${msg.remind.count} patients who have not confirmed · ${msg.remind.date}`}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-ink-muted leading-relaxed">
+                        {msg.remind.names.join(isAr ? "، " : ", ")}
+                        {msg.remind.count > msg.remind.names.length ? (isAr ? ` و${msg.remind.count - msg.remind.names.length} غيرهم` : ` and ${msg.remind.count - msg.remind.names.length} more`) : ""}
+                      </p>
+                      <p className="mt-1 text-[11px] text-ink-muted leading-relaxed">
+                        {isAr
+                          ? `هتتبعت ${msg.remind.count} رسالة. اللي اتبعت له تذكير قبل كده مش هيتبعت له تاني.`
+                          : `${msg.remind.count} messages will go out. Anyone already reminded for this visit is skipped.`}
+                      </p>
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          disabled={sendingReminders}
+                          onClick={() => void handleReminders(msg.remind!, "send")}
+                          className="rounded-lg bg-ink-slab px-3 py-1.5 text-[12px] font-bold text-white disabled:opacity-50 active:scale-[0.98] transition-transform"
+                        >
+                          {sendingReminders ? (isAr ? "جاري الإرسال…" : "Sending…") : isAr ? `ابعت ${msg.remind.count} تذكير` : `Send ${msg.remind.count} reminders`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sendingReminders}
+                          onClick={() => void handleReminders(msg.remind!, "cancel")}
+                          className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] font-bold text-ink-body disabled:opacity-50"
+                        >
+                          {isAr ? "إلغاء" : "Cancel"}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

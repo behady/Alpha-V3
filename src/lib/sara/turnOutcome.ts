@@ -62,6 +62,8 @@ export type SaraOutcome = "ready" | "read" | "deep" | "none" | "action" | "talk"
 export const READY_TOOLS = new Set([
   "money_day",
   "who_owes",
+  "patient_file",
+  "schedule",
   "run_report",
   "payment_changes",
   "generate_financial_summary",

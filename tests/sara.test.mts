@@ -8,6 +8,8 @@
 //   4. A money summary that disagrees with the Finance page (placeholder zeros, treatment rows).
 //   5. A debt list that disagrees with the Outstanding Balances report.
 //   6. A report digest that carries the whole table instead of its first rows.
+//   7. A schedule or patient-file answer that counts a cancelled visit, or shows a screen the asker lacks.
+//   8. A reminder round reported as sent when it was not.
 //
 // Run with tsx: npm run test:sara
 import assert from "node:assert/strict";
@@ -21,6 +23,9 @@ import type { ReportDoc } from "../src/lib/reports/documents";
 import { paymentChanges, paymentChangesDigest, paymentChangesPdfSections } from "../src/lib/sara/paymentChanges";
 import { outcomeOf } from "../src/lib/sara/turnOutcome";
 import { reportHtml } from "../src/lib/sara/printTables";
+import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfSections } from "../src/lib/sara/schedule";
+import { buildPatientFile, findLookalikes, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
+import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
 
 let checks = 0;
 function ok(condition: unknown, message: string) {
@@ -302,5 +307,119 @@ const html = reportHtml({ title: "Who owes <b>", subtitle: "2026-11-28", languag
 ok(!html.includes("<script>alert(1)</script>") && html.includes("&lt;script&gt;"), "a patient name is never markup");
 ok(html.includes("Who owes &lt;b&gt;") && html.includes("a &amp; b") && html.includes("Alpha &quot;Dental&quot;"), "title, note and clinic name are escaped too");
 ok(html.includes('dir="rtl"') && html.includes('class="num">4,000'), "Arabic pages read right to left and figures are set as figures");
+
+// --- 10. The schedule ---------------------------------------------------------------------------------
+
+const APPTS = [
+  { id: "a1", date: "2026-11-29", time: "09:00", patientId: "p1", patientName: "Mona", doctor: "Dr. Omar Sherif", serviceName: "Filling", status: "Confirmed" },
+  { id: "a2", date: "2026-11-29", time: "10:00", patientId: "p2", patientName: "Hany", doctor: "Dr. Omar Sherif", serviceName: "Crown", status: "Scheduled" },
+  { id: "a3", date: "2026-11-29", time: "11:00", patientId: "p3", patientName: "Rana", doctor: "Dr. Youssef Kamal", serviceName: "Scaling", status: "Cancelled" },
+  { id: "a4", date: "2026-11-29", time: "12:00", patientId: "p4", patientName: "Laila", doctor: "Dr. Youssef Kamal", services: [{ serviceName: "Consultation" }, { serviceName: "X-ray" }], status: "" },
+  { id: "a5", date: "2026-11-28", time: "09:30", patientId: "p5", patientName: "Tarek", doctor: "Dr. Omar Sherif", status: "No Show" },
+  { id: "a6", date: "2026-11-28", time: "14:00", patientId: "p6", patientName: "Dina", doctor: "Dr. Omar Sherif", status: "Checked In" },
+  { id: "a7", date: "2026-11-28", time: "16:00", patientId: "p7", patientName: "Ahmed", doctor: "Dr. Omar Sherif", status: "Confirmed" },
+  { id: "a8", date: "2026-11-28", time: "17:00", patientId: "p8", patientName: "Sara", doctor: "Dr. Youssef Kamal", status: "Completed" },
+  { id: "a9", date: "2026-12-05", time: "10:00", patientId: "p1", patientName: "Mona", doctor: "Dr. Omar Sherif", status: "Scheduled" },
+];
+
+const tomorrow = buildSchedule({ appointments: APPTS, startDate: "2026-11-29", endDate: "2026-11-29", filter: "all" });
+eq(tomorrow.counts, { booked: 3, confirmed: 1, notConfirmed: 2, inClinic: 0, completed: 0, cancelled: 1, noShow: 0 }, "a cancelled appointment is counted as cancelled, never as booked");
+eq(tomorrow.lines.map((l) => l.patient), ["Mona", "Hany", "Laila"], "the day's list is in time order and leaves the cancelled one out");
+eq(tomorrow.lines[2].service, "Consultation, X-ray", "an appointment with several services names them all");
+eq(buildSchedule({ appointments: APPTS, startDate: "2026-11-29", endDate: "2026-11-29", filter: "unconfirmed" }).lines.map((l) => l.id), ["a2", "a4"], "not confirmed = Scheduled or no status; confirmed and cancelled are left out");
+eq(buildSchedule({ appointments: APPTS, startDate: "2026-11-23", endDate: "2026-11-29", filter: "no_show" }).lines.map((l) => l.patient), ["Tarek"], "who did not show up this week");
+eq(buildSchedule({ appointments: APPTS, startDate: "2026-11-23", endDate: "2026-11-29", filter: "cancelled" }).lines.map((l) => l.patient), ["Rana"], "who cancelled this week");
+eq(buildSchedule({ appointments: APPTS, startDate: "2026-11-23", endDate: "2026-11-29", filter: "all" }).counts.booked, 7, "the week's count leaves out next week's appointment and the cancelled one");
+eq(buildSchedule({ appointments: APPTS, startDate: "2026-11-29", endDate: "2026-11-29", filter: "all", dentist: "omar" }).lines.map((l) => l.patient), ["Mona", "Hany"], "'omar' finds Dr. Omar Sherif's appointments only");
+ok(sameDentist("Dr. Omar Sherif", "د. Omar Sherif") && !sameDentist("Dr. Omar Sherif", "Youssef") && !sameDentist("", "omar"), "dentist names match without the title, and an empty name matches nobody");
+
+const next = buildSchedule({ appointments: APPTS, startDate: "2026-11-28", endDate: "2026-11-28", filter: "next", dentist: "Dr. Omar Sherif", today: "2026-11-28", nowTime: "15:00" });
+eq(next.lines.map((l) => l.patient), ["Dina", "Ahmed"], "next patient: the one already waiting comes first, then the next booked; the no-show is not next");
+eq(buildSchedule({ appointments: APPTS, startDate: "2026-11-28", endDate: "2026-11-28", filter: "next", today: "2026-11-28", nowTime: "18:00" }).lines.filter((l) => l.status !== "Checked In").length, 0, "after the last appointment nobody new is next");
+ok(isUnconfirmed("Scheduled") && isUnconfirmed("") && !isUnconfirmed("Confirmed") && !isUnconfirmed("Checked In") && !isUnconfirmed("Cancelled"), "what counts as not confirmed");
+
+const manyAppts = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, date: "2026-11-30", time: `${String(8 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`, patientName: `Patient ${i}`, doctor: "Dr. A", status: "Scheduled" }));
+const bigDay = buildSchedule({ appointments: manyAppts, startDate: "2026-11-30", endDate: "2026-11-30", filter: "all" });
+const bigDigest = scheduleDigest(bigDay);
+ok(bigDigest.lines.length === 15 && bigDigest.matching === 40 && bigDigest.moreInPdf === true, "the model sees 15 lines of a 40-appointment day and is told the rest is in the PDF");
+ok(JSON.stringify(bigDigest).length < 4000, "a full day's digest stays small");
+eq(schedulePdfSections(bigDay, false)[1].rows?.length, 40, "the PDF carries every appointment");
+ok(schedulePdfSections(bigDay, true)[1].heading === "المواعيد", "Arabic headings on an Arabic PDF");
+
+// --- 11. One patient's file -------------------------------------------------------------------------
+
+const PATIENT = { id: "p1", name: "Hany Wagdy", fileId: "PT-1019", phone: "+201000000119", gender: "Male", dateOfBirth: "1959-12-14", allergies: "Penicillin", medicalHistory: "Hypertension", source: "Google", defaultPayerId: "axa", insurance: { "metlife-egypt": { memberNumber: "ML-1234" } }, teethData: { "36": { statuses: ["filling"], notes: "old amalgam" } } };
+const P_APPTS = [
+  { id: "x1", patientId: "p1", date: "2026-11-20", time: "16:00", doctor: "Dr. Omar Sherif", serviceName: "Root Canal", status: "Completed" },
+  { id: "x2", patientId: "p1", date: "2026-12-03", time: "17:30", doctor: "Dr. Omar Sherif", serviceName: "Crown", status: "Scheduled" },
+  { id: "x3", patientId: "p1", date: "2026-12-10", time: "12:00", doctor: "Dr. Omar Sherif", serviceName: "Check", status: "Cancelled" },
+  { id: "x4", patientId: "p1", date: "2026-10-01", time: "10:00", doctor: "Dr. Youssef Kamal", serviceName: "Consultation", status: "No Show" },
+];
+const P_NOTES = [
+  { patientId: "p1", date: "2026-11-20", completedDate: "2026-11-20", procedure: "Root Canal", tooth: "36", doctor: "Dr. Omar Sherif", status: "Completed", cost: 3000, payerId: "metlife-egypt", payerName: "MetLife Egypt" },
+  { patientId: "p1", date: "2026-11-20", procedure: "Zirconia Crown", tooth: "36", doctor: "Dr. Omar Sherif", status: "Planned", cost: 5000 },
+  { patientId: "p1", date: "2026-11-01", procedures: ["Scaling", "Polishing"], doctor: "Dr. Youssef Kamal", status: "Completed", cost: 600 },
+  { patientId: "p1", date: "2026-11-02", procedure: "Whitening", doctor: "Dr. Omar Sherif", status: "Cancelled", cost: 2000 },
+];
+const P_LEDGER = [
+  { type: "procedure", patientId: "p1", patientName: "Hany Wagdy", date: "2026-11-20", cost: 3000, amount: 0 },
+  { type: "procedure", patientId: "p1", patientName: "Hany Wagdy", date: "2026-11-01", cost: 600, amount: 0 },
+  { type: "payment", patientId: "p1", date: "2026-11-20", amount: 2000, method: "cash", addedBy: "Mariam" },
+  { type: "payment", patientId: "p1", date: "2026-11-01", amount: 600, method: "visa", addedBy: "Mariam" },
+];
+const ALL_SCREENS = { appointments: true, clinical: true };
+
+const file = buildPatientFile({ patient: PATIENT, appointments: P_APPTS, notes: P_NOTES, ledger: P_LEDGER, today: "2026-11-28", sees: ALL_SCREENS, tooth: "36" });
+eq(file.lastVisit?.date, "2026-11-20", "last visit is the latest day they were seen, not the no-show");
+eq(file.lastVisit?.done, ["Root Canal (tooth 36)"], "and what was done that day, with the tooth");
+eq([file.nextAppointment?.date, file.nextAppointment?.time], ["2026-12-03", "17:30"], "next appointment skips the cancelled one");
+eq(file.treatmentLeft.map((t) => t.procedure), ["Zirconia Crown"], "treatment left = planned or ongoing; a cancelled plan is not left");
+eq(file.treatmentDone.map((t) => t.procedure), ["Root Canal", "Scaling, Polishing"], "treatment done, newest first");
+eq([file.money.charged, file.money.paid, file.money.owes], [3600, 2600, 1000], "charged, paid and still owed");
+eq(file.money.payments.map((p) => p.method), ["Cash", "Card"], "payments carry their method in the Finance page's words");
+eq(file.age, 66, "age counts whether the birthday has passed this year");
+eq(file.insurance, [{ payer: "MetLife Egypt", memberNumber: "ML-1234" }, { payer: "axa", memberNumber: "" }], "insurance cards and the default payer, named where the file knows the name");
+eq(file.dentist.usual, "Dr. Omar Sherif", "the dentist on most of their treatments and visits");
+eq([file.tooth?.chart, file.tooth?.treatments.length], ["filling — old amalgam", 2], "one tooth: the chart mark and every treatment on it");
+eq(file.missing, [], "a complete file has nothing missing");
+eq(file.lookalikes, null, "duplicates are only looked for when asked");
+
+const blankFile = buildPatientFile({ patient: { id: "p9", name: "New Patient" }, appointments: [], notes: [], ledger: [], today: "2026-11-28", sees: ALL_SCREENS });
+ok(blankFile.missing.length === 5 && blankFile.lastVisit === null && blankFile.nextAppointment === null && blankFile.money.owes === 0, "an empty file says what is missing and invents nothing");
+const blankDigest = patientFileDigest(blankFile);
+ok(blankDigest.lastVisit === "No visit on file" && blankDigest.allergies === "Nothing recorded" && blankDigest.insurance === "No insurance on file", "the model is told 'nothing recorded', never left to guess");
+
+const hidden = buildPatientFile({ patient: PATIENT, appointments: P_APPTS, notes: P_NOTES, ledger: P_LEDGER, today: "2026-11-28", sees: { appointments: false, clinical: false }, tooth: "36" });
+ok(hidden.visits.length === 0 && hidden.treatmentLeft.length === 0 && hidden.treatmentDone.length === 0 && hidden.tooth === null && hidden.leftOut.length === 2, "screens the asker does not have are left out and named");
+eq(hidden.money.owes, 1000, "the patient's balance is on the patient file itself");
+
+const others = [
+  { id: "p1", name: "Hany Wagdy", phone: "+201000000119" },
+  { id: "p2", name: "hany  wagdy", phone: "01111111111", fileId: "PT-2" },
+  { id: "p3", name: "Someone Else", phone: "01000000119", fileId: "PT-3" },
+  { id: "p4", name: "Unrelated", phone: "01222222222" },
+];
+eq(findLookalikes(PATIENT, others).map((l) => [l.id, l.why]), [["p2", "same name"], ["p3", "same phone"]], "registered twice: same name, or the same phone with or without the country code; never the file itself");
+
+const longFile = buildPatientFile({ patient: PATIENT, appointments: [], notes: Array.from({ length: 30 }, (_, i) => ({ patientId: "p1", date: `2026-10-${String(1 + (i % 28)).padStart(2, "0")}`, procedure: `Filling ${i}`, status: "Completed", cost: 500, teethData: "x".repeat(5000) })), ledger: [], today: "2026-11-28", sees: ALL_SCREENS });
+const longDigest = patientFileDigest(longFile);
+ok(longDigest.treatmentDone.lines.length === 8 && longDigest.treatmentDone.count === 30 && longDigest.moreInPdf === true, "a long history reaches the model as its first 8 lines");
+ok(JSON.stringify(longDigest).length < 4000 && !JSON.stringify(patientFileDigest(file)).includes("teethData"), "the digest stays small and never carries the tooth chart");
+ok(patientFilePdfSections(longFile, false).some((s) => s.heading === "Treatment done" && s.rows?.length === 30), "the statement PDF carries every treatment");
+ok(patientFilePdfSections(file, true)[0].heading === "المريض", "Arabic statement headings");
+
+// --- 12. The reminder card ---------------------------------------------------------------------------
+
+let tally: ReminderTally = { sent: 0, queued: 0, failed: 0, skipped: {} };
+for (const r of [{ status: "sent" }, { status: "sent" }, { status: "skipped", reason: "already_sent" }, { status: "skipped", reason: "patient_opted_out" }, { status: "failed", reason: "missing_phone" }, { status: "queued" }, { status: "failed" }, null]) {
+  tally = tallyReminder(tally, r);
+}
+eq(tally, { sent: 2, queued: 1, failed: 2, skipped: { already_sent: 1, patient_opted_out: 1, missing_phone: 1 } }, "each appointment's outcome is counted once; a lost request counts as failed");
+const said = reminderSummary(tally, false);
+ok(said.includes("sent to 2 of 8") && said.includes("already reminded") && said.includes("no phone number") && said.includes("2 failed"), "the summary says exactly how many went and why the others did not");
+ok(reminderSummary({ sent: 0, queued: 0, failed: 0, skipped: { patient_automation_disabled: 3 } }, false).startsWith("No reminder was sent"), "nothing sent is never reported as sent");
+ok(reminderSummary(tally, true).includes("اتبعت التذكير لـ 2 من 8"), "and in Arabic");
+eq(outcomeOf({ tools: ["find_patient", "patient_file"], noAnswer: false, deep: false, acted: false }), "ready", "a patient-file answer is logged as a ready answer");
+eq(outcomeOf({ tools: ["schedule"], noAnswer: false, deep: false, acted: false }), "ready", "a schedule answer is logged as a ready answer");
 
 console.log(`sara: ${checks} checks passed`);

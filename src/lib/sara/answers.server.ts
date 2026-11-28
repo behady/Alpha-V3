@@ -16,6 +16,8 @@ import { LEDGER_AUDIT_COLLECTION } from "@/lib/server/ledgerAuditWrite";
 import { buildMoneyDay, type MoneyDay } from "./cashAnswer";
 import { buildDebts, type DebtFilter, type Debts } from "./debts";
 import { paymentChanges, type PaymentChange } from "./paymentChanges";
+import { buildPatientFile, type FileAccess, type PatientFile } from "./patientFile";
+import { buildSchedule, type Schedule, type ScheduleFilter } from "./schedule";
 
 type Row = Record<string, unknown> & { id: string };
 type Snap = { docs: { id: string; data: () => Record<string, unknown> }[] };
@@ -99,4 +101,90 @@ export async function answerWhoOwes(args: { clinicId: string; today: string; fil
 export async function answerPaymentChanges(args: { clinicId: string; startDate: string; endDate: string }): Promise<PaymentChange[]> {
   const snap = await adminClinicCollection(args.clinicId, LEDGER_AUDIT_COLLECTION).where("date", ">=", args.startDate).where("date", "<=", args.endDate).get();
   return paymentChanges(rows(snap));
+}
+
+export type ScheduleAnswer = { ok: true; schedule: Schedule; branchLabel: string } | { ok: false; error: string };
+
+/**
+ * Appointments for a day or a period, for the branch on screen.
+ *
+ * Branch rule as for money: someone limited to certain branches sees only those. `mine` narrows
+ * to the asker's own appointments ("who is my next patient"): their name is read from their staff
+ * record, never taken from the chat.
+ */
+export async function answerSchedule(args: {
+  clinicId: string;
+  uid: string;
+  role: string | null | undefined;
+  startDate: string;
+  endDate: string;
+  filter: ScheduleFilter;
+  dentist?: string;
+  mine?: boolean;
+  branchId?: unknown;
+  today: string;
+  nowTime: string;
+}): Promise<ScheduleAnswer> {
+  const { clinicId, startDate, endDate } = args;
+  const [apptSnap, locations] = await Promise.all([
+    adminClinicCollection(clinicId, "appointments").where("date", ">=", startDate).where("date", "<=", endDate).get(),
+    adminClinicDoc(clinicId, "settings", LOCATIONS_DOC).get(),
+  ]);
+  const branches = parseClinicBranches(locations.exists ? locations.data() : null);
+  let appointments = rows(apptSnap);
+  let branchLabel = "";
+
+  const sent = typeof args.branchId === "string" ? args.branchId : "";
+  if (branches.length > 0) {
+    const allowed = isFullAccessRole(args.role) ? branches : await allowedFor(clinicId, args.uid, branches);
+    if (sent) {
+      const branch = allowed.find((b) => b.id === sent);
+      if (!branch) return { ok: false, error: "This person cannot see that branch's appointments. Tell them so plainly." };
+      appointments = appointments.filter((r) => rowInScope(r, sent));
+      branchLabel = branch.name;
+    } else if (allowed.length < branches.length) {
+      const ids = new Set(allowed.map((b) => b.id));
+      appointments = appointments.filter((r) => typeof r.branchId === "string" && ids.has(r.branchId));
+      branchLabel = allowed.map((b) => b.name).join(", ");
+    }
+  }
+
+  let dentist = String(args.dentist || "").trim();
+  if (!dentist && args.mine) {
+    const me = await adminClinicCollection(clinicId, "staff").where("uid", "==", args.uid).limit(1).get();
+    dentist = String(me.docs[0]?.data()?.name || "").trim();
+    if (!dentist) return { ok: false, error: "This person has no staff record with a name, so their own appointments cannot be picked out. Ask which dentist they mean." };
+  }
+
+  return { ok: true, schedule: buildSchedule({ appointments, startDate, endDate, filter: args.filter, dentist, today: args.today, nowTime: args.nowTime }), branchLabel };
+}
+
+/**
+ * One patient's file. Reads only that patient's own records; the whole patient list is read (three
+ * fields each) only for "is this patient registered twice".
+ */
+export async function answerPatientFile(args: { clinicId: string; patientId: string; today: string; sees: FileAccess; tooth?: string; duplicates?: boolean }): Promise<PatientFile | null> {
+  const { clinicId, patientId, sees } = args;
+  const col = (name: string) => adminClinicCollection(clinicId, name);
+  const none = Promise.resolve({ docs: [] } as Snap);
+
+  const [patientSnap, apptSnap, notesSnap, ledgerSnap, othersSnap] = await Promise.all([
+    col("patients").doc(patientId).get(),
+    sees.appointments ? col("appointments").where("patientId", "==", patientId).get() : none,
+    sees.clinical ? col("clinical_notes").where("patientId", "==", patientId).get() : none,
+    col("ledger").where("patientId", "==", patientId).get(),
+    args.duplicates ? col("patients").select("name", "phone", "fileId").get() : none,
+  ]);
+  if (!patientSnap.exists) return null;
+
+  return buildPatientFile({
+    patient: { id: patientId, ...(patientSnap.data() as Record<string, unknown>) },
+    appointments: rows(apptSnap as Snap),
+    notes: rows(notesSnap as Snap),
+    ledger: live(rows(ledgerSnap as Snap)),
+    today: args.today,
+    sees,
+    tooth: args.tooth,
+    ...(args.duplicates ? { otherPatients: rows(othersSnap as Snap) } : {}),
+  });
 }
