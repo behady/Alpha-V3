@@ -11,6 +11,7 @@
 //   7. A schedule or patient-file answer that counts a cancelled visit, or shows a screen the asker lacks.
 //   8. A reminder round reported as sent when it was not.
 //   9. A booking written on a guess: a past day, no dentist, or a clash nobody was shown.
+//  10. Lab, insurance, stock, leads and price answers that disagree with their own pages' rules.
 //
 // Run with tsx: npm run test:sara
 import assert from "node:assert/strict";
@@ -28,6 +29,15 @@ import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfS
 import { buildPatientFile, findLookalikes, matchPatients, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
 import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
 import { bookingWarnings, checkBookingAsk } from "../src/lib/sara/bookingCheck";
+import { buildLabAnswer, labDigest, labPdfSections, type LabFilter } from "../src/lib/sara/labAnswer";
+import type { LabCase } from "../src/lib/labCases";
+import type { LabPayment } from "../src/lib/labAccounts";
+import { approvalsDigest, buildApprovals, type ApprovalFilter } from "../src/lib/sara/approvalsAnswer";
+import type { InsuranceClaim } from "../src/lib/insurance/claims";
+import { buildLeadsAnswer } from "../src/lib/sara/leadsAnswer";
+import { buildStockAnswer } from "../src/lib/sara/stockAnswer";
+import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockVariant } from "../src/lib/stock/types";
+import { buildPriceAnswer, nameMatches } from "../src/lib/sara/priceAnswer";
 
 let checks = 0;
 function ok(condition: unknown, message: string) {
@@ -473,5 +483,92 @@ const DAY = [
 const clash = bookingWarnings({ sameDay: DAY, patientId: "p1", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "05:30 PM", duration: 30 });
 ok(clash.length === 2 && clash[0].includes("already has an appointment at that time (Ahmed)") && clash[1].includes("already has an appointment that day at 10:00 AM"), "the card says the dentist is busy, and that the patient is already booked that day; a cancelled slot blocks nothing");
 eq(bookingWarnings({ sameDay: DAY, patientId: "p9", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "07:00 PM", duration: 30 }), [], "a free time for a patient with no other visit has no warning");
+
+// --- 14. The lab board -------------------------------------------------------------------------------
+
+const LAB = [
+  { id: "c1", code: "NSR-1", status: "at_lab", dueDate: "2026-11-20", sentAt: "2026-11-10", labId: "l1", labName: "Madina", patientId: "p1", patientName: "Mona", workDescription: "Zirconia crown", agreedPrice: 1500 },
+  { id: "c2", code: "NSR-2", status: "at_lab", dueDate: "2026-11-29", sentAt: "2026-11-22", labId: "l1", labName: "Madina", patientId: "p2", patientName: "Hany", workDescription: "E.max veneer", agreedPrice: 2000 },
+  { id: "c3", code: "NSR-3", status: "back", dueDate: "2026-11-15", sentAt: "2026-10-30", labId: "l2", labName: "Nile", patientId: "p3", patientName: "Rana", workDescription: "Denture", agreedPrice: 2200 },
+  { id: "c4", code: "NSR-4", status: "back", dueDate: "2026-11-18", sentAt: "2026-10-20", labId: "l1", labName: "Madina", patientId: "p4", patientName: "Laila", workDescription: "PFM crown", agreedPrice: 900 },
+  { id: "c5", code: "NSR-5", status: "fitted", dueDate: "2026-10-10", sentAt: "2026-10-01", labId: "l1", labName: "Madina", patientId: "p1", patientName: "Mona", workDescription: "PFM crown", agreedPrice: 1000 },
+  { id: "c6", code: "NSR-6", status: "cancelled", dueDate: "2026-11-01", sentAt: "2026-10-25", labId: "l2", labName: "Nile", patientId: "p5", patientName: "Tarek", workDescription: "Bridge", agreedPrice: 3000 },
+] as unknown as LabCase[];
+const labOn = (filter: LabFilter, extra: Record<string, unknown> = {}) => buildLabAnswer({ cases: LAB, today: "2026-11-28", filter, ...extra });
+
+eq(labOn("out").lines.map((l) => l.code), ["NSR-1", "NSR-2"], "out = physically at the lab; back, fitted and cancelled are not out");
+eq(labOn("late").lines.map((l) => [l.code, l.daysLate]), [["NSR-1", 8]], "late = at the lab past its due date; a case that is back is never late");
+eq(labOn("due", { date: "2026-11-29" }).lines.map((l) => l.code), ["NSR-2"], "what is due back tomorrow");
+eq(labOn("waiting").lines.map((l) => l.code), ["NSR-3", "NSR-4"], "back at the clinic and not fitted");
+eq(labOn("unbooked", { bookedPatientIds: new Set(["p3"]) }).lines.map((l) => l.patient), ["Laila"], "arrived with no appointment: the patient who is booked is left out");
+eq(labOn("patient", { patientId: "p1" }).lines.map((l) => l.code), ["NSR-1", "NSR-5"], "one patient's cases, the open one first");
+eq(labOn("by_lab", { startDate: "2026-10-01", endDate: "2026-10-31" }).perLab, [{ lab: "Madina", cases: 2, value: 1900 }, { lab: "Nile", cases: 1, value: 2200 }], "cases sent to each lab in a month; a cancelled case is not counted");
+const owed = buildLabAnswer({ cases: LAB, payments: [{ id: "x", labId: "l1", amount: 1000 }] as unknown as LabPayment[], labs: [{ id: "l1", name: "Madina" }, { id: "l2", name: "Nile" }], today: "2026-11-28", filter: "owed" });
+eq(owed.accounts.map((a) => [a.labName, a.outstanding, a.committed]), [["Madina", 900, 3500], ["Nile", 2200, 0]], "owed = work that is back or fitted minus payments; work still at the lab is coming, not owed");
+eq(labOn("out").board, { atLab: 2, late: 1, waitingForPatient: 2, open: 4 }, "the board's counts go with every answer");
+ok(JSON.stringify(labDigest(labOn("patient", { patientId: "nobody" }))).includes("no lab case on file"), "a patient with no lab case is said plainly, not searched for again");
+ok(labPdfSections(labOn("out"), true)[0].heading === "حالات المعمل", "Arabic lab PDF headings");
+
+// --- 15. Insurance approvals --------------------------------------------------------------------------
+
+const claim = (over: Record<string, unknown>): InsuranceClaim =>
+  ({ id: "k", payerId: "metlife", insurer: "metlife", approvalNumber: "A1", approvalDate: "2026-11-01", status: "approved", treatedDate: null, patientId: "p1", patientName: "Mona", paperPatientName: "MONA", metlife: {}, lines: [{ code: "D1" }], totals: { requested: 500, approved: 400, patientShare: 100 }, dentists: {}, lineStatus: {}, shareCollected: null, ledgerIds: {}, insurerPaid: null, lineDates: {}, removedLines: {}, finishedDate: null, workMonths: [], sheetMonth: null, shareDiscounts: {}, ...over }) as unknown as InsuranceClaim;
+const CLAIMS = [
+  claim({ id: "k1", approvalNumber: "A1", metlife: { validUntil: "2026-12-02" } }),
+  claim({ id: "k2", approvalNumber: "A2", status: "treated", treatedDate: "2026-11-10", lineStatus: { 0: "Ongoing" }, patientName: "Hany" }),
+  claim({ id: "k3", approvalNumber: "A3", status: "treated", treatedDate: "2026-11-12", lineDates: { 0: "2026-11-12" }, patientName: "Rana" }),
+  claim({ id: "k4", approvalNumber: "A4", status: "sent", treatedDate: "2026-11-05", lineDates: { 0: "2026-11-05" }, patientName: "Laila", payerId: "axa" }),
+  claim({ id: "k5", approvalNumber: "A5", status: "cancelled", patientName: "Tarek" }),
+  claim({ id: "k6", approvalNumber: "A6", metlife: { validUntil: "2026-11-20" }, patientName: "Dina" }),
+];
+const PAYERS = [{ id: "metlife", name: "MetLife Egypt" }, { id: "axa", name: "AXA" }];
+const appr = (filter: ApprovalFilter, extra: Record<string, unknown> = {}) => buildApprovals({ claims: CLAIMS, payers: PAYERS, today: "2026-11-28", filter, ...extra });
+
+eq(appr("waiting").lines.map((l) => l.approvalNumber).sort(), ["A1", "A2", "A6"], "waiting = approved and not treated, or treated with a service still open; finished, sent and cancelled are not waiting");
+eq(appr("expiring").lines.map((l) => [l.approvalNumber, l.daysLeft]), [["A6", -8], ["A1", 4]], "expiring: the one already past comes first, then the one inside the week");
+eq(appr("expiring").noExpiryDate, 1, "an open approval with no date on the paper is counted, not guessed");
+const novSheet = appr("month", { month: "2026-11" });
+eq(novSheet.lines.map((l) => [l.approvalNumber, l.state]).sort(), [["A3", "Treated, not sent"], ["A4", "Sent to the company"]], "a month's sheet holds the approvals finished in it; one still in progress is not on it");
+ok(String(approvalsDigest(novSheet).sheetSent).startsWith("Partly: 1 of 2"), "did the sheet go out: partly, and how many");
+eq(appr("month", { month: "2026-11", company: "axa" }).totals.approved, 400, "one company's sheet and what it approved");
+ok(String(approvalsDigest(appr("month", { month: "2026-09" })).sheetSent).startsWith("No approvals"), "an empty month says so");
+
+// --- 16. Leads, stock, prices -------------------------------------------------------------------------
+
+const NOW = Date.parse("2026-11-28T10:00:00Z");
+const at = (iso: string) => ({ _seconds: Date.parse(iso) / 1000 });
+const LEADS = [
+  { name: "New one", stage: "new", createdAt: at("2026-11-25T10:00:00Z"), source: "Facebook" },
+  { name: "Contacted", stage: "new", createdAt: at("2026-11-20T10:00:00Z"), firstContactedAt: at("2026-11-20T11:00:00Z") },
+  { name: "Call back", stage: "contacted", createdAt: at("2026-11-10T10:00:00Z"), firstContactedAt: at("2026-11-10T11:00:00Z"), followUpDate: "2026-11-27" },
+  { name: "Later", stage: "contacted", createdAt: at("2026-11-10T10:00:00Z"), firstContactedAt: at("2026-11-10T11:00:00Z"), followUpDate: "2026-12-05" },
+  { name: "Booked", stage: "booked", createdAt: at("2026-11-01T10:00:00Z") },
+  { name: "Twin", stage: "new", createdAt: at("2026-11-26T10:00:00Z"), duplicateOfLeadId: "x" },
+];
+eq(buildLeadsAnswer({ leads: LEADS, filter: "unanswered", today: "2026-11-28", nowMs: NOW }).lines.map((l) => [l.name, l.waitingDays]), [["New one", 3]], "nobody replied = still new with no first contact; a duplicate and a contacted lead are left out");
+eq(buildLeadsAnswer({ leads: LEADS, filter: "followup", today: "2026-11-28", nowMs: NOW }).lines.map((l) => l.name), ["Call back"], "follow-ups due today or earlier, not next week's");
+
+const CUPBOARD = {
+  items: [{ id: "i1", nameEn: "Glove", nameAr: "جوانتي", unit: "box" }, { id: "i2", nameEn: "Composite", nameAr: "", unit: "syringe" }] as unknown as StockItem[],
+  variants: [{ id: "v1", itemId: "i1", brand: "Top Glove", product: "Latex", spec: "M", isGeneric: false, warnAt: 2, supplier: "Kandil", lastPrice: 120 }, { id: "v2", itemId: "i2", brand: "3M", product: "Filtek", spec: "A2", isGeneric: false, warnAt: 1 }] as unknown as StockVariant[],
+  lines: [{ id: "s1", variantId: "v1", itemId: "i1", drawerId: "d1", qty: 3 }, { id: "s2", variantId: "v1", itemId: "i1", drawerId: "d2", qty: 2 }, { id: "s3", variantId: "v2", itemId: "i2", drawerId: "d1", qty: 1 }] as unknown as StockLine[],
+  drawers: [{ id: "d1", roomEn: "Room 1", code: "R1-A1" }, { id: "d2", roomEn: "Store", code: "ST-1" }] as unknown as StockDrawer[],
+};
+eq(buildStockAnswer({ ...CUPBOARD, filter: "item", query: "gloves" }).rows.map((r) => [r.name, r.onHand, r.where]), [["Glove — Top Glove Latex M", 5, "Room 1 R1-A1, Store ST-1"]], "how many gloves: added up across drawers, found by the plural, with where they are kept");
+eq(buildStockAnswer({ ...CUPBOARD, filter: "low" }).rows.map((r) => r.name), ["Composite — 3M Filtek A2"], "low = at or under its warning level across every drawer");
+eq(buildStockAnswer({ ...CUPBOARD, filter: "used", startDate: "2026-10-01", endDate: "2026-10-31", uses: [{ date: "2026-10-05", variantId: "v2" }, { date: "2026-10-09", variantId: "v2" }, { date: "2026-11-02", variantId: "v2" }] as unknown as StockUse[] }).used, [{ name: "Composite — 3M Filtek A2", times: 2 }], "used in a month, not the month after");
+eq(buildStockAnswer({ ...CUPBOARD, filter: "spend", startDate: "2026-10-01", endDate: "2026-10-31", deliveries: [{ date: "2026-10-27", supplier: "DentaCarts", total: 5110 }, { date: "2026-11-03", supplier: "Kandil", total: 900 }] as unknown as StockDelivery[] }).spend, { total: 5110, deliveries: 1, bySupplier: [{ supplier: "DentaCarts", total: 5110, deliveries: 1 }] }, "spent on deliveries in the month");
+const oldList = buildStockAnswer({ items: [], variants: [], lines: [], drawers: [], legacy: [{ name: "Face Masks", stock: 4, minStock: 10, unit: "box" }, { name: "Gloves", stock: 30, minStock: 10 }], filter: "low" });
+ok(oldList.source === "inventory list" && oldList.rows.length === 1 && oldList.rows[0].name === "Face Masks", "a clinic with no cupboard is answered from its inventory list, by its own minimum");
+
+const SERVICES = [{ name: "Zirconia Crown", price: 5000, prices: { "payer-metlife": 3500 } }, { name: "PFM Crown", price: 3000, prices: {} }, { name: "Composite Filling", price: 800, prices: { "payer-metlife": 200 } }];
+const PRICE_PAYERS = [{ id: "metlife", name: "MetLife Egypt", priceListId: "payer-metlife", format: "metlife" }, { id: "gasco", name: "GASCO", priceListId: "payer-gasco" }];
+const crown = buildPriceAnswer({ services: SERVICES, lists: [], payers: PRICE_PAYERS, service: "zirconia crowns", company: "metlife" });
+eq(crown.matches.map((m) => [m.service, m.standard, m.companyPrice]), [["Zirconia Crown", 5000, 3500]], "a crown on MetLife's list: its list price beside the standard one");
+ok(crown.note.includes("written on each approval"), "an insurer that works by approvals has no fixed patient/company split to quote");
+eq(buildPriceAnswer({ services: SERVICES, lists: [], payers: PRICE_PAYERS, service: "pfm crown", company: "gasco" }).matches[0].companyPrice, null, "not priced on that company's list is said as such, never guessed");
+ok(!buildPriceAnswer({ services: SERVICES, lists: [], payers: PRICE_PAYERS, service: "crown", company: "axa" }).companyFound, "a company that is not set up is not invented");
+ok(nameMatches("Composite Filling", "fillings composite") && !nameMatches("Composite Filling", "amalgam"), "treatment names match in any word order");
+for (const tool of ["lab_work", "insurance_approvals", "stock_status", "leads_waiting", "treatment_price"]) eq(outcomeOf({ tools: [tool], noAnswer: false, deep: false, acted: false }), "ready", `${tool} is logged as a ready answer`);
 
 console.log(`sara: ${checks} checks passed`);

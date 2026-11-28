@@ -28,6 +28,8 @@ import { buildApprovals, type ApprovalFilter, type Approvals } from "./approvals
 import { buildLeadsAnswer, type LeadFilter, type LeadsAnswer } from "./leadsAnswer";
 import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockVariant } from "@/lib/stock/types";
 import { buildStockAnswer, type StockAnswer, type StockFilter } from "./stockAnswer";
+import { PRICE_LISTS_DOC, parsePriceLists } from "@/lib/priceLists";
+import { buildPriceAnswer, type PriceAnswer } from "./priceAnswer";
 
 type Row = Record<string, unknown> & { id: string };
 type Snap = { docs: { id: string; data: () => Record<string, unknown> }[] };
@@ -395,5 +397,22 @@ export async function answerStock(args: { clinicId: string; filter: StockFilter;
     query: args.query,
     startDate: args.startDate,
     endDate: args.endDate,
+  });
+}
+
+/** A treatment's price on the standard list and on a company's list. Four fields per treatment are read. */
+export async function answerPrice(args: { clinicId: string; service: string; company?: string }): Promise<PriceAnswer> {
+  const { clinicId } = args;
+  const [services, listsSnap, payersSnap] = await Promise.all([
+    adminClinicCollection(clinicId, "services").select("name", "price", "prices", "listId").get(),
+    adminClinicDoc(clinicId, "settings", PRICE_LISTS_DOC).get(),
+    adminClinicDoc(clinicId, "settings", "payers").get(),
+  ]);
+  return buildPriceAnswer({
+    services: rows(services as Snap),
+    lists: parsePriceLists((listsSnap.data() as Record<string, unknown> | undefined) ?? null).map((l) => ({ id: l.id, name: l.name })),
+    payers: parsePayers(payersSnap.data() ?? null).map((p) => ({ id: p.id, name: p.name, priceListId: p.priceListId, format: p.format })),
+    service: args.service,
+    company: args.company,
   });
 }

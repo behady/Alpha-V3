@@ -53,12 +53,13 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerApprovals, answerLab, answerLeads, answerMoney, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { LEAD_FILTERS, leadsDigest, leadsPdfSections, type LeadFilter } from "@/lib/sara/leadsAnswer";
 import { STOCK_FILTERS, stockDigest, stockPdfSections, type StockFilter } from "@/lib/sara/stockAnswer";
+import { priceDigest } from "@/lib/sara/priceAnswer";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -974,6 +975,19 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "treatment_price",
+        description:
+          "What a treatment costs: its standard price and its price on each company's (insurer's) list. ALWAYS use this for 'how much is X', 'the price of X on the AXA list', 'what does the patient pay and what does the company pay for X' — never db_read on services. Give `company` when one was named.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            service: { type: SchemaType.STRING, description: "The treatment, as the person said it (e.g. zirconia crown)." },
+            company: { type: SchemaType.STRING, description: "The insurance or contract company, when one was named." }
+          },
+          required: ["service"]
+        }
+      },
+      {
         name: "remind_unconfirmed",
         description:
           "Prepares appointment reminders for every patient on one day who has not confirmed yet. It sends NOTHING: it shows the user a card with how many messages would go out, and only their tap sends them. Use it for 'send a reminder to tomorrow's patients' / 'remind the ones who did not confirm'. After calling it, say how many patients are on the card and that you need their confirmation.",
@@ -1279,6 +1293,7 @@ export async function POST(req: Request) {
       - **NEVER INVENT A MENU PATH**: when telling the user where something is, use only WHERE THINGS LIVE ON SCREEN above. If it is not listed, say you are not sure and offer to navigate or start a lesson instead.
       - **TRAINER & SUPPORT**: When the user reports that a number looks wrong ("the balance is wrong", "this doesn't add up", "the count is off"): (1) call 'audit_patient_records' for a patient figure or 'run_clinic_report' for a clinic-wide figure — NEVER recompute by hand; (2) explain what was found in plain, kind language, naming the exact records and dates; (3) say precisely how to fix each finding in the app; (4) if 'start_tutorial' is available and a lesson would stop the mistake recurring, offer it; (5) if the audit is clean, explain how that number is defined (see HOW THE MONEY SCREENS CALCULATE) and what they might have expected instead. Data-entry slips are normal — never blame.
       - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'start_tutorial' with the matching lesson if that tool is available — a guided ring on the real screen beats any written description. Describe in words only when no lesson matches or the tool is absent.
+      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts is not in any tool: give the share earned from 'dentist_shares' and say the paid and still-owed figures are on the Team page, under that person's payouts. Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
       - **BE BRIEF**: Keep your chat responses extremely short, direct, and concise. Do not write long paragraphs.
       - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}`;
 
@@ -2598,6 +2613,14 @@ export async function POST(req: Request) {
                    asked: a.pdf === true,
                 });
                 toolResult = { success: true, ...stockDigest(stock), pdfAttached: pdfReady };
+             }
+          } else if (call.name === "treatment_price") {
+             const service = String((call.args as any).service || "").trim();
+             if (!service) {
+                toolResult = { success: false, error: "Say which treatment." };
+             } else {
+                const price = await answerPrice({ clinicId, service, company: String((call.args as any).company || "").trim() || undefined });
+                toolResult = { success: true, ...priceDigest(price) };
              }
           } else if (call.name === "lab_work") {
              const a = call.args as any;
