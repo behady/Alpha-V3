@@ -1221,7 +1221,7 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "who_owes" || mayMoney || mayPatients)
       .filter((f) => f.name !== "run_report" || mayReports)
       .filter((f) => f.name !== "payment_changes" || isFullAccessRole(authz.role))
-      .filter((f) => f.name !== "book_appointment" || (mainChatCards && holdsPermission(authz.role, authz.permissions, "appointments.add")))
+      .filter((f) => f.name !== "book_appointment" || mainChatCards)
       // With cards, the confirmed action sends the clinic's own message through its own gates.
       .filter((f) => f.name !== "trigger_whatsapp_appointment" || !mainChatCards)
       .filter((f) => f.name !== "patient_file" || mayPatients)
@@ -1547,8 +1547,10 @@ export async function POST(req: Request) {
              }
 
           } else if (call.name === "book_appointment") {
-             if (!mainChatCards || !holdsPermission(authz.role, authz.permissions, "appointments.add")) {
-                toolResult = { success: false, error: "This person cannot book appointments from here. Tell them so plainly." };
+             if (!mainChatCards) {
+                toolResult = { success: false, error: "Booking is not prepared from here." };
+             } else if (!holdsPermission(authz.role, authz.permissions, "appointments.add")) {
+                toolResult = { success: false, error: "This person does not have permission to add appointments. Tell them so plainly; an admin can switch it on for them in Team." };
              } else {
                 const a = call.args as any;
                 const staged = await stageBooking({
@@ -1586,10 +1588,23 @@ export async function POST(req: Request) {
              // exists: what the person confirms is the real record read back from the database,
              // so a wrong id shows the wrong patient's name on the card before anything changes.
              const inPanel = isReception && !!receptionAppointmentId && !!receptionAppointment;
+             // Money belongs to a branch: the one on screen, else the appointment's, else the patient's.
+             const paymentBranch = async (ids: { appointmentId?: string | null; patientId?: string | null }) => {
+                const check = await assertBranchAllowed({
+                   clinicId, uid: userId, role: authz.role, branchId: body.branchId,
+                   fallback: (branches) => automaticBranch(clinicId, branches, ids),
+                });
+                return check.ok ? { ok: true as const, branchId: check.branchId } : { ok: false as const };
+             };
+             const NO_BRANCH = "This payment has no branch. Ask them to choose the branch at the top of the screen, then ask again.";
              const fromMainChat = mainChatCards && call.name !== "send_patient_whatsapp";
              const targetAppointmentId = inPanel ? receptionAppointmentId : String((call.args as any).appointmentId || "").trim();
              if (!inPanel && !fromMainChat) {
                 toolResult = { success: false, error: "No appointment is open on screen, so there is nothing to act on." };
+             } else if (!inPanel && call.name === "record_payment" && !holdsPermission(authz.role, authz.permissions, "finance.add")) {
+                toolResult = { success: false, error: "This person does not have permission to record payments. Tell them so plainly; an admin can switch it on for them in Team." };
+             } else if (!inPanel && call.name !== "record_payment" && !holdsPermission(authz.role, authz.permissions, "appointments.edit")) {
+                toolResult = { success: false, error: "This person does not have permission to change appointments. Tell them so plainly; an admin can switch it on for them in Team." };
              } else if (!inPanel && call.name !== "record_payment" && !targetAppointmentId) {
                 toolResult = { success: false, error: "appointmentId is required. Get it from `schedule` or `patient_file`, then call again." };
              } else if (!inPanel && call.name === "record_payment") {
@@ -1602,12 +1617,14 @@ export async function POST(req: Request) {
                 } else if (found.length > 1) {
                    toolResult = { success: false, severalMatch: found.length, candidates: found.slice(0, 6), error: "More than one patient matches. List these and ask which one; then call again with that patient's id." };
                 } else {
-                   const staged = await createPendingPayment({
+                   const branch = await paymentBranch({ patientId: found[0].id });
+                   const staged = !branch.ok ? { ok: false as const, error: NO_BRANCH } : await createPendingPayment({
                       clinicId,
                       patientId: found[0].id,
                       amount,
                       description: description || "Payment",
                       date: ymdInTimeZone(clinicTimeZone()),
+                      branchId: branch.branchId,
                       userId, userName, userRole: authz.role,
                    });
                    if (!staged.ok) toolResult = { success: false, error: staged.error };
@@ -1654,12 +1671,14 @@ export async function POST(req: Request) {
                 const description = String((call.args as any).description || "").trim();
                 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
-                const staged = await createPendingPayment({
+                const branch = await paymentBranch({ appointmentId: receptionAppointmentId, patientId: String(receptionAppointment.patientId || "") });
+                const staged = !branch.ok ? { ok: false as const, error: NO_BRANCH } : await createPendingPayment({
                    clinicId,
                    patientId: String(receptionAppointment.patientId || ""),
                    amount,
                    description: description || "Payment",
                    date: today,
+                   branchId: branch.branchId,
                    userId, userName, userRole: authz.role,
                 });
                 if (!staged.ok) toolResult = { success: false, error: staged.error };

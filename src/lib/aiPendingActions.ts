@@ -294,6 +294,12 @@ export async function createPendingPayment(args: {
   amount: number;
   description: string;
   date: string;
+  /**
+   * The branch this money belongs to, already checked against the branches this person works in.
+   * Null only for a clinic with no branches. A payment recorded here used to carry no branch, so
+   * a Finance page showing one branch did not count it.
+   */
+  branchId?: string | null;
   userId: string;
   userName?: string | null;
   userRole?: string | null;
@@ -308,7 +314,7 @@ export async function createPendingPayment(args: {
   if (!patientSnap.exists) return { ok: false, error: "That patient no longer exists." };
   const patientName = String((patientSnap.data() || {}).name || "Unknown");
 
-  const payload = { patientId, patientName, amount, description, date };
+  const payload = { patientId, patientName, amount, description, date, branchId: args.branchId || null };
   const id = await stagePendingAction({
     clinicId, kind: "payment", collection: "ledger", documentId: "",
     payload, snapshot: null, userId, userName, userRole,
@@ -622,6 +628,12 @@ export async function resolvePendingAiAction(args: {
         discountFixed: current.discountFixed ?? null,
         discountAmount: current.discountAmount ?? 0,
         clinicalNoteId: null,
+        // Where the visit happens moves with it. Without the branch the new appointment belonged
+        // to no branch at all, and a calendar showing one branch did not show it.
+        ...(current.branchId ? { branchId: current.branchId, branchName: current.branchName ?? null } : {}),
+        ...(current.roomId ? { roomId: current.roomId, roomName: current.roomName ?? null } : {}),
+        ...(Array.isArray(current.services) ? { services: current.services } : {}),
+        ...(current.patientPhone ? { patientPhone: current.patientPhone } : {}),
         status: "Scheduled",
         statusHistory: [{ status: "Scheduled", timestamp: now, modifiedBy: actor }],
         rescheduledFromId: documentId,
@@ -787,6 +799,7 @@ export async function resolvePendingAiAction(args: {
         procedure: null,
         actor: { uid: userId, name: `${userName || "Alpha AI"} (via assistant)` },
       }),
+      ...(payload.branchId ? { branchId: String(payload.branchId) } : {}),
       id: ref.id,
       receivedBy: userName || "Alpha AI",
       createdAt: FieldValue.serverTimestamp(),
