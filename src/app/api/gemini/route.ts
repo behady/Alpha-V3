@@ -53,7 +53,8 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { answerLab, answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -430,6 +431,7 @@ export async function POST(req: Request) {
     const mayPatients = holdsPermission(authz.role, authz.permissions, "access.patients");
     const mayAppointments = holdsPermission(authz.role, authz.permissions, "access.appointments");
     const mayClinical = holdsPermission(authz.role, authz.permissions, "access.clinical");
+    const mayLab = holdsPermission(authz.role, authz.permissions, "access.lab");
     /**
      * The main chat in the app can show a confirmation card, so there a booking, a move, a
      * cancellation, a status change and a payment are PREPARED and a person taps Confirm. They
@@ -896,6 +898,24 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "lab_work",
+        description:
+          "The clinic's lab cases, already worked out with the Lab page's own rules. ALWAYS use this for any lab question — never db_read on lab_cases. filter: 'out' at the lab now; 'late' past their due date; 'due' due back on `date` (default today); 'waiting' back at the clinic and not fitted; 'unbooked' back at the clinic and the patient has no appointment; 'patient' one patient's cases (give `patient`); 'by_lab' how many cases each lab was sent between startDate and endDate; 'owed' what the clinic owes each lab (give `lab` for one lab). When moreInPdf is true, say the full list is in the PDF.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            filter: { type: SchemaType.STRING, description: "out | late | due | waiting | unbooked | patient | by_lab | owed" },
+            date: { type: SchemaType.STRING, description: "For 'due': the day (YYYY-MM-DD)." },
+            startDate: { type: SchemaType.STRING, description: "For 'by_lab': start date (YYYY-MM-DD)." },
+            endDate: { type: SchemaType.STRING, description: "For 'by_lab': end date (YYYY-MM-DD)." },
+            patient: { type: SchemaType.STRING, description: "For 'patient': the patient's name, phone, file number or id." },
+            lab: { type: SchemaType.STRING, description: "Only this lab, by name." },
+            pdf: { type: SchemaType.BOOLEAN, description: "true when the person asked for a PDF or the full list." }
+          },
+          required: ["filter"]
+        }
+      },
+      {
         name: "remind_unconfirmed",
         description:
           "Prepares appointment reminders for every patient on one day who has not confirmed yet. It sends NOTHING: it shows the user a card with how many messages would go out, and only their tap sends them. Use it for 'send a reminder to tomorrow's patients' / 'remind the ones who did not confirm'. After calling it, say how many patients are on the card and that you need their confirmation.",
@@ -1226,6 +1246,7 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "trigger_whatsapp_appointment" || !mainChatCards)
       .filter((f) => f.name !== "patient_file" || mayPatients)
       .filter((f) => f.name !== "schedule" || mayAppointments)
+      .filter((f) => f.name !== "lab_work" || mayLab)
       // The reminder card only exists in the web chat, and the reception panel acts on one appointment.
       .filter((f) => f.name !== "remind_unconfirmed" || (mayAppointments && client === "web-widget" && !isReception))
       // A PDF can only be delivered where there is a phone to deliver it to.
@@ -2438,6 +2459,45 @@ export async function POST(req: Request) {
                       asked: (call.args as any).pdf === true,
                    });
                    toolResult = { success: true, ...patientFileDigest(file), pdfAttached: pdfReady };
+                }
+             }
+          } else if (call.name === "lab_work") {
+             const a = call.args as any;
+             const filter = String(a.filter || "out") as LabFilter;
+             const today = ymdInTimeZone(clinicTimeZone());
+             const startDate = String(a.startDate || "");
+             const endDate = String(a.endDate || "");
+             const onePatient = filter === "patient" ? await findPatients(clinicId, String(a.patient || "").trim()) : [];
+             if (!mayLab) {
+                toolResult = { success: false, error: "This person does not have the Lab screen. Tell them so plainly." };
+             } else if (!LAB_FILTERS.includes(filter)) {
+                toolResult = { success: false, error: `filter must be one of: ${LAB_FILTERS.join(", ")}.` };
+             } else if (filter === "by_lab" && (!YMD.test(startDate) || !YMD.test(endDate) || startDate > endDate)) {
+                toolResult = { success: false, error: "by_lab needs startDate and endDate as YYYY-MM-DD." };
+             } else if (filter === "due" && a.date && !YMD.test(String(a.date))) {
+                toolResult = { success: false, error: "date must be YYYY-MM-DD." };
+             } else if (filter === "patient" && onePatient.length !== 1) {
+                toolResult = onePatient.length === 0
+                   ? { success: false, error: "No patient matches that. Ask for the phone number or the name as it is written in the file." }
+                   : { success: false, candidates: onePatient.slice(0, 6), error: "More than one patient matches. List these and ask which one; then call again with that patient's id." };
+             } else {
+                const answer = await answerLab({
+                   clinicId, uid: userId, role: authz.role, branchId: body.branchId, today, filter,
+                   date: String(a.date || "") || undefined,
+                   startDate, endDate,
+                   patientId: onePatient[0]?.id,
+                   lab: String(a.lab || "").trim() || undefined,
+                });
+                if (!answer.ok) {
+                   toolResult = { success: false, error: answer.error };
+                } else {
+                   const pdfReady = attachPdf({
+                      title: answerLang === "ar" ? (filter === "owed" ? "حسابات المعامل" : "شغل المعمل") : filter === "owed" ? "Lab accounts" : "Lab work",
+                      subtitle: [today, answer.branchLabel].filter(Boolean).join(" · "),
+                      sections: labPdfSections(answer.lab, answerLang === "ar"),
+                      asked: a.pdf === true,
+                   });
+                   toolResult = { success: true, ...labDigest(answer.lab), ...(answer.branchLabel ? { branch: answer.branchLabel } : {}), ...(onePatient[0] ? { patient: onePatient[0].name } : {}), pdfAttached: pdfReady };
                 }
              }
           } else if (call.name === "schedule" || call.name === "remind_unconfirmed") {

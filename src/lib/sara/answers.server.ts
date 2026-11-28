@@ -18,6 +18,10 @@ import { buildDebts, type DebtFilter, type Debts } from "./debts";
 import { paymentChanges, type PaymentChange } from "./paymentChanges";
 import { buildPatientFile, matchPatients, type FileAccess, type PatientFile } from "./patientFile";
 import { buildSchedule, type Schedule, type ScheduleFilter } from "./schedule";
+import { parseDentalLabs, LABS_SETTINGS_DOC } from "@/lib/dentalLabs";
+import { LAB_PAYMENTS_COLLECTION, type LabPayment } from "@/lib/labAccounts";
+import { LAB_CASES_COLLECTION, type LabCase } from "@/lib/labCases";
+import { buildLabAnswer, type LabAnswer, type LabFilter } from "./labAnswer";
 
 type Row = Record<string, unknown> & { id: string };
 type Snap = { docs: { id: string; data: () => Record<string, unknown> }[] };
@@ -208,4 +212,98 @@ export async function answerPatientFile(args: { clinicId: string; patientId: str
     tooth: args.tooth,
     ...(args.duplicates ? { otherPatients: rows(othersSnap as Snap) } : {}),
   });
+}
+
+type BranchScope = { ok: true; rows: Row[]; label: string } | { ok: false; error: string };
+
+/**
+ * Narrows rows to the branch on screen, or to the branches this person works in. The same rule as
+ * money and the schedule: asking the assistant is not a way round the branch ticks.
+ */
+async function scopeToBranch(list: Row[], args: { clinicId: string; uid: string; role: string | null | undefined; branchId?: unknown; what: string }): Promise<BranchScope> {
+  const locations = await adminClinicDoc(args.clinicId, "settings", LOCATIONS_DOC).get();
+  const branches = parseClinicBranches(locations.exists ? locations.data() : null);
+  if (branches.length === 0) return { ok: true, rows: list, label: "" };
+  const allowed = isFullAccessRole(args.role) ? branches : await allowedFor(args.clinicId, args.uid, branches);
+  const sent = typeof args.branchId === "string" ? args.branchId : "";
+  if (sent) {
+    const branch = allowed.find((b) => b.id === sent);
+    if (!branch) return { ok: false, error: `This person cannot see that branch's ${args.what}. Tell them so plainly.` };
+    return { ok: true, rows: list.filter((r) => rowInScope(r, sent)), label: branch.name };
+  }
+  if (allowed.length < branches.length) {
+    const ids = new Set(allowed.map((b) => b.id));
+    return { ok: true, rows: list.filter((r) => typeof r.branchId === "string" && ids.has(r.branchId)), label: allowed.map((b) => b.name).join(", ") };
+  }
+  return { ok: true, rows: list, label: "" };
+}
+
+export type LabResult = { ok: true; lab: LabAnswer; branchLabel: string } | { ok: false; error: string };
+
+const OPEN_LAB_STATUSES = ["at_lab", "returned_to_lab", "tryin_back", "back"];
+
+/**
+ * The lab board's questions. Only the cases a question needs are read: the open ones for "out",
+ * "late", "due" and "waiting"; one patient's; or all of them for accounts and per-lab counts.
+ * What the clinic owes a lab is one account for the whole clinic, so it is not cut by branch.
+ */
+export async function answerLab(args: {
+  clinicId: string;
+  uid: string;
+  role: string | null | undefined;
+  branchId?: unknown;
+  today: string;
+  filter: LabFilter;
+  date?: string;
+  startDate?: string;
+  endDate?: string;
+  patientId?: string;
+  lab?: string;
+}): Promise<LabResult> {
+  const { clinicId, filter, today } = args;
+  const col = (name: string) => adminClinicCollection(clinicId, name);
+  const cases = col(LAB_CASES_COLLECTION);
+  const none = Promise.resolve({ docs: [] } as Snap);
+
+  const wholeBook = filter === "owed" || filter === "by_lab";
+  const [caseSnap, paymentSnap, labsSnap, bookedSnap] = await Promise.all([
+    filter === "patient" ? cases.where("patientId", "==", String(args.patientId || "")).get() : wholeBook ? cases.get() : cases.where("status", "in", OPEN_LAB_STATUSES).get(),
+    filter === "owed" ? col(LAB_PAYMENTS_COLLECTION).get() : none,
+    filter === "owed" ? adminClinicDoc(clinicId, "settings", LABS_SETTINGS_DOC).get() : Promise.resolve(null),
+    filter === "unbooked" ? col("appointments").where("date", ">=", today).select("patientId", "status").get() : none,
+  ]);
+
+  let caseRows = rows(caseSnap as Snap);
+  let branchLabel = "";
+  if (filter !== "owed") {
+    const scoped = await scopeToBranch(caseRows, { clinicId, uid: args.uid, role: args.role, branchId: args.branchId, what: "lab work" });
+    if (!scoped.ok) return scoped;
+    caseRows = scoped.rows;
+    branchLabel = scoped.label;
+  }
+
+  const booked = new Set(
+    rows(bookedSnap as Snap)
+      .filter((a) => !["cancelled", "no show", "completed", "rescheduled"].includes(String(a.status || "").toLowerCase()))
+      .map((a) => String(a.patientId || ""))
+      .filter(Boolean),
+  );
+
+  return {
+    ok: true,
+    branchLabel,
+    lab: buildLabAnswer({
+      cases: caseRows as unknown as LabCase[],
+      payments: rows(paymentSnap as Snap) as unknown as LabPayment[],
+      labs: labsSnap && labsSnap.exists ? parseDentalLabs(labsSnap.data()).map((l) => ({ id: l.id, name: l.name })) : [],
+      today,
+      filter,
+      date: args.date,
+      startDate: args.startDate,
+      endDate: args.endDate,
+      patientId: args.patientId,
+      lab: args.lab,
+      bookedPatientIds: booked,
+    }),
+  };
 }
