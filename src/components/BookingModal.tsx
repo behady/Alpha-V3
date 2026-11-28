@@ -1563,7 +1563,8 @@ export default function BookingModal({
             )}
           </div>
 
-          {!editAppointment && !selectedPatient && !isNewPatient && (
+          {/* The wide pop-up says this in its header and its visit-history column already. */}
+          {!wideLayout && !editAppointment && !selectedPatient && !isNewPatient && (
             <p className="rounded-2xl border border-dashed border-line bg-slate-50/90 px-4 py-3 text-xs font-semibold leading-relaxed text-ink-body">
               {txt.pickPatientForBilling}
             </p>
@@ -2401,40 +2402,56 @@ servicesList.length > 0 && (
         ) : (
         /* Header band: who, then the tabs sitting on its bottom edge like folder tabs */
         <div className="grid shrink-0 grid-cols-[312px_minmax(0,1fr)_auto] items-end bg-ink-slab ps-7 pe-6 pt-6 text-white">
-          <div className="flex min-h-[168px] min-w-0 items-center gap-4 pb-6">
+          {/*
+            Three short lines at most — name; file and phone; x-ray code and follow-up — inside a
+            fixed height, so the band is the same size before and after the patient is picked and
+            the form below never jumps when the name lands.
+          */}
+          <div className="flex h-[124px] min-w-0 items-center gap-4 pb-5">
             <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-white/12 font-figure text-lg font-semibold ring-1 ring-white/15" aria-hidden="true">
               {initials || <User size={22} className="text-white/75" />}
             </div>
-            <div className="min-w-0 space-y-0.5">
+            <div className="min-w-0 space-y-1">
               <h2 className="truncate font-figure text-2xl font-semibold leading-tight">
                 {patientName || (editAppointment ? "" : quickPay ? (isAr ? "دفع سريع" : "Quick pay") : isAr ? "اختار المريض" : "Choose a patient")}
               </h2>
-              {card?.fileId && (
-                <p className="text-sm text-white/70">
-                  {isAr ? "رقم الملف" : "File no."} <b className="font-figure font-semibold text-white">{card.fileId}</b>
-                </p>
-              )}
-              {(card?.phone || (isNewPatient && newPatientPhone)) && (
-                <p className={`text-sm text-white/70 ${isAr ? "text-right" : ""}`} dir="ltr">
-                  {isAr ? "" : "Phone "}
-                  <b className="font-figure font-semibold text-white">{card?.phone || `${newPatientCountryCode} ${newPatientPhone}`}</b>
-                </p>
-              )}
-              {xrayField && <div>{xrayField}</div>}
-              {!patientName && !editAppointment && (
-                <p className="text-sm text-white/70">{isAr ? "دوّر عليه تحت بالاسم أو الموبايل" : "Search by name or phone below"}</p>
-              )}
-              {/* A patient not yet saved has no file for a reminder to belong to. */}
-              {headerPatientId && !isNewPatient && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCallReminderOpen(true)}
-                    className="mt-1 inline-flex items-center gap-1.5 self-start rounded-full bg-white/10 px-3 py-1 text-sm font-bold text-white transition-colors hover:bg-white/20"
-                  >
-                    <BellPlus size={14} aria-hidden="true" /> {isAr ? "ملاحظة متابعة" : "Follow-up note"}
-                  </button>
-                </>
+              {(() => {
+                const phoneNo = card?.phone || (isNewPatient && newPatientPhone ? `${newPatientCountryCode} ${newPatientPhone}` : "");
+                if (!card?.fileId && !phoneNo) {
+                  return !patientName && !editAppointment ? (
+                    <p className="text-sm text-white/70">{isAr ? "دوّر عليه تحت بالاسم أو الموبايل" : "Search by name or phone below"}</p>
+                  ) : null;
+                }
+                return (
+                  <p className="truncate text-sm text-white/70">
+                    {card?.fileId && (
+                      <>
+                        {isAr ? "ملف" : "File"} <b className="font-figure font-semibold text-white">{card.fileId}</b>
+                      </>
+                    )}
+                    {card?.fileId && phoneNo ? " · " : null}
+                    {phoneNo && (
+                      <bdi dir="ltr" className="font-figure font-semibold text-white">
+                        {phoneNo}
+                      </bdi>
+                    )}
+                  </p>
+                );
+              })()}
+              {(xrayField || (headerPatientId && !isNewPatient)) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {xrayField}
+                  {/* A patient not yet saved has no file for a reminder to belong to. */}
+                  {headerPatientId && !isNewPatient && (
+                    <button
+                      type="button"
+                      onClick={() => setCallReminderOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-sm font-bold text-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-white/20 active:scale-[0.97] motion-reduce:active:scale-100"
+                    >
+                      <BellPlus size={14} aria-hidden="true" /> {isAr ? "ملاحظة متابعة" : "Follow-up note"}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -2625,7 +2642,7 @@ servicesList.length > 0 && (
                     id="booking-notes"
                     value={visitNotes}
                     onChange={(e) => setVisitNotes(e.target.value)}
-                    rows={3}
+                    rows={2}
                     className={`${input} max-w-2xl resize-none leading-relaxed`}
                   />
                 </div>
