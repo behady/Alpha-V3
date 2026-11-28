@@ -24,7 +24,7 @@ import { paymentChanges, paymentChangesDigest, paymentChangesPdfSections } from 
 import { outcomeOf } from "../src/lib/sara/turnOutcome";
 import { reportHtml } from "../src/lib/sara/printTables";
 import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfSections } from "../src/lib/sara/schedule";
-import { buildPatientFile, findLookalikes, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
+import { buildPatientFile, findLookalikes, matchPatients, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
 import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
 
 let checks = 0;
@@ -407,6 +407,24 @@ ok(longDigest.treatmentDone.lines.length === 8 && longDigest.treatmentDone.count
 ok(JSON.stringify(longDigest).length < 4000 && !JSON.stringify(patientFileDigest(file)).includes("teethData"), "the digest stays small and never carries the tooth chart");
 ok(patientFilePdfSections(longFile, false).some((s) => s.heading === "Treatment done" && s.rows?.length === 30), "the statement PDF carries every treatment");
 ok(patientFilePdfSections(file, true)[0].heading === "المريض", "Arabic statement headings");
+
+const BOOK = [
+  { id: "p1", name: "Mona Ali", phone: "+201551554471", fileId: "PT-1" },
+  { id: "p2", name: "Mona Ali Hassan", phone: "01000000119", fileId: "PT-2" },
+  { id: "p3", name: "Hany Wagdy", phone: "+201000004471", fileId: "PT-3" },
+];
+eq(matchPatients(BOOK, "mona ali").map((p) => p.id), ["p1"], "an exact name is not left ambiguous by a longer one");
+eq(matchPatients(BOOK, "mona").map((p) => p.id), ["p1", "p2"], "a first name alone returns everyone it could be");
+eq(matchPatients(BOOK, "4471").map((p) => p.id), ["p1", "p3"], "'number ends in 4471' finds both such numbers");
+eq(matchPatients(BOOK, "01551554471").map((p) => p.id), ["p1"], "0155… finds the number stored as +20155…");
+eq(matchPatients(BOOK, "0119").map((p) => p.id), ["p2"], "digits are matched as typed before the leading zero is dropped");
+eq(matchPatients(BOOK, "pt-3").map((p) => p.id), ["p3"], "a file number finds its patient");
+eq(matchPatients(BOOK, "nobody").length + matchPatients(BOOK, "12").length + matchPatients(BOOK, " ").length, 0, "no match, two digits and a blank find nobody");
+eq(matchPatients(BOOK, "هاني وجدي|Hany Wagdy").map((p) => p.id), ["p3"], "a name typed in Arabic finds a file kept in Latin letters through its second spelling");
+eq(matchPatients([{ id: "a", name: "أحمد فتحى", phone: "", fileId: "" }, { id: "b", name: "هبة الله", phone: "", fileId: "" }], "احمد فتحي").map((p) => p.id), ["a"], "hamza and final ya do not hide an Arabic name");
+eq(matchPatients([{ id: "b", name: "هبة الله", phone: "", fileId: "" }], "هبه").map((p) => p.id), ["b"], "nor does ta marbuta");
+ok(JSON.stringify(scheduleDigest(tomorrow)).includes("Do not look them up again"), "a schedule answer says it is complete, so it is not counted twice");
+ok(JSON.stringify(patientFileDigest(hidden)).includes("Do not try to read it another way"), "a hidden part of the file is not fetched another way");
 
 // --- 12. The reminder card ---------------------------------------------------------------------------
 

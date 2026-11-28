@@ -182,7 +182,12 @@ export function scheduleDigest(s: Schedule, maxLines = 15) {
       patientId: l.patientId,
     })),
     moreInPdf: s.lines.length > maxLines,
-    notes: [s.note, "Times are 24-hour clinic time."],
+    notes: [
+      s.note,
+      "Times are 24-hour clinic time.",
+      // Without this the model re-counts an empty or small result with two more tools.
+      "These counts and this list are complete for the period asked. Do not look them up again with another tool; an empty list means there are none.",
+    ],
   };
 }
 

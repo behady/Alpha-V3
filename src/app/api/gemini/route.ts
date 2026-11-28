@@ -52,7 +52,7 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes } from "@/lib/sara/answers.server";
+import { answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -857,16 +857,16 @@ export async function POST(req: Request) {
       {
         name: "patient_file",
         description:
-          "One patient's whole file, already worked out: phone, age, allergies and medical history, insurance, how they heard about the clinic, who treats them, the last visit and what was done, the next appointment, treatment still left, treatment done, what they were charged, paid and still owe with their payments, and what is missing from the file. ALWAYS use this for any question about one patient — never db_read on patients, appointments, clinical_notes or ledger for it. Get patientId from find_patient first. Pass `tooth` when the question is about one tooth, and duplicates: true only when asked whether the patient is registered twice. When moreInPdf is true, say the full statement is in the PDF.",
+          "One patient's whole file, already worked out: phone, age, allergies and medical history, insurance, how they heard about the clinic, who treats them, the last visit and what was done, the next appointment, treatment still left, treatment done, what they were charged, paid and still owe with their payments, and what is missing from the file. ALWAYS use this for any question about one patient — never db_read on patients, appointments, clinical_notes or ledger for it. Give the patient's name, phone or id as `patient`: there is no need to call find_patient first. Files may hold a name in Arabic or in Latin letters: when the person wrote it in one script, pass both spellings separated by | (e.g. 'هاني وجدي|Hany Wagdy|Hani Wagdi'). If several patients match, it returns them and you ask which one. Pass `tooth` when the question is about one tooth, and duplicates: true only when asked whether the patient is registered twice. When moreInPdf is true, say the full statement is in the PDF.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
-            patientId: { type: SchemaType.STRING, description: "The patient's id, from find_patient." },
+            patient: { type: SchemaType.STRING, description: "The patient's name, phone number, file number or id. Up to four spellings separated by |." },
             tooth: { type: SchemaType.STRING, description: "A tooth number (e.g. 36) when the question is about that tooth." },
             duplicates: { type: SchemaType.BOOLEAN, description: "true only for 'is this patient registered twice'." },
             pdf: { type: SchemaType.BOOLEAN, description: "true when the person asked for a statement, a PDF, a printout or the full list." }
           },
-          required: ["patientId"]
+          required: ["patient"]
         }
       },
       {
@@ -2274,16 +2274,21 @@ export async function POST(req: Request) {
                 toolResult = { success: true, period: `${startDate} to ${endDate}`, ...paymentChangesDigest(changes), pdfAttached: pdfReady };
              }
           } else if (call.name === "patient_file") {
-             const patientId = String((call.args as any).patientId || "").trim();
+             const asked = String((call.args as any).patient || (call.args as any).patientId || "").trim();
+             const found = mayPatients && asked ? await findPatients(clinicId, asked) : [];
              if (!mayPatients) {
                 toolResult = { success: false, error: "This person does not have access to patient files. Tell them so plainly." };
-             } else if (!patientId) {
-                toolResult = { success: false, error: "patientId is required. Find the patient with find_patient first." };
+             } else if (!asked) {
+                toolResult = { success: false, error: "Say which patient: a name, a phone number or a file number." };
+             } else if (found.length === 0) {
+                toolResult = { success: false, error: "No patient matches that. Do not search again with other tools or more spellings: say so, and ask for the phone number or the name as it is written in the file." };
+             } else if (found.length > 1) {
+                toolResult = { success: false, severalMatch: found.length, candidates: found.slice(0, 6), error: "More than one patient matches. List these and ask which one; then call again with that patient's id." };
              } else {
                 const today = ymdInTimeZone(clinicTimeZone());
                 const file = await answerPatientFile({
                    clinicId,
-                   patientId,
+                   patientId: found[0].id,
                    today,
                    sees: { appointments: mayAppointments, clinical: mayClinical },
                    tooth: String((call.args as any).tooth || "").trim() || undefined,

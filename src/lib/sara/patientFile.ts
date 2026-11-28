@@ -118,6 +118,62 @@ function chartNote(teethData: unknown, tooth: string): string {
   return [statuses.join(", "), text(e.notes)].filter(Boolean).join(" — ");
 }
 
+/** Arabic letters people type interchangeably are folded together, and marks are dropped. */
+export function foldName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[ً-ْـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/[ىئ]/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchOne<T extends { name: string; phone: string; fileId: string }>(patients: readonly T[], query: string): T[] {
+  const q = foldName(query);
+  if (!q) return [];
+  const qDigits = q.replace(/\D/g, "");
+  const words = q.split(" ").filter(Boolean);
+  const numberOnly = /^[\d\s+()-]+$/.test(q);
+
+  const byFile = patients.filter((p) => p.fileId && p.fileId.toLowerCase() === q);
+  if (byFile.length > 0) return byFile;
+
+  if (numberOnly) {
+    if (qDigits.length < 3) return [];
+    const has = (d: string) => patients.filter((p) => p.phone.replace(/\D/g, "").includes(d));
+    const asTyped = has(qDigits);
+    // "0155…" is stored as "+20155…": only when nothing matches as typed is the leading zero dropped.
+    return asTyped.length > 0 || !qDigits.startsWith("0") ? asTyped : has(qDigits.replace(/^0+/, ""));
+  }
+
+  const named = patients.filter((p) => {
+    const n = foldName(p.name);
+    return words.every((w) => n.includes(w));
+  });
+  const exact = named.filter((p) => foldName(p.name) === q);
+  return exact.length > 0 ? exact : named;
+}
+
+/**
+ * The patients a name, a phone number or a file number points at.
+ *
+ * Digits match anywhere in the phone ("ends in 4471", "0155…" against "+20155…"); words must all
+ * appear in the name. An exact name wins outright, so "Mona Ali" is not left ambiguous by
+ * "Mona Ali Hassan".
+ */
+export function matchPatients<T extends { name: string; phone: string; fileId: string }>(patients: readonly T[], query: string): T[] {
+  // The person may write a name in Arabic that the file holds in Latin letters, or the reverse,
+  // so the caller may pass a few spellings separated by "|". The first that finds anyone wins.
+  for (const spelling of query.split("|").slice(0, 4)) {
+    const found = matchOne(patients, spelling);
+    if (found.length > 0) return found;
+  }
+  return [];
+}
+
 /** Other files that look like the same person: the same phone, or exactly the same name. */
 export function findLookalikes(patient: Row & { id: string }, others: readonly (Row & { id: string })[]): Lookalike[] {
   const phone = phoneKey(patient.phone);
@@ -286,7 +342,7 @@ export function patientFileDigest(f: PatientFile, maxLines = 8) {
     },
     missingFromFile: f.missing.length > 0 ? f.missing : "Nothing missing",
     ...(f.lookalikes ? { possibleDuplicates: f.lookalikes.length > 0 ? f.lookalikes : "No other file has this name or phone" } : {}),
-    ...(f.leftOut.length > 0 ? { notShownToThisPerson: f.leftOut } : {}),
+    ...(f.leftOut.length > 0 ? { notShownToThisPerson: f.leftOut, notShownRule: "Say plainly that this part is not on their screens. Do not try to read it another way." } : {}),
     moreInPdf: f.treatmentLeft.length > maxLines || f.treatmentDone.length > maxLines || f.money.payments.length > maxLines || f.visits.length > maxLines,
   };
 }

@@ -16,7 +16,7 @@ import { LEDGER_AUDIT_COLLECTION } from "@/lib/server/ledgerAuditWrite";
 import { buildMoneyDay, type MoneyDay } from "./cashAnswer";
 import { buildDebts, type DebtFilter, type Debts } from "./debts";
 import { paymentChanges, type PaymentChange } from "./paymentChanges";
-import { buildPatientFile, type FileAccess, type PatientFile } from "./patientFile";
+import { buildPatientFile, matchPatients, type FileAccess, type PatientFile } from "./patientFile";
 import { buildSchedule, type Schedule, type ScheduleFilter } from "./schedule";
 
 type Row = Record<string, unknown> & { id: string };
@@ -157,6 +157,27 @@ export async function answerSchedule(args: {
   }
 
   return { ok: true, schedule: buildSchedule({ appointments, startDate, endDate, filter: args.filter, dentist, today: args.today, nowTime: args.nowTime }), branchLabel };
+}
+
+export type PatientMatch = { id: string; name: string; phone: string; fileId: string };
+
+/**
+ * Who the person means: an id, a name or a phone number. Three fields per patient are read, never
+ * the whole file, so naming a patient costs the same in a clinic of fifty or five thousand.
+ */
+export async function findPatients(clinicId: string, query: string): Promise<PatientMatch[]> {
+  const asked = String(query || "").trim();
+  if (!asked) return [];
+  const col = adminClinicCollection(clinicId, "patients");
+  const pick = (id: string, d: Record<string, unknown>): PatientMatch => ({ id, name: String(d.name || ""), phone: String(d.phone || ""), fileId: String(d.fileId || "") });
+
+  if (/^[A-Za-z0-9_-]{15,40}$/.test(asked)) {
+    const byId = await col.doc(asked).get();
+    if (byId.exists) return [pick(asked, byId.data() as Record<string, unknown>)];
+  }
+
+  const snap = await col.select("name", "phone", "fileId").get();
+  return matchPatients(snap.docs.map((d) => pick(d.id, d.data())), asked);
 }
 
 /**
