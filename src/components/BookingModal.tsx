@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   Hourglass,
   Stethoscope,
-  Sparkles,
   ClipboardList,
   DollarSign,
   Phone,
@@ -32,6 +31,9 @@ import {
   Pencil,
   BellPlus,
   AlertCircle,
+  Plus,
+  Search,
+  UserPlus,
 } from "lucide-react";
 import CallReminderDialog from "@/components/calls/CallReminderDialog";
 import {
@@ -356,14 +358,17 @@ export default function BookingModal({
   useEffect(() => {
     callReminderOpenRef.current = callReminderOpen;
   }, [callReminderOpen]);
+  // Every way out (Esc, ✕, Cancel) goes through `requestClose`, defined further down once the
+  // form's state exists; the ref lets this listener reach the latest one without re-binding.
+  const requestCloseRef = useRef<() => void>(onClose);
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !callReminderOpenRef.current) onClose();
+      if (e.key === "Escape" && !callReminderOpenRef.current) requestCloseRef.current();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const [doctor, setDoctor] = useState(preSelectedDoctor || (doctors.length > 0 ? doctors[0].name : ""));
   /**
@@ -646,6 +651,7 @@ export default function BookingModal({
       searchPlaceholder:
         language === "ar" ? "دور بالاسم أو رقم الموبايل…" : "Search name or phone…",
       patient: language === "ar" ? "المريض" : "Patient",
+      clearPatient: language === "ar" ? "شيل المريض واختار غيره" : "Clear and pick another patient",
       sectionService: language === "ar" ? "الخدمة والحساب" : "Service & billing",
       sectionLink: language === "ar" ? "العلاج على السجل" : "Clinical record",
       manualProcedure:
@@ -1376,30 +1382,75 @@ export default function BookingModal({
     go();
   };
 
+  /**
+   * A new booking someone has started filling in: a patient picked or typed, a treatment staged, a
+   * note written. Closing it used to throw all of that away on one stray Esc. (An existing visit
+   * autosaves, and a fresh pop-up with nothing typed has nothing to lose: both close at once.)
+   */
+  const newDraftHasWork =
+    !editAppointment &&
+    !quickPay &&
+    ((isNewPatient && (newPatientName.trim().length > 0 || newPatientPhone.trim().length > 0)) ||
+      (!isNewPatient && !!selectedPatient && selectedPatient.id !== (preSelectedPatient?.id ?? null)) ||
+      sessionProcedures.length > 0 ||
+      visitNotes.trim().length > 0);
+  const closeAskingRef = useRef(false);
+  const requestClose = async () => {
+    if (closeAskingRef.current) return; // Esc pressed again while the question is up
+    const wouldLose = newDraftHasWork || (hasUnsavedEdits && !autosaveOn);
+    if (wouldLose) {
+      closeAskingRef.current = true;
+      try {
+        const isAr = language === "ar";
+        const leave = await confirm(
+          editAppointment
+            ? isAr ? "في تعديلات على الزيارة دي لسه مش متحفظة. لو قفلت دلوقتي هتضيع." : "This visit has changes that are not saved yet. Closing now loses them."
+            : isAr ? "الحجز ده لسه متأكدش. لو قفلت دلوقتي، اللي كتبته هيضيع." : "This booking isn't confirmed yet. Closing now loses what you filled in.",
+          {
+            title: editAppointment ? (isAr ? "تقفل من غير حفظ؟" : "Close without saving?") : isAr ? "تقفل من غير ما تحجز؟" : "Close without booking?",
+            confirmLabel: isAr ? "أيوه، اقفل" : "Close it",
+            cancelLabel: isAr ? "لأ، كمّل" : editAppointment ? "Keep editing" : "Keep booking",
+          }
+        );
+        if (!leave) return;
+      } finally {
+        closeAskingRef.current = false;
+      }
+    }
+    onClose();
+  };
+  requestCloseRef.current = () => void requestClose();
+
   if (!isOpen) return null;
 
   const patientSection = (
     <>
           <div className="space-y-3">
+            {/*
+              One label, and beside it the visit's own "new or old patient" answer (filled in by
+              itself from the file, still changeable). Registering someone not on file is a separate,
+              plainly worded switch under the search, so the two "new"s can no longer be confused.
+            */}
             {!editAppointment && (
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-black uppercase tracking-widest text-slate-400">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+                <span className={wideLayout ? "text-base font-semibold text-ink-body" : "text-xs font-black uppercase tracking-widest text-slate-400"}>
                   {txt.patient}
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isNewPatient}
-                    onChange={(e) => setIsNewPatient(e.target.checked)}
-                    className="rounded border-line-strong text-primary-600 focus:ring-primary-500"
+                </span>
+                {wideLayout && !quickPay && (
+                  <VisitKindPickers
+                    show="patient"
+                    labelled={false}
+                    patientKind={patientKind}
+                    workKind={workKind}
+                    onPatientKind={(next) => { patientKindTouched.current = true; setPatientKind(next); }}
+                    onWorkKind={setWorkKind}
+                    isAr={language === "ar"}
+                    isPhone={isPhone}
                   />
-                  <span className="text-xs font-bold text-ink-body">
-                    {language === "ar" ? "مريض جديد" : "New Patient"}
-                  </span>
-                </label>
+                )}
               </div>
             )}
-            
+
             {isNewPatient ? (
               <div className="space-y-3">
                 <div className="relative group">
@@ -1409,7 +1460,7 @@ export default function BookingModal({
                     placeholder={language === "ar" ? "اسم المريض *" : "Patient Name *"}
                     value={newPatientName}
                     onChange={(e) => setNewPatientName(e.target.value)}
-                    className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-10 pr-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 placeholder:font-medium placeholder:text-slate-400"
+                    className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-10 pr-4 text-sm font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 placeholder:font-medium placeholder:text-slate-400"
                   />
                 </div>
                 <div className="flex relative group">
@@ -1417,7 +1468,7 @@ export default function BookingModal({
                   <select
                     value={newPatientCountryCode}
                     onChange={(e) => setNewPatientCountryCode(e.target.value)}
-                    className="w-32 rounded-l-xl border-y border-l border-line bg-slate-50/50 py-3 pl-10 pr-2 text-xs font-bold text-slate-700 outline-none transition-all focus:border-primary-500 focus:bg-surface focus:ring-2 focus:ring-primary-500/20"
+                    className="w-32 rounded-l-xl border-y border-l border-line bg-slate-50/50 py-3 pl-10 pr-2 text-xs font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-primary-500 focus:bg-surface focus:ring-2 focus:ring-primary-500/20"
                   >
                     {COUNTRY_CODE_OPTIONS.map((opt) => (
                       <option key={opt.code} value={opt.code}>
@@ -1431,7 +1482,7 @@ export default function BookingModal({
                     placeholder={language === "ar" ? "رقم الموبايل *" : "Phone Number *"}
                     value={newPatientPhone}
                     onChange={(e) => setNewPatientPhone(e.target.value)}
-                    className="flex-1 rounded-r-xl border border-line bg-slate-50/50 py-3 px-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-primary-500 focus:bg-surface focus:ring-2 focus:ring-primary-500/20 placeholder:font-medium placeholder:text-slate-400"
+                    className="flex-1 rounded-r-xl border border-line bg-slate-50/50 py-3 px-4 text-sm font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-primary-500 focus:bg-surface focus:ring-2 focus:ring-primary-500/20 placeholder:font-medium placeholder:text-slate-400"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -1441,7 +1492,7 @@ export default function BookingModal({
                       type="date"
                       value={newPatientDob}
                       onChange={(e) => setNewPatientDob(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-10 pr-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 text-slate-400"
+                      className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-10 pr-4 text-sm font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 text-slate-400"
                     />
                   </div>
                   <div className="flex rounded-xl border border-line overflow-hidden bg-slate-50/50">
@@ -1468,7 +1519,7 @@ export default function BookingModal({
                     placeholder={language === "ar" ? "العنوان" : "Address"}
                     value={newPatientAddress}
                     onChange={(e) => setNewPatientAddress(e.target.value)}
-                    className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-10 pr-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 placeholder:font-medium placeholder:text-slate-400"
+                    className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-10 pr-4 text-sm font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 placeholder:font-medium placeholder:text-slate-400"
                   />
                 </div>
                 <div className="relative group">
@@ -1476,7 +1527,7 @@ export default function BookingModal({
                   <select
                     value={newPatientSource}
                     onChange={(e) => setNewPatientSource(e.target.value)}
-                    className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-4 pr-10 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 appearance-none"
+                    className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-4 pr-10 text-sm font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 appearance-none"
                   >
                     <option value="">{language === "ar" ? "مصدر المريض (اختياري)" : "Patient Source (Optional)"}</option>
                     {sourcesOptions.map(s => (
@@ -1496,6 +1547,19 @@ export default function BookingModal({
                 setShowSuggestions={setShowSuggestions}
                 txt={txt}
               />
+            )}
+            {!editAppointment && (
+              <button
+                type="button"
+                onClick={() => setIsNewPatient((v) => !v)}
+                aria-pressed={isNewPatient}
+                className="inline-flex items-center gap-1.5 rounded-lg px-1 py-1 text-sm font-semibold text-ink-body underline-offset-4 transition-colors hover:text-ink hover:underline"
+              >
+                {isNewPatient ? <Search size={15} aria-hidden="true" /> : <UserPlus size={15} aria-hidden="true" />}
+                {isNewPatient
+                  ? language === "ar" ? "ارجع دوّر على مريض متسجل" : "Search patients on file instead"
+                  : language === "ar" ? "مش متسجل؟ سجّله مريض جديد" : "Not on file? Register a new patient"}
+              </button>
             )}
           </div>
 
@@ -1522,17 +1586,19 @@ servicesList.length > 0 && (
           }
           setShowAddProcedure(prev => !prev);
         }}
-        className={`w-full text-sm font-extrabold rounded-xl py-3.5 flex items-center justify-center gap-1.5 transition-colors shadow-sm ${
+        aria-expanded={showAddProcedure}
+        className={`w-full text-sm font-extrabold rounded-xl py-3.5 flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] motion-reduce:active:scale-100 ${
           showAddProcedure
-            ? 'text-ink-body bg-surface-muted border border-line hover:bg-slate-200'
-            : 'text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100'
+            ? 'text-ink-body bg-surface-muted border border-line hover:text-ink hover:border-line-strong'
+            : 'text-ink bg-surface border border-ink/80 hover:bg-surface-subtle'
         }`}
       >
-        <Sparkles size={16} className={!showAddProcedure ? 'text-emerald-600' : ''}/> {showAddProcedure ? (language === 'ar' ? 'إلغاء' : 'Cancel') : (language === 'ar' ? 'إضافة إجراء' : 'Add Procedure')}
+        {showAddProcedure ? <X size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}{' '}
+        {showAddProcedure ? (language === 'ar' ? 'اقفل القايمة' : 'Close list') : (language === 'ar' ? 'إضافة إجراء' : 'Add Procedure')}
       </button>
 
       {showAddProcedure && (
-        <div className="bg-emerald-50/50 rounded-xl p-3 border border-emerald-100 mt-2 animate-in slide-in-from-top-2 duration-200">
+        <div className="bg-surface-subtle rounded-xl p-3 border border-line mt-2 animate-in fade-in slide-in-from-top-2 duration-200 motion-reduce:animate-none">
           <div className="flex flex-col gap-3">
             {/* Price list. Shown above the service, because which list you are on decides what
                 the service costs — answering it afterwards would mean repricing what was picked. */}
@@ -1551,7 +1617,7 @@ servicesList.length > 0 && (
                     const svc = servicesList.find(s => String(s.id) === String(procServiceId));
                     if (svc) setProcCost(resolveListPrice(svc, nextId));
                   }}
-                  className="w-full px-3 py-3 text-sm font-bold text-slate-700 border border-line rounded-xl outline-none focus:ring-2 focus:ring-emerald-400 bg-surface"
+                  className="w-full px-3 py-3 text-sm font-bold text-slate-700 border border-line rounded-xl outline-none focus:ring-2 focus:ring-ink/15 focus:border-ink bg-surface"
                 >
                   {activePriceLists.map((list) => {
                     // The company behind the list, named in the option itself. A list called "AXA"
@@ -1594,7 +1660,7 @@ servicesList.length > 0 && (
                 </p>
               )}
               {selectedPriceList && selectedPriceList.generalDiscountPercent > 0 && (
-                <p className="mt-1 text-xs font-bold text-emerald-700">
+                <p className="mt-1 text-xs font-bold text-ink-body">
                   {language === 'ar'
                     ? `القائمة دي عليها خصم ${selectedPriceList.generalDiscountPercent}% بيتحط عند التسجيل`
                     : `This list runs at ${selectedPriceList.generalDiscountPercent}% off, applied when the treatment is recorded`}
@@ -1670,7 +1736,7 @@ servicesList.length > 0 && (
                   type="number"
                   value={procCost}
                   onChange={e => setProcCost(e.target.value ? Number(e.target.value) : "")}
-                  className="w-full ps-8 pe-3 py-3 text-sm font-black text-slate-800 border border-line rounded-xl outline-none focus:ring-2 focus:ring-emerald-400 bg-surface"
+                  className="w-full ps-8 pe-3 py-3 text-sm font-black text-slate-800 border border-line rounded-xl outline-none focus:ring-2 focus:ring-ink/15 focus:border-ink bg-surface"
                   placeholder="0"
                 />
               </div>
@@ -1692,7 +1758,7 @@ servicesList.length > 0 && (
                 type="checkbox"
                 checked={addProcToLedger}
                 onChange={e => setAddProcToLedger(e.target.checked)}
-                className="w-4 h-4 rounded border-line-strong text-emerald-600 focus:ring-emerald-500"
+                className="w-4 h-4 rounded border-line-strong accent-ink-slab text-ink focus:ring-ink/30"
               />
               <span className="text-sm font-bold text-ink-body">
                 {language === 'ar' ? 'إضافة للسجل المالي' : 'Add to Ledger'}
@@ -1750,7 +1816,7 @@ servicesList.length > 0 && (
                   setAddingProcedure(false);
                 }
               }}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black py-3.5 px-4 rounded-xl flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 w-full"
+              className="bg-ink-slab hover:bg-ink text-white text-sm font-black py-3.5 px-4 rounded-xl flex items-center justify-center gap-1.5 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] motion-reduce:active:scale-100 disabled:opacity-50 w-full"
             >
               {addingProcedure ? <Loader2 size={16} className="animate-spin"/> : <Check size={16}/>}
               {editingProcId
@@ -1770,7 +1836,7 @@ servicesList.length > 0 && (
             {sessionProcedures.map((sp, idx) => (
               <div key={idx} className="flex items-center justify-between p-3 text-sm">
                 <div className="flex min-w-0 items-center gap-2">
-                  <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
+                  <CheckCircle2 size={16} className="text-ink-body shrink-0" />
                   <span className="min-w-0">
                     <span className="block font-bold text-slate-700">{sp.name}</span>
                     {sp.teeth && sp.teeth.length > 0 && (
@@ -1835,7 +1901,7 @@ servicesList.length > 0 && (
       <div
         className={
           inlineDesktop && isDesktop
-            ? `flex flex-col w-full h-full min-h-0 overflow-hidden rounded-[2rem] border border-white/60 bg-white/80 shadow-[0_8px_40px_rgba(0,0,0,0.04)] backdrop-blur-3xl transition-all duration-300 ${language === "ar" ? "text-right" : "text-left"}`
+            ? `flex flex-col w-full h-full min-h-0 overflow-hidden rounded-[2rem] border border-white/60 bg-white/80 shadow-[0_8px_40px_rgba(0,0,0,0.04)] backdrop-blur-3xl transition-[box-shadow,background-color] duration-300 ${language === "ar" ? "text-right" : "text-left"}`
             : `flex max-h-[90dvh] sm:max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[1.75rem] sm:rounded-b-[1.75rem] border-t sm:border border-slate-200/80 bg-surface shadow-2xl shadow-slate-300/40 ${language === "ar" ? "text-right" : "text-left"}`
         }
       >
@@ -1850,7 +1916,7 @@ servicesList.length > 0 && (
                   <p className="text-sm font-medium text-ink-muted mt-0.5 line-clamp-1">{txt.subtitle}</p>
                 </div>
             </div>
-            <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"><X size={18}/></button>
+            <button onClick={() => void requestClose()} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"><X size={18}/></button>
           </div>
         ) : (
           <div className="shrink-0 border-b border-slate-100 bg-gradient-to-br from-primary-600 to-primary-800 px-6 py-5 text-white">
@@ -1864,7 +1930,7 @@ servicesList.length > 0 && (
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => void requestClose()}
                 className="rounded-full bg-white/10 p-2 max-lg:p-[11px] text-white transition hover:bg-white/20"
                 aria-label={language === "ar" ? "إغلاق" : "Close"}
               >
@@ -1893,7 +1959,7 @@ servicesList.length > 0 && (
         <select
           value={claimLink ? `${claimLink.claimId}|${claimLink.claimLine}` : ""}
           onChange={(e) => pickLine(e.target.value)}
-          className="w-full rounded-xl border border-line bg-surface py-3 px-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10"
+          className="w-full rounded-xl border border-line bg-surface py-3 px-4 text-sm font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10"
         >
           <option value="">{language === "ar" ? "— زيارة عادية —" : "— none, a private visit —"}</option>
           {lineOptions.map((o) => (
@@ -1916,7 +1982,7 @@ servicesList.length > 0 && (
       <select
         value={treatment}
         onChange={(e) => setTreatment(e.target.value)}
-        className="w-full rounded-xl border border-line bg-surface py-3 pl-10 pr-10 text-sm font-bold text-slate-700 outline-none transition-all focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 appearance-none"
+        className="w-full rounded-xl border border-line bg-surface py-3 pl-10 pr-10 text-sm font-bold text-slate-700 outline-none transition-[border-color,background-color,box-shadow] focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 appearance-none"
       >
         <option value="" disabled>{language === "ar" ? "اختر سبب الزيارة" : "Select Reason for Visit"}</option>
         {reasonOptions.map(r => (
@@ -1988,7 +2054,7 @@ servicesList.length > 0 && (
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void requestClose()}
             className={`${autosaveOn ? "flex-1" : "flex-1"} rounded-xl border border-line bg-surface py-3.5 text-xs font-black uppercase tracking-wide text-ink-body transition hover:bg-surface-muted`}
           >
             {autosaveOn ? txt.done : txt.cancel}
@@ -2023,7 +2089,7 @@ servicesList.length > 0 && (
           refused. Naming the missing field turns "the system is broken" into one obvious tap.
         */}
         {blockingReasons.length > 0 && !isChecking && (
-          <p className="px-1 pb-1 text-center text-xs font-bold text-amber-700">
+          <p className="px-1 pb-1 text-center text-xs font-bold text-ink" role="status">
             {txt.stillNeeded} {blockingReasons.join(language === "ar" ? "، " : ", ")}
           </p>
         )}
@@ -2105,14 +2171,18 @@ servicesList.length > 0 && (
               <span className={isPhone ? "text-sm font-semibold text-ink-body" : "text-base font-semibold text-ink-body"}>{isAr ? "الحالة" : "Status"}</span>
               <AppointmentStagePicker value={appointmentStatus} onChange={setAppointmentStatus} language={isAr ? "ar" : "en"} isolateClicks={false} large />
             </div>
-            <VisitKindPickers
-              patientKind={patientKind}
-              workKind={workKind}
-              onPatientKind={(next) => { patientKindTouched.current = true; setPatientKind(next); }}
-              onWorkKind={setWorkKind}
-              isAr={isAr}
-              isPhone={isPhone}
-            />
+            {/* A new booking answers this beside the patient field; an open visit has no patient field. */}
+            {editAppointment && (
+              <VisitKindPickers
+                show="patient"
+                patientKind={patientKind}
+                workKind={workKind}
+                onPatientKind={(next) => { patientKindTouched.current = true; setPatientKind(next); }}
+                onWorkKind={setWorkKind}
+                isAr={isAr}
+                isPhone={isPhone}
+              />
+            )}
           </div>
         )}
       </div>
@@ -2205,14 +2275,14 @@ servicesList.length > 0 && (
               </div>
               <div className="min-w-0 flex-1">
                 <h2 className="truncate font-figure text-lg font-semibold leading-tight">
-                  {patientName || (editAppointment ? "" : quickPay ? (isAr ? "دفع سريع" : "Quick pay") : isAr ? "مريض جديد" : "New booking")}
+                  {patientName || (editAppointment ? "" : quickPay ? (isAr ? "دفع سريع" : "Quick pay") : isAr ? "اختار المريض" : "Choose a patient")}
                 </h2>
                 {(() => {
                   const phoneNo = card?.phone || (isNewPatient && newPatientPhone ? `${newPatientCountryCode} ${newPatientPhone}` : "");
                   if (!card?.fileId && !phoneNo) {
                     return (
                       <p className="truncate text-xs text-white/70">
-                        {!patientName && !editAppointment ? (isAr ? "اختار المريض تحت" : "Pick the patient below") : visitTitle}
+                        {!patientName && !editAppointment ? (isAr ? "دوّر عليه تحت بالاسم أو الموبايل" : "Search by name or phone below") : visitTitle}
                       </p>
                     );
                   }
@@ -2268,7 +2338,7 @@ servicesList.length > 0 && (
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => void requestClose()}
                 aria-label={isAr ? "إغلاق" : "Close"}
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/20 text-white/80 transition-colors active:bg-white/10"
               >
@@ -2331,13 +2401,13 @@ servicesList.length > 0 && (
         ) : (
         /* Header band: who, then the tabs sitting on its bottom edge like folder tabs */
         <div className="grid shrink-0 grid-cols-[312px_minmax(0,1fr)_auto] items-end bg-ink-slab ps-7 pe-6 pt-6 text-white">
-          <div className="flex min-w-0 items-center gap-4 pb-6">
+          <div className="flex min-h-[168px] min-w-0 items-center gap-4 pb-6">
             <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-white/12 font-figure text-lg font-semibold ring-1 ring-white/15" aria-hidden="true">
               {initials || <User size={22} className="text-white/75" />}
             </div>
             <div className="min-w-0 space-y-0.5">
               <h2 className="truncate font-figure text-2xl font-semibold leading-tight">
-                {patientName || (editAppointment ? "" : quickPay ? (isAr ? "دفع سريع" : "Quick pay") : isAr ? "مريض جديد" : "New booking")}
+                {patientName || (editAppointment ? "" : quickPay ? (isAr ? "دفع سريع" : "Quick pay") : isAr ? "اختار المريض" : "Choose a patient")}
               </h2>
               {card?.fileId && (
                 <p className="text-sm text-white/70">
@@ -2352,7 +2422,7 @@ servicesList.length > 0 && (
               )}
               {xrayField && <div>{xrayField}</div>}
               {!patientName && !editAppointment && (
-                <p className="text-sm text-white/70">{isAr ? "اختار المريض تحت" : "Pick the patient below"}</p>
+                <p className="text-sm text-white/70">{isAr ? "دوّر عليه تحت بالاسم أو الموبايل" : "Search by name or phone below"}</p>
               )}
               {/* A patient not yet saved has no file for a reminder to belong to. */}
               {headerPatientId && !isNewPatient && (
@@ -2389,7 +2459,7 @@ servicesList.length > 0 && (
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void requestClose()}
             aria-label={isAr ? "إغلاق" : "Close"}
             className="mb-auto grid h-10 w-10 place-items-center rounded-full border border-white/20 text-white/75 transition-colors hover:border-white/50 hover:bg-white/5 hover:text-white"
           >
@@ -2441,42 +2511,30 @@ servicesList.length > 0 && (
                     {claimLinks.length === 1 && treatment ? ` · ${treatment}` : ""}
                   </button>
                 )}
-                <AvailabilityPicker
-                  language={language}
-                  sched={sched}
-                  date={date}
-                  setDate={setDate}
-                  time={time}
-                  setTime={setTime}
-                  duration={duration}
-                  setDuration={setDuration}
-                  durationOptions={durationOptions}
-                  doctor={doctor}
-                  setDoctor={setDoctor}
-                  doctors={doctors}
-                  excludeAppointmentId={editAppointment?.id ?? null}
-                  branches={branches}
-                  branchId={branchId}
-                  setBranchId={(id) => {
-                    setBranchId(id);
-                    setRoomId("");
-                  }}
-                  roomId={roomId}
-                  setRoomId={setRoomId}
-                  phone={isPhone}
-                />
                 <div className={fieldRow}>
                   <label className={fieldLabel} htmlFor="booking-reason">
                     {isAr ? "سبب الزيارة" : "Reason"}
                   </label>
-                  <select id="booking-reason" value={treatment} onChange={(e) => setTreatment(e.target.value)} className={`${input} h-12 max-w-md`}>
-                    <option value="">{isAr ? "اختار سبب الزيارة" : "Select reason for visit"}</option>
-                    {reasonOptions.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
+                  {/* The reason and its "new work or follow-up" answer, side by side: one question, two halves. */}
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                    <select id="booking-reason" value={treatment} onChange={(e) => setTreatment(e.target.value)} className={`${input} h-12 max-w-md`}>
+                      <option value="">{isAr ? "اختار سبب الزيارة" : "Select reason for visit"}</option>
+                      {reasonOptions.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                    <VisitKindPickers
+                      show="work"
+                      patientKind={patientKind}
+                      workKind={workKind}
+                      onPatientKind={(next) => { patientKindTouched.current = true; setPatientKind(next); }}
+                      onWorkKind={setWorkKind}
+                      isAr={isAr}
+                      isPhone={isPhone}
+                    />
+                  </div>
                 </div>
                 {clinicHasInsurers && (
                   <div className={fieldRow}>
@@ -2534,6 +2592,31 @@ servicesList.length > 0 && (
                     </div>
                   </div>
                 )}
+                <AvailabilityPicker
+                  language={language}
+                  sched={sched}
+                  date={date}
+                  setDate={setDate}
+                  time={time}
+                  setTime={setTime}
+                  duration={duration}
+                  setDuration={setDuration}
+                  durationOptions={durationOptions}
+                  doctor={doctor}
+                  setDoctor={setDoctor}
+                  doctors={doctors}
+                  excludeAppointmentId={editAppointment?.id ?? null}
+                  branches={branches}
+                  branchId={branchId}
+                  setBranchId={(id) => {
+                    setBranchId(id);
+                    setRoomId("");
+                  }}
+                  roomId={roomId}
+                  setRoomId={setRoomId}
+                  autoRoom={!editAppointment}
+                  phone={isPhone}
+                />
                 <div className={fieldRow}>
                   <label className={fieldLabel} htmlFor="booking-notes">
                     {txt.notesLabel}
@@ -2662,7 +2745,8 @@ servicesList.length > 0 && (
                   {doctorLabel} · {durationLabel} · {getAppointmentStageLabel(appointmentStatus, isAr ? "ar" : "en")}
                 </p>
                 {blockingReasons.length > 0 && !isChecking && (
-                  <p className="mt-1 text-xs font-semibold text-warn">
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-ink" role="status">
+                    <AlertCircle size={13} className="shrink-0 text-ink-body" aria-hidden="true" />
                     {txt.stillNeeded} {blockingReasons.join(isAr ? "، " : ", ")}
                   </p>
                 )}
@@ -2686,7 +2770,7 @@ servicesList.length > 0 && (
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => void requestClose()}
                 className={`h-12 min-w-0 flex-1 rounded-xl px-3 text-[15px] font-semibold transition-colors ${quickPay ? "bg-accent font-bold text-ink-on-accent active:bg-accent-strong" : "border border-line-strong text-ink-body active:border-ink"}`}
               >
                 {autosaveOn || quickPay ? txt.done : txt.cancel}
@@ -2726,7 +2810,8 @@ servicesList.length > 0 && (
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {blockingReasons.length > 0 && !isChecking && !quickPay && (
-              <span className="text-sm font-semibold text-warn">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink" role="status">
+                <AlertCircle size={15} className="shrink-0 text-ink-body" aria-hidden="true" />
                 {txt.stillNeeded} {blockingReasons.join(isAr ? "، " : ", ")}
               </span>
             )}
@@ -2745,7 +2830,7 @@ servicesList.length > 0 && (
                 </button>
               </Protect>
             )}
-            <button type="button" onClick={onClose} className={`h-12 rounded-xl px-5 text-[15px] font-semibold transition-colors ${quickPay ? "bg-accent text-ink-on-accent hover:bg-accent-strong font-bold px-7" : "border border-line-strong text-ink-body hover:border-ink hover:text-ink"}`}>
+            <button type="button" onClick={() => void requestClose()} className={`h-12 rounded-xl px-5 text-[15px] font-semibold transition-colors ${quickPay ? "bg-accent text-ink-on-accent hover:bg-accent-strong font-bold px-7" : "border border-line-strong text-ink-body hover:border-ink hover:text-ink"}`}>
               {autosaveOn || quickPay ? txt.done : txt.cancel}
             </button>
             {quickPay ? null : autosaveOn ? (
@@ -2795,7 +2880,7 @@ servicesList.length > 0 && (
   if (!portalTarget) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-slate-900/55 p-0 sm:p-4 pb-[env(safe-area-inset-bottom,0px)] sm:pb-[max(1rem,env(safe-area-inset-bottom,0px))] backdrop-blur-md animate-in fade-in slide-in-from-bottom-10 sm:slide-in-from-bottom-0">
+    <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-slate-900/55 p-0 sm:p-4 pb-[env(safe-area-inset-bottom,0px)] sm:pb-[max(1rem,env(safe-area-inset-bottom,0px))] backdrop-blur-[2px] animate-in fade-in slide-in-from-bottom-10 sm:slide-in-from-bottom-0 motion-reduce:slide-in-from-bottom-0">
       {content}
     </div>,
     portalTarget

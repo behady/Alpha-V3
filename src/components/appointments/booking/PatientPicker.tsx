@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useEffect } from "react";
-import { User, X } from "lucide-react";
+import { User, UserCheck, X } from "lucide-react";
 
 interface Patient {
   id: string | number;
@@ -44,7 +44,6 @@ export default function PatientPicker({
 
   return (
     <div className="relative space-y-1.5" ref={patientRef}>
-      <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">{txt.patient}</label>
       <div className="relative">
         <input
           type="text"
@@ -56,11 +55,18 @@ export default function PatientPicker({
           }}
           onFocus={() => setShowSuggestions(true)}
           placeholder={txt.searchPlaceholder}
-          className={`w-full rounded-2xl border-2 py-3 ps-10 pe-4 text-sm font-bold outline-none transition focus:border-primary-500 ${
-            selectedPatient ? "border-emerald-400 bg-emerald-50/80 text-emerald-900" : "border-slate-100 bg-surface text-ink"
+          aria-label={txt.patient}
+          // A picked patient reads as settled (quiet grey, a check), not as a green "success" box:
+          // colour in the pop-up is kept for the appointment status.
+          className={`w-full rounded-2xl border-2 py-3 ps-10 pe-10 text-[15px] font-bold outline-none transition-colors focus:border-ink ${
+            selectedPatient ? "border-line-strong bg-surface-subtle text-ink" : "border-line bg-surface text-ink"
           }`}
         />
-        <User size={18} className="pointer-events-none absolute top-3.5 text-slate-400 start-3" />
+        {selectedPatient ? (
+          <UserCheck size={18} className="pointer-events-none absolute top-3.5 text-ink start-3" aria-hidden="true" />
+        ) : (
+          <User size={18} className="pointer-events-none absolute top-3.5 text-slate-400 start-3" aria-hidden="true" />
+        )}
         {selectedPatient && (
           <button
             type="button"
@@ -68,7 +74,8 @@ export default function PatientPicker({
               setSelectedPatient(null);
               setSearchTerm("");
             }}
-            className="absolute top-3.5 end-3 text-slate-400 hover:text-rose-500 transition-colors"
+            aria-label={txt.clearPatient || "Clear"}
+            className="absolute top-3.5 end-3 text-slate-400 hover:text-ink transition-colors"
           >
             <X size={18} />
           </button>
@@ -86,10 +93,15 @@ export default function PatientPicker({
                   setSearchTerm("");
                   setShowSuggestions(false);
                 }}
-                className="block w-full border-b border-slate-50 px-4 py-3 text-start last:border-0 hover:bg-primary-50"
+                className="block w-full border-b border-line px-4 py-3 text-start transition-colors last:border-0 hover:bg-surface-subtle"
               >
                 <p className="text-sm font-bold text-ink">{p.name}</p>
-                {p.phone && <p className="text-[10px] text-slate-400">{p.phone}</p>}
+                {/* A phone number is left-to-right even in Arabic, or the "+" lands on the wrong end. */}
+                {p.phone && (
+                  <p className="text-xs text-ink-muted">
+                    <bdi dir="ltr">{p.phone}</bdi>
+                  </p>
+                )}
               </button>
             ))
           ) : (

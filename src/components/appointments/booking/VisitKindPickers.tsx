@@ -17,6 +17,8 @@ export default function VisitKindPickers({
   onWorkKind,
   isAr,
   isPhone = false,
+  show = "both",
+  labelled = true,
 }: {
   patientKind: PatientKind | "";
   workKind: WorkKind | "";
@@ -24,12 +26,17 @@ export default function VisitKindPickers({
   onWorkKind: (next: WorkKind | "") => void;
   isAr: boolean;
   isPhone?: boolean;
+  /** Which switch to draw: the pop-up puts each beside the field it describes (patient, reason). */
+  show?: "both" | "patient" | "work";
+  /** Off when the row the switch sits in already names it. */
+  labelled?: boolean;
 }) {
   const label = isPhone ? "text-sm font-semibold text-ink-body" : "text-base font-semibold text-ink-body";
   return (
     <>
+      {show !== "work" && (
       <div className="flex items-center gap-3">
-        <span className={label}>{isAr ? "المريض" : "Patient"}</span>
+        {labelled && <span className={label}>{isAr ? "المريض" : "Patient"}</span>}
         <Switch
           value={patientKind}
           onChange={onPatientKind}
@@ -40,8 +47,10 @@ export default function VisitKindPickers({
           groupLabel={isAr ? "المريض جديد ولا قديم" : "New or old patient"}
         />
       </div>
+      )}
+      {show !== "patient" && (
       <div className="flex items-center gap-3">
-        <span className={label}>{isAr ? "الشغل" : "Work"}</span>
+        {labelled && <span className={label}>{isAr ? "الشغل" : "Work"}</span>}
         <Switch
           value={workKind}
           onChange={onWorkKind}
@@ -52,6 +61,7 @@ export default function VisitKindPickers({
           groupLabel={isAr ? "شغل جديد ولا متابعة" : "New work or follow-up"}
         />
       </div>
+      )}
     </>
   );
 }
@@ -77,7 +87,7 @@ function Switch<T extends string>({
             type="button"
             aria-pressed={on}
             onClick={() => onChange(on ? "" : o.id)}
-            className={`h-9 rounded-full px-4 text-sm font-bold transition-colors ${
+            className={`h-9 rounded-full px-4 text-sm font-bold transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:active:scale-100 ${
               on ? "bg-ink-slab text-white" : "text-ink-body hover:text-ink"
             }`}
           >

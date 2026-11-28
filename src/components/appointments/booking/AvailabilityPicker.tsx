@@ -240,8 +240,8 @@ export default function AvailabilityPicker({
 
   // Same label and control columns as the rest of the popup, so every row lines up.
   const row = phone
-    ? "grid grid-cols-1 items-start gap-2 border-t border-line py-4 first:border-t-0"
-    : "grid grid-cols-1 items-start gap-2 border-t border-line py-5 first:border-t-0 xl:grid-cols-[168px_minmax(0,1fr)] xl:gap-6";
+    ? "grid grid-cols-1 items-start gap-2 border-t border-line py-4"
+    : "grid grid-cols-1 items-start gap-2 border-t border-line py-5 xl:grid-cols-[168px_minmax(0,1fr)] xl:gap-6";
   const label = phone ? "text-sm font-semibold text-ink-body" : "pt-3 text-sm font-semibold text-ink-body";
 
   // Phone: keep the chosen day in view on the sideways strip. scrollBy is relative, so it moves the
