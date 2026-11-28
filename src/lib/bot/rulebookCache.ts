@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Tool, ToolConfig } from "@google/generative-ai";
 import { GoogleAICacheManager } from "@google/generative-ai/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 
@@ -39,20 +40,25 @@ export interface RulebookCache {
   expiresAt: number;
 }
 
-/** One per process: the lambda that answered the last message very likely answers the next. */
-let memo: RulebookCache | null = null;
+/**
+ * One per process and per stored document: the lambda that answered the last message very likely
+ * answers the next. The standard brain has one document; a `slot` caller has one per text.
+ */
+const memos = new Map<string, RulebookCache>();
 
-function hashOf(model: string, text: string): string {
-  return createHash("sha256").update(`${model}\n${text}`).digest("hex").slice(0, 16);
+function hashOf(model: string, text: string, tools?: unknown): string {
+  // Tools join the hash only when there are any, so the standard brain's hash is what it always was.
+  const extra = tools ? `\n${JSON.stringify(tools)}` : "";
+  return createHash("sha256").update(`${model}\n${text}${extra}`).digest("hex").slice(0, 16);
 }
 
-function fresh(c: RulebookCache | null, hash: string): boolean {
+function fresh(c: RulebookCache | null | undefined, hash: string): boolean {
   return Boolean(c && c.hash === hash && c.expiresAt - Date.now() > RENEW_BEFORE_MS);
 }
 
-async function readStored(): Promise<RulebookCache | null> {
+async function readStored(docId: string): Promise<RulebookCache | null> {
   try {
-    const snap = await adminDb().collection(COLLECTION).doc(DOC).get();
+    const snap = await adminDb().collection(COLLECTION).doc(docId).get();
     const d = snap.data();
     if (!d || typeof d.name !== "string") return null;
     return { name: d.name, tokens: Number(d.tokens) || 0, hash: String(d.hash || ""), expiresAt: Number(d.expiresAt) || 0 };
@@ -61,9 +67,9 @@ async function readStored(): Promise<RulebookCache | null> {
   }
 }
 
-async function store(c: RulebookCache): Promise<void> {
+async function store(docId: string, c: RulebookCache): Promise<void> {
   try {
-    const ref = adminDb().collection(COLLECTION).doc(DOC);
+    const ref = adminDb().collection(COLLECTION).doc(docId);
     // Firestore refuses a field set to undefined, so the first-run stamp is added only when it is
     // genuinely absent — this is the before/after line in the cost report, and it must never move.
     const payload: Record<string, unknown> = { ...c, updatedAt: new Date() };
@@ -78,15 +84,30 @@ async function store(c: RulebookCache): Promise<void> {
 /**
  * The cache to use for this rulebook, creating or renewing one as needed. Null means "send it
  * inline this time" — never an error.
+ *
+ * `slot` gives a caller its own documents, one per distinct text, so its variants never replace
+ * each other (the WhatsApp brain has a handful: booking on/off, dentist mode, hidden number).
+ * `tools` and `toolConfig` go into the cache with the rulebook: a request that uses a cache may
+ * not send its own, so a tool-calling brain can only be cached with its tools inside.
  */
-export async function getRulebookCache(args: { apiKey: string; model: string; systemText: string }): Promise<RulebookCache | null> {
+export async function getRulebookCache(args: {
+  apiKey: string;
+  model: string;
+  systemText: string;
+  slot?: string;
+  tools?: Tool[];
+  toolConfig?: ToolConfig;
+}): Promise<RulebookCache | null> {
   if (process.env.GEMINI_RULEBOOK_CACHE === "off") return null;
-  const hash = hashOf(args.model, args.systemText);
+  const hasTools = Boolean(args.tools?.length || args.toolConfig);
+  const hash = hashOf(args.model, args.systemText, hasTools ? { tools: args.tools, toolConfig: args.toolConfig } : undefined);
+  const docId = args.slot ? `${DOC}_${args.slot}_${hash}` : DOC;
+  const memo = memos.get(docId);
   if (memo && fresh(memo, hash)) return memo;
 
-  const stored = await readStored();
+  const stored = await readStored(docId);
   if (stored && fresh(stored, hash)) {
-    memo = stored;
+    memos.set(docId, stored);
     return stored;
   }
 
@@ -99,8 +120,8 @@ export async function getRulebookCache(args: { apiKey: string; model: string; sy
     try {
       const updated = await manager.update(renewable.name, { cachedContent: { ttlSeconds: TTL_SECONDS } });
       const next = { ...renewable, expiresAt: expiresAtOf(updated.expireTime) };
-      memo = next;
-      await store(next);
+      memos.set(docId, next);
+      await store(docId, next);
       return next;
     } catch {
       // Gone on Google's side (deleted, expired early): fall through and make a new one.
@@ -115,6 +136,8 @@ export async function getRulebookCache(args: { apiKey: string; model: string; sy
       // The API requires the field; the rulebook is entirely the system instruction, so the
       // conversation part of the cache is a single neutral turn the model is told to ignore.
       contents: [{ role: "user", parts: [{ text: "(بداية المحادثة)" }] }],
+      ...(args.tools?.length ? { tools: args.tools } : {}),
+      ...(args.toolConfig ? { toolConfig: args.toolConfig } : {}),
       ttlSeconds: TTL_SECONDS,
     });
     const next: RulebookCache = {
@@ -125,8 +148,8 @@ export async function getRulebookCache(args: { apiKey: string; model: string; sy
       expiresAt: expiresAtOf(created.expireTime),
     };
     if (!next.name) return null;
-    memo = next;
-    await store(next);
+    memos.set(docId, next);
+    await store(docId, next);
     return next;
   } catch (e) {
     console.warn("[rulebookCache] could not create cache; sending inline:", e instanceof Error ? e.message : e);

@@ -22,6 +22,7 @@ import { createUsageMeter, type AiUsageMeter } from "@/lib/aiCreditLog";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { AI_DEFAULT_ACK, type AiReplyResult, type AiThreadLine } from "@/lib/bot/aiReply";
 import { briefLines, serviceNamesOnly } from "@/lib/bot/brief";
+import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
 import { dossierLines } from "@/lib/bot/patientDossier";
 import { branchNumbersOf } from "@/lib/bot/ownerRules";
@@ -58,31 +59,81 @@ export interface ProTurn {
   content?: unknown;
 }
 
-export interface ProModel {
-  send(contents: unknown[], systemInstruction: string): Promise<ProTurn>;
+/**
+ * The system prompt in its two halves: the fixed rulebook (no clinic, patient or date in it) and
+ * everything after it. `systemInstruction` is always the two joined, so a model that ignores this
+ * reads exactly the same prompt.
+ */
+export interface ProSystemParts {
+  rulebook: string;
+  rest: string;
 }
 
-/** The production model: Gemini Pro with the four tools, forced to call one every round. */
+export interface ProModel {
+  send(contents: unknown[], systemInstruction: string, parts?: ProSystemParts): Promise<ProTurn>;
+}
+
+/** Marks the clinic-and-patient half when it travels as the opening turn instead of the system text. */
+const CACHED_REST_INTRO = "(معلومات من النظام عن العيادة والمريض — مش رسالة من المريض)";
+
+/** A failure Google would repeat for the inline prompt too: retrying it only spends the deadline. */
+const NOT_CACHE_RELATED = /429|RESOURCE_EXHAUSTED|quota|prepayment|ai_timeout/i;
+
+/** The production model: Gemini with the four tools, forced to call one every round. */
 export function geminiProModel(apiKey: string, modelName: string): ProModel {
   const genAI = new GoogleGenerativeAI(apiKey);
+  const tools = [{ functionDeclarations: PRO_TOOL_DECLARATIONS }];
+  const toolConfig = { functionCallingConfig: { mode: FunctionCallingMode.ANY } };
+  const generationConfig = { temperature: 0.35, maxOutputTokens: 8192 };
   let built: { system: string; model: GenerativeModel } | null = null;
+  // Once a cached call fails in this process, the rest of its turns go inline.
+  let cacheBroken = false;
+
+  const inline = (systemInstruction: string): GenerativeModel => {
+    if (!built || built.system !== systemInstruction) {
+      built = { system: systemInstruction, model: genAI.getGenerativeModel({ model: modelName, systemInstruction, tools, toolConfig, generationConfig }) };
+    }
+    return built.model;
+  };
+
+  /*
+   * The rulebook and the tools, uploaded to Google once and billed at a tenth on every round of
+   * every reply (Asnany, Nov 2026: 5,100 of ~8,400 input tokens a round were this fixed text, and
+   * Google's automatic caching caught only 30%). One cache per rulebook variant, shared by every
+   * clinic. Null (switched off, or Google unreachable) means inline, which reads the same words.
+   */
+  const cached = async (parts: ProSystemParts): Promise<GenerativeModel | null> => {
+    if (cacheBroken || process.env.GEMINI_PRO_RULEBOOK_CACHE === "off") return null;
+    const cache = await getRulebookCache({ apiKey, model: modelName, systemText: parts.rulebook, slot: "pro", tools, toolConfig });
+    if (!cache) return null;
+    // Only the name and model: a request that uses a cache must not send its own system text or tools.
+    return genAI.getGenerativeModelFromCachedContent({ name: cache.name, model: modelName, contents: [] }, { model: modelName, generationConfig });
+  };
+
   return {
-    async send(contents, systemInstruction) {
-      if (!built || built.system !== systemInstruction) {
-        built = {
-          system: systemInstruction,
-          // No explicit cache (it cannot hold tools); the fixed rulebook leads the system text so
-          // Gemini's implicit prefix cache can reuse it.
-          model: genAI.getGenerativeModel({
-            model: modelName,
-            systemInstruction,
-            tools: [{ functionDeclarations: PRO_TOOL_DECLARATIONS }],
-            toolConfig: { functionCallingConfig: { mode: FunctionCallingMode.ANY } },
-            generationConfig: { temperature: 0.35, maxOutputTokens: 8192 },
-          }),
-        };
+    async send(contents, systemInstruction, halves) {
+      let response;
+      const viaCache = halves?.rulebook && halves.rest.trim() ? await cached(halves).catch(() => null) : null;
+      if (viaCache && halves) {
+        // The clinic and the patient open the conversation, marked as the system's, and a neutral
+        // model turn keeps the user/model alternation the API expects.
+        const withRest = [
+          { role: "user", parts: [{ text: `${CACHED_REST_INTRO}\n${halves.rest}` }] },
+          { role: "model", parts: [{ text: "تمام." }] },
+          ...(contents as Content[]),
+        ] as Content[];
+        try {
+          ({ response } = await viaCache.generateContent({ contents: withRest }));
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (NOT_CACHE_RELATED.test(msg)) throw e;
+          cacheBroken = true;
+          console.warn("[botPro] cached rulebook call failed; answering inline:", msg);
+          ({ response } = await inline(systemInstruction).generateContent({ contents: contents as Content[] }));
+        }
+      } else {
+        ({ response } = await inline(systemInstruction).generateContent({ contents: contents as Content[] }));
       }
-      const { response } = await built.model.generateContent({ contents: contents as Content[] });
       const call = response.functionCalls()?.[0];
       let text = "";
       try {
@@ -273,7 +324,10 @@ async function runTurn(
   };
   // The clinic layer sits between the fixed rulebook and the turn; empty, it adds no line at all.
   const clinicLayer = proClinicLayer(ctx.layer);
-  const system = `${proRulebook({ clinical: input.clinical, canBook, ...(hideDoctors ? { hideDoctorNames: true } : {}), ...(args.phoneHidden === true ? { phoneHidden: true } : {}) })}\n${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}`;
+  const rulebook = proRulebook({ clinical: input.clinical, canBook, ...(hideDoctors ? { hideDoctorNames: true } : {}), ...(args.phoneHidden === true ? { phoneHidden: true } : {}) });
+  const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}`;
+  const system = `${rulebook}\n${rest}`;
+  const systemParts: ProSystemParts = { rulebook, rest };
   const contents: unknown[] = threadContents(ctx.thread, question);
 
   // Every source a figure, a time or a medicine name may come from. Tool results join as they arrive.
@@ -331,7 +385,7 @@ async function runTurn(
 
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const t0 = Date.now();
-    const res = await timed(() => model.send(contents, system));
+    const res = await timed(() => model.send(contents, system, systemParts));
     trace.modelMs += Date.now() - t0;
     trace.rounds = round;
     meter.add(res.usage ?? {});

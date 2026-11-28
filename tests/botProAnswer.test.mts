@@ -8,11 +8,12 @@
  * Run: npm run test:pro-answer
  */
 import assert from "node:assert/strict";
-import { answerWithPro, PRO_CREDITS_PER_REPLY, realDoctor, type ProArgs, type ProModel } from "../src/lib/botPro/answerWithPro";
+import { answerWithPro, PRO_CREDITS_PER_REPLY, realDoctor, type ProArgs, type ProModel, type ProTurn } from "../src/lib/botPro/answerWithPro";
 import type { ProContext, ProSink } from "../src/lib/botPro/proContext";
 import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { EMPTY_LAYER } from "../src/lib/botPro/layer";
+import { proRulebook } from "../src/lib/botPro/proPrompt";
 
 async function test(name: string, fn: () => Promise<void> | void) {
   await fn();
@@ -640,4 +641,27 @@ await test("a branch phone written with spaces does not let its pieces through a
   const r = await answerWithPro(args({ question: "رقم فرع المعادي؟", branchesText: spaced }), { model: phone, context: makeContext(), sink: fakeSink() });
   assert.equal(phone.calls.length, 1);
   assert.equal(r.kind, "answer");
+});
+
+await test("the cacheable rulebook half is clinic-free and the halves join back to the exact prompt", async () => {
+  const seen: Array<{ system: string; halves?: { rulebook: string; rest: string } }> = [];
+  const model: ProModel = {
+    async send(_contents, system, halves) {
+      seen.push({ system, halves });
+      return reply({ action: "answer", reply: "أهلاً بحضرتك" }) as ProTurn;
+    },
+  };
+  await answerWithPro(args({ question: "الكشف بكام؟" }), { model, context: makeContext(), sink: fakeSink() });
+  await answerWithPro(args({ question: "الكشف بكام؟", clinicName: "عيادة تانية خالص" }), { model, context: makeContext(), sink: fakeSink() });
+  assert.equal(seen.length, 2);
+  for (const s of seen) {
+    assert.ok(s.halves, "the brain always sends the two halves");
+    assert.equal(`${s.halves!.rulebook}
+${s.halves!.rest}`, s.system, "cached or not, the model reads the same words");
+    assert.equal(s.halves!.rulebook, proRulebook({ clinical: false, canBook: true }));
+  }
+  // Two clinics, one rulebook: that is what lets every clinic share one cache.
+  assert.equal(seen[0].halves!.rulebook, seen[1].halves!.rulebook);
+  assert.ok(seen[1].halves!.rest.includes("عيادة تانية خالص"));
+  assert.ok(!seen[1].halves!.rulebook.includes("عيادة تانية خالص"));
 });
