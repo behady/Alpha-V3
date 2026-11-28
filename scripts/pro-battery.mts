@@ -12,6 +12,8 @@
  *   FIXTURE=file.json        replay cases from a local JSON array of SavedTestCase (plus an `id`)
  *                            instead of the clinic's bot_test_cases; the clinic data is still read
  *   DRY_REPLY="..."          (--dry only) the fixed reply the fake model sends
+ *   CACHE=1                  use the shared rulebook cache (writes its name to system_config)
+ *   PACE_MS=5000             wait this long per model call after each turn (rate-limited keys)
  *
  * By default the built-in conversation set (scripts/lib/battery-conversations.ts, the same one
  * probe-model-battery.mts uses) is replayed first, then the clinic's saved cases. Built-in
@@ -50,6 +52,10 @@ import { CONVERSATIONS } from "./lib/battery-conversations";
 import { PRO_STRANGER, proKnownPerson, actionOf, replyTextOf } from "../src/lib/botPro/replay";
 
 const DRY = process.argv.includes("--dry");
+// The rulebook cache remembers its name in Firestore; the battery writes nothing, so it runs with the
+// cache off unless CACHE=1 asks for it (the words the model reads are the same either way).
+const WITH_CACHE = process.env.CACHE === "1";
+const PACE_MS = Number(process.env.PACE_MS) || 0;
 
 function loadEnv() {
   const f = path.resolve(process.cwd(), process.env.ENV_FILE || ".env.local");
@@ -61,6 +67,7 @@ function loadEnv() {
     if (eq === -1) continue;
     process.env[t.slice(0, eq).trim()] = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
   }
+  if (!WITH_CACHE) process.env.GEMINI_PRO_RULEBOOK_CACHE = "off";
 }
 
 function refuse(message: string): never {
@@ -274,6 +281,8 @@ async function main() {
       );
       if (text) console.log(`   reply: ${JSON.stringify(text).slice(0, 220)}`);
       console.log("");
+      // A key with a low requests-per-minute limit: wait PACE_MS for every model call the turn made.
+      if (PACE_MS > 0) await new Promise((r) => setTimeout(r, PACE_MS * Math.max(1, rounds)));
 
       // The thread the next turn sees: what actually happened in the saved chat.
       // Saved chats continue with what the bot actually said; built-in ones with the Pro brain's own words.

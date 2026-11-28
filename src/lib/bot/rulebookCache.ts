@@ -101,7 +101,10 @@ export async function getRulebookCache(args: {
   if (process.env.GEMINI_RULEBOOK_CACHE === "off") return null;
   const hasTools = Boolean(args.tools?.length || args.toolConfig);
   const hash = hashOf(args.model, args.systemText, hasTools ? { tools: args.tools, toolConfig: args.toolConfig } : undefined);
-  const docId = args.slot ? `${DOC}_${args.slot}_${hash}` : DOC;
+  // A cache belongs to the key that made it: a slot caller's document carries the key's fingerprint,
+  // so a second key (a test key, a rotated key) never picks up a cache it cannot use.
+  const keyMark = createHash("sha256").update(args.apiKey).digest("hex").slice(0, 8);
+  const docId = args.slot ? `${DOC}_${args.slot}_${keyMark}_${hash}` : DOC;
   const memo = memos.get(docId);
   if (memo && fresh(memo, hash)) return memo;
 
