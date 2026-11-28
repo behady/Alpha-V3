@@ -53,10 +53,11 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerApprovals, answerLab, answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { answerApprovals, answerLab, answerLeads, answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { LEAD_FILTERS, leadsDigest, leadsPdfSections, type LeadFilter } from "@/lib/sara/leadsAnswer";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -445,6 +446,8 @@ export async function POST(req: Request) {
     const mainChatCards = client === "web-widget" && !isReception;
     /** Set by the quota block below; the report tool needs the clinic's add-ons. */
     let clinicRecord: Clinic | null = null;
+    /** This month's AI credits, for the prompt: the question "how many credits are left" needs no tool. */
+    let creditsLine = "";
 
     // Images cost more to process, so they draw more credits.
     const requiredCredits = deepSearch ? DEEP_SEARCH_CREDITS : image ? 3 : 1;
@@ -480,6 +483,9 @@ export async function POST(req: Request) {
           const usageSnap = await usageRef.get();
           const currentUsed = usageSnap.exists ? (Number(usageSnap.data()?.creditsUsed) || 0) : 0;
           const limit = getAiCreditLimit(clinicData);
+          creditsLine = limit > 0
+            ? `AI CREDITS THIS MONTH: ${currentUsed} used of ${limit}, ${Math.max(0, limit - currentUsed)} left. They reset on the 1st of next month. Give these figures when asked about AI credits.`
+            : `AI CREDITS THIS MONTH: ${currentUsed} used; this clinic has no monthly limit.`;
 
           if (limit > 0 && (currentUsed + requiredCredits) > limit) {
             return NextResponse.json(
@@ -937,6 +943,19 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "leads_waiting",
+        description:
+          "The leads somebody still has to act on. filter: 'unanswered' leads still new that nobody on the team has contacted; 'followup' leads whose follow-up day is today or has passed. Use it for 'which leads has nobody replied to' and 'who do I need to call back'. For how many leads came in, how many booked, and by which source or ad, use run_report with 'leads' or 'ads' instead.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            filter: { type: SchemaType.STRING, description: "unanswered | followup" },
+            pdf: { type: SchemaType.BOOLEAN, description: "true when the person asked for a PDF or the full list." }
+          },
+          required: ["filter"]
+        }
+      },
+      {
         name: "remind_unconfirmed",
         description:
           "Prepares appointment reminders for every patient on one day who has not confirmed yet. It sends NOTHING: it shows the user a card with how many messages would go out, and only their tap sends them. Use it for 'send a reminder to tomorrow's patients' / 'remind the ones who did not confirm'. After calling it, say how many patients are on the card and that you need their confirmation.",
@@ -1211,6 +1230,8 @@ export async function POST(req: Request) {
       
       USER RULES & KNOWLEDGE:
       ${userPreferences}
+
+      ${creditsLine}
 
       ${ALPHA_DATABASE_SCHEMAS}
 
@@ -2515,6 +2536,25 @@ export async function POST(req: Request) {
                    asked: a.pdf === true,
                 });
                 toolResult = { success: true, ...approvalsDigest(approvals), ...(onePatient[0] ? { patient: onePatient[0].name } : {}), pdfAttached: pdfReady };
+             }
+          } else if (call.name === "leads_waiting") {
+             const filter = String((call.args as any).filter || "unanswered") as LeadFilter;
+             if (!LEAD_FILTERS.includes(filter)) {
+                toolResult = { success: false, error: `filter must be one of: ${LEAD_FILTERS.join(", ")}.` };
+             } else {
+                const today = ymdInTimeZone(clinicTimeZone());
+                const answer = await answerLeads({ clinicId, uid: userId, role: authz.role, branchId: body.branchId, today, filter });
+                if (!answer.ok) {
+                   toolResult = { success: false, error: answer.error };
+                } else {
+                   const pdfReady = attachPdf({
+                      title: answerLang === "ar" ? "العملاء المحتملين" : "Leads",
+                      subtitle: [today, answer.branchLabel].filter(Boolean).join(" · "),
+                      sections: leadsPdfSections(answer.leads, answerLang === "ar"),
+                      asked: (call.args as any).pdf === true,
+                   });
+                   toolResult = { success: true, ...leadsDigest(answer.leads), ...(answer.branchLabel ? { branch: answer.branchLabel } : {}), pdfAttached: pdfReady };
+                }
              }
           } else if (call.name === "lab_work") {
              const a = call.args as any;

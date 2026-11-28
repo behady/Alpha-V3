@@ -25,6 +25,7 @@ import { buildLabAnswer, type LabAnswer, type LabFilter } from "./labAnswer";
 import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insurance/claims";
 import { parsePayers } from "@/lib/payers";
 import { buildApprovals, type ApprovalFilter, type Approvals } from "./approvalsAnswer";
+import { buildLeadsAnswer, type LeadFilter, type LeadsAnswer } from "./leadsAnswer";
 
 type Row = Record<string, unknown> & { id: string };
 type Snap = { docs: { id: string; data: () => Record<string, unknown> }[] };
@@ -347,4 +348,14 @@ export async function answerApprovals(args: { clinicId: string; today: string; f
     company: args.company,
     patientId: args.patientId,
   });
+}
+
+export type LeadsResult = { ok: true; leads: LeadsAnswer; branchLabel: string } | { ok: false; error: string };
+
+/** Open leads only (new and contacted): the ones somebody still has to act on. */
+export async function answerLeads(args: { clinicId: string; uid: string; role: string | null | undefined; branchId?: unknown; today: string; filter: LeadFilter }): Promise<LeadsResult> {
+  const snap = await adminClinicCollection(args.clinicId, "leads").where("stage", "in", ["new", "contacted"]).get();
+  const scoped = await scopeToBranch(rows(snap), { clinicId: args.clinicId, uid: args.uid, role: args.role, branchId: args.branchId, what: "leads" });
+  if (!scoped.ok) return scoped;
+  return { ok: true, branchLabel: scoped.label, leads: buildLeadsAnswer({ leads: scoped.rows, filter: args.filter, today: args.today, nowMs: Date.now() }) };
 }
