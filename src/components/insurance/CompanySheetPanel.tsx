@@ -67,7 +67,8 @@ export default function CompanySheetPanel({
   const [preview, setPreview] = useState(false);
   const [showAll, setShowAll] = useState(false);
 
-  const from = (range.start > `${COMPANY_SHEET_START}-01` ? range.start : `${COMPANY_SHEET_START}-01`).slice(0, 7);
+  // The dates as picked: work from before the monthly sheets began is listed too, on its own month.
+  const from = range.start.slice(0, 7);
   const to = range.end.slice(0, 7);
   const placed = useMemo(() => placeCharges({ ...inputs, payerId }), [inputs, payerId]);
   const rows = useMemo(() => (to >= from ? patientRows(charges, placed, from, to) : []), [charges, placed, from, to]);
@@ -81,6 +82,8 @@ export default function CompanySheetPanel({
 
   const chip = (r: PatientRow): { label: string; tone: string } => {
     const s = r.standing;
+    // Before the monthly sheets began there is no sheet to be "on": name the month it counts in.
+    if (s.kind === "on_sheet" && s.month < COMPANY_SHEET_START) return { label: fill(t("dwEarlier"), { month: monthShort(s.month, ar) }), tone: GREY };
     if (s.kind === "on_sheet") return s.sent ? { label: fill(t("dwSentWith"), { month: monthShort(s.month, ar) }), tone: GREY } : { label: t("dwOnSheet"), tone: BLACK };
     if (s.kind === "waiting") return { label: t("dwWaiting"), tone: AMBER };
     if (s.kind === "later") return { label: fill(t("dwGoesOn"), { month: monthShort(s.month, ar) }), tone: GREY };
@@ -97,7 +100,7 @@ export default function CompanySheetPanel({
         <button
           type="button"
           onClick={() => setPreview(true)}
-          disabled={to < from}
+          disabled={to < from || to < COMPANY_SHEET_START}
           className="inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-accent px-5 text-[13.5px] font-black text-ink-on-accent shadow-sm hover:bg-accent-strong disabled:opacity-40"
         >
           <Eye size={16} />

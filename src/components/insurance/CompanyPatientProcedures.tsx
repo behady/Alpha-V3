@@ -152,6 +152,8 @@ export default function CompanyPatientProcedures({
     const waitingOther = busy !== null && !rowBusy;
     // Sent = locked; an Owner or Admin may still change it, after the warning below.
     const open = !at.sent || isAdmin;
+    // Work that started before the monthly sheets began keeps its start day; its end date and month can still change.
+    const startFixed = state.startDate < `${COMPANY_SHEET_START}-01`;
     const canChange = open && state.noteId !== "";
     /** For a sent procedure: the warning first. Resolves false when the person backs out. */
     const sure = async () =>
@@ -210,7 +212,7 @@ export default function CompanyPatientProcedures({
           {cell(
             t("colStart"),
             W.date,
-            !open ? (
+            !open || startFixed ? (
               shown(state.startDate)
             ) : (
               <Protect permission="insurance.edit" fallback={shown(state.startDate)}>

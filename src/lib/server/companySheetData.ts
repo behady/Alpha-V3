@@ -1,9 +1,8 @@
 import { FieldPath, type DocumentSnapshot } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
-import { toYmd } from "@/lib/reports/patientStats";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
-import { COMPANY_SHEET_START, monthsDocId, sentDocId, type SentMonth, type SheetCard, type SheetCharge, type SheetInputs } from "@/lib/insurance/companySheet";
+import { monthsDocId, sentDocId, type SentMonth, type SheetCard, type SheetCharge, type SheetInputs } from "@/lib/insurance/companySheet";
 
 export { monthsDocId, sentDocId };
 
@@ -38,11 +37,10 @@ function sentAtOf(v: unknown): string | undefined {
 export async function loadCompanySheetInputs(clinicId: string, payerId: string): Promise<SheetInputs> {
   const db = adminDb();
 
-  // Charges: the same two-equality query the insurer tab uses; the start date is cut in memory.
+  // Charges: the same two-equality query the insurer tab uses. Every one of them: work dated before
+  // the start month goes by its end date too.
   const chargeSnap = await adminClinicCollection(clinicId, "ledger").where("payerId", "==", payerId).where("type", "==", "procedure").get();
-  const charges: SheetCharge[] = chargeSnap.docs
-    .map((d) => ({ ...(d.data() as Record<string, unknown>), id: d.id }) as SheetCharge)
-    .filter((c) => toYmd(c.date) >= `${COMPANY_SHEET_START}-01`);
+  const charges: SheetCharge[] = chargeSnap.docs.map((d) => ({ ...(d.data() as Record<string, unknown>), id: d.id }) as SheetCharge);
 
   // Cards: each charge's own card, then every card that continues one we already hold.
   const notes = adminClinicCollection(clinicId, "clinical_notes");
