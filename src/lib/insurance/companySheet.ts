@@ -12,7 +12,12 @@
  *
  * A patient is listed on a month once, with the procedures of his that are on it.
  *
- * Pure: no Firebase, no React. Charges before the start month are never placed.
+ * The END date decides, not the day the work was entered. So work dated before the start month
+ * goes on a monthly sheet too when it finished from the start month on, when it is not finished
+ * yet, or when the clinic picked a month for it. Only work dated AND finished before the start
+ * month stays where it always was: on its own date, in the per-visit statement (`legacy`).
+ *
+ * Pure: no Firebase, no React.
  */
 import { monthsBetween } from "@/lib/insurance/billingMonth";
 import {
@@ -57,6 +62,11 @@ export type Placement = {
   done: boolean;
   /** The end date (done only). */
   finishDate: string;
+  /**
+   * Dated and finished before the sheets began, and never moved: it is on no monthly sheet.
+   * It counts on its own date; `month` is that date's month, so the lists can still show it.
+   */
+  legacy: boolean;
 };
 export type SheetInputs = {
   charges: readonly SheetCharge[];
@@ -162,12 +172,9 @@ const isLiveCharge = (c: SheetCharge, payerId: string) => {
   return c.type === "procedure" && text(c.payerId) === payerId && status !== "deleted" && status !== "cancelled";
 };
 
-/** A live charge dated from the start month on: the only ones that enter the walk. */
-const inScope = (c: SheetCharge, payerId: string) => isLiveCharge(c, payerId) && toYmd(c.date) >= `${COMPANY_SHEET_START}-01`;
-
 /**
- * Where every procedure of the company stands, by charge id. Only live charges dated from the
- * start month on are placed.
+ * Where every live procedure of the company stands, by charge id. One dated and finished before
+ * the start month, and not moved by hand, is `legacy`: listed, but on no monthly sheet.
  */
 export function placeCharges(inputs: SheetInputs & { payerId: string }): Map<string, Placement> {
   const cards = new Map(inputs.cards.map((c) => [c.id, c]));
@@ -178,15 +185,23 @@ export function placeCharges(inputs: SheetInputs & { payerId: string }): Map<str
 
   const out = new Map<string, Placement>();
   for (const charge of inputs.charges) {
-    if (!inScope(charge, inputs.payerId) || !text(charge.patientId)) continue;
+    if (!isLiveCharge(charge, inputs.payerId) || !text(charge.patientId)) continue;
     const id = text(charge.id);
     const state = chargeDone(charge, cards, children);
     const first = `${COMPANY_SHEET_START}`;
     const finishedIn = state.done && state.date ? state.date.slice(0, 7) : "";
-    const auto = finishedIn ? (finishedIn < first ? first : finishedIn) : "";
     const raw = text(inputs.months[id]);
     const picked = MONTH_RE.test(raw) && raw >= first ? raw : "";
-    const base = { auto, picked, done: state.done, finishDate: state.done ? state.date : "" };
+
+    // Dated and finished before the sheets began, never moved, on no sent list: its own date.
+    const ownMonth = toYmd(charge.date).slice(0, 7);
+    if (ownMonth && ownMonth < first && finishedIn && finishedIn < first && !picked && !sentOf.has(id)) {
+      out.set(id, { month: ownMonth, auto: ownMonth, picked: "", sent: false, moved: false, done: true, finishDate: state.date, legacy: true });
+      continue;
+    }
+
+    const auto = finishedIn ? (finishedIn < first ? first : finishedIn) : "";
+    const base = { auto, picked, done: state.done, finishDate: state.done ? state.date : "", legacy: false };
 
     // On a sent list: that month, whatever happened to it since.
     const sentMonth = sentOf.get(id);
@@ -229,7 +244,7 @@ export function buildCompanySheets(inputs: SheetInputs & { payerId: string; thro
   };
   for (const charge of inputs.charges) {
     const at = placed.get(text(charge.id));
-    if (!at) continue; // not this company's live charge, or dated before the sheet began
+    if (!at || at.legacy) continue; // not this company's live charge, or still on its own date before the sheets began
     if (!at.month) waiting.push(charge);
     else add(bucketOf(printedBy, at.month), charge);
     // It wanted a month that was already sent: that month says so.
@@ -319,8 +334,11 @@ export function companyStatement(
 
   if (range.start <= range.end) {
     if (range.start < firstSheetDay) {
+      // Work that went on to a monthly sheet (finished later, or moved by hand) is no longer here.
+      const placed = placeCharges(args);
+      const stays = (c: SheetCharge) => placed.get(text(c.id))?.legacy !== false;
       const legacy = buildInsuranceStatement({
-        rows: keep ? args.charges.filter(keep) : [...args.charges],
+        rows: args.charges.filter((c) => stays(c) && (!keep || keep(c))),
         payerId,
         payerName,
         month,

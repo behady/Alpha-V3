@@ -146,11 +146,86 @@ check("no card, deleted card, card with no status all count as done on the charg
   assert.deepEqual(printedIds(sheet("2026-11")), ["c1", "c2", "c3"]);
 });
 
+// ---- work dated before the sheets began: the END date decides, not the day it was entered ----
+const oct = { start: "2026-10-01", end: "2026-10-31" };
+const nov = { start: "2026-11-01", end: "2026-11-30" };
+const lineIds = (range: { start: string; end: string }, charges: SheetCharge[], cards: SheetCard[], months: Months = {}) =>
+  companyStatement({ charges, cards, months, sent: [], payerId: "gasco", payerName: "GASCO", range, memberNumbers: new Map() })
+    .statement.cases.flatMap((c) => c.lines.map((l) => l.rowId))
+    .sort();
+
+check("October work finished in November prints on November, and no longer on October", () => {
+  const charges = [charge("o1", "p1", "2026-10-28", "n1")];
+  const cards = [card("n1", "Completed", "2026-10-28", "2026-11-06")];
+  assert.deepEqual(printedIds(run(charges, cards)("2026-11")), ["o1"]);
+  assert.deepEqual(lineIds(nov, charges, cards), ["o1"]);
+  assert.deepEqual(lineIds(oct, charges, cards), []);
+  const at = placeCharges({ charges, cards, months: {}, sent: [], payerId: "gasco" }).get("o1");
+  assert.deepEqual([at?.month, at?.legacy, at?.finishDate], ["2026-11", false, "2026-11-06"]);
+});
+
+check("October work finished in October stays on October, by its own date", () => {
+  // One with a card (no finish stamp: its own day), one with no card at all.
+  const charges = [charge("o1", "p1", "2026-10-20", "n1"), charge("o2", "p2", "2026-10-21")];
+  const cards = [card("n1", "Completed", "2026-10-20")];
+  const sheet = run(charges, cards);
+  for (const m of ["2026-11", "2026-12"]) {
+    assert.deepEqual(sheet(m).printed, []);
+    assert.deepEqual(sheet(m).held, []);
+  }
+  assert.deepEqual(lineIds(oct, charges, cards), ["o1", "o2"]);
+  assert.deepEqual(lineIds(nov, charges, cards), []);
+  const placed = placeCharges({ charges, cards, months: {}, sent: [], payerId: "gasco" });
+  assert.deepEqual([placed.get("o1")?.legacy, placed.get("o1")?.month, placed.get("o1")?.finishDate], [true, "2026-10", "2026-10-20"]);
+  assert.deepEqual([placed.get("o2")?.legacy, placed.get("o2")?.month], [true, "2026-10"]);
+});
+
+check("October work not finished yet is on no sheet until it is finished", () => {
+  const charges = [charge("o1", "p1", "2026-10-28", "n1")];
+  const cards = [card("n1", "Ongoing", "2026-10-28")];
+  const sheet = run(charges, cards);
+  assert.deepEqual(sheet("2026-11").printed, []);
+  assert.deepEqual(heldIds(sheet("2026-11")), ["o1"]);
+  assert.deepEqual(lineIds(oct, charges, cards), []);
+  // A later visit that finishes it speaks for the treatment.
+  const finished = [...cards, card("n2", "Completed", "2026-12-02", "2026-12-02", "n1")];
+  assert.deepEqual(printedIds(run(charges, finished)("2026-12")), ["o1"]);
+});
+
+check("October work finished in October can be moved to a later month by hand, and back", () => {
+  const charges = [charge("o1", "p1", "2026-10-31", "n1"), charge("o2", "p1", "2026-10-31")];
+  const cards = [card("n1", "Completed", "2026-10-31")];
+  assert.deepEqual(printedIds(run(charges, cards, { o1: "2026-11" })("2026-11")), ["o1"]);
+  assert.deepEqual(lineIds(oct, charges, cards, { o1: "2026-11" }), ["o2"]);
+  assert.deepEqual(lineIds(nov, charges, cards, { o1: "2026-11" }), ["o1"]);
+  // No pick = automatic = the month it ended: October again.
+  assert.deepEqual(lineIds(oct, charges, cards), ["o1", "o2"]);
+});
+
+check("October work on a sent list stays on that month", () => {
+  const charges = [charge("o1", "p1", "2026-10-31")];
+  const sheet = run(charges, [], {}, [{ month: "2026-11", chargeIds: ["o1"] }]);
+  assert.deepEqual(printedIds(sheet("2026-11")), ["o1"]);
+});
+
+check("patient rows: October's patients are listed in October, and found from November", () => {
+  const charges = [charge("o1", "omar", "2026-10-20"), charge("m1", "mona", "2026-10-28", "n1"), charge("m2", "mona", "2026-10-28")];
+  const cards = [card("n1", "Completed", "2026-10-28", "2026-11-06")];
+  const placed = placeCharges({ charges, cards, months: {}, sent: [], payerId: "gasco" });
+  const inOct = new Map(patientRows(charges, placed, "2026-10", "2026-10").map((r) => [r.patientId, r]));
+  assert.deepEqual(inOct.get("omar")?.standing, { kind: "on_sheet", month: "2026-10", sent: false });
+  assert.deepEqual(ids(inOct.get("mona") as { charges: SheetCharge[] }), ["m2"]);
+  const inNov = new Map(patientRows(charges, placed, "2026-11", "2026-11").map((r) => [r.patientId, r]));
+  assert.deepEqual(inNov.get("omar")?.standing, { kind: "earlier", month: "2026-10" });
+  assert.deepEqual(ids(inNov.get("mona") as { charges: SheetCharge[] }), ["m1"]);
+  assert.deepEqual((inNov.get("mona")?.all ?? []).map((c) => c.id), ["m1", "m2"]);
+});
+
 check("start month and filters", () => {
-  const done = [card("n1", "Completed", "2026-11-05", "2026-11-05")];
+  const done = [card("n1", "Completed", "2026-11-05", "2026-11-05"), card("n0", "Completed", "2026-10-31")];
   const sheet = run(
     [
-      charge("old", "p1", "2026-10-31", "n1"),
+      charge("old", "p1", "2026-10-31", "n0"),
       charge("del", "p2", "2026-11-05", "n1", { status: "deleted" }),
       charge("can", "p3", "2026-11-05", "n1", { status: "cancelled" }),
       charge("oth", "p4", "2026-11-05", "n1", { payerId: "other" }),
@@ -268,9 +343,9 @@ check("placement says where a procedure goes and why", () => {
   const charges = [charge("c1", "p1", "2026-11-05", "n1"), charge("c2", "p1", "2026-11-06", "n2"), charge("c3", "p1", "2026-11-20", "n3")];
   const cards = [doneN1, card("n2", "Ongoing", "2026-11-06"), card("n3", "Completed", "2026-11-20", "2026-11-21")];
   const placed = placeCharges({ charges, cards, months: { c3: "2027-01" }, sent: [sentNov], payerId: "gasco" });
-  assert.deepEqual(placed.get("c1"), { month: "2026-11", auto: "2026-11", picked: "", sent: true, moved: false, done: true, finishDate: "2026-11-05" });
-  assert.deepEqual(placed.get("c2"), { month: "", auto: "", picked: "", sent: false, moved: false, done: false, finishDate: "" });
-  assert.deepEqual(placed.get("c3"), { month: "2027-01", auto: "2026-11", picked: "2027-01", sent: false, moved: false, done: true, finishDate: "2026-11-21" });
+  assert.deepEqual(placed.get("c1"), { month: "2026-11", auto: "2026-11", picked: "", sent: true, moved: false, done: true, finishDate: "2026-11-05", legacy: false });
+  assert.deepEqual(placed.get("c2"), { month: "", auto: "", picked: "", sent: false, moved: false, done: false, finishDate: "", legacy: false });
+  assert.deepEqual(placed.get("c3"), { month: "2027-01", auto: "2026-11", picked: "2027-01", sent: false, moved: false, done: true, finishDate: "2026-11-21", legacy: false });
 });
 
 check("nextMonth rolls the year", () => {

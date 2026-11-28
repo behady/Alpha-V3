@@ -152,6 +152,23 @@ console.log("the drawer: finish date, undo, mark finished");
   await clinic.collection("clinical_notes").doc("N9").delete();
 }
 
+console.log("work dated before the sheets began: the end date decides");
+{
+  await clinic.collection("ledger").doc("LO").set({ type: "procedure", payerId: "gasco", patientId: "po", patientName: "PO", date: "2026-10-31", amount: 150, cost: 150, paid: 0, clinicalNoteId: "NO", description: "Root canal" });
+  await clinic.collection("clinical_notes").doc("NO").set({ patientId: "po", date: "2026-10-31", status: "Completed", procedure: "Root canal" });
+  let r = await post({ action: "finishDate", noteId: "NO", date: "2026-11-07" });
+  check("an October treatment's end date can be moved into November", r.status === 200 && (await note("NO")).completedDate === "2026-11-07", r);
+  r = await post({ action: "finishDate", noteId: "NO", date: "2026-10-31" });
+  check("and back to its own day", r.status === 200 && (await note("NO")).completedDate === "2026-10-31", r);
+  r = await post({ action: "pickMonth", chargeId: "LO", month: "2026-11" });
+  check("an October procedure can be put on November's sheet by hand", r.status === 200 && (await picked()).LO === "2026-11", r);
+  r = await post({ action: "pickMonth", chargeId: "LO", month: null });
+  check("and put back to automatic", r.status === 200 && !("LO" in (await picked())), await picked());
+  check("its start day cannot be edited to another day before the sheets", (await post({ action: "startDate", chargeId: "LO", date: "2026-10-30" })).json.reason === "before_start");
+  await clinic.collection("ledger").doc("LO").delete();
+  await clinic.collection("clinical_notes").doc("NO").delete();
+}
+
 console.log("the month picker");
 {
   let r = await post({ action: "pickMonth", chargeId: "L2a", month: "2026-12" });

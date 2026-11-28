@@ -12,10 +12,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { documentId, onSnapshot, query, where, type DocumentData, type QueryDocumentSnapshot } from "firebase/firestore";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
-import { toYmd } from "@/lib/reports/patientStats";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import {
-  COMPANY_SHEET_START,
   monthsDocId,
   sentDocId,
   type SentMonth,
@@ -74,11 +72,8 @@ export function useCompanySheet(
   const [sentAt, setSentAt] = useState<{ key: string; sent: readonly SentMonth[] } | null>(null);
   const [failedAt, setFailedAt] = useState<string | null>(null);
 
-  // Only charges from the start month are looked up; the rest never enter the walk.
-  const sheetCharges = useMemo(
-    () => (charges ? charges.filter((c) => toYmd(c.date) >= `${COMPANY_SHEET_START}-01`) : null),
-    [charges],
-  );
+  // Every charge is looked up: work dated before the start month goes by its end date too.
+  const sheetCharges = charges;
   const noteKey = useMemo(
     () => (sheetCharges ? [...new Set(sheetCharges.map((c) => text(c.clinicalNoteId)).filter(Boolean))].sort().join(",") : null),
     [sheetCharges],
