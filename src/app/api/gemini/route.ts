@@ -53,11 +53,12 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerApprovals, answerLab, answerLeads, answerMoney, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { answerApprovals, answerLab, answerLeads, answerMoney, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { LEAD_FILTERS, leadsDigest, leadsPdfSections, type LeadFilter } from "@/lib/sara/leadsAnswer";
+import { STOCK_FILTERS, stockDigest, stockPdfSections, type StockFilter } from "@/lib/sara/stockAnswer";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -435,6 +436,7 @@ export async function POST(req: Request) {
     const mayAppointments = holdsPermission(authz.role, authz.permissions, "access.appointments");
     const mayClinical = holdsPermission(authz.role, authz.permissions, "access.clinical");
     const mayLab = holdsPermission(authz.role, authz.permissions, "access.lab");
+    const mayStock = holdsPermission(authz.role, authz.permissions, "access.inventory");
     // The Insurance page's own gate for the approvals list.
     const mayApprovals = holdsPermission(authz.role, authz.permissions, "patients.edit");
     /**
@@ -956,6 +958,22 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "stock_status",
+        description:
+          "The clinic's stock, from the Stock page's own records. ALWAYS use this for stock questions — never db_read on inventory. filter: 'low' what is running low and should be ordered; 'item' how many of something there are and where it is kept (give `query`, e.g. gloves); 'used' what was used most between startDate and endDate; 'spend' what was spent on deliveries between startDate and endDate. Expiry dates are not recorded, so say that plainly when asked what expires.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            filter: { type: SchemaType.STRING, description: "low | item | used | spend" },
+            query: { type: SchemaType.STRING, description: "For 'item': the item's name as the person said it. Give both spellings separated by a space only if sure." },
+            startDate: { type: SchemaType.STRING, description: "For 'used' and 'spend': start date (YYYY-MM-DD)." },
+            endDate: { type: SchemaType.STRING, description: "For 'used' and 'spend': end date (YYYY-MM-DD)." },
+            pdf: { type: SchemaType.BOOLEAN, description: "true when the person asked for a PDF or the full list." }
+          },
+          required: ["filter"]
+        }
+      },
+      {
         name: "remind_unconfirmed",
         description:
           "Prepares appointment reminders for every patient on one day who has not confirmed yet. It sends NOTHING: it shows the user a card with how many messages would go out, and only their tap sends them. Use it for 'send a reminder to tomorrow's patients' / 'remind the ones who did not confirm'. After calling it, say how many patients are on the card and that you need their confirmation.",
@@ -1289,6 +1307,7 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "patient_file" || mayPatients)
       .filter((f) => f.name !== "schedule" || mayAppointments)
       .filter((f) => f.name !== "lab_work" || mayLab)
+      .filter((f) => f.name !== "stock_status" || mayStock)
       .filter((f) => f.name !== "insurance_approvals" || mayApprovals)
       // The reminder card only exists in the web chat, and the reception panel acts on one appointment.
       .filter((f) => f.name !== "remind_unconfirmed" || (mayAppointments && client === "web-widget" && !isReception))
@@ -2555,6 +2574,30 @@ export async function POST(req: Request) {
                    });
                    toolResult = { success: true, ...leadsDigest(answer.leads), ...(answer.branchLabel ? { branch: answer.branchLabel } : {}), pdfAttached: pdfReady };
                 }
+             }
+          } else if (call.name === "stock_status") {
+             const a = call.args as any;
+             const filter = String(a.filter || "low") as StockFilter;
+             const startDate = String(a.startDate || "");
+             const endDate = String(a.endDate || "");
+             const needsPeriod = filter === "used" || filter === "spend";
+             if (!mayStock) {
+                toolResult = { success: false, error: "This person does not have the Stock screen. Tell them so plainly." };
+             } else if (!STOCK_FILTERS.includes(filter)) {
+                toolResult = { success: false, error: `filter must be one of: ${STOCK_FILTERS.join(", ")}.` };
+             } else if (needsPeriod && (!YMD.test(startDate) || !YMD.test(endDate) || startDate > endDate)) {
+                toolResult = { success: false, error: "This needs startDate and endDate as YYYY-MM-DD." };
+             } else if (filter === "item" && !String(a.query || "").trim()) {
+                toolResult = { success: false, error: "Say which item." };
+             } else {
+                const stock = await answerStock({ clinicId, filter, query: String(a.query || "").trim(), startDate, endDate });
+                const pdfReady = attachPdf({
+                   title: answerLang === "ar" ? "المخزن" : "Stock",
+                   subtitle: needsPeriod ? `${startDate} → ${endDate}` : ymdInTimeZone(clinicTimeZone()),
+                   sections: stockPdfSections(stock, answerLang === "ar"),
+                   asked: a.pdf === true,
+                });
+                toolResult = { success: true, ...stockDigest(stock), pdfAttached: pdfReady };
              }
           } else if (call.name === "lab_work") {
              const a = call.args as any;

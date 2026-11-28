@@ -26,6 +26,8 @@ import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insura
 import { parsePayers } from "@/lib/payers";
 import { buildApprovals, type ApprovalFilter, type Approvals } from "./approvalsAnswer";
 import { buildLeadsAnswer, type LeadFilter, type LeadsAnswer } from "./leadsAnswer";
+import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockVariant } from "@/lib/stock/types";
+import { buildStockAnswer, type StockAnswer, type StockFilter } from "./stockAnswer";
 
 type Row = Record<string, unknown> & { id: string };
 type Snap = { docs: { id: string; data: () => Record<string, unknown> }[] };
@@ -358,4 +360,40 @@ export async function answerLeads(args: { clinicId: string; uid: string; role: s
   const scoped = await scopeToBranch(rows(snap), { clinicId: args.clinicId, uid: args.uid, role: args.role, branchId: args.branchId, what: "leads" });
   if (!scoped.ok) return scoped;
   return { ok: true, branchLabel: scoped.label, leads: buildLeadsAnswer({ leads: scoped.rows, filter: args.filter, today: args.today, nowMs: Date.now() }) };
+}
+
+/**
+ * The stock cupboard. The cupboard itself (items, brands, drawers, rows) is small and read whole;
+ * uses and deliveries are read only for the period asked. The older inventory list is read only
+ * when the cupboard has no rows at all.
+ */
+export async function answerStock(args: { clinicId: string; filter: StockFilter; query?: string; startDate?: string; endDate?: string }): Promise<StockAnswer> {
+  const { clinicId, filter } = args;
+  const col = (name: string) => adminClinicCollection(clinicId, name);
+  const none = Promise.resolve({ docs: [] } as Snap);
+  const inPeriod = (name: string) => col(name).where("date", ">=", String(args.startDate || "")).where("date", "<=", `${String(args.endDate || "")}\uf8ff`).get();
+
+  const [items, variants, lines, drawers, uses, deliveries] = await Promise.all([
+    col("stock_items").get(),
+    col("stock_variants").get(),
+    col("stock_lines").get(),
+    col("stock_drawers").get(),
+    filter === "used" ? inPeriod("stock_uses") : none,
+    filter === "spend" ? inPeriod("stock_deliveries") : none,
+  ]);
+  const legacy = lines.docs.length === 0 ? rows(await col("inventory").get()) : [];
+
+  return buildStockAnswer({
+    items: rows(items) as unknown as StockItem[],
+    variants: rows(variants) as unknown as StockVariant[],
+    lines: rows(lines) as unknown as StockLine[],
+    drawers: rows(drawers) as unknown as StockDrawer[],
+    uses: rows(uses as Snap) as unknown as StockUse[],
+    deliveries: rows(deliveries as Snap) as unknown as StockDelivery[],
+    legacy,
+    filter,
+    query: args.query,
+    startDate: args.startDate,
+    endDate: args.endDate,
+  });
 }
