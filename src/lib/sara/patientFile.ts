@@ -1,3 +1,4 @@
+import { normalizeTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { insurerOutstanding } from "@/lib/ledgerInsurer";
 import { ledgerCashValue } from "@/lib/reportHelpers";
 import { normalizeMethod } from "@/lib/reports/ledgerStats";
@@ -91,7 +92,7 @@ function toVisit(a: Row): VisitLine {
   const services = Array.isArray(a.services) ? (a.services as Row[]).map((s) => text(s?.serviceName)).filter(Boolean) : [];
   return {
     date: ymd(a.date),
-    time: text(a.time),
+    time: normalizeTimeKey(text(a.time)),
     dentist: text(a.doctor),
     service: services.length > 0 ? services.join(", ") : text(a.serviceName) || text(a.treatment),
     status: text(a.status) || "Scheduled",
@@ -206,7 +207,7 @@ export function buildPatientFile(args: {
 
   // --- Visits -----------------------------------------------------------------------------------
   const visits = sees.appointments
-    ? args.appointments.filter((a) => lower(a.status) !== "deleted").map(toVisit).filter((v) => v.date).sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time))
+    ? args.appointments.filter((a) => lower(a.status) !== "deleted").map(toVisit).filter((v) => v.date).sort((a, b) => b.date.localeCompare(a.date) || parseApptTimeToMinutes(b.time) - parseApptTimeToMinutes(a.time))
     : [];
   if (!sees.appointments) leftOut.push("appointments (this person does not have the Appointments screen)");
 
@@ -232,7 +233,7 @@ export function buildPatientFile(args: {
 
   const upcoming = visits
     .filter((v) => v.date >= today && !["cancelled", "no show", "completed"].includes(v.status.toLowerCase()))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+    .sort((a, b) => a.date.localeCompare(b.date) || parseApptTimeToMinutes(a.time) - parseApptTimeToMinutes(b.time));
 
   // --- One tooth --------------------------------------------------------------------------------
   const asked = text(args.tooth).replace(/\D/g, "");

@@ -312,12 +312,12 @@ ok(html.includes('dir="rtl"') && html.includes('class="num">4,000'), "Arabic pag
 
 const APPTS = [
   { id: "a1", date: "2026-11-29", time: "09:00", patientId: "p1", patientName: "Mona", doctor: "Dr. Omar Sherif", serviceName: "Filling", status: "Confirmed" },
-  { id: "a2", date: "2026-11-29", time: "10:00", patientId: "p2", patientName: "Hany", doctor: "Dr. Omar Sherif", serviceName: "Crown", status: "Scheduled" },
+  { id: "a2", date: "2026-11-29", time: "10:00 AM", patientId: "p2", patientName: "Hany", doctor: "Dr. Omar Sherif", serviceName: "Crown", status: "Scheduled" },
   { id: "a3", date: "2026-11-29", time: "11:00", patientId: "p3", patientName: "Rana", doctor: "Dr. Youssef Kamal", serviceName: "Scaling", status: "Cancelled" },
-  { id: "a4", date: "2026-11-29", time: "12:00", patientId: "p4", patientName: "Laila", doctor: "Dr. Youssef Kamal", services: [{ serviceName: "Consultation" }, { serviceName: "X-ray" }], status: "" },
+  { id: "a4", date: "2026-11-29", time: "12:00 PM", patientId: "p4", patientName: "Laila", doctor: "Dr. Youssef Kamal", services: [{ serviceName: "Consultation" }, { serviceName: "X-ray" }], status: "" },
   { id: "a5", date: "2026-11-28", time: "09:30", patientId: "p5", patientName: "Tarek", doctor: "Dr. Omar Sherif", status: "No Show" },
-  { id: "a6", date: "2026-11-28", time: "14:00", patientId: "p6", patientName: "Dina", doctor: "Dr. Omar Sherif", status: "Checked In" },
-  { id: "a7", date: "2026-11-28", time: "16:00", patientId: "p7", patientName: "Ahmed", doctor: "Dr. Omar Sherif", status: "Confirmed" },
+  { id: "a6", date: "2026-11-28", time: "02:00 PM", patientId: "p6", patientName: "Dina", doctor: "Dr. Omar Sherif", status: "Checked In" },
+  { id: "a7", date: "2026-11-28", time: "04:00 PM", patientId: "p7", patientName: "Ahmed", doctor: "Dr. Omar Sherif", status: "Confirmed" },
   { id: "a8", date: "2026-11-28", time: "17:00", patientId: "p8", patientName: "Sara", doctor: "Dr. Youssef Kamal", status: "Completed" },
   { id: "a9", date: "2026-12-05", time: "10:00", patientId: "p1", patientName: "Mona", doctor: "Dr. Omar Sherif", status: "Scheduled" },
 ];
@@ -336,6 +336,17 @@ ok(sameDentist("Dr. Omar Sherif", "د. Omar Sherif") && !sameDentist("Dr. Omar S
 const next = buildSchedule({ appointments: APPTS, startDate: "2026-11-28", endDate: "2026-11-28", filter: "next", dentist: "Dr. Omar Sherif", today: "2026-11-28", nowTime: "15:00" });
 eq(next.lines.map((l) => l.patient), ["Dina", "Ahmed"], "next patient: the one already waiting comes first, then the next booked; the no-show is not next");
 eq(buildSchedule({ appointments: APPTS, startDate: "2026-11-28", endDate: "2026-11-28", filter: "next", today: "2026-11-28", nowTime: "18:00" }).lines.filter((l) => l.status !== "Checked In").length, 0, "after the last appointment nobody new is next");
+// The app stores "02:00 PM"; older and imported rows hold "14:00". As text, "02:00 PM" sorts before "09:00 AM".
+const mixed = buildSchedule({ appointments: [
+  { id: "t1", date: "2026-12-01", time: "02:00 PM", patientName: "Afternoon", status: "Scheduled" },
+  { id: "t2", date: "2026-12-01", time: "09:00 AM", patientName: "Morning", status: "Scheduled" },
+  { id: "t3", date: "2026-12-01", time: "12:30 PM", patientName: "Noon", status: "Scheduled" },
+  { id: "t4", date: "2026-12-01", time: "17:15", patientName: "Evening", status: "Scheduled" },
+  { id: "t5", date: "2026-12-01", time: "12:05 AM", patientName: "Midnight", status: "Scheduled" },
+], startDate: "2026-12-01", endDate: "2026-12-01", filter: "all" });
+eq(mixed.lines.map((l) => l.patient), ["Midnight", "Morning", "Noon", "Afternoon", "Evening"], "a day is listed in clock order whichever way its times were stored");
+eq(mixed.lines.map((l) => l.time), ["12:05 AM", "09:00 AM", "12:30 PM", "02:00 PM", "05:15 PM"], "and every time is shown the way the calendar shows it");
+eq(buildSchedule({ appointments: [{ id: "n1", date: "2026-12-01", time: "09:00 AM", patientName: "Gone", status: "Scheduled" }, { id: "n2", date: "2026-12-01", time: "02:00 PM", patientName: "Coming", status: "Confirmed" }], startDate: "2026-12-01", endDate: "2026-12-01", filter: "next", today: "2026-12-01", nowTime: "13:10" }).lines.map((l) => l.patient), ["Coming"], "at 1:10 pm the next patient is the 2 pm one, not the 9 am one");
 ok(isUnconfirmed("Scheduled") && isUnconfirmed("") && !isUnconfirmed("Confirmed") && !isUnconfirmed("Checked In") && !isUnconfirmed("Cancelled"), "what counts as not confirmed");
 
 const manyAppts = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, date: "2026-11-30", time: `${String(8 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`, patientName: `Patient ${i}`, doctor: "Dr. A", status: "Scheduled" }));
@@ -351,7 +362,7 @@ ok(schedulePdfSections(bigDay, true)[1].heading === "المواعيد", "Arabic 
 const PATIENT = { id: "p1", name: "Hany Wagdy", fileId: "PT-1019", phone: "+201000000119", gender: "Male", dateOfBirth: "1959-12-14", allergies: "Penicillin", medicalHistory: "Hypertension", source: "Google", defaultPayerId: "axa", insurance: { "metlife-egypt": { memberNumber: "ML-1234" } }, teethData: { "36": { statuses: ["filling"], notes: "old amalgam" } } };
 const P_APPTS = [
   { id: "x1", patientId: "p1", date: "2026-11-20", time: "16:00", doctor: "Dr. Omar Sherif", serviceName: "Root Canal", status: "Completed" },
-  { id: "x2", patientId: "p1", date: "2026-12-03", time: "17:30", doctor: "Dr. Omar Sherif", serviceName: "Crown", status: "Scheduled" },
+  { id: "x2", patientId: "p1", date: "2026-12-03", time: "05:30 PM", doctor: "Dr. Omar Sherif", serviceName: "Crown", status: "Scheduled" },
   { id: "x3", patientId: "p1", date: "2026-12-10", time: "12:00", doctor: "Dr. Omar Sherif", serviceName: "Check", status: "Cancelled" },
   { id: "x4", patientId: "p1", date: "2026-10-01", time: "10:00", doctor: "Dr. Youssef Kamal", serviceName: "Consultation", status: "No Show" },
 ];
@@ -372,7 +383,9 @@ const ALL_SCREENS = { appointments: true, clinical: true };
 const file = buildPatientFile({ patient: PATIENT, appointments: P_APPTS, notes: P_NOTES, ledger: P_LEDGER, today: "2026-11-28", sees: ALL_SCREENS, tooth: "36" });
 eq(file.lastVisit?.date, "2026-11-20", "last visit is the latest day they were seen, not the no-show");
 eq(file.lastVisit?.done, ["Root Canal (tooth 36)"], "and what was done that day, with the tooth");
-eq([file.nextAppointment?.date, file.nextAppointment?.time], ["2026-12-03", "17:30"], "next appointment skips the cancelled one");
+eq([file.nextAppointment?.date, file.nextAppointment?.time], ["2026-12-03", "05:30 PM"], "next appointment skips the cancelled one");
+const sameDay = buildPatientFile({ patient: PATIENT, appointments: [{ patientId: "p1", date: "2026-12-03", time: "02:00 PM", doctor: "A", status: "Scheduled" }, { patientId: "p1", date: "2026-12-03", time: "09:00 AM", doctor: "B", status: "Scheduled" }], notes: [], ledger: [], today: "2026-11-28", sees: ALL_SCREENS });
+eq(sameDay.nextAppointment?.time, "09:00 AM", "two appointments on one day: the morning one is next");
 eq(file.treatmentLeft.map((t) => t.procedure), ["Zirconia Crown"], "treatment left = planned or ongoing; a cancelled plan is not left");
 eq(file.treatmentDone.map((t) => t.procedure), ["Root Canal", "Scaling, Polishing"], "treatment done, newest first");
 eq([file.money.charged, file.money.paid, file.money.owes], [3600, 2600, 1000], "charged, paid and still owed");

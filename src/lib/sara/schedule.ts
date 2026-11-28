@@ -1,3 +1,4 @@
+import { normalizeTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import type { PdfSection } from "./reportDigest";
 
 /**
@@ -16,7 +17,10 @@ type Row = Record<string, unknown>;
 export type ScheduleLine = {
   id: string;
   date: string;
+  /** As the calendar shows it: "02:30 PM". */
   time: string;
+  /** Minutes from midnight. Times are stored as text, and "02:00 PM" sorts before "09:00 AM" as text. */
+  minutes: number;
   patientId: string;
   patient: string;
   dentist: string;
@@ -67,7 +71,8 @@ function toLine(row: Row): ScheduleLine {
   return {
     id: text(row.id),
     date: text(row.date).slice(0, 10),
-    time: text(row.time),
+    time: normalizeTimeKey(text(row.time)),
+    minutes: parseApptTimeToMinutes(text(row.time)),
     patientId: text(row.patientId),
     patient: text(row.patientName) || "No name",
     dentist: text(row.doctor),
@@ -84,7 +89,7 @@ export function buildSchedule(args: {
   filter: ScheduleFilter;
   /** Only this dentist's appointments. */
   dentist?: string;
-  /** For `next`: the clinic's date and time now (YYYY-MM-DD, HH:mm). */
+  /** For `next`: the clinic's date and time now (YYYY-MM-DD; HH:mm or hh:mm AM/PM). */
   today?: string;
   nowTime?: string;
 }): Schedule {
@@ -96,7 +101,7 @@ export function buildSchedule(args: {
     .map(toLine)
     .filter((l) => l.date >= startDate && l.date <= endDate)
     .filter((l) => !dentist || sameDentist(l.dentist, dentist))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+    .sort((a, b) => a.date.localeCompare(b.date) || a.minutes - b.minutes);
 
   const counts: ScheduleCounts = { booked: 0, confirmed: 0, notConfirmed: 0, inClinic: 0, completed: 0, cancelled: 0, noShow: 0 };
   const days = new Map<string, number>();
@@ -122,10 +127,10 @@ export function buildSchedule(args: {
   switch (filter) {
     case "next": {
       const today = text(args.today);
-      const now = text(args.nowTime);
-      const upcoming = inPeriod.filter((l) => l.date === today && isStillToCome(l.status) && (!now || l.time >= now));
+      const now = text(args.nowTime) ? parseApptTimeToMinutes(text(args.nowTime)) : 0;
+      const upcoming = inPeriod.filter((l) => l.date === today && isStillToCome(l.status) && l.minutes >= now);
       // Someone already waiting is next, even when their time has passed.
-      const waiting = inPeriod.filter((l) => l.date === today && lower(l.status) === "checked in" && l.time < now);
+      const waiting = inPeriod.filter((l) => l.date === today && lower(l.status) === "checked in" && l.minutes < now);
       lines = [...waiting, ...upcoming].slice(0, 3);
       note = lines.length === 0 ? "Nobody else is booked for the rest of today." : "The first line is the next patient; the others follow.";
       break;
@@ -184,7 +189,7 @@ export function scheduleDigest(s: Schedule, maxLines = 15) {
     moreInPdf: s.lines.length > maxLines,
     notes: [
       s.note,
-      "Times are 24-hour clinic time.",
+      "Times are clinic time.",
       // Without this the model re-counts an empty or small result with two more tools.
       "These counts and this list are complete for the period asked. Do not look them up again with another tool; an empty list means there are none.",
     ],

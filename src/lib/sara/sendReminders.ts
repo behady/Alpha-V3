@@ -48,7 +48,8 @@ export function reminderSummary(tally: ReminderTally, isAr: boolean): string {
     lines.push(isAr ? `${count} ماتبعتش: ${ar}.` : `${count} not sent: ${en}.`);
   }
   if (tally.failed > 0) lines.push(isAr ? `⚠️ ${tally.failed} فشل إرسالهم. جرّب تاني بعد شوية.` : `⚠️ ${tally.failed} failed to send. Try again in a moment.`);
-  return lines.join("\n");
+  // A blank line between them: the chat renders a single line break as a space.
+  return lines.join("\n\n");
 }
 
 /** Sends them one by one. A failed request counts as failed and the rest still go. */

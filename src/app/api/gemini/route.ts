@@ -2335,7 +2335,7 @@ export async function POST(req: Request) {
                 } else if (reminding) {
                    const lines = answer.schedule.lines;
                    if (lines.length === 0) {
-                      toolResult = { success: true, count: 0, message: "Everyone booked that day has already confirmed, or nobody is booked. There is nobody to remind; say so." };
+                      toolResult = { success: true, count: 0, ...(answer.branchLabel ? { branch: answer.branchLabel } : {}), booked: answer.schedule.counts.booked, message: "There is nobody to remind in this branch that day: everyone booked has confirmed, or nobody is booked. Say so, and name the branch when one is given." };
                    } else {
                       // Nothing is sent here. The card's button calls the clinic's own reminder
                       // sender once per appointment, which keeps its rules: opted-out patients,
@@ -2347,7 +2347,7 @@ export async function POST(req: Request) {
                          names: lines.slice(0, 6).map((l) => l.patient),
                       };
                       remindOffer = offer;
-                      toolResult = { ...AWAITING_CONFIRMATION, count: offer.count, date: startDate, firstNames: offer.names };
+                      toolResult = { ...AWAITING_CONFIRMATION, count: offer.count, date: startDate, firstNames: offer.names, ...(answer.branchLabel ? { branch: answer.branchLabel } : {}) };
                    }
                 } else {
                    const pdfReady = answer.schedule.lines.length === 0 ? false : attachPdf({
