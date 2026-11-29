@@ -8,6 +8,7 @@ import {
   etaPaymentMethodCode,
   type ReceiptSettings,
 } from "@/lib/receiptSettings";
+import { buildVoucherSrcDoc } from "@/lib/receiptVoucher";
 
 /**
  * The printed receipt.
@@ -525,6 +526,19 @@ export function buildDentalReceiptSrcDoc(
       : logoImgHtml(p.logo, logoBox.h, logoBox.w);
   // The roll has one column, so the logo is always centred there.
   const placement = thermal ? "top" : s.logoPlacement;
+
+  // The cash voucher is a different sheet altogether, not a restyling of this one — see
+  // receiptVoucher.ts. A statement never takes it: a slip cannot hold a table of the account.
+  if (s.template === "voucher" && kind === "payment" && p.payment) {
+    return buildVoucherSrcDoc(p, s, {
+      esc,
+      money,
+      logoImg,
+      fontCss: FONT_FAMILIES[s.font].css,
+      fontLink: `https://fonts.googleapis.com/css2?family=${FONT_FAMILIES[s.font].google}&amp;display=swap`,
+      taxReady: eta,
+    });
+  }
 
   const contact: string[] = [];
   if (show.clinicPhone && p.clinicPhone) contact.push(`<span class="ltr nw">${LRM}${esc(p.clinicPhone)}</span>`);

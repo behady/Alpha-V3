@@ -52,7 +52,8 @@ export function receiptPrefixOrClinic(
   return branch ? receiptPrefixFor(branch, branches) : undefined;
 }
 
-export type ReceiptTemplate = "classic" | "modern" | "minimal" | "thermal";
+/** "voucher" is the booklet-style cash slip (إيصال استلام نقدية); it shapes payment receipts only. */
+export type ReceiptTemplate = "classic" | "modern" | "minimal" | "thermal" | "voucher";
 export type ReceiptFont = "tajawal" | "cairo" | "noto-naskh" | "ibm-plex";
 export type ReceiptPaper = "a4" | "a5" | "thermal80";
 export type ReceiptLanguage = "ar" | "en" | "both";
@@ -133,6 +134,8 @@ export type ReceiptSettings = {
   /** Receipt-number prefix. `R-` and sequence 12 in 2026 print as R-2026-0012 when `numberIncludesYear` is on. */
   numberPrefix: string;
   numberIncludesYear: boolean;
+  /** How many digits the running number is padded to: 4 prints 0012, 7 prints 0000012 like a paper booklet. */
+  numberDigits: number;
   /** Open the print dialog for the receipt as soon as a payment is saved. */
   autoPrintAfterPayment: boolean;
   show: ReceiptShowFlags;
@@ -188,12 +191,13 @@ export const DEFAULT_RECEIPT_SETTINGS: ReceiptSettings = {
   footerText: "",
   numberPrefix: "R-",
   numberIncludesYear: true,
+  numberDigits: 4,
   autoPrintAfterPayment: false,
   show: DEFAULT_RECEIPT_SHOW,
   eta: DEFAULT_RECEIPT_ETA,
 };
 
-const TEMPLATES: ReceiptTemplate[] = ["classic", "modern", "minimal", "thermal"];
+const TEMPLATES: ReceiptTemplate[] = ["classic", "modern", "minimal", "thermal", "voucher"];
 const FONTS: ReceiptFont[] = ["tajawal", "cairo", "noto-naskh", "ibm-plex"];
 const PAPERS: ReceiptPaper[] = ["a4", "a5", "thermal80"];
 const LANGUAGES: ReceiptLanguage[] = ["ar", "en", "both"];
@@ -201,6 +205,8 @@ const LOGO_SIZES: ReceiptLogoSize[] = ["none", "small", "medium", "large", "cust
 const LOGO_PLACEMENTS: ReceiptLogoPlacement[] = ["name", "top", "title", "banner"];
 export const LOGO_HEIGHT_MIN = 24;
 export const LOGO_HEIGHT_MAX = 160;
+export const NUMBER_DIGITS_MIN = 4;
+export const NUMBER_DIGITS_MAX = 9;
 
 function pick<T extends string>(value: unknown, allowed: T[], fallback: T): T {
   return typeof value === "string" && (allowed as string[]).includes(value) ? (value as T) : fallback;
@@ -255,6 +261,7 @@ export function normalizeReceiptSettings(raw: unknown): ReceiptSettings {
     footerText: str(r.footerText).slice(0, 300),
     numberPrefix: str(r.numberPrefix, DEFAULT_RECEIPT_SETTINGS.numberPrefix).slice(0, 12),
     numberIncludesYear: bool(r.numberIncludesYear, DEFAULT_RECEIPT_SETTINGS.numberIncludesYear),
+    numberDigits: clampInt(r.numberDigits, NUMBER_DIGITS_MIN, NUMBER_DIGITS_MAX, DEFAULT_RECEIPT_SETTINGS.numberDigits),
     autoPrintAfterPayment: bool(r.autoPrintAfterPayment, false),
     show: showOut,
     eta: {
@@ -286,12 +293,13 @@ export function normalizeReceiptSettings(raw: unknown): ReceiptSettings {
  *   R-0012        prefix "R-", year off
  *   0012          no prefix
  *   HEL-0012      a branch's own prefix (`prefixOverride`) replaces the clinic's and is followed by "-"
+ *   0001285       no prefix, year off, `numberDigits` 7 — a paper booklet's numbering, carried on
  *
- * Four digits minimum so numbers sort as text the way they sort as numbers, until a clinic passes
+ * Four digits minimum (or `numberDigits`) so numbers sort as text the way they sort as numbers, until a clinic passes
  * 9,999 receipts in a year — after which they simply get longer.
  */
 export function formatReceiptNumber(
-  settings: Pick<ReceiptSettings, "numberPrefix" | "numberIncludesYear">,
+  settings: Pick<ReceiptSettings, "numberPrefix" | "numberIncludesYear"> & { numberDigits?: number },
   seq: number,
   date: Date | string = new Date(),
   prefixOverride?: string
@@ -299,7 +307,8 @@ export function formatReceiptNumber(
   const n = Math.max(1, Math.floor(Number(seq) || 1));
   const d = typeof date === "string" ? new Date(date) : date;
   const year = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
-  const digits = String(n).padStart(4, "0");
+  const width = clampInt(settings.numberDigits, NUMBER_DIGITS_MIN, NUMBER_DIGITS_MAX, NUMBER_DIGITS_MIN);
+  const digits = String(n).padStart(width, "0");
   const prefix = prefixOverride && prefixOverride.trim() ? `${prefixOverride.trim()}-` : settings.numberPrefix;
   return `${prefix}${settings.numberIncludesYear ? `${year}-` : ""}${digits}`;
 }
