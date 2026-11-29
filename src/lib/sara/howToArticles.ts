@@ -822,5 +822,153 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "add-patient",
+    "slug": "add-new-patient",
+    "title": {
+      "en": "Add a new patient",
+      "ar": "إضافة مريض جديد"
+    },
+    "ask": {
+      "en": "How do I add a new patient and open a file for them?",
+      "ar": "إزاي أضيف مريض جديد وأفتح له ملف؟"
+    },
+    "steps": {
+      "en": [
+        "The Patients page",
+        "New patient",
+        "The name",
+        "The phone number",
+        "Address and date of birth",
+        "Gender",
+        "The branch",
+        "Referral source",
+        "Allergies and medical history",
+        "Create the file",
+        "Find the patient",
+        "The same number for a family member"
+      ],
+      "ar": [
+        "صفحة المرضى",
+        "مريض جديد",
+        "الاسم",
+        "رقم التليفون",
+        "العنوان وتاريخ الميلاد",
+        "النوع",
+        "الفرع",
+        "مصدر المعرفة",
+        "الحساسية والتاريخ الطبي",
+        "إنشاء الملف",
+        "دوّر على المريض",
+        "نفس الرقم لحد من العيلة"
+      ]
+    },
+    "phoneTake": true
+  },
+  {
+    "key": "record-payment",
+    "slug": "record-patient-payment",
+    "title": {
+      "en": "Record a payment",
+      "ar": "تسجيل دفعة"
+    },
+    "ask": {
+      "en": "How do I record a payment from a patient and print a receipt?",
+      "ar": "إزاي أسجّل دفعة من مريض وأطبع له إيصال؟"
+    },
+    "steps": {
+      "en": [
+        "The patient's file",
+        "The Finance tab",
+        "The Pay button",
+        "The amount",
+        "The method",
+        "Confirm",
+        "The payment and what is left",
+        "Print the receipt",
+        "A general payment"
+      ],
+      "ar": [
+        "ملف المريض",
+        "تبويب المالية",
+        "زرار «ادفع»",
+        "المبلغ",
+        "طريقة الدفع",
+        "تأكيد",
+        "الدفعة والباقي",
+        "طباعة الإيصال",
+        "دفعة عامة"
+      ]
+    },
+    "phoneTake": true
+  },
+  {
+    "key": "fix-payment",
+    "slug": "fix-wrong-payment",
+    "title": {
+      "en": "Fix a wrong payment",
+      "ar": "تصليح دفعة غلط"
+    },
+    "ask": {
+      "en": "How do I fix or delete a payment that was recorded by mistake?",
+      "ar": "إزاي أصلّح أو أمسح دفعة اتسجلت غلط؟"
+    },
+    "steps": {
+      "en": [
+        "The Finance tab",
+        "The payment under the treatment",
+        "The pencil: edit",
+        "The amount",
+        "Save Changes",
+        "Wrong treatment or method",
+        "The bin: delete"
+      ],
+      "ar": [
+        "تبويب المالية",
+        "الدفعة تحت العلاج",
+        "القلم: تعديل",
+        "المبلغ",
+        "حفظ التعديلات",
+        "علاج أو طريقة غلط",
+        "السلة: حذف"
+      ]
+    },
+    "phoneTake": true
+  },
+  {
+    "key": "give-discount",
+    "slug": "give-patient-discount",
+    "title": {
+      "en": "Give a discount",
+      "ar": "عمل خصم"
+    },
+    "ask": {
+      "en": "How do I give a patient a discount on a treatment?",
+      "ar": "إزاي أعمل خصم لمريض على علاج؟"
+    },
+    "steps": {
+      "en": [
+        "The Finance tab",
+        "The pencil beside the treatment",
+        "A percentage or an amount",
+        "How much",
+        "The reason",
+        "The price after the discount",
+        "Save Changes",
+        "A fixed amount"
+      ],
+      "ar": [
+        "تبويب المالية",
+        "القلم جنب العلاج",
+        "نسبة أو مبلغ",
+        "قيمة الخصم",
+        "سبب الخصم",
+        "المبلغ بعد الخصم",
+        "حفظ التعديلات",
+        "خصم بمبلغ ثابت"
+      ]
+    },
+    "phoneTake": true
   }
 ];

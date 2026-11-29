@@ -618,10 +618,12 @@ ok(sheetTopic.ask.en.toLowerCase().includes("close the day"), "'close the day' l
 ok(ownerTopics.filter((t) => ["metlife", "nextcare", "axa"].includes(t.id)).every((t) => t.ask.en.includes("insurance approval")), "'add an insurance approval' leads to an insurer's lesson");
 
 const fix = howToCard(ownerTopics.find((t) => t.id === "fix-payment")!, "en");
-ok(!fix.video && !fix.articleUrl && fix.steps.length === 4 && !!fix.note, "a how-to with no film yet is steps and a caution, with no dead link");
+ok(!!fix.video && fix.articleUrl === `${HOWTO_SITE}/en/articles/fix-wrong-payment` && fix.steps.length === 7 && !fix.tutorialId, "fixing a payment has its film and its page");
 const addPatient = howToCard(deskTopics.find((t) => t.id === "add-patient")!, "ar");
-ok(addPatient.tutorialId === "add-patient" && !!addPatient.summary && addPatient.steps.length === 0, "a guided lesson with no film: one line and the on-screen button");
-ok(howToIntro(sheetAr, "ar").includes(sheetAr.title) && howToIntro(fix, "en") === "Here is **Fix a wrong payment**.", "the line above the card names the topic and promises a video only when there is one");
+ok(addPatient.tutorialId === "add-patient" && !!addPatient.video && addPatient.steps.length === 12, "adding a patient: the film and the on-screen lesson on one card, listed once");
+const lessonOnly = howToCard(deskTopics.find((t) => t.id === "explore-reports")!, "en");
+ok(!lessonOnly.video && !lessonOnly.articleUrl && !!lessonOnly.summary && lessonOnly.steps.length === 0, "a guided lesson with no film: one line and the on-screen button, with no dead link");
+ok(howToIntro(sheetAr, "ar").includes(sheetAr.title) && howToIntro(fix, "en").includes("video") && !howToIntro(lessonOnly, "en").includes("video"), "the line above the card names the topic and promises a video only when there is one");
 const asText = howToText(sheetEn, "en");
 ok(asText.startsWith("*Daily money sheet*") && asText.includes("1. ") && asText.endsWith(`${HOWTO_SITE}/en/articles/daily-money-sheet`), "on WhatsApp the same answer is the steps and the article link");
 eq(outcomeOf({ tools: ["how_to"], noAnswer: false, deep: false, acted: false }), "ready", "how_to is logged as a ready answer");

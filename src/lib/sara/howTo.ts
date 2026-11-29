@@ -58,6 +58,10 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   "auto-reply": { adminOnly: true, feature: "whatsappBot" },
   broadcast: { adminOnly: true, feature: "whatsappIntegration" },
   leads: { requires: "access.patients", feature: "leads", tutorialId: "handle-lead" },
+  "add-patient": { requires: "patients.add", tutorialId: "add-patient" },
+  "record-payment": { requires: "access.finance", tutorialId: "record-payment" },
+  "give-discount": { requires: "access.finance" },
+  "fix-payment": { requires: "access.finance" },
 };
 
 export type HowToTopic = {
@@ -78,59 +82,10 @@ export type HowToTopic = {
 };
 
 /**
- * Asked often, with no film or guided lesson yet. The words follow the screens: the Discount box
- * on a treatment, and the Edit and Delete buttons on a payment in the patient's Finance tab.
+ * Topics asked often that have no film or guided lesson yet, answered with written steps. Empty since
+ * the discount and wrong-payment films were made (2026-11-29); a new one goes here until its film exists.
  */
-const WRITTEN_TOPICS: HowToTopic[] = [
-  {
-    id: "give-discount",
-    title: { en: "Give a discount", ar: "عمل خصم" },
-    ask: { en: "How do I give a patient a discount on a treatment?", ar: "أعمل خصم لمريض على علاج إزاي؟" },
-    steps: {
-      en: [
-        "Open the patient's file and add the treatment, or open one already there",
-        "In the Discount box choose percent or amount, and type the figure",
-        "Choose the reason for the discount",
-        "Save: the price drops and the discount shows in the Discounts report",
-      ],
-      ar: [
-        "افتح ملف المريض وضيف العلاج، أو افتح علاج موجود",
-        "في خانة «الخصم» اختار نسبة أو مبلغ واكتب الرقم",
-        "اختار سبب الخصم",
-        "احفظ: السعر بينزل والخصم بيظهر في تقرير الخصومات",
-      ],
-    },
-    note: {
-      en: "The clinic can set the biggest discount staff may give. A bigger one needs the Owner or an Admin.",
-      ar: "العيادة ممكن تحدد أقصى خصم للموظفين. الخصم الأكبر بيعمله المالك أو الأدمن.",
-    },
-    requires: "access.patients",
-  },
-  {
-    id: "fix-payment",
-    title: { en: "Fix a wrong payment", ar: "تصليح دفعة غلط" },
-    ask: { en: "How do I fix or delete a payment that was entered by mistake?", ar: "أصلّح أو أمسح دفعة اتسجلت غلط إزاي؟" },
-    steps: {
-      en: [
-        "Open the patient's file and go to the Finance tab",
-        "Find the payment in the list",
-        "Press Edit (the pencil) to correct the amount, the method or the date, then save",
-        "Or press Delete (the bin) to remove a payment that should not be there",
-      ],
-      ar: [
-        "افتح ملف المريض وادخل على تبويب «المالية»",
-        "دوّر على الدفعة في القايمة",
-        "دوس «تعديل» (القلم) وصلّح المبلغ أو طريقة الدفع أو التاريخ واحفظ",
-        "أو دوس «حذف» (السلة) لو الدفعة ماكانش المفروض تتسجل",
-      ],
-    },
-    note: {
-      en: "Edit and Delete show only for people allowed to change payments. A payment on a day that is already closed is changed by the Owner or an Admin.",
-      ar: "«تعديل» و«حذف» بيظهروا بس للي مسموح له يغيّر الدفعات. والدفعة على يوم اتقفل بيغيّرها المالك أو الأدمن.",
-    },
-    requires: "access.finance",
-  },
-];
+const WRITTEN_TOPICS: HowToTopic[] = [];
 
 const ARTICLE_TOPICS: HowToTopic[] = HOWTO_ARTICLES.map((a) => {
   const gate: Gate = ARTICLE_GATES[a.key] ?? { adminOnly: true };

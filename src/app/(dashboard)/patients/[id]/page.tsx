@@ -1009,6 +1009,8 @@ export default function PatientProfile() {
   if (error) return <div className="p-10 text-center text-ink-muted font-bold">{error}</div>;
 
   const displayAge = patient.dateOfBirth ? calculateAge(patient.dateOfBirth) : (patient.age || "N/A");
+  // The stored value is English (Male / Female); the screen shows it in the reader's language.
+  const genderText = patient?.gender === "Male" ? t('male') : patient?.gender === "Female" ? t('female') : patient?.gender || "";
   const hasAlerts = patient.allergies || (patient.medicalHistory && patient.medicalHistory !== "None (Healthy)");
   /**
    * Nothing on file is not the same as nothing wrong. Intake did not ask for allergies or history
@@ -1055,7 +1057,7 @@ export default function PatientProfile() {
       <PageHeader
         eyebrow={language === "ar" ? "المرضى" : "Patients"}
         title={patient.name}
-        subtitle={`${displayAge} ${t('yearSymbol') || 'Y'} · ${patient.gender || ""}`}
+        subtitle={`${displayAge} ${t('yearSymbol') || 'Y'} · ${genderText}`}
         backHref="/patients"
       />
 
@@ -1092,7 +1094,7 @@ export default function PatientProfile() {
               <div className="min-w-0 max-md:hidden">
                 <h1 className="truncate text-xl font-black text-ink">{patient.name}</h1>
                 <p className="text-[13px] font-semibold text-ink-muted">
-                  {displayAge} {t('yearSymbol') || 'Y'}{patient.gender ? ` · ${patient.gender}` : ""}
+                  {displayAge} {t('yearSymbol') || 'Y'}{genderText ? ` · ${genderText}` : ""}
                   <FromAdChip attribution={patient.adAttribution} language={language} />
                 </p>
               </div>
