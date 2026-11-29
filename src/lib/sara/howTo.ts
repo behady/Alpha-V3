@@ -173,6 +173,21 @@ export function howToTopicsFor(viewer: HowToViewer): HowToTopic[] {
   return [...topics, ...lessonOnly];
 }
 
+/**
+ * What this person is NOT shown, by name, so the assistant can say "that is not on your screens"
+ * in place of describing a page they cannot open. `role`: their access does not reach it.
+ * `off`: the clinic has not switched that module on.
+ */
+export function howToWithheldFor(viewer: HowToViewer): { role: string[]; off: string[] } {
+  const role: string[] = [];
+  const off: string[] = [];
+  for (const t of [...ARTICLE_TOPICS, ...WRITTEN_TOPICS]) {
+    if (t.feature && !viewer.hasFeature(t.feature)) off.push(t.title.en);
+    else if (!viewer.isAdmin && (t.adminOnly || (t.requires && !viewer.permissions?.includes(t.requires)))) role.push(t.title.en);
+  }
+  return { role, off };
+}
+
 /** What people ask about most, in the order the chat's own list offers it. */
 const COMMON_FIRST = ["add-patient", "booking-popup", "record-payment", "give-discount", "fix-payment", "daily-sheet"];
 

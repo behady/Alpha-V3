@@ -60,7 +60,7 @@ import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { LEAD_FILTERS, leadsDigest, leadsPdfSections, type LeadFilter } from "@/lib/sara/leadsAnswer";
 import { STOCK_FILTERS, stockDigest, stockPdfSections, type StockFilter } from "@/lib/sara/stockAnswer";
 import { priceDigest } from "@/lib/sara/priceAnswer";
-import { howToCard, howToIntro, howToText, howToTopicsFor } from "@/lib/sara/howTo";
+import { howToCard, howToIntro, howToText, howToTopicsFor, howToWithheldFor } from "@/lib/sara/howTo";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -646,11 +646,21 @@ export async function POST(req: Request) {
      * the guided lessons, each behind the same kind of gate as the screen it teaches. The card
      * is drawn by the web chat; the WhatsApp staff line gets the same answer as text.
      */
-    const availableHowTo = howToTopicsFor({
+    const howToViewer = {
       isAdmin: isFullAccessRole(authz.role),
       permissions: authz.permissions,
-      hasFeature: (key) => hasFeature(clinicRecord, key),
-    });
+      hasFeature: (key: Parameters<typeof hasFeature>[1]) => hasFeature(clinicRecord, key),
+    };
+    const availableHowTo = howToTopicsFor(howToViewer);
+    // Named, so a page this person cannot open is declined and not described from imagination.
+    const withheldHowTo = howToWithheldFor(howToViewer);
+    const withheldHowToNote =
+      (withheldHowTo.role.length > 0
+        ? ` These are NOT on this person's screens (their role has no access): ${withheldHowTo.role.join("; ")}. If they ask how to do one of these, do not describe it: say in one sentence that it is done by the Owner or by someone given that access.`
+        : "") +
+      (withheldHowTo.off.length > 0
+        ? ` These are not switched on for this clinic: ${withheldHowTo.off.join("; ")}. If asked, say so in one sentence and do not describe them.`
+        : "");
     const clientCanShowHowTo = (client === "web-widget" && !isReception) || clientIsWhatsappStaff;
 
     const functionDeclarations = [
@@ -779,7 +789,7 @@ export async function POST(req: Request) {
         description:
           "Answers 'how do I…' and 'where do I find…' questions about using this app. It shows the person a ready card: the steps, a short lesson video, the full article and, where there is one, a button that walks them through it on the real screen. " +
           "ALWAYS use this when the person asks HOW to do one of the things below, instead of describing screens in words. It ends the turn: do not call anything else with it. Pick the closest topic: " +
-          availableHowTo.map((t) => `'${t.id}' (${t.ask.en})`).join("; ") + ".",
+          availableHowTo.map((t) => `'${t.id}' (${t.ask.en})`).join("; ") + "." + withheldHowToNote,
         parameters: {
           type: SchemaType.OBJECT,
           properties: {

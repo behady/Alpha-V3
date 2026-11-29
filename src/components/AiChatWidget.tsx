@@ -831,7 +831,7 @@ export default function AiChatWidget() {
 
             {messages.map((msg) => (
               <div key={msg.id} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-sm ${
+                <div className={`${msg.howTo ? "w-full" : "max-w-[85%]"} px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-sm ${
                   msg.role === "user"
                     ? "bg-ink-slab text-white rounded-tr-sm whitespace-pre-wrap"
                     : "bg-white text-slate-700 border border-slate-200/60 rounded-tl-sm"

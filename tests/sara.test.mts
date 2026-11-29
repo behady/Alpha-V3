@@ -29,7 +29,7 @@ import { reportHtml } from "../src/lib/sara/printTables";
 import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfSections } from "../src/lib/sara/schedule";
 import { buildPatientFile, findLookalikes, matchPatients, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
 import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
-import { ARTICLE_GATES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor } from "../src/lib/sara/howTo";
+import { ARTICLE_GATES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor, howToWithheldFor } from "../src/lib/sara/howTo";
 import { HOWTO_ARTICLES } from "../src/lib/sara/howToArticles";
 import { quickQuestions } from "../src/lib/sara/quickQuestions";
 import { TUTORIALS } from "../src/lib/tutorials";
@@ -601,6 +601,10 @@ ok(deskTopics.some((t) => t.id === "explore-reports" && !t.article), "the report
 ok(ownerTopics.find((t) => t.id === "owner-dashboard")?.tutorialId === "explore-reports" && !ids(ownerTopics).includes("explore-reports"), "and rides on that film's card for an owner, listed once");
 const noInsurance = howToTopicsFor({ ...OWNER_VIEW, hasFeature: (k) => k !== "insurance" && k !== "lab" });
 eq(ids(noInsurance).filter((id) => ["metlife", "nextcare", "axa", "gasco", "lab-orders"].includes(id)), [], "a module the clinic has switched off is not taught");
+const deskWithheld = howToWithheldFor(DESK_VIEW);
+ok(deskWithheld.role.includes("Staff pay") && deskWithheld.role.includes("Stock cupboard") && !deskWithheld.role.includes("Daily money sheet") && deskWithheld.off.length === 0, "what reception is not shown is named, so it is declined and not described");
+eq([howToWithheldFor(OWNER_VIEW).role, howToWithheldFor({ ...OWNER_VIEW, hasFeature: (k) => k !== "lab" }).off], [[], ["Lab orders"]], "nothing is withheld from an owner but a module that is switched off");
+ok(deskTopics.every((t) => !deskWithheld.role.includes(t.title.en)), "a topic is never both offered and withheld");
 eq(ids(howToMenu(deskTopics)).slice(0, 6), ["add-patient", "booking-popup", "record-payment", "give-discount", "fix-payment", "daily-sheet"], "the list opens on the everyday six");
 
 const sheetTopic = ownerTopics.find((t) => t.id === "daily-sheet")!;
