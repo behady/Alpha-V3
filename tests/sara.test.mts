@@ -12,6 +12,7 @@
 //   8. A reminder round reported as sent when it was not.
 //   9. A booking written on a guess: a past day, no dentist, or a clash nobody was shown.
 //  10. Lab, insurance, stock, leads and price answers that disagree with their own pages' rules.
+//  11. A how-to that teaches a screen the asker cannot open, or links to a film that does not exist.
 //
 // Run with tsx: npm run test:sara
 import assert from "node:assert/strict";
@@ -28,6 +29,11 @@ import { reportHtml } from "../src/lib/sara/printTables";
 import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfSections } from "../src/lib/sara/schedule";
 import { buildPatientFile, findLookalikes, matchPatients, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
 import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
+import { ARTICLE_GATES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor } from "../src/lib/sara/howTo";
+import { HOWTO_ARTICLES } from "../src/lib/sara/howToArticles";
+import { quickQuestions } from "../src/lib/sara/quickQuestions";
+import { TUTORIALS } from "../src/lib/tutorials";
+import { ROLE_BASELINE } from "../src/lib/permissions";
 import { bookingWarnings, checkBookingAsk } from "../src/lib/sara/bookingCheck";
 import { buildLabAnswer, labDigest, labPdfSections, type LabFilter } from "../src/lib/sara/labAnswer";
 import type { LabCase } from "../src/lib/labCases";
@@ -570,5 +576,57 @@ eq(buildPriceAnswer({ services: SERVICES, lists: [], payers: PRICE_PAYERS, servi
 ok(!buildPriceAnswer({ services: SERVICES, lists: [], payers: PRICE_PAYERS, service: "crown", company: "axa" }).companyFound, "a company that is not set up is not invented");
 ok(nameMatches("Composite Filling", "fillings composite") && !nameMatches("Composite Filling", "amalgam"), "treatment names match in any word order");
 for (const tool of ["lab_work", "insurance_approvals", "stock_status", "leads_waiting", "treatment_price"]) eq(outcomeOf({ tools: [tool], noAnswer: false, deep: false, acted: false }), "ready", `${tool} is logged as a ready answer`);
+
+// --- 17. How do I…: the card, who is shown what, and the opening buttons --------------------------
+const everyFeature = () => true;
+const OWNER_VIEW = { isAdmin: true, permissions: [] as string[], hasFeature: everyFeature };
+const DESK_VIEW = { isAdmin: false, permissions: ROLE_BASELINE.Receptionist, hasFeature: everyFeature };
+const DENTIST_VIEW = { isAdmin: false, permissions: ROLE_BASELINE.Dentist, hasFeature: everyFeature };
+const ownerTopics = howToTopicsFor(OWNER_VIEW);
+const deskTopics = howToTopicsFor(DESK_VIEW);
+const ids = (list: { id: string }[]) => list.map((t) => t.id);
+
+eq(HOWTO_ARTICLES.filter((a) => !ARTICLE_GATES[a.key]).map((a) => a.key), [], "every website lesson says who it is for (one that does not is shown to Owners and Admins only)");
+eq(Object.keys(ARTICLE_GATES).filter((k) => !HOWTO_ARTICLES.some((a) => a.key === k)), [], "no gate is left behind for a lesson the website no longer has");
+eq(Object.values(ARTICLE_GATES).map((g) => g.tutorialId).filter((id) => id && !TUTORIALS.some((t) => t.id === id)), [], "a card only offers an on-screen lesson that exists");
+eq(new Set(ids(ownerTopics)).size, ownerTopics.length, "no two topics share an id");
+ok(HOWTO_ARTICLES.every((a) => a.steps.en.length > 0 && a.steps.en.length === a.steps.ar.length && a.title.ar && a.ask.ar), "every lesson has its steps and its name in both languages");
+
+ok(HOWTO_ARTICLES.every((a) => ids(ownerTopics).includes(a.key)), "an owner is offered every lesson film");
+ok(TUTORIALS.every((t) => ownerTopics.some((o) => o.tutorialId === t.id)), "and every guided lesson, on a film's card or on its own");
+ok(["add-patient", "record-payment", "give-discount", "fix-payment", "daily-sheet", "metlife", "booking-popup"].every((id) => ids(deskTopics).includes(id)), "reception is offered the desk's own how-tos");
+eq(ids(deskTopics).filter((id) => ["staff-pay", "user-permissions", "owner-dashboard", "quick-setup", "branches", "price-import", "auto-reply", "broadcast", "stock", "teeth-chart"].includes(id)), [], "and none for a screen reception cannot open");
+ok(!ids(howToTopicsFor(DENTIST_VIEW)).includes("fix-payment") && ids(howToTopicsFor(DENTIST_VIEW)).includes("teeth-chart"), "a dentist: the chart lessons, not the payments ones");
+ok(deskTopics.some((t) => t.id === "explore-reports" && !t.article), "the reports lesson stands alone for someone who is not shown the owner-screen film");
+ok(ownerTopics.find((t) => t.id === "owner-dashboard")?.tutorialId === "explore-reports" && !ids(ownerTopics).includes("explore-reports"), "and rides on that film's card for an owner, listed once");
+const noInsurance = howToTopicsFor({ ...OWNER_VIEW, hasFeature: (k) => k !== "insurance" && k !== "lab" });
+eq(ids(noInsurance).filter((id) => ["metlife", "nextcare", "axa", "gasco", "lab-orders"].includes(id)), [], "a module the clinic has switched off is not taught");
+eq(ids(howToMenu(deskTopics)).slice(0, 6), ["add-patient", "booking-popup", "record-payment", "give-discount", "fix-payment", "daily-sheet"], "the list opens on the everyday six");
+
+const sheetTopic = ownerTopics.find((t) => t.id === "daily-sheet")!;
+const sheetAr = howToCard(sheetTopic, "ar");
+const sheetEn = howToCard(sheetTopic, "en");
+eq([sheetAr.video?.phone, sheetAr.video?.posterPc, sheetAr.articleUrl], [`${HOWTO_SITE}/media/lessons/daily-sheet-phone.mp4`, `${HOWTO_SITE}/media/lessons/daily-sheet-pc-ar.jpg`, `${HOWTO_SITE}/articles/daily-money-sheet`], "the film, its picture and its page are the website's own");
+ok(sheetAr.video?.subtitlesPc === undefined && sheetEn.video?.subtitlesPc === `${HOWTO_SITE}/media/lessons/daily-sheet.en.vtt` && sheetEn.articleUrl === `${HOWTO_SITE}/en/articles/daily-money-sheet`, "English readers get the English page and subtitles; the Arabic film needs none");
+const ownTake = HOWTO_ARTICLES.find((a) => a.phoneTake);
+if (ownTake) ok(howToCard(ownerTopics.find((t) => t.id === ownTake.key)!, "en").video?.subtitlesPhone?.endsWith(`${ownTake.key}-phone.en.vtt`), "a phone film with its own voice take has its own subtitles");
+ok(sheetTopic.ask.en.toLowerCase().includes("close the day"), "'close the day' leads to the daily sheet");
+ok(ownerTopics.filter((t) => ["metlife", "nextcare", "axa"].includes(t.id)).every((t) => t.ask.en.includes("insurance approval")), "'add an insurance approval' leads to an insurer's lesson");
+
+const fix = howToCard(ownerTopics.find((t) => t.id === "fix-payment")!, "en");
+ok(!fix.video && !fix.articleUrl && fix.steps.length === 4 && !!fix.note, "a how-to with no film yet is steps and a caution, with no dead link");
+const addPatient = howToCard(deskTopics.find((t) => t.id === "add-patient")!, "ar");
+ok(addPatient.tutorialId === "add-patient" && !!addPatient.summary && addPatient.steps.length === 0, "a guided lesson with no film: one line and the on-screen button");
+ok(howToIntro(sheetAr, "ar").includes(sheetAr.title) && howToIntro(fix, "en") === "Here is **Fix a wrong payment**.", "the line above the card names the topic and promises a video only when there is one");
+const asText = howToText(sheetEn, "en");
+ok(asText.startsWith("*Daily money sheet*") && asText.includes("1. ") && asText.endsWith(`${HOWTO_SITE}/en/articles/daily-money-sheet`), "on WhatsApp the same answer is the steps and the article link");
+eq(outcomeOf({ tools: ["how_to"], noAnswer: false, deep: false, acted: false }), "ready", "how_to is logged as a ready answer");
+
+const q = (v: Parameters<typeof quickQuestions>[0]) => quickQuestions(v).map((x) => x.id);
+eq(q({ ...OWNER_VIEW, lang: "en" }), ["incomeToday", "profitMonth", "whoOwes", "tomorrow", "lab", "stock"], "an owner's buttons open on the money");
+eq(q({ ...DESK_VIEW, lang: "en" }), ["today", "unconfirmed", "patient", "tomorrow", "whoOwes", "lab"], "reception's open on the day at the desk");
+eq(q({ ...DENTIST_VIEW, lang: "ar" }), ["today", "unconfirmed", "patient", "tomorrow", "lab"], "a dentist is offered no money question");
+ok(!q({ ...OWNER_VIEW, hasFeature: (k) => k !== "lab" && k !== "inventory", lang: "en" }).some((id) => id === "lab" || id === "stock"), "no button for a module that is switched off");
+ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.test(x.label) && /[\u0600-\u06FF]/.test(x.prompt)), "Arabic buttons ask in Arabic");
 
 console.log(`sara: ${checks} checks passed`);

@@ -2,7 +2,7 @@
 
 import React, { Suspense, useState, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { X, Send, Loader2, Trash2, Zap, GraduationCap, Sparkles, MessageCircle, LifeBuoy, Bug, Lightbulb, Camera, ImagePlus, FileText } from "lucide-react";
+import { X, Send, Loader2, Trash2, Zap, GraduationCap, Sparkles, MessageCircle, LifeBuoy, Bug, Lightbulb, Camera, ImagePlus, FileText, PlayCircle } from "lucide-react";
 import { useClinic } from "@/context/ClinicContext";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -18,7 +18,10 @@ import { printAssistantReport, type PrintableReport } from "@/lib/sara/printTabl
 import { reminderSummary, sendReminders, type ReminderOffer } from "@/lib/sara/sendReminders";
 import PendingActionCard, { type PendingAction } from "@/components/appointments/PendingActionCard";
 import { installErrorBreadcrumbs, getErrorBreadcrumbs } from "@/lib/errorBreadcrumbs";
-import { TUTORIALS, tutorialsFor } from "@/lib/tutorials";
+import { TUTORIALS } from "@/lib/tutorials";
+import { howToCard, howToIntro, howToMenu, howToTopicsFor, type HowToCard, type HowToTopic } from "@/lib/sara/howTo";
+import { quickQuestions } from "@/lib/sara/quickQuestions";
+import HowToCardView from "@/components/ai/HowToCardView";
 import { RECEPTIONIST_NAME } from "@/lib/receptionist";
 import AvatarFace from "@/components/appointments/AvatarFace";
 import AssistantMarkdown from "@/components/ai/AssistantMarkdown";
@@ -50,6 +53,8 @@ interface ChatMessage {
   deepOffer?: { credits: number; question: string };
   /** Reminders the assistant prepared for patients who have not confirmed. Nothing is sent until the tap. */
   remind?: ReminderOffer;
+  /** A "how do I…" answer: the lesson film, the steps, the article and the on-screen lesson. */
+  howTo?: HowToCard;
 }
 
 /**
@@ -158,6 +163,8 @@ export default function AiChatWidget() {
    * out loud. Composer-level, not per-mode: it belongs to the message being typed, not a thread.
    */
   const [pendingImage, setPendingImage] = useState<string | null>(null);
+  /** The how-to list on the opening screen shows the everyday six until asked for all. */
+  const [showAllHowTo, setShowAllHowTo] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [creditsUsed, setCreditsUsed] = useState<number>(0);
@@ -436,6 +443,15 @@ export default function AiChatWidget() {
     setIsOpen(false);
   };
 
+  /** A how-to picked from the list: the same card the assistant would show, with no model and no credit. */
+  const handleShowHowTo = (topic: HowToTopic) => {
+    const lang = isAr ? "ar" : "en";
+    const card = howToCard(topic, lang);
+    const at = Date.now();
+    pushMessage(assistantMode, { id: at.toString(), role: "user", content: topic.title[lang], timestamp: new Date() });
+    pushMessage(assistantMode, { id: (at + 1).toString(), role: "assistant", content: howToIntro(card, lang), timestamp: new Date(), howTo: card });
+  };
+
   const handleSendMessage = async (e?: React.FormEvent, customText?: string, opts?: { deep?: boolean }) => {
     if (e) e.preventDefault();
     const textToSend = customText || inputMessage;
@@ -523,6 +539,7 @@ export default function AiChatWidget() {
         ...(data.reportPdf?.title && Array.isArray(data.reportPdf.sections) ? { pdf: data.reportPdf as PrintableReport } : {}),
         ...(Number(data.deepSearchOffer?.credits) > 0 ? { deepOffer: { credits: Number(data.deepSearchOffer.credits), question: prompt } } : {}),
         ...(Array.isArray(data.remindOffer?.appointmentIds) && data.remindOffer.appointmentIds.length > 0 ? { remind: data.remindOffer as ReminderOffer } : {}),
+        ...(typeof data.howTo?.id === "string" && Array.isArray(data.howTo.steps) ? { howTo: data.howTo as HowToCard } : {}),
       };
 
       pushMessage(mode, assistantMsg);
@@ -602,17 +619,10 @@ export default function AiChatWidget() {
     void handleSendMessage(e);
   };
 
-  const suggestionPrompts: { label: string; prompt: string }[] = isAr
-    ? [
-        { label: "مواعيد النهارده", prompt: "ايه مواعيد النهارده؟" },
-        { label: "دخل الشهر", prompt: "اعمللي ملخص مالي للشهر ده" },
-        { label: "افتح ملف مريض", prompt: "افتح ملف المريض " },
-      ]
-    : [
-        { label: "Today's appointments", prompt: "What are today's appointments?" },
-        { label: "This month's revenue", prompt: "Give me a financial summary for this month" },
-        { label: "Open a patient's file", prompt: "Open the file of patient " },
-      ];
+  // Asked as typed. Each person is offered the questions their own screens can answer.
+  const viewer = { isAdmin, permissions: user?.permissions, hasFeature: (key: Parameters<typeof hasFeature>[1]) => hasFeature(clinic, key) };
+  const suggestionPrompts = quickQuestions({ ...viewer, lang: isAr ? "ar" : "en" });
+  const howToTopics = howToMenu(howToTopicsFor(viewer));
 
   return (
     <>
@@ -769,7 +779,7 @@ export default function AiChatWidget() {
                   <div className="flex flex-wrap gap-1.5">
                     {suggestionPrompts.map((s) => (
                       <button
-                        key={s.label}
+                        key={s.id}
                         onClick={() => {
                           // The open-a-patient prompt needs a name typed after it, so it fills
                           // the composer instead of firing incomplete.
@@ -784,28 +794,38 @@ export default function AiChatWidget() {
                   </div>
                 </div>
 
-                {/* Lessons: start instantly, cost nothing, and point at the real screen. */}
+                {/* How do I…: answered on the spot, with no credit. Films first, guided lessons after. */}
+                {howToTopics.length > 0 && (
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 flex items-center gap-1">
-                    <GraduationCap size={11} /> {isAr ? "علّمني" : "Teach me"}
+                    <GraduationCap size={11} /> {isAr ? "أعمل إيه إزاي" : "How do I…"}
                   </p>
                   <div className="flex flex-col gap-1.5">
-                    {/* Only lessons this person can finish. A settings lesson offered to a
-                        receptionist rings a tab their role cannot open and stalls on step one. */}
-                    {tutorialsFor(isAdmin, user?.permissions).map((t) => (
+                    {/* Only what this person can do: a lesson for a screen they cannot open is never listed. */}
+                    {(showAllHowTo ? howToTopics : howToTopics.slice(0, 6)).map((t) => (
                       <button
                         key={t.id}
-                        onClick={() => handleStartLesson(t.id)}
+                        onClick={() => handleShowHowTo(t)}
                         className="text-start text-[11px] font-bold text-ink-body bg-surface border border-line hover:border-teal-300 hover:text-teal-700 hover:bg-teal-50/50 px-3 py-2 rounded-xl transition-colors flex items-center gap-2"
                       >
                         <span className="w-5 h-5 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-                          <GraduationCap size={11} />
+                          {t.article ? <PlayCircle size={12} /> : <GraduationCap size={11} />}
                         </span>
                         {isAr ? t.title.ar : t.title.en}
                       </button>
                     ))}
+                    {howToTopics.length > 6 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllHowTo((v) => !v)}
+                        className="self-start text-[11px] font-bold text-ink-muted hover:text-ink-body px-1 py-1"
+                      >
+                        {showAllHowTo ? (isAr ? "أقل" : "Show fewer") : isAr ? `كل الشروحات (${howToTopics.length})` : `All lessons (${howToTopics.length})`}
+                      </button>
+                    )}
                   </div>
                 </div>
+                )}
               </div>
             )}
 
@@ -852,6 +872,7 @@ export default function AiChatWidget() {
                       </button>
                     </div>
                   )}
+                  {msg.howTo && <HowToCardView card={msg.howTo} isAr={isAr} onShowOnScreen={handleStartLesson} />}
                   {/* Prepared, not sent: the tap is what sends. Gone once anything follows it. */}
                   {msg.remind && msg.id === messages[messages.length - 1]?.id && (
                     <div className="mt-2 rounded-xl border border-line bg-surface-subtle px-3 py-2">

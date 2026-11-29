@@ -60,6 +60,7 @@ import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { LEAD_FILTERS, leadsDigest, leadsPdfSections, type LeadFilter } from "@/lib/sara/leadsAnswer";
 import { STOCK_FILTERS, stockDigest, stockPdfSections, type StockFilter } from "@/lib/sara/stockAnswer";
 import { priceDigest } from "@/lib/sara/priceAnswer";
+import { howToCard, howToIntro, howToText, howToTopicsFor } from "@/lib/sara/howTo";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -391,7 +392,7 @@ export async function POST(req: Request) {
         ? `
 
       CURRENT MODE: TRAINER. The user chose training mode — they want to LEARN the system, not just get answers.
-      - Prefer starting a guided lesson (start_tutorial) over describing steps in words, whenever one matches.
+      - Prefer the ready how-to card (how_to) over describing steps in words, whenever a topic matches.
       - When no lesson matches, teach step by step: where to click, what each field means, what happens after saving. One concept at a time.
       - After answering, suggest the next natural thing to learn. Be encouraging and patient, never condescending.`
         : assistantMode === "support"
@@ -640,6 +641,17 @@ export async function POST(req: Request) {
      * this person — it cannot offer one, and cannot pick one if the user asks in words.
      */
     const availableTutorials = tutorialsFor(isFullAccessRole(authz.role), authz.permissions);
+    /**
+     * "How do I…" topics this person can be shown: the lesson films, their website pages and
+     * the guided lessons, each behind the same kind of gate as the screen it teaches. The card
+     * is drawn by the web chat; the WhatsApp staff line gets the same answer as text.
+     */
+    const availableHowTo = howToTopicsFor({
+      isAdmin: isFullAccessRole(authz.role),
+      permissions: authz.permissions,
+      hasFeature: (key) => hasFeature(clinicRecord, key),
+    });
+    const clientCanShowHowTo = (client === "web-widget" && !isReception) || clientIsWhatsappStaff;
 
     const functionDeclarations = [
       {
@@ -763,11 +775,29 @@ export async function POST(req: Request) {
         },
       },
       {
+        name: "how_to",
+        description:
+          "Answers 'how do I…' and 'where do I find…' questions about using this app. It shows the person a ready card: the steps, a short lesson video, the full article and, where there is one, a button that walks them through it on the real screen. " +
+          "ALWAYS use this when the person asks HOW to do one of the things below, instead of describing screens in words. It ends the turn: do not call anything else with it. Pick the closest topic: " +
+          availableHowTo.map((t) => `'${t.id}' (${t.ask.en})`).join("; ") + ".",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            topic: {
+              type: SchemaType.STRING,
+              enum: availableHowTo.map((t) => t.id),
+              description: "The topic that answers the question.",
+            },
+          },
+          required: ["topic"],
+        },
+      },
+      {
         name: "start_tutorial",
         description:
-          "Starts an interactive on-screen walkthrough that teaches the user how to do something in this app by pointing a pulsing ring at the real buttons, step by step. " +
-          "STRONGLY PREFER this over describing screens in words whenever the user asks HOW to do one of the tasks below. Available lessons: " +
-          availableTutorials.map((t) => `'${t.id}' (${t.description.en})`).join("; ") + ".",
+          "Starts the guided on-screen walkthrough right away: a pulsing ring points at the real buttons, step by step. " +
+          "Use this ONLY when the person asks to be shown on the screen or to start a lesson ('show me', 'walk me through it', 'start the lesson'). For a plain 'how do I…' question use how_to. Lessons: " +
+          availableTutorials.map((t) => `'${t.id}' (${t.title.en})`).join("; ") + ".",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
@@ -1292,7 +1322,7 @@ export async function POST(req: Request) {
       - **MEDICAL IMAGE CAPABILITY**: You are a highly advanced AI with full capability to read, analyze, and interpret dental X-Rays, CBCT scans, and clinical photos. If a user uploads an image, you MUST analyze it and provide clinical insights. Do NOT ever say 'As an AI, I cannot read X-rays'.
       - **NEVER INVENT A MENU PATH**: when telling the user where something is, use only WHERE THINGS LIVE ON SCREEN above. If it is not listed, say you are not sure and offer to navigate or start a lesson instead.
       - **TRAINER & SUPPORT**: When the user reports that a number looks wrong ("the balance is wrong", "this doesn't add up", "the count is off"): (1) call 'audit_patient_records' for a patient figure or 'run_clinic_report' for a clinic-wide figure — NEVER recompute by hand; (2) explain what was found in plain, kind language, naming the exact records and dates; (3) say precisely how to fix each finding in the app; (4) if 'start_tutorial' is available and a lesson would stop the mistake recurring, offer it; (5) if the audit is clean, explain how that number is defined (see HOW THE MONEY SCREENS CALCULATE) and what they might have expected instead. Data-entry slips are normal — never blame.
-      - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'start_tutorial' with the matching lesson if that tool is available — a guided ring on the real screen beats any written description. Describe in words only when no lesson matches or the tool is absent.
+      - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'how_to' with the closest topic if that tool is available — its card carries the steps, the lesson video, the article and the on-screen walkthrough, and beats any written description. Call 'start_tutorial' instead only when they ask to be shown on the screen right now. Describe in words only when no topic matches or the tools are absent.
       - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts is not in any tool: give the share earned from 'dentist_shares' and say the paid and still-owed figures are on the Team page, under that person's payouts. Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
       - **BE BRIEF**: Keep your chat responses extremely short, direct, and concise. Do not write long paragraphs.
       - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}`;
@@ -1330,6 +1360,7 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "send_pdf_document" || clientIsWhatsappStaff)
       .filter((f) => f.name !== "open_appointment" || clientHasAppointmentPanel)
       .filter((f) => f.name !== "start_tutorial" || clientCanRunTutorials)
+      .filter((f) => f.name !== "how_to" || (clientCanShowHowTo && availableHowTo.length > 0))
       .filter((f) => (f.name !== "file_bug_report" && f.name !== "file_feature_request") || clientCanFileTickets);
 
     const model = genAI.getGenerativeModel({
@@ -2359,6 +2390,22 @@ export async function POST(req: Request) {
                    findingsTruncated: findings.length > 40 ? findings.length - 40 : 0,
                    note: "Explain these findings in plain language, quoting the screenMath totals as-is. Do not recompute or estimate anything yourself. If findings is empty, the records are internally consistent — explain the formula instead.",
                 };
+             }
+          } else if (call.name === "how_to") {
+             const wanted = String((call.args as any).topic || "").trim();
+             // availableHowTo, not the whole list: a topic this person may not see is refused.
+             const topic = clientCanShowHowTo ? availableHowTo.find((t) => t.id === wanted) : undefined;
+             if (!topic) {
+                toolResult = {
+                   success: false,
+                   error: `No how-to named '${wanted}' is available to this person. Valid topics: ${availableHowTo.map((t) => t.id).join(", ")}. If none fits, explain the steps in words.`,
+                };
+             } else {
+                const card = howToCard(topic, answerLang);
+                await finishTurn();
+                // WhatsApp cannot draw the card or start a ring on a screen: the same steps, as text.
+                if (clientIsWhatsappStaff) return NextResponse.json({ reply: howToText(card, answerLang) });
+                return NextResponse.json({ reply: howToIntro(card, answerLang), howTo: card });
              }
           } else if (call.name === "start_tutorial") {
              const wantedId = String((call.args as any).tutorialId || "").trim();
