@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Banknote, Loader2 } from "lucide-react";
+import { Banknote, Loader2, Tag } from "lucide-react";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import { collectPatientShare, InsuranceCallError } from "@/components/insurance/api";
+import ShareDiscountPanel from "@/components/insurance/ShareDiscountPanel";
+import Protect from "@/components/Protect";
 import { useOpenShares } from "@/components/insurance/useOpenShares";
 import { useClinic } from "@/context/ClinicContext";
 import { useUI } from "@/context/UIContext";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
-import type { InsuranceClaim } from "@/lib/insurance/claims";
+import { shareDiscountableLines, type InsuranceClaim } from "@/lib/insurance/claims";
 
 /**
  * The patient's share of each insurance approval that is still unpaid, on the popup's Payment tab.
@@ -25,6 +27,8 @@ export default function InsuranceShareDue({ claims, language }: { claims: Insura
   const { showToast, confirm } = useUI();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
   const [busy, setBusy] = useState("");
+  /** The approval whose share-discount form is open. */
+  const [discountFor, setDiscountFor] = useState("");
   const openShare = useOpenShares(claims);
   // Still loading (null) shows nothing: a card that flashes up and vanishes would be worse.
   const due = claims.flatMap((c) => {
@@ -81,8 +85,24 @@ export default function InsuranceShareDue({ claims, language }: { claims: Insura
               <span className="font-figure text-xl font-semibold tabular-nums text-ink">
                 {open.toLocaleString("en-US")} <span className="text-xs font-medium text-ink-muted">{isAr ? "ج.م" : "EGP"}</span>
               </span>
+              {/* Dentists and admins: a discount on the patient's share, before it is collected. */}
+              {shareDiscountableLines(c).length > 0 && (
+                <Protect permission="clinical.edit">
+                  <button
+                    type="button"
+                    data-tour="share-discount-open"
+                    onClick={() => setDiscountFor((id) => (id === c.id ? "" : c.id))}
+                    disabled={!!busy}
+                    className="inline-flex h-11 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-surface-subtle disabled:opacity-50"
+                  >
+                    <Tag size={14} />
+                    {isAr ? "خصم" : "Discount"}
+                  </button>
+                </Protect>
+              )}
               <button
                 type="button"
+                data-tour="share-collect"
                 onClick={() => void collect(c, open)}
                 disabled={!!busy}
                 className="inline-flex h-11 items-center gap-2 rounded-xl bg-ink-slab px-5 text-[15px] font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
@@ -91,6 +111,7 @@ export default function InsuranceShareDue({ claims, language }: { claims: Insura
                 {isAr ? "حصّل" : "Collect"}
               </button>
             </span>
+            {discountFor === c.id && <ShareDiscountPanel claim={c} language={language} onClose={() => setDiscountFor("")} />}
           </li>
         ))}
       </ul>

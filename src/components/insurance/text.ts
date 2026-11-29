@@ -281,6 +281,7 @@ export const TEXT = {
   dentistFailed: { en: "Could not save the dentist", ar: "ما قدرناش نحفظ الطبيب" },
   share: { en: "Patient share", ar: "حصة المريض" },
   collectShare: { en: "Collect patient share", ar: "تحصيل حصة المريض" },
+  discountShare: { en: "Discount the share", ar: "خصم على الحصة" },
   shareCollectedOn: { en: "Collected on", ar: "اتحصّلت يوم" },
   sharePaid: { en: "Patient share paid", ar: "حصة المريض اتدفعت" },
   shareCollectedToast: { en: "Patient share recorded in today's cash", ar: "حصة المريض اتسجلت في كاش النهاردة" },
