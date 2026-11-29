@@ -42,6 +42,8 @@ import {
   DEFAULT_RECEIPT_SETTINGS,
   LOGO_HEIGHT_MAX,
   LOGO_HEIGHT_MIN,
+  NUMBER_DIGITS_MAX,
+  NUMBER_DIGITS_MIN,
   RECEIPT_COUNTER_DOC,
   RECEIPT_SETTINGS_DOC,
   etaMissingFields,
@@ -307,11 +309,15 @@ export default function ReceiptHost({ canEdit }: { canEdit: boolean }) {
   const missing = etaMissingFields(form);
   const numberExample = formatReceiptNumber(form, nextSeq);
   const thermal = form.template === "thermal";
+  const voucher = form.template === "voucher";
+  // The voucher shapes the payment receipt only, and lies down on A5 (210×148mm) — the statement
+  // beside it keeps the upright sheet.
+  const voucherSlip = voucher && previewKind === "payment";
 
   // Paper at CSS 96dpi: A4 210×297mm, A5 148×210mm, roll 80mm. The frame is this big and scaled
   // down to whatever the column allows, so the preview is the printout, only smaller.
-  const paperPx = thermal ? 302 : form.paper === "a5" ? 559 : 794;
-  const paperHeightPx = thermal ? 900 : form.paper === "a5" ? 794 : 1123;
+  const paperPx = thermal ? 302 : voucherSlip ? 794 : form.paper === "a5" ? 559 : 794;
+  const paperHeightPx = thermal ? 900 : voucherSlip ? (form.paper === "a4" ? 1123 : 559) : form.paper === "a5" ? 794 : 1123;
   const previewScale = Math.min(1, previewWidth > 0 ? previewWidth / paperPx : 1);
 
   if (!loaded) {
@@ -343,15 +349,20 @@ export default function ReceiptHost({ canEdit }: { canEdit: boolean }) {
                 value={form.template}
                 disabled={!canEdit}
                 onChange={(template) =>
-                  patch({ template, paper: template === "thermal" ? "thermal80" : form.paper === "thermal80" ? "a4" : form.paper })
+                  patch({
+                    template,
+                    paper: template === "thermal" ? "thermal80" : form.paper === "thermal80" ? (template === "voucher" ? "a5" : "a4") : form.paper,
+                  })
                 }
                 options={[
                   { id: "classic", label: txt.templateClassic, hint: txt.templateClassicHint },
                   { id: "modern", label: txt.templateModern, hint: txt.templateModernHint },
                   { id: "minimal", label: txt.templateMinimal, hint: txt.templateMinimalHint },
                   { id: "thermal", label: txt.templateThermal, hint: txt.templateThermalHint },
+                  { id: "voucher", label: txt.templateVoucher, hint: txt.templateVoucherHint },
                 ]}
               />
+              {voucher && <p className="mt-2 text-xs leading-relaxed text-ink-muted">{txt.voucherNote}</p>}
             </Field>
 
             <Field label={txt.accent} hint={txt.accentHint}>
@@ -403,9 +414,10 @@ export default function ReceiptHost({ canEdit }: { canEdit: boolean }) {
                   disabled={!canEdit || thermal}
                   onChange={(paper) => patch({ paper })}
                   options={[
-                    { id: "a4", label: txt.paperA4 },
-                    { id: "a5", label: txt.paperA5 },
-                    { id: "thermal80", label: txt.paperThermal },
+                    { id: "a4" as const, label: txt.paperA4 },
+                    { id: "a5" as const, label: txt.paperA5 },
+                    // A till roll cannot hold the voucher slip.
+                    ...(voucher ? [] : [{ id: "thermal80" as const, label: txt.paperThermal }]),
                   ]}
                 />
               </Field>
@@ -537,6 +549,17 @@ export default function ReceiptHost({ canEdit }: { canEdit: boolean }) {
               </div>
             </div>
             <Toggle on={form.numberIncludesYear} disabled={!canEdit} onChange={() => patch({ numberIncludesYear: !form.numberIncludesYear })} label={txt.numberIncludesYear} />
+            <Field label={txt.numberDigits} hint={txt.numberDigitsHint}>
+              <Choice
+                value={String(form.numberDigits)}
+                disabled={!canEdit}
+                onChange={(digits) => patch({ numberDigits: Number(digits) })}
+                options={Array.from({ length: NUMBER_DIGITS_MAX - NUMBER_DIGITS_MIN + 1 }, (_, i) => {
+                  const n = String(NUMBER_DIGITS_MIN + i);
+                  return { id: n, label: n };
+                })}
+              />
+            </Field>
             <div>
               <Toggle on={form.autoPrintAfterPayment} disabled={!canEdit} onChange={() => patch({ autoPrintAfterPayment: !form.autoPrintAfterPayment })} label={txt.autoPrint} />
               <p className="px-2 text-xs leading-relaxed text-ink-muted">{txt.autoPrintHint}</p>
