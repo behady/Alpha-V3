@@ -42,10 +42,12 @@ export default function ShareDiscountPanel({
   const lines = shareDiscountableLines(claim);
   const stored = (index: number) => claim.shareDiscounts?.[index];
 
-  const [pick, setPick] = useState<number>(lines[0]?.index ?? -1);
+  // Opens on the service that already has a discount, so "Remove" is there without hunting for it.
+  const first = (lines.find((l) => (stored(l.index)?.amount ?? 0) > 0) ?? lines[0])?.index ?? -1;
+  const [pick, setPick] = useState<number>(first);
   const [mode, setMode] = useState<"fixed" | "percent">("fixed");
-  const [value, setValue] = useState<number | "">(() => stored(lines[0]?.index ?? -1)?.amount || "");
-  const [reason, setReason] = useState<string>(() => stored(lines[0]?.index ?? -1)?.reason ?? "");
+  const [value, setValue] = useState<number | "">(() => stored(first)?.amount || "");
+  const [reason, setReason] = useState<string>(() => stored(first)?.reason ?? "");
   const [busy, setBusy] = useState(false);
 
   const current = lines.find((l) => l.index === pick);
