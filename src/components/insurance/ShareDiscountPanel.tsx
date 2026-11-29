@@ -180,7 +180,7 @@ export default function ShareDiscountPanel({
           type="button"
           disabled={busy}
           onClick={() => void save()}
-          className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-ink-slab px-5 text-[15px] font-bold text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
+          className="inline-flex h-11 min-w-[11rem] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-ink-slab px-5 text-[15px] font-bold text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
         >
           {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
           {isAr ? "تطبيق الخصم" : "Apply discount"}
@@ -190,7 +190,7 @@ export default function ShareDiscountPanel({
             type="button"
             disabled={busy}
             onClick={() => void save(true)}
-            className="h-11 rounded-lg border border-line bg-surface px-4 text-[14px] font-bold text-red-700 transition-colors hover:bg-surface-subtle disabled:opacity-50"
+            className="h-11 whitespace-nowrap rounded-lg border border-line bg-surface px-4 text-[14px] font-bold text-red-700 transition-colors hover:bg-surface-subtle disabled:opacity-50"
           >
             {isAr ? "شيل الخصم" : "Remove"}
           </button>
