@@ -136,6 +136,11 @@ export type ReceiptSettings = {
   numberIncludesYear: boolean;
   /** How many digits the running number is padded to: 4 prints 0012, 7 prints 0000012 like a paper booklet. */
   numberDigits: number;
+  /**
+   * The first number this clinic prints. 1 for a clinic starting fresh; a clinic carrying on from a
+   * paper booklet types the booklet's next number. A floor, never a rewind: see `receiptCounterBase`.
+   */
+  numberStartAt: number;
   /** Open the print dialog for the receipt as soon as a payment is saved. */
   autoPrintAfterPayment: boolean;
   show: ReceiptShowFlags;
@@ -192,6 +197,7 @@ export const DEFAULT_RECEIPT_SETTINGS: ReceiptSettings = {
   numberPrefix: "R-",
   numberIncludesYear: true,
   numberDigits: 4,
+  numberStartAt: 1,
   autoPrintAfterPayment: false,
   show: DEFAULT_RECEIPT_SHOW,
   eta: DEFAULT_RECEIPT_ETA,
@@ -207,6 +213,7 @@ export const LOGO_HEIGHT_MIN = 24;
 export const LOGO_HEIGHT_MAX = 160;
 export const NUMBER_DIGITS_MIN = 4;
 export const NUMBER_DIGITS_MAX = 9;
+export const NUMBER_START_MAX = 999_999_999;
 
 function pick<T extends string>(value: unknown, allowed: T[], fallback: T): T {
   return typeof value === "string" && (allowed as string[]).includes(value) ? (value as T) : fallback;
@@ -262,6 +269,7 @@ export function normalizeReceiptSettings(raw: unknown): ReceiptSettings {
     numberPrefix: str(r.numberPrefix, DEFAULT_RECEIPT_SETTINGS.numberPrefix).slice(0, 12),
     numberIncludesYear: bool(r.numberIncludesYear, DEFAULT_RECEIPT_SETTINGS.numberIncludesYear),
     numberDigits: clampInt(r.numberDigits, NUMBER_DIGITS_MIN, NUMBER_DIGITS_MAX, DEFAULT_RECEIPT_SETTINGS.numberDigits),
+    numberStartAt: clampInt(r.numberStartAt, 1, NUMBER_START_MAX, DEFAULT_RECEIPT_SETTINGS.numberStartAt),
     autoPrintAfterPayment: bool(r.autoPrintAfterPayment, false),
     show: showOut,
     eta: {
@@ -284,6 +292,20 @@ export function normalizeReceiptSettings(raw: unknown): ReceiptSettings {
     },
     ...(typeof r.updatedAt === "string" ? { updatedAt: r.updatedAt } : {}),
   };
+}
+
+/**
+ * The sequence the next receipt counts on from: the counter's stored `last`, lifted to just below
+ * the clinic's `numberStartAt`. The mint sites add one to this.
+ *
+ *   last 0,    start 1     → 0     the first receipt is 1 (every clinic before this setting existed)
+ *   last 41,   start 1     → 41    the next is 42 — unchanged
+ *   last 41,   start 1285  → 1284  the next is 1285: the booklet's numbering carries on
+ *   last 1300, start 1285  → 1300  already past it: a start number never rewinds a counter
+ */
+export function receiptCounterBase(last: unknown, settings: { numberStartAt?: number }): number {
+  const stored = Math.max(0, Math.floor(Number(last) || 0));
+  return Math.max(stored, clampInt(settings.numberStartAt, 1, NUMBER_START_MAX, 1) - 1);
 }
 
 /**

@@ -11,7 +11,7 @@ import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { assertBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
 import { buildManualEntryRow, buildPaymentRow, sumPayments } from "@/lib/ledgerWrite";
-import { RECEIPT_SETTINGS_DOC, formatReceiptNumber, normalizeReceiptSettings, receiptCounterDocId, receiptPrefixOrClinic } from "@/lib/receiptSettings";
+import { RECEIPT_SETTINGS_DOC, formatReceiptNumber, normalizeReceiptSettings, receiptCounterBase, receiptCounterDocId, receiptPrefixOrClinic } from "@/lib/receiptSettings";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import { applyProcedureSync, readProcedurePayments, stampPaymentsDentist, type PaymentRowLite } from "@/lib/server/ledgerSync";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
@@ -1706,7 +1706,7 @@ export async function PATCH(req: Request) {
         const payer = findPayer(parsePayers(payersSnap?.data()), claim.payerId);
         const payerName = payer?.name ?? claim.payerId;
         const receiptSettings = normalizeReceiptSettings(receiptSettingsSnap?.exists ? receiptSettingsSnap.data() : null);
-        let seq = Number(receiptCounterSnap?.exists ? receiptCounterSnap.data()?.last : 0) || 0;
+        let seq = receiptCounterBase(receiptCounterSnap?.exists ? receiptCounterSnap.data()?.last : 0, receiptSettings);
         let lastReceipt = "";
         const made: Charge[] = [];
         let sum = 0;

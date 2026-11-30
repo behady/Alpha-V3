@@ -336,6 +336,21 @@ console.log("a clinic with no branches still numbers from the clinic-wide counte
   check("it counted on settings/receipt_counter", counter.exists && counter.data()?.last === 1, counter.data());
 }
 
+console.log("a clinic carrying on from a paper booklet starts at the booklet's next number");
+{
+  const receipt = plainClinic.collection("settings").doc("receipt");
+  await receipt.set({ numberPrefix: "", numberIncludesYear: false, numberDigits: 7, numberStartAt: 1285 });
+  const a = await money(DESK_2, { action: "create-payment", patientId: "PP", amount: 50, date: "2026-10-01" }, NO_BRANCH_CLINIC);
+  check("the first payment after the setting is numbered 0001285", a.status === 200 && a.json.receiptNumber === "0001285", a);
+  const b = await money(DESK_2, { action: "create-payment", patientId: "PP", amount: 50, date: "2026-10-01" }, NO_BRANCH_CLINIC);
+  check("the next one counts on: 0001286", b.json.receiptNumber === "0001286", b);
+  await receipt.set({ numberPrefix: "", numberIncludesYear: false, numberDigits: 7, numberStartAt: 5 });
+  const c = await money(DESK_2, { action: "create-payment", patientId: "PP", amount: 50, date: "2026-10-01" }, NO_BRANCH_CLINIC);
+  check("lowering the start number never rewinds: 0001287", c.json.receiptNumber === "0001287", c);
+  check("the counter holds the last number issued", (await plainClinic.collection("settings").doc("receipt_counter").get()).data()?.last === 1287);
+  await receipt.delete();
+}
+
 console.log("an insurance approval belongs to a branch");
 {
   await receiptsClinic.set({ features: { insurance: true } }, { merge: true });

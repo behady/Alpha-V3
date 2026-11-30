@@ -65,6 +65,7 @@ import {
   RECEIPT_SETTINGS_DOC,
   formatReceiptNumber,
   normalizeReceiptSettings,
+  receiptCounterBase,
   receiptCounterDocId,
   receiptPrefixOrClinic,
 } from "@/lib/receiptSettings";
@@ -332,7 +333,7 @@ async function createPayment(args: {
       txn.get(counterRef),
     ]);
     const receiptSettings = normalizeReceiptSettings(receiptSettingsSnap.exists ? receiptSettingsSnap.data() : null);
-    const receiptSeq = (Number(counterSnap.exists ? counterSnap.data()?.last : 0) || 0) + 1;
+    const receiptSeq = receiptCounterBase(counterSnap.exists ? counterSnap.data()?.last : 0, receiptSettings) + 1;
     const receiptNumber = formatReceiptNumber(receiptSettings, receiptSeq, date, receiptPrefixOrClinic(branch.branch, branch.branches));
 
     const newRef = adminClinicCollection(clinicId, "ledger").doc();
@@ -546,7 +547,7 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
         if (counters.has(key)) continue;
         const ref = adminClinicDoc(clinicId, "settings", receiptCounterDocId(branchId));
         const snap = await txn.get(ref);
-        counters.set(key, { ref, seq: Number(snap.exists ? snap.data()?.last : 0) || 0 });
+        counters.set(key, { ref, seq: receiptCounterBase(snap.exists ? snap.data()?.last : 0, receiptSettings) });
       }
 
       // ---- writes ----

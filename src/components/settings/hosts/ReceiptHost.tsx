@@ -44,6 +44,7 @@ import {
   LOGO_HEIGHT_MIN,
   NUMBER_DIGITS_MAX,
   NUMBER_DIGITS_MIN,
+  NUMBER_START_MAX,
   RECEIPT_COUNTER_DOC,
   RECEIPT_SETTINGS_DOC,
   etaMissingFields,
@@ -307,7 +308,7 @@ export default function ReceiptHost({ canEdit }: { canEdit: boolean }) {
   };
 
   const missing = etaMissingFields(form);
-  const numberExample = formatReceiptNumber(form, nextSeq);
+  const numberExample = formatReceiptNumber(form, Math.max(nextSeq, form.numberStartAt));
   const thermal = form.template === "thermal";
   const voucher = form.template === "voucher";
   // The voucher shapes the payment receipt only, and lies down on A5 (210×148mm) — the statement
@@ -549,6 +550,19 @@ export default function ReceiptHost({ canEdit }: { canEdit: boolean }) {
               </div>
             </div>
             <Toggle on={form.numberIncludesYear} disabled={!canEdit} onChange={() => patch({ numberIncludesYear: !form.numberIncludesYear })} label={txt.numberIncludesYear} />
+            <Field label={txt.numberStartAt} hint={txt.numberStartAtHint}>
+              <input
+                className={`${FIELD} font-mono`}
+                dir="ltr"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={NUMBER_START_MAX}
+                value={form.numberStartAt}
+                disabled={!canEdit}
+                onChange={(e) => patch({ numberStartAt: Math.min(NUMBER_START_MAX, Math.max(1, Math.floor(Number(e.target.value) || 1))) })}
+              />
+            </Field>
             <Field label={txt.numberDigits} hint={txt.numberDigitsHint}>
               <Choice
                 value={String(form.numberDigits)}

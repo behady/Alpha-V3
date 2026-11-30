@@ -442,6 +442,8 @@ export const SETTINGS_TEXT = {
     numberPrefix: { en: "Receipt number prefix", ar: "بادئة رقم الإيصال" },
     numberPrefixHint: { en: "Numbers run in order from 1 and never repeat. The prefix is just what they start with.", ar: "الأرقام بتمشي بالترتيب من 1 ومش بتتكرر. البادئة بس هي اللي بتبدأ بيها." },
     numberIncludesYear: { en: "Put the year in the number", ar: "حط السنة في الرقم" },
+    numberStartAt: { en: "Start numbering from", ar: "ابدأ الترقيم من" },
+    numberStartAtHint: { en: "Carrying on from a paper booklet? Type its next number here. Otherwise leave 1. Numbers never go backwards.", ar: "بتكمّل على دفتر ورق؟ اكتب هنا الرقم اللي عليه الدور. غير كده سيبه 1. الأرقام عمرها ما بترجع لورا." },
     numberDigits: { en: "Digits in the number", ar: "عدد خانات الرقم" },
     numberDigitsHint: { en: "4 prints 0012. Choose 7 to carry on from a paper booklet, like 0001285.", ar: "4 بيطبع 0012. اختار 7 لو بتكمّل على دفتر ورق، زي 0001285." },
     numberExample: { en: "Next receipt will look like", ar: "الإيصال الجاي هيبقى شكله" },

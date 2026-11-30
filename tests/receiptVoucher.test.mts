@@ -10,7 +10,7 @@
 
 import assert from "node:assert/strict";
 import { amountInArabicWords, amountInEnglishWords } from "../src/lib/amountWords";
-import { DEFAULT_RECEIPT_SETTINGS, formatReceiptNumber, normalizeReceiptSettings } from "../src/lib/receiptSettings";
+import { DEFAULT_RECEIPT_SETTINGS, formatReceiptNumber, normalizeReceiptSettings, receiptCounterBase } from "../src/lib/receiptSettings";
 import { buildDentalReceiptSrcDoc, sampleReceiptPayload } from "../src/lib/receiptRender";
 
 let passed = 0;
@@ -62,6 +62,20 @@ function ok(cond: unknown, msg: string) {
   eq(normalizeReceiptSettings({ numberDigits: 99 }).numberDigits, 9, "the digit count is capped");
   eq(normalizeReceiptSettings({ numberDigits: 1 }).numberDigits, 4, "and never drops below four");
   eq(normalizeReceiptSettings({ template: "voucher" }).template, "voucher", "the voucher is a template a clinic can store");
+
+  // Carrying on from a paper booklet: the start number is a floor under the counter.
+  const fresh = normalizeReceiptSettings(null);
+  eq(fresh.numberStartAt, 1, "a clinic that set nothing starts at 1");
+  eq(receiptCounterBase(0, fresh) + 1, 1, "its first receipt is 1, as before");
+  eq(receiptCounterBase(41, fresh) + 1, 42, "and its next is the stored counter plus one, as before");
+  eq(receiptCounterBase(undefined, fresh) + 1, 1, "a missing counter counts from nothing");
+  eq(receiptCounterBase(41, booklet) + 1, 42, "the booklet settings above set no start number");
+  const from1285 = normalizeReceiptSettings({ numberStartAt: 1285 });
+  eq(receiptCounterBase(41, from1285) + 1, 1285, "the booklet's next number is the next receipt");
+  eq(receiptCounterBase(1285, from1285) + 1, 1286, "then it counts on");
+  eq(receiptCounterBase(1300, from1285) + 1, 1301, "a start number never rewinds a counter already past it");
+  eq(normalizeReceiptSettings({ numberStartAt: -5 }).numberStartAt, 1, "nonsense start numbers fall back to 1");
+  eq(normalizeReceiptSettings({ numberStartAt: "abc" }).numberStartAt, 1, "so does text");
 }
 
 // --- 3. The voucher itself ----------------------------------------------------------------------
