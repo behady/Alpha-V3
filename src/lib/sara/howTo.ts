@@ -44,6 +44,8 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   "quick-setup": { adminOnly: true },
   "user-permissions": { adminOnly: true },
   receipts: { requires: "access.finance" },
+  // The template is chosen in Settings → Receipt, which only an admin opens.
+  "cash-voucher": { adminOnly: true },
   "daily-sheet": { requires: "access.finance", also: { en: "close the day, end-of-day money count", ar: "أقفل اليوم، تقفيل اليوم" } },
   branches: { adminOnly: true, feature: "multiBranch" },
   notes: { requires: "access.patients" },

@@ -787,5 +787,40 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": false
+  },
+  {
+    "key": "cash-voucher",
+    "slug": "cash-receipt-voucher",
+    "title": {
+      "en": "Cash receipt voucher",
+      "ar": "إيصال استلام نقدية"
+    },
+    "ask": {
+      "en": "How do I print a cash receipt voucher like my receipt booklet?",
+      "ar": "إزاي أطبع إيصال استلام نقدية زي دفتر الإيصالات؟"
+    },
+    "steps": {
+      "en": [
+        "The receipt settings",
+        "The template",
+        "Paper and language",
+        "The doctor's degrees",
+        "The booklet's number",
+        "Save",
+        "Record the payment",
+        "Print the receipt"
+      ],
+      "ar": [
+        "إعدادات الإيصال",
+        "القالب",
+        "الورق واللغة",
+        "مؤهلات الدكتور",
+        "رقم الدفتر",
+        "حفظ",
+        "سجّل الدفعة",
+        "اطبع الإيصال"
+      ]
+    },
+    "phoneTake": true
   }
 ];
