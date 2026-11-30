@@ -91,6 +91,9 @@ const { insuranceWorkByStaff, unassignedLines } = await import("../../src/lib/st
 const { parsePayers, payerOf } = await import("../../src/lib/payers");
 const { readMemberNumbers } = await import("../../src/lib/patientInsurance");
 const { patientPortion, insurerOutstanding } = await import("../../src/lib/ledgerInsurer");
+const { clinicTimeZone, ymdInTimeZone } = await import("../../src/lib/clinicDate");
+/** Today on the clinic clock: what an approval saved with no treated day is dated (the owner's rule since 2026-10-12). */
+const TODAY = ymdInTimeZone(clinicTimeZone());
 
 const db = adminDb();
 const clinic = db.collection("clinics").doc(CLINIC);
@@ -291,12 +294,12 @@ let C26 = "";
   check("saved as a treated claim (201)", status === 201 && json.claimId === "metlife_d7000026", json);
   C26 = json.claimId;
   const claim = await claimOf(C26);
-  check("status treated, treated date defaults to the approval date", claim?.status === "treated" && claim?.treatedDate === "2026-10-01", claim?.treatedDate);
+  check("status treated, treated date defaults to today, not the paper's date", claim?.status === "treated" && claim?.treatedDate === TODAY, claim?.treatedDate);
   check("line 0 Completed, lines 1-4 Planned", claim?.lineStatus[1] === "Planned" && claim?.lineStatus[4] === "Planned" && !claim?.lineStatus[0], claim?.lineStatus);
   check("Dr Omar stamped on every line at his MetLife rate (25%)", Object.values(claim?.dentists ?? {}).length === 5 && claim!.dentists[2].rate === 25 && claim!.dentists[2].share === 150, claim?.dentists);
   const rows = await rowsOf(C26);
   check("one ledger charge per approved line (5)", rows.length === 5, rows.length);
-  check("charges stamped MetLife, dated 2026-10-01, total 1260", rows.every((r) => r.payerId === "metlife" && r.payerName === "MetLife" && r.date === "2026-10-01") && approx(rows.reduce((t, r) => t + r.amount, 0), 1260));
+  check("charges stamped MetLife, dated today, total 1260", rows.every((r) => r.payerId === "metlife" && r.payerName === "MetLife" && r.date === TODAY) && approx(rows.reduce((t, r) => t + r.amount, 0), 1260), rows.map((r) => r.date));
   check("the inlay charge carries Omar's 150 share, clinic profit 450", rows.some((r) => r.serviceCode === "D2650" && r.doctorId === "omar" && r.doctorCommissionAmount === 150 && r.clinicProfit === 450));
   const notes = (await col("clinical_notes").where("claimId", "==", C26).get()).docs.map((d) => d.data());
   check("the clinical notes carry the line states (1 Completed, 4 Planned)", notes.filter((n) => n.status === "Completed").length === 1 && notes.filter((n) => n.status === "Planned").length === 4);
@@ -313,17 +316,17 @@ scenario("I27", "The bitewing is done a week later by Dr Mona: the visit tells t
   // The approval is from September; the visit happens in October (the owner's July→October case).
   await newPatient("p27", "Nadia Scenario");
   const paper = metlifePaper("D7000027", "20/09/2026", FIVE.slice(0, 2), "NADIA SCENARIO");
-  const saved = await saveClaim({ payerId: "metlife", extraction: paper, patient: { id: "p27" }, dentistId: "omar", lines: { 1: { status: "Planned" } } });
+  const saved = await saveClaim({ payerId: "metlife", extraction: paper, patient: { id: "p27" }, dentistId: "omar", treatedDate: "2026-09-20", lines: { 1: { status: "Planned" } } });
   check("September paper saved, exam done, bitewing planned", saved.status === 201, saved.json);
   const id = saved.json.claimId as string;
   const appt = { id: "a27", claimLinks: [{ claimId: id, claimLine: 1 }], claimId: id, claimLine: 1, status: "Completed", date: "2026-10-08", time: "11:00", doctorId: "mona", doctor: "Dr Mona Test" };
   await col("appointments").doc("a27").set({ patientId: "p27", ...appt });
   const patch = lineSyncPatch((await claimOf(id))!, appt);
-  check("the visit yields: line 1 Completed, Mona, treated date 2026-10-08", JSON.stringify(patch) === JSON.stringify({ lineStatus: { 1: "Completed" }, dentists: { 1: "mona" }, treatedDate: "2026-10-08" }), patch);
+  check("the visit yields: line 1 Completed, Mona, that service done on 2026-10-08", JSON.stringify(patch) === JSON.stringify({ lineStatus: { 1: "Completed" }, dentists: { 1: "mona" }, lineDates: { 1: "2026-10-08" } }), patch);
   const r = await patchClaim(id, patch as Json);
   check("the claims route accepts the visit's patch", r.status === 200, r.json);
   const claim = await claimOf(id);
-  check("claim: line 1 Completed, Mona at her usual 30% (18 on 60), treated 2026-10-08", claim?.lineStatus[1] === "Completed" && claim?.dentists[1]?.staffId === "mona" && claim?.dentists[1]?.share === 18 && claim?.treatedDate === "2026-10-08", claim && { ls: claim.lineStatus, d: claim.dentists[1], t: claim.treatedDate });
+  check("claim: line 1 Completed, Mona at her usual 30% (18 on 60), done 2026-10-08; the approval's own treated day stays 2026-09-20", claim?.lineStatus[1] === "Completed" && claim?.dentists[1]?.staffId === "mona" && claim?.dentists[1]?.share === 18 && claim?.lineDates?.[1] === "2026-10-08" && claim?.treatedDate === "2026-09-20", claim && { ls: claim.lineStatus, d: claim.dentists[1], t: claim.treatedDate, ld: claim.lineDates });
   const rows = await rowsOf(id);
   const bitewing = rows.find((x) => x.serviceCode === "D0270");
   check("the bitewing charge now names Mona with her share", bitewing?.doctorId === "mona" && bitewing?.doctorCommissionAmount === 18, bitewing);
@@ -367,7 +370,7 @@ let C29 = "";
 {
   await newPatient("p29", "Mariam Scenario");
   const extraction = normalizeNextcare(fromNextcareModel(NEXTCARE_RAW));
-  const { status, json } = await saveClaim({ payerId: "nextcare", extraction, patient: { id: "p29" }, dentistId: "mona" });
+  const { status, json } = await saveClaim({ payerId: "nextcare", extraction, patient: { id: "p29" }, dentistId: "mona", treatedDate: "2026-07-04" });
   check("saved (201) under a nextcare_ claim id", status === 201 && String(json.claimId).startsWith("nextcare_"), json);
   C29 = json.claimId;
   const claim = await claimOf(C29);
@@ -375,7 +378,7 @@ let C29 = "";
   check("totals: approved 1673.25, no patient share", claim?.totals.approved === 1673.25 && claim?.totals.patientShare === 0, claim?.totals);
   const rows = await rowsOf(C29);
   check("only the two approved services become charges", rows.length === 2 && approx(rows.reduce((t, r) => t + r.amount, 0), 1673.25), rows.map((r) => r.amount));
-  check("charges are NextCare's, dated the approval day 2026-07-04", rows.every((r) => r.payerId === "nextcare" && r.date === "2026-07-04"));
+  check("charges are NextCare's, dated the day the desk said it was treated, 2026-07-04", rows.every((r) => r.payerId === "nextcare" && r.date === "2026-07-04"), rows.map((r) => r.date));
   const filling = rows.find((r) => r.amount === 1610);
   check("the composite charge names its teeth from the conditions (L.R 4-6 = 44,46)", typeof filling?.description === "string" && /T: 44,46/.test(filling.description), filling?.description);
   const monaWork = insuranceWorkByStaff([claim!]).get("mona");
@@ -393,18 +396,24 @@ scenario("I30", "The NextCare filling is actually done in October: the statement
   const before = await claimOf(C29);
   const appt = { id: "a30", claimLinks: [{ claimId: C29, claimLine: 2 }], status: "Completed", date: "2026-10-06", time: "12:00", doctorId: "mona" };
   const patch = lineSyncPatch(before!, appt);
-  check("the visit moves only the treated date (line already Completed, same dentist)", JSON.stringify(patch) === JSON.stringify({ treatedDate: "2026-10-06" }), patch);
-  const r = await patchClaim(C29, patch as Json);
-  check("patched", r.status === 200, r.json);
+  check("a visit on a service already marked done changes nothing: the service keeps its day", patch === null, patch);
+  // So the desk corrects the day that one service was done (the Insurance page's per-service date).
+  const r = await patchClaim(C29, { lineDates: { 2: "2026-10-06" } });
+  check("the desk sets the filling's own done day to 2026-10-06", r.status === 200, r.json);
   const after = await claimOf(C29);
-  const oct = buildNextcareStatement({ claims: [after!], payerId: "nextcare", payerName: "NextCare", from: "2026-10-01", to: "2026-10-31", wording: {} });
-  const jul = buildNextcareStatement({ claims: [after!], payerId: "nextcare", payerName: "NextCare", from: "2026-07-01", to: "2026-07-31", wording: {} });
-  check("NextCare's October sheet now bills it; July's no longer does", oct.total === 1673.25 && jul.cases.length === 0, { oct: oct.total, jul: jul.cases.length });
+  check("the approval is now finished on its last service's day; its treated day is untouched", after?.finishedDate === "2026-10-06" && after?.treatedDate === "2026-07-04" && after?.lineDates?.[2] === "2026-10-06", after && { f: after.finishedDate, t: after.treatedDate, ld: after.lineDates });
+  const sheet = (from: string, to: string, mode: "approval" | "finish") => buildNextcareStatement({ claims: [after!], payerId: "nextcare", payerName: "NextCare", from, to, wording: {}, mode });
+  const oct = sheet("2026-10-01", "2026-10-31", "finish");
+  const jul = sheet("2026-07-01", "2026-07-31", "finish");
+  check("by finish date, October's sheet bills the whole approval; July's no longer does", oct.total === 1673.25 && jul.cases.length === 0, { oct: oct.total, jul: jul.cases.length });
+  check("by approval date it is still a July approval (the paper's date never moves)", sheet("2026-07-01", "2026-07-31", "approval").total === 1673.25 && sheet("2026-10-01", "2026-10-31", "approval").cases.length === 0);
   const rows = await rowsOf(C29);
-  check("[expect] the charges in the books follow to 2026-10-06 (Finance agrees with the sheet)", rows.every((x) => x.date === "2026-10-06"), rows.map((x) => x.date));
+  const moved = rows.find((x) => x.date === "2026-10-06");
+  const stayed = rows.find((x) => x.date === "2026-07-04");
+  check("in the books each charge follows its own service: one to 2026-10-06, the other stays 2026-07-04", rows.length === 2 && !!moved && !!stayed, rows.map((x) => [x.amount, x.date]));
   const octBooks = await booksBetween("2026-10-01", "2026-10-31");
-  const rep = buildPayerReport(octBooks.procedures, [], await payersNow()).payers.find((p) => p.payerId === "nextcare");
-  check("[expect] October payer report shows the 1673.25 NextCare billed in October", approx(rep?.charged ?? 0, 1673.25), { nextcareChargedOctober: rep?.charged });
+  const rep = buildPayerReport(octBooks.procedures.filter((p) => p.claimId === C29), [], await payersNow()).payers.find((p) => p.payerId === "nextcare");
+  check("October's payer report shows the service done in October, and only it", approx(rep?.charged ?? 0, moved?.amount ?? -1) && (moved?.amount ?? 0) > 0, { nextcareChargedOctober: rep?.charged, filling: moved?.amount });
 }
 
 // =====================================================================================================
@@ -412,7 +421,7 @@ scenario("I31", "Month-end payer report for August: one patient, MetLife paper +
 // =====================================================================================================
 {
   await newPatient("p31", "Samir Scenario");
-  const met = await saveClaim({ payerId: "metlife", extraction: metlifePaper("D7000031", "10/08/2026", FIVE, "SAMIR SCENARIO"), patient: { id: "p31" }, dentistId: "omar" });
+  const met = await saveClaim({ payerId: "metlife", extraction: metlifePaper("D7000031", "10/08/2026", FIVE, "SAMIR SCENARIO"), patient: { id: "p31" }, dentistId: "omar", treatedDate: "2026-08-10" });
   check("MetLife paper saved for August", met.status === 201, met.json);
   const crown = await proc({ action: "create", patientId: "p31", procedures: ["Crown"], doctorId: "omar", payerId: "private", date: "2026-08-10", status: "Completed" });
   const fill = await proc({ action: "create", patientId: "p31", procedures: ["Composite Filling"], selectedTeeth: ["16", "17"], doctorId: "omar", payerId: "axa", date: "2026-08-10", status: "Completed" });
@@ -495,12 +504,19 @@ scenario("I35", "Company dentist rate vs a dentist's own rate, and the payment t
   const rGas = await getDoc("ledger", omarGasco.json.ledgerId);
   check("Omar on AXA: company rate 20%", rAxa?.doctorCommissionPercentage === 20, rAxa?.doctorCommissionPercentage);
   check("Omar on GASCO: company rate 0% is a real zero, not 'use his 40%'", rGas?.doctorCommissionPercentage === 0 && rGas?.doctorCommissionAmount === 0, rGas);
-  const pay = await money({ action: "create-payment", patientId: "p35", procedureId: omarAxa.json.ledgerId, amount: 1500, date: "2026-10-06", method: "Cash" });
-  const p = pay.json.id ? await getDoc("ledger", pay.json.id) : null;
-  check("the AXA payment carries AXA's payer and Omar at 20% = 300", p?.payerId === "axa" && p?.doctorId === "omar" && p?.doctorCommissionPercentage === 20 && p?.doctorCommissionAmount === 300, p);
-  const payG = await money({ action: "create-payment", patientId: "p35", procedureId: omarGasco.json.ledgerId, amount: 1200, date: "2026-10-06", method: "Cash" });
-  const pg = payG.json.id ? await getDoc("ledger", payG.json.id) : null;
-  check("the GASCO payment pays Omar nothing", pg?.doctorCommissionAmount === 0 && pg?.payerId === "gasco", pg);
+  const atCounter = await money({ action: "create-payment", patientId: "p35", procedureId: omarAxa.json.ledgerId, amount: 1500, date: "2026-10-06", method: "Cash" });
+  check("the counter refuses the patient's cash against a company's treatment (409 COMPANY_ROW)", atCounter.status === 409 && atCounter.json.reason === "COMPANY_ROW", atCounter.json);
+  check("and nothing was written for it", (await ledgerWhere("procedureId", omarAxa.json.ledgerId)).filter((r) => r.type === "payment").length === 0);
+  const paymentOn = async (chargeId: string) => (await ledgerWhere("procedureId", chargeId)).find((r) => r.type === "payment") ?? null;
+  const pay = await money({ action: "insurer-collect", payerId: "axa", chargeIds: [omarAxa.json.ledgerId], date: "2026-10-06" });
+  const p = await paymentOn(omarAxa.json.ledgerId);
+  check("AXA's money is collected from Finance: one payment of 1500", pay.status === 200 && pay.json.count === 1 && p?.paid === 1500, pay.json);
+  check("the AXA payment carries AXA's payer and Omar at 20% = 300", p?.payerId === "axa" && p?.doctorId === "omar" && p?.doctorCommissionPercentage === 20 && p?.doctorCommissionAmount === 300, p && { payer: p.payerId, d: p.doctorId, pct: p.doctorCommissionPercentage, c: p.doctorCommissionAmount });
+  const payG = await money({ action: "insurer-collect", payerId: "gasco", chargeIds: [omarGasco.json.ledgerId], date: "2026-10-06" });
+  const pg = await paymentOn(omarGasco.json.ledgerId);
+  check("the GASCO payment pays Omar nothing", payG.status === 200 && pg?.paid === 1200 && pg?.doctorCommissionAmount === 0 && pg?.payerId === "gasco", pg ? { payer: pg.payerId, paid: pg.paid, c: pg.doctorCommissionAmount } : payG.json);
+  const again = await money({ action: "insurer-collect", payerId: "gasco", chargeIds: [omarGasco.json.ledgerId], date: "2026-10-06" });
+  check("collecting the same treatment again finds nothing left (409)", again.status === 409 && again.json.reason === "NOTHING_TO_DO", again.json);
 }
 
 // =====================================================================================================
@@ -678,7 +694,7 @@ scenario("I44", "Crown with a co-pay: MetLife approves 500 of 2700, the patient 
 let C44 = "";
 {
   await newPatient("p44", "Copay Scenario");
-  const saved = await saveClaim({ payerId: "metlife", extraction: metlifePaper("D7000046", "05/10/2026", [{ code: "D2740", desc: "CROWN - PORCELAIN", req: 2700, appr: 500, share: 100 }], "COPAY SCENARIO"), patient: { id: "p44" } });
+  const saved = await saveClaim({ payerId: "metlife", extraction: metlifePaper("D7000046", "05/10/2026", [{ code: "D2740", desc: "CROWN - PORCELAIN", req: 2700, appr: 500, share: 100 }], "COPAY SCENARIO"), patient: { id: "p44" }, treatedDate: "2026-10-05" });
   C44 = saved.json.claimId;
   check("saved", saved.status === 201, saved.json);
   const [row] = await rowsOf(C44);
@@ -687,7 +703,7 @@ let C44 = "";
   const noDentist = await asUser(CASHIER, () => patchClaim(C44, { collectShare: true }));
   check("collecting the share with no dentist named is refused (409)", noDentist.status === 409 && /dentist/i.test(noDentist.json.error ?? ""), noDentist.json);
   const pick = await patchClaim(C44, { dentists: { 0: "mona" } });
-  check("Mona picked (30% of 500 = 150)", pick.status === 200 && (await claimOf(C44))?.dentists[0]?.share === 150, pick.json);
+  check("Mona picked: 30% of the whole 600 charge (500 approved + the patient's 100) = 180", pick.status === 200 && (await claimOf(C44))?.dentists[0]?.share === 180, { res: pick.json, d: (await claimOf(C44))?.dentists[0] });
   const share = await asUser(CASHIER, () => patchClaim(C44, { collectShare: true }));
   check("the cashier collects the 100 share", share.status === 200 && share.json.payments?.length === 1, share.json);
   const sharePay = share.json.payments ? await getDoc("ledger", share.json.payments[0]) : null;
@@ -702,10 +718,11 @@ let C44 = "";
   check("the crown is fully paid (600) and stamped insurer-paid", settled?.paid === 600 && !!settled?.insurerPaidAt && insurerOutstanding(settled) === 0, settled);
   const claim = await claimOf(C44);
   check("the claim records both: share 100, insurer 500", claim?.shareCollected?.amount === 100 && claim?.insurerPaid?.amount === 500, claim && { s: claim.shareCollected, i: claim.insurerPaid });
-  const books = await booksBetween("2026-10-01", "2026-10-31");
+  // The charge is October's; the two payments are taken today. The window holds both.
+  const books = await booksBetween("2026-10-01", TODAY > "2026-10-31" ? TODAY : "2026-10-31");
   const rep = buildPayerReport(books.procedures.filter((r) => r.claimId === C44), books.payments.filter((r) => r.claimId === C44), await payersNow());
   const m = rep.payers.find((p) => p.payerId === "metlife")!;
-  check("payer report: charged 600, collected 600, commission 150 once (not on the payments too)", m.charged === 600 && m.collected === 600 && m.commission === 150, m);
+  check("payer report: charged 600, collected 600, commission 180 once (not on the payments too)", m.charged === 600 && m.collected === 600 && m.commission === 180, m);
 }
 
 // =====================================================================================================
@@ -766,7 +783,7 @@ scenario("I47", "Paper assigned to Dr Omar; Dr Mona does the work; then the dent
   const saved = await saveClaim({ payerId: "metlife", extraction: metlifePaper("D7000049", "06/10/2026", [{ code: "D2650", desc: "INLAY - RESIN-BASED COMPOSITE", req: 600, appr: 500, share: 100 }], "SWITCH SCENARIO"), patient: { id: "p47" }, dentistId: "omar", lines: { 0: { status: "Planned" } } });
   const id = saved.json.claimId as string;
   const [row] = await rowsOf(id);
-  check("Omar on the inlay at 25% of 500 = 125", row?.doctorId === "omar" && row?.doctorCommissionAmount === 125, row);
+  check("Omar on the inlay at 25% of the 600 charge = 150", row?.doctorId === "omar" && row?.doctorCommissionAmount === 150, row && { d: row.doctorId, c: row.doctorCommissionAmount });
   const cash = await asUser(CASHIER, () => money({ action: "create-payment", patientId: "p47", procedureId: row.id, amount: 100, date: "2026-10-06" }));
   check("the patient pays their 100 at the Finance counter", cash.status === 200, cash.json);
   const appt = { id: "a47", claimLinks: [{ claimId: id, claimLine: 0 }], status: "Checking Out", date: "2026-10-08", doctorId: "mona" };
@@ -775,17 +792,17 @@ scenario("I47", "Paper assigned to Dr Omar; Dr Mona does the work; then the dent
   check("Mona finishes the visit: patch applied", r.status === 200 && !!patch?.dentists, { patch, res: r.json });
   const claim = await claimOf(id);
   const after = await getDoc("ledger", row.id);
-  check("the line is Completed and Mona's (30% of 500 = 150)", claim?.lineStatus[0] === "Completed" && claim?.dentists[0]?.staffId === "mona" && claim?.dentists[0]?.share === 150, claim?.dentists);
-  check("the charge names Mona with 150, clinic profit 450", after?.doctorId === "mona" && after?.doctorCommissionAmount === 150 && after?.clinicProfit === 450, after);
+  check("the line is Completed and Mona's (30% of 600 = 180)", claim?.lineStatus[0] === "Completed" && claim?.dentists[0]?.staffId === "mona" && claim?.dentists[0]?.share === 180, claim?.dentists);
+  check("the charge names Mona with 180, clinic profit 420", after?.doctorId === "mona" && after?.doctorCommissionAmount === 180 && after?.clinicProfit === 420, after && { d: after.doctorId, c: after.doctorCommissionAmount, p: after.clinicProfit });
   const receipt = cash.json.id ? await getDoc("ledger", cash.json.id) : null;
   check("the receipt already taken now names Mona too", receipt?.doctorId === "mona", receipt?.doctorId);
   const pay = insuranceWorkByStaff([claim!]);
-  check("payroll credits Mona, not Omar", pay.get("mona")?.total === 150 && !pay.get("omar"), [...pay.keys()]);
+  check("payroll credits Mona, not Omar", pay.get("mona")?.total === 180 && !pay.get("omar"), { who: [...pay.keys()], mona: pay.get("mona")?.total });
   // Omar says it was his after all, from the clinical chart.
   const note = (await getDoc("clinical_notes", row.clinicalNoteId))!;
   const chart = await proc({ action: "update", noteId: row.clinicalNoteId, procedures: note.procedures, tooth: note.tooth, doctorId: "omar", note: note.note });
   const back = await claimOf(id);
-  check("the chart edit moves the line back to Omar on the approval (125)", chart.status === 200 && back?.dentists[0]?.staffId === "omar" && back?.dentists[0]?.share === 125, { res: chart.json, d: back?.dentists[0] });
+  check("the chart edit moves the line back to Omar on the approval (150)", chart.status === 200 && back?.dentists[0]?.staffId === "omar" && back?.dentists[0]?.share === 150, { res: chart.json, d: back?.dentists[0] });
   const nurse = await patchClaim(id, { dentists: { 0: "nurse" } });
   check("a nurse cannot be put on an insurance line (400)", nurse.status === 400, nurse.json);
 }
@@ -865,7 +882,7 @@ scenario("I51", "An AXA claim form (Yodawy) saved on the same claim record: five
 {
   await newPatient("p51", "Nesma Scenario");
   const extraction = normalizeAxa(fromAxaModel(AXA_RAW));
-  const { status, json } = await saveClaim({ payerId: "axa", extraction, patient: { id: "p51" }, dentistId: "mona" });
+  const { status, json } = await saveClaim({ payerId: "axa", extraction, patient: { id: "p51" }, dentistId: "mona", treatedDate: "2026-08-17" });
   check("saved (201) under an axa_ claim id", status === 201 && String(json.claimId).startsWith("axa_"), json);
   const C51 = json.claimId as string;
   const claim = await claimOf(C51);
@@ -873,7 +890,7 @@ scenario("I51", "An AXA claim form (Yodawy) saved on the same claim record: five
   check("totals: approved 2951, no patient share", claim?.totals.approved === 2951 && claim?.totals.patientShare === 0, claim?.totals);
   const rows = await rowsOf(C51);
   check("all five services become charges, 2951 in all", rows.length === 5 && approx(rows.reduce((t, r) => t + r.amount, 0), 2951), rows.map((r) => r.amount));
-  check("charges are AXA's, dated the service day 2026-08-17", rows.every((r) => r.payerId === "axa" && r.date === "2026-08-17"));
+  check("charges are AXA's, dated the day the desk said it was treated, 2026-08-17", rows.every((r) => r.payerId === "axa" && r.date === "2026-08-17"), rows.map((r) => r.date));
   const rct = rows.find((r) => r.amount === 1646);
   check("the root canal charge names its tooth (LR7 = 47)", typeof rct?.description === "string" && /T: 47/.test(rct.description), rct?.description);
   check("Mona's own AXA rate (35%) outranks the company's 20%: 576.1 on the root canal", claim?.dentists[2]?.rate === 35 && approx(claim?.dentists[2]?.share ?? 0, 576.1), claim?.dentists);

@@ -296,8 +296,11 @@ const topNav = readFileSync(join(REPO, "src/components/dashboard/TopNav.tsx"), "
 assert.ok(topNav.includes("SETUP_ROUTE") && topNav.includes("isAdmin && !isReadOnly"), "the top bar has the quick setup button, for admins only");
 const team = readFileSync(join(REPO, "src/components/setup/TeamStep.tsx"), "utf8");
 assert.ok(team.includes("createStaffLogin(") && team.includes("<InviteLinks"), "the team step creates logins the way Staff & logins does, and embeds its invite links");
+// Staff & logins adds a member through AddUserModal (shared with the Team page since 2026-10); the
+// create call lives there now, and it is still the one the wizard's team step uses.
 const usersHost = readFileSync(join(REPO, "src/components/settings/hosts/UsersHost.tsx"), "utf8");
-assert.ok(usersHost.includes("createStaffLogin("), "Staff & logins and the wizard share one create call");
+const addUser = readFileSync(join(REPO, "src/components/settings/AddUserModal.tsx"), "utf8");
+assert.ok(usersHost.includes("<AddUserModal") && addUser.includes("createStaffLogin("), "Staff & logins and the wizard share one create call");
 assert.ok(page.includes('"onlineBooking"') && page.includes("bookingDocFrom("), "the booking step writes the document the Online booking screen does");
 assert.ok(page.includes('isUnlocked(clinic, "onlineBooking")'), "the booking step respects the plan");
 
