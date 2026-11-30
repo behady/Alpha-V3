@@ -133,4 +133,12 @@ check("the Payment tab reads its figures from patientAccount", () => {
   assert.match(tab, /const totalPaid = account\.paid/, "the tab counts the insurer's payment as the patient's");
 });
 
+check("the patient file's top card leaves the insurer's part out of the balance, like the Finance tab", () => {
+  const page = readFileSync(new URL("../src/app/(dashboard)/patients/[id]/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /awaitingInsurer \+= insurerOutstanding\(d\)/, "the card no longer reads the insurer's rows");
+  assert.match(page, /setBalance\(tCost - tPaid - awaitingInsurer\)/, "the card shows the insurer's part as the patient's debt again");
+  const finance = readFileSync(new URL("../src/components/PatientFinance.tsx", import.meta.url), "utf8");
+  assert.match(finance, /setBalance\(cost - paid - awaitingInsurer\)/, "the Finance tab changed its rule: the card above it must follow");
+});
+
 console.log(`\n${passed} checks passed`);

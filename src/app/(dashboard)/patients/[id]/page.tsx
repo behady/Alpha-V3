@@ -1,5 +1,6 @@
 "use client";
 import { patientAvatarPath, patientMediaPath } from "@/lib/storagePaths";
+import { insurerOutstanding } from "@/lib/ledgerInsurer";
 
 import { deleteRecord, isOrphanWarning, RecycleBinError } from "@/lib/recycleBinApi";
 import { describeLinked } from "@/lib/recycleBin";
@@ -507,6 +508,9 @@ export default function PatientProfile() {
         let tCost = 0;
         let tPaid = 0;
         let sDone = 0;
+        // What an insurer (or a company such as GASCO) still owes on its rows is the clinic's
+        // receivable from them, not this patient's debt: the same rule as the Finance tab below.
+        let awaitingInsurer = 0;
         const allTrans: any[] = [];
 
         snap.docs.forEach(doc => {
@@ -514,6 +518,7 @@ export default function PatientProfile() {
             allTrans.push({ id: doc.id, ...d });
             if (d.type === 'procedure') {
                 tCost += (Number(d.cost) || 0);
+                awaitingInsurer += insurerOutstanding(d);
                 sDone++;
             }
             if (d.type === 'payment') tPaid += (Number(d.paid) || 0);
@@ -524,7 +529,7 @@ export default function PatientProfile() {
         setTotalBilled(tCost);
         setTotalPaid(tPaid);
         setServicesDone(sDone);
-        setBalance(tCost - tPaid);
+        setBalance(tCost - tPaid - awaitingInsurer);
         setRecentTransactions(allTrans.slice(0, 5)); 
     });
 
