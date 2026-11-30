@@ -90,7 +90,7 @@ export default function ClinicSwitcher({
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className={`flex max-w-[190px] items-center gap-2 rounded-full border border-white/15 px-3 py-2 text-[13px] font-bold transition-colors ${
+          className={`flex max-w-[190px] items-center gap-2 rounded-full border border-white/15 px-3 py-2 text-[13px] font-bold transition-colors lg:max-w-[140px] xl:max-w-[160px] 2xl:max-w-[190px] ${
             isOpen ? "bg-white/15 text-white" : "bg-white/5 text-white/75 hover:bg-white/15 hover:text-white"
           }`}
         >

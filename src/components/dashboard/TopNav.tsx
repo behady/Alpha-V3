@@ -132,7 +132,13 @@ export default function TopNav({
     };
   }).filter((g) => g.items.length > 0);
 
-  const pill = "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[15px] font-bold transition-colors whitespace-nowrap";
+  // Between lg and xl (a small laptop, a tablet lying down) the bar holds everything it holds on a wide
+  // screen in three quarters of the width. Left at full size, the last menu button slid under the
+  // Settings gear and the bell and took their presses. So in that range everything is drawn tighter:
+  // slimmer buttons here, a shorter clinic pill, and the account shown as its initials alone. From xl
+  // to 2xl (most laptops) the English labels with a long clinic or account name still ran over, so the
+  // buttons keep a little less padding there and the account name is cut short rather than pushing.
+  const pill = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-[14px] font-bold transition-colors whitespace-nowrap xl:px-3 xl:text-[15px] 2xl:px-4";
   const pillActive = "bg-[#FACC15] text-ink";
   const pillIdle = "text-white/65 hover:bg-white/10 hover:text-white";
   const iconButton =
@@ -153,7 +159,7 @@ export default function TopNav({
     "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-bold transition-colors";
 
   return (
-    <div ref={navRef} className="flex h-16 items-center gap-3 px-4 lg:px-7">
+    <div ref={navRef} className="flex h-16 items-center gap-3 px-4 xl:px-5 2xl:px-7">
       {/* --- BRAND + CLINIC --- */}
       <Link href="/" className="flex shrink-0 items-center gap-2.5">
         {logoUrl ? (
@@ -316,7 +322,7 @@ export default function TopNav({
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#FACC15] text-[13px] font-black text-ink">
               {initials}
             </span>
-            <span className="hidden min-w-0 text-start md:block">
+            <span className="hidden min-w-0 max-w-[130px] text-start md:block lg:hidden xl:block 2xl:max-w-[180px]">
               <span className="block truncate text-[13px] font-bold leading-tight text-white">
                 {user?.name || "—"}
               </span>
@@ -324,12 +330,12 @@ export default function TopNav({
                 {roleText || (language === "ar" ? "مستخدم" : "Member")}
               </span>
             </span>
-            <ChevronDown size={14} className={`hidden text-white/50 transition-transform md:block ${open === "account" ? "rotate-180" : ""}`} />
+            <ChevronDown size={14} className={`hidden text-white/50 transition-transform md:block lg:hidden xl:block ${open === "account" ? "rotate-180" : ""}`} />
           </button>
 
           {open === "account" && (
             <div className={`${menuPanel} end-0`}>
-              <div className="border-b border-line px-3 pb-2.5 pt-1.5 md:hidden">
+              <div className="border-b border-line px-3 pb-2.5 pt-1.5 md:hidden lg:block xl:hidden">
                 <p className="truncate text-[13px] font-black text-ink">{user?.name || "—"}</p>
                 <p className="truncate text-[11px] font-medium text-ink-muted">{roleText}</p>
               </div>
