@@ -99,6 +99,7 @@ const letterhead = {
   ok(html.includes("مبلغ وقدره") && html.includes("فقط ألف جنيه لا غير"), "the amount in words");
   ok(html.includes("وذلك عن") && html.includes("Root canal treatment"), "what the payment is for");
   ok(html.includes("ملف رقم") && html.includes("PT-1042"), "the file number");
+  ok(html.includes(">فيزا<") && !html.includes(">Visa<"), "the method prints in the slip's language");
   ok(html.includes("R-2026-0042"), "the payment's own number");
   ok(html.includes("مسؤول التحصيل") && html.includes("المدير المالي"), "both signature spots");
   ok(html.includes("B.D.S, M.D.S · Cairo University"), "the header note prints as the doctor's credentials");
@@ -117,6 +118,9 @@ const letterhead = {
 
   const english = buildDentalReceiptSrcDoc(payload, { ...voucher, language: "en" });
   ok(english.includes("Received from") && english.includes("One thousand pounds only") && english.includes('dir="ltr"'), "an English voucher");
+  ok(english.includes(">Visa<"), "and its method in English");
+  const cash = buildDentalReceiptSrcDoc({ ...payload, payment: { ...payload.payment!, method: "" } }, voucher);
+  ok(cash.includes(">كاش<"), "a payment with no method recorded prints as cash");
 
   const both = buildDentalReceiptSrcDoc(payload, { ...voucher, language: "both" });
   ok(both.includes("Received from") && both.includes("استلمت من السيد/السادة"), "both languages label each line, like the paper booklet");

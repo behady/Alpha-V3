@@ -1,4 +1,5 @@
 import { amountInArabicWords, amountInEnglishWords } from "@/lib/amountWords";
+import { paymentMethodLabel } from "@/lib/dailySheet";
 import type { ReceiptSettings } from "@/lib/receiptSettings";
 import type { DentalReceiptPdfPayload } from "@/lib/receiptRender";
 
@@ -39,7 +40,7 @@ const V = {
   date: { ar: "التاريخ", en: "Date" },
   file: { ar: "ملف رقم", en: "File No" },
   method: { ar: "طريقة الدفع", en: "Method" },
-  cash: { ar: "نقدي", en: "Cash" },
+  cash: { ar: "كاش", en: "Cash" },
   onAccount: { ar: "دفعة تحت الحساب", en: "Payment on account" },
   teeth: { ar: "الأسنان", en: "Teeth" },
   cost: { ar: "قيمة العلاج", en: "Treatment cost" },
@@ -164,7 +165,8 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   ];
   if (show.patientFileNumber && p.patientFileNumber?.trim())
     rowCells.push(`<div>${label("file")}<span class="vv"><span class="ltr">${esc(p.patientFileNumber.trim())}</span></span></div>`);
-  if (show.paymentMethod) rowCells.push(`<div>${label("method")}<span class="vv">${esc(pay.method || one("cash"))}</span></div>`);
+  // The method in the slip's own language: a payment stored as "Cash" prints كاش on an Arabic slip.
+  if (show.paymentMethod) rowCells.push(`<div>${label("method")}<span class="vv">${esc(paymentMethodLabel(pay.method, !en) || one("cash"))}</span></div>`);
 
   const notes: string[] = [];
   if (charge && show.chargeProgress) {
