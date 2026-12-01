@@ -205,14 +205,42 @@ eq(buildPeople({ ...empty, leads: [lead, { ...lead, id: "DUP", duplicateOfLeadId
       { patientId: "P1", type: "payment", date: "2026-11-20", paid: 200 },
     ],
   });
-  const p = only(people, "an old patient's lead is one person");
-  eq(p.returning, true, "patient created long before the lead → returning");
-  eq(p.money, 500, "money only from the lead's day on");
-  eq(people.some((x) => x.key === "patient:P1"), false, "the old patient is not also a 'came directly' person");
+  eq(people.length, 2, "an old patient's lead is a second, returning person");
+  const p = byKey(people, "lead:L1");
+  eq(p?.returning, true, "patient created long before the lead → returning");
+  eq(p?.money, 500, "money only from the lead's day on");
+  eq(p?.patientId, "P1", "the returning lead still knows its patient");
+}
+{
+  // Ruling 8 (controller's example): a patient who came directly stays in their own month when a later lead finds them.
+  const people = buildPeople({
+    ...empty,
+    leads: [lead],
+    patients: [{ ...patient, createdAtMs: at("2026-01-10T09:00:00Z") }],
+    ledger: [
+      { patientId: "P1", type: "payment", date: "2026-01-10", paid: 1000 },
+      { patientId: "P1", type: "payment", date: "2026-11-20", paid: 5000 },
+    ],
+  });
+  eq(people.length, 2, "came directly in January, and a returning lead in November: two people");
+  const direct = byKey(people, "patient:P1");
+  const again = byKey(people, "lead:L1");
+  eq([direct?.month, direct?.returning, direct?.money, direct?.patientId], ["2026-01", false, 6000, "P1"], "(a) came directly: own month, new, every payment");
+  eq([again?.month, again?.returning, again?.money, again?.patientId], ["2026-11", true, 5000, "P1"], "(b) the lead: its month, returning, money from its day");
+  eq(people.filter((x) => !x.returning).reduce((sum, x) => sum + x.money, 0), 6000, "totals without returning people count each payment once");
+}
+{
+  // A patient made FROM a lead (lead first, patient after) stays one person: the lead.
+  const people = buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, createdAtMs: at("2026-11-06T09:00:00Z") }] });
+  eq(people.map((x) => [x.key, x.returning]), [["lead:L1", false]], "made from the lead: one person, not returning");
+  const flagged = buildPeople({ ...empty, leads: [{ ...lead, isReturningPatient: true }], patients: [{ ...patient, createdAtMs: at("2026-11-06T09:00:00Z") }] });
+  eq(flagged.map((x) => x.key), ["lead:L1"], "a returning flag on a lead whose patient came after it adds no 'came directly' person");
+  const early = buildPeople({ ...empty, leads: [{ ...lead, isReturningPatient: true }], patients: [{ ...patient, createdAtMs: at("2026-11-05T08:00:00Z") }] });
+  eq(early.map((x) => [x.key, x.returning]), [["patient:P1", false], ["lead:L1", true]], "flagged returning and the patient made before the lead: two people");
 }
 eq(only(buildPeople({ ...empty, leads: [{ ...lead, isReturningPatient: true }] }), "flagged").returning, true, "isReturningPatient → returning");
-eq(only(buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, createdAtMs: at("2026-11-04T11:00:00Z") }] }), "23 h").returning, false, "patient created 23 h before the lead is not returning");
-eq(only(buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, createdAtMs: at("2026-11-04T09:00:00Z") }] }), "25 h").returning, true, "patient created 25 h before the lead is returning");
+eq(only(buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, createdAtMs: at("2026-11-04T11:00:00Z") }] }), "23 h").returning, false, "patient created 23 h before the lead is not returning (and is one person)");
+eq(byKey(buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, createdAtMs: at("2026-11-04T09:00:00Z") }] }), "lead:L1")?.returning, true, "patient created 25 h before the lead is returning");
 {
   const people = buildPeople({ ...empty, leads: [lead, { ...lead, id: "L2", createdAtMs: at("2026-11-12T10:00:00Z"), isReturningPatient: true }], patients: [patient] });
   eq(only(people, "second lead after the patient was made").returning, false, "a later lead's 'returning' flag does not make the first arrival returning");
@@ -284,7 +312,7 @@ eq(only(buildPeople({ ...empty, leads: [lead] }), "no patient").money, 0, "a lea
   eq([p.came, p.booked, p.paid], [true, false, true], "came via a payment with no appointment");
   eq(only(buildPeople({ ...base, ledger: [{ patientId: "P1", type: "procedure", date: "2026-11-12", amount: 300 }] }), "c5").came, true, "any ledger row of the patient after arrival → came");
   eq(only(buildPeople({ ...base, ledger: [{ patientId: "P1", type: "payment", date: "2026-11-12", paid: 300, status: "deleted" }] }), "c6").came, false, "a deleted row is no proof of a visit");
-  eq(only(buildPeople({ ...base, patients: [{ ...patient, createdAtMs: at("2026-01-01T09:00:00Z") }], ledger: [{ patientId: "P1", type: "payment", date: "2026-03-01", paid: 300 }] }), "c7").came, false, "an old visit of a returning patient is not this one");
+  eq(byKey(buildPeople({ ...base, patients: [{ ...patient, createdAtMs: at("2026-01-01T09:00:00Z") }], ledger: [{ patientId: "P1", type: "payment", date: "2026-03-01", paid: 300 }] }), "lead:L1")?.came, false, "an old visit of a returning patient is not this one");
 }
 
 // --- 12. Talked back -------------------------------------------------------------------------------

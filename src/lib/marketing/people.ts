@@ -10,8 +10,10 @@
  *     tapped the ad, so it can link one lead to one patient and never folds strangers together.
  *   - Several leads of one person (the same patient, or the same phone with no patient) are one
  *     person, credited to the earliest lead: its day, source and ad ("the first ad wins").
- *   - Every patient no lead reached, with a known createdAt, "came directly" on that day.
- *   Each patient belongs to at most one person, so no patient's money is counted twice.
+ *   - Every patient with a known createdAt who was not made from a lead "came directly" on that
+ *     day: no lead reached them, or the lead that did came later and is a returning person.
+ *   A patient is in at most one person that is not returning; returning people (money only from
+ *   their lead's day) are never in the totals, so no patient's money is counted twice there.
  *
  * Built from maps made once (patients by id / phone / ad click, appointments and ledger by
  * patient, chats by phone): a clinic has thousands of patients and leads, never a nested scan.
@@ -208,12 +210,15 @@ export function buildPeople(input: AnalysisInput): Person[] {
   };
 
   const people: Person[] = [];
+  /** Patients made before their (returning) lead: they stay "came directly" in their own month too. */
+  const cameBeforeLead = new Set<string>();
 
   for (const d of drafts) {
     const first = d.leads[0];
     const p = d.patient;
     const day = cairoDay(d.at);
     const returning = first.isReturningPatient === true || (p?.createdAtMs != null && p.createdAtMs < d.at - DAY_MS);
+    if (returning && p?.createdAtMs != null && p.createdAtMs < d.at) cameBeforeLead.add(p.id);
     const chat: Chat = { typed: false, booked: false };
     for (const l of d.leads) {
       const c = chats.get(phoneKey(l.phone));
@@ -247,9 +252,10 @@ export function buildPeople(input: AnalysisInput): Person[] {
     );
   }
 
-  // --- patients no lead reached: "came directly" on the day they were made ----------------------
+  // --- patients not made from a lead: "came directly" on the day they were made -----------------
   for (const p of patients) {
-    if (draftOfPatient.has(p.id) || p.createdAtMs === null || !Number.isFinite(p.createdAtMs)) continue;
+    if (draftOfPatient.has(p.id) && !cameBeforeLead.has(p.id)) continue;
+    if (p.createdAtMs === null || !Number.isFinite(p.createdAtMs)) continue;
     const day = cairoDay(p.createdAtMs);
     const ladder = patientLadder(p, day, false);
     const chat = chats.get(phoneKey(p.phone));
