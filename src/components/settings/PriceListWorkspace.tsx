@@ -29,6 +29,7 @@ import { serviceDisplayName } from "@/lib/serviceName";
 import { useSettingsText } from "@/lib/useSettingsText";
 import {
   ArrowLeft,
+  ArrowUpDown,
   Check,
   ChevronDown,
   Eye,
@@ -57,6 +58,7 @@ import { matchesTokenizedSubstring } from "@/lib/flexibleSearch";
 import { PRICE_LISTS_DOC, STANDARD_LIST_ID, toStoredLists, type PriceList } from "@/lib/priceLists";
 import { ownedByAnotherList } from "@/lib/serviceMenu";
 import PriceListImport from "@/components/settings/PriceListImport";
+import PriceChangeDialog from "@/components/settings/PriceChangeDialog";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { DEFAULT_PRICING_MODE, type PricingMode } from "@/components/clinical-notes/utils";
 import {
@@ -116,6 +118,8 @@ export default function PriceListWorkspace({
   /** The add / edit dialog for a treatment that lives on this list only. `id` set = editing that one. null = closed. */
   const [newOwn, setNewOwn] = useState<{ id?: string; name: string; nameAr: string; price: string; category: string; pricingMode: PricingMode } | null>(null);
   const [ownBusy, setOwnBusy] = useState(false);
+  /** The "raise / lower every price" window, opened on this list. */
+  const [changeOpen, setChangeOpen] = useState(false);
 
   const isStandard = list.id === STANDARD_LIST_ID;
   /**
@@ -587,7 +591,18 @@ export default function PriceListWorkspace({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Off while typed prices are unsaved: the window writes straight to the list, and the
+                typed cells would then be compared against prices that moved under them. */}
+            <button
+              type="button"
+              onClick={() => setChangeOpen(true)}
+              disabled={saving || changed.length > 0 || services.length === 0}
+              title={changed.length > 0 ? (ar ? "احفظ أو الغي التعديلات الأول" : "Save or discard your changes first") : undefined}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-3 py-2.5 text-xs font-bold text-white/80 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+            >
+              <ArrowUpDown size={14} /> {ar ? "زوّد / قلّل الأسعار" : "Raise / lower prices"}
+            </button>
             {!isStandard && (
               <button
                 type="button"
@@ -620,6 +635,16 @@ export default function PriceListWorkspace({
           </div>
         </div>
       </div>
+
+      {changeOpen && (
+        <PriceChangeDialog
+          services={services}
+          lists={priceLists}
+          initialListId={list.id}
+          currency={currency}
+          onClose={() => setChangeOpen(false)}
+        />
+      )}
 
       {/* --- a company's own sheet, read in one go --- */}
       {!isStandard && <PriceListImport list={list} services={services} ar={ar} />}

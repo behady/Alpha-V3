@@ -5,7 +5,7 @@ import { useSettingsText } from "@/lib/useSettingsText";
 import { serviceDisplayName } from "@/lib/serviceName";
 import { useClinic } from "@/context/ClinicContext";
 import { useState, useMemo } from "react";
-import { Search, Plus, Edit2, Trash2, X, Save, Clock, FlaskConical, AlertTriangle } from "lucide-react";
+import { Search, Plus, Edit2, Trash2, X, Save, Clock, FlaskConical, AlertTriangle, ArrowUpDown } from "lucide-react";
 import { updateDoc, addDoc } from "firebase/firestore";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
@@ -13,6 +13,7 @@ import { matchesTokenizedSubstring } from "@/lib/flexibleSearch";
 import { DEFAULT_PRICING_MODE, isPricingMode, type PricingMode } from "@/components/clinical-notes/utils";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { STANDARD_LIST_ID, type PriceList } from "@/lib/priceLists";
+import PriceChangeDialog from "@/components/settings/PriceChangeDialog";
 import {
   DENTAL_CATEGORIES,
   DENTAL_ICONS,
@@ -71,6 +72,8 @@ export default function PricingSettings({
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  /** The "raise / lower every price" window. Opens on the clinic prices. */
+  const [changeOpen, setChangeOpen] = useState(false);
   const [editingService, setEditingService] = useState<ServiceRow | null>(null);
   const [form, setForm] = useState({
     name: "",
@@ -266,6 +269,14 @@ export default function PricingSettings({
           >
             <Plus size={18} /> {txt.addTreatment}
           </button>
+          <button
+            type="button"
+            onClick={() => setChangeOpen(true)}
+            disabled={services.length === 0}
+            className="border border-line bg-surface text-ink-body px-5 py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 hover:bg-surface-subtle transition-all shrink-0 active:scale-95 disabled:opacity-40"
+          >
+            <ArrowUpDown size={17} /> {ar ? "زوّد / قلّل الأسعار" : "Raise / lower prices"}
+          </button>
         </div>
 
         {/* Category filter */}
@@ -386,6 +397,16 @@ export default function PricingSettings({
             </section>
           ))}
         </div>
+      )}
+
+      {changeOpen && (
+        <PriceChangeDialog
+          services={services}
+          lists={priceLists}
+          initialListId={STANDARD_LIST_ID}
+          currency={currency}
+          onClose={() => setChangeOpen(false)}
+        />
       )}
 
       {/* Add / edit modal */}
