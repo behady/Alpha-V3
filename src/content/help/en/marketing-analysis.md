@@ -51,7 +51,7 @@ Under the big numbers is a short box of advice written by AI:
 
 It uses only the numbers on the page. An ad with fewer than 20 people, or running for less than two weeks, is called "too early to judge" — not stopped, not pushed.
 
-The advice is written overnight, after the numbers are rebuilt. On the 1st of the month, last month gets its final verdict. Each advice written is counted in the clinic's **AI Credits** (Settings).
+The advice is written overnight, after the numbers are rebuilt. On the 1st of the month, last month gets its final verdict. The advice is included: it uses none of the clinic's **AI Credits**.
 
 **Refresh now** rebuilds the numbers and rewrites the advice straight away. It works once a day for the whole clinic; after that, the line under the button says the next refresh is tomorrow.
 
