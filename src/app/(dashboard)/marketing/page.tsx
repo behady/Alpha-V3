@@ -9,14 +9,18 @@ import {
   ChevronLeft, ChevronRight, Trash2, Clock, X, FileText, Clapperboard, Target,
   Sparkles, CheckCircle2, AlertTriangle, CalendarPlus, Film, Star, SlidersHorizontal,
   Send, UserX, ClipboardList, Cake, Armchair, PartyPopper, ThumbsDown,
-  TrendingUp, QrCode, Printer, Link2, Search, Palette, Camera, Megaphone,
+  TrendingUp, QrCode, Printer, Link2, Search, Palette, Camera, Megaphone, BarChart3,
 } from "lucide-react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import LeadFunnelReport from "@/components/reports/LeadFunnelReport";
-import { DEFAULT_LEAD_SOURCES } from "@/lib/leads";
 import DesignStudio, { type DesignInput } from "@/components/marketing/DesignStudio";
 import CasesTab from "@/components/marketing/CasesTab";
+import AnalysisTab from "@/components/marketing/analysis/AnalysisTab";
+import BranchSelector from "@/components/shared/BranchSelector";
+import BranchTabs from "@/components/finance/BranchTabs";
+import { useActiveBranch } from "@/lib/useActiveBranch";
+import { holdsPermission } from "@/lib/permissions";
 import { addDoc, deleteDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { auth } from "@/lib/firebase";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
@@ -83,7 +87,7 @@ function StatusChip({ status, isAr }: { status: string; isAr: boolean }) {
 
 /* ------------------------------------ the page ------------------------------------ */
 
-type Tab = "create" | "campaigns" | "cases" | "reviews" | "results" | "calendar" | "library" | "playbooks";
+type Tab = "analysis" | "create" | "campaigns" | "cases" | "reviews" | "results" | "calendar" | "library" | "playbooks";
 
 /** One row of clinics/{id}/review_requests — written by the nightly robot and the public page. */
 type ReviewRequest = {
@@ -114,10 +118,14 @@ export default function MarketingPage() {
   const { language } = useLanguage();
   const isAr = language === "ar";
   const { user } = useAuth();
-  const { clinic, clinicId, isAdmin } = useClinic();
+  const { clinic, clinicId, isAdmin, role } = useClinic();
   const { showToast, confirm } = useUI();
+  // The Analysis tab's branch switch, Finance's way: the same remembered branch as the dashboard.
+  const { branches, allowedBranches, activeBranchId, setActiveBranchId, canChooseAll } = useActiveBranch();
 
   const unlocked = hasFeature(clinic, "marketingText");
+  /** Money and patient names per ad: the Owner and Admins always, anyone else by `marketing.analysis`. */
+  const canSeeAnalysis = isAdmin || holdsPermission(role, user?.permissions, "marketing.analysis");
   const designUnlocked = unlocked && hasFeature(clinic, "marketingDesign");
   const creditLimit = getMarketingCreditLimit(clinic);
 
@@ -182,7 +190,12 @@ export default function MarketingPage() {
     }
   };
 
-  const [tab, setTab] = useState<Tab>("create");
+  // The tab someone picked; until they pick one, Analysis for whoever may see it, else Create.
+  // Derived rather than set once: the role can arrive after the first render, and an Owner must
+  // still land on Analysis rather than stay on the tab chosen before it was known.
+  const [pickedTab, setTab] = useState<Tab | null>(null);
+  const tab: Tab =
+    pickedTab && (pickedTab !== "analysis" || canSeeAnalysis) ? pickedTab : canSeeAnalysis ? "analysis" : "create";
   const [items, setItems] = useState<MarketingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [services, setServices] = useState<string[]>([]);
@@ -1074,69 +1087,8 @@ export default function MarketingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resRaw, resRange]);
 
-  // Ad spend for the month — typed in by the clinic, the one number no system can know for them.
-  const spendDocId = `spend-${resMonth.y}-${pad(resMonth.m + 1)}`;
-  const [spendMap, setSpendMap] = useState<Record<string, number>>({});
-  useEffect(() => {
-    if (!user || !unlocked || tab !== "results") return;
-    const unsub = onSnapshot(getClinicDoc("marketing_settings", spendDocId), (snap) => {
-      const by = snap.exists() ? (snap.data()?.byChannel as Record<string, number>) : null;
-      setSpendMap(by && typeof by === "object" ? by : {});
-    });
-    return () => unsub();
-  }, [user, unlocked, tab, spendDocId]);
-
-  const saveSpend = async (channel: string, value: number) => {
-    try {
-      await setDoc(
-        getClinicDoc("marketing_settings", spendDocId),
-        { byChannel: { ...spendMap, [channel]: value }, updatedAt: serverTimestamp(), updatedBy: user?.uid || "" },
-        { merge: true }
-      );
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : String(e), "error");
-    }
-  };
-
-  /** Channel economics: spend beside what the channel's won leads actually paid this month. */
-  const roiRows = useMemo(() => {
-    const paidByPatient: Record<string, number> = {};
-    monthPayments.forEach((p) => {
-      if (p.type === "expense") return;
-      const pid = String(p.patientId || "");
-      if (!pid) return;
-      paidByPatient[pid] = (paidByPatient[pid] || 0) + (Number(p.paid) || Number(p.amount) || 0);
-    });
-
-    const channels = new Set<string>([
-      ...DEFAULT_LEAD_SOURCES,
-      ...Object.keys(spendMap),
-      ...monthLeads.map((l) => String(l.source || "").trim()).filter(Boolean),
-    ]);
-
-    const rows = Array.from(channels).map((channel) => {
-      const rows_ = monthLeads.filter((l) => String(l.source || "").trim() === channel);
-      const won = rows_.filter((l) => l.stage === "won");
-      const newPatientIds = new Set(
-        won.filter((l) => !l.isReturningPatient && l.patientId).map((l) => String(l.patientId))
-      );
-      let revenue = 0;
-      newPatientIds.forEach((pid) => (revenue += paidByPatient[pid] || 0));
-      const spend = Number(spendMap[channel]) || 0;
-      return {
-        channel,
-        spend,
-        leads: rows_.length,
-        won: won.length,
-        revenue,
-        costPerPatient: won.length > 0 && spend > 0 ? Math.round(spend / won.length) : null,
-        roi: spend > 0 ? Math.round((revenue / spend) * 10) / 10 : null,
-      };
-    });
-    return rows
-      .filter((r) => r.spend > 0 || r.leads > 0)
-      .sort((a, b) => b.revenue - a.revenue || b.leads - a.leads);
-  }, [monthLeads, monthPayments, spendMap]);
+  // The hand-typed ad spend per source, and the spend-and-return table built on it, moved to the
+  // Analysis tab (components/marketing/analysis/ManualSpendCard.tsx), same storage.
 
   /* ------- referral cards ------- */
 
@@ -1233,6 +1185,7 @@ export default function MarketingPage() {
   }
 
   const tabs: { id: Tab; icon: any; en: string; ar: string }[] = [
+    ...(canSeeAnalysis ? [{ id: "analysis" as const, icon: BarChart3, en: "Analysis", ar: "التحليل" }] : []),
     { id: "create", icon: Wand2, en: "Create", ar: "إنشاء" },
     { id: "campaigns", icon: Send, en: "Campaigns", ar: "الحملات" },
     { id: "cases", icon: Camera, en: "Cases", ar: "الحالات" },
@@ -1471,7 +1424,16 @@ export default function MarketingPage() {
         <PageHeader
           title={isAr ? "استوديو التسويق" : "Marketing Studio"}
           subtitle={isAr ? "محتوى جاهز، تقويم نشر، وخطط شهرية" : "Ready content, a posting calendar, and monthly plans"}
-        />
+        >
+          {/* Which branch the analysis is for, as on Finance: tabs for the owner, the fixed pill for
+              everyone else, nothing for a single-site clinic. Only the Analysis tab reads it. */}
+          {tab === "analysis" &&
+            (canChooseAll ? (
+              <BranchTabs branches={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} />
+            ) : (
+              <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
+            ))}
+        </PageHeader>
 
         {/* The studio's status chips stayed on the page rather than moving into the black band:
             there are four to six of them and they are readings, not controls for the page. */}
@@ -1569,6 +1531,9 @@ export default function MarketingPage() {
             </button>
           ))}
         </div>
+
+        {/* ============================== ANALYSIS ============================== */}
+        {tab === "analysis" && clinicId && <AnalysisTab clinicId={clinicId} isAr={isAr} canEditSpend={isAdmin} />}
 
         {/* ============================== CREATE ============================== */}
         {tab === "create" && (
@@ -2302,90 +2267,6 @@ export default function MarketingPage() {
 
             {resRaw && (
               <>
-                {/* Spend & ROI */}
-                <div className="bg-surface rounded-3xl border border-line p-5">
-                  <div className="flex items-center gap-2 mb-1">
-                    <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
-                      <TrendingUp size={15} />
-                    </div>
-                    <h3 className="text-sm font-black text-ink">
-                      {isAr ? "الإنفاق والعائد لكل قناة" : "Spend & return per channel"}
-                    </h3>
-                  </div>
-                  <p className="text-[11px] font-bold text-slate-400 mb-4">
-                    {isAr
-                      ? "اكتب ما أنفقته على كل قناة هذا الشهر — النظام يعرف الباقي من بياناتك الحقيقية: العملاء، من وصل للكرسي، وما دفعوه."
-                      : "Type what you spent on each channel this month — the system already knows the rest from your real data: leads, who reached the chair, and what they paid."}
-                  </p>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[620px] text-sm">
-                      <thead>
-                        <tr className="text-[11px] font-black text-slate-400 border-b border-slate-100">
-                          <th className="text-start py-2 pe-2">{isAr ? "القناة" : "Channel"}</th>
-                          <th className="text-center py-2 px-2">{isAr ? "الإنفاق" : "Spend"}</th>
-                          <th className="text-center py-2 px-2">{isAr ? "عملاء" : "Leads"}</th>
-                          <th className="text-center py-2 px-2">{isAr ? "وصلوا للكرسي" : "In the chair"}</th>
-                          <th className="text-center py-2 px-2">{isAr ? "الدخل" : "Revenue"}</th>
-                          <th className="text-center py-2 px-2">{isAr ? "تكلفة المريض" : "Cost / patient"}</th>
-                          <th className="text-center py-2 ps-2">{isAr ? "العائد" : "Return"}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="tabular-nums">
-                        {roiRows.map((r) => (
-                          <tr key={r.channel} className="border-b border-slate-50">
-                            <td className="py-2.5 pe-2 font-black text-slate-800">{r.channel}</td>
-                            <td className="py-2.5 px-2 text-center">
-                              <input
-                                type="number"
-                                min={0}
-                                defaultValue={r.spend || ""}
-                                key={`${spendDocId}-${r.channel}-${r.spend}`}
-                                onBlur={(e) => {
-                                  const v = Math.max(0, Number(e.target.value) || 0);
-                                  if (v !== r.spend) void saveSpend(r.channel, v);
-                                }}
-                                placeholder="0"
-                                disabled={!isAdmin}
-                                className="w-24 bg-surface-subtle border border-line rounded-lg px-2 py-1.5 text-center text-xs font-bold text-slate-700 outline-none focus:border-emerald-400 disabled:opacity-50"
-                              />
-                            </td>
-                            <td className="py-2.5 px-2 text-center font-bold text-ink-body">{r.leads}</td>
-                            <td className="py-2.5 px-2 text-center font-bold text-emerald-600">{r.won}</td>
-                            <td className="py-2.5 px-2 text-center font-black text-slate-800">{r.revenue.toLocaleString()}</td>
-                            <td className="py-2.5 px-2 text-center font-bold text-ink-muted">
-                              {r.costPerPatient !== null ? r.costPerPatient.toLocaleString() : "—"}
-                            </td>
-                            <td className="py-2.5 ps-2 text-center">
-                              {r.roi !== null ? (
-                                <span className={`px-2 py-1 rounded-lg text-xs font-black ${
-                                  r.roi >= 1 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-600"
-                                }`}>
-                                  ×{r.roi}
-                                </span>
-                              ) : (
-                                <span className="text-slate-300 font-bold">—</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                        {roiRows.length === 0 && (
-                          <tr>
-                            <td colSpan={7} className="py-6 text-center text-xs font-bold text-slate-400">
-                              {isAr ? "لا عملاء محتملين ولا إنفاق مسجل في هذا الشهر" : "No leads and no spend recorded for this month"}
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="text-[11px] font-bold text-slate-400 mt-3">
-                    {isAr
-                      ? "الدخل = ما دفعه هذا الشهر المرضى الجدد الذين جاءوا من عملاء هذه القناة. مرضى قدامى عادوا عبر إعلان لا يُحسبون — القناة تأخذ فضل من جلبته فقط."
-                      : "Revenue = what NEW patients converted from this channel's leads paid this month. Returning patients aren't counted — a channel gets credit only for people it actually brought."}
-                  </p>
-                </div>
-
                 {/* Referral cards */}
                 <div className="grid lg:grid-cols-2 gap-5 items-start">
                   <div className="bg-surface rounded-3xl border border-line p-5">

@@ -251,6 +251,7 @@ console.log("a receptionist WITHOUT marketing.analysis (but with the old Marketi
   check("refresh → 403", r.status === 403, r.json);
   check("and the day's refresh is not used up", !(await analysis.doc(`${CLINIC}__state`).get()).exists);
   check("the currency rate → 403", (await setRate(DESK, CLINIC, 50)).status === 403);
+  check("and no summary was rebuilt by it", !(await analysis.doc(`${CLINIC}__${usageDay().slice(0, 7)}`).get()).exists);
 }
 
 console.log("a receptionist WITH marketing.analysis");
@@ -313,6 +314,7 @@ console.log("a clinic without the add-on");
   check("and its day is not used up", !(await analysis.doc(`${LOCKED}__state`).get()).exists);
   check("the currency rate → 403", (await setRate(ADMIN, LOCKED, 50)).json.reason === "feature_locked");
   check("and nothing saved", !(await col(LOCKED, "settings").doc("marketing_analysis").get()).exists);
+  check("and nothing rebuilt", !(await analysis.doc(`${LOCKED}__${usageDay().slice(0, 7)}`).get()).exists);
 }
 
 console.log("a clinic that just switched the add-on on: nothing built yet");
@@ -345,6 +347,12 @@ console.log("the currency rate");
   check("the Admin saves 50", saved.status === 200 && saved.json.currencyRate === 50, saved.json);
   const doc = (await settingsDoc.get()).data();
   check("stored on settings/marketing_analysis, with who set it", doc?.currencyRate === 50 && doc?.updatedBy === ADMIN, doc);
+  // Ruling 34: the save rebuilds the summaries before answering, so the warning clears at once.
+  const rebuilt = (await analysis.doc(`${CLINIC}__${usageDay().slice(0, 7)}`).get()).data();
+  check("the summaries are rebuilt at once, with the rate in them", saved.json.rebuilt === true && rebuilt?.currency?.rate === 50, { reply: saved.json, currency: rebuilt?.currency });
+  check("this month holds Mariam, from the clinic's own records", rebuilt?.all?.totals?.people === 1, rebuilt?.all?.totals);
+  check("numbers only: the rebuild writes no advice and no pause", rebuilt?.advice === undefined && rebuilt?.advicePaused === undefined, rebuilt);
+  check("and does not use up the day's Refresh now", !(await analysis.doc(`${CLINIC}__state`).get()).exists);
   for (const bad of [0, -3, "50", null]) {
     const r = await setRate(ADMIN, CLINIC, bad);
     check(`${JSON.stringify(bad)} → 400`, r.status === 400, r.json);

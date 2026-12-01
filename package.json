@@ -160,6 +160,7 @@
     "test:marketing-treatments": "npx tsx tests/marketingTreatments.test.mts",
     "_comment_test_marketing_route": "The marketing analysis API on the Firestore EMULATOR only (FIRESTORE_EMULATOR_HOST): without marketing.analysis no numbers and no names; Refresh now once a day. Removes ANTHROPIC_API_KEY, so it never calls the AI.",
     "test:marketing-route": "npx tsx tests/marketingAnalysisRoute.test.mts",
+    "test:marketing-tab": "npx tsx tests/marketingAnalysisTab.test.mts",
     "test:stagedprocedures": "npx tsx tests/stagedProcedures.test.mts",
     "_comment_test_ledger": "The one place a ledger row is built: every payment carries its dentist, and the lab fee is charged exactly once per procedure.",
     "test:ledger": "npx tsx tests/ledgerWrite.test.mjs",

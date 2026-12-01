@@ -3,16 +3,26 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { rebuildClinic } from "@/lib/marketing/analysisServer";
 import { reportServerError } from "@/lib/server/reportError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** The save is instant; the 12-month rebuild after it is what can take a while. */
+export const maxDuration = 300;
 
 /**
  * PUT { clinicId, currencyRate } — the EGP rate for an ad account in another currency (1 USD = 50
  * EGP → 50), set by the Owner or an Admin from the warning on the Analysis tab. Stored in
- * `clinics/{id}/settings/marketing_analysis.currencyRate`; the next rebuild converts the spend with it.
+ * `clinics/{id}/settings/marketing_analysis.currencyRate`.
+ *
+ * Then the clinic's last 12 month summaries are rebuilt with it before answering, so the page's
+ * "set the rate" warning clears on the next read instead of tomorrow. Numbers only: the AI advice
+ * is left for the nightly job (it costs money and has its own once-a-day button). A rebuild that
+ * fails still leaves the rate saved — the nightly job applies it — and answers `rebuilt: false`.
  */
+
+const MONTHS = 12;
 
 export async function PUT(request: Request) {
   const body = (await request.json().catch(() => null)) as { clinicId?: unknown; currencyRate?: unknown } | null;
@@ -39,9 +49,17 @@ export async function PUT(request: Request) {
       { currencyRate: rate, updatedAt: FieldValue.serverTimestamp(), updatedBy: authz.uid },
       { merge: true },
     );
-    return NextResponse.json({ ok: true, currencyRate: rate });
   } catch (error) {
     reportServerError("[MarketingAnalysis] currency rate save failed", error, { clinicId });
     return NextResponse.json({ ok: false, error: "Could not save the rate" }, { status: 500 });
   }
+
+  let rebuilt = true;
+  try {
+    await rebuildClinic(clinicId, { months: MONTHS, now: Date.now(), write: true });
+  } catch (error) {
+    rebuilt = false;
+    reportServerError("[MarketingAnalysis] rebuild after the currency rate failed", error, { clinicId });
+  }
+  return NextResponse.json({ ok: true, currencyRate: rate, rebuilt });
 }
