@@ -21,8 +21,10 @@ import {
 } from "../src/lib/marketing/advice";
 import { buildMonthAnalysis } from "../src/lib/marketing/analysis";
 import type { MonthAnalysis, Person } from "../src/lib/marketing/analysisTypes";
-import { pauseReasonOf, withoutSecret } from "../src/lib/marketing/adviceServer";
+import { settleWithLimit } from "../src/lib/automation/settleWithLimit";
+import { adviceMonths, pauseReasonOf, withoutSecret } from "../src/lib/marketing/adviceServer";
 import type { ReferralAd } from "../src/lib/marketing/patientSource";
+import { usageDay } from "../src/lib/usage";
 
 let checks = 0;
 const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); checks += 1; };
@@ -274,9 +276,59 @@ ok(!withoutSecret("plain text " + secret, secret).message.includes(secret), "a t
 const serverSource = readFileSync(join(process.cwd(), "src/lib/marketing/adviceServer.ts"), "utf8");
 ok(!/console\.\w+\([^)]*apiKey/.test(serverSource), "no console line prints the key");
 
-// --- 11. The nightly job writes the advice -------------------------------------------------------------
-const route = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-analysis/route.ts"), "utf8");
-ok(/writeAdvice\(clinicId, month, \{ now \}\)/.test(route), "the cron advises the current month after the rebuild");
-ok(/writeAdvice\(clinicId, previousMonth, \{ force: true, now \}\)/.test(route), "on the 1st the cron writes last month's final verdict");
+// --- 11. The advice cron: which months, on which Cairo day ------------------------------------------
+eq(adviceMonths("2026-11-21"), [{ month: "2026-11", force: false }], "a normal day: this month, and only if its numbers changed");
+eq(
+  adviceMonths("2026-12-01"),
+  [{ month: "2026-11", force: true }, { month: "2026-12", force: false }],
+  "the 1st: last month's final verdict first (forced), then the new month",
+);
+eq(adviceMonths("2027-01-01"), [{ month: "2026-12", force: true }, { month: "2027-01", force: false }], "1 January: the verdict is last December's");
+eq(adviceMonths("2026-01-15"), [{ month: "2026-01", force: false }], "January is month 01, not the 1st of a month");
+eq(adviceMonths("2026-12-10"), [{ month: "2026-12", force: false }], "the 10th is not the 1st");
+// The cron fires at 00:40 UTC; the day is Cairo's (UTC+2 in winter, +3 in summer).
+eq(adviceMonths(usageDay(new Date("2026-11-30T22:40:00Z"))).map((m) => m.month), ["2026-11", "2026-12"], "00:40 Cairo on 1 Dec (still 30 Nov in UTC) is the 1st");
+eq(adviceMonths(usageDay(new Date("2026-12-01T22:30:00Z"))).map((m) => m.month), ["2026-12"], "00:30 Cairo on 2 Dec (still 1 Dec in UTC) is not");
+
+// --- 12. The clinic pool: at most 3 at once, and one clinic's error stops nobody ----------------------
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+let running = 0;
+let peak = 0;
+const pool = await settleWithLimit([1, 2, 3, 4, 5, 6, 7], 3, async (x) => {
+  running += 1;
+  peak = Math.max(peak, running);
+  await sleep(4 * ((x % 3) + 1));
+  running -= 1;
+  if (x === 4) throw new Error("clinic 4 broke");
+  return x * 10;
+});
+eq(peak, 3, "never more than 3 clinics at once, and 3 when there are enough");
+eq(pool.map((s) => s.status), ["fulfilled", "fulfilled", "fulfilled", "rejected", "fulfilled", "fulfilled", "fulfilled"], "a throwing clinic is settled as failed; every other clinic still runs");
+eq(pool.flatMap((s) => (s.status === "fulfilled" ? [s.value] : [])), [10, 20, 30, 50, 60, 70], "results keep the clinics' order");
+eq(pool[3].status === "rejected" ? (pool[3].reason as Error).message : "", "clinic 4 broke", "the failure keeps its error");
+const syncThrow = await settleWithLimit(["a", "b"], 3, (x) => {
+  if (x === "a") throw new Error("thrown before any await");
+  return Promise.resolve(x);
+});
+eq(syncThrow.map((s) => s.status), ["rejected", "fulfilled"], "a job that throws straight away is caught too");
+running = 0;
+peak = 0;
+await settleWithLimit([1, 2], 3, async () => { running += 1; peak = Math.max(peak, running); await sleep(2); running -= 1; });
+eq(peak, 2, "two clinics: both at once");
+eq(await settleWithLimit([], 3, async () => 1), [], "no clinics: nothing to do");
+
+// --- 13. Wiring: the advice is its own cron, the rebuild cron no longer calls it -----------------------
+const adviceRoute = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-advice/route.ts"), "utf8");
+const rebuildRoute = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-analysis/route.ts"), "utf8");
+ok(/const CLINICS_AT_ONCE = 3;/.test(adviceRoute) && /settleWithLimit\(clinicIds, CLINICS_AT_ONCE,/.test(adviceRoute), "the advice cron runs at most 3 clinics at once");
+ok(/clinicHasFeature\(clinicId, "marketingText"\)/.test(adviceRoute), "only clinics with the add-on unlocked get advice");
+ok(/adviceMonths\(usageDay\(new Date\(now\)\)\)/.test(adviceRoute) && /writeAdvice\(clinicId, month, \{ force, now \}\)/.test(adviceRoute), "each clinic gets the months of the Cairo day");
+ok(/isCronAuthorized\(request\)/.test(adviceRoute) && /requireSuperAdmin\(request\)/.test(adviceRoute), "cron secret, else a superadmin");
+ok(/searchParams\.get\("clinicId"\)/.test(adviceRoute), "?clinicId= runs one clinic");
+ok(/export const maxDuration = 800;/.test(adviceRoute) && /export const maxDuration = 800;/.test(rebuildRoute), "both marketing crons may run 800 s");
+ok(!/writeAdvice/.test(rebuildRoute), "the rebuild cron no longer writes advice");
+const crons = (JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as { crons: Array<{ path: string; schedule: string }> }).crons;
+eq(crons.find((c) => c.path === "/api/automation/marketing-analysis")?.schedule, "10 0 * * *", "the rebuild at 00:10 UTC");
+eq(crons.find((c) => c.path === "/api/automation/marketing-advice")?.schedule, "40 0 * * *", "the advice 30 minutes after it");
 
 console.log(`marketingAdvice: ${checks} checks passed`);

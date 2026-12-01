@@ -3,14 +3,13 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
-import { writeAdvice, type AdviceOutcome } from "@/lib/marketing/adviceServer";
-import { monthsEndingAt, rebuildClinic, refreshAdSources } from "@/lib/marketing/analysisServer";
+import { rebuildClinic, refreshAdSources } from "@/lib/marketing/analysisServer";
 import { reportServerError } from "@/lib/server/reportError";
 import { usageDay } from "@/lib/usage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 /**
  * Nightly (~02:10 Cairo): the marketing analysis.
@@ -18,23 +17,14 @@ export const maxDuration = 300;
  * For every active clinic, the list of ads the desk picks a new patient's source from
  * (`settings/ad_sources`). For clinics with the marketing add-on unlocked
  * (`clinicHasFeature(…, "marketingText")`, the page's own rule), the last 12 months are rebuilt into
- * `marketing_analysis/{clinicId}__{YYYY-MM}` — money keeps growing as patients keep paying — and
- * Claude writes the month's advice when its numbers changed; on the 1st (Cairo) it also writes last
- * month's final verdict.
+ * `marketing_analysis/{clinicId}__{YYYY-MM}` — money keeps growing as patients keep paying.
  *
  * `?clinicId=` runs one clinic only. One clinic's failure is reported and the rest still run.
  */
 
 const MONTHS = 12;
 
-type ClinicResult = {
-  clinicId: string;
-  months: number;
-  adSources: number;
-  /** month (YYYY-MM) → what happened to its advice. */
-  advice?: Record<string, AdviceOutcome>;
-  error?: string;
-};
+type ClinicResult = { clinicId: string; months: number; adSources: number; error?: string };
 
 function isCronAuthorized(request: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
@@ -54,29 +44,13 @@ async function runClinic(clinicId: string, now: number): Promise<ClinicResult> {
     if (await clinicHasFeature(clinicId, "marketingText")) {
       // Task 11: the Meta spend pull (pullAdSpend) runs here, before the rebuild.
       result.months = (await rebuildClinic(clinicId, { months: MONTHS, now, write: true })).length;
-      result.advice = await adviseClinic(clinicId, today, now);
+      // The AI advice on these months is its own cron, 30 minutes later: /api/automation/marketing-advice.
     }
   } catch (error) {
     reportServerError("Marketing analysis failed:", error, { clinicId });
     result.error = error instanceof Error ? error.message : "Unknown error";
   }
   return result;
-}
-
-/**
- * The AI advice on the months just rebuilt: this month (only when its numbers changed), and on the
- * 1st last month's final verdict, written fresh. The verdict goes first: it is the one that matters
- * if the run is cut short. `writeAdvice` reports its own errors and never throws.
- */
-async function adviseClinic(clinicId: string, today: string, now: number): Promise<Record<string, AdviceOutcome>> {
-  const month = today.slice(0, 7);
-  const advice: Record<string, AdviceOutcome> = {};
-  if (today.endsWith("-01")) {
-    const [previousMonth] = monthsEndingAt(month, 2);
-    advice[previousMonth] = await writeAdvice(clinicId, previousMonth, { force: true, now });
-  }
-  advice[month] = await writeAdvice(clinicId, month, { now });
-  return advice;
 }
 
 export async function GET(request: Request) {

@@ -1,0 +1,79 @@
+import { NextResponse } from "next/server";
+import { requireSuperAdmin } from "@/lib/apiStaffAuth";
+import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
+import { settleWithLimit } from "@/lib/automation/settleWithLimit";
+import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { adviceMonths, writeAdvice, type AdviceOutcome } from "@/lib/marketing/adviceServer";
+import { reportServerError } from "@/lib/server/reportError";
+import { usageDay } from "@/lib/usage";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 800;
+
+/**
+ * Nightly (~02:40 Cairo, 30 minutes after the marketing analysis rebuild): Claude's advice on the
+ * month summaries that rebuild wrote.
+ *
+ * For every active clinic with the marketing add-on unlocked (`clinicHasFeature(…, "marketingText")`,
+ * the page's own rule): this month's advice when its numbers changed, and on the 1st (Cairo) last
+ * month's final verdict first. One advice takes Claude 30–60 s, so clinics run 3 at a time.
+ *
+ * `?clinicId=` runs one clinic only. One clinic's failure is reported and the rest still run.
+ */
+
+/** Clinics advised at once: enough to finish in time, few enough for the API's rate limits. */
+const CLINICS_AT_ONCE = 3;
+
+type ClinicResult = {
+  clinicId: string;
+  unlocked: boolean;
+  /** month (YYYY-MM) → what happened to its advice. */
+  advice: Record<string, AdviceOutcome>;
+  error?: string;
+};
+
+function isCronAuthorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) return false;
+  return (request.headers.get("authorization") || "") === `Bearer ${secret}`;
+}
+
+async function adviseClinic(clinicId: string, months: Array<{ month: string; force: boolean }>, now: number): Promise<ClinicResult> {
+  const result: ClinicResult = { clinicId, unlocked: false, advice: {} };
+  try {
+    // The same rule as the page, the API and the rebuild (plan default, then the clinic's own switch).
+    result.unlocked = await clinicHasFeature(clinicId, "marketingText");
+    if (!result.unlocked) return result;
+    // One after another: on the 1st the final verdict goes first. writeAdvice reports its own errors.
+    for (const { month, force } of months) result.advice[month] = await writeAdvice(clinicId, month, { force, now });
+  } catch (error) {
+    reportServerError("Marketing advice failed:", error, { clinicId });
+    result.error = error instanceof Error ? error.message : "Unknown error";
+  }
+  return result;
+}
+
+export async function GET(request: Request) {
+  try {
+    if (!isCronAuthorized(request)) {
+      const authz = await requireSuperAdmin(request);
+      if (!authz.ok) return authz.response;
+    }
+    const now = Date.now();
+    const months = adviceMonths(usageDay(new Date(now)));
+    const only = new URL(request.url).searchParams.get("clinicId")?.trim();
+    // forEachActiveClinic is the one place that decides which clinics are active; here it only lists them.
+    const clinicIds = only ? [only] : (await forEachActiveClinic(async (clinicId) => clinicId)).map((c) => c.clinicId);
+    const settled = await settleWithLimit(clinicIds, CLINICS_AT_ONCE, (clinicId) => adviseClinic(clinicId, months, now));
+    const clinics: ClinicResult[] = settled.map((s, i) =>
+      s.status === "fulfilled"
+        ? s.value
+        : { clinicId: clinicIds[i], unlocked: false, advice: {}, error: s.reason instanceof Error ? s.reason.message : "Unknown error" },
+    );
+    return NextResponse.json({ ok: true, clinics });
+  } catch (error) {
+    reportServerError("Marketing advice cron failed:", error);
+    return NextResponse.json({ ok: false, error: "Marketing advice failed" }, { status: 500 });
+  }
+}

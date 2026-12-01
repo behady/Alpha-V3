@@ -87,6 +87,10 @@
     {
       "path": "/api/automation/marketing-analysis",
       "schedule": "10 0 * * *"
+    },
+    {
+      "path": "/api/automation/marketing-advice",
+      "schedule": "40 0 * * *"
     }
   ]
 }

@@ -47,6 +47,18 @@ export type AdviceOutcome = "written" | "unchanged" | "paused" | "failed";
 type MonthDoc = MonthAnalysis & { advice?: Advice; advicePaused?: AdvicePaused };
 
 /**
+ * The months the nightly advice job writes on Cairo day `today` (YYYY-MM-DD): this month, only when
+ * its numbers changed; and on the 1st, first, last month's final verdict, written fresh (`force`).
+ */
+export function adviceMonths(today: string): Array<{ month: string; force: boolean }> {
+  const month = today.slice(0, 7);
+  const months: Array<{ month: string; force: boolean }> = [];
+  if (today.slice(8, 10) === "01") months.push({ month: monthsEndingAt(month, 2)[0], force: true });
+  months.push({ month, force: false });
+  return months;
+}
+
+/**
  * The API errors that pause the advice instead of failing it: a refused key, or no credit left —
  * `AuthenticationError` (401), `PaymentRequiredError` (402), `PermissionDeniedError` (403), or a
  * `BadRequestError` (400) about credit or billing. Read by the SDK error's `status`, not `instanceof`:
