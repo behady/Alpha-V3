@@ -36,6 +36,7 @@ import {
   DISCOUNTS_DOC,
   PRICE_LISTS_DOC,
   STANDARD_LIST_ID,
+  discountReasonLabel,
   toStoredLists,
   type DiscountSettings,
   type PriceList,
@@ -524,7 +525,7 @@ export default function PriceListSettings({
       <div className="space-y-5">
         <div>
           <p className="flex flex-wrap items-center gap-2 text-base font-black text-ink">
-            {ar && list.nameAr ? list.nameAr : list.name}
+            {list.id === STANDARD_LIST_ID ? (ar ? "أسعار العيادة" : "Clinic prices") : ar && list.nameAr ? list.nameAr : list.name}
             {list.isDefault && (
               <span className="inline-flex items-center gap-1 rounded-full bg-accent-tint px-2 py-0.5 text-[10px] font-black text-accent">
                 <Star size={9} /> {txt.isDefault}
@@ -625,14 +626,18 @@ export default function PriceListSettings({
               <Star size={13} /> {txt.makeDefault}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => toggleActive(list)}
-            disabled={saving}
-            className="rounded-xl border border-line px-3 py-2 text-xs font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50"
-          >
-            {list.active ? txt.deactivate : txt.activate}
-          </button>
+          {/* The default list can never be stopped (something has to price a new patient), so the
+              button is not offered rather than offered and refused. */}
+          {!list.isDefault && (
+            <button
+              type="button"
+              onClick={() => toggleActive(list)}
+              disabled={saving}
+              className="rounded-xl border border-line px-3 py-2 text-xs font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50"
+            >
+              {list.active ? txt.deactivate : txt.activate}
+            </button>
+          )}
           {list.id !== STANDARD_LIST_ID && (
             <button
               type="button"
@@ -669,7 +674,7 @@ export default function PriceListSettings({
               key={reason}
               className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-subtle py-1 ps-3 pe-1.5 text-xs font-bold text-ink-body max-lg:gap-0 max-lg:py-0 max-lg:pe-0"
             >
-              {reason}
+              {discountReasonLabel(reason, ar)}
               <button
                 type="button"
                 onClick={() => removeReason(reason)}
@@ -846,7 +851,7 @@ export default function PriceListSettings({
                       }`}
                     >
                       <span className="flex items-center gap-2 text-sm font-bold text-ink">
-                        <Copy size={14} /> {txt.copyOf(ar && l.nameAr ? l.nameAr : l.name)}
+                        <Copy size={14} /> {txt.copyOf(l.id === STANDARD_LIST_ID ? (ar ? "أسعار العيادة" : "Clinic prices") : ar && l.nameAr ? l.nameAr : l.name)}
                       </span>
                       <span className="mt-0.5 block text-[11px] font-medium text-ink-muted">{txt.copyHint}</span>
                     </button>

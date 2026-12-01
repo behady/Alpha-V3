@@ -93,23 +93,19 @@ export default function PricesHost() {
     return [standard, ...others.filter((l) => l.active), ...others.filter((l) => !l.active)];
   }, [lists]);
 
+  // Escape closes the settings / discount-rules window (the new-list window has its own close).
+  useEffect(() => {
+    if (dialog !== "listSettings" && dialog !== "discounts") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDialog(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dialog]);
+
   // A list deleted from its settings window leaves the tabs, and the clinic prices take its place.
   const active = tabs.find((l) => l.id === activeId) ?? tabs[0];
 
-  /** How many treatments each tab holds — the small number on the tab. */
-  const counts = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const s of services) {
-      const own = typeof s.listId === "string" && s.listId ? s.listId : "";
-      if (own) {
-        out[own] = (out[own] || 0) + 1;
-        continue;
-      }
-      out[STANDARD_LIST_ID] = (out[STANDARD_LIST_ID] || 0) + 1;
-      for (const [id, v] of Object.entries(s.prices || {})) if (typeof v === "number") out[id] = (out[id] || 0) + 1;
-    }
-    return out;
-  }, [services]);
 
   const branchName = (id?: string) => branches.find((b) => b.id === id)?.name;
 
@@ -164,9 +160,7 @@ export default function PricesHost() {
               {l.isDefault && l.id !== STANDARD_LIST_ID && <Star size={11} className="text-ink-muted" aria-label={ar ? "الافتراضية" : "Default"} />}
               <span className="max-w-[12rem] truncate">{tabLabel(l)}</span>
               {branch && <span className="text-[10px] font-bold text-ink-muted">· {branch}</span>}
-              {!l.active && <span className="text-[10px] font-bold text-ink-muted">· {ar ? "موقوفة" : "stopped"}</span>}
-              <span className="font-figure text-[10px] font-bold text-ink-muted">{counts[l.id] || 0}</span>
-            </button>
+              {!l.active && <span className="text-[10px] font-bold text-ink-muted">· {ar ? "موقوفة" : "stopped"}</span>}            </button>
           );
         })}
         <button

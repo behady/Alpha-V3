@@ -613,8 +613,8 @@ export default function PriceListWorkspace({
 
   const togglePanel = (p: "import" | "tools" | "addFrom") => setPanel((cur) => (cur === p ? null : p));
 
-  const btn = "inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50";
-  const btnOn = "inline-flex items-center gap-1.5 rounded-xl border border-ink-slab bg-ink-slab px-3 py-2 text-xs font-bold text-white transition disabled:opacity-50";
+  const btn = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2.5 text-xs font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50 sm:py-2";
+  const btnOn = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink-slab bg-ink-slab px-3 py-2.5 text-xs font-bold text-white transition disabled:opacity-50 sm:py-2";
   const cell = "border-e border-line px-3 py-2 last:border-e-0";
   let rowNo = 0;
 
@@ -641,25 +641,25 @@ export default function PriceListWorkspace({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             {isStandard ? (
               <button
                 type="button"
                 data-tour="price-add-service"
                 onClick={() => setServiceForm({ service: null })}
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-ink-on-accent shadow-sm transition hover:bg-accent-strong disabled:opacity-50"
+                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 py-2.5 text-xs font-bold text-ink-on-accent shadow-sm transition hover:bg-accent-strong disabled:opacity-50 sm:py-2"
               >
                 <Plus size={14} /> {ar ? "إضافة علاج" : "Add treatment"}
               </button>
             ) : (
-              <span className="relative">
+              <span className="relative col-span-2">
                 <button
                   type="button"
                   onClick={() => (onlyListed ? setAddMenu((v) => !v) : openNewOwn())}
                   disabled={saving}
                   aria-expanded={onlyListed ? addMenu : undefined}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-ink-on-accent shadow-sm transition hover:bg-accent-strong disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 py-2.5 text-xs font-bold text-ink-on-accent shadow-sm transition hover:bg-accent-strong disabled:opacity-50 sm:w-auto sm:py-2"
                 >
                   <Plus size={14} /> {ar ? "إضافة علاج" : "Add treatment"}
                   {onlyListed && <ChevronDown size={13} />}
@@ -702,7 +702,9 @@ export default function PriceListWorkspace({
               title={changed.length > 0 ? (ar ? "احفظ أو الغي التعديلات الأول" : "Save or discard your changes first") : undefined}
               className={btn}
             >
-              <ArrowUpDown size={14} /> {ar ? "زوّد / قلّل الأسعار" : "Raise / lower prices"}
+              <ArrowUpDown size={14} />
+              <span className="sm:hidden">{ar ? "زوّد / قلّل" : "Raise / lower"}</span>
+              <span className="hidden sm:inline">{ar ? "زوّد / قلّل الأسعار" : "Raise / lower prices"}</span>
             </button>
             {!isStandard && (
               <button type="button" onClick={() => togglePanel("import")} aria-pressed={panel === "import"} className={panel === "import" ? btnOn : btn}>
