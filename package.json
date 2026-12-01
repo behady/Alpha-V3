@@ -156,6 +156,7 @@
     "test:marketing-people": "npx tsx tests/marketingPeople.test.mts",
     "test:marketing-analysis": "npx tsx tests/marketingAnalysis.test.mts",
     "test:marketing-server": "npx tsx tests/marketingAnalysisServer.test.mts",
+    "test:marketing-advice": "npx tsx tests/marketingAdvice.test.mts",
     "test:stagedprocedures": "npx tsx tests/stagedProcedures.test.mts",
     "_comment_test_ledger": "The one place a ledger row is built: every payment carries its dentist, and the lab fee is charged exactly once per procedure.",
     "test:ledger": "npx tsx tests/ledgerWrite.test.mjs",
@@ -281,6 +282,7 @@
     "test:supplyreviews": "npx tsx tests/supplyReviews.test.mts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@capacitor-firebase/messaging": "^8.5.2",
     "@capacitor/app": "^8.1.2",
     "@capacitor/cli": "^8.5.3",

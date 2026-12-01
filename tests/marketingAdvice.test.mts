@@ -1,0 +1,282 @@
+/**
+ * Marketing analysis, the AI advice: what Claude is shown (never a patient), when the same numbers
+ * need no new call, which replies are kept, and which API errors pause the advice. Pure parts
+ * only: no Firestore, no API call.
+ *
+ *   npx tsx tests/marketingAdvice.test.mts
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  ADVICE_SCHEMA,
+  ADVICE_SYSTEM_PROMPT,
+  adviceHash,
+  adviceInput,
+  adviceRequest,
+  parseAdvice,
+  replyText,
+  type AdviceInput,
+} from "../src/lib/marketing/advice";
+import { buildMonthAnalysis } from "../src/lib/marketing/analysis";
+import type { MonthAnalysis, Person } from "../src/lib/marketing/analysisTypes";
+import { pauseReasonOf, withoutSecret } from "../src/lib/marketing/adviceServer";
+import type { ReferralAd } from "../src/lib/marketing/patientSource";
+
+let checks = 0;
+const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); checks += 1; };
+const ok = (v: unknown, msg: string) => { assert.ok(v, msg); checks += 1; };
+
+// --- Fixtures: a real month summary, with patients under its ads ----------------------------------
+let n = 0;
+function person(over: Partial<Person> = {}): Person {
+  n += 1;
+  const day = over.day ?? "2026-11-01";
+  return {
+    key: `2010${String(n).padStart(8, "0")}`,
+    arrivedMs: Date.parse(`${day}T10:00:00Z`) + n,
+    month: day.slice(0, 7),
+    day,
+    source: "Meta ads",
+    returning: false,
+    talkedBack: true,
+    booked: false,
+    came: false,
+    paid: false,
+    money: 0,
+    ...over,
+  };
+}
+/** `count` people from one ad on `day`; the first is a paying patient called `patient`. */
+function crowd(count: number, ad: ReferralAd, day: string, patient: { id: string; name: string }): Person[] {
+  return Array.from({ length: count }, (_, i) =>
+    i === 0
+      ? person({ ad, day, patientId: patient.id, patientName: patient.name, booked: true, came: true, paid: true, money: 4000 })
+      : person({ ad, day }),
+  );
+}
+
+const IMPLANT = { id: "120200000000000019", name: "Implant offer" };
+const BRACES = { id: "120200000000000020", name: "Braces offer" };
+const WHITENING = { id: "120200000000000025", name: "Whitening offer" };
+const VENEERS = { id: "120200000000000030", name: "Veneers offer" };
+const PATIENTS = [
+  { id: "PAT-mona-0001", name: "Mona Hassan" },
+  { id: "PAT-karim-0002", name: "Karim Adel" },
+  { id: "PAT-salma-0003", name: "Salma Fathy" },
+  { id: "PAT-omar-0004", name: "Omar Nabil" },
+  { id: "PAT-hoda-0005", name: "Hoda Samir" },
+  { id: "PAT-old-0006", name: "Old October Patient" },
+];
+
+const novemberPeople: Person[] = [
+  ...crowd(19, IMPLANT, "2026-11-01", PATIENTS[0]),
+  ...crowd(20, BRACES, "2026-11-01", PATIENTS[1]),
+  ...crowd(25, WHITENING, "2026-11-15", PATIENTS[2]),
+  ...crowd(25, VENEERS, "2026-11-20", PATIENTS[3]),
+  person({ source: "Walk-in", day: "2026-11-03", patientId: PATIENTS[4].id, patientName: PATIENTS[4].name, booked: true }),
+  person({ source: "Walk-in", day: "2026-11-04", returning: true, patientId: "PAT-back", patientName: "Returning Rania", paid: true, came: true, booked: true, money: 900 }),
+];
+const octoberPeople = [person({ ad: IMPLANT, day: "2026-10-10", patientId: PATIENTS[5].id, patientName: PATIENTS[5].name, booked: true, came: true, paid: true, money: 700 })];
+
+type Args = Parameters<typeof buildMonthAnalysis>[0];
+const build = (month: string, over: Partial<Args> = {}): MonthAnalysis =>
+  buildMonthAnalysis({
+    people: [...novemberPeople, ...octoberPeople],
+    month,
+    spend: [],
+    manualSpend: {},
+    currency: { account: "EGP", rate: null },
+    metaConnected: false,
+    now: 1_764_000_000_000,
+    ...over,
+  });
+
+const november = build("2026-11");
+const history = ["2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-12"].map((m) => build(m));
+const october = history.find((m) => m.month === "2026-10")!;
+
+const adsOf = (input: AdviceInput) => input.sources.flatMap((s) => s.campaigns).flatMap((c) => c.ads);
+const adOf = (input: AdviceInput, id: string) => adsOf(input).find((a) => a.adId === id);
+/** Every object key anywhere in a value. */
+function keysDeep(v: unknown, into = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) v.forEach((x) => keysDeep(x, into));
+  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { into.add(k); keysDeep(x, into); }
+  return into;
+}
+/** The same value with every object's keys in reverse order. */
+function reorder(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(reorder);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reorder(x)]));
+  return v;
+}
+
+// --- 1. The fixture really has patients under its ads (else the privacy checks prove nothing) ----
+ok(november.all.sources.flatMap((s) => s.campaigns).flatMap((c) => c.ads).some((a) => a.patients.some((p) => p.name === "Mona Hassan")), "the month summary lists Mona under the implant ad");
+ok(JSON.stringify(history).includes("Old October Patient"), "the history months carry patients too");
+
+// --- 2. What Claude is shown: never a patient ------------------------------------------------------
+const midMonth = adviceInput(november, history, "2026-11-21");
+const shown = JSON.stringify(midMonth);
+ok(!keysDeep(midMonth).has("patients"), "no `patients` list anywhere in the input");
+for (const p of [...PATIENTS, { id: "PAT-back", name: "Returning Rania" }]) {
+  ok(!shown.includes(p.name), `no patient name in the input: ${p.name}`);
+  ok(!shown.includes(p.id), `no patient id in the input: ${p.id}`);
+}
+ok(!shown.includes("2010000000"), "no phone key in the input");
+ok(!keysDeep(midMonth).has("branches"), "only the whole-clinic slice is shown, not the branches");
+ok(!keysDeep(midMonth).has("builtAt"), "the build time is not shown (it would change the hash every night)");
+eq(midMonth.month, "2026-11", "the month is named");
+eq(midMonth.totals, november.all.totals, "the month's totals are the summary's");
+eq(midMonth.returning, november.all.returning, "the returning line is shown");
+eq(midMonth.newPatients, november.all.newPatients, "new patients are shown");
+eq(midMonth.unknownSource, november.all.unknownSource, "patients with no source are shown");
+eq(midMonth.sources.map((s) => s.source), november.all.sources.map((s) => s.source), "every source, in the summary's order");
+eq(adOf(midMonth, BRACES.id)?.ladder, november.all.sources.flatMap((s) => s.campaigns).flatMap((c) => c.ads).find((a) => a.adId === BRACES.id)?.ladder, "an ad keeps its ladder");
+eq(adOf(midMonth, BRACES.id)?.name, "Braces offer", "an ad keeps its name");
+eq(adOf(midMonth, BRACES.id)?.firstSeen, "2026-11-01", "an ad keeps the day it was first seen");
+eq(midMonth.spendCurrency, "EGP", "spend in EGP");
+eq(midMonth.metaConnected, false, "Meta not connected is shown");
+
+// --- 3. Too early to judge: fewer than 20 people, or fewer than 14 days running ------------------
+eq(adOf(midMonth, IMPLANT.id)?.ladder.people, 19, "the implant ad has 19 people");
+eq(adOf(midMonth, IMPLANT.id)?.tooEarly, true, "19 people: too early");
+eq(adOf(midMonth, BRACES.id)?.ladder.people, 20, "the braces ad has 20 people");
+eq(adOf(midMonth, BRACES.id)?.tooEarly, false, "20 people running 20 days (1 → 21 Nov): not too early");
+eq(adOf(midMonth, WHITENING.id)?.tooEarly, true, "25 people but 6 days running: too early");
+eq(adOf(adviceInput(november, history, "2026-11-28"), WHITENING.id)?.tooEarly, true, "13 days running: too early");
+eq(adOf(adviceInput(november, history, "2026-11-29"), WHITENING.id)?.tooEarly, false, "14 days running: not too early");
+eq(adOf(adviceInput(november, history, "2026-12-30"), WHITENING.id)?.tooEarly, false, "a finished month: 15 Nov → month end is 16 days");
+eq(adOf(adviceInput(november, history, "2026-12-30"), VENEERS.id)?.tooEarly, true, "a finished month stops counting at its end: 20 Nov → month end is 11 days");
+eq(adOf(adviceInput(november, history, "2026-12-30"), IMPLANT.id)?.tooEarly, true, "19 people stay too early, however long the ad ran");
+eq(midMonth.monthFinished, false, "on 21 Nov, November is not finished");
+eq(adviceInput(november, history, "2026-12-01").monthFinished, true, "on 1 Dec, November is finished");
+
+// --- 4. History: the 6 months before, oldest first, totals only -----------------------------------
+eq(midMonth.history.map((h) => h.month), ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"], "6 months before November, oldest first; later months are left out");
+eq(midMonth.history[5], { month: "2026-10", totals: october.all.totals }, "a history month is its month and totals");
+eq(adviceInput(november, [], "2026-11-21").history, [], "no history: an empty list");
+
+// --- 5. Spend currency: a foreign account with no rate is not in EGP -------------------------------
+eq(adviceInput(build("2026-11", { currency: { account: "USD", rate: null } }), [], "2026-11-21").spendCurrency, "USD", "USD account, no rate: spend is in USD");
+eq(adviceInput(build("2026-11", { currency: { account: "USD", rate: 50 } }), [], "2026-11-21").spendCurrency, "EGP", "USD account with a rate: spend was turned into EGP");
+eq(adviceInput(build("2026-11", { currency: { account: null, rate: null } }), [], "2026-11-21").spendCurrency, "EGP", "no account: typed spend is EGP");
+
+// --- 6. The hash: same numbers → same hash, whatever the key order or the build time -----------------
+const hash = adviceHash(midMonth);
+ok(/^[0-9a-f]{64}$/.test(hash), "a sha256 hex digest");
+eq(adviceHash(reorder(midMonth) as object), hash, "the same input with its keys in another order: same hash");
+eq(adviceHash({ a: 1, b: { c: 2, d: [1, { x: 1, y: 2 }] } }), adviceHash({ b: { d: [1, { y: 2, x: 1 }], c: 2 }, a: 1 }), "nested keys are sorted too");
+ok(adviceHash({ list: [1, 2] }) !== adviceHash({ list: [2, 1] }), "a list's order still matters");
+const moreMoney = structuredClone(midMonth);
+moreMoney.totals.money += 1;
+ok(adviceHash(moreMoney) !== hash, "one number changed: a different hash");
+eq(adviceHash(adviceInput(build("2026-11", { now: 1_765_000_000_000 }), history, "2026-11-21")), hash, "a rebuild with the same numbers: same hash, no new call");
+eq(adviceHash(adviceInput(november, history, "2026-11-22")), adviceHash(adviceInput(november, history, "2026-11-23")), "a new day with the same numbers and the same too-early flags: same hash");
+
+// --- 7. Reading Claude's reply ---------------------------------------------------------------------
+const item = (ar: string, en: string) => ({ ar, en });
+const good = {
+  happened: [item("جالنا 90 واحد من الإعلانات", "90 people came from the ads")],
+  actions: [item("كمّل إعلان التقويم: 20 شخص و 1 دفع", "Keep the braces ad: 20 people, 1 paid")],
+  warnings: [],
+};
+eq(parseAdvice(JSON.stringify(good)), good, "a valid reply is read as is");
+eq(parseAdvice("{"), null, "invalid JSON: null");
+eq(parseAdvice(""), null, "an empty reply: null");
+eq(parseAdvice("[]"), null, "not an object: null");
+eq(parseAdvice(JSON.stringify({ ...good, happened: [{ en: "no Arabic" }] })), null, "an item missing `ar`: null");
+eq(parseAdvice(JSON.stringify({ ...good, actions: [item("", "empty Arabic")] })), null, "an empty string item: null");
+eq(parseAdvice(JSON.stringify({ ...good, actions: [item("كلام", "   ")] })), null, "a blank string item: null");
+eq(parseAdvice(JSON.stringify({ ...good, warnings: [{ ar: 1, en: "x" }] })), null, "a non-string item: null");
+eq(parseAdvice(JSON.stringify({ happened: good.happened, actions: good.actions })), null, "a missing list: null");
+eq(parseAdvice(JSON.stringify({ ...good, warnings: "none" })), null, "a list that is not a list: null");
+eq(
+  parseAdvice(JSON.stringify({ ...good, happened: [{ ar: "  نص  ", en: " text ", note: "extra" }] }))?.happened,
+  [item("نص", "text")],
+  "items are trimmed and keep only ar/en",
+);
+const many = (k: number) => Array.from({ length: k }, (_, i) => item(`بند ${i}`, `item ${i}`));
+const capped = parseAdvice(JSON.stringify({ happened: many(6), actions: many(7), warnings: many(9) }));
+eq([capped?.happened.length, capped?.actions.length, capped?.warnings.length], [4, 5, 5], "lists are cut to 4 / 5 / 5");
+eq(capped?.happened[3], item("بند 3", "item 3"), "the first items are kept");
+
+eq(
+  replyText({
+    content: [
+      { type: "thinking", thinking: "", signature: "sig" },
+      { type: "text", text: '{"happened":' },
+      { type: "text", text: "[]}" },
+    ],
+  } as unknown as Anthropic.Beta.BetaMessage),
+  '{"happened":[]}',
+  "the reply is its text blocks, thinking left out",
+);
+
+// --- 8. The schema, the prompt and the request --------------------------------------------------------
+const schema = ADVICE_SCHEMA as {
+  type: string;
+  additionalProperties: boolean;
+  required: string[];
+  properties: Record<string, { type: string; items: { type: string; required: string[]; additionalProperties: boolean; properties: Record<string, { type: string }> } }>;
+};
+eq(schema.type, "object", "the schema is an object");
+eq(schema.additionalProperties, false, "no extra lists");
+eq([...schema.required].sort(), ["actions", "happened", "warnings"], "all three lists are required");
+for (const list of ["happened", "actions", "warnings"]) {
+  const p = schema.properties[list];
+  eq(p.type, "array", `${list} is a list`);
+  eq([...p.items.required].sort(), ["ar", "en"], `${list} items need ar and en`);
+  eq(p.items.additionalProperties, false, `${list} items hold nothing else`);
+  eq([p.items.properties.ar.type, p.items.properties.en.type], ["string", "string"], `${list} items are text`);
+}
+ok(!keysDeep(ADVICE_SCHEMA).has("maxItems"), "no maxItems: the API answers 400 to it (the caps live in parseAdvice)");
+
+for (const rule of [/marketing analyst/i, /Egyptian Arabic/, /plain English/, /only numbers/i, /tooEarly/, /too early to judge/i, /spend.*null/i, /paid so far/i, /one idea/i]) {
+  ok(rule.test(ADVICE_SYSTEM_PROMPT), `the prompt says: ${rule}`);
+}
+
+const request = adviceRequest("claude-opus-5", midMonth);
+eq(request.model, "claude-opus-5", "the model asked for");
+eq(request.max_tokens, 16000, "max_tokens");
+eq(request.thinking, { type: "adaptive" }, "adaptive thinking");
+eq(request.output_config, { effort: "high", format: { type: "json_schema", schema: ADVICE_SCHEMA } }, "high effort, the advice schema");
+eq(request.betas, ["server-side-fallback-2026-07-01"], "the fallback beta that goes with `default`");
+eq(request.fallbacks, "default", "server-side refusal fallbacks on");
+eq(request.system, ADVICE_SYSTEM_PROMPT, "the system prompt");
+eq(request.messages, [{ role: "user", content: JSON.stringify(midMonth) }], "the input is the one user message");
+
+// --- 9. Which API errors pause the advice (and nothing else does) ------------------------------------
+const headers = new Headers();
+const body = (message: string) => ({ type: "error", error: { type: "invalid_request_error", message } });
+eq(pauseReasonOf(new Anthropic.AuthenticationError(401, body("invalid x-api-key"), undefined, headers)), "no_credit", "a bad key: paused");
+eq(pauseReasonOf(new Anthropic.PermissionDeniedError(403, body("not allowed"), undefined, headers)), "no_credit", "no permission: paused");
+eq(pauseReasonOf(new Anthropic.PaymentRequiredError(402, body("payment required"), undefined, headers)), "no_credit", "payment required: paused");
+eq(
+  pauseReasonOf(new Anthropic.BadRequestError(400, body("Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."), undefined, headers)),
+  "no_credit",
+  "a 400 about credit: paused",
+);
+eq(pauseReasonOf(new Anthropic.BadRequestError(400, body("Check your billing details"), undefined, headers)), "no_credit", "a 400 about billing: paused");
+eq(pauseReasonOf(new Anthropic.BadRequestError(400, body("output_config.format: invalid schema"), undefined, headers)), null, "any other 400: failed, not paused");
+eq(pauseReasonOf(new Anthropic.RateLimitError(429, body("rate limited"), undefined, headers)), null, "rate limited: failed");
+eq(pauseReasonOf(new Anthropic.InternalServerError(500, body("boom"), undefined, headers)), null, "a server error: failed");
+eq(pauseReasonOf(new Error("socket hang up")), null, "a network error: failed");
+
+// --- 10. The key never reaches a log line --------------------------------------------------------------
+const secret = "sk-ant-api03-SECRET-KEY-for-the-test";
+const leaky = new Error(`request with ${secret} failed`);
+const safe = withoutSecret(leaky, secret);
+ok(!safe.message.includes(secret) && !(safe.stack ?? "").includes(secret), "the key is cut from the message and the stack");
+ok(safe.message.includes("failed"), "the rest of the message is kept");
+ok(!withoutSecret("plain text " + secret, secret).message.includes(secret), "a thrown string is cleaned too");
+const serverSource = readFileSync(join(process.cwd(), "src/lib/marketing/adviceServer.ts"), "utf8");
+ok(!/console\.\w+\([^)]*apiKey/.test(serverSource), "no console line prints the key");
+
+// --- 11. The nightly job writes the advice -------------------------------------------------------------
+const route = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-analysis/route.ts"), "utf8");
+ok(/writeAdvice\(clinicId, month, \{ now \}\)/.test(route), "the cron advises the current month after the rebuild");
+ok(/writeAdvice\(clinicId, previousMonth, \{ force: true, now \}\)/.test(route), "on the 1st the cron writes last month's final verdict");
+
+console.log(`marketingAdvice: ${checks} checks passed`);
