@@ -375,9 +375,11 @@ export default function MarketingPage() {
     leads: Record<string, unknown>[];
   } | null>(null);
   const [refLoading, setRefLoading] = useState(false);
+  /** A failed read stays failed until someone taps "Try again" — never an automatic re-read loop. */
+  const [refFailed, setRefFailed] = useState(false);
 
   useEffect(() => {
-    if (tab !== "referrals" || refData || refLoading || !user || !unlocked) return;
+    if (tab !== "referrals" || refData || refLoading || refFailed || !user || !unlocked) return;
     setRefLoading(true);
     Promise.all([
       getDocs(query(getClinicCollection("patients"), orderBy("name"), limit(2500))),
@@ -392,10 +394,13 @@ export default function MarketingPage() {
           leads: leadsSnap.docs.map((d) => d.data() as Record<string, unknown>),
         });
       })
-      .catch(() => showToast(isAr ? "تعذر تحميل البيانات" : "Could not load the data", "error"))
+      .catch(() => {
+        setRefFailed(true);
+        showToast(isAr ? "تعذر تحميل البيانات" : "Could not load the data", "error");
+      })
       .finally(() => setRefLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, refData, refLoading, user, unlocked]);
+  }, [tab, refData, refLoading, refFailed, user, unlocked]);
 
   const [refSearch, setRefSearch] = useState("");
   const [refSelected, setRefSelected] = useState<{ id: string; name: string } | null>(null);
@@ -797,6 +802,42 @@ export default function MarketingPage() {
               </div>
             )}
 
+            {/* Automations — the waiting-lead alert stays with the follow-ups */}
+            {isAdmin && !campSegment && (
+              <div className="bg-surface rounded-3xl border border-line p-5">
+                <div className="flex items-center gap-2 mb-4">
+                  <div className="w-8 h-8 bg-surface-muted text-ink-body rounded-xl flex items-center justify-center">
+                    <Sparkles size={15} />
+                  </div>
+                  <h3 className="text-sm font-black text-ink">{isAr ? "التشغيل التلقائي" : "Automations"}</h3>
+                </div>
+
+                {/* Lead alerts */}
+                <div className="flex items-start justify-between gap-3 p-3.5 border border-slate-100 rounded-2xl">
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-800">{isAr ? "تنبيه العملاء المنتظرين ⏱" : "Waiting-lead alerts ⏱"}</p>
+                    <p className="text-[11px] font-bold text-slate-400 leading-relaxed mt-0.5">
+                      {isAr
+                        ? "إشعار للإدارة والاستقبال عندما ينتظر عميل محتمل أكثر من ١٥ دقيقة بدون رد (من ٩ صباحاً لـ ١١ مساءً)."
+                        : "A push to admins and reception when a lead waits 15+ minutes unanswered (9am–11pm)."}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => void saveAutomation({ leadAlerts: automations.leadAlerts === false })}
+                    className={`w-11 h-6 rounded-full transition-colors relative shrink-0 mt-0.5 ${
+                      automations.leadAlerts !== false ? "bg-emerald-500" : "bg-slate-200"
+                    }`}
+                  >
+                    <div
+                      className={`w-5 h-5 bg-surface rounded-full absolute top-0.5 shadow transition-transform ${
+                        automations.leadAlerts !== false ? "translate-x-5 rtl:-translate-x-5" : "translate-x-0.5 rtl:-translate-x-0.5"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {!campSegment && !campScanning && campaigns.length === 0 && pendingCampaignDrafts.length === 0 && (
               <p className="text-[11px] font-bold text-slate-400 text-center">
                 {isAr
@@ -864,7 +905,7 @@ export default function MarketingPage() {
         {/* ============================== REVIEWS ============================== */}
         {tab === "reviews" && (
           <div className="space-y-5">
-            {/* Automations — the robots that fill the queue by themselves */}
+            {/* Automations — the review-request robot; its messages land in the Follow-ups queue */}
             {isAdmin && (
               <div className="bg-surface rounded-3xl border border-line p-5">
                 <div className="flex items-center gap-2 mb-1">
@@ -875,8 +916,8 @@ export default function MarketingPage() {
                 </div>
                 <p className="text-[11px] font-bold text-slate-400 mb-4">
                   {isAr
-                    ? "النظام يجهز الرسائل بنفسه كل يوم ويحطها في قائمة المراجعة — والإرسال يظل بيد فريقك."
-                    : "The system prepares messages by itself each day and puts them in the review queue — sending stays in your team's hands."}
+                    ? "النظام يجهز رسائل التقييم بنفسه كل مساء ويحطها في «متابعة المرضى» تحت «رسائل تنتظر الإرسال» — والإرسال يظل بيد فريقك."
+                    : "The system prepares the rating messages by itself each evening and puts them in Follow-ups under “Messages waiting to send” — sending stays in your team's hands."}
                 </p>
 
                 <div className="space-y-3">
@@ -901,30 +942,6 @@ export default function MarketingPage() {
                       <div
                         className={`w-5 h-5 bg-surface rounded-full absolute top-0.5 shadow transition-transform ${
                           automations.reviewEnabled === true ? "translate-x-5 rtl:-translate-x-5" : "translate-x-0.5 rtl:-translate-x-0.5"
-                        }`}
-                      />
-                    </button>
-                  </div>
-
-                  {/* Lead alerts */}
-                  <div className="flex items-start justify-between gap-3 p-3.5 border border-slate-100 rounded-2xl">
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-slate-800">{isAr ? "تنبيه العملاء المنتظرين ⏱" : "Waiting-lead alerts ⏱"}</p>
-                      <p className="text-[11px] font-bold text-slate-400 leading-relaxed mt-0.5">
-                        {isAr
-                          ? "إشعار للإدارة والاستقبال عندما ينتظر عميل محتمل أكثر من ١٥ دقيقة بدون رد (من ٩ صباحاً لـ ١١ مساءً)."
-                          : "A push to admins and reception when a lead waits 15+ minutes unanswered (9am–11pm)."}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => void saveAutomation({ leadAlerts: automations.leadAlerts === false })}
-                      className={`w-11 h-6 rounded-full transition-colors relative shrink-0 mt-0.5 ${
-                        automations.leadAlerts !== false ? "bg-emerald-500" : "bg-slate-200"
-                      }`}
-                    >
-                      <div
-                        className={`w-5 h-5 bg-surface rounded-full absolute top-0.5 shadow transition-transform ${
-                          automations.leadAlerts !== false ? "translate-x-5 rtl:-translate-x-5" : "translate-x-0.5 rtl:-translate-x-0.5"
                         }`}
                       />
                     </button>
@@ -1075,6 +1092,20 @@ export default function MarketingPage() {
             {refLoading && (
               <div className="bg-surface rounded-3xl border border-line p-10 text-center">
                 <Loader2 size={24} className="mx-auto text-emerald-500 animate-spin" />
+              </div>
+            )}
+
+            {refFailed && !refLoading && (
+              <div className="bg-surface rounded-3xl border border-line p-8 text-center">
+                <p className="text-sm font-black text-ink-muted mb-3">
+                  {isAr ? "تعذر تحميل قائمة الترشيحات." : "Could not load the referral list."}
+                </p>
+                <button
+                  onClick={() => setRefFailed(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-700 text-white text-xs font-black transition-colors"
+                >
+                  {isAr ? "حاول تاني" : "Try again"}
+                </button>
               </div>
             )}
 

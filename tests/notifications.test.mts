@@ -18,7 +18,8 @@
 //
 // Run with tsx so the TS modules load directly: npm run test:notify
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
   NOTIFY_EVENTS,
@@ -461,6 +462,31 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     !/const LEAD_ALERT_AFTER_MINUTES\s*=/.test(marketing) && marketing.includes('notifyTiming("leadWaiting"'),
     "the lead windows are hard-coded constants again"
   );
+}
+
+// --- 12b. A retired scheduled job keeps its deployed slot --------------------------------------
+// occasionRadarPush (the "Eid is 10 days away" push) was retired with the content studio on
+// 2026-12-01 and now only logs one line. It must stay exported: the automatic functions deploy runs
+// without --force, and firebase-tools aborts the whole deploy, non-interactively, when a deployed
+// function is missing from the code. Deleting it for good is a manual deploy with allow_deletions.
+{
+  ok(
+    /^exports\.occasionRadarPush = marketingAutomations\.occasionRadarPush;/m.test(read("functions/index.js")),
+    "occasionRadarPush is no longer exported from functions/index.js — the next automatic functions deploy would abort"
+  );
+  ok(
+    /exports\.occasionRadarPush = onSchedule\(\s*\{ schedule: "15 10 \* \* \*"/.test(read("functions/marketingAutomations.js")),
+    'occasionRadarPush must keep its "15 10 * * *" schedule: the retired job keeps its deployed slot as it was'
+  );
+  // The real module as well, wherever the functions package is installed (deploying needs it).
+  if (existsSync(join(REPO, "functions/node_modules/firebase-functions"))) {
+    const deployed = createRequire(import.meta.url)("../functions/index.js") as Record<string, unknown>;
+    const radar = deployed.occasionRadarPush as { __endpoint?: { scheduleTrigger?: { schedule?: string } } } | undefined;
+    ok(typeof radar === "function", "functions/index.js loads but no longer exports occasionRadarPush");
+    eq(radar?.__endpoint?.scheduleTrigger?.schedule, "15 10 * * *", "the loaded occasionRadarPush is not on its 15 10 * * * schedule");
+  } else {
+    console.log("notifications: functions/ dependencies not installed, so occasionRadarPush was checked from its source only");
+  }
 }
 
 // --- 13. Raising an alert from a browser is an allowlist, not a filter ------------------------
