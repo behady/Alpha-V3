@@ -1,0 +1,71 @@
+import { NextResponse } from "next/server";
+import { adminDb } from "@/lib/firebaseAdmin";
+import { requireSuperAdmin } from "@/lib/apiStaffAuth";
+import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
+import { rebuildClinic, refreshAdSources } from "@/lib/marketing/analysisServer";
+import { reportServerError } from "@/lib/server/reportError";
+import { usageDay } from "@/lib/usage";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+/**
+ * Nightly (~02:10 Cairo): the marketing analysis.
+ *
+ * For every active clinic, the list of ads the desk picks a new patient's source from
+ * (`settings/ad_sources`). For clinics with the marketing add-on switched on
+ * (`features.marketingText === true`), the last 12 months of the analysis are rebuilt into
+ * `marketing_analysis/{clinicId}__{YYYY-MM}` — money keeps growing as patients keep paying.
+ *
+ * `?clinicId=` runs one clinic only. One clinic's failure is reported and the rest still run.
+ */
+
+const MONTHS = 12;
+
+type ClinicResult = { clinicId: string; months: number; adSources: number; error?: string };
+
+function isCronAuthorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) return false;
+  return (request.headers.get("authorization") || "") === `Bearer ${secret}`;
+}
+
+async function runClinic(clinicId: string, now: number): Promise<ClinicResult> {
+  const result: ClinicResult = { clinicId, months: 0, adSources: 0 };
+  try {
+    const [clinic] = await adminDb().getAll(adminDb().collection("clinics").doc(clinicId), { fieldMask: ["features.marketingText"] });
+    if (!clinic.exists) return { ...result, error: "Clinic not found" };
+    const today = usageDay(new Date(now));
+    result.adSources = await refreshAdSources(clinicId, today);
+    if (clinic.get("features.marketingText") === true) {
+      // Task 11: the Meta spend pull (pullAdSpend) runs here, before the rebuild.
+      result.months = (await rebuildClinic(clinicId, { months: MONTHS, now, write: true })).length;
+      // Task 8: the AI advice (writeAdvice) runs here, after the rebuild.
+    }
+  } catch (error) {
+    reportServerError("Marketing analysis failed:", error, { clinicId });
+    result.error = error instanceof Error ? error.message : "Unknown error";
+  }
+  return result;
+}
+
+export async function GET(request: Request) {
+  try {
+    if (!isCronAuthorized(request)) {
+      const authz = await requireSuperAdmin(request);
+      if (!authz.ok) return authz.response;
+    }
+    const now = Date.now();
+    const only = new URL(request.url).searchParams.get("clinicId")?.trim();
+    const clinics = only
+      ? [await runClinic(only, now)]
+      : (await forEachActiveClinic((clinicId) => runClinic(clinicId, now))).map(
+          (c) => c.result ?? { clinicId: c.clinicId, months: 0, adSources: 0, error: c.error ?? "Unknown error" },
+        );
+    return NextResponse.json({ ok: true, clinics });
+  } catch (error) {
+    reportServerError("Marketing analysis cron failed:", error);
+    return NextResponse.json({ ok: false, error: "Marketing analysis failed" }, { status: 500 });
+  }
+}

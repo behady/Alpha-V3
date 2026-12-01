@@ -45,7 +45,10 @@ export type AppointmentRow = { patientId: string; date: string; status: string }
 /** A ledger document; `date` is YYYY-MM-DD. Money fields are read by `ledgerCashValue`. */
 export type LedgerRow = Record<string, unknown> & { patientId: string; type: string; date: string; status?: string };
 
-/** `key` = the conversation doc id (the phone; compared with `phoneMatchKey`). */
+/**
+ * `key` = the chat's phone, compared with `phoneMatchKey`; "" when it has none (a hidden-number chat
+ * nobody typed a number in). Not the raw doc id: see `chatPhone` in analysisServer.ts.
+ */
 export type ConversationRow = { key: string; adId?: string; adTypedAt?: number; outcome?: string };
 
 export type AnalysisInput = {

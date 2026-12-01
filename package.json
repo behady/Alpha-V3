@@ -155,6 +155,7 @@
     "test:marketing-source": "npx tsx tests/marketingSource.test.mts",
     "test:marketing-people": "npx tsx tests/marketingPeople.test.mts",
     "test:marketing-analysis": "npx tsx tests/marketingAnalysis.test.mts",
+    "test:marketing-server": "npx tsx tests/marketingAnalysisServer.test.mts",
     "test:stagedprocedures": "npx tsx tests/stagedProcedures.test.mts",
     "_comment_test_ledger": "The one place a ledger row is built: every payment carries its dentist, and the lab fee is charged exactly once per procedure.",
     "test:ledger": "npx tsx tests/ledgerWrite.test.mjs",
