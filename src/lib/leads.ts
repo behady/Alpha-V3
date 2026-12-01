@@ -10,6 +10,7 @@ import { runTransaction, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { addDoc, getDocs, query, where, limit } from "firebase/firestore";
+import { sourceForLead } from "@/lib/marketing/patientSource";
 
 export const LEAD_STAGES = ["new", "contacted", "booked", "won", "lost"] as const;
 export type LeadStage = (typeof LEAD_STAGES)[number];
@@ -234,6 +235,7 @@ export async function findOrCreatePatientForLead(lead: {
   name: string;
   phone: string;
   source: string;
+  meta?: Lead["meta"];
 }): Promise<{ patientId: string; existed: boolean }> {
   const phone = lead.phone.trim();
 
@@ -260,8 +262,8 @@ export async function findOrCreatePatientForLead(lead: {
     address: "",
     dateOfBirth: "",
     gender: "Male",
-    referral: lead.source,
     source: lead.source,
+    ...sourceForLead(lead),
     medicalHistory: "",
     status: "New",
     // See bookingService: balance is derived from the ledger, never stored on the patient.

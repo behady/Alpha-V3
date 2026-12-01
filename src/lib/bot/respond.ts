@@ -75,6 +75,7 @@ import { markConversationDeclined } from "./conversation";
 import { parseDayWord } from "./dayWords";
 import { guessGender, voiceFor } from "@/lib/arabicNames";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
+import { sourceForBotPatient } from "@/lib/marketing/patientSource";
 
 /**
  * Answering a patient's WhatsApp message, if the clinic has asked for that.
@@ -2137,6 +2138,7 @@ ${askWho}` : askWho;
             ...(isLidChat ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),
             ...(registerAttribution ? { adAttribution: registerAttribution } : {}),
             source: "whatsapp_bot",
+            ...sourceForBotPatient(conversation),
           });
       patient = { id: created?.id ?? "dry_run", data: { name: act.name, phone } };
       ctx.patientName = act.name;
