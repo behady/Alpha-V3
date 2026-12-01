@@ -1,53 +1,60 @@
 "use client";
 
 /**
- * Prices, as one screen instead of two stacked ones.
+ * Prices, as one sheet with a tab per price list.
  *
- * This page used to render the price-list admin and then, far below it, the treatment catalogue —
- * so the thing staff open Prices for (adding a treatment, changing a price) sat under three
- * sections of list administration they touch about twice a year. The catalogue leads now, and
- * lists and discounts are tabs beside it rather than a scroll below it.
+ * The owner found the old page confusing (2026-12-01): treatments on one tab, lists as cards on
+ * another, and each list's prices behind a "Prices" button on its card. Now it reads like the Excel
+ * file a clinic already keeps: the clinic's own prices are the first tab, every company list is a
+ * tab beside it, and whatever you do to a list — raise it, import its sheet, change its settings —
+ * sits in the header of that tab. Discount rules hang off the clinic tab.
  *
- * The host owns the data and the panels only render and write it. That is not tidiness: the two
- * panels each used to open their own listener on `services` and on `settings/price_lists`, so
- * opening this page read the whole treatment catalogue twice. One listener each, here.
+ * The host owns the data and the tabs; the sheet (PriceListWorkspace) renders one list, and the
+ * windows reuse PriceListSettings so every rule about lists (what may be deleted, what may be
+ * stopped) still lives in one place.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onSnapshot, orderBy, query } from "firebase/firestore";
-import { Tag } from "lucide-react";
+import { Plus, Star, X } from "lucide-react";
 import PriceListSettings from "@/components/settings/PriceListSettings";
 import PriceListWorkspace from "@/components/settings/PriceListWorkspace";
-import PricingSettings, { type ServiceRow } from "@/components/settings/PricingSettings";
+import type { ServiceRow } from "@/components/settings/ServiceFormDialog";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
-import { countedNoun } from "@/lib/arabicCount";
-import { isPricingMode } from "@/components/clinical-notes/utils";
 import { useLanguage } from "@/context/LanguageContext";
-import { useSettingsText } from "@/lib/useSettingsText";
+import { useUI } from "@/context/UIContext";
+import { LOCATIONS_DOC, parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
 import {
+  DEFAULT_PRICE_LIST,
   DISCOUNTS_DOC,
   PRICE_LISTS_DOC,
+  STANDARD_LIST_ID,
   parseDiscountSettings,
   parsePriceLists,
   type DiscountSettings,
   type PriceList,
 } from "@/lib/priceLists";
 
-const PRICE_TABS = ["treatments", "lists", "discounts"] as const;
-type PriceTab = (typeof PRICE_TABS)[number];
+type SheetDialog = "listSettings" | "newList" | "discounts";
 
 export default function PricesHost() {
   const { language, isRTL } = useLanguage();
+  const { confirm } = useUI();
   const ar = language === "ar";
-  const txt = useSettingsText("pricesPage");
 
-  const [tab, setTab] = useState<PriceTab>("treatments");
   const [currency, setCurrency] = useState("EGP");
   const [services, setServices] = useState<ServiceRow[]>([]);
   const [lists, setLists] = useState<PriceList[]>(() => parsePriceLists(null));
   const [discounts, setDiscounts] = useState<DiscountSettings>(() => parseDiscountSettings(null));
-  /** Which list is open for pricing. null = the tabs. Owned here so the workspace gets the screen. */
-  const [openListId, setOpenListId] = useState<string | null>(null);
+  const [branches, setBranches] = useState<ClinicBranch[]>([]);
+  /** The tab on screen. The clinic's own prices first, always. */
+  const [activeId, setActiveId] = useState<string>(STANDARD_LIST_ID);
+  const [dialog, setDialog] = useState<SheetDialog | null>(null);
+  /** Unsaved typed prices on the tab on screen, reported by the sheet. */
+  const dirty = useRef(0);
+  const onDirtyChange = useCallback((n: number) => {
+    dirty.current = n;
+  }, []);
 
   useEffect(() => {
     const unsubClinic = onSnapshot(getClinicDoc("settings", "clinic_info"), (snap) => {
@@ -63,130 +70,167 @@ export default function PricesHost() {
     const unsubDiscounts = onSnapshot(getClinicDoc("settings", DISCOUNTS_DOC), (snap) =>
       setDiscounts(parseDiscountSettings(snap.exists() ? snap.data() : null))
     );
+    const unsubBranches = onSnapshot(getClinicDoc("settings", LOCATIONS_DOC), (snap) =>
+      setBranches(parseClinicBranches(snap.exists() ? snap.data() : null))
+    );
     return () => {
       unsubClinic();
       unsubServices();
       unsubLists();
       unsubDiscounts();
+      unsubBranches();
     };
   }, []);
 
   /**
-   * A treatment with no billing rule is charged per tooth by default — nobody decided that, and a
-   * flat-fee treatment priced per tooth overcharges silently on every multi-tooth note. It is the
-   * one thing on this screen that can be quietly wrong, so it is the one thing the rail warns about.
+   * Clinic prices, then the lists in use, then the stopped ones (still reachable, so a stopped list
+   * can be looked at or started again). A clinic whose stored lists somehow lack Standard still gets
+   * its clinic tab: the clinic price is the `price` field, and it exists either way.
    */
-  const unsetRules = useMemo(
-    () => services.filter((s) => !isPricingMode(s.pricingMode)).length,
-    [services]
-  );
+  const tabs = useMemo(() => {
+    const standard = lists.find((l) => l.id === STANDARD_LIST_ID) ?? DEFAULT_PRICE_LIST;
+    const others = lists.filter((l) => l.id !== STANDARD_LIST_ID);
+    return [standard, ...others.filter((l) => l.active), ...others.filter((l) => !l.active)];
+  }, [lists]);
 
-  const activeLists = useMemo(() => lists.filter((l) => l.active), [lists]);
-  const defaultList = useMemo(
-    () => activeLists.find((l) => l.isDefault && !l.branchId) || activeLists.find((l) => l.isDefault),
-    [activeLists]
-  );
+  // Escape closes the settings / discount-rules window (the new-list window has its own close).
+  useEffect(() => {
+    if (dialog !== "listSettings" && dialog !== "discounts") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDialog(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dialog]);
 
-  const headline = defaultList
-    ? ar
-      ? `اللي مش متسعّر على قائمة تانية بيتحاسب بـ"${defaultList.name}".`
-      : `Anything not priced on another list is charged from “${defaultList.name}”.`
-    : ar
-      ? "مفيش قائمة افتراضية — العلاج بيتحاسب بالسعر الأساسي."
-      : "No list is marked default, so treatments are charged at their standard price.";
+  // A list deleted from its settings window leaves the tabs, and the clinic prices take its place.
+  const active = tabs.find((l) => l.id === activeId) ?? tabs[0];
 
-  const ceiling =
-    discounts.maxDiscountPercentNonAdmin === null
-      ? txt.noCeiling
-      : `${txt.ceilingUpTo} ${discounts.maxDiscountPercentNonAdmin}%`;
 
-  const facts = [
-    countedNoun(services.length, ar, {
-      one: txt.treatmentOne,
-      two: txt.treatmentTwo,
-      few: txt.treatmentFew,
-      many: txt.treatmentMany,
-    }),
-    countedNoun(activeLists.length, ar, {
-      one: txt.listOne,
-      two: txt.listTwo,
-      few: txt.listFew,
-      many: txt.listMany,
-    }),
-    ceiling,
-  ].join(" · ");
+  const branchName = (id?: string) => branches.find((b) => b.id === id)?.name;
 
-  const openList = openListId ? lists.find((l) => l.id === openListId) : null;
-  if (openList) {
-    return <PriceListWorkspace list={openList} currency={currency} onBack={() => setOpenListId(null)} />;
-  }
+  const switchTab = async (id: string) => {
+    if (id === active.id) return;
+    if (dirty.current > 0) {
+      const ok = await confirm(
+        ar
+          ? `فيه ${dirty.current} سعر اتكتب ومتحفظش على التاب ده. لو كملت هيضيعوا.`
+          : `${dirty.current} typed price${dirty.current === 1 ? " is" : "s are"} not saved on this tab. Leaving throws ${dirty.current === 1 ? "it" : "them"} away.`,
+        { title: ar ? "تسيب من غير حفظ؟" : "Leave without saving?", confirmLabel: ar ? "سيبها" : "Leave", tone: "danger" }
+      );
+      if (!ok) return;
+    }
+    dirty.current = 0;
+    setActiveId(id);
+  };
+
+  const tabLabel = (l: PriceList) => (l.id === STANDARD_LIST_ID ? (ar ? "أسعار العيادة" : "Clinic prices") : ar && l.nameAr ? l.nameAr : l.name);
+
+  const dialogTitle =
+    dialog === "discounts"
+      ? ar
+        ? "قواعد الخصم"
+        : "Discount rules"
+      : dialog === "listSettings"
+        ? ar
+          ? `إعدادات "${tabLabel(active)}"`
+          : `"${tabLabel(active)}" settings`
+        : "";
 
   return (
-    <div className="w-full space-y-5 pb-4 sm:space-y-8" dir={isRTL ? "rtl" : "ltr"}>
-      {/* What this screen says, said once at the top: what a treatment costs when nobody chose a
-          list, how much of the catalogue exists, and how far staff may discount it.
-          On a phone it is compacted (the page title already names the screen) so the tabs and
-          the treatments are not pushed half a screen down. */}
-      <div className="rounded-[1.75rem] bg-ink-slab px-4 py-4 text-white shadow-lg shadow-ink-slab/15 sm:px-8 sm:py-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
-          <div className="min-w-0 space-y-1.5 sm:space-y-2">
-            <p className="hidden items-center gap-2 font-display text-[10px] font-black uppercase tracking-[0.22em] text-white/45 sm:flex">
-              <Tag size={12} />
-              {txt.title}
-            </p>
-            <p className="font-display text-[15px] font-bold leading-snug text-white sm:text-xl">{headline}</p>
-            <p className="font-figure text-[13px] tracking-tight text-white/70 sm:text-[15px]">{facts}</p>
-          </div>
-
-          <div className="shrink-0">
-            <span
-              className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.14em] ${
-                unsetRules > 0 ? "bg-amber-400/20 text-amber-200" : "bg-white/12 text-white"
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${unsetRules > 0 ? "bg-amber-400" : "bg-emerald-400"}`}
-              />
-              {unsetRules > 0 ? `${unsetRules} ${txt.rulesUnset}` : txt.rulesAllSet}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="border-b border-line">
-        <div className="-mb-px flex gap-6 overflow-x-auto no-scrollbar">
-          {PRICE_TABS.map((id) => (
+    <div className="w-full pb-4" dir={isRTL ? "rtl" : "ltr"}>
+      {/* --- one tab per price list, like the sheets of an Excel file --- */}
+      <div className="no-scrollbar flex items-end gap-1 overflow-x-auto border-b border-line px-1" role="tablist" data-tour="price-lists-tab">
+        {tabs.map((l) => {
+          const on = l.id === active.id;
+          const branch = branches.length > 1 && l.branchId ? branchName(l.branchId) : undefined;
+          return (
             <button
-              key={id}
+              key={l.id}
               type="button"
-              data-tour={id === "lists" ? "price-lists-tab" : undefined}
-              onClick={() => setTab(id)}
-              aria-current={tab === id ? "page" : undefined}
-              className={`whitespace-nowrap border-b-2 pb-3 text-[13px] max-lg:pt-2.5 font-bold transition-colors ${
-                tab === id
-                  ? "border-accent text-ink"
-                  : "border-transparent text-ink-muted hover:text-ink-body"
-              }`}
+              role="tab"
+              aria-selected={on}
+              onClick={() => void switchTab(l.id)}
+              className={`-mb-px flex shrink-0 items-center gap-1.5 rounded-t-xl border px-4 py-2.5 text-[13px] transition-colors ${
+                on
+                  ? "border-line border-b-surface bg-surface font-black text-ink"
+                  : "border-transparent bg-surface-subtle font-bold text-ink-muted hover:text-ink-body"
+              } ${l.active ? "" : "opacity-60"}`}
             >
-              {txt[`tab_${id}` as keyof typeof txt]}
-            </button>
-          ))}
-        </div>
+              {l.isDefault && l.id !== STANDARD_LIST_ID && <Star size={11} className="text-ink-muted" aria-label={ar ? "الافتراضية" : "Default"} />}
+              <span className="max-w-[12rem] truncate">{tabLabel(l)}</span>
+              {branch && <span className="text-[10px] font-bold text-ink-muted">· {branch}</span>}
+              {!l.active && <span className="text-[10px] font-bold text-ink-muted">· {ar ? "موقوفة" : "stopped"}</span>}            </button>
+          );
+        })}
+        <button
+          type="button"
+          data-tour="price-new-list"
+          onClick={() => setDialog("newList")}
+          className="mb-1 ms-1 flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold text-ink-muted transition hover:bg-surface-subtle hover:text-ink"
+        >
+          <Plus size={14} /> {ar ? "قائمة جديدة" : "New list"}
+        </button>
       </div>
 
-      {tab === "treatments" && (
-        <PricingSettings currency={currency} services={services} priceLists={lists} />
-      )}
+      <PriceListWorkspace
+        key={active.id}
+        list={active}
+        currency={currency}
+        onDirtyChange={onDirtyChange}
+        onOpenListSettings={() => setDialog("listSettings")}
+        onOpenDiscounts={active.id === STANDARD_LIST_ID ? () => setDialog("discounts") : undefined}
+      />
 
-      {(tab === "lists" || tab === "discounts") && (
+      {/* The new-list window is PriceListSettings' own; the other two get a plain window around it. */}
+      {dialog === "newList" && (
         <PriceListSettings
           currency={currency}
-          view={tab}
+          view="newList"
           services={services}
           lists={lists}
           settings={discounts}
-          onOpenList={setOpenListId}
+          onOpenList={(id) => {
+            dirty.current = 0;
+            setActiveId(id);
+          }}
+          onClose={() => setDialog(null)}
         />
+      )}
+
+      {(dialog === "listSettings" || dialog === "discounts") && (
+        <div className="fixed inset-0 z-[110] flex items-end justify-center bg-ink/40 backdrop-blur-sm sm:items-center sm:p-4" dir={isRTL ? "rtl" : "ltr"}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={dialogTitle}
+            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[2rem] border border-line bg-surface shadow-2xl sm:rounded-[2rem]"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-line px-6 pb-4 pt-5">
+              <h2 className="truncate text-lg font-black tracking-tight text-ink">{dialogTitle}</h2>
+              <button
+                type="button"
+                onClick={() => setDialog(null)}
+                aria-label={ar ? "إغلاق" : "Close"}
+                className="shrink-0 rounded-full bg-surface-subtle p-2 text-ink-muted transition-colors hover:bg-danger-tint hover:text-danger"
+              >
+                <X size={17} />
+              </button>
+            </div>
+            <div className="custom-scrollbar overflow-y-auto px-6 py-5">
+              <PriceListSettings
+                currency={currency}
+                view={dialog}
+                listId={active.id}
+                services={services}
+                lists={lists}
+                settings={discounts}
+                onOpenList={(id) => setActiveId(id)}
+                onClose={() => setDialog(null)}
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

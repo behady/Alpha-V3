@@ -24,21 +24,23 @@
  *     with it. The "patient pays" column is therefore derived, never saved.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { serviceDisplayName } from "@/lib/serviceName";
 import { useSettingsText } from "@/lib/useSettingsText";
 import {
-  ArrowLeft,
+  AlertTriangle,
+  ArrowUpDown,
   Check,
   ChevronDown,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   Loader2,
   Pencil,
   Percent,
   Plus,
-  RotateCcw,
   Search,
+  Settings2,
   Trash2,
   Wand2,
   X,
@@ -57,8 +59,10 @@ import { matchesTokenizedSubstring } from "@/lib/flexibleSearch";
 import { PRICE_LISTS_DOC, STANDARD_LIST_ID, toStoredLists, type PriceList } from "@/lib/priceLists";
 import { ownedByAnotherList } from "@/lib/serviceMenu";
 import PriceListImport from "@/components/settings/PriceListImport";
+import PriceChangeDialog from "@/components/settings/PriceChangeDialog";
+import ServiceFormDialog, { type ServiceRow } from "@/components/settings/ServiceFormDialog";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
-import { DEFAULT_PRICING_MODE, type PricingMode } from "@/components/clinical-notes/utils";
+import { DEFAULT_PRICING_MODE, isPricingMode, type PricingMode } from "@/components/clinical-notes/utils";
 import {
   DENTAL_CATEGORIES,
   DentalIcon,
@@ -67,19 +71,6 @@ import {
   suggestCategory,
   suggestIcon,
 } from "@/lib/dentalIcons";
-
-type ServiceRow = {
-  id: string;
-  name: string;
-  price: number;
-  category?: string;
-  icon?: string;
-  prices?: Record<string, number>;
-  /** Whether the price multiplies by the teeth treated. Absent = per tooth. */
-  pricingMode?: PricingMode;
-  /** The list this treatment belongs to. Absent = shared, offered on every list. */
-  listId?: string;
-};
 
 /** Firestore caps a batch at 500 operations; stay under it with room to spare. */
 const BATCH_LIMIT = 400;
@@ -91,17 +82,24 @@ function money(value: number): number {
 export default function PriceListWorkspace({
   list,
   currency,
-  onBack,
+  onOpenListSettings,
+  onOpenDiscounts,
+  onDirtyChange,
 }: {
   list: PriceList;
   currency: string;
-  onBack: () => void;
+  /** The gear in the sheet header: this list's own settings window. */
+  onOpenListSettings?: () => void;
+  /** Clinic tab only: discount reasons and the staff ceiling. */
+  onOpenDiscounts?: () => void;
+  /** How many typed prices are unsaved, so switching tabs can ask before throwing them away. */
+  onDirtyChange?: (count: number) => void;
 }) {
   const { language, isRTL } = useLanguage();
   const { showToast, confirm } = useUI();
   const { user } = useAuth();
   const { clinicId } = useClinic();
-  const { priceLists } = usePricingPolicy();
+  const { priceLists, payers } = usePricingPolicy();
   const ar = language === "ar";
 
   const [services, setServices] = useState<ServiceRow[]>([]);
@@ -116,6 +114,14 @@ export default function PriceListWorkspace({
   /** The add / edit dialog for a treatment that lives on this list only. `id` set = editing that one. null = closed. */
   const [newOwn, setNewOwn] = useState<{ id?: string; name: string; nameAr: string; price: string; category: string; pricingMode: PricingMode } | null>(null);
   const [ownBusy, setOwnBusy] = useState(false);
+  /** The "raise / lower every price" window, opened on this list. */
+  const [changeOpen, setChangeOpen] = useState(false);
+  /** The panel under the sheet header: Excel import, the fill tools, or "add from your treatments". */
+  const [panel, setPanel] = useState<"import" | "tools" | "addFrom" | null>(null);
+  const [addMenu, setAddMenu] = useState(false);
+  /** The full treatment form (clinic tab): `service: null` adds one. */
+  const [serviceForm, setServiceForm] = useState<{ service: ServiceRow | null } | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
 
   const isStandard = list.id === STANDARD_LIST_ID;
   /**
@@ -159,13 +165,33 @@ export default function PriceListWorkspace({
 
   const valueFor = (id: string) => (id in drafts ? drafts[id] : (stored[id] ?? ""));
 
-  /** One extra column on every list but Standard: the hide / delete button, with its words on it. */
-  const cols = isStandard ? "sm:grid-cols-[1fr_7rem_9rem_7rem]" : "sm:grid-cols-[1fr_7rem_9rem_7rem_11.5rem]";
+  /** A clinic treatment goes to Recently Deleted, the same as it always has. */
+  const deleteService = async (s: ServiceRow) => {
+    const ok = await confirm(ar ? `حذف "${serviceDisplayName(s, ar)}" من قائمة الأسعار؟` : `Remove "${s.name}" from the price list?`, {
+      tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      await deleteRecord(clinicId || "", "services", s.id);
+      setDrafts((d) => {
+        const next = { ...d };
+        delete next[s.id];
+        return next;
+      });
+      showToast(ar ? "تم نقل العلاج إلى المحذوفات" : "Treatment moved to Recently Deleted", "info");
+    } catch (err) {
+      showToast(err instanceof RecycleBinError ? err.message : ar ? "تعذر الحذف" : "Could not delete", "error");
+    }
+  };
 
   const changed = useMemo(
     () => Object.keys(drafts).filter((id) => (drafts[id] ?? "") !== (stored[id] ?? "")),
     [drafts, stored]
   );
+
+  useEffect(() => {
+    onDirtyChange?.(changed.length);
+  }, [changed.length, onDirtyChange]);
 
 
   const txt = {
@@ -511,14 +537,6 @@ export default function PriceListWorkspace({
     }
   };
 
-  const handleBack = async () => {
-    if (changed.length > 0) {
-      const ok = await confirm(txt.leaveBody, { title: txt.leaveTitle, confirmLabel: txt.leaveConfirm, tone: "danger" });
-      if (!ok) return;
-    }
-    onBack();
-  };
-
   const save = async () => {
     if (changed.length === 0) return;
     setSaving(true);
@@ -558,386 +576,499 @@ export default function PriceListWorkspace({
     }
   };
 
-  return (
-    <div className="w-full space-y-6 pb-4" dir={ar ? "rtl" : "ltr"}>
-      {/* The same slab the Prices screen opens with: which list you are pricing, what its
-          blanket discount will do to every number below, and the way back. */}
-      <div className="rounded-[1.75rem] bg-ink-slab px-4 py-4 text-white shadow-lg shadow-ink-slab/15 sm:px-8 sm:py-6">
-        <button
-          type="button"
-          onClick={handleBack}
-          className="mb-3 inline-flex min-h-10 items-center gap-1.5 text-xs font-bold text-white/55 transition hover:text-white sm:min-h-0"
-        >
-          <ArrowLeft size={14} className={isRTL ? "rotate-180" : ""} /> {txt.back}
-        </button>
+  /** The company this list belongs to, if one points at it — named in the sheet header. */
+  const company = !isStandard ? payers.find((p) => p.priceListId === list.id && p.active) ?? null : null;
+  /** Treatments nobody gave a billing rule. Charged per tooth by default — the one silent risk on this screen. */
+  const unsetRules = isStandard ? covered.filter((s) => !isPricingMode(s.pricingMode)).length : 0;
+  const blanket = list.generalDiscountPercent;
 
-        <div className="flex flex-wrap items-start justify-between gap-3">
+  const facts = [
+    isStandard
+      ? ar
+        ? "أسعار العيادة الأساسية. أي قائمة مالهاش سعر خاص لعلاج بتاخد السعر ده."
+        : "The clinic's own prices. Any list with no price of its own for a treatment charges this one."
+      : company
+        ? ar
+          ? "قائمة شركة"
+          : "Company list"
+        : ar
+          ? "قائمة أسعار"
+          : "Price list",
+    list.isDefault ? (ar ? "الافتراضية" : "Default") : null,
+    !list.active ? (ar ? "موقوفة" : "Stopped") : null,
+    !isStandard ? (onlyListed ? (ar ? "فيها بس اللي ضفته" : "Holds only what you add") : ar ? "الخانة الفاضية = سعر العيادة" : "Empty cell = clinic price") : null,
+  ].filter(Boolean) as string[];
+
+  /** Excel keys: Enter / ↓ to the next row's price, Shift+Enter / ↑ back up. */
+  const moveCell = (e: React.KeyboardEvent<HTMLInputElement>, index: number) => {
+    const step = e.key === "Enter" ? (e.shiftKey ? -1 : 1) : e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = sheetRef.current?.querySelector<HTMLInputElement>(`input[data-cell="${index + step}"]`);
+    if (next) {
+      next.focus();
+      next.select();
+    }
+  };
+
+  const togglePanel = (p: "import" | "tools" | "addFrom") => setPanel((cur) => (cur === p ? null : p));
+
+  const btn = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2.5 text-xs font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50 sm:py-2";
+  const btnOn = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink-slab bg-ink-slab px-3 py-2.5 text-xs font-bold text-white transition disabled:opacity-50 sm:py-2";
+  const cell = "border-e border-line px-3 py-2 last:border-e-0";
+  let rowNo = 0;
+
+  return (
+    <div className="w-full space-y-4 pb-4" dir={ar ? "rtl" : "ltr"}>
+      <div ref={sheetRef} className="overflow-clip rounded-b-2xl border border-t-0 border-line bg-surface">
+        {/* --- the sheet header: which list this is, and everything you can do to it --- */}
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3.5">
           <div className="min-w-0">
-            <h3 className="font-display text-xl font-bold tracking-tight text-white max-sm:line-clamp-2 sm:truncate sm:text-2xl">
-              {ar && list.nameAr ? list.nameAr : list.name}
+            <h3 className="text-base font-black tracking-tight text-ink sm:text-lg">
+              {isStandard ? (ar ? "أسعار العيادة" : "Clinic prices") : ar && list.nameAr ? list.nameAr : list.name}
             </h3>
-            <p className="mt-1 max-w-prose text-xs font-medium text-white/55">{txt.sub}</p>
-            {list.generalDiscountPercent > 0 && (
-              <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-bold text-amber-200">
-                <Percent size={11} /> {txt.blanketNote(list.generalDiscountPercent)}
+            <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">{facts.join(" · ")}</p>
+            {blanket > 0 && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-warn-tint px-2 py-0.5 text-[11px] font-bold text-warn">
+                <Percent size={11} /> {txt.blanketNote(blanket)}
               </p>
             )}
-            {isStandard && (
-              <p className="mt-2 text-[11px] font-bold text-white/55">{txt.standardWarning}</p>
+            {unsetRules > 0 && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-warn-tint px-2 py-0.5 text-[11px] font-bold text-warn">
+                <AlertTriangle size={11} />
+                {ar ? `${unsetRules} علاج طريقة حسابه مش محددة — دوس عليها في الجدول` : `${unsetRules} treatment${unsetRules === 1 ? " has" : "s have"} no billing rule — press it in the sheet`}
+              </p>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            {!isStandard && (
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+            {isStandard ? (
               <button
                 type="button"
-                onClick={openNewOwn}
+                data-tour="price-add-service"
+                onClick={() => setServiceForm({ service: null })}
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-3 py-2.5 text-xs font-bold text-white/80 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 py-2.5 text-xs font-bold text-ink-on-accent shadow-sm transition hover:bg-accent-strong disabled:opacity-50 sm:py-2"
               >
-                <Plus size={14} /> {txt.addOwn}
+                <Plus size={14} /> {ar ? "إضافة علاج" : "Add treatment"}
               </button>
+            ) : (
+              <span className="relative col-span-2">
+                <button
+                  type="button"
+                  onClick={() => (onlyListed ? setAddMenu((v) => !v) : openNewOwn())}
+                  disabled={saving}
+                  aria-expanded={onlyListed ? addMenu : undefined}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 py-2.5 text-xs font-bold text-ink-on-accent shadow-sm transition hover:bg-accent-strong disabled:opacity-50 sm:w-auto sm:py-2"
+                >
+                  <Plus size={14} /> {ar ? "إضافة علاج" : "Add treatment"}
+                  {onlyListed && <ChevronDown size={13} />}
+                </button>
+                {addMenu && (
+                  <>
+                    <button type="button" aria-label={ar ? "إغلاق" : "Close"} className="fixed inset-0 z-30 cursor-default" onClick={() => setAddMenu(false)} />
+                    <div className="absolute start-0 top-full z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-line bg-surface shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddMenu(false);
+                          setPanel("addFrom");
+                        }}
+                        className="block w-full px-3.5 py-2.5 text-start text-xs font-bold text-ink hover:bg-surface-subtle"
+                      >
+                        {ar ? "علاج من علاجات العيادة" : "One of the clinic's treatments"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddMenu(false);
+                          openNewOwn();
+                        }}
+                        className="block w-full border-t border-line px-3.5 py-2.5 text-start text-xs font-bold text-ink hover:bg-surface-subtle"
+                      >
+                        {ar ? "علاج جديد على القائمة دي بس" : "A new treatment for this list only"}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </span>
             )}
-            {changed.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setDrafts({})}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-3 py-2.5 text-xs font-bold text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
-              >
-                <RotateCcw size={14} /> {txt.discard}
-              </button>
-            )}
+            {/* Off while typed prices are unsaved: the window writes straight to the list, and the
+                typed cells would then be compared against prices that moved under them. */}
             <button
               type="button"
-              onClick={save}
-              disabled={saving || changed.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-bold text-ink-on-accent shadow-md transition hover:bg-accent-strong disabled:opacity-40"
+              onClick={() => setChangeOpen(true)}
+              disabled={saving || changed.length > 0 || services.length === 0}
+              title={changed.length > 0 ? (ar ? "احفظ أو الغي التعديلات الأول" : "Save or discard your changes first") : undefined}
+              className={btn}
             >
-              {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-              {changed.length > 0 ? txt.saveCount(changed.length) : txt.noChanges}
+              <ArrowUpDown size={14} />
+              <span className="sm:hidden">{ar ? "زوّد / قلّل" : "Raise / lower"}</span>
+              <span className="hidden sm:inline">{ar ? "زوّد / قلّل الأسعار" : "Raise / lower prices"}</span>
             </button>
+            {!isStandard && (
+              <button type="button" onClick={() => togglePanel("import")} aria-pressed={panel === "import"} className={panel === "import" ? btnOn : btn}>
+                <FileSpreadsheet size={14} /> {ar ? "استيراد Excel" : "Import Excel"}
+              </button>
+            )}
+            {!isStandard && (
+              <button type="button" onClick={() => togglePanel("tools")} aria-pressed={panel === "tools"} className={panel === "tools" ? btnOn : btn}>
+                <Wand2 size={14} /> {ar ? "أدوات" : "Tools"}
+              </button>
+            )}
+            {isStandard && onOpenDiscounts && (
+              <button type="button" onClick={onOpenDiscounts} className={btn}>
+                <Percent size={14} /> {ar ? "قواعد الخصم" : "Discount rules"}
+              </button>
+            )}
+            {onOpenListSettings && (
+              <button type="button" onClick={onOpenListSettings} className={btn}>
+                <Settings2 size={14} /> {ar ? "إعدادات القائمة" : "List settings"}
+              </button>
+            )}
           </div>
         </div>
-      </div>
 
-      {/* --- a company's own sheet, read in one go --- */}
-      {!isStandard && <PriceListImport list={list} services={services} ar={ar} />}
+        {/* --- panels the header opens, one at a time --- */}
+        {panel === "import" && !isStandard && (
+          <div className="border-b border-line bg-surface-subtle p-4">
+            <PriceListImport list={list} services={services} ar={ar} />
+          </div>
+        )}
 
-      {/* --- a list started fresh: add from the clinic's treatments, or empty it --- */}
-      {onlyListed && (
-        <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface-subtle p-5">
-          <div className="min-w-0 flex-1">
-            <h4 className="text-sm font-black text-ink">{ar ? "ضيف من علاجاتك" : "Add from your treatments"}</h4>
-            <p className="mt-1 text-xs font-medium text-ink-muted">
-              {ar
-                ? "القائمة دي فيها بس اللي ضفته أو استوردته. اختار علاج من قائمتك الأساسية وحط سعره هنا."
-                : "This list holds only what you add or import. Pick one of your treatments and give it a price here."}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <select
-                value={pickId}
-                onChange={(e) => setPickId(e.target.value)}
-                disabled={saving || addable.length === 0}
-                className="min-w-[14rem] flex-1 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-accent disabled:opacity-60"
-              >
-                <option value="">{addable.length === 0 ? (ar ? "كل علاجاتك على القائمة" : "Every treatment is on this list") : ar ? "اختار علاج…" : "Pick a treatment…"}</option>
-                {addable.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {serviceDisplayName(s, ar)}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => addShared(pickId)}
-                disabled={saving || !pickId}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-ink-slab px-4 py-2 text-sm font-bold text-white transition hover:bg-ink disabled:opacity-40"
-              >
-                <Plus size={14} /> {ar ? "ضيف" : "Add"}
-              </button>
+        {panel === "addFrom" && onlyListed && (
+          <div className="flex flex-wrap items-end gap-3 border-b border-line bg-surface-subtle p-4">
+            <div className="min-w-0 flex-1">
+              <h4 className="text-sm font-black text-ink">{ar ? "ضيف من علاجاتك" : "Add from your treatments"}</h4>
+              <p className="mt-1 text-xs font-medium text-ink-muted">
+                {ar
+                  ? "القائمة دي فيها بس اللي ضفته أو استوردته. اختار علاج من قائمتك الأساسية وحط سعره هنا."
+                  : "This list holds only what you add or import. Pick one of your treatments and give it a price here."}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <select
+                  value={pickId}
+                  onChange={(e) => setPickId(e.target.value)}
+                  disabled={saving || addable.length === 0}
+                  className="min-w-[14rem] flex-1 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-accent disabled:opacity-60"
+                >
+                  <option value="">{addable.length === 0 ? (ar ? "كل علاجاتك على القائمة" : "Every treatment is on this list") : ar ? "اختار علاج…" : "Pick a treatment…"}</option>
+                  {addable.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {serviceDisplayName(s, ar)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => addShared(pickId)}
+                  disabled={saving || !pickId}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-ink-slab px-4 py-2 text-sm font-bold text-white transition hover:bg-ink disabled:opacity-40"
+                >
+                  <Plus size={14} /> {ar ? "ضيف" : "Add"}
+                </button>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={removeAll}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-danger/30 px-4 py-2 text-sm font-bold text-danger transition hover:bg-danger-tint disabled:opacity-40"
-          >
-            <Trash2 size={14} /> {ar ? "فضّي القائمة" : "Empty this list"}
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* --- quick fill --- */}
-      {!isStandard && (
-        <div className="rounded-2xl border border-line bg-surface-subtle p-5">
-          <h4 className="flex items-center gap-2 text-sm font-black text-ink">
-            <Wand2 size={15} className="text-accent" /> {txt.bulkTitle}
-          </h4>
-          <p className="mt-1 max-w-prose text-xs font-medium text-ink-muted">{txt.bulkBody}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="relative">
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={bulkPercent}
-                onChange={(e) => setBulkPercent(e.target.value)}
-                placeholder="10"
-                disabled={saving}
-                className="w-24 rounded-xl border border-line bg-surface-subtle py-2 pl-3 pr-7 text-sm font-bold tabular-nums text-ink-body outline-none focus:border-accent focus:bg-surface disabled:opacity-50"
-              />
-              <Percent size={12} className={`absolute top-1/2 -translate-y-1/2 text-ink-muted ${isRTL ? "left-2.5" : "right-2.5"}`} />
-            </span>
-            <button
-              type="button"
-              onClick={applyBulk}
-              disabled={saving || bulkPercent === ""}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-bold text-ink-on-accent transition hover:bg-accent-strong disabled:opacity-40"
-            >
-              {txt.bulkApply}
-            </button>
-            <button
-              type="button"
-              onClick={clearAll}
-              disabled={saving}
-              className="rounded-xl border border-line px-4 py-2 text-sm font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50"
-            >
-              {txt.bulkClear}
-            </button>
+        {panel === "tools" && !isStandard && (
+          <div className="space-y-4 border-b border-line bg-surface-subtle p-4">
+            <div>
+              <h4 className="flex items-center gap-2 text-sm font-black text-ink">
+                <Wand2 size={15} className="text-accent" /> {txt.bulkTitle}
+              </h4>
+              <p className="mt-1 max-w-prose text-xs font-medium text-ink-muted">{txt.bulkBody}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="relative">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={bulkPercent}
+                    onChange={(e) => setBulkPercent(e.target.value)}
+                    placeholder="10"
+                    disabled={saving}
+                    className="w-24 rounded-xl border border-line bg-surface py-2 pl-3 pr-7 text-sm font-bold tabular-nums text-ink-body outline-none focus:border-accent disabled:opacity-50"
+                  />
+                  <Percent size={12} className={`absolute top-1/2 -translate-y-1/2 text-ink-muted ${isRTL ? "left-2.5" : "right-2.5"}`} />
+                </span>
+                <button
+                  type="button"
+                  onClick={applyBulk}
+                  disabled={saving || bulkPercent === ""}
+                  className="rounded-xl bg-accent px-4 py-2 text-sm font-bold text-ink-on-accent transition hover:bg-accent-strong disabled:opacity-40"
+                >
+                  {txt.bulkApply}
+                </button>
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  disabled={saving}
+                  className="rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-ink-body transition hover:bg-surface-muted disabled:opacity-50"
+                >
+                  {txt.bulkClear}
+                </button>
+              </div>
+            </div>
+            {onlyListed && (
+              <div className="border-t border-line pt-4">
+                <button
+                  type="button"
+                  onClick={removeAll}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-danger/30 bg-surface px-4 py-2 text-sm font-bold text-danger transition hover:bg-danger-tint disabled:opacity-40"
+                >
+                  <Trash2 size={14} /> {ar ? "فضّي القائمة" : "Empty this list"}
+                </button>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* --- the list itself --- */}
-      <div>
-        <div className="relative">
-          <Search size={18} className={`absolute top-1/2 -translate-y-1/2 text-ink-muted ${isRTL ? "right-4" : "left-4"}`} />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={txt.search}
-            className={`w-full rounded-2xl border border-line bg-surface-subtle py-3 text-sm font-semibold text-ink outline-none transition-all focus:border-accent focus:bg-surface ${isRTL ? "pr-12 pl-4" : "pl-12 pr-4"}`}
-          />
-        </div>
-
-        <div className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1">
-          <button
-            type="button"
-            onClick={() => setCategoryFilter("all")}
-            className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition-all ${
-              categoryFilter === "all" ? "bg-accent text-ink-on-accent shadow-sm" : "border border-line bg-surface-subtle text-ink-body hover:bg-surface-muted"
-            }`}
-          >
-            {txt.all} · {covered.length}
-          </button>
-          {usedCategories.map((c) => (
+        {/* --- search and categories --- */}
+        <div className="space-y-2.5 border-b border-line px-4 py-3">
+          <div className="relative">
+            <Search size={16} className={`absolute top-1/2 -translate-y-1/2 text-ink-muted ${isRTL ? "right-3.5" : "left-3.5"}`} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={txt.search}
+              className={`w-full rounded-xl border border-line bg-surface-subtle py-2.5 text-sm font-semibold text-ink outline-none transition-all focus:border-accent focus:bg-surface ${isRTL ? "pr-10 pl-4" : "pl-10 pr-4"}`}
+            />
+          </div>
+          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1">
             <button
               type="button"
-              key={c.key}
-              onClick={() => setCategoryFilter(categoryFilter === c.key ? "all" : c.key)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-all ${
-                categoryFilter === c.key ? "bg-accent text-ink-on-accent shadow-sm" : "border border-line bg-surface-subtle text-ink-body hover:bg-surface-muted"
+              onClick={() => setCategoryFilter("all")}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all ${
+                categoryFilter === "all" ? "bg-ink-slab text-white" : "border border-line bg-surface text-ink-body hover:bg-surface-subtle"
               }`}
             >
-              <DentalIcon id={c.icon} size={15} mono={categoryFilter === c.key} />
-              {ar ? c.ar : c.en}
+              {txt.all} · {covered.length}
             </button>
-          ))}
+            {usedCategories.map((c) => (
+              <button
+                type="button"
+                key={c.key}
+                onClick={() => setCategoryFilter(categoryFilter === c.key ? "all" : c.key)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  categoryFilter === c.key ? "bg-ink-slab text-white" : "border border-line bg-surface text-ink-body hover:bg-surface-subtle"
+                }`}
+              >
+                <DentalIcon id={c.icon} size={14} mono={categoryFilter === c.key} />
+                {ar ? c.ar : c.en}
+              </button>
+            ))}
+          </div>
         </div>
 
+        {/* --- the sheet --- */}
         {loading ? (
           <div className="flex justify-center py-16 text-ink-muted">
             <Loader2 size={22} className="animate-spin" />
           </div>
         ) : grouped.length === 0 && hiddenRows.length === 0 ? (
-          <div className="mt-4 rounded-3xl border border-dashed border-line bg-surface-subtle py-16 text-center text-base font-bold text-ink-muted">
-            {txt.none}
-          </div>
+          <div className="px-4 py-16 text-center text-sm font-bold text-ink-muted">{txt.none}</div>
         ) : (
-          <div className="mt-5 space-y-7">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="text-[11px] font-black text-ink-muted">
+                <th className={`${cell} sticky top-0 z-10 hidden w-11 bg-surface-subtle text-center sm:table-cell`}>#</th>
+                <th className={`${cell} sticky top-0 z-10 bg-surface-subtle text-start`}>{txt.treatment}</th>
+                <th className={`${cell} sticky top-0 z-10 hidden w-28 bg-surface-subtle text-start sm:table-cell`}>{ar ? "الحساب" : "Billing"}</th>
+                <th className={`${cell} sticky top-0 z-10 w-32 bg-surface-subtle text-end text-ink`}>
+                  {isStandard ? (ar ? "السعر" : "Price") : ar ? `سعر ${list.nameAr || list.name}` : `${list.name} price`}
+                </th>
+                {blanket > 0 && (
+                  <th className={`${cell} sticky top-0 z-10 hidden w-28 bg-surface-subtle text-end sm:table-cell`}>{txt.patientPays}</th>
+                )}
+                <th className={`${cell} sticky top-0 z-10 bg-surface-subtle`}>
+                  <span className="sr-only">{ar ? "تعديل" : "Actions"}</span>
+                </th>
+              </tr>
+            </thead>
             {grouped.map(({ category, items }) => (
-              <section key={category.key}>
-                <div className="mb-2 flex items-center gap-2.5">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-tint text-accent">
-                    <DentalIcon id={category.icon} size={16} />
-                  </span>
-                  <h4 className="text-sm font-black tracking-tight text-ink">{ar ? category.ar : category.en}</h4>
-                  <span className="text-xs font-bold text-ink-muted">{items.length}</span>
-                  <div className="h-px flex-1 bg-surface-muted" />
-                </div>
-
-                {/* Column headings, shown once per group so the numbers never lose their labels. */}
-                <div className={`hidden px-3 pb-1 text-[10px] font-black uppercase tracking-wider text-ink-muted sm:grid sm:gap-3 ${cols}`}>
-                  <span>{txt.treatment}</span>
-                  <span className="text-end">{txt.standard}</span>
-                  <span className="text-end">{txt.onThisList}</span>
-                  <span className="text-end">{list.generalDiscountPercent > 0 ? txt.patientPays : ""}</span>
-                  {!isStandard && <span />}
-                </div>
-
-                <ul className="space-y-1.5">
-                  {items.map((s) => {
-                    const base = Number(s.price) || 0;
-                    const raw = valueFor(s.id).trim();
-                    const effective = raw === "" ? base : Math.max(0, Number(raw) || 0);
-                    const afterBlanket = money(effective * (1 - list.generalDiscountPercent / 100));
-                    const isDirty = (drafts[s.id] ?? stored[s.id] ?? "") !== (stored[s.id] ?? "");
-                    const own = isOwn(s);
-                    const isHidden = !own && hiddenIds.has(s.id);
-
-                    return (
-                      <li
-                        key={s.id}
-                        className={`grid grid-cols-1 items-center gap-2 rounded-2xl border px-3 py-2.5 transition-colors sm:gap-3 ${cols} ${
-                          isDirty ? "border-accent-soft bg-accent-tint/60" : isHidden ? "border-dashed border-line bg-surface" : "border-line bg-surface-subtle"
-                        } ${isHidden ? "opacity-60" : ""}`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted">
-                            <DentalIcon id={iconForService(s)} size={18} />
-                          </span>
-                          {/* Phone: the name takes its own line (up to two), the chips wrap under it.
-                              From sm up: one line, name truncated, chips beside it as before. */}
-                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 sm:flex-nowrap">
-                          {own ? (
-                            <button
-                              type="button"
-                              onClick={() => openEditOwn(s)}
-                              title={txt.editOwnTitle}
-                              className="basis-full text-start text-sm font-bold text-ink underline-offset-4 hover:underline max-sm:line-clamp-2 sm:basis-auto sm:truncate"
-                            >
-                              {serviceDisplayName(s, ar)}
-                            </button>
-                          ) : (
-                            <span className={`basis-full text-sm font-bold max-sm:line-clamp-2 sm:basis-auto sm:truncate ${isHidden ? "text-ink-muted line-through decoration-ink-muted/40" : "text-ink"}`}>
-                              {serviceDisplayName(s, ar)}
-                            </span>
-                          )}
+              <tbody key={category.key}>
+                <tr className="border-t border-line bg-surface-subtle/60">
+                  <td colSpan={blanket > 0 ? 6 : 5} className="px-3 py-1.5">
+                    <span className="flex items-center gap-2 text-[11px] font-black text-ink-body">
+                      <DentalIcon id={category.icon} size={14} />
+                      {ar ? category.ar : category.en}
+                      <span className="font-bold text-ink-muted">{items.length}</span>
+                    </span>
+                  </td>
+                </tr>
+                {items.map((s) => {
+                  const index = rowNo++;
+                  const base = Number(s.price) || 0;
+                  const raw = valueFor(s.id).trim();
+                  const effective = raw === "" ? base : Math.max(0, Number(raw) || 0);
+                  const isDirty = (drafts[s.id] ?? stored[s.id] ?? "") !== (stored[s.id] ?? "");
+                  const own = isOwn(s);
+                  const mode = isPricingMode(s.pricingMode) ? s.pricingMode : null;
+                  return (
+                    <tr key={s.id} className="border-t border-line hover:bg-surface-subtle/50">
+                      <td className={`${cell} hidden text-center font-figure text-[11px] font-bold text-ink-muted sm:table-cell`}>{index + 1}</td>
+                      <td className={cell}>
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="font-bold text-ink max-sm:line-clamp-2">{serviceDisplayName(s, ar)}</span>
                           {own && (
-                            <span className="shrink-0 rounded-md bg-ink-slab px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
-                              {txt.onlyHere}
-                            </span>
+                            <span className="shrink-0 rounded-md bg-ink-slab px-1.5 py-0.5 text-[10px] font-black text-white">{txt.onlyHere}</span>
                           )}
-                          {own && (
-                            <span className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[10px] font-bold text-ink-muted">
-                              {txt[`mode_${s.pricingMode || DEFAULT_PRICING_MODE}` as "mode_per_tooth" | "mode_flat" | "mode_per_arch"]}
-                            </span>
-                          )}
-                          {isHidden && (
-                            <span className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-ink-muted">
-                              {txt.hiddenTag}
-                            </span>
-                          )}
-                          </div>
-                        </div>
-
-                        <span className="text-end font-figure text-sm font-semibold text-ink-muted">
-                          {own ? "—" : base.toLocaleString()}
                         </span>
-
-                        <span className="relative">
-                          <input
-                            type="number"
-                            min={0}
-                            inputMode="decimal"
-                            value={valueFor(s.id)}
-                            disabled={saving || isHidden}
-                            onChange={(e) => setDrafts({ ...drafts, [s.id]: e.target.value })}
-                            placeholder={isStandard || own ? "0" : onlyListed ? (ar ? "السعر هنا" : "Price here") : `${base} · ${txt.sameAsStandard}`}
-                            className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-end font-figure text-sm font-semibold text-ink outline-none transition focus:border-accent disabled:opacity-60"
-                          />
-                        </span>
-
-                        <span className="text-end font-figure text-sm font-bold text-ink-body">
-                          {list.generalDiscountPercent > 0 && !isHidden ? (
+                      </td>
+                      <td className={`${cell} hidden sm:table-cell`}>
+                        {mode ? (
+                          <span className="text-xs font-semibold text-ink-body">{txt[`mode_${mode}` as "mode_per_tooth" | "mode_flat" | "mode_per_arch"]}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => (own ? openEditOwn(s) : setServiceForm({ service: s }))}
+                            className="inline-flex items-center gap-1 rounded-md border border-warn/25 bg-warn-tint px-1.5 py-0.5 text-[11px] font-bold text-warn"
+                          >
+                            <AlertTriangle size={10} /> {ar ? "مش محددة" : "Not set"}
+                          </button>
+                        )}
+                      </td>
+                      <td className={`border-e border-line p-0 ${isDirty ? "bg-accent-tint" : ""}`}>
+                        <input
+                          type="number"
+                          min={0}
+                          inputMode="decimal"
+                          data-cell={index}
+                          aria-label={`${serviceDisplayName(s, ar)} — ${isStandard ? (ar ? "السعر" : "price") : list.name}`}
+                          value={valueFor(s.id)}
+                          disabled={saving}
+                          onChange={(e) => setDrafts({ ...drafts, [s.id]: e.target.value })}
+                          onKeyDown={(e) => moveCell(e, index)}
+                          onFocus={(e) => e.currentTarget.select()}
+                          placeholder={isStandard || own ? "0" : onlyListed ? (ar ? "السعر هنا" : "Price here") : ar ? "زي العيادة" : "Clinic price"}
+                          className="w-full bg-transparent px-3 py-2.5 text-end font-figure text-sm font-bold text-ink outline-none placeholder:font-semibold placeholder:text-ink-muted/70 focus:bg-surface focus:ring-2 focus:ring-inset focus:ring-accent disabled:opacity-60 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                      </td>
+                      {blanket > 0 && (
+                        <td className={`${cell} hidden text-end font-figure text-sm font-semibold text-ink-body sm:table-cell`}>
+                          {money(effective * (1 - blanket / 100)).toLocaleString()}
+                        </td>
+                      )}
+                      <td className={`${cell} whitespace-nowrap`}>
+                        <span className="flex justify-end gap-1">
+                          {isStandard ? (
                             <>
-                              {afterBlanket.toLocaleString()}{" "}
-                              <span className="text-[10px] font-bold uppercase text-ink-muted">{currency}</span>
+                              <button
+                                type="button"
+                                onClick={() => setServiceForm({ service: s })}
+                                aria-label={`${ar ? "تعديل" : "Edit"} ${serviceDisplayName(s, ar)}`}
+                                title={ar ? "تعديل التفاصيل" : "Edit details"}
+                                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-surface-muted hover:text-ink max-lg:p-2.5"
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteService(s)}
+                                aria-label={`${ar ? "حذف" : "Delete"} ${serviceDisplayName(s, ar)}`}
+                                title={ar ? "حذف" : "Delete"}
+                                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-danger-tint hover:text-danger max-lg:p-2.5"
+                              >
+                                <Trash2 size={15} />
+                              </button>
                             </>
                           ) : (
-                            ""
+                            <>
+                              {own && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditOwn(s)}
+                                  disabled={saving}
+                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-ink-body transition hover:bg-surface-muted disabled:opacity-50"
+                                >
+                                  <Pencil size={13} /> {txt.editOwnShort}
+                                </button>
+                              )}
+                              {own || onlyListed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => (own ? deleteOwn(s) : removeFromList(s))}
+                                  disabled={saving}
+                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-ink-muted transition hover:bg-danger-tint hover:text-danger disabled:opacity-50"
+                                >
+                                  <Trash2 size={13} /> {own ? txt.deleteOwnShort : txt.removeShort}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleHidden(s)}
+                                  disabled={saving}
+                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-ink-muted transition hover:bg-surface-muted hover:text-ink disabled:opacity-50"
+                                >
+                                  <EyeOff size={13} /> {txt.hide}
+                                </button>
+                              )}
+                            </>
                           )}
                         </span>
-
-                        {/* Hide a shared treatment from this list's menu, or delete one the list owns.
-                            The Standard list is the full menu and has neither. */}
-                        {!isStandard && (
-                          <span className="flex justify-end gap-1.5">
-                            {own && (
-                              <button
-                                type="button"
-                                onClick={() => openEditOwn(s)}
-                                disabled={saving}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-bold text-ink transition hover:bg-surface-muted disabled:opacity-50"
-                              >
-                                <Pencil size={14} /> {txt.editOwnShort}
-                              </button>
-                            )}
-                            {own || onlyListed ? (
-                              <button
-                                type="button"
-                                onClick={() => (own ? deleteOwn(s) : removeFromList(s))}
-                                disabled={saving}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-bold text-ink-muted transition hover:border-danger/40 hover:bg-danger-tint hover:text-danger disabled:opacity-50"
-                              >
-                                <Trash2 size={14} /> {own ? txt.deleteOwnShort : txt.removeShort}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => toggleHidden(s)}
-                                disabled={saving}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-bold text-ink-muted transition hover:bg-surface-muted hover:text-ink disabled:opacity-50"
-                              >
-                                <EyeOff size={14} /> {txt.hide}
-                              </button>
-                            )}
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
             ))}
-
-            {/* Hidden from this list: folded away, one click to bring a treatment back. */}
-            {hiddenRows.length > 0 && (
-              <details className="group rounded-2xl border border-dashed border-line bg-surface">
-                <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-sm font-black text-ink-muted hover:text-ink [&::-webkit-details-marker]:hidden">
-                  <EyeOff size={16} />
-                  <span>{txt.hiddenSection(hiddenRows.length)}</span>
-                  <ChevronDown size={16} className="ms-auto transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="border-t border-line px-4 pb-4 pt-3">
-                  <p className="mb-3 text-xs font-semibold leading-relaxed text-ink-muted">{txt.hiddenSectionHint}</p>
-                  <ul className="space-y-1.5">
-                    {hiddenRows.map((s) => (
-                      <li key={s.id} className="flex items-center gap-2.5 rounded-xl border border-line bg-surface-subtle px-3 py-2">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted">
-                          <DentalIcon id={iconForService(s)} size={18} />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink-body">{s.name}</span>
-                        <span className="font-figure text-sm font-semibold text-ink-muted">{(Number(s.price) || 0).toLocaleString()}</span>
-                        <button
-                          type="button"
-                          onClick={() => toggleHidden(s)}
-                          disabled={saving}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-bold text-ink transition hover:bg-surface-muted disabled:opacity-50"
-                        >
-                          <Eye size={14} /> {txt.show}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </details>
-            )}
-          </div>
+          </table>
         )}
       </div>
+
+      {/* Hidden from this list: folded away, one click to bring a treatment back. */}
+      {hiddenRows.length > 0 && (
+        <details className="group rounded-2xl border border-dashed border-line bg-surface">
+          <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-sm font-black text-ink-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+            <EyeOff size={16} />
+            <span>{txt.hiddenSection(hiddenRows.length)}</span>
+            <ChevronDown size={16} className="ms-auto transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="border-t border-line px-4 pb-4 pt-3">
+            <p className="mb-3 text-xs font-semibold leading-relaxed text-ink-muted">{txt.hiddenSectionHint}</p>
+            <ul className="space-y-1.5">
+              {hiddenRows.map((s) => (
+                <li key={s.id} className="flex items-center gap-2.5 rounded-xl border border-line bg-surface-subtle px-3 py-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted">
+                    <DentalIcon id={iconForService(s)} size={18} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink-body">{serviceDisplayName(s, ar)}</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleHidden(s)}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-bold text-ink transition hover:bg-surface-muted disabled:opacity-50"
+                  >
+                    <Eye size={14} /> {txt.show}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
+      )}
+
+      {changeOpen && (
+        <PriceChangeDialog
+          services={services}
+          lists={priceLists}
+          initialListId={list.id}
+          currency={currency}
+          onClose={() => setChangeOpen(false)}
+        />
+      )}
+
+      {serviceForm && (
+        <ServiceFormDialog
+          service={serviceForm.service}
+          priceLists={priceLists}
+          currency={currency}
+          onClose={() => setServiceForm(null)}
+        />
+      )}
 
       {/* --- add a treatment that exists on this list alone --- */}
       {newOwn && (

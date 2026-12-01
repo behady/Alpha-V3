@@ -41,6 +41,7 @@ import type { Service as EditorService, Staff as EditorStaff } from "@/component
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { discountReasonLabel } from "@/lib/priceLists";
 import { patchClaim } from "@/components/insurance/api";
+import RowShareDiscount from "@/components/insurance/RowShareDiscount";
 import { insurerOutstanding, isApprovalRow, patientPortion } from "@/lib/ledgerInsurer";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { handleWhatsAppApiResult } from "@/lib/whatsappManual";
@@ -1184,7 +1185,19 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                     <form onSubmit={handleUpdate} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-4">
                         <div><label className="text-[10px] font-black text-gray-400 uppercase mb-1 block">{txt.date}</label><input type="date" value={editingItem.date} onChange={e => setEditingItem({...editingItem, date: e.target.value})} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-blue-500"/></div>
                         <div><label className="text-[10px] font-black text-gray-400 uppercase mb-1 block">{txt.description}</label><input type="text" value={editingItem.description} onChange={e => setEditingItem({...editingItem, description: e.target.value})} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-blue-500"/></div>
-                        {editingItem.type === 'procedure' ? (
+                        {editingItem.type === 'procedure' && isApprovalRow(editingItem) ? (
+                            // An approval prices this row: no price or discount boxes that would
+                            // save nothing. The patient's-share discount is the one that applies.
+                            <RowShareDiscount
+                              clinicId={clinicId || clinic?.id}
+                              claimId={String(editingItem.claimId)}
+                              ledgerId={editingItem.id}
+                              cost={Number(editingItem.cost) || 0}
+                              unit={egp}
+                              language={language}
+                              onApplied={() => setEditingItem(null)}
+                            />
+                        ) : editingItem.type === 'procedure' ? (
                             <div className="space-y-3">
                               <div><label className="text-[10px] font-black text-gray-400 uppercase mb-1 block">{language === "ar" ? "قبل الخصم (قائمة)" : "List price (EGP)"}</label><input type="number" value={Number(editingItem.listPrice) || ""} onChange={e => setEditingItem({...editingItem, listPrice: Number(e.target.value)})} className="w-full p-3 border border-gray-200 rounded-xl font-black text-sm outline-none focus:border-blue-500"/></div>
                               <div>
