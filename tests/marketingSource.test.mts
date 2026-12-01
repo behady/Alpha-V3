@@ -8,6 +8,7 @@ import {
   adDisplayName,
   adOptionValue,
   adSourceLabel,
+  applySourceHint,
   buildAdSources,
   optionValueFor,
   phoneVariants,
@@ -48,5 +49,12 @@ eq(phoneVariants(""), [], "empty phone, no variants");
 eq(sourceHint({ ad: { headline: "W", sourceId: "5" } }, []), { referral: "Meta ads", referralAd: { id: "5", name: "W" } }, "chat ad wins");
 eq(sourceHint(null, [{ source: "Meta ads", meta: { adName: "X", adId: "9" }, createdAtMs: 2 }, { source: "Google", meta: null, createdAtMs: 1 }]), { referral: "Google" }, "earliest lead wins");
 eq(sourceHint(null, []), null, "nothing known");
+
+const adHint = { referral: "Meta ads", referralAd: { id: "5", name: "W" } };
+eq(applySourceHint("", adHint, false), { value: "ad:5", hintText: "From ad: W" }, "empty choice + ad hint fills it (EN)");
+eq(applySourceHint("", adHint, true), { value: "ad:5", hintText: "من إعلان: W" }, "empty choice + ad hint fills it (AR)");
+eq(applySourceHint("", { referral: "Google" }, false)?.value, "Google", "plain lead source fills the select");
+eq(applySourceHint("Walk-in", adHint, false), null, "a chosen source is never overwritten");
+eq(applySourceHint("", null, false), null, "no hint, no change");
 
 console.log(`marketingSource: ${checks} checks passed`);

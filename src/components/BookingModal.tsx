@@ -47,7 +47,8 @@ import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insura
 import { useLanguage } from "@/context/LanguageContext";
 import PatientSourceSelect from "@/components/marketing/PatientSourceSelect";
 import { usePatientSourceOptions } from "@/lib/marketing/usePatientSourceOptions";
-import { sourceFields, type ReferralAd } from "@/lib/marketing/patientSource";
+import { sourceFields, applySourceHint, type ReferralAd } from "@/lib/marketing/patientSource";
+import { fetchSourceHint } from "@/lib/marketing/fetchSourceHint";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import Protect from "@/components/Protect";
@@ -493,6 +494,19 @@ export default function BookingModal({
   const [newPatientDob, setNewPatientDob] = useState("");
   const [newPatientAddress, setNewPatientAddress] = useState("");
   const [newPatientSource, setNewPatientSource] = useState("");
+  const [sourceHintText, setSourceHintText] = useState("");
+  // The phone and source as they are *now*, so a slow answer for an old phone is ignored.
+  const latestSourceInputs = useRef({ phone: "", source: "" });
+  latestSourceInputs.current = { phone: newPatientPhone, source: newPatientSource };
+  const fillSourceFromPhone = async () => {
+    const asked = newPatientPhone;
+    const hint = await fetchSourceHint(buildE164FromCountryCode(newPatientCountryCode, asked) || asked);
+    if (latestSourceInputs.current.phone !== asked) return;
+    const pick = applySourceHint(latestSourceInputs.current.source, hint, language === "ar");
+    if (!pick) return;
+    setNewPatientSource(pick.value);
+    setSourceHintText(pick.hintText);
+  };
   const [newPatientGender, setNewPatientGender] = useState("Male");
   
   const { sources: sourcesOptions, ads: adOptions, requireOnNew } = usePatientSourceOptions();
@@ -1434,6 +1448,7 @@ export default function BookingModal({
                     placeholder={language === "ar" ? "رقم الموبايل *" : "Phone Number *"}
                     value={newPatientPhone}
                     onChange={(e) => setNewPatientPhone(e.target.value)}
+                    onBlur={() => void fillSourceFromPhone()}
                     className="flex-1 rounded-r-xl border border-line bg-slate-50/50 py-3 px-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-primary-500 focus:bg-surface focus:ring-2 focus:ring-primary-500/20 placeholder:font-medium placeholder:text-slate-400"
                   />
                 </div>
@@ -1476,7 +1491,8 @@ export default function BookingModal({
                 </div>
                 <PatientSourceSelect
                   value={newPatientSource}
-                  onChange={setNewPatientSource}
+                  onChange={(v) => { setNewPatientSource(v); setSourceHintText(""); }}
+                  hint={sourceHintText || undefined}
                   sources={sourcesOptions}
                   ads={adOptions}
                   isAr={language === "ar"}

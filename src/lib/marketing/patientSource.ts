@@ -133,3 +133,21 @@ export function sourceHint(
   const first = leads.reduce((a, b) => (b.createdAtMs < a.createdAtMs ? b : a));
   return sourceForLead(first);
 }
+
+/**
+ * What the phone shortcut does with a hint: fill the select and say why, but only while no source is
+ * chosen yet (a person's own choice is never overwritten). `null` = change nothing.
+ */
+export function applySourceHint(
+  current: string,
+  hint: SourceFields | null,
+  isAr: boolean,
+): { value: string; hintText: string } | null {
+  if (current !== "" || !hint) return null;
+  const value = optionValueFor(hint.referral, hint.referralAd);
+  if (!value) return null;
+  const ad = hint.referral === META_ADS_SOURCE ? hint.referralAd : undefined;
+  const name = ad ? adDisplayName(ad.name, ad.id) : hint.referral;
+  const hintText = ad ? (isAr ? `من إعلان: ${name}` : `From ad: ${name}`) : isAr ? `من العميل المحتمل: ${name}` : `From the lead: ${name}`;
+  return { value, hintText };
+}

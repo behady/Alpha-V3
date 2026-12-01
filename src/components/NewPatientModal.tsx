@@ -1,7 +1,7 @@
 // src/components/NewPatientModal.tsx
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { X, UserPlus, User, Phone, MapPin, Calendar, Save, ChevronDown, AlertTriangle, Loader2 } from "lucide-react";
 import { db } from "@/lib/firebase";
@@ -10,7 +10,8 @@ import { useUI } from "@/context/UIContext";
 import { useLanguage } from "@/context/LanguageContext";
 import PatientSourceSelect from "@/components/marketing/PatientSourceSelect";
 import { usePatientSourceOptions } from "@/lib/marketing/usePatientSourceOptions";
-import { sourceFields } from "@/lib/marketing/patientSource";
+import { sourceFields, applySourceHint } from "@/lib/marketing/patientSource";
+import { fetchSourceHint } from "@/lib/marketing/fetchSourceHint";
 import { useAuth } from "@/context/AuthContext";
 import { logActivity } from "@/lib/logger";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
@@ -68,6 +69,19 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
     else if (branches.length === 1) setBranchId(branches[0].id);
   }, [isOpen, preSelectedBranchId, branches]);
   const [referral, setReferral] = useState("");
+  const [sourceHintText, setSourceHintText] = useState("");
+  // The phone and source as they are *now*, so a slow answer for an old phone is ignored.
+  const latest = useRef({ phone: "", referral: "" });
+  latest.current = { phone, referral };
+  const fillSourceFromPhone = async () => {
+    const asked = phone;
+    const hint = await fetchSourceHint(buildE164FromCountryCode(countryCode, asked) || asked);
+    if (latest.current.phone !== asked) return;
+    const pick = applySourceHint(latest.current.referral, hint, language === "ar");
+    if (!pick) return;
+    setReferral(pick.value);
+    setSourceHintText(pick.hintText);
+  };
   const [allergies, setAllergies] = useState("");
   const [medicalHistory, setMedicalHistory] = useState("");
   const [loading, setLoading] = useState(false);
@@ -279,6 +293,7 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
                       required data-tour="new-patient-phone"
                       value={phone}
                       onChange={e => setPhone(e.target.value)}
+                      onBlur={() => void fillSourceFromPhone()}
                       dir="ltr"
                       inputMode="tel"
                       className={`flex-1 min-w-0 px-4 py-3 border rounded-xl text-[16px] font-semibold text-ink outline-none transition-colors ${duplicateWarning ? 'border-amber-300 bg-amber-50 focus:border-amber-500' : 'border-line bg-surface focus:border-accent'}`}
@@ -363,7 +378,8 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
               <label className="mb-1.5 block text-[14px] font-semibold text-ink-body">{t("referralSource")}</label>
               <PatientSourceSelect
                 value={referral}
-                onChange={setReferral}
+                onChange={(v) => { setReferral(v); setSourceHintText(""); }}
+                hint={sourceHintText || undefined}
                 sources={sourcesOptions}
                 ads={adOptions}
                 isAr={language === "ar"}
