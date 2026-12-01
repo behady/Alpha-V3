@@ -15,7 +15,18 @@ import type { Clinic } from "../src/types/saas";
 
 const tierKeys = Object.keys(TIER_LIMITS.Basic.features).sort();
 const catalogKeys = FEATURE_CATALOG.map((f) => f.key).sort();
-assert.deepEqual(catalogKeys, tierKeys, "catalogue and TIER_LIMITS list different add-ons");
+// Retired add-ons: still in TIER_LIMITS so a clinic document that carries the switch parses as
+// before, but no longer sold, so not in the catalogue. `marketingDesign` went with the content
+// studio on 2026-12-01.
+const RETIRED = ["marketingDesign"];
+assert.deepEqual(
+  catalogKeys,
+  tierKeys.filter((k) => !RETIRED.includes(k)),
+  "catalogue and TIER_LIMITS list different add-ons"
+);
+for (const k of RETIRED) {
+  assert.ok(tierKeys.includes(k), `${k} must stay in TIER_LIMITS so stored clinic switches still parse`);
+}
 
 for (const tier of Object.keys(TIER_LIMITS) as (keyof typeof TIER_LIMITS)[]) {
   assert.deepEqual(Object.keys(TIER_LIMITS[tier].features).sort(), tierKeys, `${tier} preset is missing keys`);
@@ -38,8 +49,8 @@ assert.equal(isAnyUnlocked(clinic("Basic", { whatsappBot: true }), ["whatsappInt
 assert.equal(isAnyUnlocked(clinic("Basic"), ["whatsappIntegration", "whatsappBot"]), false);
 
 // A dependent add-on is off while its parent is off, however its own switch is set.
-assert.equal(isUnlocked(clinic("Basic", { marketingDesign: true }), "marketingDesign"), false);
-assert.equal(isUnlocked(clinic("Basic", { marketingText: true, marketingDesign: true }), "marketingDesign"), true);
+assert.equal(isUnlocked(clinic("Basic", { aiProactive: true }), "aiProactive"), false);
+assert.equal(isUnlocked(clinic("Basic", { aiChat: true, aiProactive: true }), "aiProactive"), true);
 
 // An override wins over the tier in both directions.
 assert.equal(isUnlocked(clinic("Premium", { lab: false }), "lab"), false);

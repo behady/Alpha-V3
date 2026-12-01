@@ -60,8 +60,8 @@ export const PERMISSIONS_CATALOG: PermissionCatalogGroup[] = [
       { id: "access.reports", labelEn: "Reports", labelAr: "التقارير" },
       {
         id: "access.marketing",
-        labelEn: "Marketing studio",
-        labelAr: "استوديو التسويق",
+        labelEn: "Marketing",
+        labelAr: "التسويق",
         hintEn: "Only matters for clinics with the Marketing add-on. Admins always see it.",
         hintAr: "تعمل فقط للعيادات المشتركة في إضافة التسويق. المديرون يرونها دائماً.",
       },

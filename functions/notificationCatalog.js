@@ -796,17 +796,6 @@ exports.NOTIFY_EVENTS = [
         push: true,
     },
     {
-        id: "occasionSoon",
-        group: "clinic",
-        en: "A season is coming up",
-        ar: "مناسبة جاية",
-        whenEn: "Ten days before Ramadan, back-to-school and the rest, so there is time to prepare.",
-        whenAr: "عشر أيام قبل رمضان والمدارس وغيرهم، عشان يبقى في وقت للتحضير.",
-        roles: ["Owner", "Admin"],
-        bell: true,
-        push: true,
-    },
-    {
         id: "unhappyReview",
         group: "clinic",
         waReady: true,
