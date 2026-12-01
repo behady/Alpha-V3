@@ -1,7 +1,7 @@
 /**
  * The rows the marketing analysis reads, and the one `Person` it makes of each real person who
- * arrived. Plain data: the server loads Firestore documents and maps them into these shapes, and
- * everything after that (people.ts, the month grouping) is pure.
+ * arrived, and the month summary made of those people (analysis.ts). Plain data: the server loads
+ * Firestore documents and maps them into these shapes, and everything after that is pure.
  */
 import type { ReferralAd } from "./patientSource";
 
@@ -75,4 +75,55 @@ export type Person = {
   came: boolean;
   paid: boolean;
   money: number;
+};
+
+// --- One month's summary: source → campaign → ad, with ad spend and a slice per branch -----------
+
+/** One Meta insights row: one ad on one Cairo day (`day` is YYYY-MM-DD). `spend` is in the ad account's currency. */
+export type SpendRow = { day: string; adId: string; adName: string; campaignId: string; campaignName: string; spend: number };
+
+/**
+ * Head-counts of people who reached each step (each person's own flag), their money, and the spend
+ * in EGP. `spend` is null when unknown: in a branch, on the returning line, or when none is recorded.
+ */
+export type Ladder = {
+  people: number;
+  talkedBack: number;
+  hot: number;
+  warm: number;
+  cold: number;
+  booked: number;
+  came: number;
+  paid: number;
+  money: number;
+  spend: number | null;
+};
+
+/** A patient an ad brought who at least booked. `arrived` is YYYY-MM-DD; `step` is the furthest reached. */
+export type AdPatient = { patientId: string; name: string; arrived: string; money: number; step: "booked" | "came" | "paid" };
+
+/** `key` = the Meta ad id, or `name:<name>` when only a name is known. `firstSeen` is YYYY-MM-DD. */
+export type AdLine = { key: string; adId?: string; name: string; firstSeen: string; ladder: Ladder; patients: AdPatient[] };
+
+/** `key` = the Meta campaign id, or `name:<name>`. */
+export type CampaignLine = { key: string; name: string; ladder: Ladder; ads: AdLine[] };
+
+/** A source with no ads (Walk-in, Google…) has `campaigns: []`. */
+export type SourceLine = { source: string; ladder: Ladder; campaigns: CampaignLine[] };
+
+/**
+ * One view of a month. `totals` and `sources` hold new people only; people who were already patients
+ * are only on the `returning` line. `newPatients` = new people who are patients; `unknownSource` =
+ * those of them with no source.
+ */
+export type Slice = { totals: Ladder; returning: Ladder; sources: SourceLine[]; newPatients: number; unknownSource: number };
+
+/** `month` is YYYY-MM. `branches` is keyed by branch id; ad spend is clinic-wide, so it is null there. */
+export type MonthAnalysis = {
+  month: string;
+  builtAt: number;
+  all: Slice;
+  branches: Record<string, Slice>;
+  currency: { account: string | null; rate: number | null };
+  metaConnected: boolean;
 };
