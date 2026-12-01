@@ -43,8 +43,8 @@ import {
 import { ANALYSIS_COLLECTION, analysisDocId, monthsEndingAt } from "./analysisServer";
 import type { MonthAnalysis } from "./analysisTypes";
 
-/** Credits charged per advice written (final value set in Task 14, after measuring the real cost). */
-export const MARKETING_ADVICE_CREDITS = 2;
+/** Credits charged per advice written: priced from one real report (Asnany, November 2026) so it never costs more than it charges. */
+export const MARKETING_ADVICE_CREDITS = 12;
 export const DEFAULT_MARKETING_AI_MODEL = "claude-opus-5";
 
 export type AdviceOutcome = "written" | "unchanged" | "paused" | "failed";

@@ -100,6 +100,7 @@ export default function AiCreditsSettings() {
     ortho_followup: { label: ar ? "متابعة تقويم" : "Ortho follow-up", icon: ClipboardList },
     ortho_coach: { label: ar ? "تعليم الذكاء الاصطناعي للتقويم" : "Ortho AI coaching", icon: Sparkles },
     marketing: { label: ar ? "المحتوى التسويقي" : "Marketing content", icon: Megaphone },
+    marketing_analysis: { label: ar ? "تحليل التسويق" : "Marketing analysis", icon: Megaphone },
     owner_summary: { label: ar ? "ملخص المالك اليومي" : "Owner's daily summary", icon: ClipboardList },
     insurance_read: { label: ar ? "قراءة موافقة التأمين" : "Insurance approval reading", icon: ScanLine },
     whatsapp_bot: { label: ar ? "بوت الواتساب" : "WhatsApp bot reply", icon: MessageCircle },
