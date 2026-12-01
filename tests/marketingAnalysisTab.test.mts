@@ -55,6 +55,9 @@ const slice = (over: Partial<Slice> = {}): Slice => ({ ...emptySlice(), ...over 
   eq(ANALYSIS_TEXT.en.metaMissing, "Meta not connected — cost missing", "Meta not connected");
   eq(ANALYSIS_TEXT.en.unknownSource(40), "40% of new patients have no source — the 'required' switch is in Settings", "the unknown-source line");
   eq(ANALYSIS_TEXT.en.rateMissing("USD"), "Ad account in USD — set the rate", "the rate line");
+  // Ruling 37: a Refresh already used today says so in words, visible on a phone.
+  eq(ANALYSIS_TEXT.ar.refreshUsed, "اتحدّث النهارده — التحديث الجاي بكرة", "used today, in Arabic");
+  eq(ANALYSIS_TEXT.en.refreshUsed, "Refreshed today — next refresh tomorrow", "used today, in English");
 }
 
 // --- 2. Names: sources, the "Ad not known" line, teeth, steps ------------------------------------

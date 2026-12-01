@@ -142,6 +142,8 @@ export default function AnalysisTab({
   );
 
   const refreshBlocked = refreshing || refreshNote === "subscriptionEnded" || refreshNote === "refreshedToday" || data?.refreshAvailable === false;
+  /** Used today, and no other line already says so (a 429 has its own note below the header). */
+  const usedToday = !refreshing && refreshNote === null && data?.refreshAvailable === false;
   const prevIcon = isAr ? <ChevronRight size={16} /> : <ChevronLeft size={16} />;
   const nextIcon = isAr ? <ChevronLeft size={16} /> : <ChevronRight size={16} />;
 
@@ -170,23 +172,32 @@ export default function AnalysisTab({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold text-ink-muted">
-          {data && <span>{data.builtAt ? t.updated(momentText(data.builtAt, isAr)) : t.notBuilt}</span>}
-          {data && <span aria-hidden className="text-ink-faint">·</span>}
-          {refreshing ? (
-            <span className="inline-flex items-center gap-1.5 text-ink-body">
-              <Loader2 size={13} className="animate-spin" /> {t.refreshing}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={runRefresh}
-              disabled={refreshBlocked || !data}
-              title={data?.refreshAvailable === false ? t.refreshedToday : undefined}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 font-black text-ink-body transition-colors hover:text-ink disabled:opacity-40 max-lg:min-h-10"
-            >
-              <RefreshCw size={13} /> {t.refresh}
-            </button>
+        <div className="flex flex-col items-start gap-1 lg:items-end">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold text-ink-muted">
+            {data && <span>{data.builtAt ? t.updated(momentText(data.builtAt, isAr)) : t.notBuilt}</span>}
+            {data && <span aria-hidden className="text-ink-faint">·</span>}
+            {refreshing ? (
+              <span className="inline-flex items-center gap-1.5 text-ink-body">
+                <Loader2 size={13} className="animate-spin" /> {t.refreshing}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={runRefresh}
+                disabled={refreshBlocked || !data}
+                title={usedToday ? t.refreshUsed : undefined}
+                aria-describedby={usedToday ? "analysis-refresh-used" : undefined}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 font-black text-ink-body transition-colors hover:text-ink disabled:opacity-40 max-lg:min-h-10"
+              >
+                <RefreshCw size={13} /> {t.refresh}
+              </button>
+            )}
+          </div>
+          {/* Said in words, not only in a tooltip: owners read this on a phone, where nothing hovers. */}
+          {usedToday && (
+            <p id="analysis-refresh-used" className="text-[11.5px] font-semibold text-ink-muted">
+              {t.refreshUsed}
+            </p>
           )}
         </div>
       </header>
