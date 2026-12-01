@@ -14,9 +14,13 @@ Get it right once and everything downstream is right. Leave it empty and the fro
 
 **Settings → Prices**
 
-![The price list, one card per treatment](/help/en/prices-list.png)
+![The price sheet, one tab per price list](/help/en/prices-list.png)
 
-Each treatment shows its price, and anything needing lab work carries a **LAB** tag with the lab fee — so you can see at a glance which treatments cost you money before they earn you any.
+The page works like an Excel file. The first tab, **Clinic prices**, is your own price for every treatment. Each company or insurance list is a tab beside it, and **+ New list** at the end adds one.
+
+Type a price straight into its cell — Enter jumps to the next row — and press **Save** at the bottom. Switching tabs with unsaved prices asks first.
+
+On a company tab, an empty cell means that treatment is charged the clinic price.
 
 ## Adding a treatment
 
@@ -50,13 +54,13 @@ Leave it blank and every treatment books as 30 minutes, which is how a day that 
 
 ## Changing a price later
 
-Edit the treatment. **Changing a price does not change anything already charged** — past treatments keep the price they were booked at.
+Type the new price in its cell and press **Save** (the pencil on the row opens the other details). **Changing a price does not change anything already charged** — past treatments keep the price they were booked at.
 
 That's correct, and it's worth knowing: raising your crown price today doesn't retrospectively raise what last month's patients owe.
 
 ## Raising or lowering every price at once
 
-For the yearly price rise, or a company's new contract, press **Raise / lower prices** beside **Add treatment** (or inside a price list).
+For the yearly price rise, or a company's new contract, press **Raise / lower prices** in the header of the sheet.
 
 1. Pick the list — clinic prices, or one company's list.
 2. Choose **Raise** or **Lower**, then a **percent** or a **fixed amount**, and type the number.

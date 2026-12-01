@@ -20,7 +20,7 @@ import { onSnapshot, setDoc, writeBatch, doc, getDocs } from "firebase/firestore
 import { clearListPrices, countListUsage } from "@/lib/priceListUsage";
 import { deleteRecord } from "@/lib/recycleBinApi";
 import { useClinic } from "@/context/ClinicContext";
-import { Check, Loader2, Plus, Star, Tag, Trash2, X, Percent, Copy, SlidersHorizontal, Building2, Layers } from "lucide-react";
+import { Check, Loader2, Plus, Star, Trash2, X, Percent, Copy, Building2, Layers } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { getClinicCollection, getClinicDoc, getGlobalClinicId } from "@/lib/db-utils";
 import { useLanguage } from "@/context/LanguageContext";
@@ -30,7 +30,7 @@ import { useAuth } from "@/context/AuthContext";
 import { LOCATIONS_DOC, parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { payerIdFrom, payersDocFrom, type Payer } from "@/lib/payers";
-import type { ServiceRow } from "@/components/settings/PricingSettings";
+import type { ServiceRow } from "@/components/settings/ServiceFormDialog";
 import {
   DEFAULT_DISCOUNT_REASONS,
   DISCOUNTS_DOC,
@@ -54,18 +54,29 @@ function slugify(name: string): string {
 export default function PriceListSettings({
   currency,
   view,
+  listId,
   services,
   lists,
   settings,
   onOpenList,
+  onClose,
 }: {
   currency: string;
-  /** Which half of the price policy this instance shows. The host owns the tab. */
-  view: "lists" | "discounts";
+  /**
+   * Which piece of the price policy this instance shows; the price sheet opens each in a window.
+   *   listSettings — one list's own settings (insurance, blanket %, default, stop, delete)
+   *   newList      — the "new list" window, straight away
+   *   discounts    — discount reasons, the staff ceiling, the past-day payment lock
+   */
+  view: "listSettings" | "newList" | "discounts";
+  /** The list `listSettings` is about. */
+  listId?: string;
   services: ServiceRow[];
   lists: PriceList[];
   settings: DiscountSettings;
   onOpenList: (id: string) => void;
+  /** Called when the window this instance lives in should close (new list created or dismissed, list deleted). */
+  onClose?: () => void;
 }) {
   const { language, isRTL } = useLanguage();
   const { showToast, confirm } = useUI();
@@ -76,7 +87,7 @@ export default function PriceListSettings({
   const [saving, setSaving] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [newReason, setNewReason] = useState("");
-  const [isNewOpen, setIsNewOpen] = useState(false);
+  const [isNewOpen, setIsNewOpen] = useState(view === "newList");
   /** "" = start fresh; otherwise the id of the list whose prices are copied. */
   const [copyFrom, setCopyFrom] = useState("");
   const [newBlanket, setNewBlanket] = useState("0");
@@ -208,21 +219,6 @@ export default function PriceListSettings({
   );
   const branchName = (id?: string | null) =>
     branches.find((b) => b.id === id)?.name || (ar ? "فرع محذوف" : "Deleted branch");
-
-  /**
-   * The lists grouped the way the screen reads them: everything clinic-wide first, then one
-   * section per branch. A branch with no lists of its own still gets a section, because "this
-   * branch charges the clinic's prices" is an answer worth seeing rather than an empty space.
-   */
-  const grouped = useMemo(() => {
-    const clinicWide = lists.filter((l) => !l.branchId);
-    const byBranch = branches.map((b) => ({ branch: b, items: lists.filter((l) => l.branchId === b.id) }));
-    // Lists pointing at a branch that has since been deleted would otherwise vanish from the
-    // screen while still being charged. Surface them so they can be moved or removed.
-    const knownIds = new Set(branches.map((b) => b.id));
-    const orphaned = lists.filter((l) => l.branchId && !knownIds.has(l.branchId));
-    return { clinicWide, byBranch, orphaned };
-  }, [lists, branches]);
 
   const persistLists = async (next: PriceList[], action: string) => {
     setSaving(true);
@@ -359,6 +355,7 @@ export default function PriceListSettings({
       // Straight into pricing it — that is the next thing anyone wants, and the reason the old
       // flow felt unfinished was that creating a list left you looking at the list of lists.
       onOpenList(id);
+      onClose?.();
     } catch {
       showToast(txt.failed, "error");
     } finally {
@@ -485,6 +482,7 @@ export default function PriceListSettings({
       setSaving(false);
     }
     await persistLists(lists.filter((l) => l.id !== list.id), `Deleted price list "${list.name}"`);
+    onClose?.();
     // The company this list belonged to is retired, not deleted: treatments already charged to it
     // keep its name, and it stops being offered with a list that no longer exists.
     const company = payers.find((p) => p.priceListId === list.id);
@@ -515,207 +513,148 @@ export default function PriceListSettings({
     );
   };
 
-  /** One row. Shared by the clinic-wide section and every branch section. */
-  const renderList = (list: PriceList) => (
-        <li
-          key={list.id}
-          className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 ${
-            list.active ? "border-line bg-surface-subtle" : "border-line bg-surface-muted opacity-70"
-          }`}
-        >
-          {/* Phone: the name owns the first line (badges wrap under it) and the controls wrap
-              below — beside them the name was crushed to a few letters. */}
-          <div className="min-w-0 flex-1 max-sm:basis-full">
-            <p className="flex items-center gap-2 text-sm font-black text-ink max-sm:flex-wrap max-sm:gap-y-1 sm:truncate">
-              {ar && list.nameAr ? list.nameAr : list.name}
-              {list.isDefault && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-accent-tint px-2 py-0.5 text-[10px] font-black text-accent">
-                  <Star size={9} /> {txt.isDefault}
-                </span>
-              )}
-              {!list.active && (
-                <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-black text-ink-body">
-                  {txt.inactive}
-                </span>
-              )}
-            </p>
-            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-              {branches.length > 1 && (
-                <span className="inline-flex items-center gap-1 rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-ink-body">
-                  {list.branchId ? <Building2 size={9} /> : <Layers size={9} />}
-                  {list.branchId ? branchName(list.branchId) : txt.clinicWide}
-                </span>
-              )}
-              {currency}
-              {" · "}
-              {list.id === STANDARD_LIST_ID
-                ? txt.priced(serviceCount)
-                : pricedCounts[list.id]
-                  ? txt.priced(pricedCounts[list.id])
-                  : txt.pricedNone}
-            </p>
-          </div>
+  /**
+   * One list's own settings, opened from the gear on its tab in the price sheet. Every control
+   * writes at once (a blur or a click), the same as the old card did — there is no Save here.
+   */
+  const renderListSettings = (list: PriceList) => {
+    const company = list.id !== STANDARD_LIST_ID ? payerOfList(list.id) : null;
+    const priced = list.id === STANDARD_LIST_ID ? serviceCount : pricedCounts[list.id] || 0;
+    return (
+      <div className="space-y-5">
+        <div>
+          <p className="flex flex-wrap items-center gap-2 text-base font-black text-ink">
+            {ar && list.nameAr ? list.nameAr : list.name}
+            {list.isDefault && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-accent-tint px-2 py-0.5 text-[10px] font-black text-accent">
+                <Star size={9} /> {txt.isDefault}
+              </span>
+            )}
+            {!list.active && (
+              <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-black text-ink-body">{txt.inactive}</span>
+            )}
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+            {branches.length > 1 && (
+              <span className="inline-flex items-center gap-1 rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-ink-body">
+                {list.branchId ? <Building2 size={9} /> : <Layers size={9} />}
+                {list.branchId ? branchName(list.branchId) : txt.clinicWide}
+              </span>
+            )}
+            {currency} · {priced > 0 ? txt.priced(priced) : txt.pricedNone}
+          </p>
+        </div>
 
-          {list.id !== STANDARD_LIST_ID && (() => {
-            const company = payerOfList(list.id);
-            return company ? (
-              <label className="flex items-center gap-2 rounded-xl bg-accent-tint px-2.5 py-1">
-                <span className="text-[11px] font-black text-accent-ink">{ar ? "تأمين · نسبة الطبيب" : "Insurance · dentist"}</span>
-                <span className="relative">
-                  <input
-                    key={`${company.id}-${company.dentistRate ?? ""}`}
-                    type="number"
-                    min={0}
-                    max={100}
-                    defaultValue={company.dentistRate ?? ""}
-                    placeholder={ar ? "عادي" : "usual"}
-                    disabled={saving}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (v === String(company.dentistRate ?? "")) return;
-                      void setListInsurance(list, true, v);
-                    }}
-                    title={ar ? "فاضي = نسبة كل طبيب العادية" : "Blank = each dentist's usual rate"}
-                    className="w-20 rounded-lg border border-line bg-surface py-1 pl-2 pr-6 text-sm font-bold tabular-nums text-ink-body outline-none focus:border-accent disabled:opacity-60"
-                  />
-                  <Percent size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted" />
-                </span>
-              </label>
+        {/* Is this what an insurance or contract company pays? Then the company is created with it,
+            with the share every dentist earns on its work. */}
+        {list.id !== STANDARD_LIST_ID && (
+          <div className="space-y-2 rounded-2xl border border-line bg-surface-subtle p-4">
+            <p className="text-sm font-bold text-ink">{ar ? "القائمة دي لشركة تأمين أو تعاقد؟" : "Is this list for an insurance or contract company?"}</p>
+            {company ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2">
+                  <span className="text-[11px] font-black text-ink-muted">{ar ? "نسبة الطبيب من شغلها" : "Dentist's share"}</span>
+                  <span className="relative">
+                    <input
+                      key={`${company.id}-${company.dentistRate ?? ""}`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      defaultValue={company.dentistRate ?? ""}
+                      placeholder={ar ? "عادي" : "usual"}
+                      disabled={saving}
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v === String(company.dentistRate ?? "")) return;
+                        void setListInsurance(list, true, v);
+                      }}
+                      title={ar ? "فاضي = نسبة كل طبيب العادية" : "Blank = each dentist's usual rate"}
+                      className="w-24 rounded-lg border border-line bg-surface py-2 pl-2 pr-6 text-sm font-bold tabular-nums text-ink-body outline-none focus:border-accent disabled:opacity-60"
+                    />
+                    <Percent size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted" />
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void setListInsurance(list, false)}
+                  disabled={saving}
+                  className="rounded-lg px-2.5 py-2 text-[11px] font-bold text-ink-muted transition hover:bg-surface hover:text-ink disabled:opacity-50"
+                >
+                  {ar ? "مش شركة" : "Not a company"}
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
                 onClick={() => void setListInsurance(list, true)}
                 disabled={saving}
-                className="rounded-lg border border-dashed border-line-strong px-2.5 py-1.5 max-lg:min-h-10 text-[11px] font-bold text-ink-muted transition hover:border-accent hover:text-ink disabled:opacity-50"
+                className="rounded-lg border border-dashed border-line-strong px-3 py-2 text-[12px] font-bold text-ink-body transition hover:border-accent hover:text-ink disabled:opacity-50"
               >
-                {ar ? "دي قائمة شركة تأمين؟" : "Insurance company list?"}
-              </button>
-            );
-          })()}
-
-          <label className="flex items-center gap-2">
-            <span className="text-[11px] font-black uppercase tracking-wider text-ink-muted">{txt.blanket}</span>
-            <span className="relative">
-              <input
-                type="number"
-                min={0}
-                max={100}
-                defaultValue={list.generalDiscountPercent}
-                disabled={saving}
-                onBlur={(e) => setBlanket(list, Number(e.target.value))}
-                className="w-20 rounded-xl border border-line bg-surface py-1.5 pl-2 pr-6 text-sm font-bold tabular-nums text-ink-body outline-none focus:border-accent disabled:opacity-60"
-              />
-              <Percent size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted" />
-            </span>
-          </label>
-
-          <div className="flex items-center gap-1">
-            {/* The way in. Pricing a list used to be reachable only from inside each
-                treatment's own edit dialog, which is why nobody could find it. */}
-            <button
-              type="button"
-              onClick={() => onOpenList(list.id)}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 max-lg:min-h-10 text-[11px] font-bold text-ink-on-accent transition hover:bg-accent-strong disabled:opacity-50"
-            >
-              <SlidersHorizontal size={12} /> {txt.editPrices}
-            </button>
-            {!list.isDefault && list.active && (
-              <button
-                type="button"
-                onClick={() => makeDefault(list)}
-                disabled={saving}
-                className="rounded-lg px-2.5 py-1.5 max-lg:min-h-10 text-[11px] font-bold text-ink-muted transition hover:bg-surface hover:text-accent disabled:opacity-50"
-              >
-                {txt.makeDefault}
+                {ar ? "أيوه، دي قائمة شركة" : "Yes, it is a company's list"}
               </button>
             )}
+          </div>
+        )}
+
+        <label className="block space-y-1.5">
+          <span className="text-[11px] font-black uppercase tracking-wider text-ink-muted">{txt.blanket}</span>
+          <span className="relative block w-32">
+            <input
+              key={`${list.id}-${list.generalDiscountPercent}`}
+              type="number"
+              min={0}
+              max={100}
+              defaultValue={list.generalDiscountPercent}
+              disabled={saving}
+              onBlur={(e) => setBlanket(list, Number(e.target.value))}
+              className="w-full rounded-xl border border-line bg-surface-subtle py-2.5 pl-3 pr-7 text-sm font-bold tabular-nums text-ink-body outline-none focus:border-accent focus:bg-surface disabled:opacity-60"
+            />
+            <Percent size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted" />
+          </span>
+          <span className="block text-[11px] font-medium text-ink-muted">{txt.subtitle}</span>
+        </label>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+          {!list.isDefault && list.active && (
             <button
               type="button"
-              onClick={() => toggleActive(list)}
+              onClick={() => makeDefault(list)}
               disabled={saving}
-              className="rounded-lg px-2.5 py-1.5 max-lg:min-h-10 text-[11px] font-bold text-ink-muted transition hover:bg-surface hover:text-ink disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-xs font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50"
             >
-              {list.active ? txt.deactivate : txt.activate}
+              <Star size={13} /> {txt.makeDefault}
             </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleActive(list)}
+            disabled={saving}
+            className="rounded-xl border border-line px-3 py-2 text-xs font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50"
+          >
+            {list.active ? txt.deactivate : txt.activate}
+          </button>
+          {list.id !== STANDARD_LIST_ID && (
             <button
               type="button"
               onClick={() => removeList(list)}
               disabled={saving || list.isDefault}
               title={list.isDefault ? txt.cannotDeactivateDefault : undefined}
-              aria-label={txt.remove}
-              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-danger-tint hover:text-danger disabled:cursor-not-allowed disabled:opacity-30 max-lg:p-[13px]"
+              className="ms-auto inline-flex items-center gap-1.5 rounded-xl border border-danger/30 px-3 py-2 text-xs font-bold text-danger transition hover:bg-danger-tint disabled:cursor-not-allowed disabled:opacity-30"
             >
-              <Trash2 size={14} />
+              <Trash2 size={13} /> {txt.remove}
             </button>
-          </div>
-        </li>
-  );
+          )}
+          {saving && <Loader2 size={16} className="animate-spin text-ink-muted" />}
+        </div>
+      </div>
+    );
+  };
+
+  const settingsList = view === "listSettings" ? lists.find((l) => l.id === listId) ?? null : null;
 
   return (
     <div className="space-y-6" dir={ar ? "rtl" : "ltr"}>
-      {view === "lists" && (
-      <section>
-        <header className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h3 className="flex items-center gap-2 text-base font-black text-ink">
-              <Tag size={16} className="text-accent" />
-              {txt.title}
-            </h3>
-            <p className="mt-1 max-w-prose text-xs font-medium text-ink-muted">{txt.subtitle}</p>
-          </div>
-          {saving && <Loader2 size={16} className="animate-spin text-ink-muted" />}
-        </header>
-
-        {/* Clinic-wide first: the lists every branch may charge. */}
-        {grouped.clinicWide.length > 0 && (
-          <section>
-            {branches.length > 1 && (
-              <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-ink-muted">
-                <Layers size={12} /> {txt.clinicWide}
-              </h4>
-            )}
-            <ul className="space-y-2">{grouped.clinicWide.map(renderList)}</ul>
-          </section>
-        )}
-
-        {/* Then one section per branch. A branch with no lists of its own is shown saying so,
-            rather than left out — "this branch charges the clinic's prices" is the answer. */}
-        {branches.length > 1 &&
-          grouped.byBranch.map(({ branch, items }) => (
-            <section key={branch.id} className="mt-5">
-              <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-ink-muted">
-                <Building2 size={12} className="text-accent" /> {branch.name}
-              </h4>
-              {items.length > 0 ? (
-                <ul className="space-y-2">{items.map(renderList)}</ul>
-              ) : (
-                <p className="rounded-2xl border border-dashed border-line bg-surface-subtle px-4 py-3 text-[11px] font-bold text-ink-muted">
-                  {txt.branchInherits}
-                </p>
-              )}
-            </section>
-          ))}
-
-        {grouped.orphaned.length > 0 && (
-          <section className="mt-5">
-            <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-warn">
-              <Building2 size={12} /> {txt.orphaned}
-            </h4>
-            <ul className="space-y-2">{grouped.orphaned.map(renderList)}</ul>
-          </section>
-        )}
-
-        <button
-          type="button"
-          data-tour="price-new-list" onClick={() => setIsNewOpen(true)}
-          disabled={saving}
-          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-line-strong bg-surface-subtle px-4 py-3 text-sm font-bold text-ink-body transition hover:border-accent-soft hover:bg-surface hover:text-accent disabled:opacity-50"
-        >
-          <Plus size={15} /> {txt.addList}
-        </button>
-      </section>
-      )}
+      {settingsList && renderListSettings(settingsList)}
 
       {view === "discounts" && (
       <section>
@@ -836,7 +775,11 @@ export default function PriceListSettings({
               <h3 className="text-lg font-black tracking-tight text-ink">{txt.newListTitle}</h3>
               <button
                 type="button"
-                onClick={() => setIsNewOpen(false)}
+                onClick={() => {
+                  setIsNewOpen(false);
+                  onClose?.();
+                }}
+                aria-label={ar ? "إغلاق" : "Close"}
                 className="rounded-full bg-surface-subtle p-2 text-ink-muted transition-colors hover:bg-danger-tint hover:text-danger"
               >
                 <X size={17} />

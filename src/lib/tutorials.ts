@@ -684,8 +684,8 @@ export const TUTORIALS: Tutorial[] = [
       {
         anchor: "price-add-service",
         text: {
-          en: "Click Add Treatment to put a new service on the list. (To change an existing price, press the pencil on its row instead — this lesson adds a new one.)",
-          ar: "اضغط إضافة علاج عشان تضيف خدمة جديدة للقايمة. (لتعديل سعر موجود، اضغط القلم اللي على السطر بتاعه — الدرس ده بيضيف خدمة جديدة.)",
+          en: "Click Add Treatment to put a new service on the list. (To change an existing price, type it straight into its cell and press Save — this lesson adds a new one.)",
+          ar: "اضغط إضافة علاج عشان تضيف خدمة جديدة للقايمة. (لتعديل سعر موجود، اكتبه في الخانة بتاعته ودوس حفظ — الدرس ده بيضيف خدمة جديدة.)",
         },
       },
       {
@@ -707,8 +707,8 @@ export const TUTORIALS: Tutorial[] = [
         anchor: "price-lists-tab",
         optional: true,
         text: {
-          en: "One more thing: open Price lists. A second list is how the same treatments get charged at a different rate — insurance, or another branch.",
-          ar: "حاجة كمان: افتح قوائم الأسعار. القائمة التانية هي اللي بتخلي نفس العلاجات تتحاسب بسعر مختلف — تأمين، أو فرع تاني.",
+          en: "One more thing: the tabs along the top. Each tab is a price list — clinic prices first, then each company. A second list is how the same treatments get charged at a different rate — insurance, or another branch.",
+          ar: "حاجة كمان: التابات اللي فوق. كل تاب قائمة أسعار — أسعار العيادة الأول، وبعدها كل شركة. القائمة التانية هي اللي بتخلي نفس العلاجات تتحاسب بسعر مختلف — تأمين، أو فرع تاني.",
         },
       },
       {
@@ -716,8 +716,8 @@ export const TUTORIALS: Tutorial[] = [
         advanceOn: "next",
         optional: true,
         text: {
-          en: "New list creates one, with its own price for every treatment. Start it as a copy of a list you already have and change only what differs.",
-          ar: "زرار قائمة جديدة بيعملها، بسعرها الخاص لكل علاج. ابدأها كنسخة من قائمة موجودة وعدّل اللي مختلف بس.",
+          en: "+ New list, at the end of the tabs, creates one with its own price for every treatment. Start it as a copy of a list you already have and change only what differs.",
+          ar: "زرار + قائمة جديدة، في آخر التابات، بيعمل قائمة بسعرها الخاص لكل علاج. ابدأها كنسخة من قائمة موجودة وعدّل اللي مختلف بس.",
         },
       },
     ],
