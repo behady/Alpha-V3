@@ -82,7 +82,7 @@ Each part is committed and reviewed on its own; nothing is pushed without the ow
 |---|---|
 | WhatsApp bot registers a patient (`respond.ts`) | "Meta ads" + the chat's ad when the chat started from an ad, else "WhatsApp" |
 | Lead converted to patient (`leads.ts`) | the lead's source + its ad |
-| Chat → "save as patient" (`ChatsPanel.tsx`) | the chat's ad when it has one |
+| Chat → "save as patient" | *(no such door exists — ChatsPanel only links to an existing patient)* |
 | Online booking (`api/public/book`) | unchanged (its channel) |
 
 ### Data
@@ -113,7 +113,7 @@ money stays credited to that month forever.
 
 ### Lead → patient matching (first hit wins)
 1. `lead.patientId`.
-2. Same phone (digits only, last 10) on a patient.
+2. Same phone (`phoneMatchKey`: digits only, last 9) on a patient.
 3. Same ad click (`patients.adAttribution.clicks[].sourceId` / `ctwaClid`).
 
 ### The ladder (per group)
@@ -146,7 +146,9 @@ branch selected the cost columns show "—" with the note "ad cost is for the wh
 
 ### Who sees it
 - New permission **`marketing.analysis`** "See marketing analysis" / «عرض تحليل التسويق», in
-  `permissionsCatalog.ts`, off for everyone; Owner always passes. Toggled per person on the Team page.
+  `permissionsCatalog.ts`, off for everyone; **Owner and Admin always pass** (the app's rule for
+  every permission — and many clinic owners, e.g. DENT INN's, hold the Admin role). Toggled per
+  person on the Team page.
 - All three doors agree (see permission-enforcement-layers): menu/tab hidden, API refuses, data is
   in a rules-denied collection.
 - Staff with the existing Marketing permission but not this one see Follow-ups, Birthdays, Reviews
@@ -172,8 +174,8 @@ branch selected the cost columns show "—" with the note "ad cost is for the wh
   per day in `meta_ad_spend/{clinicId}__{YYYY-MM-DD}` (top-level, rules-denied).
 - **Joining**: by ad id — WhatsApp chats already carry it (`ad.sourceId`), lead-form leads gain
   `meta.adId`/`meta.campaignId` (webhook asks Graph for them once the token has `ads_read`).
-- **Currency**: the account currency is read from Meta. If it is not EGP, the clinic sets a rate in
-  Settings (e.g. 1 USD = 50 EGP) in `settings/marketing_analysis.currencyRate`; every figure is shown
+- **Currency**: the account currency is read from Meta. If it is not EGP, an admin sets a rate right
+  in the warning on the Analysis tab (e.g. 1 USD = 50 EGP) in `settings/marketing_analysis.currencyRate`; every figure is shown
   in EGP. Until a rate is set, cost shows in the account's currency with a warning.
 - **Not connected**: the page still works — campaign = ad name, cost = hand-typed spend.
 
