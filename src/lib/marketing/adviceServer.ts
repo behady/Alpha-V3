@@ -7,9 +7,10 @@
  *   `update()` — the summary the nightly rebuild wrote is never touched, and a month with no doc gets
  *   none. Plus one `logAiCreditUsage` row per advice written.
  *
- * OUTCOMES
+ * OUTCOMES (which one is decided by `nextAdviceStep`, before any call)
  *   written    new advice stored, `advicePaused` removed, the credits logged.
- *   unchanged  the advice on the doc was written for these same numbers: no call.
+ *   unchanged  no call: the advice on the doc was written for these same numbers, or the month has
+ *              nobody and no spend, or (`verdict`) last month's final verdict is already written.
  *   paused     no key (`no_key`), or the key was refused / the account is out of credit
  *              (`no_credit`): `advicePaused` set, the last advice kept.
  *   failed     anything else — a refusal, an unreadable reply, a network or server error, no month
@@ -21,6 +22,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { FieldValue, type DocumentSnapshot } from "firebase-admin/firestore";
 import { logAiCreditUsage, type AiTokenUsage } from "../aiCreditLog";
+import { cairoInstant } from "../callReminders";
 import { adminDb } from "../firebaseAdmin";
 import { reportServerError } from "../server/reportError";
 import { usageDay } from "../usage";
@@ -29,9 +31,12 @@ import {
   adviceHash,
   adviceInput,
   adviceRequest,
+  nextMonthStart,
+  nothingToAdvise,
   parseAdvice,
   replyText,
   type Advice,
+  type AdviceInput,
   type AdvicePaused,
   type HistoryMonth,
 } from "./advice";
@@ -47,15 +52,66 @@ export type AdviceOutcome = "written" | "unchanged" | "paused" | "failed";
 type MonthDoc = MonthAnalysis & { advice?: Advice; advicePaused?: AdvicePaused };
 
 /**
- * The months the nightly advice job writes on Cairo day `today` (YYYY-MM-DD): this month, only when
- * its numbers changed; and on the 1st, first, last month's final verdict, written fresh (`force`).
+ * One month for the advice job. `verdict`: last month's final verdict — asked even with the same
+ * numbers, until advice written after the month ended exists. `force`: asked even with the same numbers.
  */
-export function adviceMonths(today: string): Array<{ month: string; force: boolean }> {
+export type AdviceMonth = { month: string; force: boolean; verdict: boolean };
+
+/** On days 1 to 3 of a month (Cairo) the job also writes last month's verdict, so a failed night is retried. */
+export const VERDICT_DAYS = 3;
+
+/**
+ * The months the nightly advice job writes on Cairo day `today` (YYYY-MM-DD): this month, only when
+ * its numbers changed; and on days 1–3, first, last month's final verdict.
+ */
+export function adviceMonths(today: string): AdviceMonth[] {
   const month = today.slice(0, 7);
-  const months: Array<{ month: string; force: boolean }> = [];
-  if (today.slice(8, 10) === "01") months.push({ month: monthsEndingAt(month, 2)[0], force: true });
-  months.push({ month, force: false });
+  const day = Number(today.slice(8, 10));
+  const months: AdviceMonth[] = [];
+  if (day >= 1 && day <= VERDICT_DAYS) months.push({ month: monthsEndingAt(month, 2)[0], force: false, verdict: true });
+  months.push({ month, force: false, verdict: false });
   return months;
+}
+
+/**
+ * The advice route's query → the clinic (null = every clinic) and the months to write. Without
+ * `month`: the Cairo day's months. `?clinicId=…&month=YYYY-MM` writes that one month of that one
+ * clinic, and `&force=1` redoes it even with the same numbers.
+ */
+export function adviceRunFromQuery(
+  params: URLSearchParams,
+  today: string,
+): { clinicId: string | null; months: AdviceMonth[] } | { error: string } {
+  const clinicId = params.get("clinicId")?.trim() || null;
+  const month = params.get("month")?.trim();
+  if (!month) return { clinicId, months: adviceMonths(today) };
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return { error: "month must be YYYY-MM" };
+  if (!clinicId) return { error: "month needs clinicId" };
+  return { clinicId, months: [{ month, force: params.get("force") === "1", verdict: false }] };
+}
+
+/** The instant `month` (YYYY-MM) ends in Cairo: 00:00 on the 1st of the next month. */
+export function monthEndMs(month: string): number {
+  return cairoInstant(nextMonthStart(month), "00:00").getTime();
+}
+
+export type AdviceStep = "nothing_to_advise" | "verdict_done" | "no_key" | "same_numbers" | "ask";
+
+/** What writeAdvice does with a month, decided before any paid call. */
+export function nextAdviceStep(a: {
+  month: string;
+  stored: Pick<Advice, "inputHash" | "writtenAt"> | undefined;
+  input: AdviceInput;
+  inputHash: string;
+  hasKey: boolean;
+  force: boolean;
+  verdict: boolean;
+}): AdviceStep {
+  if (nothingToAdvise(a.input)) return "nothing_to_advise";
+  if (a.verdict && a.stored && a.stored.writtenAt >= monthEndMs(a.month)) return "verdict_done";
+  if (!a.hasKey) return "no_key";
+  if (!a.force && !a.verdict && a.stored?.inputHash === a.inputHash) return "same_numbers";
+  return "ask";
 }
 
 /**
@@ -99,15 +155,14 @@ function tokenUsage(message: Anthropic.Beta.BetaMessage): AiTokenUsage {
   };
 }
 
+type WriteOptions = { force?: boolean; verdict?: boolean; now: number };
+
 /**
  * Writes the AI advice for `month` (YYYY-MM) of one clinic. Asks Claude only when the numbers
- * changed since the advice on the doc was written, or with `force`. `now` decides today (Cairo).
+ * changed since the advice on the doc was written, with `force`, or (`verdict`) while no advice
+ * written after the month ended exists. `now` decides today (Cairo) and is the advice's `writtenAt`.
  */
-export async function writeAdvice(
-  clinicId: string,
-  month: string,
-  opts: { force?: boolean; now: number },
-): Promise<AdviceOutcome> {
+export async function writeAdvice(clinicId: string, month: string, opts: WriteOptions): Promise<AdviceOutcome> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim() || "";
   try {
     return await advise(clinicId, month, opts, apiKey);
@@ -117,26 +172,36 @@ export async function writeAdvice(
   }
 }
 
-async function advise(clinicId: string, month: string, opts: { force?: boolean; now: number }, apiKey: string): Promise<AdviceOutcome> {
+async function advise(clinicId: string, month: string, opts: WriteOptions, apiKey: string): Promise<AdviceOutcome> {
   const db = adminDb();
   const ref = (m: string) => db.collection(ANALYSIS_COLLECTION).doc(analysisDocId(clinicId, m));
   const before = monthsEndingAt(month, ADVICE_HISTORY_MONTHS + 1).slice(0, -1);
   const [snap, past] = await Promise.all([
     ref(month).get(),
-    db.getAll(...before.map(ref), { fieldMask: ["month", "all.totals"] }),
+    // `all.sources` for the day each ad was first seen (adviceInput); its patient lists never reach Claude.
+    db.getAll(...before.map(ref), { fieldMask: ["month", "all.totals", "all.sources"] }),
   ]);
   const doc = snap.data() as MonthDoc | undefined;
   if (!doc?.all) throw new Error("No month summary to advise on");
 
-  if (!apiKey) {
-    await pause(snap, doc, "no_key");
-    return "paused";
-  }
-
   const history = past.map((d) => d.data()).filter((d): d is HistoryMonth => typeof d?.month === "string" && Boolean(d.all?.totals));
   const input = adviceInput(doc, history, usageDay(new Date(opts.now)));
   const inputHash = adviceHash(input);
-  if (!opts.force && doc.advice?.inputHash === inputHash) {
+  const step = nextAdviceStep({
+    month,
+    stored: doc.advice,
+    input,
+    inputHash,
+    hasKey: Boolean(apiKey),
+    force: opts.force === true,
+    verdict: opts.verdict === true,
+  });
+  if (step === "nothing_to_advise" || step === "verdict_done") return "unchanged";
+  if (step === "no_key") {
+    await pause(snap, doc, "no_key");
+    return "paused";
+  }
+  if (step === "same_numbers") {
     // The advice on the doc is for these very numbers, so a pause noted on an earlier night no longer applies.
     if (doc.advicePaused !== undefined) await snap.ref.update({ advicePaused: FieldValue.delete() });
     return "unchanged";
@@ -145,7 +210,7 @@ async function advise(clinicId: string, month: string, opts: { force?: boolean; 
   const model = process.env.MARKETING_AI_MODEL?.trim() || DEFAULT_MARKETING_AI_MODEL;
   let message: Anthropic.Beta.BetaMessage;
   try {
-    message = await new Anthropic({ apiKey }).beta.messages.create(adviceRequest(model, input));
+    message = await new Anthropic({ apiKey, timeout: 180_000, maxRetries: 2 }).beta.messages.create(adviceRequest(model, input));
   } catch (error) {
     const paused = pauseReasonOf(error);
     if (!paused) throw error;

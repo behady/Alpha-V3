@@ -3,7 +3,7 @@ import { requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { settleWithLimit } from "@/lib/automation/settleWithLimit";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
-import { adviceMonths, writeAdvice, type AdviceOutcome } from "@/lib/marketing/adviceServer";
+import { adviceRunFromQuery, writeAdvice, type AdviceMonth, type AdviceOutcome } from "@/lib/marketing/adviceServer";
 import { reportServerError } from "@/lib/server/reportError";
 import { usageDay } from "@/lib/usage";
 
@@ -16,10 +16,12 @@ export const maxDuration = 800;
  * month summaries that rebuild wrote.
  *
  * For every active clinic with the marketing add-on unlocked (`clinicHasFeature(…, "marketingText")`,
- * the page's own rule): this month's advice when its numbers changed, and on the 1st (Cairo) last
- * month's final verdict first. One advice takes Claude 30–60 s, so clinics run 3 at a time.
+ * the page's own rule): this month's advice when its numbers changed, and on days 1–3 (Cairo) first
+ * last month's final verdict, until one written after that month ended exists. One advice takes
+ * Claude 30–60 s, so clinics run 3 at a time.
  *
- * `?clinicId=` runs one clinic only. One clinic's failure is reported and the rest still run.
+ * `?clinicId=` runs one clinic only; `?clinicId=…&month=YYYY-MM&force=1` redoes that one month.
+ * One clinic's failure is reported and the rest still run.
  */
 
 /** Clinics advised at once: enough to finish in time, few enough for the API's rate limits. */
@@ -39,14 +41,14 @@ function isCronAuthorized(request: Request): boolean {
   return (request.headers.get("authorization") || "") === `Bearer ${secret}`;
 }
 
-async function adviseClinic(clinicId: string, months: Array<{ month: string; force: boolean }>, now: number): Promise<ClinicResult> {
+async function adviseClinic(clinicId: string, months: AdviceMonth[], now: number): Promise<ClinicResult> {
   const result: ClinicResult = { clinicId, unlocked: false, advice: {} };
   try {
     // The same rule as the page, the API and the rebuild (plan default, then the clinic's own switch).
     result.unlocked = await clinicHasFeature(clinicId, "marketingText");
     if (!result.unlocked) return result;
-    // One after another: on the 1st the final verdict goes first. writeAdvice reports its own errors.
-    for (const { month, force } of months) result.advice[month] = await writeAdvice(clinicId, month, { force, now });
+    // One after another: last month's verdict goes first. writeAdvice reports its own errors.
+    for (const { month, force, verdict } of months) result.advice[month] = await writeAdvice(clinicId, month, { force, verdict, now });
   } catch (error) {
     reportServerError("Marketing advice failed:", error, { clinicId });
     result.error = error instanceof Error ? error.message : "Unknown error";
@@ -61,11 +63,11 @@ export async function GET(request: Request) {
       if (!authz.ok) return authz.response;
     }
     const now = Date.now();
-    const months = adviceMonths(usageDay(new Date(now)));
-    const only = new URL(request.url).searchParams.get("clinicId")?.trim();
+    const run = adviceRunFromQuery(new URL(request.url).searchParams, usageDay(new Date(now)));
+    if ("error" in run) return NextResponse.json({ ok: false, error: run.error }, { status: 400 });
     // forEachActiveClinic is the one place that decides which clinics are active; here it only lists them.
-    const clinicIds = only ? [only] : (await forEachActiveClinic(async (clinicId) => clinicId)).map((c) => c.clinicId);
-    const settled = await settleWithLimit(clinicIds, CLINICS_AT_ONCE, (clinicId) => adviseClinic(clinicId, months, now));
+    const clinicIds = run.clinicId ? [run.clinicId] : (await forEachActiveClinic(async (clinicId) => clinicId)).map((c) => c.clinicId);
+    const settled = await settleWithLimit(clinicIds, CLINICS_AT_ONCE, (clinicId) => adviseClinic(clinicId, run.months, now));
     const clinics: ClinicResult[] = settled.map((s, i) =>
       s.status === "fulfilled"
         ? s.value

@@ -3,9 +3,10 @@
  * its reply. adviceServer.ts makes the call and stores the result on the month doc.
  *
  * WHAT CLAUDE IS SHOWN: the whole-clinic slice of one month (no branches), every line picked field by
- * field so no patient list, name, id or phone can ride along, each ad flagged `tooEarly`, and the
- * totals of the 6 months before. No build time and no day count: the hash of this input decides
- * whether the nightly job asks again, so it changes only when a number (or a too-early flag) does.
+ * field so no patient list, name, id or phone can ride along, each ad flagged `tooEarly` (its days
+ * counted from the first day it was seen in this month or any month before), and the totals of the 6
+ * months before. No build time and no day count: the hash of this input decides whether the nightly
+ * job asks again, so it changes only when a number (or a too-early flag) does.
  *
  * Server-only (node:crypto). The page imports its types with `import type`.
  */
@@ -54,14 +55,17 @@ export type AdviceInput = {
   history: Array<{ month: string; totals: Ladder }>;
 };
 
-/** Only these fields of a past month are read (adviceServer loads no more). */
-export type HistoryMonth = { month: string; all: { totals: Ladder } };
+/**
+ * Only these fields of a past month are read (adviceServer loads no more): its totals, and its ad
+ * lines for the day each ad was first seen. Without `sources`, only this month's first days are known.
+ */
+export type HistoryMonth = { month: string; all: { totals: Ladder; sources?: SourceLine[] } };
 
 const DAY_MS = 86_400_000;
 const dayMs = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 
 /** "2026-12-01" for "2026-11". */
-function nextMonthStart(month: string): string {
+export function nextMonthStart(month: string): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
 }
@@ -77,16 +81,39 @@ function daysRunning(firstSeen: string, month: string, today: string): number {
   return Number.isFinite(days) && days > 0 ? days : 0;
 }
 
+/** Ad key → the earliest day it was seen in any of these months. */
+function firstSeenByAd(months: HistoryMonth[]): Map<string, string> {
+  const earliest = new Map<string, string>();
+  for (const m of months) {
+    for (const s of m.all.sources ?? []) {
+      for (const c of s.campaigns ?? []) {
+        for (const a of c.ads ?? []) {
+          const seen = earliest.get(a.key);
+          if (a.key && a.firstSeen && (!seen || a.firstSeen < seen)) earliest.set(a.key, a.firstSeen);
+        }
+      }
+    }
+  }
+  return earliest;
+}
+
 /** What Claude is shown for `current` (YYYY-MM) on Cairo day `today`, with the months before it from `history`. */
 export function adviceInput(current: MonthAnalysis, history: HistoryMonth[], today: string): AdviceInput {
   const { month } = current;
-  const ad = (a: AdLine): AdviceAd => ({
-    ...(a.adId ? { adId: a.adId } : {}),
-    name: a.name,
-    firstSeen: a.firstSeen,
-    ladder: a.ladder,
-    tooEarly: a.ladder.people < TOO_EARLY_PEOPLE || daysRunning(a.firstSeen, month, today) < TOO_EARLY_DAYS,
-  });
+  const earlier = history.filter((h) => h.month < month);
+  // An ad that already ran last month is not new this month: its days count from the first day ever seen.
+  const seenBefore = firstSeenByAd(earlier);
+  const ad = (a: AdLine): AdviceAd => {
+    const before = seenBefore.get(a.key);
+    const firstSeen = before && (!a.firstSeen || before < a.firstSeen) ? before : a.firstSeen;
+    return {
+      ...(a.adId ? { adId: a.adId } : {}),
+      name: a.name,
+      firstSeen,
+      ladder: a.ladder,
+      tooEarly: a.ladder.people < TOO_EARLY_PEOPLE || daysRunning(firstSeen, month, today) < TOO_EARLY_DAYS,
+    };
+  };
   const account = current.currency.account?.trim() || null;
   const foreign = account !== null && account.toUpperCase() !== "EGP" && current.currency.rate === null;
   return {
@@ -103,12 +130,17 @@ export function adviceInput(current: MonthAnalysis, history: HistoryMonth[], tod
       ladder: s.ladder,
       campaigns: s.campaigns.map((c) => ({ name: c.name, ladder: c.ladder, ads: c.ads.map(ad) })),
     })),
-    history: history
-      .filter((h) => h.month < month)
+    history: earlier
       .sort((a, b) => (a.month < b.month ? -1 : 1))
       .slice(-ADVICE_HISTORY_MONTHS)
       .map((h) => ({ month: h.month, totals: h.all.totals })),
   };
+}
+
+/** No people at all (new or returning) and no spend: there is nothing for Claude to say, so no paid call. */
+export function nothingToAdvise(input: AdviceInput): boolean {
+  const spend = input.totals.spend;
+  return input.totals.people === 0 && input.returning.people === 0 && !(spend !== null && spend > 0);
 }
 
 /** JSON with every object's keys sorted, so the same numbers always give the same text. */
@@ -165,13 +197,14 @@ Rules:
 - An ad marked "tooEarly": true has fewer than 20 people or has run fewer than 14 days. Say it is too early to judge that ad; do not advise stopping or growing it.
 - A missing cost is "spend": null. Never guess it, and never call an ad cheap or free because its cost is missing.
 - "money" is everything those patients paid so far, in EGP — not only this month; it keeps growing as they keep paying.
+- Because money is everything a month's people have paid so far, older months have had longer to pay and naturally show more money. Do not call a newer month's lower money a drop for that reason alone.
 - Spend is in "spendCurrency". If that is not EGP, do not compare spend with money.
 - If "monthFinished" is false the month is still running: its numbers are so far, not a whole month.
 
 How to read the input:
 - Each "ladder" counts people who reached each step or a later one: people → talkedBack → booked → came → paid. "hot", "warm" and "cold" are how promising the people looked, not steps.
 - "totals" and "sources" hold new people only. "returning" holds people who were already patients; they are not in the totals.
-- "sources" go source → campaigns → ads. "Ad not known" holds Meta ads people whose ad is not known.
+- "sources" go source → campaigns → ads. "Ad not known" holds Meta ads people whose ad is not known. An ad's "firstSeen" is the first day it was seen, this month or before.
 - "newPatients" is how many new people became patients; "unknownSource" is how many of them have no source written.
 - "history" is the totals of the months before, oldest first.
 

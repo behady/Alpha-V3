@@ -15,6 +15,7 @@ import {
   adviceHash,
   adviceInput,
   adviceRequest,
+  nothingToAdvise,
   parseAdvice,
   replyText,
   type AdviceInput,
@@ -22,7 +23,7 @@ import {
 import { buildMonthAnalysis } from "../src/lib/marketing/analysis";
 import type { MonthAnalysis, Person } from "../src/lib/marketing/analysisTypes";
 import { settleWithLimit } from "../src/lib/automation/settleWithLimit";
-import { adviceMonths, pauseReasonOf, withoutSecret } from "../src/lib/marketing/adviceServer";
+import { adviceMonths, adviceRunFromQuery, nextAdviceStep, pauseReasonOf, withoutSecret } from "../src/lib/marketing/adviceServer";
 import type { ReferralAd } from "../src/lib/marketing/patientSource";
 import { usageDay } from "../src/lib/usage";
 
@@ -155,6 +156,33 @@ eq(adOf(adviceInput(november, history, "2026-12-30"), IMPLANT.id)?.tooEarly, tru
 eq(midMonth.monthFinished, false, "on 21 Nov, November is not finished");
 eq(adviceInput(november, history, "2026-12-01").monthFinished, true, "on 1 Dec, November is finished");
 
+// An ad that already ran last month counts its days from the first day it was ever seen (same ad key).
+const ORTHO = { id: "120200000000000040", name: "Ortho offer" };
+const orthoPeople = [person({ ad: ORTHO, day: "2026-10-20" }), ...Array.from({ length: 25 }, () => person({ ad: ORTHO, day: "2026-11-01" }))];
+const ortho = (month: string) => build(month, { people: orthoPeople });
+const orthoNov = adviceInput(ortho("2026-11"), [ortho("2026-10")], "2026-11-03");
+eq(adOf(orthoNov, ORTHO.id)?.ladder.people, 25, "the ortho ad has 25 people in November");
+eq(adOf(orthoNov, ORTHO.id)?.tooEarly, false, "first seen 20 Oct in October's summary: 14 days by 3 Nov, not too early");
+eq(adOf(orthoNov, ORTHO.id)?.firstSeen, "2026-10-20", "Claude is told the day the ad was first seen, not only this month's");
+eq(adOf(adviceInput(ortho("2026-11"), [ortho("2026-10")], "2026-11-02"), ORTHO.id)?.tooEarly, true, "13 days since 20 Oct: still too early");
+eq(adOf(adviceInput(ortho("2026-11"), [], "2026-11-03"), ORTHO.id)?.tooEarly, true, "without October it looks 2 days old: too early");
+eq(
+  adOf(adviceInput(ortho("2026-11"), [{ month: "2026-10", all: { totals: ortho("2026-10").all.totals } }], "2026-11-03"), ORTHO.id)?.tooEarly,
+  true,
+  "a history month without its ad lines is read safely (only this month's first day is known)",
+);
+eq(adOf(adviceInput(ortho("2026-10"), [ortho("2026-11")], "2026-10-25"), ORTHO.id)?.firstSeen, "2026-10-20", "a later month never moves an ad's first day");
+
+// --- 3b. Nothing to advise: no people at all and no spend --------------------------------------------
+const emptyMonth = (over: Partial<Args> = {}) => adviceInput(build("2026-11", { people: [], ...over }), [], "2026-11-21");
+const zeroSpend = { day: "2026-11-03", adId: "A1", adName: "Ad one", campaignId: "C1", campaignName: "Summer" };
+eq(nothingToAdvise(emptyMonth()), true, "no people and no spend: nothing to advise");
+eq(nothingToAdvise(emptyMonth({ spend: [{ ...zeroSpend, spend: 0 }] })), true, "a spend of 0 is no spend");
+eq(nothingToAdvise(emptyMonth({ spend: [{ ...zeroSpend, spend: 500 }] })), false, "money spent with nobody to show for it is worth advice");
+eq(nothingToAdvise(emptyMonth({ people: [person({ source: "Walk-in", day: "2026-11-05", returning: true })] })), false, "returning people alone are worth advice");
+eq(nothingToAdvise(emptyMonth({ people: [person({ source: "Walk-in", day: "2026-11-05" })] })), false, "one new person is worth advice");
+eq(nothingToAdvise(midMonth), false, "a busy month is worth advice");
+
 // --- 4. History: the 6 months before, oldest first, totals only -----------------------------------
 eq(midMonth.history.map((h) => h.month), ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"], "6 months before November, oldest first; later months are left out");
 eq(midMonth.history[5], { month: "2026-10", totals: october.all.totals }, "a history month is its month and totals");
@@ -235,7 +263,19 @@ for (const list of ["happened", "actions", "warnings"]) {
 }
 ok(!keysDeep(ADVICE_SCHEMA).has("maxItems"), "no maxItems: the API answers 400 to it (the caps live in parseAdvice)");
 
-for (const rule of [/marketing analyst/i, /Egyptian Arabic/, /plain English/, /only numbers/i, /tooEarly/, /too early to judge/i, /spend.*null/i, /paid so far/i, /one idea/i]) {
+for (const rule of [
+  /marketing analyst/i,
+  /Egyptian Arabic/,
+  /plain English/,
+  /only numbers/i,
+  /tooEarly/,
+  /too early to judge/i,
+  /spend.*null/i,
+  /paid so far/i,
+  /older months have had longer to pay/i,
+  /do not call a newer month's lower money a drop/i,
+  /one idea/i,
+]) {
   ok(rule.test(ADVICE_SYSTEM_PROMPT), `the prompt says: ${rule}`);
 }
 
@@ -275,20 +315,54 @@ ok(safe.message.includes("failed"), "the rest of the message is kept");
 ok(!withoutSecret("plain text " + secret, secret).message.includes(secret), "a thrown string is cleaned too");
 const serverSource = readFileSync(join(process.cwd(), "src/lib/marketing/adviceServer.ts"), "utf8");
 ok(!/console\.\w+\([^)]*apiKey/.test(serverSource), "no console line prints the key");
+ok(/new Anthropic\(\{ apiKey, timeout: 180_000, maxRetries: 2 \}\)/.test(serverSource), "the client waits 180 s per try and retries twice");
 
 // --- 11. The advice cron: which months, on which Cairo day ------------------------------------------
-eq(adviceMonths("2026-11-21"), [{ month: "2026-11", force: false }], "a normal day: this month, and only if its numbers changed");
-eq(
-  adviceMonths("2026-12-01"),
-  [{ month: "2026-11", force: true }, { month: "2026-12", force: false }],
-  "the 1st: last month's final verdict first (forced), then the new month",
-);
-eq(adviceMonths("2027-01-01"), [{ month: "2026-12", force: true }, { month: "2027-01", force: false }], "1 January: the verdict is last December's");
-eq(adviceMonths("2026-01-15"), [{ month: "2026-01", force: false }], "January is month 01, not the 1st of a month");
-eq(adviceMonths("2026-12-10"), [{ month: "2026-12", force: false }], "the 10th is not the 1st");
+const thisMonth = (month: string) => ({ month, force: false, verdict: false });
+const verdictOf = (month: string) => ({ month, force: false, verdict: true });
+eq(adviceMonths("2026-11-21"), [thisMonth("2026-11")], "a normal day: this month, and only if its numbers changed");
+eq(adviceMonths("2026-12-01"), [verdictOf("2026-11"), thisMonth("2026-12")], "the 1st: last month's final verdict first, then the new month");
+eq(adviceMonths("2026-12-02"), [verdictOf("2026-11"), thisMonth("2026-12")], "the 2nd: the verdict again, in case the 1st failed");
+eq(adviceMonths("2026-12-03"), [verdictOf("2026-11"), thisMonth("2026-12")], "the 3rd: the verdict a last time");
+eq(adviceMonths("2026-12-04"), [thisMonth("2026-12")], "the 4th: never the verdict");
+eq(adviceMonths("2027-01-01"), [verdictOf("2026-12"), thisMonth("2027-01")], "1 January: the verdict is last December's");
+eq(adviceMonths("2026-01-15"), [thisMonth("2026-01")], "January is month 01, not the 1st of a month");
+eq(adviceMonths("2026-12-10"), [thisMonth("2026-12")], "the 10th is not the 1st");
+eq(adviceMonths("2026-12-31"), [thisMonth("2026-12")], "the 31st is not the 1st");
 // The cron fires at 00:40 UTC; the day is Cairo's (UTC+2 in winter, +3 in summer).
 eq(adviceMonths(usageDay(new Date("2026-11-30T22:40:00Z"))).map((m) => m.month), ["2026-11", "2026-12"], "00:40 Cairo on 1 Dec (still 30 Nov in UTC) is the 1st");
-eq(adviceMonths(usageDay(new Date("2026-12-01T22:30:00Z"))).map((m) => m.month), ["2026-12"], "00:30 Cairo on 2 Dec (still 1 Dec in UTC) is not");
+eq(adviceMonths(usageDay(new Date("2026-12-03T22:30:00Z"))).map((m) => m.month), ["2026-12"], "00:30 Cairo on 4 Dec (still 3 Dec in UTC) is the 4th");
+
+// --- 11b. What writeAdvice does with a month: skip, pause, or ask Claude -------------------------------
+// November ends at 00:00 Cairo on 1 Dec = 22:00 UTC on 30 Nov.
+const novemberEnd = Date.parse("2026-11-30T22:00:00Z");
+const step = (over: Partial<Parameters<typeof nextAdviceStep>[0]> = {}) =>
+  nextAdviceStep({ month: "2026-11", stored: undefined, input: midMonth, inputHash: hash, hasKey: true, force: false, verdict: false, ...over });
+for (const day of ["2026-12-01", "2026-12-02", "2026-12-03"]) {
+  const [verdict] = adviceMonths(day);
+  eq(verdict, verdictOf("2026-11"), `${day}: November's verdict is on the list`);
+  eq(step({ ...verdict, stored: { inputHash: hash, writtenAt: novemberEnd - 1 } }), "ask", `${day}: advice written before November ended is redone, even with the same numbers`);
+  eq(step({ ...verdict, stored: undefined }), "ask", `${day}: no advice at all is written`);
+  eq(step({ ...verdict, stored: { inputHash: "older", writtenAt: novemberEnd } }), "verdict_done", `${day}: advice written after November ended is the verdict, skipped`);
+}
+eq(step({ verdict: true, stored: { inputHash: "x", writtenAt: novemberEnd }, hasKey: false }), "verdict_done", "a finished verdict is not marked paused when the key is gone");
+eq(step({ stored: { inputHash: hash, writtenAt: 1 } }), "same_numbers", "same numbers, not forced: no call");
+eq(step({ stored: { inputHash: "older", writtenAt: 1 } }), "ask", "new numbers: ask");
+eq(step({ stored: { inputHash: hash, writtenAt: 1 }, force: true }), "ask", "forced: ask even with the same numbers");
+eq(step({ hasKey: false }), "no_key", "no key: paused");
+eq(step({ hasKey: false, stored: { inputHash: hash, writtenAt: 1 } }), "no_key", "no key wins over same numbers (as before)");
+eq(step({ input: emptyMonth(), force: true }), "nothing_to_advise", "an empty month is never sent, even forced");
+eq(step({ input: emptyMonth(), hasKey: false }), "nothing_to_advise", "an empty month is not marked paused either");
+
+// --- 11c. The route's query: ?clinicId=, and ?month=&force=1 to redo one month -------------------------
+const query = (q: string) => adviceRunFromQuery(new URLSearchParams(q), "2026-12-02");
+eq(query(""), { clinicId: null, months: adviceMonths("2026-12-02") }, "no query: every clinic, the Cairo day's months");
+eq(query("clinicId=abc"), { clinicId: "abc", months: adviceMonths("2026-12-02") }, "one clinic, the Cairo day's months");
+eq(query("clinicId=abc&month=2026-10&force=1"), { clinicId: "abc", months: [{ month: "2026-10", force: true, verdict: false }] }, "one clinic, one month, redone");
+eq(query("clinicId=abc&month=2026-10"), { clinicId: "abc", months: [thisMonth("2026-10")] }, "one month without force: only if its numbers changed");
+ok("error" in query("month=2026-10&force=1"), "a month needs a clinic");
+ok("error" in query("clinicId=abc&month=2026-13"), "month 13 is refused");
+ok("error" in query("clinicId=abc&month=October"), "a month that is not YYYY-MM is refused");
 
 // --- 12. The clinic pool: at most 3 at once, and one clinic's error stops nobody ----------------------
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -322,9 +396,13 @@ const adviceRoute = readFileSync(join(process.cwd(), "src/app/api/automation/mar
 const rebuildRoute = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-analysis/route.ts"), "utf8");
 ok(/const CLINICS_AT_ONCE = 3;/.test(adviceRoute) && /settleWithLimit\(clinicIds, CLINICS_AT_ONCE,/.test(adviceRoute), "the advice cron runs at most 3 clinics at once");
 ok(/clinicHasFeature\(clinicId, "marketingText"\)/.test(adviceRoute), "only clinics with the add-on unlocked get advice");
-ok(/adviceMonths\(usageDay\(new Date\(now\)\)\)/.test(adviceRoute) && /writeAdvice\(clinicId, month, \{ force, now \}\)/.test(adviceRoute), "each clinic gets the months of the Cairo day");
+ok(
+  /adviceRunFromQuery\(new URL\(request\.url\)\.searchParams, usageDay\(new Date\(now\)\)\)/.test(adviceRoute) &&
+    /writeAdvice\(clinicId, month, \{ force, verdict, now \}\)/.test(adviceRoute),
+  "each clinic gets the months of the Cairo day (or the one asked for)",
+);
+ok(/status: 400/.test(adviceRoute), "a bad ?month= is a 400");
 ok(/isCronAuthorized\(request\)/.test(adviceRoute) && /requireSuperAdmin\(request\)/.test(adviceRoute), "cron secret, else a superadmin");
-ok(/searchParams\.get\("clinicId"\)/.test(adviceRoute), "?clinicId= runs one clinic");
 ok(/export const maxDuration = 800;/.test(adviceRoute) && /export const maxDuration = 800;/.test(rebuildRoute), "both marketing crons may run 800 s");
 ok(!/writeAdvice/.test(rebuildRoute), "the rebuild cron no longer writes advice");
 const crons = (JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as { crons: Array<{ path: string; schedule: string }> }).crons;
