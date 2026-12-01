@@ -6,8 +6,9 @@
  * WHAT IS READ (every query `select()`-ed to the fields used)
  *   leads created since the first day; every patient; appointments and ledger rows dated since then;
  *   chats that moved since then OR came from an ad since then (a chat can carry its ad without a
- *   `lastMessageAt`); Meta spend days (`meta_ad_spend`, by document id — no composite index), the
- *   hand-typed spend docs, the currency rate and the clinic's connected ad accounts.
+ *   `lastMessageAt`); Meta spend days (`meta_ad_spend`, by document id — no composite index — and
+ *   only while an ad account is connected), the hand-typed spend docs, the currency rate and the
+ *   clinic's connected ad accounts.
  *
  * WHAT IS WRITTEN
  *   `marketing_analysis/{clinicId}__{YYYY-MM}` (top-level, absent from firestore.rules, so no browser
@@ -230,6 +231,30 @@ export function spendRowsFrom(d: DocumentData): SpendRow[] {
   return rows;
 }
 
+/** A `meta_ad_accounts` doc that is connected now. */
+const accountEnabled = (a: DocumentData): boolean => a.enabled === true;
+
+/**
+ * The Meta side of the analysis, from the clinic's `meta_ad_accounts` docs and its `meta_ad_spend`
+ * day docs (oldest first). With no enabled account — never connected, or disconnected — the stored
+ * days are not used (Ruling 56), so a disconnected account's old spend never shows; typed-in spend
+ * is apart and still counts. `account` is the connected account's currency, else the newest day's.
+ */
+export function metaSpendFrom(
+  accounts: DocumentData[],
+  spendDays: DocumentData[],
+): { spend: SpendRow[]; account: string | null; metaConnected: boolean } {
+  const enabled = accounts.filter(accountEnabled);
+  if (enabled.length === 0) return { spend: [], account: null, metaConnected: false };
+  const spend: SpendRow[] = [];
+  let dayCurrency = "";
+  for (const d of spendDays) {
+    spend.push(...spendRowsFrom(d));
+    dayCurrency = text(d.currency) || dayCurrency;
+  }
+  return { spend, account: enabled.map((a) => text(a.currency)).find(Boolean) || dayCurrency || null, metaConnected: true };
+}
+
 /** A `spend-YYYY-MM` doc's `byChannel`: source → amount, keeping only real non-negative numbers. */
 export function manualSpendFrom(d: DocumentData): Record<string, number> {
   const by = record(d.byChannel);
@@ -289,6 +314,7 @@ export async function loadAnalysisInput(clinicId: string, fromDay: string): Prom
   const fromTs = Timestamp.fromMillis(fromMs);
   const [spendLow, spendHigh] = idRange(`${clinicId}__`, fromDay);
   const [typedLow, typedHigh] = idRange(SPEND_DOC_PREFIX, fromDay.slice(0, 7));
+  const accountsRead = db.collection(META_AD_ACCOUNTS_COLLECTION).where("clinicId", "==", clinicId).select("currency", "enabled").get();
 
   const [leads, patients, appointments, ledger, chatsMoved, chatsFromAds, spendDocs, manualDocs, settings, accounts] =
     await Promise.all([
@@ -302,11 +328,16 @@ export async function loadAnalysisInput(clinicId: string, fromDay: string): Prom
       col("ledger").where("date", ">=", dayMinus(fromDay, 1)).select("patientId", "type", "date", "status", "paid", "amount", "cost").get(),
       col("whatsapp_conversations").where("lastMessageAt", ">=", fromMs).select("ad", "adTypedAt", "outcome", "claimedPhone").get(),
       col("whatsapp_conversations").where("adAt", ">=", fromMs).select("ad", "adTypedAt", "outcome", "claimedPhone").get(),
-      // By document id, not `clinicId ==` + `day >=`: no composite index on a new collection.
-      db.collection(META_AD_SPEND_COLLECTION).where(FieldPath.documentId(), ">=", spendLow).where(FieldPath.documentId(), "<=", spendHigh).get(),
+      // Only while an ad account is connected (Ruling 56). By document id, not `clinicId ==` + `day >=`:
+      // no composite index on a new collection.
+      accountsRead.then((a) =>
+        a.docs.some((doc) => accountEnabled(doc.data()))
+          ? db.collection(META_AD_SPEND_COLLECTION).where(FieldPath.documentId(), ">=", spendLow).where(FieldPath.documentId(), "<=", spendHigh).get()
+          : null,
+      ),
       col("marketing_settings").where(FieldPath.documentId(), ">=", typedLow).where(FieldPath.documentId(), "<=", typedHigh).get(),
       adminClinicDoc(clinicId, "settings", "marketing_analysis").get(),
-      db.collection(META_AD_ACCOUNTS_COLLECTION).where("clinicId", "==", clinicId).select("currency", "enabled").get(),
+      accountsRead,
     ]);
 
   const chats = new Map<string, ConversationRow>();
@@ -320,14 +351,8 @@ export async function loadAnalysisInput(clinicId: string, fromDay: string): Prom
     conversations: [...chats.values()],
   };
 
-  const spend: SpendRow[] = [];
-  let spendCurrency = "";
-  // Document ids sort by day, so the last one read is the newest.
-  for (const doc of spendDocs.docs) {
-    const d = doc.data();
-    spend.push(...spendRowsFrom(d));
-    spendCurrency = text(d.currency) || spendCurrency;
-  }
+  // Document ids sort by day, so the spend days come oldest first.
+  const meta = metaSpendFrom(accounts.docs.map((doc) => doc.data()), spendDocs?.docs.map((doc) => doc.data()) ?? []);
 
   const manualSpend: Record<string, Record<string, number>> = {};
   for (const doc of manualDocs.docs) {
@@ -335,15 +360,10 @@ export async function loadAnalysisInput(clinicId: string, fromDay: string): Prom
     if (/^\d{4}-\d{2}$/.test(month)) manualSpend[month] = manualSpendFrom(doc.data());
   }
 
-  const enabled = accounts.docs.map((doc) => doc.data()).filter((a) => a.enabled === true);
   const rate = finite(settings.data()?.currencyRate);
-  const currency: Currency = {
-    // The connected account's currency; with none connected any more, the one its stored days were pulled in.
-    account: enabled.map((a) => text(a.currency)).find(Boolean) || spendCurrency || null,
-    rate: rate !== undefined && rate > 0 ? rate : null,
-  };
+  const currency: Currency = { account: meta.account, rate: rate !== undefined && rate > 0 ? rate : null };
 
-  return { input, spend, manualSpend, currency, metaConnected: enabled.length > 0 };
+  return { input, spend: meta.spend, manualSpend, currency, metaConnected: meta.metaConnected };
 }
 
 // --- Build and store -----------------------------------------------------------------------------

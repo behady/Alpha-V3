@@ -2,13 +2,14 @@
  * The drop-down under a patient an ad brought: every treatment, with what was paid against it and
  * what is left. Pure: the patient route loads the patient's ledger rows and hands them here.
  *
- *   - A treatment is a `procedure` row that is not deleted or cancelled. Its price is `cost`, else
- *     `amount` (the treatment total, never cash).
+ *   - A treatment is a `procedure` row that is not deleted or cancelled. Its price is `chargeAmount`:
+ *     the first of `cost` and `amount` that is a real figure (a placeholder 0 is skipped), never cash.
  *   - Paid = the live `payment` rows whose `procedureId` is that treatment (their money in `paid`,
  *     else `amount`). A `paid` on the procedure row itself is not added: it would count the same
  *     money as its payment row a second time.
  */
 import { parseLedgerProcedureDescription } from "../ledgerProcedureParse";
+import { chargeAmount } from "../paymentAllocation";
 
 /** `date` is YYYY-MM-DD; `tooth` is "16" or "14, 15", "" when none is written. */
 export type TreatmentRow = {
@@ -38,7 +39,7 @@ export function patientTreatmentRows(rows: Array<Record<string, unknown> & { id:
     .filter((row) => row.type === "procedure" && isLive(row))
     .map((row) => {
       const { procedureLine, teeth } = parseLedgerProcedureDescription(text(row.description));
-      const price = Number(row.cost ?? row.amount) || 0;
+      const price = chargeAmount({ cost: row.cost, amount: row.amount });
       const paid = round2(paidFor.get(row.id) ?? 0);
       return {
         date: text(row.date),

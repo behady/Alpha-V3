@@ -86,6 +86,16 @@ console.log("odd rows");
   eq(r.remaining, 450, "nothing paid: all of it remains");
 }
 {
+  // A placeholder `cost: 0` beside the real `amount` (chargeAmount: the first real figure wins).
+  const [r] = patientTreatmentRows([
+    { id: "W", type: "procedure", date: "2026-11-01", cost: 0, amount: 500 },
+    { id: "w1", type: "payment", procedureId: "W", paid: 200 },
+  ]);
+  eq(r.price, 500, "cost 0, amount 500: the price is 500, not 0");
+  eq(r.paid, 200, "the payment against it");
+  eq(r.remaining, 300, "500 − 200");
+}
+{
   const [r] = patientTreatmentRows([{ id: "Y", type: "procedure", date: "2026-11-01", cost: "abc" }]);
   eq(r.price, 0, "an unreadable price is 0");
 }

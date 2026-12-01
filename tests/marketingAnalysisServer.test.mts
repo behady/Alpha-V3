@@ -22,6 +22,7 @@ import {
   leadRowFrom,
   ledgerRowFrom,
   manualSpendFrom,
+  metaSpendFrom,
   monthsEndingAt,
   patientRowFrom,
   spendRowsFrom,
@@ -157,6 +158,44 @@ eq(
 eq(spendRowsFrom({ day: "2026-11-05" }), [], "a spend day with no ads");
 eq(manualSpendFrom({ byChannel: { "Meta ads": 5000, Google: "300", Flyers: -1, "": 9, "Walk-in": 0 } }), { "Meta ads": 5000, "Walk-in": 0 }, "typed spend: real non-negative numbers only");
 eq(manualSpendFrom({}), {}, "no byChannel");
+
+// Ruling 56: Meta spend days count only while the clinic has an enabled ad account.
+{
+  const days = [
+    { day: "2026-11-05", currency: "USD", ads: [{ adId: "A1", adName: "Implant", campaignId: "C1", campaignName: "Nov", spend: 10 }] },
+    { day: "2026-11-06", currency: "USD", ads: [{ adId: "A1", adName: "Implant", campaignId: "C1", campaignName: "Nov", spend: 20 }] },
+  ];
+  const off = { spend: [], account: null, metaConnected: false };
+  eq(metaSpendFrom([], days), off, "never connected: stored days are not used");
+  eq(metaSpendFrom([{ clinicId: "c1", currency: "USD", enabled: false }], days), off, "disconnected: the old days never show, and no account currency");
+  eq(metaSpendFrom([{ currency: "USD" }], days), off, "an account doc without enabled: true is not connected");
+  const on = metaSpendFrom([{ currency: "USD", enabled: false }, { currency: "EGP", enabled: true }], days);
+  eq(on.metaConnected, true, "an enabled account: connected");
+  eq(on.spend.map((r) => r.spend), [10, 20], "an enabled account: its days are read");
+  eq(on.account, "EGP", "the enabled account's currency");
+  eq(metaSpendFrom([{ enabled: true }], days).account, "USD", "an enabled account with no currency: the newest day's");
+  eq(metaSpendFrom([{ enabled: true }], []).account, null, "no currency anywhere: none");
+  const serverSource = readFileSync(join(process.cwd(), "src/lib/marketing/analysisServer.ts"), "utf8");
+  const loader = serverSource.slice(serverSource.indexOf("export async function loadAnalysisInput"));
+  ok(
+    /accountsRead\.then\(\(a\) =>\s*a\.docs\.some\(\(doc\) => accountEnabled\(doc\.data\(\)\)\)\s*\?\s*db\.collection\(META_AD_SPEND_COLLECTION\)/.test(loader),
+    "the loader reads the spend days only when an account is enabled",
+  );
+  ok(/const meta = metaSpendFrom\(/.test(loader) && !/spendRowsFrom\(/.test(loader), "and makes the Meta side through metaSpendFrom only");
+
+  // Typed-in spend still counts once the account is gone.
+  const disconnected = metaSpendFrom([{ currency: "USD", enabled: false }], days);
+  const nov = buildMonthAnalysis({
+    people: [],
+    month: "2026-11",
+    spend: disconnected.spend,
+    manualSpend: { "Meta ads": 800 },
+    currency: { account: disconnected.account, rate: null },
+    metaConnected: disconnected.metaConnected,
+    now: 1,
+  });
+  eq(nov.all.totals.spend, 800, "disconnected: the typed Meta figure is the month's spend, not the stale $30");
+}
 eq(monthsEndingAt("2026-11", 12), ["2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"], "twelve months, oldest first, across the year");
 eq(monthsEndingAt("2026-01", 2), ["2025-12", "2026-01"], "January looks back into December");
 eq(monthsEndingAt("2026-11", 0), ["2026-11"], "at least the month itself");
