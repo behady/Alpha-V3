@@ -69,6 +69,8 @@ export interface ProTurn {
 export interface ProSystemParts {
   rulebook: string;
   rest: string;
+  /** Dentist mode is on this turn (Claude adds a note for it; Gemini reads nothing from this). */
+  clinical?: boolean;
 }
 
 export interface ProModel {
@@ -400,7 +402,7 @@ async function runTurn(
   const remindNote = untold ? `\n${untoldNote(person.upcoming, hideDoctors)}` : "";
   const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}${latinNote}${remindNote}`;
   const system = `${rulebook}\n${rest}`;
-  const systemParts: ProSystemParts = { rulebook, rest };
+  const systemParts: ProSystemParts = { rulebook, rest, ...(input.clinical ? { clinical: true } : {}) };
   const contents: unknown[] = threadContents(ctx.thread, question);
 
   // Every source a figure, a time or a medicine name may come from. Tool results join as they arrive.

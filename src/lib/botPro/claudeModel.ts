@@ -92,6 +92,24 @@ export function toClaudeMessages(contents: unknown[]): Anthropic.MessageParam[] 
   return out;
 }
 
+/*
+ * Two readings where Claude (Haiku 5.5, battery 2026-12-01) took the rulebook more strictly than
+ * Gemini did. Said to Claude only, right after the rulebook, so Gemini's prompt stays byte-for-byte
+ * what it is. Each note settles a conflict between two rules that are already there; neither adds
+ * a new permission.
+ */
+/** Every turn: a patient who takes back a cancellation is asking to book, not to cancel again. */
+export const CLAUDE_CANCEL_NOTE =
+  "ملاحظة توضيح للقواعد اللي فوق: action cancel بس لو رسالة المريض دي نفسها بتطلب الإلغاء. لو لغى وبعدين رجع في كلامه (\"لا استنى\"، \"احجزهولي تاني\"، \"خلاص هاجي\") ده طلب حجز مش إلغاء: متبعتش cancel تاني. قوله إنك هترجّعله الميعاد، ودوّر بـ find_slots على نفس اليوم واعرض عليه نفس الساعة لو لسه فاضية أو أقرب ميعادين.";
+/** Dentist mode only: "what should I take?" for ordinary pain is exactly what the dentist script answers. */
+export const CLAUDE_DENTIST_NOTE =
+  "ملاحظة توضيح لوضع الدكتور: \"آخد إيه؟\" أو \"تنصحني بإيه؟\" مع وجع عادي (من غير اسم دوا معيّن، ومن غير علامات الخطر، ومن غير حمل أو رضاعة أو طفل أو مرض سكر أو ضغط أو قلب أو حساسية) مش \"نصيحة بدوا مش في روشتته\" ومش handoff_medical — ده بالظبط اللي سكريبت الدكتور بيجاوبه بـ action answer: طمّنه، اسأل سؤال واحد، المسكّن اللي متعوّد عليه حسب إرشادات العلبة ومضمضة بمية دافية وملح، وقوله إن أحسن حاجة الدكتور يشوفه. handoff_medical هنا بس لو سأل عن دوا باسمه، أو جرعة، أو حاجة من اللي الثوابت بتحوّلها.";
+
+/** The notes for this turn, or "" (one fixed text per mode, so it caches with the rulebook). */
+export function claudeNotes(clinical: boolean): string {
+  return [CLAUDE_CANCEL_NOTE, ...(clinical ? [CLAUDE_DENTIST_NOTE] : [])].join("\n");
+}
+
 export function claudeProModel(apiKey: string, modelName: string): ProModel {
   const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 30_000 });
   const effortRaw = (process.env.CLAUDE_PRO_EFFORT || "low").trim().toLowerCase();
@@ -99,14 +117,17 @@ export function claudeProModel(apiKey: string, modelName: string): ProModel {
 
   return {
     async send(contents, systemInstruction, halves?: ProSystemParts, opts?: { replyOnly?: boolean }): Promise<ProTurn> {
-      // The fixed rulebook first and cached; the clinic and the patient after it, never cached.
+      // The fixed rulebook and Claude's notes first, cached together; the clinic and the patient
+      // after them, never cached.
+      const notes = claudeNotes(halves?.clinical === true);
       const system: Anthropic.TextBlockParam[] =
         halves?.rulebook && halves.rest.trim()
           ? [
-              { type: "text", text: halves.rulebook, cache_control: { type: "ephemeral" } },
+              { type: "text", text: halves.rulebook },
+              { type: "text", text: notes, cache_control: { type: "ephemeral" } },
               { type: "text", text: halves.rest },
             ]
-          : [{ type: "text", text: systemInstruction }];
+          : [{ type: "text", text: `${systemInstruction}\n${notes}` }];
       const response = await client.messages.create({
         model: modelName,
         max_tokens: 4096,

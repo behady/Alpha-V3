@@ -5,7 +5,7 @@
  * Run: npm run test:pro-claude
  */
 import assert from "node:assert/strict";
-import { CLAUDE_PRO_TOOLS, toClaudeMessages } from "../src/lib/botPro/claudeModel";
+import { CLAUDE_CANCEL_NOTE, CLAUDE_DENTIST_NOTE, CLAUDE_PRO_TOOLS, claudeNotes, toClaudeMessages } from "../src/lib/botPro/claudeModel";
 import { PRO_REPLY_ACTIONS } from "../src/lib/botPro/tools";
 
 function test(name: string, fn: () => void) {
@@ -70,4 +70,14 @@ test("Claude's own turn is replayed verbatim, thinking and real tool id included
   ]);
   assert.deepEqual(msgs[1].content, claude);
   assert.equal((msgs[2].content as Array<{ tool_use_id?: string }>)[0].tool_use_id, "toolu_real");
+});
+
+test("notes: the cancel note every turn, the dentist note only in dentist mode", () => {
+  assert.equal(claudeNotes(false), CLAUDE_CANCEL_NOTE);
+  assert.ok(claudeNotes(true).includes(CLAUDE_CANCEL_NOTE));
+  assert.ok(claudeNotes(true).includes(CLAUDE_DENTIST_NOTE));
+  assert.ok(!claudeNotes(false).includes("وضع الدكتور"), "a reception clinic is never told to answer pain itself");
+  // Fixed text per mode: it sits in the cached prefix, so no clinic, patient, date or clock in it.
+  assert.equal(claudeNotes(true), claudeNotes(true));
+  assert.ok(!/\d/.test(claudeNotes(true)));
 });

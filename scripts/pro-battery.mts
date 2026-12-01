@@ -40,6 +40,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { adminDb } from "../src/lib/firebaseAdmin";
+import { arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { briefLines } from "../src/lib/bot/brief";
 import { factLines } from "../src/lib/bot/botPrompt";
 import { expectFromKind, type SavedTestCase } from "../src/lib/bot/testCases";
@@ -269,7 +270,8 @@ async function main() {
               ...shown.map((s) => s.label),
               `${real.todayKey}`,
             ]),
-            clocks: new Set([...shown.map((s) => s.label), hoursText, t.q]),
+            // The synthetic patient's own booked time may be said back (the brain allows it too).
+            clocks: new Set([...shown.map((s) => s.label), hoursText, t.q, ...who.person.upcoming.flatMap((a) => [a.time, arabicTimeLabel(a.time)])]),
             drugsAllowed: [t.q, ...thread.map((l) => l.text)].join(" \n "),
           }).map((v) => `${v.rule}: ${v.detail}`)
         : [];
