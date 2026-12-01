@@ -181,9 +181,11 @@ eq(buildPeople({ ...empty, leads: [lead, { ...lead, id: "DUP", duplicateOfLeadId
       { ...patient, id: "NONE", phone: "01223334448", createdAtMs: at("2026-11-04T08:00:00Z") },
       { ...patient, id: "NODATE", phone: "01223334449", referral: "Walk-in", createdAtMs: null },
     ],
+    ledger: [{ patientId: "WALK", type: "payment", date: "2025-02-20", paid: 100 }, { patientId: "WALK", type: "payment", date: "2026-11-01", paid: 250 }],
   });
   const walk = byKey(people, "patient:WALK");
   ok(walk, "a walk-in from long before the first lead is still a person (no cutoff)");
+  eq(walk?.money, 350, "a came-directly person keeps all their money, even a row dated before their file");
   eq([walk?.source, walk?.talkedBack, walk?.returning, walk?.day, walk?.month], ["Walk-in", true, false, "2025-03-01", "2025-03"], "walk-in: source, talked back, new, arrival = createdAt");
   eq(walk?.arrivedMs, at("2025-03-01T08:00:00Z"), "arrival is the patient's createdAt");
   eq(byKey(people, "patient:BOT")?.source, "WhatsApp", "no referral: falls back to the patient's source");
@@ -201,6 +203,7 @@ eq(buildPeople({ ...empty, leads: [lead, { ...lead, id: "DUP", duplicateOfLeadId
     patients: [{ ...patient, createdAtMs: at("2026-01-01T09:00:00Z") }],
     ledger: [
       { patientId: "P1", type: "payment", date: "2026-03-01", paid: 900 },
+      { patientId: "P1", type: "payment", date: "2026-11-04", paid: 40 },
       { patientId: "P1", type: "payment", date: "2026-11-05", paid: 300 },
       { patientId: "P1", type: "payment", date: "2026-11-20", paid: 200 },
     ],
@@ -233,10 +236,21 @@ eq(buildPeople({ ...empty, leads: [lead, { ...lead, id: "DUP", duplicateOfLeadId
   // A patient made FROM a lead (lead first, patient after) stays one person: the lead.
   const people = buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, createdAtMs: at("2026-11-06T09:00:00Z") }] });
   eq(people.map((x) => [x.key, x.returning]), [["lead:L1", false]], "made from the lead: one person, not returning");
-  const flagged = buildPeople({ ...empty, leads: [{ ...lead, isReturningPatient: true }], patients: [{ ...patient, createdAtMs: at("2026-11-06T09:00:00Z") }] });
-  eq(flagged.map((x) => x.key), ["lead:L1"], "a returning flag on a lead whose patient came after it adds no 'came directly' person");
   const early = buildPeople({ ...empty, leads: [{ ...lead, isReturningPatient: true }], patients: [{ ...patient, createdAtMs: at("2026-11-05T08:00:00Z") }] });
-  eq(early.map((x) => [x.key, x.returning]), [["patient:P1", false], ["lead:L1", true]], "flagged returning and the patient made before the lead: two people");
+  eq(early.map((x) => [x.key, x.returning]), [["lead:L1", false]], "flagged, but the patient was made 2 h before the lead: the createdAt decides, one new person");
+  const old = buildPeople({ ...empty, leads: [{ ...lead, isReturningPatient: true }], patients: [{ ...patient, createdAtMs: at("2026-11-01T08:00:00Z") }] });
+  eq(old.map((x) => [x.key, x.returning]), [["patient:P1", false], ["lead:L1", true]], "flagged and the patient made days before the lead: two people");
+}
+{
+  // Ruling 10: the desk's Convert flags the lead returning because the bot already made the patient from it.
+  const people = buildPeople({
+    ...empty,
+    leads: [{ ...lead, isReturningPatient: true }],
+    patients: [{ ...patient, createdAtMs: at("2026-11-06T09:00:00Z") }],
+    ledger: [{ patientId: "P1", type: "payment", date: "2026-11-10", paid: 1000 }],
+  });
+  const p = only(people, "a flagged lead whose patient was made after it is one person");
+  eq([p.key, p.month, p.returning, p.paid, p.money], ["lead:L1", "2026-11", false, true, 1000], "the patient's createdAt beats the flag: a new patient, paid 1,000");
 }
 eq(only(buildPeople({ ...empty, leads: [{ ...lead, isReturningPatient: true }] }), "flagged").returning, true, "isReturningPatient → returning");
 eq(only(buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, createdAtMs: at("2026-11-04T11:00:00Z") }] }), "23 h").returning, false, "patient created 23 h before the lead is not returning (and is one person)");
@@ -271,11 +285,22 @@ eq(byKey(buildPeople({ ...empty, leads: [lead], patients: [{ ...patient, created
       { patientId: "P1", type: "payment", date: "2026-11-08", paid: 999, status: "deleted" },
       { patientId: "P1", type: "payment", date: "2026-11-08", paid: 999, status: "cancelled" },
       { patientId: "P1", type: "expense", date: "2026-11-08", cost: 50 },
-      { patientId: "P1", type: "payment", date: "2026-10-01", paid: 50 },
+      { patientId: "P1", type: "payment", date: "2026-11-04", paid: 50 },
+      { patientId: "P1", type: "payment", date: "2026-11-03", paid: 70 },
       { patientId: "OTHER", type: "payment", date: "2026-11-08", paid: 777 },
     ],
   }), "money rows");
-  eq(p.money, 550, "payment (placeholder amount 0) + income + an earlier payment of a new patient; never deleted, cancelled, expense or another patient's");
+  eq(p.money, 550, "payment (placeholder amount 0) + income + a payment the day before the lead; never two days before, deleted, cancelled, expense or another patient's");
+}
+{
+  // Ruling 11: a lead person's money starts the day before the lead, even when the patient has no createdAt.
+  const p = only(buildPeople({
+    ...empty,
+    leads: [lead],
+    patients: [{ ...patient, createdAtMs: null }],
+    ledger: [{ patientId: "P1", type: "payment", date: "2024-03-01", paid: 2000 }, { patientId: "P1", type: "payment", date: "2026-11-07", paid: 500 }],
+  }), "patient with no createdAt");
+  eq([p.patientId, p.returning, p.money], ["P1", false, 500], "a 2024 payment is not this lead's money");
 }
 eq(only(buildPeople({ ...empty, leads: [lead], patients: [patient] }), "no money").paid, false, "no rows → not paid");
 eq(only(buildPeople({ ...empty, leads: [lead] }), "no patient").money, 0, "a lead with no patient has no money");

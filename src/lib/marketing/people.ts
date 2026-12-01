@@ -21,7 +21,7 @@
 import { hasAttended } from "../appointmentStages";
 import { phoneMatchKey } from "../patientPhone";
 import { ledgerCashValue } from "../reportHelpers";
-import { usageDay } from "../usage";
+import { dayMinus, usageDay } from "../usage";
 import type { AnalysisInput, AppointmentRow, Grade, LeadRow, LedgerRow, PatientRow, Person } from "./analysisTypes";
 import { META_ADS_SOURCE, WHATSAPP_SOURCE, type ReferralAd } from "./patientSource";
 
@@ -193,8 +193,8 @@ export function buildPeople(input: AnalysisInput): Person[] {
     if (k && !draftOfPhone.has(k)) draftOfPhone.set(k, d);
   }
 
-  /** booked / came / money from the patient's own rows, counted from `day`. */
-  const patientLadder = (p: PatientRow | undefined, day: string, returning: boolean) => {
+  /** booked / came from `day` on; money from ledger rows dated `moneyFrom` on ("" = every row). */
+  const patientLadder = (p: PatientRow | undefined, day: string, moneyFrom: string) => {
     if (!p) return { booked: false, came: false, money: 0 };
     const appts: AppointmentRow[] = apptsOf.get(p.id) ?? [];
     const rows: LedgerRow[] = ledgerOf.get(p.id) ?? [];
@@ -204,7 +204,7 @@ export function buildPeople(input: AnalysisInput): Person[] {
       rows.some((r) => isLiveRow(r) && dayOf(r.date) >= day);
     let money = 0;
     for (const r of rows) {
-      if (isMoneyRow(r) && (!returning || dayOf(r.date) >= day)) money += ledgerCashValue(r);
+      if (isMoneyRow(r) && dayOf(r.date) >= moneyFrom) money += ledgerCashValue(r);
     }
     return { booked, came, money: Math.round(money * 100) / 100 };
   };
@@ -217,8 +217,12 @@ export function buildPeople(input: AnalysisInput): Person[] {
     const first = d.leads[0];
     const p = d.patient;
     const day = cairoDay(d.at);
-    const returning = first.isReturningPatient === true || (p?.createdAtMs != null && p.createdAtMs < d.at - DAY_MS);
-    if (returning && p?.createdAtMs != null && p.createdAtMs < d.at) cameBeforeLead.add(p.id);
+    // The patient's own createdAt decides. The lead's `isReturningPatient` is only a fallback: the
+    // desk's Convert sets it whenever the phone was a patient by then — also when the bot made that
+    // patient from this very lead an hour earlier.
+    const created = p?.createdAtMs != null && Number.isFinite(p.createdAtMs) ? p.createdAtMs : null;
+    const returning = created !== null ? created < d.at - DAY_MS : first.isReturningPatient === true;
+    if (returning && p && created !== null) cameBeforeLead.add(p.id);
     const chat: Chat = { typed: false, booked: false };
     for (const l of d.leads) {
       const c = chats.get(phoneKey(l.phone));
@@ -227,7 +231,9 @@ export function buildPeople(input: AnalysisInput): Person[] {
         chat.booked = chat.booked || c.booked;
       }
     }
-    const ladder = patientLadder(p, day, returning);
+    // A returning person counts money from the lead's day; a new one from the day before (a deposit
+    // taken before the lead was logged), never years-old rows of a patient with no createdAt.
+    const ladder = patientLadder(p, day, returning ? day : dayMinus(day, 1));
     people.push(
       makePerson(
         {
@@ -257,7 +263,7 @@ export function buildPeople(input: AnalysisInput): Person[] {
     if (draftOfPatient.has(p.id) && !cameBeforeLead.has(p.id)) continue;
     if (p.createdAtMs === null || !Number.isFinite(p.createdAtMs)) continue;
     const day = cairoDay(p.createdAtMs);
-    const ladder = patientLadder(p, day, false);
+    const ladder = patientLadder(p, day, "");
     const chat = chats.get(phoneKey(p.phone));
     people.push(
       makePerson(
