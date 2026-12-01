@@ -5,10 +5,10 @@
  * WHAT IS WRITTEN
  *   Only the fields `advice` and `advicePaused` of `marketing_analysis/{clinicId}__{YYYY-MM}`, with
  *   `update()` — the summary the nightly rebuild wrote is never touched, and a month with no doc gets
- *   none. Plus one `logAiCreditUsage` row per advice written.
+ *   none. Plus one `logAiCreditUsage` row per advice written (0 credits, its tokens recorded).
  *
  * OUTCOMES (which one is decided by `nextAdviceStep`, before any call)
- *   written    new advice stored, `advicePaused` removed, the credits logged.
+ *   written    new advice stored, `advicePaused` removed, the usage logged.
  *   unchanged  no call: the advice on the doc was written for these same numbers, or the month has
  *              nobody and no spend, or (`verdict`) last month's final verdict is already written.
  *   paused     no key (`no_key`), or the key was refused / the account is out of credit
@@ -43,7 +43,11 @@ import {
 import { ANALYSIS_COLLECTION, analysisDocId, monthsEndingAt } from "./analysisServer";
 import type { MonthAnalysis } from "./analysisTypes";
 
-/** Credits charged per advice written: priced from one real report (Asnany, November 2026) so it never costs more than it charges. */
+/**
+ * Credits per advice: priced from one real report (Asnany, November 2026) so it never costs more
+ * than it charges. Not charged yet — each advice is logged at 0 credits (Ruling 53). This is the
+ * price if the owner switches charging on.
+ */
 export const MARKETING_ADVICE_CREDITS = 12;
 export const DEFAULT_MARKETING_AI_MODEL = "claude-opus-5";
 
@@ -155,7 +159,15 @@ function tokenUsage(message: Anthropic.Beta.BetaMessage): AiTokenUsage {
   };
 }
 
-type WriteOptions = { force?: boolean; verdict?: boolean; now: number };
+/** How long one Anthropic call may wait, and how many times it is retried. */
+export type AdviceClient = { timeout: number; maxRetries: number };
+/** The nightly job can wait. */
+export const NIGHTLY_ADVICE_CLIENT: AdviceClient = { timeout: 180_000, maxRetries: 2 };
+/** "Refresh now" runs inside a 300 s request, after a 12-month rebuild (Ruling 55). */
+export const REFRESH_ADVICE_CLIENT: AdviceClient = { timeout: 120_000, maxRetries: 1 };
+
+/** `client`: the call's wait and retries — the nightly ones when not given. */
+type WriteOptions = { force?: boolean; verdict?: boolean; now: number; client?: AdviceClient };
 
 /**
  * Writes the AI advice for `month` (YYYY-MM) of one clinic. Asks Claude only when the numbers
@@ -210,7 +222,7 @@ async function advise(clinicId: string, month: string, opts: WriteOptions, apiKe
   const model = process.env.MARKETING_AI_MODEL?.trim() || DEFAULT_MARKETING_AI_MODEL;
   let message: Anthropic.Beta.BetaMessage;
   try {
-    message = await new Anthropic({ apiKey, timeout: 180_000, maxRetries: 2 }).beta.messages.create(adviceRequest(model, input));
+    message = await new Anthropic({ apiKey, ...(opts.client ?? NIGHTLY_ADVICE_CLIENT) }).beta.messages.create(adviceRequest(model, input));
   } catch (error) {
     const paused = pauseReasonOf(error);
     if (!paused) throw error;
@@ -230,7 +242,7 @@ async function advise(clinicId: string, month: string, opts: WriteOptions, apiKe
   await logAiCreditUsage({
     clinicId,
     feature: "marketing_analysis",
-    credits: MARKETING_ADVICE_CREDITS,
+    credits: 0,
     detail: month,
     usage: tokenUsage(message),
   });

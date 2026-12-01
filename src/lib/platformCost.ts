@@ -38,6 +38,8 @@ const FLASH_2027: ModelRate = { input: 1.5, output: 7.5, cachedInput: 0.15 };
 const PRO_INTRO: ModelRate = { input: 2.5, output: 15, cachedInput: 0.25 };
 const PRO_2027: ModelRate = { input: 5, output: 30, cachedInput: 0.5 };
 const FLASH_LITE: ModelRate = { input: 0.25, output: 1.5, cachedInput: 0.025 };
+/** Anthropic's Claude Opus (the marketing advice): $5 in, $25 out; a cache read is a tenth of input. */
+const CLAUDE_OPUS: ModelRate = { input: 5, output: 25, cachedInput: 0.5 };
 
 /** The day Google's introductory pricing stops. */
 export const INTRO_PRICING_ENDS = new Date("2027-01-01T00:00:00Z");
@@ -45,6 +47,7 @@ export const INTRO_PRICING_ENDS = new Date("2027-01-01T00:00:00Z");
 export function ratesFor(model: string, when = new Date()): ModelRate {
   const intro = when < INTRO_PRICING_ENDS;
   const name = String(model || "").toLowerCase();
+  if (name.startsWith("claude-opus")) return CLAUDE_OPUS; // Anthropic's price, no scheduled rise
   if (name.includes("lite")) return FLASH_LITE; // no scheduled rise
   if (name.includes("pro")) return intro ? PRO_INTRO : PRO_2027;
   return intro ? FLASH_INTRO : FLASH_2027;

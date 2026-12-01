@@ -3,10 +3,11 @@
  * its reply. adviceServer.ts makes the call and stores the result on the month doc.
  *
  * WHAT CLAUDE IS SHOWN: the whole-clinic slice of one month (no branches), every line picked field by
- * field so no patient list, name, id or phone can ride along, each ad flagged `tooEarly` (its days
- * counted from the first day it was seen in this month or any month before), and the totals of the 6
- * months before. No build time and no day count: the hash of this input decides whether the nightly
- * job asks again, so it changes only when a number (or a too-early flag) does.
+ * field so no patient list, name, id or phone can ride along (nor an ad's Meta id: two ads with the
+ * same name are told apart as "Name (…123456)", the last 6 digits of each id), each ad flagged
+ * `tooEarly` (its days counted from the first day it was seen in this month or any month before), and
+ * the totals of the 6 months before. No build time and no day count: the hash of this input decides
+ * whether the nightly job asks again, so it changes only when a number (or a too-early flag) does.
  *
  * Server-only (node:crypto). The page imports its types with `import type`.
  */
@@ -37,7 +38,7 @@ export const ADVICE_HISTORY_MONTHS = 6;
 /** Longest list Claude may write for each part. */
 export const ADVICE_LIMITS = { happened: 4, actions: 5, warnings: 5 } as const;
 
-export type AdviceAd = Pick<AdLine, "adId" | "name" | "firstSeen" | "ladder"> & { tooEarly: boolean };
+export type AdviceAd = Pick<AdLine, "name" | "firstSeen" | "ladder"> & { tooEarly: boolean };
 export type AdviceCampaign = Pick<CampaignLine, "name" | "ladder"> & { ads: AdviceAd[] };
 export type AdviceSource = Pick<SourceLine, "source" | "ladder"> & { campaigns: AdviceCampaign[] };
 export type AdviceInput = {
@@ -103,12 +104,16 @@ export function adviceInput(current: MonthAnalysis, history: HistoryMonth[], tod
   const earlier = history.filter((h) => h.month < month);
   // An ad that already ran last month is not new this month: its days count from the first day ever seen.
   const seenBefore = firstSeenByAd(earlier);
+  // Ruling 52: no raw ad id is sent; ads that share a name get their id's last 6 digits after it.
+  const sameName = new Map<string, number>();
+  for (const s of current.all.sources) {
+    for (const c of s.campaigns) for (const a of c.ads) sameName.set(a.name, (sameName.get(a.name) ?? 0) + 1);
+  }
   const ad = (a: AdLine): AdviceAd => {
     const before = seenBefore.get(a.key);
     const firstSeen = before && (!a.firstSeen || before < a.firstSeen) ? before : a.firstSeen;
     return {
-      ...(a.adId ? { adId: a.adId } : {}),
-      name: a.name,
+      name: a.adId && (sameName.get(a.name) ?? 0) > 1 ? `${a.name} (…${a.adId.slice(-6)})` : a.name,
       firstSeen,
       ladder: a.ladder,
       tooEarly: a.ladder.people < TOO_EARLY_PEOPLE || daysRunning(firstSeen, month, today) < TOO_EARLY_DAYS,

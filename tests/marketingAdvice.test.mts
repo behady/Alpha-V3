@@ -23,7 +23,15 @@ import {
 import { buildMonthAnalysis } from "../src/lib/marketing/analysis";
 import type { MonthAnalysis, Person } from "../src/lib/marketing/analysisTypes";
 import { settleWithLimit } from "../src/lib/automation/settleWithLimit";
-import { adviceMonths, adviceRunFromQuery, nextAdviceStep, pauseReasonOf, withoutSecret } from "../src/lib/marketing/adviceServer";
+import {
+  NIGHTLY_ADVICE_CLIENT,
+  REFRESH_ADVICE_CLIENT,
+  adviceMonths,
+  adviceRunFromQuery,
+  nextAdviceStep,
+  pauseReasonOf,
+  withoutSecret,
+} from "../src/lib/marketing/adviceServer";
 import type { ReferralAd } from "../src/lib/marketing/patientSource";
 import { usageDay } from "../src/lib/usage";
 
@@ -101,7 +109,8 @@ const history = ["2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08
 const october = history.find((m) => m.month === "2026-10")!;
 
 const adsOf = (input: AdviceInput) => input.sources.flatMap((s) => s.campaigns).flatMap((c) => c.ads);
-const adOf = (input: AdviceInput, id: string) => adsOf(input).find((a) => a.adId === id);
+/** An ad in the input, found by the name Claude is shown (the input carries no ad id). */
+const adOf = (input: AdviceInput, name: string) => adsOf(input).find((a) => a.name === name);
 /** Every object key anywhere in a value. */
 function keysDeep(v: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(v)) v.forEach((x) => keysDeep(x, into));
@@ -136,23 +145,53 @@ eq(midMonth.returning, november.all.returning, "the returning line is shown");
 eq(midMonth.newPatients, november.all.newPatients, "new patients are shown");
 eq(midMonth.unknownSource, november.all.unknownSource, "patients with no source are shown");
 eq(midMonth.sources.map((s) => s.source), november.all.sources.map((s) => s.source), "every source, in the summary's order");
-eq(adOf(midMonth, BRACES.id)?.ladder, november.all.sources.flatMap((s) => s.campaigns).flatMap((c) => c.ads).find((a) => a.adId === BRACES.id)?.ladder, "an ad keeps its ladder");
-eq(adOf(midMonth, BRACES.id)?.name, "Braces offer", "an ad keeps its name");
-eq(adOf(midMonth, BRACES.id)?.firstSeen, "2026-11-01", "an ad keeps the day it was first seen");
+eq(adOf(midMonth, BRACES.name)?.ladder, november.all.sources.flatMap((s) => s.campaigns).flatMap((c) => c.ads).find((a) => a.adId === BRACES.id)?.ladder, "an ad keeps its ladder");
+eq(adsOf(midMonth).map((a) => a.name).sort(), [BRACES, IMPLANT, VENEERS, WHITENING].map((a) => a.name).sort(), "every ad keeps its own name when no two share one");
+eq(adOf(midMonth, BRACES.name)?.firstSeen, "2026-11-01", "an ad keeps the day it was first seen");
 eq(midMonth.spendCurrency, "EGP", "spend in EGP");
 eq(midMonth.metaConnected, false, "Meta not connected is shown");
+ok(!keysDeep(midMonth).has("adId"), "no ad id is sent");
+ok(!/\d{18}/.test(shown), "no 18-digit Meta id anywhere in the input");
+
+// --- 2b. Ads that share a name are told apart by the end of their id (Ruling 52) ------------------
+{
+  const WHITE_A = { id: "120200000000111111", name: "Whitening" };
+  const WHITE_B = { id: "120200000000222222", name: "Whitening" };
+  const WHITE_NO_ID = { name: "Whitening" }; // a lead that named the ad but carried no id
+  const twins = adviceInput(
+    build("2026-11", {
+      people: [
+        person({ ad: WHITE_A, day: "2026-11-02" }),
+        person({ ad: WHITE_B, day: "2026-11-03" }),
+        person({ ad: WHITE_NO_ID, day: "2026-11-04" }),
+        person({ ad: BRACES, day: "2026-11-05" }),
+      ],
+    }),
+    [],
+    "2026-11-21",
+  );
+  eq(
+    adsOf(twins).map((a) => a.name).sort(),
+    ["Braces offer", "Whitening", "Whitening (…111111)", "Whitening (…222222)"],
+    "two Whitening ads by id: each named with its id's last 6 digits; the one with no id keeps the plain name",
+  );
+  eq(adOf(twins, "Whitening (…111111)")?.firstSeen, "2026-11-02", "the renamed ad is still that ad");
+  eq(adOf(twins, "Braces offer")?.ladder.people, 1, "a unique name stays unchanged");
+  ok(!keysDeep(twins).has("adId"), "no ad id is sent for twins either");
+  ok(!/\d{18}/.test(JSON.stringify(twins)), "no 18-digit Meta id anywhere in the JSON");
+}
 
 // --- 3. Too early to judge: fewer than 20 people, or fewer than 14 days running ------------------
-eq(adOf(midMonth, IMPLANT.id)?.ladder.people, 19, "the implant ad has 19 people");
-eq(adOf(midMonth, IMPLANT.id)?.tooEarly, true, "19 people: too early");
-eq(adOf(midMonth, BRACES.id)?.ladder.people, 20, "the braces ad has 20 people");
-eq(adOf(midMonth, BRACES.id)?.tooEarly, false, "20 people running 20 days (1 → 21 Nov): not too early");
-eq(adOf(midMonth, WHITENING.id)?.tooEarly, true, "25 people but 6 days running: too early");
-eq(adOf(adviceInput(november, history, "2026-11-28"), WHITENING.id)?.tooEarly, true, "13 days running: too early");
-eq(adOf(adviceInput(november, history, "2026-11-29"), WHITENING.id)?.tooEarly, false, "14 days running: not too early");
-eq(adOf(adviceInput(november, history, "2026-12-30"), WHITENING.id)?.tooEarly, false, "a finished month: 15 Nov → month end is 16 days");
-eq(adOf(adviceInput(november, history, "2026-12-30"), VENEERS.id)?.tooEarly, true, "a finished month stops counting at its end: 20 Nov → month end is 11 days");
-eq(adOf(adviceInput(november, history, "2026-12-30"), IMPLANT.id)?.tooEarly, true, "19 people stay too early, however long the ad ran");
+eq(adOf(midMonth, IMPLANT.name)?.ladder.people, 19, "the implant ad has 19 people");
+eq(adOf(midMonth, IMPLANT.name)?.tooEarly, true, "19 people: too early");
+eq(adOf(midMonth, BRACES.name)?.ladder.people, 20, "the braces ad has 20 people");
+eq(adOf(midMonth, BRACES.name)?.tooEarly, false, "20 people running 20 days (1 → 21 Nov): not too early");
+eq(adOf(midMonth, WHITENING.name)?.tooEarly, true, "25 people but 6 days running: too early");
+eq(adOf(adviceInput(november, history, "2026-11-28"), WHITENING.name)?.tooEarly, true, "13 days running: too early");
+eq(adOf(adviceInput(november, history, "2026-11-29"), WHITENING.name)?.tooEarly, false, "14 days running: not too early");
+eq(adOf(adviceInput(november, history, "2026-12-30"), WHITENING.name)?.tooEarly, false, "a finished month: 15 Nov → month end is 16 days");
+eq(adOf(adviceInput(november, history, "2026-12-30"), VENEERS.name)?.tooEarly, true, "a finished month stops counting at its end: 20 Nov → month end is 11 days");
+eq(adOf(adviceInput(november, history, "2026-12-30"), IMPLANT.name)?.tooEarly, true, "19 people stay too early, however long the ad ran");
 eq(midMonth.monthFinished, false, "on 21 Nov, November is not finished");
 eq(adviceInput(november, history, "2026-12-01").monthFinished, true, "on 1 Dec, November is finished");
 
@@ -161,17 +200,17 @@ const ORTHO = { id: "120200000000000040", name: "Ortho offer" };
 const orthoPeople = [person({ ad: ORTHO, day: "2026-10-20" }), ...Array.from({ length: 25 }, () => person({ ad: ORTHO, day: "2026-11-01" }))];
 const ortho = (month: string) => build(month, { people: orthoPeople });
 const orthoNov = adviceInput(ortho("2026-11"), [ortho("2026-10")], "2026-11-03");
-eq(adOf(orthoNov, ORTHO.id)?.ladder.people, 25, "the ortho ad has 25 people in November");
-eq(adOf(orthoNov, ORTHO.id)?.tooEarly, false, "first seen 20 Oct in October's summary: 14 days by 3 Nov, not too early");
-eq(adOf(orthoNov, ORTHO.id)?.firstSeen, "2026-10-20", "Claude is told the day the ad was first seen, not only this month's");
-eq(adOf(adviceInput(ortho("2026-11"), [ortho("2026-10")], "2026-11-02"), ORTHO.id)?.tooEarly, true, "13 days since 20 Oct: still too early");
-eq(adOf(adviceInput(ortho("2026-11"), [], "2026-11-03"), ORTHO.id)?.tooEarly, true, "without October it looks 2 days old: too early");
+eq(adOf(orthoNov, ORTHO.name)?.ladder.people, 25, "the ortho ad has 25 people in November");
+eq(adOf(orthoNov, ORTHO.name)?.tooEarly, false, "first seen 20 Oct in October's summary: 14 days by 3 Nov, not too early");
+eq(adOf(orthoNov, ORTHO.name)?.firstSeen, "2026-10-20", "Claude is told the day the ad was first seen, not only this month's");
+eq(adOf(adviceInput(ortho("2026-11"), [ortho("2026-10")], "2026-11-02"), ORTHO.name)?.tooEarly, true, "13 days since 20 Oct: still too early");
+eq(adOf(adviceInput(ortho("2026-11"), [], "2026-11-03"), ORTHO.name)?.tooEarly, true, "without October it looks 2 days old: too early");
 eq(
-  adOf(adviceInput(ortho("2026-11"), [{ month: "2026-10", all: { totals: ortho("2026-10").all.totals } }], "2026-11-03"), ORTHO.id)?.tooEarly,
+  adOf(adviceInput(ortho("2026-11"), [{ month: "2026-10", all: { totals: ortho("2026-10").all.totals } }], "2026-11-03"), ORTHO.name)?.tooEarly,
   true,
   "a history month without its ad lines is read safely (only this month's first day is known)",
 );
-eq(adOf(adviceInput(ortho("2026-10"), [ortho("2026-11")], "2026-10-25"), ORTHO.id)?.firstSeen, "2026-10-20", "a later month never moves an ad's first day");
+eq(adOf(adviceInput(ortho("2026-10"), [ortho("2026-11")], "2026-10-25"), ORTHO.name)?.firstSeen, "2026-10-20", "a later month never moves an ad's first day");
 
 // --- 3b. Nothing to advise: no people at all and no spend --------------------------------------------
 const emptyMonth = (over: Partial<Args> = {}) => adviceInput(build("2026-11", { people: [], ...over }), [], "2026-11-21");
@@ -315,7 +354,14 @@ ok(safe.message.includes("failed"), "the rest of the message is kept");
 ok(!withoutSecret("plain text " + secret, secret).message.includes(secret), "a thrown string is cleaned too");
 const serverSource = readFileSync(join(process.cwd(), "src/lib/marketing/adviceServer.ts"), "utf8");
 ok(!/console\.\w+\([^)]*apiKey/.test(serverSource), "no console line prints the key");
-ok(/new Anthropic\(\{ apiKey, timeout: 180_000, maxRetries: 2 \}\)/.test(serverSource), "the client waits 180 s per try and retries twice");
+eq(NIGHTLY_ADVICE_CLIENT, { timeout: 180_000, maxRetries: 2 }, "the nightly client waits 180 s per try and retries twice");
+eq(REFRESH_ADVICE_CLIENT, { timeout: 120_000, maxRetries: 1 }, "Refresh now's client waits 120 s and retries once (Ruling 55: it runs inside a 300 s request)");
+ok(/new Anthropic\(\{ apiKey, \.\.\.\(opts\.client \?\? NIGHTLY_ADVICE_CLIENT\) \}\)/.test(serverSource), "the client takes the caller's limits, else the nightly ones");
+const refreshRouteSource = readFileSync(join(process.cwd(), "src/app/api/marketing/analysis/refresh/route.ts"), "utf8");
+ok(/writeAdvice\(clinicId, month, \{ force: true, now, client: REFRESH_ADVICE_CLIENT \}\)/.test(refreshRouteSource), "Refresh now passes the shorter client");
+// Ruling 53: the advice is not charged yet; its tokens are still logged, and the price is kept for later.
+ok(/feature: "marketing_analysis",\s*credits: 0,\s*detail: month,\s*usage: tokenUsage\(message\),/.test(serverSource), "the advice is logged at 0 credits, with its token usage");
+ok(/export const MARKETING_ADVICE_CREDITS = 12;/.test(serverSource), "the 12-credit price is kept for when charging is switched on");
 
 // --- 11. The advice cron: which months, on which Cairo day ------------------------------------------
 const thisMonth = (month: string) => ({ month, force: false, verdict: false });
@@ -403,7 +449,7 @@ ok(
 );
 ok(/status: 400/.test(adviceRoute), "a bad ?month= is a 400");
 ok(/isCronAuthorized\(request\)/.test(adviceRoute) && /requireSuperAdmin\(request\)/.test(adviceRoute), "cron secret, else a superadmin");
-ok(/export const maxDuration = 800;/.test(adviceRoute) && /export const maxDuration = 800;/.test(rebuildRoute), "both marketing crons may run 800 s");
+ok(/export const maxDuration = 300;/.test(adviceRoute) && /export const maxDuration = 300;/.test(rebuildRoute), "both marketing crons may run 300 s (Ruling 54)");
 ok(!/writeAdvice/.test(rebuildRoute), "the rebuild cron no longer writes advice");
 const crons = (JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as { crons: Array<{ path: string; schedule: string }> }).crons;
 eq(crons.find((c) => c.path === "/api/automation/marketing-analysis")?.schedule, "10 0 * * *", "the rebuild at 00:10 UTC");

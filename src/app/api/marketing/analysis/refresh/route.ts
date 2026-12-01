@@ -3,14 +3,14 @@ import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { adminDb } from "@/lib/firebaseAdmin";
-import { writeAdvice } from "@/lib/marketing/adviceServer";
+import { REFRESH_ADVICE_CLIENT, writeAdvice } from "@/lib/marketing/adviceServer";
 import { ANALYSIS_COLLECTION, rebuildClinic, refreshStateDocId } from "@/lib/marketing/analysisServer";
 import { reportServerError } from "@/lib/server/reportError";
 import { usageDay } from "@/lib/usage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-/** The 12-month rebuild plus one AI call (up to ~60 s). */
+/** The 12-month rebuild plus one AI call (up to ~60 s; the client gives up at 120 s, one retry). */
 export const maxDuration = 300;
 
 /**
@@ -67,7 +67,9 @@ export async function POST(request: Request) {
   try {
     const built = await rebuildClinic(clinicId, { months: MONTHS, now, write: true });
     // writeAdvice never throws: a failure keeps the last advice and is reported on its own.
-    const advice = built.some((m) => m.month === month) ? await writeAdvice(clinicId, month, { force: true, now }) : null;
+    const advice = built.some((m) => m.month === month)
+      ? await writeAdvice(clinicId, month, { force: true, now, client: REFRESH_ADVICE_CLIENT })
+      : null;
     return NextResponse.json({ ok: true, months: built.length, advice });
   } catch (error) {
     reportServerError("[MarketingAnalysis] refresh failed", error, { clinicId, month });
