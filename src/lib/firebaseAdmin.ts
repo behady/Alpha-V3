@@ -71,6 +71,16 @@ export function adminBucket() {
   return getStorage(app).bucket(name);
 }
 
+/**
+ * A Google OAuth token for the admin service account, for Google APIs the Admin SDK does not wrap
+ * (Cloud Vision). The credential caches and refreshes it.
+ */
+export async function adminAccessToken(): Promise<string> {
+  const credential = getAdminApp().options.credential;
+  if (!credential) throw new Error("The Firebase Admin app has no credential.");
+  return (await credential.getAccessToken()).access_token;
+}
+
 export function adminMessaging() {
   return getMessaging(getAdminApp());
 }

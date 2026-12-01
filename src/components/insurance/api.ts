@@ -83,7 +83,8 @@ export type OpenDoc = {
   typed: boolean;
 };
 
-export type ReadOutcome = { ok: true; result: ReadResult } | { ok: false; error: string; retryable: boolean };
+/** `unclear`: the photo was refused as not clear enough (retake it or upload the PDF), not a failure to read. */
+export type ReadOutcome = { ok: true; result: ReadResult } | { ok: false; error: string; retryable: boolean; unclear: boolean };
 
 export async function readDocument(args: { clinicId: string; payerId: string; docId: string; docPath: string }): Promise<ReadOutcome> {
   const { status, data } = await call("POST", "/api/insurance/read", args);
@@ -106,6 +107,7 @@ export async function readDocument(args: { clinicId: string; payerId: string; do
     error: typeof data.error === "string" ? data.error : "",
     // 502 says so itself; any 5xx is worth another go, a 4xx is not.
     retryable: data.retryable === true || status >= 500,
+    unclear: data.reason === "unclear_photo",
   };
 }
 

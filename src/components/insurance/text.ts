@@ -44,6 +44,16 @@ export const TEXT = {
   dropTitlePhone: { en: "Add approval papers", ar: "ضيف ورق الموافقات" },
   dropHintPhone: { en: "Photo, PDF, JPG or PNG, up to 8 MB each.", ar: "صورة أو PDF أو JPG أو PNG، لحد 8 ميجا للملف." },
   takePhoto: { en: "Take photo", ar: "صوّر الورقة" },
+  // Under the buttons: most misread papers were blurry phone photos (Dec 2026 check of DENT INN's papers).
+  photoTip: {
+    en: "Photo: hold the phone steady and tap the text to focus. Clearest of all: the PDF from the insurer's portal.",
+    ar: "لو هتصوّر: ثبّت الموبايل ودوس على الكلام عشان يوضح. والأوضح من الصورة: الـPDF من موقع شركة التأمين.",
+  },
+  unclearPhoto: {
+    en: "The photo is not clear: the card or approval number can't be read for sure. Retake it, or upload the PDF from the portal.",
+    ar: "الصورة مش واضحة: رقم الكارت أو رقم الموافقة مش مقروء كويس. صوّرها تاني، أو ارفع الـPDF من موقع شركة التأمين.",
+  },
+  retake: { en: "Retake", ar: "صوّرها تاني" },
   chooseFile: { en: "Choose file", ar: "اختار ملف" },
   dropNoPayer: { en: "Choose an insurer first", ar: "اختار شركة التأمين الأول" },
   uploading: { en: "Uploading…", ar: "بيترفع…" },
