@@ -27,19 +27,25 @@ export default function ShareDiscountPanel({
   claim,
   language,
   nameOf,
+  ledgerId,
   onClose,
+  onApplied,
 }: {
   claim: InsuranceClaim;
   language: string;
   /** The service's name as the host screen prints it; the paper's own wording when absent. */
   nameOf?: (line: Line) => string;
+  /** Opened from one treatment row (the Finance tab's edit box): only that row's service. */
+  ledgerId?: string;
   onClose: () => void;
+  /** After a discount is saved or removed; `onClose` when absent. */
+  onApplied?: () => void;
 }) {
   const isAr = language === "ar";
   const { clinicId } = useClinic();
   const { showToast } = useUI();
   const { discountSettings } = usePricingPolicy();
-  const lines = shareDiscountableLines(claim);
+  const lines = shareDiscountableLines(claim).filter((l) => !ledgerId || l.ledgerId === ledgerId);
   const stored = (index: number) => claim.shareDiscounts?.[index];
 
   // Opens on the service that already has a discount, so "Remove" is there without hunting for it.
@@ -79,7 +85,7 @@ export default function ShareDiscountPanel({
       const error = await patchClaim(clinicId, claim.id, { shareDiscount: { ledgerId: current.ledgerId, amount: remove ? 0 : amount, reason: remove ? "" : reason.trim() } });
       if (error) return showToast(error, "error");
       showToast(remove ? (isAr ? "اتشال الخصم" : "Discount removed") : isAr ? "تم الخصم على حصة المريض" : "Discount applied to the patient's share", "success");
-      onClose();
+      (onApplied ?? onClose)();
     } catch (err) {
       showToast(
         err instanceof InsuranceCallError && err.kind === "signed_out"
