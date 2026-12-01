@@ -8,9 +8,11 @@ interface PermissionGuardProps {
   children: React.ReactNode;
   permission: string; // e.g., 'access.finance'
   allowedRoles?: string[]; // e.g., ['Dentist']
+  /** Owner/Admin only: no permission or role lets staff through. */
+  adminOnly?: boolean;
 }
 
-export default function PermissionGuard({ children, permission, allowedRoles }: PermissionGuardProps) {
+export default function PermissionGuard({ children, permission, allowedRoles, adminOnly }: PermissionGuardProps) {
   const { user, loading } = useAuth();
   const { isAdmin } = useClinic();
 
@@ -21,7 +23,7 @@ export default function PermissionGuard({ children, permission, allowedRoles }: 
   if (isAdmin) return <>{children}</>;
 
   // 3. Check if user has the specific permission key or an allowed role
-  const hasAccess = user?.permissions?.includes(permission) || (allowedRoles && user?.role && allowedRoles.includes(user.role));
+  const hasAccess = !adminOnly && (user?.permissions?.includes(permission) || (allowedRoles && user?.role && allowedRoles.includes(user.role)));
 
   if (hasAccess) {
     return <>{children}</>;
