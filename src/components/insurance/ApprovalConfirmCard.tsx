@@ -39,7 +39,7 @@ import { DEFAULT_METLIFE_WORDING } from "@/lib/insuranceStatementMetlife";
 import { LINE_STATUSES, lineStatusOf, normalizeLinesFor, type InsuranceClaim, type LineStatus } from "@/lib/insurance/claims";
 import { isInsurerFormat, type InsurerFormat, type Payer } from "@/lib/payers";
 import type { PatientInsuranceEntry } from "@/lib/patientInsurance";
-import { cairoToday, InsuranceCallError, patchClaim, saveClaim, type ReadResult, type SaveBody } from "./api";
+import { cairoToday, InsuranceCallError, patchClaim, saveClaim, type CardOwner, type ReadResult, type SaveBody } from "./api";
 import type { BinNotice } from "@/lib/recycleBin";
 import { STATE_KEY, tr, type TextKey } from "./text";
 
@@ -340,9 +340,52 @@ Is it the same number?`
     return false;
   };
 
-  const save = async () => {
+  /**
+   * The server refused a new patient because a file already holds this card (two papers of the same
+   * person in one batch: the second card was read before the first was saved). The desk says who it
+   * is, every time: the same person → save to that file; someone else → a new file, asked twice so a
+   * closed dialog never makes one.
+   */
+  const settleCardTaken = async (owners: CardOwner[]) => {
+    const card = x.header.certificateNumber.trim();
+    if (owners.length > 1) {
+      const names = owners.map((o) => `${o.name}${o.fileId ? ` (${o.fileId})` : ""}`).join("، ");
+      setPicker({ mode: "existing", patientId: "", locked: false });
+      setSearch(owners[0].name);
+      setProblem({
+        kind: "error",
+        error: isAr ? `الكارت ${card} متسجّل عند أكتر من مريض: ${names}. اختار المريض من القايمة.` : `Card ${card} is on more than one patient file: ${names}. Choose the patient from the list.`,
+      });
+      return;
+    }
+    const o = owners[0];
+    const who = `«${o.name}»${o.fileId ? ` (${o.fileId})` : ""}`;
+    const same = await confirm(
+      isAr ? `الكارت ${card} متسجّل عند ${who}.
+هل ده نفس المريض؟` : `Card ${card} is already on the file of ${who}.
+Is this the same patient?`,
+      {
+        title: isAr ? "الكارت ده عليه ملف مريض" : "This card already has a patient file",
+        confirmLabel: isAr ? "أيوه، احفظها في الملف ده" : "Yes, save to that file",
+        cancelLabel: isAr ? "لأ، شخص تاني" : "No, someone else",
+      },
+    );
+    if (same) return save({ patientId: o.id });
+    const sure = await confirm(
+      isAr ? `هيتعمل ملف جديد لشخص تاني بنفس الكارت ${card}. متأكد؟` : `A new file will be made for someone else with the same card ${card}. Are you sure?`,
+      {
+        title: isAr ? "ملف جديد؟" : "A new file?",
+        confirmLabel: isAr ? "أيوه، ملف جديد" : "Yes, a new file",
+        cancelLabel: isAr ? "رجوع" : "Back",
+      },
+    );
+    if (sure) return save({ allowSameCard: true });
+  };
+
+  const save = async (opts: { patientId?: string; allowSameCard?: boolean } = {}) => {
     if (!canSave || !clinicId) return;
-    if (!(await confirmPatientByPhone())) return;
+    // Saving to the file the card already belongs to: the desk has just said it is the same person.
+    if (!opts.patientId && !(await confirmPatientByPhone())) return;
     setSaving(true);
     setProblem(null);
     const wording: Record<string, string> = {};
@@ -403,27 +446,34 @@ Is it the same number?`
       docId,
       payerId: payer.id,
       extraction: x,
-      patient: picker.mode === "create" ? { create: phone ? { name: newName.trim(), phone } : { name: newName.trim() } } : { id: picker.patientId },
+      patient: opts.patientId
+        ? { id: opts.patientId }
+        : picker.mode === "create"
+          ? { create: { name: newName.trim(), ...(phone ? { phone } : {}), ...(opts.allowSameCard ? { allowSameCard: true } : {}) } }
+          : { id: picker.patientId },
       ...(k > 0 ? { lines } : {}),
       ...(Object.keys(wording).length ? { wording } : {}),
       ...(docPath ? { docPath } : {}),
     };
+    let cardTaken: CardOwner[] | null = null;
     try {
       const outcome = await saveClaim(body);
       if (outcome.kind === "saved") {
         onSaved(outcome.claimId, outcome.patientId);
         return;
       }
+      if (outcome.kind === "card_taken") cardTaken = outcome.owners;
       if (outcome.kind === "duplicate") setProblem({ kind: "duplicate", claimId: outcome.claimId, savedAt: outcome.savedAt });
       else if (outcome.kind === "in_bin") setProblem({ kind: "in_bin", notice: outcome.notice, approval: approvalKey(x.header.approvalNumber) });
       else if (outcome.kind === "doc_taken") setProblem({ kind: "doc_taken", claimId: outcome.claimId });
       else if (outcome.kind === "checks") setProblem({ kind: "checks", checks: outcome.checks, error: outcome.error });
-      else setProblem({ kind: "error", error: outcome.error || t("saveFailed") });
+      else if (outcome.kind !== "card_taken") setProblem({ kind: "error", error: outcome.error || t("saveFailed") });
     } catch (err) {
       setProblem({ kind: "error", error: err instanceof InsuranceCallError ? t(err.kind === "signed_out" ? "signedOut" : "networkFailed") : t("saveFailed") });
     } finally {
       setSaving(false);
     }
+    if (cardTaken) await settleCardTaken(cardTaken);
   };
 
   const say = (c: Check) => (isAr ? c.ar : c.en) || t("checkFallback");
@@ -892,7 +942,7 @@ Is it the same number?`
             </button>
             <button
               type="button"
-              onClick={save}
+              onClick={() => void save()}
               disabled={!canSave}
               className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-[13px] font-black text-ink-on-accent transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
             >

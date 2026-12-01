@@ -491,7 +491,42 @@ export default function BookingModal({
   const [newPatientAddress, setNewPatientAddress] = useState("");
   const [newPatientSource, setNewPatientSource] = useState("");
   const [newPatientGender, setNewPatientGender] = useState("Male");
+  /**
+   * A "new patient" whose phone is already on a patient file. The booking pop-up made a second file
+   * for the same woman this way (DENT INN, Oct 2026); the Add-patient form already warned, this did not.
+   * `waived` holds the number the desk said belongs to someone else (a child on a parent's phone).
+   */
+  const [phoneOwner, setPhoneOwner] = useState<{ phone: string; id: string; name: string; fileId: string } | null>(null);
+  const [phoneOwnerWaived, setPhoneOwnerWaived] = useState("");
   
+  useEffect(() => {
+    const phone = isNewPatient ? buildE164FromCountryCode(newPatientCountryCode, newPatientPhone) : "";
+    if (!phone) {
+      setPhoneOwner(null);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      getDocs(query(getClinicCollection("patients"), where("phone", "==", phone), limit(1)))
+        .then((snap) => {
+          if (!live) return;
+          const d = snap.docs[0];
+          setPhoneOwner(d ? { phone, id: d.id, name: String(d.get("name") ?? ""), fileId: String(d.get("fileId") ?? "") } : null);
+        })
+        .catch((err) => console.error("Phone check failed", err));
+    }, 500);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [isNewPatient, newPatientCountryCode, newPatientPhone]);
+  const phoneOwnerShown = isNewPatient && phoneOwner && phoneOwner.phone !== phoneOwnerWaived ? phoneOwner : null;
+  const bookForPhoneOwner = () => {
+    if (!phoneOwner) return;
+    setIsNewPatient(false);
+    setSelectedPatient({ id: phoneOwner.id, name: phoneOwner.name });
+  };
+
   const [sourcesOptions, setSourcesOptions] = useState<string[]>(["Walk-in", "Social Media", "Friend / Family", "Other Doctor", "Google"]);
   const [visitReasonsOptions, setVisitReasonsOptions] = useState<string[]>(["كشف"]);
 
@@ -957,6 +992,24 @@ export default function BookingModal({
       if (!isValidNew && !isValidExisting) {
         showToast(txt.selectPatient, "error");
         return;
+      }
+      // A new file for a phone that already has one: the desk says, every time, that it is someone else.
+      if (isValidNew && phoneOwnerShown) {
+        const who = `«${phoneOwnerShown.name}»${phoneOwnerShown.fileId ? ` (${phoneOwnerShown.fileId})` : ""}`;
+        const someoneElse = await confirm(
+          language === "ar"
+            ? `الرقم ده متسجّل عند ${who}. لو هو نفس المريض، دوس «رجوع» واختار «احجز على الملف ده».
+لو شخص تاني (زي ابن على رقم أبوه)، كمّل بملف جديد.`
+            : `This number is on the file of ${who}. If it is the same patient, press Back and choose "Book for them".
+If it is someone else (a child on a parent's phone), go on with a new file.`,
+          {
+            title: language === "ar" ? "الرقم ده عليه ملف مريض" : "This phone already has a patient file",
+            confirmLabel: language === "ar" ? "شخص تاني، ملف جديد" : "Someone else, new file",
+            cancelLabel: language === "ar" ? "رجوع" : "Back",
+          },
+        );
+        if (!someoneElse) return;
+        setPhoneOwnerWaived(phoneOwnerShown.phone);
       }
       if (!doctor) {
         showToast(txt.pickDentist, "error");
@@ -1434,6 +1487,24 @@ export default function BookingModal({
                     className="flex-1 rounded-r-xl border border-line bg-slate-50/50 py-3 px-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-primary-500 focus:bg-surface focus:ring-2 focus:ring-primary-500/20 placeholder:font-medium placeholder:text-slate-400"
                   />
                 </div>
+                {phoneOwnerShown && (
+                  <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12.5px] font-bold text-amber-900" role="status">
+                    <p>
+                      {language === "ar" ? "الرقم ده متسجّل عند " : "This number is on the file of "}
+                      {/* bdi: a Latin name inside the Arabic sentence keeps its own order. */}
+                      <bdi>{phoneOwnerShown.name}</bdi>
+                      {phoneOwnerShown.fileId ? <> (<bdi>{phoneOwnerShown.fileId}</bdi>)</> : null}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={bookForPhoneOwner} className="rounded-lg bg-ink-slab px-3 py-1.5 text-[12px] font-black text-white">
+                        {language === "ar" ? "احجز على الملف ده" : "Book for them"}
+                      </button>
+                      <button type="button" onClick={() => setPhoneOwnerWaived(phoneOwnerShown.phone)} className="rounded-lg border border-amber-300 px-3 py-1.5 text-[12px] font-black text-amber-900">
+                        {language === "ar" ? "شخص تاني" : "Someone else"}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="relative group">
                     <Calendar size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-primary-500" />

@@ -176,6 +176,7 @@
     "test:approval-teeth-route": "npx tsx tests/approvalTeethRoute.test.mts",
     "test:approval-date-route": "npx tsx tests/approvalDateRoute.test.mts",
     "test:insurance-line-dates-route": "npx tsx tests/insuranceLineDatesRoute.test.mts",
+    "test:same-card-route": "npx tsx tests/sameCardRoute.test.mts",
     "test:company-sheet-route": "npx tsx tests/companySheetRoute.test.mts",
     "test:sent-sheet-lock": "npx tsx tests/sentSheetLock.test.mts",
     "test:branch-money-routes": "npx tsx tests/branchMoneyRoutes.test.mts",
