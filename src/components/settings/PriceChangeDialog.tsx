@@ -27,6 +27,7 @@ import {
   previewPriceChange,
   priceWrite,
   type PriceChange,
+  type PriceChangePreview,
   type PriceChangeRow,
   type PriceChangeService,
 } from "@/lib/priceChange";
@@ -84,10 +85,17 @@ export default function PriceChangeDialog({
 
   const value = Number(valueText);
   const typed = valueText.trim() !== "" && Number.isFinite(value) && value > 0;
-  const preview = useMemo(
+  const live = useMemo(
     () => previewPriceChange(services, lists, listId, { direction, kind, value }),
     [services, lists, listId, direction, kind, value]
   );
+  /**
+   * The preview as it was when Approve was pressed. Each saved batch comes straight back through
+   * the services listener, and without this the rows being saved would re-read their NEW price and
+   * show it raised a second time (220 → 240) while the spinner runs.
+   */
+  const [frozen, setFrozen] = useState<PriceChangePreview | null>(null);
+  const preview = frozen ?? live;
 
   const isOn = (r: PriceChangeRow) => r.tickable && (picked[r.id] ?? r.defaultOn);
   const selected = preview.rows.filter(isOn);
@@ -105,6 +113,13 @@ export default function PriceChangeDialog({
   const changeList = (id: string) => {
     setListId(id);
     setPicked({});
+  };
+
+  /** A typed "10" means 10% or 10 pounds — never let it silently turn into the other. */
+  const changeKind = (next: PriceChange["kind"]) => {
+    if (next === kind) return;
+    setKind(next);
+    setValueText("");
   };
 
   const t = {
@@ -162,6 +177,7 @@ export default function PriceChangeDialog({
 
   const approve = async () => {
     if (!typed || selected.length === 0 || saving) return;
+    setFrozen(preview);
     setSaving(true);
     try {
       for (let i = 0; i < selected.length; i += BATCH_LIMIT) {
@@ -179,6 +195,7 @@ export default function PriceChangeDialog({
       onClose();
     } catch {
       showToast(t.failed, "error");
+      setFrozen(null);
       setSaving(false);
     }
   };
@@ -218,6 +235,9 @@ export default function PriceChangeDialog({
           </button>
         </div>
 
+        {/* The choices and the preview scroll as one, so a short laptop screen still shows a useful
+            run of rows instead of four squeezed under the controls. */}
+        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
         {/* --- what to change --- */}
         <div className="space-y-4 border-b border-line px-6 py-5">
           <label className="block space-y-1.5">
@@ -246,10 +266,10 @@ export default function PriceChangeDialog({
               </button>
             </div>
             <div className="flex gap-1 rounded-xl border border-line bg-surface-subtle p-1" role="group" aria-label={`${t.percent} / ${t.amount}`}>
-              <button type="button" aria-pressed={kind === "percent"} onClick={() => setKind("percent")} disabled={saving} className={segment(kind === "percent")}>
+              <button type="button" aria-pressed={kind === "percent"} onClick={() => changeKind("percent")} disabled={saving} className={segment(kind === "percent")}>
                 {t.percent}
               </button>
-              <button type="button" aria-pressed={kind === "amount"} onClick={() => setKind("amount")} disabled={saving} className={segment(kind === "amount")}>
+              <button type="button" aria-pressed={kind === "amount"} onClick={() => changeKind("amount")} disabled={saving} className={segment(kind === "amount")}>
                 {t.amount}
               </button>
             </div>
@@ -265,7 +285,6 @@ export default function PriceChangeDialog({
                   min={0}
                   value={valueText}
                   onChange={(e) => setValueText(e.target.value)}
-                  placeholder={kind === "percent" ? "10" : "100"}
                   disabled={saving}
                   autoFocus
                   className={`w-full rounded-xl border border-line bg-surface-subtle py-3 font-figure text-lg font-bold tabular-nums text-ink outline-none transition-all focus:border-accent focus:bg-surface disabled:opacity-60 ${
@@ -281,30 +300,40 @@ export default function PriceChangeDialog({
                 </span>
               </span>
             </label>
-            <p className="mt-2 text-[11px] font-semibold text-ink-muted">{t.rounding}</p>
+            {/* What this does and does not touch, read before the list rather than under it. */}
+            <ul className="mt-2 space-y-1 text-[11px] font-semibold text-ink-muted">
+              <li>{t.rounding}</li>
+              {!isStandard && preview.fallbackCount > 0 && <li>{t.fallback(preview.fallbackCount)}</li>}
+              {isStandard && hasCompanyLists && <li>{t.standardNote}</li>}
+              <li>{t.kept}</li>
+            </ul>
           </div>
         </div>
 
         {/* --- the preview --- */}
         {preview.rows.length > 0 && (
-          <div className="flex items-center justify-between gap-3 border-b border-line bg-surface-subtle px-6 py-2.5">
-            <label className={`flex items-center gap-2 text-xs font-bold ${typed && movable.length > 0 ? "text-ink-body" : "text-ink-muted"}`}>
-              <input
-                type="checkbox"
-                checked={allOn}
-                onChange={toggleAll}
-                disabled={saving || !typed || movable.length === 0}
-                className="h-4 w-4 accent-[var(--ink-slab)]"
-              />
-              {t.tickAll}
-            </label>
-            <span className="font-figure text-xs font-bold text-ink-body">
-              {typed ? t.count(selected.length, preview.rows.length) : t.typeFirst}
-            </span>
+          <div className="sticky top-0 z-10 flex min-h-11 items-center justify-between gap-3 border-b border-line bg-surface-subtle px-6 py-2.5">
+            {typed ? (
+              <>
+                <label className={`flex items-center gap-2 text-xs font-bold ${movable.length > 0 ? "text-ink-body" : "text-ink-muted"}`}>
+                  <input
+                    type="checkbox"
+                    checked={allOn}
+                    onChange={toggleAll}
+                    disabled={saving || movable.length === 0}
+                    className="h-4 w-4 accent-[var(--ink-slab)]"
+                  />
+                  {t.tickAll}
+                </label>
+                <span className="font-figure text-xs font-bold text-ink-body">{t.count(selected.length, preview.rows.length)}</span>
+              </>
+            ) : (
+              <span className="text-xs font-bold text-ink-muted">{t.typeFirst}</span>
+            )}
           </div>
         )}
 
-        <div className="min-h-[8rem] flex-1 overflow-y-auto custom-scrollbar">
+        <div>
           {preview.rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm font-bold text-ink-muted">{t.empty}</p>
           ) : (
@@ -348,20 +377,16 @@ export default function PriceChangeDialog({
             </ul>
           )}
         </div>
+        </div>
 
-        {/* --- what this does not touch, then the two answers --- */}
-        <div className="space-y-3 border-t border-line px-6 py-4">
-          <ul className="space-y-1 text-[11px] font-semibold text-ink-muted">
-            {!isStandard && preview.fallbackCount > 0 && <li>{t.fallback(preview.fallbackCount)}</li>}
-            {isStandard && hasCompanyLists && <li>{t.standardNote}</li>}
-            <li>{t.kept}</li>
-          </ul>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        {/* --- the two answers --- */}
+        <div className="border-t border-line px-6 py-4">
+          <div className="flex gap-2 sm:justify-end">
             <button
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="rounded-xl border border-line px-5 py-3 text-sm font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50"
+              className="shrink-0 rounded-xl border border-line px-5 py-3 text-sm font-bold text-ink-body transition hover:bg-surface-subtle disabled:opacity-50"
             >
               {t.cancel}
             </button>
@@ -369,7 +394,7 @@ export default function PriceChangeDialog({
               type="button"
               onClick={approve}
               disabled={saving || !typed || selected.length === 0}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-6 py-3 text-sm font-bold text-ink-on-accent shadow-md transition hover:bg-accent-strong disabled:opacity-40"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-6 py-3 text-sm font-bold text-ink-on-accent shadow-md transition hover:bg-accent-strong disabled:opacity-40 sm:flex-none"
             >
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
               {t.approve(typed ? selected.length : 0)}
