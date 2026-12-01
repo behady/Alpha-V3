@@ -228,7 +228,7 @@ exports.reviewRequestsNightly = onSchedule(
             clinic.id,
             {
               title: `⭐ ${created} review request${created === 1 ? "" : "s"} ready`,
-              body: "Today's happy patients are one tap from a Google review — open Marketing → Campaigns to send.",
+              body: "Today's happy patients are one tap from a Google review — open Marketing → Follow-ups to send.",
             },
             { event: "reviewRequestsReady", channel: "alpha_clinic", data: { screen: "marketing" } }
           );
@@ -295,7 +295,7 @@ exports.birthdayCampaigns = onSchedule(
             clinic.id,
             {
               title: `🎂 ${created} birthday wish${created === 1 ? "" : "es"} ready`,
-              body: "Open Marketing → Campaigns to review and send them.",
+              body: "Open Marketing → Follow-ups to review and send them.",
             },
             { event: "birthdayWishesReady", channel: "alpha_clinic", data: { screen: "marketing" } }
           );
