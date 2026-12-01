@@ -41,6 +41,7 @@ export const SETTINGS_TEXT = {
     remove: { en: "Remove", ar: "حذف" },
     countOne: { en: "source", ar: "مصدر" },
     countMany: { en: "sources", ar: "مصادر" },
+    requireOnNew: { en: "Make 'how did you hear about us' required for new patients", ar: "اختيار \"عرفتنا منين\" إجباري للمريض الجديد" },
   },
   profile: {
     title: { en: "Your profile", ar: "ملفك الشخصي" },

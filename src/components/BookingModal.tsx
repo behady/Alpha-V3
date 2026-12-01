@@ -45,7 +45,9 @@ import { collection, query, where, limit, getDocs, doc, getDoc, addDoc, updateDo
 import { appointmentLinkFields, openLines, parseClaimLinks, type ClaimLink } from "@/lib/insurance/appointments";
 import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insurance/claims";
 import { useLanguage } from "@/context/LanguageContext";
-import { patientSourceLabel } from "@/lib/patientSourceLabel";
+import PatientSourceSelect from "@/components/marketing/PatientSourceSelect";
+import { usePatientSourceOptions } from "@/lib/marketing/usePatientSourceOptions";
+import { sourceFields, type ReferralAd } from "@/lib/marketing/patientSource";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import Protect from "@/components/Protect";
@@ -100,6 +102,7 @@ interface AppointmentData {
   newPatientDob?: string;
   newPatientAddress?: string;
   newPatientSource?: string;
+  newPatientReferralAd?: ReferralAd;
   newPatientGender?: string;
   treatment: string;
   doctor: string;
@@ -492,7 +495,7 @@ export default function BookingModal({
   const [newPatientSource, setNewPatientSource] = useState("");
   const [newPatientGender, setNewPatientGender] = useState("Male");
   
-  const [sourcesOptions, setSourcesOptions] = useState<string[]>(["Walk-in", "Social Media", "Friend / Family", "Other Doctor", "Google"]);
+  const { sources: sourcesOptions, ads: adOptions, requireOnNew } = usePatientSourceOptions();
   const [visitReasonsOptions, setVisitReasonsOptions] = useState<string[]>(["كشف"]);
 
   // --- insurance: which approved service this visit is for --------------------------------------
@@ -614,11 +617,6 @@ export default function BookingModal({
   const reasonOptions = treatment && !visitReasonsOptions.includes(treatment) ? [treatment, ...visitReasonsOptions] : visitReasonsOptions;
 
   useEffect(() => {
-    getDoc(getClinicDoc("settings", "patient_sources")).then((snap) => {
-      if (snap.exists() && Array.isArray(snap.data().sources) && snap.data().sources.length > 0) {
-        setSourcesOptions(snap.data().sources);
-      }
-    });
     getDoc(getClinicDoc("settings", "visit_reasons")).then((snap) => {
       if (snap.exists() && Array.isArray(snap.data().reasons) && snap.data().reasons.length > 0) {
         setVisitReasonsOptions(snap.data().reasons);
@@ -920,6 +918,9 @@ export default function BookingModal({
     const missing: string[] = [];
     if (isNewPatient) {
       if (!newPatientName.trim() || !newPatientPhone.trim()) missing.push(txt.needPatient);
+      if (requireOnNew && !newPatientSource) {
+        missing.push(language === "ar" ? "اختار المريض عرفنا منين" : "Choose how the patient heard about us");
+      }
     } else if (!selectedPatient) {
       missing.push(txt.needPatient);
     }
@@ -930,7 +931,7 @@ export default function BookingModal({
     // A branch with no rooms set up yet cannot be asked for one.
     if (selectedBranch && selectedBranch.rooms.length > 0 && !roomId) missing.push(txt.needRoom);
     return missing;
-  }, [isNewPatient, newPatientName, newPatientPhone, selectedPatient, doctor, date, time, selectedBranch, roomId, txt]);
+  }, [isNewPatient, newPatientName, newPatientPhone, requireOnNew, newPatientSource, language, selectedPatient, doctor, date, time, selectedBranch, roomId, txt]);
 
   /**
    * The day's appointments, fetched once and filtered in memory.
@@ -1031,6 +1032,7 @@ export default function BookingModal({
 
   /** The form as one payload. Shared so a deliberate save and an autosave can never disagree. */
   function buildPayload() {
+    const sf = isNewPatient ? sourceFields(newPatientSource, adOptions) : null;
     return {
         patientId: isNewPatient ? "NEW_PATIENT" : String(selectedPatient?.id),
         patientName: isNewPatient ? newPatientName.trim() : (selectedPatient?.name || ""),
@@ -1038,7 +1040,8 @@ export default function BookingModal({
         newPatientPhone: isNewPatient ? buildE164FromCountryCode(newPatientCountryCode, newPatientPhone) : undefined,
         newPatientDob: isNewPatient ? newPatientDob : undefined,
         newPatientAddress: isNewPatient ? newPatientAddress.trim() : undefined,
-        newPatientSource: isNewPatient ? newPatientSource : undefined,
+        newPatientSource: sf ? sf.referral : undefined,
+        ...(sf?.referralAd ? { newPatientReferralAd: sf.referralAd } : {}),
         newPatientGender: isNewPatient ? newPatientGender : undefined,
         treatment: treatment.trim(),
         doctor: doctorField,
@@ -1471,19 +1474,19 @@ export default function BookingModal({
                     className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-10 pr-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 placeholder:font-medium placeholder:text-slate-400"
                   />
                 </div>
-                <div className="relative group">
-                  <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  <select
-                    value={newPatientSource}
-                    onChange={(e) => setNewPatientSource(e.target.value)}
-                    className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-4 pr-10 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 appearance-none"
-                  >
-                    <option value="">{language === "ar" ? "مصدر المريض (اختياري)" : "Patient Source (Optional)"}</option>
-                    {sourcesOptions.map(s => (
-                      <option key={s} value={s}>{patientSourceLabel(s, language === "ar")}</option>
-                    ))}
-                  </select>
-                </div>
+                <PatientSourceSelect
+                  value={newPatientSource}
+                  onChange={setNewPatientSource}
+                  sources={sourcesOptions}
+                  ads={adOptions}
+                  isAr={language === "ar"}
+                  placeholder={
+                    requireOnNew
+                      ? language === "ar" ? "مصدر المريض" : "Patient Source"
+                      : language === "ar" ? "مصدر المريض (اختياري)" : "Patient Source (Optional)"
+                  }
+                  className="w-full rounded-xl border border-line bg-slate-50/50 py-3 ps-4 pe-10 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 appearance-none"
+                />
               </div>
             ) : (
               <PatientPicker

@@ -15,7 +15,10 @@ import {
   ChevronLeft, ChevronRight, FlaskConical, Megaphone
 } from "lucide-react";
 import { auth, db, storage } from "@/lib/firebase";
-import { doc, onSnapshot, updateDoc, deleteDoc, collection, query, where, limit, orderBy, addDoc, serverTimestamp } from "firebase/firestore";
+import { doc, onSnapshot, updateDoc, deleteDoc, collection, query, where, limit, orderBy, addDoc, serverTimestamp, deleteField } from "firebase/firestore";
+import PatientSourceSelect from "@/components/marketing/PatientSourceSelect";
+import { usePatientSourceOptions } from "@/lib/marketing/usePatientSourceOptions";
+import { optionValueFor, sourceFields } from "@/lib/marketing/patientSource";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { smsPreferenceState, type PatientContactPreferences } from "@/lib/patientMessaging";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
@@ -185,6 +188,7 @@ export default function PatientProfile() {
   const { t, language, isRTL } = useLanguage();
   const { user, loading: authLoading } = useAuth();
   const { isAdmin, clinicId, clinic } = useClinic();
+  const { sources: sourceOptions, ads: adOptions } = usePatientSourceOptions();
   /** Chair mode: a dentist's file view has no money tabs and no balance (spec 2026-10-08). */
   const { chair } = useChairMode();
   // Sold as an add-on; the route refuses the send too, this only keeps a dead button off the screen.
@@ -464,7 +468,7 @@ export default function PatientProfile() {
         setEditAddress(data.address || "");
         setEditXrayCode(data.xrayCode || "");
         setEditDob(data.dateOfBirth || "");
-        setEditReferral(data.referral || "");
+        setEditReferral(optionValueFor(data.referral, data.referralAd));
         setEditAllergies(data.allergies || "");
         setEditGender(data.gender || "Male");
         setEditStatus(data.status || "Active");
@@ -704,6 +708,15 @@ export default function PatientProfile() {
             medicalNotesAt: new Date().toISOString(),
           }
         : {};
+      // Only when the pick changed: re-saving an untouched ad that has aged out of the list would
+      // otherwise replace its stored name. A plain source also clears an ad left from before.
+      const sourceChanged = editReferral !== optionValueFor(patient?.referral, patient?.referralAd);
+      const sourceUpdate = sourceChanged
+        ? (() => {
+            const sf = sourceFields(editReferral, adOptions);
+            return { referral: sf.referral, referralAd: sf.referralAd ?? deleteField() };
+          })()
+        : {};
       await updateDoc(getClinicDoc("patients", id), {
         ...medicalAuthorFields,
         name: combinedName,
@@ -711,7 +724,7 @@ export default function PatientProfile() {
         address: editAddress,
         xrayCode: editXrayCode.trim().slice(0, 80),
         dateOfBirth: editDob,
-        referral: editReferral,
+        ...sourceUpdate,
         medicalHistory: finalHistory,
         allergies: editAllergies,
         gender: editGender,
@@ -2343,14 +2356,16 @@ export default function PatientProfile() {
                     <div>
                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 block">{t('referralSource') || "Referral"}</label>
                         <div className="relative">
-                            <select value={editReferral} onChange={e => setEditReferral(e.target.value)} className="w-full px-4 py-3 bg-surface-subtle border border-slate-200/60 rounded-xl font-bold text-ink outline-none appearance-none focus:bg-surface focus:ring-4 focus:ring-accent-soft/10 focus:border-blue-400 transition-all cursor-pointer">
-                               <option value="">{t('selectPlaceholder')}</option>
-                               <option value="Walk-in">{t('walkIn')}</option>
-                               <option value="Social Media">{t('socialMedia')}</option>
-                               <option value="Friend/Family">{t('friendFamily')}</option>
-                               <option value="Other Doctor">{t('otherDoctor')}</option>
-                            </select>
-                            <ChevronDown size={14} className="absolute top-1/2 -translate-y-1/2 end-4 text-slate-400 pointer-events-none"/>
+                            <PatientSourceSelect
+                              value={editReferral}
+                              onChange={setEditReferral}
+                              sources={sourceOptions}
+                              ads={adOptions}
+                              isAr={language === "ar"}
+                              currentAd={patient?.referralAd}
+                              placeholder={t('selectPlaceholder')}
+                              className="w-full px-4 py-3 pe-10 bg-surface-subtle border border-slate-200/60 rounded-xl font-bold text-ink outline-none appearance-none focus:bg-surface focus:ring-4 focus:ring-accent-soft/10 focus:border-blue-400 transition-all cursor-pointer"
+                            />
                         </div>
                     </div>
                     <div>

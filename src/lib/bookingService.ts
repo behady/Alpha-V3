@@ -14,6 +14,7 @@ import {
   getDocs,
 } from "firebase/firestore";
 import { logActivity } from "@/lib/logger";
+import type { ReferralAd } from "@/lib/marketing/patientSource";
 import { sendPatientAppointmentWhatsApp } from "@/lib/sendPatientAppointmentWhatsAppClient";
 import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { syncClaimLineFromAppointment } from "@/lib/insurance/appointmentSync";
@@ -64,6 +65,7 @@ export interface BookingSavePayload {
   newPatientDob?: string;
   newPatientAddress?: string;
   newPatientSource?: string;
+  newPatientReferralAd?: ReferralAd;
   newPatientGender?: string;
   treatment: string;
   doctor: string;
@@ -254,6 +256,7 @@ export async function saveBooking(
       dateOfBirth: data.newPatientDob || "",
       gender: data.newPatientGender || "Male",
       referral: data.newPatientSource || "",
+      ...(data.newPatientReferralAd ? { referralAd: data.newPatientReferralAd } : {}),
       // Left blank rather than asserting health nobody screened for. See NewPatientModal.
       medicalHistory: "",
       status: "New",
