@@ -12,6 +12,7 @@
  * WHAT IS WRITTEN
  *   `marketing_analysis/{clinicId}__{YYYY-MM}` (top-level, absent from firestore.rules, so no browser
  *   reads it) and `clinics/{id}/settings/ad_sources`. Nothing else, and never `undefined`.
+ *   (The same collection also holds `{clinicId}__state`, written by the "Refresh now" route only.)
  *
  * Mapping rules the pure half relies on: dates stay the stored "YYYY-MM-DD" strings (people.ts
  * compares day strings; a Timestamp would sort after every day), every `createdAtMs` goes through
@@ -56,6 +57,11 @@ export type LoadedAnalysis = {
 
 export function analysisDocId(clinicId: string, month: string): string {
   return `${clinicId}__${month}`;
+}
+
+/** `marketing_analysis/{clinicId}__state`: `refreshDay` is the Cairo day "Refresh now" was last used. */
+export function refreshStateDocId(clinicId: string): string {
+  return `${clinicId}__state`;
 }
 
 // --- Firestore document → row (pure) -------------------------------------------------------------
