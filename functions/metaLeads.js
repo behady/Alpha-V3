@@ -348,7 +348,7 @@ async function writeLeadToClinic(db, clinicId, lead, todayStr) {
  * clearing one here means the clinic never sees a stub at all.
  */
 async function fetchLeadFromGraph(leadgenId, pageAccessToken, attempts = 3) {
-  const fields = "created_time,field_data,ad_name,campaign_name,form_id,is_organic";
+  const fields = "created_time,field_data,ad_name,campaign_name,form_id,is_organic,ad_id,campaign_id";
   const url =
     `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(leadgenId)}` +
     `?fields=${fields}&access_token=${encodeURIComponent(pageAccessToken)}`;
@@ -419,6 +419,9 @@ async function processLeadEvent(db, event, todayStr) {
     adName: graphLead?.ad_name || null,
     campaignName: graphLead?.campaign_name || null,
     createdTime: graphLead?.created_time || event.createdTime || null,
+    // Only when Meta sent them (needs ads_read) — a missing id is left out, never written as null/undefined.
+    ...(graphLead?.ad_id ? { adId: String(graphLead.ad_id) } : {}),
+    ...(graphLead?.campaign_id ? { campaignId: String(graphLead.campaign_id) } : {}),
   };
 
   let leadResult;

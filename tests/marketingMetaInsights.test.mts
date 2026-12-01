@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { groupByDay, insightsUrl, parseInsights, stripToken } from "../src/lib/marketing/metaInsights";
+import { bareActId, isGraphPermissionError, parseAdAccounts, plainGraphMessage } from "../src/lib/marketing/metaAdAccounts";
 
 let checks = 0;
 const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); checks += 1; };
@@ -39,5 +40,27 @@ ok(!url.includes("&after="), "no after on page one");
 ok(!insightsUrl("act_123", "a", "b", "T").includes("act_act_"), "act_ exactly once");
 ok(insightsUrl("123", "a", "b", "T", "CUR").endsWith("&after=CUR"), "after appended");
 ok(!stripToken(url).includes("TOK") && stripToken(url).includes("access_token=***"), "token stripped from a url");
+
+// Ad accounts listing (Task 12)
+const listing = parseAdAccounts({
+  data: [
+    { account_id: "111", id: "act_111", name: "Clinic A", currency: "EGP", account_status: 1 },
+    { id: "act_222", currency: "USD" },
+    { name: "no id" },
+    null,
+  ],
+  paging: { next: "https://graph.facebook.com/next?access_token=SECRET" },
+});
+eq(listing.accounts.length, 2, "rows without an id are dropped");
+eq(listing.accounts[0], { id: "111", name: "Clinic A", currency: "EGP", status: 1 }, "account shape, id without act_");
+eq(listing.accounts[1], { id: "222", name: "222", currency: "USD", status: null }, "id from act_ form; name falls back to the id");
+ok(listing.next && listing.next.includes("next"), "next page url kept");
+eq(parseAdAccounts(undefined), { accounts: [], next: null }, "garbage is empty");
+eq(bareActId(" act_555 "), "555", "act_ prefix stripped");
+ok(isGraphPermissionError({ code: 200 }) && isGraphPermissionError({ code: 10 }) && isGraphPermissionError({ code: 190 }), "permission codes");
+ok(isGraphPermissionError({ code: 100, message: "Requires ads_read permission" }), "permission by message");
+ok(!isGraphPermissionError({ code: 1, message: "Server busy" }), "other errors are not permission errors");
+ok(!plainGraphMessage({ message: "bad access_token=ABC123 here" }, "x").includes("ABC123"), "token stripped from the message");
+eq(plainGraphMessage(null, "fallback"), "fallback", "fallback used");
 
 console.log(`marketing-meta: ${checks} checks passed`);
