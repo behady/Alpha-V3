@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import {
   ANALYSIS_TEXT,
   UNKNOWN_SOURCE_WARN_PCT,
+  type RefreshNote,
+  analysisBranch,
   analysisText,
   dayLabel,
   isEmptyMonth,
@@ -17,6 +19,7 @@ import {
   momentText,
   previousTotals,
   rateMissing,
+  refreshButton,
   returnText,
   shiftMonth,
   sourceName,
@@ -123,6 +126,18 @@ const slice = (over: Partial<Slice> = {}): Slice => ({ ...emptySlice(), ...over 
   eq(momentText(built, false, new Date(Date.UTC(2026, 11, 2, 9))), "1 Dec, 03:10", "built another day: the day too");
   // 22:30 UTC on 30 Nov is already 1 Dec in Cairo.
   eq(momentText(Date.UTC(2026, 10, 30, 22, 30), false, new Date(Date.UTC(2026, 11, 1, 9))), "00:30", "the day is Cairo's, not UTC's");
+
+  // Ruling 41: Arabic dates in Latin digits, like the money beside them — never ٣ next to 1,200.
+  const arabicIndic = /[٠-٩۰-۹]/;
+  const arMonth = monthLabel("2026-11", true);
+  ok(arMonth.includes("نوفمبر") && arMonth.includes("2026") && !arabicIndic.test(arMonth), `the Arabic month has Latin digits: ${arMonth}`);
+  const arDay = dayLabel("2026-11-03", true);
+  ok(arDay.includes("نوفمبر") && arDay.includes("3") && !arabicIndic.test(arDay), `the Arabic arrival day has Latin digits: ${arDay}`);
+  const arToday = momentText(built, true, new Date(Date.UTC(2026, 11, 1, 9)));
+  ok(arToday.includes("03:10") && !arabicIndic.test(arToday), `the Arabic time has Latin digits: ${arToday}`);
+  const arOtherDay = momentText(built, true, new Date(Date.UTC(2026, 11, 2, 9)));
+  ok(arOtherDay.includes("1") && arOtherDay.includes("03:10") && !arabicIndic.test(arOtherDay), `the Arabic day and time have Latin digits: ${arOtherDay}`);
+  ok(!arabicIndic.test(monthLabel("2026-11", true, "short")), "the Arabic chart axis has no Arabic-Indic digits");
 }
 
 // --- 4. Which warning lines show -----------------------------------------------------------------
@@ -156,6 +171,29 @@ const slice = (over: Partial<Slice> = {}): Slice => ({ ...emptySlice(), ...over 
   eq(previousTotals(history, "2026-11")?.people, 9, "November's arrow is against October");
   eq(previousTotals(history, "2026-10"), null, "October's month before (September) has no summary → no arrow");
   eq(previousTotals([], "2026-11"), null, "no history → no arrow");
+}
+
+// --- 6. Which branch is asked for (Ruling 39) ----------------------------------------------------
+{
+  eq(analysisBranch(0, ""), "", "no branches → the whole clinic");
+  eq(analysisBranch(1, "B1"), "", "one branch, pinned as the active one → still the whole clinic");
+  eq(analysisBranch(2, "B1"), "B1", "two branches, one chosen → that branch");
+  eq(analysisBranch(2, ""), "", "two branches, All branches → the whole clinic");
+  eq(analysisBranch(3, "B3"), "B3", "a branch-limited person in a three-branch clinic → their branch");
+}
+
+// --- 7. The Refresh button and the line under it (Rulings 37 and 40) ----------------------------
+{
+  const btn = (refreshAvailable: boolean | null, note: RefreshNote | null = null, refreshing = false) =>
+    refreshButton({ refreshAvailable, refreshing, note });
+  eq(btn(true), { disabled: false, usedTodayLine: false }, "available: tap it, nothing under it");
+  eq(btn(null), { disabled: true, usedTodayLine: false }, "not loaded yet: wait");
+  eq(btn(false), { disabled: true, usedTodayLine: true }, "used today: disabled, and said in words");
+  eq(btn(false, "refreshFailed"), { disabled: true, usedTodayLine: true }, "a failed-refresh note does not hide the used-today line");
+  eq(btn(false, "refreshedToday"), { disabled: true, usedTodayLine: false }, "a 429 note already says it: the line is not repeated");
+  eq(btn(true, "refreshFailed"), { disabled: false, usedTodayLine: false }, "a failed refresh can be tried again");
+  eq(btn(true, "subscriptionEnded"), { disabled: true, usedTodayLine: false }, "a lapsed clinic: disabled, its own note says why");
+  eq(btn(false, null, true), { disabled: true, usedTodayLine: false }, "while it runs, the working line stands alone");
 }
 
 console.log(`marketingAnalysisTab: ${checks} checks passed`);

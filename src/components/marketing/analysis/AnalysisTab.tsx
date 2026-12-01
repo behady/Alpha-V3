@@ -10,8 +10,9 @@
  * by hand. A month with nobody and no spend is one calm line, no charts.
  *
  * Every call sends the clinic on screen and the person's ID token. The branch is the one the app is
- * set to (`scopeBranchId`, "" = the whole clinic), and nothing is asked for until the branch list
- * is read, so a branch-limited person never sees the whole clinic for a moment first.
+ * set to (`scopeBranchId`, "" = the whole clinic), except that a clinic with one branch or none is
+ * always the whole clinic (`analysisBranch`). Nothing is asked for until the branch list is read,
+ * so a branch-limited person never sees the whole clinic for a moment first.
  */
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw } from "lucide-react";
@@ -27,7 +28,18 @@ import BigNumbers from "./BigNumbers";
 import DataWarnings from "./DataWarnings";
 import ManualSpendCard from "./ManualSpendCard";
 import SourceTable from "./SourceTable";
-import { analysisText, isEmptyMonth, momentText, monthLabel, previousTotals, rateMissing, shiftMonth } from "./text";
+import {
+  type RefreshNote,
+  analysisBranch,
+  analysisText,
+  isEmptyMonth,
+  momentText,
+  monthLabel,
+  previousTotals,
+  rateMissing,
+  refreshButton,
+  shiftMonth,
+} from "./text";
 
 /** What `GET /api/marketing/analysis` answers. */
 export type AnalysisData = {
@@ -58,7 +70,6 @@ async function api(path: string, send?: { method: "POST" | "PUT"; body: unknown 
 }
 
 type Loaded = { key: string; data: AnalysisData | null };
-type RefreshNote = "refreshedToday" | "subscriptionEnded" | "refreshFailed";
 
 export default function AnalysisTab({
   clinicId,
@@ -71,21 +82,25 @@ export default function AnalysisTab({
   canEditSpend: boolean;
 }) {
   const t = analysisText(isAr);
-  const { scopeBranchId, ready } = useActiveBranch();
+  const { branches, scopeBranchId, ready } = useActiveBranch();
+  const branch = analysisBranch(branches.length, scopeBranchId);
   const [thisMonth] = useState(() => usageDay().slice(0, 7));
   const [month, setMonth] = useState(thisMonth);
   const [reloads, setReloads] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [refreshNote, setRefreshNote] = useState<RefreshNote | null>(null);
 
-  const view = `${clinicId}|${month}|${scopeBranchId}`;
+  const view = `${clinicId}|${month}|${branch}`;
   const key = `${view}|${reloads}`;
+
+  // A refresh note belongs to the month and branch it was given on: another view starts clean.
+  const [noteFor, setNoteFor] = useState<{ view: string; note: RefreshNote } | null>(null);
+  const refreshNote = noteFor?.view === view ? noteFor.note : null;
 
   useEffect(() => {
     if (!ready || !clinicId) return;
     let alive = true;
-    const qs = new URLSearchParams({ clinicId, month, branch: scopeBranchId });
+    const qs = new URLSearchParams({ clinicId, month, branch });
     api(`/api/marketing/analysis?${qs}`)
       .then(({ status, json }) => {
         if (alive) setLoaded({ key, data: status === 200 && json.ok === true ? (json as unknown as AnalysisData) : null });
@@ -96,7 +111,7 @@ export default function AnalysisTab({
     return () => {
       alive = false;
     };
-  }, [key, ready, clinicId, month, scopeBranchId]);
+  }, [key, ready, clinicId, month, branch]);
 
   // While the same month is read again (after Refresh now or a new rate) the old numbers stay up.
   const current = loaded?.key === key ? loaded : null;
@@ -104,18 +119,20 @@ export default function AnalysisTab({
   const failed = current !== null && current.data === null;
 
   const runRefresh = async () => {
+    const at = view;
+    const note = (n: RefreshNote) => setNoteFor({ view: at, note: n });
     setRefreshing(true);
-    setRefreshNote(null);
+    setNoteFor(null);
     try {
       const { status, json } = await api("/api/marketing/analysis/refresh", { method: "POST", body: { clinicId, month } });
       if (status === 200 && json.ok === true) setReloads((n) => n + 1);
       else if (status === 429) {
-        setRefreshNote("refreshedToday");
+        note("refreshedToday");
         setReloads((n) => n + 1);
-      } else if (status === 403 && json.reason === "clinic_inactive") setRefreshNote("subscriptionEnded");
-      else setRefreshNote("refreshFailed");
+      } else if (status === 403 && json.reason === "clinic_inactive") note("subscriptionEnded");
+      else note("refreshFailed");
     } catch {
-      setRefreshNote("refreshFailed");
+      note("refreshFailed");
     } finally {
       setRefreshing(false);
     }
@@ -141,9 +158,11 @@ export default function AnalysisTab({
     [clinicId],
   );
 
-  const refreshBlocked = refreshing || refreshNote === "subscriptionEnded" || refreshNote === "refreshedToday" || data?.refreshAvailable === false;
-  /** Used today, and no other line already says so (a 429 has its own note below the header). */
-  const usedToday = !refreshing && refreshNote === null && data?.refreshAvailable === false;
+  const { disabled: refreshDisabled, usedTodayLine: usedToday } = refreshButton({
+    refreshAvailable: data ? data.refreshAvailable : null,
+    refreshing,
+    note: refreshNote,
+  });
   const prevIcon = isAr ? <ChevronRight size={16} /> : <ChevronLeft size={16} />;
   const nextIcon = isAr ? <ChevronLeft size={16} /> : <ChevronRight size={16} />;
 
@@ -184,7 +203,7 @@ export default function AnalysisTab({
               <button
                 type="button"
                 onClick={runRefresh}
-                disabled={refreshBlocked || !data}
+                disabled={refreshDisabled}
                 title={usedToday ? t.refreshUsed : undefined}
                 aria-describedby={usedToday ? "analysis-refresh-used" : undefined}
                 className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 font-black text-ink-body transition-colors hover:text-ink disabled:opacity-40 max-lg:min-h-10"
@@ -228,7 +247,7 @@ export default function AnalysisTab({
           data={data}
           month={month}
           isAr={isAr}
-          branchSelected={scopeBranchId !== ""}
+          branchSelected={branch !== ""}
           canEditSpend={canEditSpend}
           saveRate={saveRate}
           loadTreatments={loadTreatments}

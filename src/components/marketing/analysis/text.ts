@@ -285,25 +285,31 @@ export function shiftMonth(month: string, by: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-/** "November 2026" / «نوفمبر ٢٠٢٦»; "short" is the month alone, for a chart axis. */
+/**
+ * Arabic month names with Latin digits (Ruling 41): money on this tab is set in Latin digits, so a
+ * date in ٣ beside 1,200 in the same row would mix two digit styles.
+ */
+const AR_DATES = "ar-EG-u-nu-latn";
+
+/** "November 2026" / «نوفمبر 2026»; "short" is the month alone, for a chart axis. */
 export function monthLabel(month: string, isAr: boolean, style: "long" | "short" = "long"): string {
   const [y, m] = month.split("-").map(Number);
   const opts: Intl.DateTimeFormatOptions =
     style === "long" ? { month: "long", year: "numeric", timeZone: "UTC" } : { month: "short", timeZone: "UTC" };
-  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(isAr ? "ar-EG" : "en-US", opts);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(isAr ? AR_DATES : "en-US", opts);
 }
 
-/** "3 Nov" / «٣ نوفمبر» for a YYYY-MM-DD day. */
+/** "3 Nov" / «3 نوفمبر» for a YYYY-MM-DD day. */
 export function dayLabel(day: string, isAr: boolean): string {
   const ms = Date.parse(`${day}T00:00:00Z`);
   if (!Number.isFinite(ms)) return day || "—";
-  return new Date(ms).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return new Date(ms).toLocaleDateString(isAr ? AR_DATES : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
 /** A moment in Cairo time: "03:10" when it is today there, else "30 Nov, 03:10". */
 export function momentText(ms: number, isAr: boolean, now: Date = new Date()): string {
   const at = new Date(ms);
-  const locale = isAr ? "ar-EG" : "en-GB";
+  const locale = isAr ? AR_DATES : "en-GB";
   const time = at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZone: CAIRO });
   if (usageDay(at) === usageDay(now)) return time;
   const day = at.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: CAIRO });
@@ -341,6 +347,36 @@ export function unknownSourcePct(slice: Pick<Slice, "newPatients" | "unknownSour
 /** Nobody arrived and nothing was spent: one calm line instead of empty charts. */
 export function isEmptyMonth(slice: Pick<Slice, "totals">): boolean {
   return slice.totals.people === 0 && !(slice.totals.spend !== null && slice.totals.spend > 0);
+}
+
+// --- the branch asked for, and the Refresh button -------------------------------------------------
+
+/**
+ * The branch to ask the API for; "" = the whole clinic (Ruling 39). The app pins a clinic's only
+ * branch as the "active" one, but asking for it would hide the ad spend (which is clinic-wide) and
+ * everyone not stamped with that branch — so a clinic with one branch, or none, is the whole clinic.
+ */
+export function analysisBranch(branchCount: number, scopeBranchId: string): string {
+  return branchCount <= 1 ? "" : scopeBranchId;
+}
+
+export type RefreshNote = "refreshedToday" | "subscriptionEnded" | "refreshFailed";
+
+/**
+ * Can Refresh be tapped, and does the "refreshed today" line show under it (Rulings 37 and 40)?
+ * `refreshAvailable` is null until the month has loaded. The line shows whenever today's refresh
+ * is used, except beside a 429's own note, which says the same thing.
+ */
+export function refreshButton(s: {
+  refreshAvailable: boolean | null;
+  refreshing: boolean;
+  note: RefreshNote | null;
+}): { disabled: boolean; usedTodayLine: boolean } {
+  const used = s.refreshAvailable === false;
+  return {
+    disabled: s.refreshAvailable === null || s.refreshing || used || s.note === "subscriptionEnded" || s.note === "refreshedToday",
+    usedTodayLine: !s.refreshing && used && s.note !== "refreshedToday",
+  };
 }
 
 /** The month before `month` from the history, for the arrows; null when it has no summary. */
