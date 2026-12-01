@@ -54,6 +54,17 @@ Edit the treatment. **Changing a price does not change anything already charged*
 
 That's correct, and it's worth knowing: raising your crown price today doesn't retrospectively raise what last month's patients owe.
 
+## Raising or lowering every price at once
+
+For the yearly price rise, or a company's new contract, press **Raise / lower prices** beside **Add treatment** (or inside a price list).
+
+1. Pick the list — clinic prices, or one company's list.
+2. Choose **Raise** or **Lower**, then a **percent** or a **fixed amount**, and type the number.
+3. Every treatment shows its old price and its new one. Untick any you want left as they are.
+4. Press **Approve**. **Cancel** changes nothing.
+
+New prices are rounded to the nearest 10. Free treatments are left alone unless you tick them, and a price is never lowered to zero.
+
 ## What's next
 
 Setting the hours the clinic actually works.
