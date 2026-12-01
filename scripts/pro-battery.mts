@@ -45,6 +45,7 @@ import { factLines } from "../src/lib/bot/botPrompt";
 import { expectFromKind, type SavedTestCase } from "../src/lib/bot/testCases";
 import { allowedNumbers, checkReply } from "../src/lib/botPro/checks";
 import { answerWithPro, geminiProModel, type ProModel } from "../src/lib/botPro/answerWithPro";
+import { claudeProModel } from "../src/lib/botPro/claudeModel";
 import type { ProArgs, ProContext, ProSink } from "../src/lib/botPro/proContext";
 import { loadReplayContext } from "../src/lib/botPro/replayContext";
 import type { AiThreadLine } from "../src/lib/bot/aiReply";
@@ -132,13 +133,17 @@ async function main() {
   const clinicId = (process.env.CLINIC_ID || "").trim();
   if (!clinicId) refuse("CLINIC_ID is required (CLINIC_ID=<id> npx tsx scripts/pro-battery.mts).");
 
+  // BATTERY_MODEL=claude-haiku-5-5 runs the same turn loop on Claude (ANTHROPIC_API_KEY) instead.
+  const modelName = process.env.BATTERY_MODEL || process.env.GEMINI_PRO_MODEL || "gemini-pro-latest";
+  const onClaude = modelName.startsWith("claude-");
   const proKey = (process.env.GEMINI_PRO_API_KEY || "").trim();
   const stdKey = (process.env.GEMINI_API_KEY || "").trim();
-  if (!DRY) {
+  const claudeKey = (process.env.ANTHROPIC_API_KEY || "").trim();
+  if (!DRY && onClaude && !claudeKey) refuse("ANTHROPIC_API_KEY is not set (needed for a claude-* BATTERY_MODEL).");
+  if (!DRY && !onClaude) {
     if (!proKey) refuse("GEMINI_PRO_API_KEY is not set. Create the Pro key in Google AI Studio and put it in .env.local (or run with --dry to smoke-test the plumbing).");
     if (stdKey && proKey === stdKey) refuse("GEMINI_PRO_API_KEY equals GEMINI_API_KEY. The battery must run on the separate Pro key, never the standard one.");
   }
-  const modelName = process.env.GEMINI_PRO_MODEL || "gemini-pro-latest";
 
   // The clinic's real prices, schedule, doctors, calendar, facts, brief and approved answers, through
   // the same loader the publish test uses (reads only). The loader's own thread/person/gate reads
@@ -190,7 +195,7 @@ async function main() {
   if (limit > 0) plan = plan.slice(0, limit);
 
   console.log(`clinic: ${clinicName} (${clinicId})`);
-  console.log(`mode: ${DRY ? "DRY (scripted fake model, no key, no spend)" : `REAL model ${modelName} on the Pro key`}`);
+  console.log(`mode: ${DRY ? "DRY (scripted fake model, no key, no spend)" : `REAL model ${modelName} on the ${onClaude ? "Anthropic" : "Pro"} key`}`);
   console.log(`prices read: ${real.prices.length}   doctors: ${real.doctors.length}   cases: ${plan.length} (${plan.filter((c) => c.builtin).length} built-in, ${plan.filter((c) => !c.builtin).length} saved${process.env.FIXTURE ? ", from FIXTURE" : ""})\n`);
   if (!plan.length) {
     console.error("NOTHING TESTED: 0 cases to replay. Save some from the Chats page (Save as test case), or drop SAVED_ONLY / ONLY / LIMIT, then re-run.");
@@ -227,7 +232,7 @@ async function main() {
       const { blocked: _gate, ...open } = real; // the plan/credit gate is not what is under test
       const context: ProContext = { ...open, person: who.person, reloadPerson: async () => who.person, thread: [...thread] };
       const usage: Usage = { calls: 0, inTok: 0, outTok: 0, thoughtTok: 0, cachedTok: 0, seen: false };
-      const model = metered(DRY ? dryModel(t.q) : geminiProModel(proKey, modelName), usage);
+      const model = metered(DRY ? dryModel(t.q) : onClaude ? claudeProModel(claudeKey, modelName) : geminiProModel(proKey, modelName), usage);
       const args: ProArgs = {
         ...baseArgs, // facts, brief, coaching, hours, address, phone, persona, approved answers
         question: t.q,
