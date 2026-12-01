@@ -4,6 +4,7 @@ import { requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { rebuildClinic, refreshAdSources } from "@/lib/marketing/analysisServer";
+import { pullAdSpend } from "@/lib/marketing/metaSpendServer";
 import { reportServerError } from "@/lib/server/reportError";
 import { usageDay } from "@/lib/usage";
 
@@ -42,7 +43,13 @@ async function runClinic(clinicId: string, now: number): Promise<ClinicResult> {
     result.adSources = await refreshAdSources(clinicId, today);
     // The same rule as the page and the API (plan default, then the clinic's own switch).
     if (await clinicHasFeature(clinicId, "marketingText")) {
-      // Task 11: the Meta spend pull (pullAdSpend) runs here, before the rebuild.
+      // The Meta spend pull first; if Meta refuses, report it and still rebuild on the spend already stored.
+      try {
+        await pullAdSpend(clinicId, today);
+      } catch (error) {
+        reportServerError("Meta spend pull failed:", error, { clinicId });
+        result.error = error instanceof Error ? error.message : "Meta spend pull failed";
+      }
       result.months = (await rebuildClinic(clinicId, { months: MONTHS, now, write: true })).length;
       // The AI advice on these months is its own cron, 30 minutes later: /api/automation/marketing-advice.
     }
