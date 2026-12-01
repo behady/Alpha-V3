@@ -4,6 +4,8 @@
  *   npx tsx tests/marketingSource.test.mts
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   adDisplayName,
   adOptionValue,
@@ -34,6 +36,11 @@ eq(sourceFields("Walk-in", ads), { referral: "Walk-in" }, "plain source has no r
 ok(!("referralAd" in sourceFields("Google", ads)), "never an undefined key (Firestore rejects it)");
 eq(optionValueFor("Meta ads", { id: "120211", name: "Whitening" }), "ad:120211", "edit screen re-selects the ad");
 eq(optionValueFor("Walk-in", undefined), "Walk-in", "plain source round-trips");
+// An old import stored a number as the referral: the patient edit screen must not throw on it.
+eq(optionValueFor(5 as unknown as string, undefined), "5", "a numeric referral reads as its text");
+eq(optionValueFor(null as unknown as string, undefined), "", "a null referral reads as no source");
+const selectSource = readFileSync(join(process.cwd(), "src/components/marketing/PatientSourceSelect.tsx"), "utf8");
+ok(/const value = String\(rawValue \?\? ""\);/.test(selectSource), "the picker reads its value as text before using it as one");
 eq(sourceForBotPatient({ ad: { headline: "Implant offer", sourceId: "999" } }), { referral: "Meta ads", referralAd: { id: "999", name: "Implant offer" } }, "bot patient from an ad");
 eq(sourceForBotPatient({ ad: null }), { referral: "WhatsApp" }, "bot patient, no ad");
 eq(sourceForLead({ source: "Meta ads", meta: { adName: "Ortho", adId: "777", campaignName: "Nov ortho" } }), { referral: "Meta ads", referralAd: { id: "777", name: "Ortho", campaignName: "Nov ortho" } }, "form lead with names");

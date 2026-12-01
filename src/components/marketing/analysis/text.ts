@@ -344,9 +344,9 @@ export function unknownSourcePct(slice: Pick<Slice, "newPatients" | "unknownSour
   return share >= UNKNOWN_SOURCE_WARN_PCT ? Math.round(share) : null;
 }
 
-/** Nobody arrived and nothing was spent: one calm line instead of empty charts. */
-export function isEmptyMonth(slice: Pick<Slice, "totals">): boolean {
-  return slice.totals.people === 0 && !(slice.totals.spend !== null && slice.totals.spend > 0);
+/** Nobody arrived (new or returning) and nothing was spent: one calm line instead of empty charts. */
+export function isEmptyMonth(slice: Pick<Slice, "totals" | "returning">): boolean {
+  return slice.totals.people === 0 && slice.returning.people === 0 && !(slice.totals.spend !== null && slice.totals.spend > 0);
 }
 
 // --- the branch asked for, and the Refresh button -------------------------------------------------

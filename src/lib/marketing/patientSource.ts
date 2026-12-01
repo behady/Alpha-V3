@@ -55,12 +55,15 @@ export function sourceFields(choice: string, ads: AdSource[]): SourceFields {
   return { referral: META_ADS_SOURCE, referralAd: makeAd(key, adDisplayName("", key)) };
 }
 
-/** The option the edit screen should re-select for a stored patient. */
+/**
+ * The option the edit screen should re-select for a stored patient. Always text: an old import may
+ * have stored a number as the referral.
+ */
 export function optionValueFor(referral: string | undefined, referralAd: ReferralAd | undefined): string {
   if (referral === META_ADS_SOURCE && referralAd && (clean(referralAd.name) || clean(referralAd.id))) {
     return adOptionValue({ id: clean(referralAd.id) || undefined, name: referralAd.name });
   }
-  return referral ?? "";
+  return String(referral ?? "");
 }
 
 function chatAdFields(ad: ChatAd): SourceFields | null {

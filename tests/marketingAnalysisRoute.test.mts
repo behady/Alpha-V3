@@ -81,6 +81,7 @@ function idToken(uid: string): string {
 const { Timestamp } = await import("firebase-admin/firestore");
 const { adminDb } = await import("../src/lib/firebaseAdmin");
 const { emptySlice } = await import("../src/lib/marketing/analysis");
+const { monthsEndingAt } = await import("../src/lib/marketing/analysisServer");
 const { usageDay } = await import("../src/lib/usage");
 const analysisRoute = await import("../src/app/api/marketing/analysis/route");
 const refreshRoute = await import("../src/app/api/marketing/analysis/refresh/route");
@@ -389,7 +390,11 @@ console.log("refresh: a month the rebuild does not cover keeps the advice it has
 
 console.log("refresh: two taps at once, the same day");
 {
-  const builtBefore = (await analysis.doc(`${CLINIC}__2026-11`).get()).data()?.builtAt;
+  // Last month, carrying advice: always inside the 12 months a refresh rebuilds (a fixed month would
+  // fall out of them a year on).
+  const LAST_MONTH = monthsEndingAt(THIS_MONTH, 2)[0];
+  await analysis.doc(`${CLINIC}__${LAST_MONTH}`).set(monthDoc(CLINIC, LAST_MONTH, sliceWith("P1", NAME, 1500), { advice }));
+  const builtBefore = (await analysis.doc(`${CLINIC}__${LAST_MONTH}`).get()).data()?.builtAt;
   const both = await Promise.all([refresh(ANALYST, CLINIC, THIS_MONTH), refresh(ADMIN, CLINIC, THIS_MONTH)]);
   const statuses = both.map((r) => r.status).sort();
   check("one runs, the other is told once a day", JSON.stringify(statuses) === JSON.stringify([200, 429]), both.map((r) => r.json));
@@ -401,9 +406,9 @@ console.log("refresh: two taps at once, the same day");
   const current = (await analysis.doc(`${CLINIC}__${THIS_MONTH}`).get()).data();
   check("this month holds Mariam, who came today", current?.all?.totals?.people === 1, current?.all?.totals);
   check("and says the advice is paused for want of a key", current?.advicePaused === "no_key", current?.advicePaused);
-  const november = (await analysis.doc(`${CLINIC}__2026-11`).get()).data();
-  check("November was rebuilt from the clinic's records", november?.builtAt !== builtBefore, november?.builtAt);
-  check("and kept its advice", november?.advice?.inputHash === "abc", november?.advice);
+  const lastMonth = (await analysis.doc(`${CLINIC}__${LAST_MONTH}`).get()).data();
+  check(`last month (${LAST_MONTH}) was rebuilt from the clinic's records`, lastMonth?.builtAt !== builtBefore, lastMonth?.builtAt);
+  check("and kept its advice", lastMonth?.advice?.inputHash === "abc", lastMonth?.advice);
   const state = (await analysis.doc(`${CLINIC}__state`).get()).data();
   check("the day is recorded on the state doc", state?.refreshDay === TODAY && state?.clinicId === CLINIC && typeof state?.refreshedBy === "string", state);
 

@@ -18,7 +18,7 @@ import {
  * first one, and the next save would overwrite what is stored.
  */
 export default function PatientSourceSelect({
-  value,
+  value: rawValue,
   onChange,
   sources,
   ads,
@@ -42,6 +42,8 @@ export default function PatientSourceSelect({
   placeholder?: string;
   className?: string;
 }) {
+  // Text always: an old import may have stored a number as the referral, and `.startsWith` would throw.
+  const value = String(rawValue ?? "");
   const adValues = new Set(ads.map((a) => adOptionValue(a)));
   const known = value === "" || sources.includes(value) || adValues.has(value);
 

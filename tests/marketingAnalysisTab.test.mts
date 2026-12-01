@@ -159,6 +159,8 @@ const slice = (over: Partial<Slice> = {}): Slice => ({ ...emptySlice(), ...over 
   eq(isEmptyMonth(slice({ totals: ladder({ spend: 0 }) })), true, "a zero spend is no spend");
   eq(isEmptyMonth(slice({ totals: ladder({ spend: 2000 }) })), false, "spend with nobody yet is not empty: the money went somewhere");
   eq(isEmptyMonth(slice({ totals: ladder({ people: 1 }) })), false, "one person is not empty");
+  eq(isEmptyMonth(slice({ returning: ladder({ people: 2, paid: 1, money: 900 }) })), false, "only returning patients is not empty: their line shows");
+  eq(isEmptyMonth(slice({ returning: ladder({ people: 0 }) })), true, "an empty returning line changes nothing");
 }
 
 // --- 5. Last month, for the arrows ---------------------------------------------------------------
