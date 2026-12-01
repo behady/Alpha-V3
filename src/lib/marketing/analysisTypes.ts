@@ -83,8 +83,9 @@ export type Person = {
 export type SpendRow = { day: string; adId: string; adName: string; campaignId: string; campaignName: string; spend: number };
 
 /**
- * Head-counts of people who reached each step (each person's own flag), their money, and the spend
- * in EGP. `spend` is null when unknown: in a branch, on the returning line, or when none is recorded.
+ * Head-counts of people who reached each step or a later one (who paid also came, booked and talked
+ * back, so the steps only go down; grades are not steps), their money, and the spend in EGP.
+ * `spend` is null when unknown: in a branch, on the returning line, or when none is recorded.
  */
 export type Ladder = {
   people: number;
@@ -102,10 +103,13 @@ export type Ladder = {
 /** A patient an ad brought who at least booked. `arrived` is YYYY-MM-DD; `step` is the furthest reached. */
 export type AdPatient = { patientId: string; name: string; arrived: string; money: number; step: "booked" | "came" | "paid" };
 
-/** `key` = the Meta ad id, or `name:<name>` when only a name is known. `firstSeen` is YYYY-MM-DD. */
+/**
+ * `key` = the Meta ad id, `name:<name>` when only a name is known, or `unknown` ("Ad not known") for
+ * "Meta ads" people whose ad is not known. `firstSeen` is YYYY-MM-DD.
+ */
 export type AdLine = { key: string; adId?: string; name: string; firstSeen: string; ladder: Ladder; patients: AdPatient[] };
 
-/** `key` = the Meta campaign id, or `name:<name>`. */
+/** `key` = the Meta campaign id, `name:<name>`, or `unknown` (holding the `unknown` ad). */
 export type CampaignLine = { key: string; name: string; ladder: Ladder; ads: AdLine[] };
 
 /** A source with no ads (Walk-in, Google…) has `campaigns: []`. */

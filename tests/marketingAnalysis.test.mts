@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import type { Ladder, MonthAnalysis, Person, Slice, SpendRow } from "../src/lib/marketing/analysisTypes";
-import { buildMonthAnalysis, costPer, returnOn } from "../src/lib/marketing/analysis";
+import { UNKNOWN_AD_KEY, UNKNOWN_AD_NAME, buildMonthAnalysis, costPer, emptySlice, returnOn } from "../src/lib/marketing/analysis";
 
 let checks = 0;
 const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); checks += 1; };
@@ -55,6 +55,16 @@ const zero = (spend: number | null = null): Ladder => ({
 const source = (s: Slice, name: string) => s.sources.find((x) => x.source === name);
 const adLine = (s: Slice, key: string) =>
   s.sources.flatMap((x) => x.campaigns).flatMap((c) => c.ads).find((a) => a.key === key);
+/** Every ladder in a slice: totals, returning, each source, campaign and ad. */
+const ladders = (s: Slice): Ladder[] => [
+  s.totals,
+  s.returning,
+  ...s.sources.map((x) => x.ladder),
+  ...s.sources.flatMap((x) => x.campaigns).map((c) => c.ladder),
+  ...s.sources.flatMap((x) => x.campaigns).flatMap((c) => c.ads).map((a) => a.ladder),
+];
+const goesDown = (l: Ladder): boolean =>
+  l.people >= l.talkedBack && l.talkedBack >= l.booked && l.booked >= l.came && l.came >= l.paid;
 /** Every value in the tree, so a test can prove none is undefined (Firestore rejects undefined). */
 function hasUndefined(v: unknown): boolean {
   if (v === undefined) return true;
@@ -77,6 +87,17 @@ function hasUndefined(v: unknown): boolean {
   eq(a.currency, { account: "EGP", rate: null }, "currency is kept");
   eq(a.metaConnected, false, "Meta not connected is kept");
   ok(!hasUndefined(a), "an empty summary has no undefined value");
+  eq(a.all, emptySlice(), "an empty month is the empty slice");
+  eq(
+    emptySlice(),
+    { totals: zero(), returning: zero(), sources: [], newPatients: 0, unknownSource: 0 },
+    "the empty slice: every count zero, spend unknown, no sources",
+  );
+  const mutated = emptySlice();
+  mutated.totals.people = 9;
+  mutated.sources.push({ source: "x", ladder: zero(), campaigns: [] });
+  eq(emptySlice().totals.people, 0, "each empty slice is a fresh object (a caller changing one changes no other)");
+  eq(emptySlice().sources, [], "with its own sources list");
   const connected = build({ metaConnected: true, currency: { account: null, rate: null } });
   eq(connected.all.totals.spend, null, "Meta connected with no rows this month: spend unknown, not zero");
   eq(connected.currency, { account: null, rate: null }, "no account currency yet");
@@ -92,7 +113,7 @@ eq(returnOn(5000, 0), null, "nothing spent: no return figure");
 eq(returnOn(5000, null), null, "unknown spend: no return figure");
 eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
 
-// --- 3. The ladder counts each step and adds the money ---------------------------------------------
+// --- 3. The ladder is cumulative and adds the money -------------------------------------------------
 {
   const a = build({
     people: [
@@ -112,6 +133,36 @@ eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
   eq(a.all.sources.length, 1, "one source");
   eq(source(a.all, "Walk-in")?.ladder, t, "the source's ladder is the whole month's");
   eq(source(a.all, "Walk-in")?.campaigns, [], "a source with no ads has no campaigns");
+}
+{
+  // A walk-in who paid with no appointment and no chat reached every step before paying.
+  const a = build({ people: [person({ talkedBack: false, booked: false, came: true, paid: true, money: 300 })] });
+  eq(
+    [a.all.totals.talkedBack, a.all.totals.booked, a.all.totals.came, a.all.totals.paid],
+    [1, 1, 1, 1],
+    "paid counts as came, booked and talked back",
+  );
+  const onlyCame = build({ people: [person({ talkedBack: false, came: true })] });
+  eq([onlyCame.all.totals.talkedBack, onlyCame.all.totals.booked, onlyCame.all.totals.came, onlyCame.all.totals.paid], [1, 1, 1, 0], "came counts as booked and talked back, not paid");
+  const onlyBooked = build({ people: [person({ talkedBack: false, booked: true, grade: "cold" })] });
+  eq([onlyBooked.all.totals.talkedBack, onlyBooked.all.totals.booked, onlyBooked.all.totals.cold], [1, 1, 1], "booked counts as talked back; the grade is unchanged");
+}
+{
+  // Any mix of flags, at every level and in every branch: the ladder only goes down.
+  const flags = [false, true];
+  const people: Person[] = [];
+  for (const talkedBack of flags) for (const booked of flags) for (const came of flags) for (const paid of flags) {
+    people.push(person({
+      talkedBack, booked, came, paid, money: paid ? 100 : 0,
+      source: came ? "Meta ads" : "Walk-in",
+      ...(came ? { ad: { id: booked ? "A1" : "A2", name: "x" } } : {}),
+      branchId: paid ? "b1" : "b2",
+      returning: talkedBack && !booked && paid,
+    }));
+  }
+  const a = build({ people, spend: [row({ spend: 10 })] });
+  const all = [a.all, ...Object.values(a.branches)].flatMap(ladders);
+  ok(all.length > 12 && all.every(goesDown), "people ≥ talked back ≥ booked ≥ came ≥ paid on every ladder");
 }
 
 // --- 4. Only this month's people and spend rows count -----------------------------------------------
@@ -186,10 +237,36 @@ eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
   eq(meta.ladder.spend, null, "no Meta and nothing typed: spend unknown");
 }
 {
-  const a = build({ people: [person({ source: "Meta ads" }), person({ source: "Meta ads", ad: { id: "A1", name: "Ad one" } })] });
+  // "Meta ads" people whose ad is not known sit under an "unknown" campaign and ad.
+  const a = build({
+    people: [
+      paying(600, { source: "Meta ads", patientId: "P1", patientName: "Hand-picked", day: "2026-11-07" }),
+      person({ source: "Meta ads", day: "2026-11-10" }),
+      person({ source: "Meta ads", ad: { id: "A1", name: "Ad one" } }),
+      person({ source: "Walk-in" }),
+    ],
+    spend: [row({ spend: 100 })],
+    metaConnected: true,
+  });
   const meta = source(a.all, "Meta ads")!;
-  eq(meta.ladder.people, 2, "the source counts everyone who came from Meta ads");
-  eq(meta.campaigns.flatMap((c) => c.ads).map((x) => x.key), ["A1"], "only people with a known ad sit under an ad");
+  eq(meta.ladder.people, 3, "the source counts everyone who came from Meta ads");
+  eq(meta.campaigns.reduce((sum, c) => sum + c.ladder.people, 0), meta.ladder.people, "its campaigns add up to the source");
+  eq(meta.campaigns.reduce((sum, c) => sum + c.ladder.money, 0), meta.ladder.money, "money too");
+  const unknownCampaign = meta.campaigns.find((c) => c.key === UNKNOWN_AD_KEY);
+  eq([UNKNOWN_AD_KEY, UNKNOWN_AD_NAME], ["unknown", "Ad not known"], "the stored key and English name");
+  eq([unknownCampaign?.name, unknownCampaign?.ads.map((x) => x.key)], ["Ad not known", ["unknown"]], "one 'Ad not known' campaign holding one 'unknown' ad");
+  const unknownAd = adLine(a.all, UNKNOWN_AD_KEY)!;
+  eq(unknownAd.name, "Ad not known", "the ad line has the same name");
+  ok(!("adId" in unknownAd), "and no ad id");
+  eq([unknownAd.ladder.people, unknownAd.ladder.money, unknownAd.ladder.spend], [2, 600, null], "its people and money; its spend is not known");
+  eq(unknownAd.firstSeen, "2026-11-07", "first seen on its first person's day");
+  eq(unknownAd.patients.map((p) => p.patientId), ["P1"], "its patients are listed like any ad's");
+  eq(unknownCampaign?.ladder.spend, null, "the unknown campaign has no spend");
+  eq(meta.ladder.spend, 100, "the source keeps every Meta row");
+  eq(source(a.all, "Walk-in")?.campaigns, [], "other sources still have no campaigns");
+  ok(!hasUndefined(a), "no undefined value with an unknown ad");
+  const branch = build({ people: [person({ source: "Meta ads", branchId: "b1" })] });
+  eq(adLine(branch.branches.b1, UNKNOWN_AD_KEY)?.ladder.people, 1, "the unknown ad is in a branch too");
 }
 
 {
@@ -277,7 +354,11 @@ eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
   eq(returnOn(source(connected.all, "Google")!.ladder.money, source(connected.all, "Google")!.ladder.spend), 4, "Google returned 4×");
 
   const connectedNoRows = build({ people, manualSpend: { "Meta ads": 9999 }, metaConnected: true });
-  eq(source(connectedNoRows.all, "Meta ads")?.ladder.spend, null, "Meta connected, no rows: still not the typed figure");
+  eq(source(connectedNoRows.all, "Meta ads")?.ladder.spend, 9999, "Meta connected, no rows this month (before the connection): the typed figure");
+  eq(connectedNoRows.all.totals.spend, 9999, "and the month counts it");
+  eq(adLine(connectedNoRows.all, "A1")?.ladder.spend, null, "it is the source's figure, not one ad's");
+  const otherMonthRows = build({ people, spend: [row({ day: "2026-12-02", spend: 50 })], manualSpend: { "Meta ads": 9999 }, metaConnected: true });
+  eq(source(otherMonthRows.all, "Meta ads")?.ladder.spend, 9999, "rows of another month do not hide this month's typed figure");
 
   const notConnected = build({ people, manualSpend: { "Meta ads": 800, Google: 500 } });
   eq(source(notConnected.all, "Meta ads")?.ladder.spend, 800, "Meta not connected: the typed Meta figure is the spend");

@@ -5,12 +5,17 @@
  *   - Only new people enter `totals` and `sources`. People who were already patients are only on the
  *     `returning` line: a patient who came directly stays in their own month (people.ts), so adding
  *     a later lead for them to the totals would count the same money twice.
+ *   - The ladder is cumulative: a person counts at a step when they reached it or any later one (who
+ *     paid also came, booked and talked back), so every ladder only goes down step by step.
  *   - An ad is keyed by its Meta id, else `name:<name>`; Meta spend rows join ads by id. An ad's
  *     campaign is the one its spend rows this month name, else the lead's campaign name, else the
- *     ad's own name. An ad that spent this month but brought nobody still has a line.
+ *     ad's own name. An ad that spent this month but brought nobody still has a line. "Meta ads"
+ *     people with no known ad sit under an "unknown" campaign and ad, so the campaigns add up to
+ *     the source.
  *   - Spend is in EGP: Meta rows × `rate` when the account is in another currency (left raw while no
  *     rate is set — the page warns); typed-in spend is EGP already. Meta's rows are the "Meta ads"
- *     spend; a typed "Meta ads" figure counts only when Meta is not connected and there are no rows.
+ *     spend; a typed "Meta ads" figure counts only in a month with no Meta rows (before the account
+ *     was connected, or never connected).
  *   - Ad spend is for the whole clinic: in a branch every `spend` is null, and lines that only spend
  *     made (nobody came) are left out.
  *   - Money and spend are added unrounded and rounded to 2 decimals once, at the end.
@@ -35,6 +40,10 @@ type MonthSpend = {
 
 type AdGroup = { key: string; id: string; people: Person[] };
 
+/** The campaign and ad line of "Meta ads" people whose ad is not known. The page translates the name. */
+export const UNKNOWN_AD_KEY = "unknown";
+export const UNKNOWN_AD_NAME = "Ad not known";
+
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -51,6 +60,15 @@ export function costPer(spend: number | null, n: number): number | null {
 export function returnOn(money: number, spend: number | null): number | null {
   if (spend === null || !Number.isFinite(spend) || !(spend > 0) || !Number.isFinite(money)) return null;
   return round2(money / spend);
+}
+
+const emptyLadder = (): Ladder => ({
+  people: 0, talkedBack: 0, hot: 0, warm: 0, cold: 0, booked: 0, came: 0, paid: 0, money: 0, spend: null,
+});
+
+/** A month, or a branch, with nobody and no spend: every count zero, spend unknown. */
+export function emptySlice(): Slice {
+  return { totals: emptyLadder(), returning: emptyLadder(), sources: [], newPatients: 0, unknownSource: 0 };
 }
 
 export function buildMonthAnalysis(args: {
@@ -92,7 +110,7 @@ function readCurrency(c: Currency): { currency: Currency; factor: number } {
 }
 
 function monthSpend(
-  args: { month: string; spend: SpendRow[]; manualSpend: Record<string, number>; metaConnected: boolean },
+  args: { month: string; spend: SpendRow[]; manualSpend: Record<string, number> },
   factor: number,
 ): MonthSpend {
   const byAd = new Map<string, AdSpend>();
@@ -132,13 +150,15 @@ function monthSpend(
     const source = normalizeSource(raw);
     bySource.set(source, (bySource.get(source) ?? 0) + value);
   }
+  // Meta's own rows beat a typed figure; with none this month, the typed one (if any) stands.
   if (rows.length > 0) bySource.set(META_ADS_SOURCE, meta);
-  else if (args.metaConnected) bySource.delete(META_ADS_SOURCE);
   return { byAd, campaignNames, campaignIds, bySource };
 }
 
 /** People of one month (all of them, or one branch's) → a slice. `withSpend` is false for a branch. */
 function buildSlice(people: Person[], spend: MonthSpend, withSpend: boolean): Slice {
+  // Any Meta row puts "Meta ads" in bySource, so an empty bySource means no spend of any kind.
+  if (people.length === 0 && (!withSpend || spend.bySource.size === 0)) return emptySlice();
   const fresh: Person[] = [];
   const returning: Person[] = [];
   const sources = new Map<string, { people: Person[]; ads: Map<string, AdGroup> }>();
@@ -166,9 +186,9 @@ function buildSlice(people: Person[], spend: MonthSpend, withSpend: boolean): Sl
     }
     const s = sourceOf(p.source);
     s.people.push(p);
-    if (!p.ad) continue;
-    const id = text(p.ad.id);
-    const key = id || `name:${text(p.ad.name)}`;
+    if (!p.ad && p.source !== META_ADS_SOURCE) continue;
+    const id = text(p.ad?.id);
+    const key = p.ad ? id || `name:${text(p.ad.name)}` : UNKNOWN_AD_KEY;
     const group = s.ads.get(key) ?? { key, id, people: [] };
     group.people.push(p);
     s.ads.set(key, group);
@@ -203,8 +223,9 @@ function buildSlice(people: Person[], spend: MonthSpend, withSpend: boolean): Sl
 function campaignsOf(ads: Map<string, AdGroup>, spend: MonthSpend, withSpend: boolean): CampaignLine[] {
   const campaigns = new Map<string, { key: string; name: string; people: Person[]; spend: number | null; ads: AdLine[] }>();
   for (const g of ads.values()) {
-    const rows = spend.byAd.get(g.key);
-    const adName = adDisplayName(rows?.adName || g.people.map((p) => text(p.ad?.name)).find(Boolean), g.id);
+    const unknown = g.key === UNKNOWN_AD_KEY;
+    const rows = unknown ? undefined : spend.byAd.get(g.key);
+    const adName = unknown ? UNKNOWN_AD_NAME : adDisplayName(rows?.adName || g.people.map((p) => text(p.ad?.name)).find(Boolean), g.id);
     let firstSeen = rows?.firstDay ?? "";
     for (const p of g.people) if (!firstSeen || p.day < firstSeen) firstSeen = p.day;
     const adSpend = withSpend && rows ? rows.spend : null;
@@ -217,7 +238,7 @@ function campaignsOf(ads: Map<string, AdGroup>, spend: MonthSpend, withSpend: bo
       patients: patientsOf(g.people),
     };
 
-    const { key, name } = campaignOf(rows, g.people, adName, spend);
+    const { key, name } = unknown ? { key: UNKNOWN_AD_KEY, name: UNKNOWN_AD_NAME } : campaignOf(rows, g.people, adName, spend);
     let c = campaigns.get(key);
     if (!c) {
       c = { key, name, people: [], spend: null, ads: [] };
@@ -252,17 +273,19 @@ function patientsOf(people: Person[]): AdPatient[] {
   return out.sort((a, b) => b.money - a.money || byText(a.arrived, b.arrived) || byText(a.patientId, b.patientId));
 }
 
-/** These people's ladder, money rounded once, with this spend. */
+/** These people's ladder (cumulative: a later step counts at every earlier one), money rounded once, with this spend. */
 function ladderOf(people: Person[], spend: number | null): Ladder {
-  const l: Ladder = { people: 0, talkedBack: 0, hot: 0, warm: 0, cold: 0, booked: 0, came: 0, paid: 0, money: 0, spend: null };
+  const l = emptyLadder();
   for (const p of people) {
+    const came = p.came || p.paid;
+    const booked = p.booked || came;
     l.people += 1;
-    if (p.talkedBack) l.talkedBack += 1;
+    if (p.talkedBack || booked) l.talkedBack += 1;
     if (p.grade === "hot") l.hot += 1;
     else if (p.grade === "warm") l.warm += 1;
     else if (p.grade === "cold") l.cold += 1;
-    if (p.booked) l.booked += 1;
-    if (p.came) l.came += 1;
+    if (booked) l.booked += 1;
+    if (came) l.came += 1;
     if (p.paid) l.paid += 1;
     l.money += num(p.money);
   }
