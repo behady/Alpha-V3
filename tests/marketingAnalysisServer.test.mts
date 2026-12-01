@@ -5,7 +5,11 @@
  *   npx tsx tests/marketingAnalysisServer.test.mts
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isUnlocked } from "../src/lib/featureCatalog";
 import { buildMonthAnalysis } from "../src/lib/marketing/analysis";
+import type { Clinic } from "../src/types/saas";
 import {
   ANALYSIS_COLLECTION,
   adClickIdsOf,
@@ -225,5 +229,17 @@ eq(adLine?.adId, "120210000000123456", "the ad line is keyed by the Meta id");
 eq(adLine?.patients.map((p) => p.patientId), ["P1"], "the ad brought Mariam");
 eq(undefinedPaths(month), [], "the summary that will be stored holds no undefined");
 ok(JSON.stringify(month).length > 0, "the summary serialises");
+
+// --- 7. The cron's gate is the page's gate ------------------------------------------------------------
+// clinicHasFeature reads the clinic doc, so the route's call is pinned by its source; the rule it
+// applies (isUnlocked: the clinic's own switch, else its plan's default) is checked on its own.
+const cron = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-analysis/route.ts"), "utf8");
+ok(cron.includes('clinicHasFeature(clinicId, "marketingText")'), "the cron asks clinicHasFeature, like the page and the API");
+ok(!/features\??\.marketingText/.test(cron), "the cron does not read the raw switch");
+const clinicOf = (tier: Clinic["subscriptionTier"], features?: Partial<Clinic["features"]>): Clinic =>
+  ({ id: "c", name: "c", ownerId: "o", subscriptionTier: tier, expiresAt: null, status: "Active", createdAt: null, features }) as Clinic;
+eq(isUnlocked(clinicOf("Free Trial"), "marketingText"), true, "a trial clinic with no switch sees the page, so it gets the analysis");
+eq(isUnlocked(clinicOf("Free Trial", { marketingText: false }), "marketingText"), false, "switched off: no analysis");
+eq(isUnlocked(clinicOf("Premium", { marketingText: true }), "marketingText"), true, "switched on: analysis");
 
 console.log(`marketingAnalysisServer: ${checks} checks passed`);

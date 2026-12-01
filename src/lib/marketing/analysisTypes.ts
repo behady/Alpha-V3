@@ -46,8 +46,9 @@ export type AppointmentRow = { patientId: string; date: string; status: string }
 export type LedgerRow = Record<string, unknown> & { patientId: string; type: string; date: string; status?: string };
 
 /**
- * `key` = the chat's phone, compared with `phoneMatchKey`; "" when it has none (a hidden-number chat
- * nobody typed a number in). Not the raw doc id: see `chatPhone` in analysisServer.ts.
+ * `key` = a phone for this chat, any shape (people.ts reduces it with `phoneMatchKey`); "" when it has
+ * none (a hidden-number chat nobody typed a number in). Not the raw doc id, which is already reduced:
+ * see `chatPhone` in analysisServer.ts.
  */
 export type ConversationRow = { key: string; adId?: string; adTypedAt?: number; outcome?: string };
 

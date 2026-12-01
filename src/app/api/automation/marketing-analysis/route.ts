@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
+import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { rebuildClinic, refreshAdSources } from "@/lib/marketing/analysisServer";
 import { reportServerError } from "@/lib/server/reportError";
 import { usageDay } from "@/lib/usage";
@@ -14,8 +15,8 @@ export const maxDuration = 300;
  * Nightly (~02:10 Cairo): the marketing analysis.
  *
  * For every active clinic, the list of ads the desk picks a new patient's source from
- * (`settings/ad_sources`). For clinics with the marketing add-on switched on
- * (`features.marketingText === true`), the last 12 months of the analysis are rebuilt into
+ * (`settings/ad_sources`). For clinics with the marketing add-on unlocked
+ * (`clinicHasFeature(…, "marketingText")`, the page's own rule), the last 12 months are rebuilt into
  * `marketing_analysis/{clinicId}__{YYYY-MM}` — money keeps growing as patients keep paying.
  *
  * `?clinicId=` runs one clinic only. One clinic's failure is reported and the rest still run.
@@ -34,11 +35,13 @@ function isCronAuthorized(request: Request): boolean {
 async function runClinic(clinicId: string, now: number): Promise<ClinicResult> {
   const result: ClinicResult = { clinicId, months: 0, adSources: 0 };
   try {
-    const [clinic] = await adminDb().getAll(adminDb().collection("clinics").doc(clinicId), { fieldMask: ["features.marketingText"] });
+    // Existence only (no fields): a mistyped ?clinicId= must not create settings under a clinic that is not there.
+    const [clinic] = await adminDb().getAll(adminDb().collection("clinics").doc(clinicId), { fieldMask: [] });
     if (!clinic.exists) return { ...result, error: "Clinic not found" };
     const today = usageDay(new Date(now));
     result.adSources = await refreshAdSources(clinicId, today);
-    if (clinic.get("features.marketingText") === true) {
+    // The same rule as the page and the API (plan default, then the clinic's own switch).
+    if (await clinicHasFeature(clinicId, "marketingText")) {
       // Task 11: the Meta spend pull (pullAdSpend) runs here, before the rebuild.
       result.months = (await rebuildClinic(clinicId, { months: MONTHS, now, write: true })).length;
       // Task 8: the AI advice (writeAdvice) runs here, after the rebuild.
