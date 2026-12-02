@@ -157,6 +157,18 @@ export const PERMISSIONS_CATALOG: PermissionCatalogGroup[] = [
       { id: "finance.add", labelEn: "Add transactions / charges", labelAr: "إضافة معاملات / رسوم" },
       { id: "finance.edit", labelEn: "Edit transactions", labelAr: "تعديل المعاملات" },
       { id: "finance.delete", labelEn: "Delete transactions", labelAr: "حذف المعاملات" },
+      {
+        // Guards the price-list picker on the booking, visit-money, treatment and treatment-plan
+        // screens. With it off the person works from the list the screen picked for them (the
+        // patient's usual list, else the branch's own, else the clinic's). Choosing who pays still
+        // moves to that company's list: a company patient must be charged the company's prices.
+        id: "finance.pricelist",
+        labelEn: "Choose a different price list",
+        labelAr: "اختيار قائمة أسعار مختلفة",
+        hintEn: "On for everyone unless you switch it off. Off: the person uses the price list picked for the branch and cannot change it.",
+        hintAr: "شغّالة للكل إلا لو قفلتها. لو مقفولة: الشخص بيشتغل بقائمة أسعار الفرع ومايقدرش يغيّرها.",
+        defaultOn: true,
+      },
     ],
   },
   {

@@ -299,3 +299,8 @@ export function findPriceList(lists: PriceList[], id?: string | null): PriceList
   if (!id) return null;
   return lists.find((l) => l.id === id) || null;
 }
+
+/** Shown beside a price-list picker that is locked for this person (`finance.pricelist` switched off). */
+export function priceListLockHint(ar: boolean): string {
+  return ar ? "قائمة الأسعار دي محددة ليك. المدير بس اللي يقدر يغيّرها." : "This price list is set for you. Only an admin can change it.";
+}

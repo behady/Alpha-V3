@@ -23,7 +23,7 @@ import { useEffect, useMemo } from "react";
 import { Tag, Percent, Info } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { applyDiscount, effectiveDiscountPercent, type DiscountMode } from "@/lib/discountMath";
-import { discountReasonLabel, listsForBranch, resolveActiveListId, type PriceList } from "@/lib/priceLists";
+import { discountReasonLabel, listsForBranch, priceListLockHint, resolveActiveListId, type PriceList } from "@/lib/priceLists";
 import { PRIVATE_PAYER_ID, findPayer, payerForPriceList, type Payer } from "@/lib/payers";
 
 export type DiscountState = {
@@ -59,6 +59,8 @@ type Props = {
   onChange: (next: DiscountState) => void;
   currency?: string;
   disabled?: boolean;
+  /** This person may not pick another price list (`finance.pricelist` is off for them). Choosing who pays still moves the list. */
+  lockList?: boolean;
 };
 
 export default function DiscountEditor({
@@ -72,6 +74,7 @@ export default function DiscountEditor({
   onChange,
   currency,
   disabled = false,
+  lockList = false,
 }: Props) {
   const { language } = useLanguage();
   const ar = language === "ar";
@@ -212,7 +215,8 @@ export default function DiscountEditor({
           {activeLists.length > 1 ? (
             <select
               value={selectedList?.id ?? ""}
-              disabled={disabled}
+              disabled={disabled || lockList}
+              title={lockList ? priceListLockHint(ar) : undefined}
               onChange={(e) => set({ priceListId: e.target.value })}
               className="w-full rounded-xl border border-line bg-slate-50/50 px-3 py-2.5 text-sm font-bold text-slate-700 outline-none transition focus:border-primary-500 focus:bg-surface disabled:opacity-60"
             >
@@ -234,6 +238,7 @@ export default function DiscountEditor({
               {ar && activeLists[0].nameAr ? activeLists[0].nameAr : activeLists[0].name}
             </p>
           )}
+          {lockList && activeLists.length > 1 && <p className="mt-1 text-[11px] font-semibold text-ink-muted">{priceListLockHint(ar)}</p>}
           {selectedList && selectedList.generalDiscountPercent > 0 && (
             <p className="mt-1 text-[11px] font-semibold text-primary-600">
               {txt.blanket(selectedList.generalDiscountPercent)}

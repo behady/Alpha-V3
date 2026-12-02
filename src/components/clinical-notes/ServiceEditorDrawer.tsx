@@ -441,7 +441,7 @@ export default function ServiceEditorDrawer({
   const [addToLedger, setAddToLedger] = useState(true);
   // Price list + discount for this line. The server recomputes and enforces both; this is the
   // preview and the input.
-  const { priceLists, payers, discountSettings, maxDiscountPercent } = usePricingPolicy();
+  const { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList } = usePricingPolicy();
   /**
    * A dentist's NEW treatment: no discount, always billed. The list and the price are the
    * dentist's own choice now (owner, 2026-10-12) — the list prefills, the box is the price. An
@@ -1140,6 +1140,7 @@ export default function ServiceEditorDrawer({
       maxPercent={maxDiscountPercent}
       value={discount}
       onChange={setDiscount}
+      lockList={!canChangeList}
       disabled={isSaving}
     />
   );
