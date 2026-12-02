@@ -8,7 +8,7 @@
  * Run: npm run test:pro-answer
  */
 import assert from "node:assert/strict";
-import { answerWithPro, PRO_CREDITS_PER_REPLY, realDoctor, type ProArgs, type ProModel, type ProTurn } from "../src/lib/botPro/answerWithPro";
+import { answerWithPro, proEngines, PRO_CREDITS_PER_REPLY, realDoctor, type ProArgs, type ProModel, type ProTurn } from "../src/lib/botPro/answerWithPro";
 import type { ProContext, ProSink } from "../src/lib/botPro/proContext";
 import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
@@ -932,7 +932,7 @@ await test("book_for_other with booking closed for the number is the desk's", as
   assert.deepEqual(r, { kind: "handoff", topic: "other" });
 });
 
-await test("book_for_other from a stranger who was offered times for themself: their own booking first, asked once", async () => {
+await test("book_for_other from a stranger (times offered or not): their own booking first, asked once", async () => {
   const prev = slotKey(addDays(TODAY, 1), "06:00 PM", "");
   const thread = [{ author: "patient" as const, text: "ينفع اجيب صاحبتي معايا؟" }];
   const stranger = person({ patientId: null, family: [], writerKnown: false });
@@ -942,9 +942,13 @@ await test("book_for_other from a stranger who was offered times for themself: t
   ]);
   const r = await answerWithPro(args({ question: "اه احجزيلها هي كمان", previousSlotKeys: [prev] }), { model, context: makeContext({ thread, person: stranger }), sink: fakeSink() });
   assert.equal(model.calls.length, 2);
-  assert.match(lastText(model.calls[1]), /فميعاده هو يتسجّل الأول/);
+  assert.match(lastText(model.calls[1]), /ميعاده هو يتسجّل الأول/);
   assert.equal(r.kind, "answer");
   if (r.kind === "answer") assert.ok(!r.forOther);
+  // Nothing offered yet makes no difference: the friend is still not registered ahead of the sender.
+  const cold = fakeModel([reply({ action: "book_for_other", reply: "تمام" }), reply({ action: "answer", reply: "تحبي ميعادك إمتى؟" })]);
+  await answerWithPro(args({ question: "اه احجزيلها هي كمان" }), { model: cold, context: makeContext({ thread, person: stranger }), sink: fakeSink() });
+  assert.equal(cold.calls.length, 2);
   // "Only for her" is a fair answer: the second time it goes through.
   const only = fakeModel([reply({ action: "book_for_other", reply: "تمام" }), reply({ action: "book_for_other", reply: "تمام، هحجزلها" })]);
   const r2 = await answerWithPro(args({ question: "لا الميعاد لصاحبتي بس", previousSlotKeys: [prev] }), { model: only, context: makeContext({ thread, person: stranger }), sink: fakeSink() });
@@ -1011,4 +1015,55 @@ await test("a booking asked FOR somebody ('لبنتي') and then a plain pick: a
   assert.equal(mine.calls.length, 2);
   if (r2.kind !== "answer") assert.fail("expected an answer");
   assert.equal(r2.bookSlot, prev);
+});
+
+await test("which model answers a clinic: Claude first only for a listed clinic with a key, Gemini behind it; everyone else unchanged", () => {
+  const env = { GEMINI_PRO_API_KEY: "g", GEMINI_PRO_MODEL: "gemini-3.5-flash-lite", ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1, c9" };
+  assert.deepEqual(proEngines("c1", env), [{ engine: "claude", name: "claude-haiku-5-5" }, { engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+  assert.deepEqual(proEngines("c9", { ...env, CLAUDE_PRO_MODEL: "claude-sonnet-5" })[0], { engine: "claude", name: "claude-sonnet-5" });
+  // Not listed, list unset, or no Anthropic key: exactly what it was before.
+  assert.deepEqual(proEngines("c2", env), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+  assert.deepEqual(proEngines("c1", { ...env, CLAUDE_PRO_CLINICS: undefined }), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+  assert.deepEqual(proEngines("c1", { ...env, ANTHROPIC_API_KEY: " " }), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+  assert.deepEqual(proEngines("", { ...env, CLAUDE_PRO_CLINICS: "," }), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+  // No Gemini key: Claude alone for a listed clinic, nothing for the rest (the standard brain answers).
+  assert.deepEqual(proEngines("c1", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), [{ engine: "claude", name: "claude-haiku-5-5" }]);
+  assert.deepEqual(proEngines("c2", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), []);
+});
+
+await test("the first model cannot answer: the second answers the same turn, one row each, charged once", async () => {
+  const broken: ProModel = { send: async () => { throw new Error("credit balance is too low"); } };
+  const second = fakeModel([reply({ action: "answer", reply: "أهلاً بحضرتك" })]);
+  const sink = fakeSink();
+  const r = await answerWithPro(args(), { attempts: [{ model: broken, name: "claude-haiku-5-5", budgetMs: 15_000 }, { model: second, name: "gemini-3.5-flash-lite" }], context: makeContext(), sink });
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.text, "أهلاً بحضرتك");
+  assert.equal(sink.rows.length, 2);
+  assert.equal(sink.rows[0].model, "claude-haiku-5-5");
+  assert.equal(sink.rows[0].outcome, "unavailable");
+  assert.equal(sink.rows[1].model, "gemini-3.5-flash-lite");
+  assert.equal(sink.rows[1].after, "claude-haiku-5-5");
+  assert.equal(sink.rows[1].outcome, "answer");
+  assert.equal(sink.charges.length, 1);
+});
+
+await test("the first model answers or hands off: the second is never called", async () => {
+  const never: ProModel = { send: async () => { throw new Error("must not be called"); } };
+  const first = fakeModel([reply({ action: "answer", reply: "تمام" })]);
+  const sink = fakeSink();
+  const r = await answerWithPro(args(), { attempts: [{ model: first, name: "claude-haiku-5-5" }, { model: never, name: "gemini-3.5-flash-lite" }], context: makeContext(), sink });
+  assert.equal(r.kind, "answer");
+  assert.equal(sink.rows.length, 1);
+  const handing = fakeModel([reply({ action: "handoff_complaint", reply: "آسفين جداً، بلّغت الإدارة" })]);
+  const r2 = await answerWithPro(args(), { attempts: [{ model: handing, name: "claude-haiku-5-5" }, { model: never, name: "gemini-3.5-flash-lite" }], context: makeContext(), sink: fakeSink() });
+  assert.equal(r2.kind, "handoff");
+});
+
+await test("both models unavailable: unavailable, nothing charged (the standard brain takes the turn)", async () => {
+  const broken: ProModel = { send: async () => { throw new Error("boom"); } };
+  const sink = fakeSink();
+  const r = await answerWithPro(args(), { attempts: [{ model: broken, name: "claude-haiku-5-5" }, { model: broken, name: "gemini-3.5-flash-lite" }], context: makeContext(), sink });
+  assert.equal(r.kind, "unavailable");
+  assert.equal(sink.rows.length, 2);
+  assert.equal(sink.charges.length, 0);
 });

@@ -105,13 +105,21 @@ export const CLAUDE_CANCEL_NOTE =
 export const CLAUDE_DENTIST_NOTE =
   "ملاحظة توضيح لوضع الدكتور: \"آخد إيه؟\" أو \"تنصحني بإيه؟\" مع وجع عادي (من غير اسم دوا معيّن، ومن غير علامات الخطر، ومن غير حمل أو رضاعة أو طفل أو مرض سكر أو ضغط أو قلب أو حساسية) مش \"نصيحة بدوا مش في روشتته\" ومش handoff_medical — ده بالظبط اللي سكريبت الدكتور بيجاوبه بـ action answer: طمّنه، اسأل سؤال واحد، المسكّن اللي متعوّد عليه حسب إرشادات العلبة ومضمضة بمية دافية وملح، وقوله إن أحسن حاجة الدكتور يشوفه. handoff_medical هنا بس لو سأل عن دوا باسمه، أو جرعة، أو حاجة من اللي الثوابت بتحوّلها.";
 
-/** The notes for this turn, or "" (one fixed text per mode, so it caches with the rulebook). */
-export function claudeNotes(clinical: boolean): string {
-  return [CLAUDE_CANCEL_NOTE, ...(clinical ? [CLAUDE_DENTIST_NOTE] : [])].join("\n");
+/**
+ * Booking open only. Claude (replay of the owner's own chat) still passed "سجّل الموعدين بنفسك" to the
+ * desk, and wrote times into a book_for_other reply that the name question then buried.
+ */
+export const CLAUDE_OTHER_NOTE =
+  "ملاحظة توضيح للحجز لحد تاني: طلب ميعادين (للمريض ولحد جاي معاه) حاجة بتعملها انت بنفسك، مش سبب لـ handoff_other — حتى لو المريض متضايق أو بيهزر أو اتقاله قبل كده إنه هيتحوّل. ميعاده هو الأول: book_slot لو اختار ميعاده، أو answer تسأله يختار واحد من المواعيد المعروضة. وبعد ما ميعاده يتسجّل: book_for_other للتاني. ومع book_for_other من غير slotId متكتبش مواعيد في ردك — النظام بيعرض الأيام بعد ما ياخد الاسم.";
+
+/** The notes for this turn (one fixed text per mode, so it caches with the rulebook). */
+export function claudeNotes(clinical: boolean, canBook = false): string {
+  return [CLAUDE_CANCEL_NOTE, ...(clinical ? [CLAUDE_DENTIST_NOTE] : []), ...(canBook ? [CLAUDE_OTHER_NOTE] : [])].join("\n");
 }
 
 export function claudeProModel(apiKey: string, modelName: string): ProModel {
-  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 30_000 });
+  // Inside the 15 s the turn gives Claude (answerWithPro): one retry of a refused or dropped call.
+  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 12_000 });
   const effortRaw = (process.env.CLAUDE_PRO_EFFORT || "low").trim().toLowerCase();
   const effort = (["low", "medium", "high"].includes(effortRaw) ? effortRaw : "low") as "low" | "medium" | "high";
 
@@ -119,7 +127,7 @@ export function claudeProModel(apiKey: string, modelName: string): ProModel {
     async send(contents, systemInstruction, halves?: ProSystemParts, opts?: { replyOnly?: boolean }): Promise<ProTurn> {
       // The fixed rulebook and Claude's notes first, cached together; the clinic and the patient
       // after them, never cached.
-      const notes = claudeNotes(halves?.clinical === true);
+      const notes = claudeNotes(halves?.clinical === true, halves?.canBook === true);
       const system: Anthropic.TextBlockParam[] =
         halves?.rulebook && halves.rest.trim()
           ? [

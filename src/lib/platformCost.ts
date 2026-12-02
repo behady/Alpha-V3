@@ -40,6 +40,12 @@ const PRO_2027: ModelRate = { input: 5, output: 30, cachedInput: 0.5 };
 const FLASH_LITE: ModelRate = { input: 0.25, output: 1.5, cachedInput: 0.025 };
 /** Anthropic's Claude Opus (the marketing advice): $5 in, $25 out; a cache read is a tenth of input. */
 const CLAUDE_OPUS: ModelRate = { input: 5, output: 25, cachedInput: 0.5 };
+/**
+ * Claude Haiku 5.5 (the WhatsApp Pro brain where a clinic is switched to it), prompts up to 100K tokens:
+ * $0.10 in, $0.50 out, cache read $0.01 (platform.claude.com pricing, read 2026-12-02). A cache WRITE
+ * is $0.125 and is counted here at the plain input rate, a fortieth of a cent per million short.
+ */
+const CLAUDE_HAIKU: ModelRate = { input: 0.1, output: 0.5, cachedInput: 0.01 };
 
 /** The day Google's introductory pricing stops. */
 export const INTRO_PRICING_ENDS = new Date("2027-01-01T00:00:00Z");
@@ -48,6 +54,7 @@ export function ratesFor(model: string, when = new Date()): ModelRate {
   const intro = when < INTRO_PRICING_ENDS;
   const name = String(model || "").toLowerCase();
   if (name.startsWith("claude-opus")) return CLAUDE_OPUS; // Anthropic's price, no scheduled rise
+  if (name.startsWith("claude-haiku")) return CLAUDE_HAIKU;
   if (name.includes("lite")) return FLASH_LITE; // no scheduled rise
   if (name.includes("pro")) return intro ? PRO_INTRO : PRO_2027;
   return intro ? FLASH_INTRO : FLASH_2027;

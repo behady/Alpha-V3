@@ -19,6 +19,7 @@
  */
 import { FunctionCallingMode, GoogleGenerativeAI, type Content, type GenerationConfig, type GenerativeModel, type Part } from "@google/generative-ai";
 import { createUsageMeter, type AiUsageMeter } from "@/lib/aiCreditLog";
+import { claudeProModel } from "./claudeModel";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { AI_DEFAULT_ACK, type AiReplyResult, type AiThreadLine } from "@/lib/bot/aiReply";
 import { briefLines, serviceNamesOnly } from "@/lib/bot/brief";
@@ -71,6 +72,8 @@ export interface ProSystemParts {
   rest: string;
   /** Dentist mode is on this turn (Claude adds a note for it; Gemini reads nothing from this). */
   clinical?: boolean;
+  /** Booking is open for this number this turn (Claude's booking note is added only then). */
+  canBook?: boolean;
 }
 
 export interface ProModel {
@@ -302,7 +305,7 @@ const NO_OTHER_PERSON_NOTE =
 const WHOSE_SLOT_NOTE =
   "(ملاحظة من النظام: المريض طلب في المحادثة دي ميعاد لحد تاني. لو الميعاد ده للشخص التاني: book_for_other بنفس الـ slotId — الحجز بـ book_slot بيتسجّل باسم اللي بيكتب. لو للمريض نفسه: كرر ردك زي ما هو.)";
 const OWN_FIRST_NOTE =
-  "(ملاحظة من النظام: المريض ده لسه ملوش ملف عندنا وكان بيختار ميعاد لنفسه، فميعاده هو يتسجّل الأول. لو اختار ميعاده فعلاً في رسالته: book_slot بيه. لو لسه مختارش: رد بـ answer تسأله يختار واحد من الميعادين اللي اتعرضوا عليه — متختارش انت مكانه. في الحالتين قوله إنك هتحجز للشخص التاني بعدها على طول، ومتقولش إن ميعاد التاني اتحجز ولا إن الاستقبال هيكلمه. بس لو المريض قال صراحةً إن الميعاد للشخص التاني بس: كرر book_for_other.)";
+  "(ملاحظة من النظام: المريض ده لسه ملوش ملف عندنا. لو هو كمان هيكشف، ميعاده هو يتسجّل الأول: لو اختار ميعاده فعلاً book_slot بيه، ولو لسه مختارش رد بـ answer تسأله يختار ميعاده (دوّر بـ find_slots لو مفيش مواعيد معروضة) — وقوله إنك هتحجز للشخص التاني بعدها على طول، ومتقولش إن ميعاد التاني اتحجز ولا إن الاستقبال هيكلمه. بس لو الميعاد للشخص التاني بس (المريض مقالش إنه هو كمان هيكشف): كرر book_for_other.)";
 const UNSEEN_SLOT_NOTE =
   "(ملاحظة من النظام: الحجز ده متعملش. الميعاد ده المريض لسه مشافوش ومقالش ساعته، فمينفعش يتحجز من غير اختياره. ابعت action answer تعرض عليه ميعادين من اللي find_slots رجّعتهم واستنى رده.)";
 
@@ -402,7 +405,7 @@ async function runTurn(
   const remindNote = untold ? `\n${untoldNote(person.upcoming, hideDoctors)}` : "";
   const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}${latinNote}${remindNote}`;
   const system = `${rulebook}\n${rest}`;
-  const systemParts: ProSystemParts = { rulebook, rest, ...(input.clinical ? { clinical: true } : {}) };
+  const systemParts: ProSystemParts = { rulebook, rest, ...(input.clinical ? { clinical: true } : {}), ...(canBook ? { canBook: true } : {}) };
   const contents: unknown[] = threadContents(ctx.thread, question);
 
   // Every source a figure, a time or a medicine name may come from. Tool results join as they arrive.
@@ -564,11 +567,11 @@ async function runTurn(
         respond({ rejected: true, note: NO_OTHER_PERSON_NOTE });
         continue;
       }
-      // A stranger still choosing their own time goes first. The other person, registered before
-      // them, would be the only name on this phone, and the sender's own booking a minute later
-      // would be written under it. Asked once: "it is only for her" is a fair answer.
+      // A stranger who wants a visit too goes first. The other person, registered before them,
+      // would be the only name on this phone, and the sender's own booking a minute later would
+      // be written under it. Asked once: "it is only for her" is a fair answer.
       const senderUnfiled = !person.patientId && person.family.length === 0 && !person.degraded;
-      if (senderUnfiled && offeredBefore.size > 0 && !warnedOwnFirst && round < MAX_ROUNDS) {
+      if (senderUnfiled && !warnedOwnFirst && round < MAX_ROUNDS) {
         warnedOwnFirst = true;
         respond({ rejected: true, note: OWN_FIRST_NOTE });
         continue;
@@ -681,70 +684,115 @@ function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: bo
   };
 }
 
+/** Claude gets this long for a turn; what is left of the turn's deadline is Gemini's. */
+const CLAUDE_BUDGET_MS = 15_000;
+
+/** One model the turn may be answered by, in order; the next is tried only when this one is unavailable. */
+export type ProAttempt = { model: ProModel; name: string; budgetMs?: number };
+
+/**
+ * Which models answer this clinic's Pro turns, by name and in order (pure: the env is passed in).
+ *
+ * CLAUDE_PRO_CLINICS lists the clinic ids whose turns go to Claude first (comma-separated). It needs
+ * ANTHROPIC_API_KEY; the model is CLAUDE_PRO_MODEL (default claude-haiku-5-5). Gemini stays behind
+ * it whenever its own key is set, so a Claude outage, an empty balance or a slow answer costs the
+ * patient a few seconds and not the reply. Every other clinic gets exactly what it had: Gemini alone.
+ */
+export function proEngines(clinicId: string, env: Record<string, string | undefined>): Array<{ engine: "claude" | "gemini"; name: string }> {
+  const listed = (env.CLAUDE_PRO_CLINICS || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const claude = !!clinicId && listed.includes(clinicId) && !!(env.ANTHROPIC_API_KEY || "").trim();
+  return [
+    ...(claude ? [{ engine: "claude" as const, name: (env.CLAUDE_PRO_MODEL || "").trim() || "claude-haiku-5-5" }] : []),
+    // The Pro key only: the standard brain's key is never spent here.
+    ...(env.GEMINI_PRO_API_KEY ? [{ engine: "gemini" as const, name: env.GEMINI_PRO_MODEL || "gemini-pro-latest" }] : []),
+  ];
+}
+
 export async function answerWithPro(
   args: ProArgs,
-  deps: { model?: ProModel; context?: ProContext; sink?: ProSink; charge?: boolean; record?: boolean; now?: () => number } = {}
+  deps: { model?: ProModel; attempts?: ProAttempt[]; context?: ProContext; sink?: ProSink; charge?: boolean; record?: boolean; now?: () => number } = {}
 ): Promise<ProReplyResult> {
   const now = deps.now ?? Date.now;
   const deadlineAt = now() + DEADLINE_MS;
-  const modelName = process.env.GEMINI_PRO_MODEL || "gemini-pro-latest";
-  // The Pro key only: the standard brain's key is never spent here.
-  const apiKey = process.env.GEMINI_PRO_API_KEY || "";
-  if (!deps.model && !apiKey) return { kind: "unavailable", reason: "no_api_key" };
-  const model = deps.model ?? geminiProModel(apiKey, modelName);
+  const attempts: ProAttempt[] =
+    deps.attempts ??
+    (deps.model
+      ? [{ model: deps.model, name: process.env.GEMINI_PRO_MODEL || "gemini-pro-latest" }]
+      : proEngines(args.clinicId, process.env).map((e) =>
+          e.engine === "claude"
+            ? { model: claudeProModel((process.env.ANTHROPIC_API_KEY || "").trim(), e.name), name: e.name, budgetMs: CLAUDE_BUDGET_MS }
+            : { model: geminiProModel(process.env.GEMINI_PRO_API_KEY || "", e.name), name: e.name }
+        ));
+  if (!attempts.length) return { kind: "unavailable", reason: "no_api_key" };
   const sink = deps.sink ?? firestoreProSink(args.clinicId, args.question);
 
-  const timers: Array<ReturnType<typeof setTimeout>> = [];
-  // A thunk, so nothing (above all a paid model call) starts once the deadline has passed; a call
-  // that loses the race may still reject later, and that must never be an unhandled rejection.
-  const timed = <T>(start: () => Promise<T>): Promise<T> => {
-    const left = deadlineAt - now();
-    if (left <= 0) return Promise.reject(new Error("ai_timeout"));
-    const p = start();
-    p.catch(() => {});
-    return Promise.race([p, new Promise<never>((_, reject) => timers.push(setTimeout(() => reject(new Error("ai_timeout")), left)))]);
-  };
+  // Read once, shared by every attempt: the second model answers the same patient, same calendar.
+  let context: ProContext | undefined = deps.context;
+  let result: ProReplyResult = { kind: "unavailable", reason: "no_api_key" };
+  let meter = createUsageMeter(attempts[0].name);
 
-  const meter = createUsageMeter(modelName);
-  const trace: Trace = { rounds: 0, toolsCalled: [], violations: [], modelMs: 0, action: "", raw: "", degraded: false };
-  let result: ProReplyResult;
-  let failed = "";
-  try {
-    const ctx = deps.context ?? (await timed(() => loadProContext(args)));
-    if (ctx.blocked) return { kind: "unavailable", reason: ctx.blocked };
-    result = await runTurn(args, ctx, model, timed, meter, trace);
-  } catch (e) {
-    failed = e instanceof Error ? e.message || "model_error" : "model_error";
-    result = { kind: "unavailable", reason: failed };
-  } finally {
-    timers.forEach(clearTimeout);
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    const until = attempt.budgetMs ? Math.min(deadlineAt, now() + attempt.budgetMs) : deadlineAt;
+    // Nothing is started for a model whose time is already gone.
+    if (i > 0 && until - now() <= 0) break;
+
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    // A thunk, so nothing (above all a paid model call) starts once the deadline has passed; a call
+    // that loses the race may still reject later, and that must never be an unhandled rejection.
+    const timed = <T>(start: () => Promise<T>): Promise<T> => {
+      const left = until - now();
+      if (left <= 0) return Promise.reject(new Error("ai_timeout"));
+      const p = start();
+      p.catch(() => {});
+      return Promise.race([p, new Promise<never>((_, reject) => timers.push(setTimeout(() => reject(new Error("ai_timeout")), left)))]);
+    };
+
+    meter = createUsageMeter(attempt.name);
+    const trace: Trace = { rounds: 0, toolsCalled: [], violations: [], modelMs: 0, action: "", raw: "", degraded: false };
+    let failed = "";
+    try {
+      const ctx = context ?? (context = await timed(() => loadProContext(args)));
+      if (ctx.blocked) return { kind: "unavailable", reason: ctx.blocked };
+      result = await runTurn(args, ctx, attempt.model, timed, meter, trace);
+    } catch (e) {
+      failed = e instanceof Error ? e.message || "model_error" : "model_error";
+      result = { kind: "unavailable", reason: failed };
+    } finally {
+      timers.forEach(clearTimeout);
+    }
+
+    // One row per attempt, so a model that could not answer is on record beside the one that did.
+    if (deps.record !== false) {
+      await sink
+        .debug({
+          brain: "pro",
+          model: attempt.name,
+          ...(i > 0 ? { after: attempts[i - 1].name } : {}),
+          question: args.question.slice(0, 300),
+          outcome: result.kind,
+          ...(result.kind === "unavailable" ? { reason: result.reason } : {}),
+          ...(result.kind === "handoff" ? { topic: result.topic } : {}),
+          ...(result.kind === "answer" && result.bookSlot ? { bookSlot: result.bookSlot } : {}),
+          ...(failed ? { failed } : {}),
+          action: trace.action,
+          rounds: trace.rounds,
+          toolsCalled: trace.toolsCalled,
+          violations: trace.violations,
+          modelMs: trace.modelMs,
+          degraded: trace.degraded,
+          slotsShown: result.kind === "answer" ? result.slotsShown?.length ?? 0 : 0,
+          raw: trace.raw,
+        })
+        .catch(() => {});
+    }
+    // An answer or a hand-off is the turn's result; only "could not answer" passes to the next model.
+    if (result.kind !== "unavailable") break;
   }
 
   // Charged only for a delivered answer; a hand-off or a fall back costs the clinic nothing.
   if (result.kind === "answer" && deps.charge !== false) {
     await sink.charge(PRO_CREDITS_PER_REPLY, meter.snapshot()).catch(() => {});
-  }
-  if (deps.record !== false) {
-    await sink
-      .debug({
-        brain: "pro",
-        model: modelName,
-        question: args.question.slice(0, 300),
-        outcome: result.kind,
-        ...(result.kind === "unavailable" ? { reason: result.reason } : {}),
-        ...(result.kind === "handoff" ? { topic: result.topic } : {}),
-        ...(result.kind === "answer" && result.bookSlot ? { bookSlot: result.bookSlot } : {}),
-        ...(failed ? { failed } : {}),
-        action: trace.action,
-        rounds: trace.rounds,
-        toolsCalled: trace.toolsCalled,
-        violations: trace.violations,
-        modelMs: trace.modelMs,
-        degraded: trace.degraded,
-        slotsShown: result.kind === "answer" ? result.slotsShown?.length ?? 0 : 0,
-        raw: trace.raw,
-      })
-      .catch(() => {});
   }
   return result;
 }

@@ -5,7 +5,7 @@
  * Run: npm run test:pro-claude
  */
 import assert from "node:assert/strict";
-import { CLAUDE_CANCEL_NOTE, CLAUDE_DENTIST_NOTE, CLAUDE_PRO_TOOLS, claudeNotes, toClaudeMessages } from "../src/lib/botPro/claudeModel";
+import { CLAUDE_CANCEL_NOTE, CLAUDE_DENTIST_NOTE, CLAUDE_OTHER_NOTE, CLAUDE_PRO_TOOLS, claudeNotes, toClaudeMessages } from "../src/lib/botPro/claudeModel";
 import { PRO_REPLY_ACTIONS } from "../src/lib/botPro/tools";
 
 function test(name: string, fn: () => void) {
@@ -80,4 +80,9 @@ test("notes: the cancel note every turn, the dentist note only in dentist mode",
   // Fixed text per mode: it sits in the cached prefix, so no clinic, patient, date or clock in it.
   assert.equal(claudeNotes(true), claudeNotes(true));
   assert.ok(!/\d/.test(claudeNotes(true)));
+  // The second-person note only while booking is open: a closed number is never told it can book.
+  assert.ok(claudeNotes(false, true).includes(CLAUDE_OTHER_NOTE));
+  assert.ok(claudeNotes(true, true).includes(CLAUDE_OTHER_NOTE));
+  assert.ok(!claudeNotes(true, false).includes("book_for_other"));
+  assert.ok(!/\d/.test(claudeNotes(true, true)));
 });
