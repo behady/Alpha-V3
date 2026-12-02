@@ -27,7 +27,7 @@ import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
 import { dossierLines } from "@/lib/bot/patientDossier";
 import { branchNumbersOf } from "@/lib/bot/ownerRules";
-import { askedForAnotherPerson, asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
+import { askedForAnotherPerson, asksForExtra, mentionsAnotherPerson, refusesTransfer, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
 import { allowedNumbers, checkReply, wantsArabicOnly, wrongScript, type Violation } from "./checks";
 import type { ProAppointment } from "./person";
 import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
@@ -302,6 +302,8 @@ const REMIND_FIRST_NOTE =
 
 const NO_OTHER_PERSON_NOTE =
   "(ملاحظة من النظام: book_for_other بس لما المريض نفسه يقول إن الميعاد لحد تاني جاي معاه أو من طرفه. هنا مقالش كده. لو الحجز ليه هو: book_slot أو open_booking. لو مش واضح الحجز لمين: اسأله في reply عادي.)";
+const REFUSED_TRANSFER_NOTE =
+  "(ملاحظة من النظام: المريض رافض التحويل وطالب إنك تخلّصها بنفسك. الحجز والمواعيد شغلك انت: لو عايز ميعاد له أو لحد معاه كمّل هنا — ميعاده هو الأول (book_slot لو اختار ميعاده، أو answer تسأله يختار من المواعيد المعروضة)، وبعدها book_for_other للتاني — ومتقولش إنك هتبلّغ الاستقبال. بس لو طلبه فعلاً من اللي ممنوع عليك (طبي خطر، شكوى، فلوس، ملف حد تاني): كرر handoff_other.)";
 const WHOSE_SLOT_NOTE =
   "(ملاحظة من النظام: المريض طلب في المحادثة دي ميعاد لحد تاني. لو الميعاد ده للشخص التاني: book_for_other بنفس الـ slotId — الحجز بـ book_slot بيتسجّل باسم اللي بيكتب. لو للمريض نفسه: كرر ردك زي ما هو.)";
 const OWN_FIRST_NOTE =
@@ -460,6 +462,7 @@ async function runTurn(
   let warnedOther = false;
   let warnedOwnFirst = false;
   let warnedWhose = false;
+  let warnedTransfer = false;
   let warnedRemind = false;
   let rechecked = false;
   let dropBooking = false;
@@ -518,6 +521,14 @@ async function runTurn(
     // The wrong script earns one nudge, never a hand-off: a wrong-language answer beats no answer.
     // A pet name likewise: one nudge, and what is left is taken out of the text below.
     const blocking = violations.filter((v) => v.rule !== "script" && v.rule !== "pet_name");
+
+    // "ليه هتحولني؟ احجز انت" answered with one more transfer is the complaint this guard exists
+    // for. Asked once to do it here; a hand-off repeated after that stands (it may be a real one).
+    if (r.action === "handoff_other" && canBook && !warnedTransfer && round < MAX_ROUNDS && refusesTransfer(question)) {
+      warnedTransfer = true;
+      respond({ rejected: true, note: REFUSED_TRANSFER_NOTE });
+      continue;
+    }
 
     if (!SPOKEN.has(r.action)) {
       // A hand-off's words are optional; ones that cross a red line are simply not sent.

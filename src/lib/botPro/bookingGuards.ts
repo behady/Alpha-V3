@@ -149,3 +149,9 @@ export function askedForAnotherPerson(question: string, thread: AiThreadLine[]):
   if (namesWhoItIsFor(question)) return true;
   return thread.filter((l) => l.author === "patient").slice(-6).some((l) => namesWhoItIsFor(l.text || ""));
 }
+
+/** Folded. "متسجل الموعدان بنفسك", "ليه هتحولني", "متحولنيش", "احجزلي انت", "don't transfer me". */
+const REFUSES_TRANSFER = /بنفسك|هتحولن|تحولني|تحولنيش|بلاش تحويل|من غير تحويل|خلصها انت|احجز\S* انت|سجل\S* انت|do it yourself|don.?t transfer|no transfer/;
+
+/** The patient's own message turns down a transfer, or tells the assistant to do it itself. */
+export const refusesTransfer = (question: string): boolean => REFUSES_TRANSFER.test(fold(question));

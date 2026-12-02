@@ -14,7 +14,7 @@ import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { EMPTY_LAYER } from "../src/lib/botPro/layer";
 import { proRulebook } from "../src/lib/botPro/proPrompt";
-import { askedForAnotherPerson, asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
+import { askedForAnotherPerson, asksForExtra, mentionsAnotherPerson, refusesTransfer, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
 import { petNames, withoutPetNames } from "../src/lib/botPro/tone";
 
 async function test(name: string, fn: () => Promise<void> | void) {
@@ -1066,4 +1066,38 @@ await test("both models unavailable: unavailable, nothing charged (the standard 
   assert.equal(r.kind, "unavailable");
   assert.equal(sink.rows.length, 2);
   assert.equal(sink.charges.length, 0);
+});
+
+await test("a transfer the patient turned down: asked once to do it here; a hand-off repeated after that stands", async () => {
+  assert.equal(refusesTransfer("اتشليت متسجل الموعدان بنفسك دنا هنفوخك 😂"), true);
+  assert.equal(refusesTransfer("ليه هتحولني خد هنا😂"), true);
+  assert.equal(refusesTransfer("لا متحولنيش، احجزلي انت"), true);
+  assert.equal(refusesTransfer("please don't transfer me"), true);
+  assert.equal(refusesTransfer("عايز احجز تنضيف الساعة 5"), false);
+  assert.equal(refusesTransfer("ممكن اكلم حد من الاستقبال؟"), false);
+
+  const q = "اتشليت متسجل الموعدان بنفسك";
+  const model = fakeModel([
+    reply({ action: "handoff_other", reply: "هوصّل طلبك لزمايلي في الاستقبال" }),
+    reply({ action: "answer", reply: "حقك عليا، هحجزهم بنفسي: تحب ميعادك إمتى؟" }),
+  ]);
+  const r = await answerWithPro(args({ question: q }), { model, context: makeContext(), sink: fakeSink() });
+  assert.equal(model.calls.length, 2);
+  assert.match(lastText(model.calls[1]), /رافض التحويل/);
+  assert.equal(r.kind, "answer");
+  // A hand-off that is meant (money, somebody else's file) is said twice and goes through.
+  const meant = fakeModel([reply({ action: "handoff_other", reply: "ده بيتراجع من الاستقبال" }), reply({ action: "handoff_other", reply: "ده بيتراجع من الاستقبال" })]);
+  const r2 = await answerWithPro(args({ question: "رجعولي فلوسي بنفسك" }), { model: meant, context: makeContext(), sink: fakeSink() });
+  assert.equal(r2.kind, "handoff");
+  // Medical, complaint and staff hand-offs are never questioned; nor is one the patient did not turn down.
+  const medical = fakeModel([reply({ action: "handoff_medical", reply: "ألف سلامة" })]);
+  await answerWithPro(args({ question: "متحولنيش، عندي نزيف مش بيقف" }), { model: medical, context: makeContext(), sink: fakeSink() });
+  assert.equal(medical.calls.length, 1);
+  const plain = fakeModel([reply({ action: "handoff_other", reply: "الاستقبال هيأكدلك" })]);
+  await answerWithPro(args({ question: "عايز فاتورة" }), { model: plain, context: makeContext(), sink: fakeSink() });
+  assert.equal(plain.calls.length, 1);
+  // Booking closed for the number: the desk really is the only way.
+  const closed = fakeModel([reply({ action: "handoff_other", reply: "الاستقبال هيحجزلك" })]);
+  await answerWithPro(args({ question: "احجزلي انت", canBook: false }), { model: closed, context: makeContext(), sink: fakeSink() });
+  assert.equal(closed.calls.length, 1);
 });
