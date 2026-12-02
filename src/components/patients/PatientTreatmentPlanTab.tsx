@@ -22,7 +22,7 @@ import ServiceCombobox, { type ComboboxService } from "@/components/shared/Servi
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import { resolveListPrice } from "@/lib/discountMath";
-import { listsForBranch, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
+import { listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
 import { PRIVATE_PAYER_ID, findPayer, payerForPriceList, payerStamp } from "@/lib/payers";
 import { handleWhatsAppApiResult } from "@/lib/whatsappManual";
 import { isUnlocked } from "@/lib/featureCatalog";
@@ -1777,7 +1777,7 @@ export default function PatientTreatmentPlanTab({
                         const payer = payerForPriceList(payers, l.id);
                         return (
                           <option key={l.id} value={l.id}>
-                            {payer.id === PRIVATE_PAYER_ID ? l.name : `${l.name} · ${payer.name}`}
+                            {payer.id === PRIVATE_PAYER_ID ? priceListLabel(l, ar) : `${priceListLabel(l, ar)} · ${payer.name}`}
                           </option>
                         );
                       })}
@@ -2366,7 +2366,7 @@ export default function PatientTreatmentPlanTab({
                           const payer = payerForPriceList(payers, l.id);
                           return (
                             <option key={l.id} value={l.id}>
-                              {payer.id === PRIVATE_PAYER_ID ? l.name : `${l.name} · ${payer.name}`}
+                              {payer.id === PRIVATE_PAYER_ID ? priceListLabel(l, ar) : `${priceListLabel(l, ar)} · ${payer.name}`}
                             </option>
                           );
                         })}

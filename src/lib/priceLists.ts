@@ -304,3 +304,13 @@ export function findPriceList(lists: PriceList[], id?: string | null): PriceList
 export function priceListLockHint(ar: boolean): string {
   return ar ? "قائمة الأسعار دي محددة ليك. المدير بس اللي يقدر يغيّرها." : "This price list is set for you. Only an admin can change it.";
 }
+
+/**
+ * The name a price list is shown under. The clinic's own list is "Clinic prices" everywhere — its
+ * tab on Settings → Prices and every picker that offers it — so the list an owner edits and the
+ * list the desk picks are visibly the same one.
+ */
+export function priceListLabel(list: Pick<PriceList, "id" | "name" | "nameAr">, ar: boolean): string {
+  if (list.id === STANDARD_LIST_ID) return ar ? "أسعار العيادة" : "Clinic prices";
+  return (ar && list.nameAr) || list.name;
+}

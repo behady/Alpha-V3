@@ -29,7 +29,7 @@ import { stagedLineTotal, stagedMode, stagedUnits, toothListLabel } from "@/lib/
 import type { Note, Service, Staff } from "@/components/clinical-notes/types";
 import { resolveListPrice } from "@/lib/discountMath";
 import { PRIVATE_PAYER_ID, findPayer, payerForPriceList } from "@/lib/payers";
-import { discountReasonLabel, listsForBranch, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
+import { discountReasonLabel, listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
 import { needsApproval, storedVisitPayer } from "@/lib/visitPayer";
 import { parseClaimLinks } from "@/lib/insurance/appointments";
 import { serviceMenuById } from "@/lib/serviceMenu";
@@ -1572,7 +1572,7 @@ export default function AppointmentMoneyTab({
                 const owner = payerForPriceList(payers, l.id);
                 return (
                   <option key={l.id} value={l.id}>
-                    {isAr ? l.nameAr || l.name : l.name}
+                    {priceListLabel(l, isAr)}
                     {owner.id !== PRIVATE_PAYER_ID ? ` · ${owner.name}` : ""}
                   </option>
                 );

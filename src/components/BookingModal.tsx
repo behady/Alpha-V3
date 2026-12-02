@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import ServiceCombobox from "./shared/ServiceCombobox";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
-import { listsForBranch, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
+import { listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
 import { resolveListPrice } from "@/lib/discountMath";
 import { autosaveVerdict } from "@/lib/appointmentAutosave";
 import {
@@ -1660,7 +1660,7 @@ servicesList.length > 0 && (
                     const owner = payerForPriceList(payers, list.id);
                     return (
                       <option key={list.id} value={list.id}>
-                        {language === 'ar' && list.nameAr ? list.nameAr : list.name}
+                        {priceListLabel(list, language === 'ar')}
                         {owner.id !== PRIVATE_PAYER_ID ? ` · ${owner.name}` : ""}
                         {list.generalDiscountPercent > 0 ? ` — ${list.generalDiscountPercent}%` : ""}
                       </option>
@@ -1670,7 +1670,7 @@ servicesList.length > 0 && (
               ) : (
                 <p className="w-full px-3 py-3 text-sm font-bold text-ink-body border border-line rounded-xl bg-surface">
                   {selectedPriceList
-                    ? (language === 'ar' && selectedPriceList.nameAr ? selectedPriceList.nameAr : selectedPriceList.name)
+                    ? priceListLabel(selectedPriceList, language === 'ar')
                     : (language === 'ar' ? 'الأساسي' : 'Standard')}
                 </p>
               )}

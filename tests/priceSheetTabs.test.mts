@@ -4,7 +4,7 @@
  *   npm run test:price-sheet-tabs
  */
 import assert from "node:assert/strict";
-import { STANDARD_LIST_ID, type PriceList } from "../src/lib/priceLists";
+import { STANDARD_LIST_ID, priceListLabel, type PriceList } from "../src/lib/priceLists";
 import { priceSheetTabs } from "../src/lib/priceSheetTabs";
 
 const list = (id: string, extra: Partial<PriceList> = {}): PriceList => ({ id, name: id, generalDiscountPercent: 0, active: true, isDefault: false, ...extra });
@@ -51,5 +51,12 @@ assert.deepEqual(
 
 // --- a stopped list nobody can be matched to keeps its tab ---
 assert.deepEqual(ids(priceSheetTabs([list(STANDARD_LIST_ID), list("payer-gone", { active: false })], [])), [STANDARD_LIST_ID, "payer-gone"]);
+
+// --- one name for the clinic's own list everywhere: the tab, and every picker that offers it ---
+assert.equal(priceListLabel(list(STANDARD_LIST_ID, { name: "Standard", nameAr: "الأساسي" }), true), "أسعار العيادة");
+assert.equal(priceListLabel(list(STANDARD_LIST_ID, { name: "Standard", nameAr: "الأساسي" }), false), "Clinic prices");
+assert.equal(priceListLabel(list("gasco", { name: "Gasco", nameAr: "جاسكو" }), true), "جاسكو");
+assert.equal(priceListLabel(list("gasco", { name: "Gasco", nameAr: "جاسكو" }), false), "Gasco");
+assert.equal(priceListLabel(list("vip", { name: "VIP" }), true), "VIP", "no Arabic name: the one name it has");
 
 console.log("price sheet tabs: all checks passed");

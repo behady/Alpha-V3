@@ -23,7 +23,7 @@ import { useEffect, useMemo } from "react";
 import { Tag, Percent, Info } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { applyDiscount, effectiveDiscountPercent, type DiscountMode } from "@/lib/discountMath";
-import { discountReasonLabel, listsForBranch, priceListLockHint, resolveActiveListId, type PriceList } from "@/lib/priceLists";
+import { discountReasonLabel, listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId, type PriceList } from "@/lib/priceLists";
 import { PRIVATE_PAYER_ID, findPayer, payerForPriceList, type Payer } from "@/lib/payers";
 
 export type DiscountState = {
@@ -226,7 +226,7 @@ export default function DiscountEditor({
                 const owner = payerForPriceList(payers, list.id);
                 return (
                   <option key={list.id} value={list.id}>
-                    {ar && list.nameAr ? list.nameAr : list.name}
+                    {priceListLabel(list, ar)}
                     {owner.id !== PRIVATE_PAYER_ID ? ` · ${owner.name}` : ""}
                     {list.generalDiscountPercent > 0 ? ` — ${list.generalDiscountPercent}%` : ""}
                   </option>
@@ -235,7 +235,7 @@ export default function DiscountEditor({
             </select>
           ) : (
             <p className="rounded-xl border border-line bg-slate-50/50 px-3 py-2.5 text-sm font-bold text-ink-body">
-              {ar && activeLists[0].nameAr ? activeLists[0].nameAr : activeLists[0].name}
+              {priceListLabel(activeLists[0], ar)}
             </p>
           )}
           {lockList && activeLists.length > 1 && <p className="mt-1 text-[11px] font-semibold text-ink-muted">{priceListLockHint(ar)}</p>}
