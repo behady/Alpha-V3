@@ -2,7 +2,7 @@
 
 import React, { Suspense, useState, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { X, Send, Loader2, Trash2, Zap, AlertTriangle, GraduationCap, Sparkles, MessageCircle, LifeBuoy, Bug, Lightbulb, Camera, ImagePlus, FileText } from "lucide-react";
+import { X, Send, Loader2, Trash2, Zap, GraduationCap, Sparkles, MessageCircle, LifeBuoy, Bug, Lightbulb, Camera, ImagePlus, FileText, PlayCircle } from "lucide-react";
 import { useClinic } from "@/context/ClinicContext";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -15,8 +15,13 @@ import { currentBranchId, withBranch } from "@/lib/branchScope";
 import { handleManualWhatsApp } from "@/lib/whatsappManual";
 import { printAssistantDocument } from "@/lib/assistantDocumentPdf";
 import { printAssistantReport, type PrintableReport } from "@/lib/sara/printTables";
+import { reminderSummary, sendReminders, type ReminderOffer } from "@/lib/sara/sendReminders";
+import PendingActionCard, { type PendingAction } from "@/components/appointments/PendingActionCard";
 import { installErrorBreadcrumbs, getErrorBreadcrumbs } from "@/lib/errorBreadcrumbs";
-import { TUTORIALS, tutorialsFor } from "@/lib/tutorials";
+import { TUTORIALS } from "@/lib/tutorials";
+import { howToCard, howToIntro, howToMenu, howToTopicsFor, type HowToCard, type HowToTopic } from "@/lib/sara/howTo";
+import { quickQuestions } from "@/lib/sara/quickQuestions";
+import HowToCardView from "@/components/ai/HowToCardView";
 import { RECEPTIONIST_NAME } from "@/lib/receptionist";
 import AvatarFace from "@/components/appointments/AvatarFace";
 import AssistantMarkdown from "@/components/ai/AssistantMarkdown";
@@ -46,19 +51,10 @@ interface ChatMessage {
   pdf?: PrintableReport;
   /** A deeper search the server offered for this question (Owner/Admin only). */
   deepOffer?: { credits: number; question: string };
-}
-
-/**
- * A destructive action the assistant has staged but not performed. The summary comes from the
- * stored document, not from the model's description of it, so what is shown here is the record
- * that will actually be deleted.
- */
-interface PendingAction {
-  id: string;
-  kind: "delete";
-  collection: string;
-  documentId: string;
-  summary: Record<string, unknown>;
+  /** Reminders the assistant prepared for patients who have not confirmed. Nothing is sent until the tap. */
+  remind?: ReminderOffer;
+  /** A "how do I…" answer: the lesson film, the steps, the article and the on-screen lesson. */
+  howTo?: HowToCard;
 }
 
 /**
@@ -122,6 +118,7 @@ export default function AiChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState("");
   const [resolvingAction, setResolvingAction] = useState(false);
+  const [sendingReminders, setSendingReminders] = useState(false);
 
   const [assistantMode, setAssistantMode] = useState<AssistantMode>("normal");
   const [attachScreenshot, setAttachScreenshot] = useState(true);
@@ -166,6 +163,8 @@ export default function AiChatWidget() {
    * out loud. Composer-level, not per-mode: it belongs to the message being typed, not a thread.
    */
   const [pendingImage, setPendingImage] = useState<string | null>(null);
+  /** The how-to list on the opening screen shows the everyday six until asked for all. */
+  const [showAllHowTo, setShowAllHowTo] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [creditsUsed, setCreditsUsed] = useState<number>(0);
@@ -260,12 +259,13 @@ export default function AiChatWidget() {
         role: "assistant",
         content:
           decision !== "approve"
-            ? (isAr ? "تم الإلغاء. لم يتم حذف أي شيء." : "Cancelled — nothing was deleted.")
+            ? (isAr ? "تم الإلغاء. لم يتغير أي شيء." : "Cancelled. Nothing was changed.")
             : data.manual
               ? (isAr
                   ? "✅ الرسالة جاهزة — افتح واتساب من التنبيه عشان تبعتها."
                   : "✅ Message ready — open WhatsApp from the prompt to send it.")
-              : (isAr ? "✅ تم تنفيذ الطلب." : "✅ Done."),
+              // The server says what it did and whether the patient was told; that sentence is the truth.
+              : `✅ ${typeof data.message === "string" && data.message.trim() ? data.message.trim() : isAr ? "تم تنفيذ الطلب." : "Done."}`,
         timestamp: new Date(),
       });
       setPendingFor(mode, null);
@@ -280,6 +280,31 @@ export default function AiChatWidget() {
       setPendingFor(mode, null);
     } finally {
       setResolvingAction(false);
+    }
+  };
+
+  /**
+   * The reminder card's two buttons. Sending goes through the clinic's own reminder sender, one
+   * appointment at a time; the result is said in plain words, never "sent" for what was not.
+   */
+  const handleReminders = async (offer: ReminderOffer, decision: "send" | "cancel") => {
+    if (sendingReminders) return;
+    const mode = assistantMode;
+    const say = (content: string) => pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content, timestamp: new Date() });
+    if (decision === "cancel") {
+      say(isAr ? "تم الإلغاء. ماتبعتش أي تذكير." : "Cancelled. No reminder was sent.");
+      return;
+    }
+    setSendingReminders(true);
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) throw new Error(isAr ? "انتهت الجلسة. سجّل الدخول مرة أخرى." : "Session expired. Please sign in again.");
+      const tally = await sendReminders({ clinicId: clinicId || "", appointmentIds: offer.appointmentIds, idToken });
+      say(reminderSummary(tally, isAr));
+    } catch (err: any) {
+      say(`⚠️ ${err.message || (isAr ? "حدث خطأ غير متوقع" : "An unexpected error occurred")}`);
+    } finally {
+      setSendingReminders(false);
     }
   };
 
@@ -418,6 +443,15 @@ export default function AiChatWidget() {
     setIsOpen(false);
   };
 
+  /** A how-to picked from the list: the same card the assistant would show, with no model and no credit. */
+  const handleShowHowTo = (topic: HowToTopic) => {
+    const lang = isAr ? "ar" : "en";
+    const card = howToCard(topic, lang);
+    const at = Date.now();
+    pushMessage(assistantMode, { id: at.toString(), role: "user", content: topic.title[lang], timestamp: new Date() });
+    pushMessage(assistantMode, { id: (at + 1).toString(), role: "assistant", content: howToIntro(card, lang), timestamp: new Date(), howTo: card });
+  };
+
   const handleSendMessage = async (e?: React.FormEvent, customText?: string, opts?: { deep?: boolean }) => {
     if (e) e.preventDefault();
     const textToSend = customText || inputMessage;
@@ -504,6 +538,8 @@ export default function AiChatWidget() {
         ...(data.noAnswer || !data.reply ? { noAnswer: true } : {}),
         ...(data.reportPdf?.title && Array.isArray(data.reportPdf.sections) ? { pdf: data.reportPdf as PrintableReport } : {}),
         ...(Number(data.deepSearchOffer?.credits) > 0 ? { deepOffer: { credits: Number(data.deepSearchOffer.credits), question: prompt } } : {}),
+        ...(Array.isArray(data.remindOffer?.appointmentIds) && data.remindOffer.appointmentIds.length > 0 ? { remind: data.remindOffer as ReminderOffer } : {}),
+        ...(typeof data.howTo?.id === "string" && Array.isArray(data.howTo.steps) ? { howTo: data.howTo as HowToCard } : {}),
       };
 
       pushMessage(mode, assistantMsg);
@@ -583,17 +619,10 @@ export default function AiChatWidget() {
     void handleSendMessage(e);
   };
 
-  const suggestionPrompts: { label: string; prompt: string }[] = isAr
-    ? [
-        { label: "مواعيد النهارده", prompt: "ايه مواعيد النهارده؟" },
-        { label: "دخل الشهر", prompt: "اعمللي ملخص مالي للشهر ده" },
-        { label: "افتح ملف مريض", prompt: "افتح ملف المريض " },
-      ]
-    : [
-        { label: "Today's appointments", prompt: "What are today's appointments?" },
-        { label: "This month's revenue", prompt: "Give me a financial summary for this month" },
-        { label: "Open a patient's file", prompt: "Open the file of patient " },
-      ];
+  // Asked as typed. Each person is offered the questions their own screens can answer.
+  const viewer = { isAdmin, permissions: user?.permissions, hasFeature: (key: Parameters<typeof hasFeature>[1]) => hasFeature(clinic, key) };
+  const suggestionPrompts = quickQuestions({ ...viewer, lang: isAr ? "ar" : "en" });
+  const howToTopics = howToMenu(howToTopicsFor(viewer));
 
   return (
     <>
@@ -750,7 +779,7 @@ export default function AiChatWidget() {
                   <div className="flex flex-wrap gap-1.5">
                     {suggestionPrompts.map((s) => (
                       <button
-                        key={s.label}
+                        key={s.id}
                         onClick={() => {
                           // The open-a-patient prompt needs a name typed after it, so it fills
                           // the composer instead of firing incomplete.
@@ -765,34 +794,44 @@ export default function AiChatWidget() {
                   </div>
                 </div>
 
-                {/* Lessons: start instantly, cost nothing, and point at the real screen. */}
+                {/* How do I…: answered on the spot, with no credit. Films first, guided lessons after. */}
+                {howToTopics.length > 0 && (
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 flex items-center gap-1">
-                    <GraduationCap size={11} /> {isAr ? "علّمني" : "Teach me"}
+                    <GraduationCap size={11} /> {isAr ? "أعمل إيه إزاي" : "How do I…"}
                   </p>
                   <div className="flex flex-col gap-1.5">
-                    {/* Only lessons this person can finish. A settings lesson offered to a
-                        receptionist rings a tab their role cannot open and stalls on step one. */}
-                    {tutorialsFor(isAdmin, user?.permissions).map((t) => (
+                    {/* Only what this person can do: a lesson for a screen they cannot open is never listed. */}
+                    {(showAllHowTo ? howToTopics : howToTopics.slice(0, 6)).map((t) => (
                       <button
                         key={t.id}
-                        onClick={() => handleStartLesson(t.id)}
+                        onClick={() => handleShowHowTo(t)}
                         className="text-start text-[11px] font-bold text-ink-body bg-surface border border-line hover:border-teal-300 hover:text-teal-700 hover:bg-teal-50/50 px-3 py-2 rounded-xl transition-colors flex items-center gap-2"
                       >
                         <span className="w-5 h-5 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-                          <GraduationCap size={11} />
+                          {t.article ? <PlayCircle size={12} /> : <GraduationCap size={11} />}
                         </span>
                         {isAr ? t.title.ar : t.title.en}
                       </button>
                     ))}
+                    {howToTopics.length > 6 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllHowTo((v) => !v)}
+                        className="self-start text-[11px] font-bold text-ink-muted hover:text-ink-body px-1 py-1"
+                      >
+                        {showAllHowTo ? (isAr ? "أقل" : "Show fewer") : isAr ? `كل الشروحات (${howToTopics.length})` : `All lessons (${howToTopics.length})`}
+                      </button>
+                    )}
                   </div>
                 </div>
+                )}
               </div>
             )}
 
             {messages.map((msg) => (
               <div key={msg.id} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-sm ${
+                <div className={`${msg.howTo ? "w-full" : "max-w-[85%]"} px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-sm ${
                   msg.role === "user"
                     ? "bg-ink-slab text-white rounded-tr-sm whitespace-pre-wrap"
                     : "bg-white text-slate-700 border border-slate-200/60 rounded-tl-sm"
@@ -833,58 +872,52 @@ export default function AiChatWidget() {
                       </button>
                     </div>
                   )}
+                  {msg.howTo && <HowToCardView card={msg.howTo} isAr={isAr} onShowOnScreen={handleStartLesson} />}
+                  {/* Prepared, not sent: the tap is what sends. Gone once anything follows it. */}
+                  {msg.remind && msg.id === messages[messages.length - 1]?.id && (
+                    <div className="mt-2 rounded-xl border border-line bg-surface-subtle px-3 py-2">
+                      <p className="text-[12px] font-bold text-ink-body">
+                        {isAr
+                          ? `تذكير لـ ${msg.remind.count} مريض لم يؤكدوا · ${msg.remind.date}`
+                          : `Reminder to ${msg.remind.count} patients who have not confirmed · ${msg.remind.date}`}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-ink-muted leading-relaxed">
+                        {msg.remind.names.join(isAr ? "، " : ", ")}
+                        {msg.remind.count > msg.remind.names.length ? (isAr ? ` و${msg.remind.count - msg.remind.names.length} غيرهم` : ` and ${msg.remind.count - msg.remind.names.length} more`) : ""}
+                      </p>
+                      <p className="mt-1 text-[11px] text-ink-muted leading-relaxed">
+                        {isAr
+                          ? `هتتبعت ${msg.remind.count} رسالة. اللي اتبعت له تذكير قبل كده مش هيتبعت له تاني.`
+                          : `${msg.remind.count} messages will go out. Anyone already reminded for this visit is skipped.`}
+                      </p>
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          disabled={sendingReminders}
+                          onClick={() => void handleReminders(msg.remind!, "send")}
+                          className="rounded-lg bg-ink-slab px-3 py-1.5 text-[12px] font-bold text-white disabled:opacity-50 active:scale-[0.98] transition-transform"
+                        >
+                          {sendingReminders ? (isAr ? "جاري الإرسال…" : "Sending…") : isAr ? `ابعت ${msg.remind.count} تذكير` : `Send ${msg.remind.count} reminders`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sendingReminders}
+                          onClick={() => void handleReminders(msg.remind!, "cancel")}
+                          className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] font-bold text-ink-body disabled:opacity-50"
+                        >
+                          {isAr ? "إلغاء" : "Cancel"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
+            {/* Prepared, not done: a delete, a booking, a move, a status change or a payment. */}
             {pendingAction && (
               <div className="flex justify-start">
-                <div className="max-w-[90%] bg-surface border border-rose-200 rounded-2xl rounded-tl-sm shadow-sm overflow-hidden">
-                  <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-100 flex items-center gap-2">
-                    <AlertTriangle size={13} className="text-rose-600 shrink-0" />
-                    <p className="text-[11px] font-black uppercase tracking-widest text-rose-600">
-                      {isAr ? "تأكيد الحذف" : "Confirm deletion"}
-                    </p>
-                  </div>
-                  <div className="px-4 py-3 space-y-2">
-                    <p className="text-[12px] text-ink-body leading-relaxed">
-                      {isAr
-                        ? "سيتم حذف هذا السجل نهائياً. راجع التفاصيل قبل التأكيد:"
-                        : "This record will be permanently deleted. Check the details before confirming:"}
-                    </p>
-                    <div className="rounded-xl bg-surface-subtle border border-slate-200/60 px-3 py-2 space-y-1">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                        {pendingAction.collection}
-                      </p>
-                      {Object.entries(pendingAction.summary).length === 0 ? (
-                        <p className="text-[12px] font-mono text-ink-muted">{pendingAction.documentId}</p>
-                      ) : (
-                        Object.entries(pendingAction.summary).map(([key, value]) => (
-                          <div key={key} className="flex gap-2 text-[12px]">
-                            <span className="text-slate-400 shrink-0">{key}</span>
-                            <span className="font-bold text-slate-700 break-all">{String(value)}</span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        onClick={() => handleResolveAction("approve")}
-                        disabled={resolvingAction}
-                        className="flex-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-3 py-2 rounded-xl font-black text-[11px] uppercase tracking-widest transition-all active:scale-[0.98]"
-                      >
-                        {resolvingAction
-                          ? (isAr ? "..." : "...")
-                          : (isAr ? "حذف" : "Delete")}
-                      </button>
-                      <button
-                        onClick={() => handleResolveAction("reject")}
-                        disabled={resolvingAction}
-                        className="flex-1 bg-surface hover:bg-surface-subtle disabled:opacity-50 text-slate-700 border border-line px-3 py-2 rounded-xl font-black text-[11px] uppercase tracking-widest transition-all active:scale-[0.98]"
-                      >
-                        {isAr ? "إلغاء" : "Cancel"}
-                      </button>
-                    </div>
-                  </div>
+                <div className="w-full max-w-[90%]">
+                  <PendingActionCard action={pendingAction} isAr={isAr} resolving={resolvingAction} onResolve={(decision) => void handleResolveAction(decision)} />
                 </div>
               </div>
             )}

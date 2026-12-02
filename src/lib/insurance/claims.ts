@@ -520,6 +520,24 @@ export function shareDiscountOf(claim: { shareDiscounts?: Record<number, ShareDi
   return claim.shareDiscounts?.[i]?.amount ?? 0;
 }
 
+/**
+ * The services of an approval whose patient share can take a discount: the line has a share, is
+ * still on the approval, and has a treatment row (rows exist only while the approval is treated or
+ * sent). A cancelled approval has none. The discount is saved against that row's id.
+ */
+export function shareDiscountableLines(
+  claim: Pick<InsuranceClaim, "status" | "lines" | "ledgerIds"> & { removedLines?: InsuranceClaim["removedLines"] },
+): Array<{ index: number; ledgerId: string; share: number }> {
+  if (claim.status === "cancelled") return [];
+  const out: Array<{ index: number; ledgerId: string; share: number }> = [];
+  claim.lines.forEach((line, index) => {
+    const share = round2(Math.max(0, Number(line.patientShare) || 0));
+    const ledgerId = claim.ledgerIds[index]?.ledgerId;
+    if (share > 0 && ledgerId && !claim.removedLines?.[index]) out.push({ index, ledgerId, share });
+  });
+  return out;
+}
+
 export function isLineStatus(v: unknown): v is LineStatus {
   return typeof v === "string" && (LINE_STATUSES as readonly string[]).includes(v);
 }

@@ -31,6 +31,10 @@ export type AiReplyResult =
       interest?: string;
       /** The patient closed the subject without booking — too far, busy, not interested. Nothing automated should chase them. */
       notNow?: boolean;
+      /** The appointment is for another person the patient is bringing; the caller asks for that person's name. */
+      forOther?: boolean;
+      /** With forOther: the time the patient already chose for that person (a slot key); booked once the name arrives. */
+      forOtherSlot?: string;
       /** The patient agreed to one of the offered slots (a key the caller gave). */
       bookSlot?: string;
       /** A file from the clinic's library to attach after the reply. */

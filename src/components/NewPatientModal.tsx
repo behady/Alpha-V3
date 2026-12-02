@@ -1,14 +1,17 @@
 // src/components/NewPatientModal.tsx
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { X, UserPlus, User, Phone, MapPin, Calendar, Save, ChevronDown, AlertTriangle, Loader2 } from "lucide-react";
 import { db } from "@/lib/firebase";
-import { collection, addDoc, serverTimestamp, query, where, getDocs, doc, runTransaction, getDoc } from "firebase/firestore";
+import { collection, addDoc, serverTimestamp, query, where, getDocs, doc, runTransaction } from "firebase/firestore";
 import { useUI } from "@/context/UIContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { patientSourceLabel } from "@/lib/patientSourceLabel";
+import PatientSourceSelect from "@/components/marketing/PatientSourceSelect";
+import { usePatientSourceOptions } from "@/lib/marketing/usePatientSourceOptions";
+import { sourceFields, applySourceHint } from "@/lib/marketing/patientSource";
+import { fetchSourceHint } from "@/lib/marketing/fetchSourceHint";
 import { useAuth } from "@/context/AuthContext";
 import { logActivity } from "@/lib/logger";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
@@ -66,18 +69,23 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
     else if (branches.length === 1) setBranchId(branches[0].id);
   }, [isOpen, preSelectedBranchId, branches]);
   const [referral, setReferral] = useState("");
+  const [sourceHintText, setSourceHintText] = useState("");
+  // The phone and source as they are *now*, so a slow answer for an old phone is ignored.
+  const latest = useRef({ phone: "", referral: "" });
+  latest.current = { phone, referral };
+  const fillSourceFromPhone = async () => {
+    const asked = phone;
+    const hint = await fetchSourceHint(buildE164FromCountryCode(countryCode, asked) || asked);
+    if (latest.current.phone !== asked) return;
+    const pick = applySourceHint(latest.current.referral, hint, language === "ar");
+    if (!pick) return;
+    setReferral(pick.value);
+    setSourceHintText(pick.hintText);
+  };
   const [allergies, setAllergies] = useState("");
   const [medicalHistory, setMedicalHistory] = useState("");
   const [loading, setLoading] = useState(false);
-  const [sourcesOptions, setSourcesOptions] = useState<string[]>(["Walk-in", "Social Media", "Friend / Family", "Other Doctor", "Google"]);
-
-  useEffect(() => {
-    getDoc(getClinicDoc("settings", "patient_sources")).then((snap) => {
-      if (snap.exists() && Array.isArray(snap.data().sources) && snap.data().sources.length > 0) {
-        setSourcesOptions(snap.data().sources);
-      }
-    });
-  }, []);
+  const { sources: sourcesOptions, ads: adOptions, requireOnNew } = usePatientSourceOptions();
 
   // --- DUPLICATION SHIELD STATE ---
   const [isCheckingPhone, setIsCheckingPhone] = useState(false);
@@ -136,6 +144,10 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
       );
     }
     
+    if (requireOnNew && !referral) {
+      return showToast(language === "ar" ? "اختار المريض عرفنا منين" : "Choose how the patient heard about us", "error");
+    }
+
     // Prevent submission if there is a warning AND they haven't checked the override box
     if (duplicateWarning && !allowDuplicatePhone) {
         return showToast(language === 'ar' ? "يرجى تأكيد استخدام نفس رقم الهاتف" : "Please confirm shared phone number", "error");
@@ -176,7 +188,7 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
         address,
         dateOfBirth: dob,
         gender,
-        referral,
+        ...sourceFields(referral, adOptions),
         // Absent rather than empty when there is no branch: Firestore stores "" happily, but a
         // blank branch id reads downstream as a branch that matches nothing.
         ...(branchId ? { branchId, branchName: branches.find((b) => b.id === branchId)?.name || "" } : {}),
@@ -281,6 +293,7 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
                       required data-tour="new-patient-phone"
                       value={phone}
                       onChange={e => setPhone(e.target.value)}
+                      onBlur={() => void fillSourceFromPhone()}
                       dir="ltr"
                       inputMode="tel"
                       className={`flex-1 min-w-0 px-4 py-3 border rounded-xl text-[16px] font-semibold text-ink outline-none transition-colors ${duplicateWarning ? 'border-amber-300 bg-amber-50 focus:border-amber-500' : 'border-line bg-surface focus:border-accent'}`}
@@ -363,13 +376,15 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
 
            <div className="relative">
               <label className="mb-1.5 block text-[14px] font-semibold text-ink-body">{t("referralSource")}</label>
-              <select value={referral} onChange={e => setReferral(e.target.value)} className="w-full px-4 py-3 border border-line rounded-xl text-[16px] font-semibold text-ink outline-none focus:border-accent bg-surface appearance-none cursor-pointer transition-colors">
-                 <option value="">{t("selectReferralSource")}</option>
-                 {sourcesOptions.map((src) => (
-                   <option key={src} value={src}>{patientSourceLabel(src, language === "ar")}</option>
-                 ))}
-              </select>
-              <ChevronDown size={16} className="absolute end-4 top-[46px] text-ink-muted pointer-events-none"/>
+              <PatientSourceSelect
+                value={referral}
+                onChange={(v) => { setReferral(v); setSourceHintText(""); }}
+                hint={sourceHintText || undefined}
+                sources={sourcesOptions}
+                ads={adOptions}
+                isAr={language === "ar"}
+                placeholder={t("selectReferralSource")}
+              />
            </div>
 
            <div>

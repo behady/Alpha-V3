@@ -83,7 +83,8 @@ export type OpenDoc = {
   typed: boolean;
 };
 
-export type ReadOutcome = { ok: true; result: ReadResult } | { ok: false; error: string; retryable: boolean };
+/** `unclear`: the photo was refused as not clear enough (retake it or upload the PDF), not a failure to read. */
+export type ReadOutcome = { ok: true; result: ReadResult } | { ok: false; error: string; retryable: boolean; unclear: boolean };
 
 export async function readDocument(args: { clinicId: string; payerId: string; docId: string; docPath: string }): Promise<ReadOutcome> {
   const { status, data } = await call("POST", "/api/insurance/read", args);
@@ -106,6 +107,7 @@ export async function readDocument(args: { clinicId: string; payerId: string; do
     error: typeof data.error === "string" ? data.error : "",
     // 502 says so itself; any 5xx is worth another go, a 4xx is not.
     retryable: data.retryable === true || status >= 500,
+    unclear: data.reason === "unclear_photo",
   };
 }
 
@@ -114,7 +116,8 @@ export type SaveBody = {
   docId: string;
   payerId: string;
   extraction: MetlifeExtraction;
-  patient: { id: string } | { create: { name: string; phone?: string } };
+  /** `allowSameCard`: the desk saw the card is already on a patient file and said this is someone else. */
+  patient: { id: string } | { create: { name: string; phone?: string; allowSameCard?: boolean } };
   /** The dentist for every line that has no entry in `lines` (the older one-dentist shape). */
   dentistId?: string;
   /** Per service line: who did it (null = nobody yet) and where it stands (absent = Completed). */
@@ -131,7 +134,11 @@ export type SaveOutcome =
   | { kind: "in_bin"; notice: BinNotice; error: string }
   | { kind: "doc_taken"; claimId: string; error: string }
   | { kind: "checks"; checks: Check[]; error: string }
+  /** Saving as a new patient, but a patient file already holds this card: the desk must say who it is. */
+  | { kind: "card_taken"; owners: CardOwner[]; error: string }
   | { kind: "error"; error: string };
+
+export type CardOwner = { id: string; name: string; fileId: string };
 
 /**
  * POST /api/insurance/claims. `treatedDate` is never sent: with status "treated" (the default) the
@@ -150,6 +157,12 @@ export async function saveClaim(body: SaveBody): Promise<SaveOutcome> {
   if (status === 409 && data.inBin && typeof data.inBin === "object") return { kind: "in_bin", notice: data.inBin as BinNotice, error };
   if (status === 409 && typeof data.claimId === "string") return { kind: "doc_taken", claimId: data.claimId, error };
   if (status === 400 && Array.isArray(data.checks)) return { kind: "checks", checks: data.checks as Check[], error };
+  if (status === 409 && data.reason === "card_taken" && Array.isArray(data.owners)) {
+    const owners = (data.owners as Array<Record<string, unknown>>)
+      .map((o) => ({ id: String(o?.id ?? ""), name: String(o?.name ?? ""), fileId: String(o?.fileId ?? "") }))
+      .filter((o) => o.id);
+    if (owners.length) return { kind: "card_taken", owners, error };
+  }
   return { kind: "error", error };
 }
 

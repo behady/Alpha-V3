@@ -323,17 +323,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
 
     /**
-     * The Intelligence page holds three tabs that used to be three nav items, each with its own
-     * permission. It shows if ANY of them would — the page itself drops the tabs a person may not
-     * open, so a receptionist with patient access lands on the message queue and never sees the
-     * brief. `patients` is what the queue used to be gated on: reception already holds it, so no
-     * clinic has to edit permissions for this to keep working.
+     * The Intelligence page (brief, message queue, no-shows) is the owner's. Owner decision
+     * 2026-12-01: only Owner/Admin see it; reception, dentists and assistants do not, whatever
+     * permissions they hold. The page refuses them too (ai/page.tsx), so the URL alone does not
+     * open it.
      */
-    if (key === 'intelligence') {
-      return canAccessNavItem('briefing', user, isAdmin)
-        || canAccessNavItem('attendanceAi', user, isAdmin)
-        || canAccessNavItem('patients', user, isAdmin);
-    }
+    if (key === 'intelligence') return isAdmin;
 
     if (key === 'leads') {
       return canAccessNavItem('leads', user, isAdmin) || canAccessNavItem('patients', user, isAdmin);

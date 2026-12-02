@@ -432,6 +432,14 @@ assert.ok(nameSimilarity("OMAR KHALED FAHMY", "عمر خالد فهمي") >= 0.9
   assert.equal(top.kind, "candidates");
   if (top.kind === "candidates") assert.deepEqual(top.candidates.map((c) => c.patientId), ["q2", "q3", "q1"], "best first, the tie on 2/3 broken by name, capped at three");
 
+  // the desk filed her under two names, the insurer prints five: she is offered, not "new patient"
+  const shortName = [{ id: "e1", name: "ايمان اسماعيل" }, { id: "e2", name: "ايمان سعيد" }];
+  const eman = matchPatient({ payerId: "nextcare", certificateNumber: "A1B2", dependentCode: "", paperPatientName: "EMAN ISMAIL ABDEL AZEEM ALI MAABAD" }, shortName, true);
+  assert.equal(eman.kind, "candidates");
+  if (eman.kind === "candidates") assert.deepEqual(eman.candidates.map((c) => c.patientId), ["e1"], "only the name found whole inside the paper's");
+  // one shared word, or another first name, is not enough
+  assert.equal(matchPatient({ payerId: "x", certificateNumber: "", dependentCode: "", paperPatientName: "SARA ISMAIL ABDEL AZEEM ALI MAABAD" }, [{ id: "e1", name: "ايمان اسماعيل" }]).kind, "none");
+
   // two records claim the same certificate and dependent: the desk chooses, best name first
   const twins = [
     { id: "t1", name: "سارة فتحي", insurance: { metlife: { memberNumber: "5/1", certificateNumber: "5", dependentCode: "1" } } },

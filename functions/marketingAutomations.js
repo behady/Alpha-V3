@@ -2,7 +2,7 @@
  * Marketing automations — the scheduled half of the Marketing studio (Phase 2b).
  *
  *  - 09:30 daily            birthdayCampaigns      → queue today's birthday wishes for review
- *  - 10:15 daily            occasionRadarPush      → "Eid is 10 days away" to admins
+ *  - 10:15 daily            occasionRadarPush      → retired 2026-12-01: logs one line and stops
  *  - 20:30 daily            reviewRequestsNightly  → happy-check links to today's completed visits
  *  - every 10 min, 9am-11pm leadSpeedAlerts        → "a lead has waited 15+ min unanswered"
  *
@@ -44,33 +44,6 @@ const REVIEW_COOLDOWN_DAYS = 90;
  * people paying for the ads, naming whoever owns it. Once per lead: escalation that repeats is
  * just noise with a worse reputation.
  */
-
-/**
- * Twin of OCCASION_DATES in src/types/marketing.ts — functions can't import TS, so keep the
- * two lists in step when extending them yearly (same situation as the dental icons).
- */
-const OCCASION_DATES = [
-  { id: "back_to_school", date: "2026-09-20" },
-  { id: "new_year", date: "2027-01-01" },
-  { id: "ramadan", date: "2027-02-08" },
-  { id: "eid_fitr", date: "2027-03-10" },
-  { id: "mothers_day", date: "2027-03-21" },
-  { id: "eid_adha", date: "2027-05-17" },
-  { id: "back_to_school", date: "2027-09-20" },
-  { id: "new_year", date: "2028-01-01" },
-  { id: "ramadan", date: "2028-01-28" },
-  { id: "eid_fitr", date: "2028-02-27" },
-  { id: "mothers_day", date: "2028-03-21" },
-  { id: "eid_adha", date: "2028-05-05" },
-];
-const OCCASION_NAMES = {
-  back_to_school: { ar: "العودة للمدارس", en: "Back to school" },
-  new_year: { ar: "رأس السنة", en: "New year" },
-  ramadan: { ar: "شهر رمضان", en: "Ramadan" },
-  eid_fitr: { ar: "عيد الفطر", en: "Eid al-Fitr" },
-  mothers_day: { ar: "عيد الأم", en: "Mother's Day" },
-  eid_adha: { ar: "عيد الأضحى", en: "Eid al-Adha" },
-};
 
 const DEFAULT_BIRTHDAY_TEMPLATE = `🎂 كل سنة وحضرتك طيب يا {{patient_name}}!
 
@@ -255,7 +228,7 @@ exports.reviewRequestsNightly = onSchedule(
             clinic.id,
             {
               title: `⭐ ${created} review request${created === 1 ? "" : "s"} ready`,
-              body: "Today's happy patients are one tap from a Google review — open Marketing → Campaigns to send.",
+              body: "Today's happy patients are one tap from a Google review — open Marketing → Follow-ups to send.",
             },
             { event: "reviewRequestsReady", channel: "alpha_clinic", data: { screen: "marketing" } }
           );
@@ -322,7 +295,7 @@ exports.birthdayCampaigns = onSchedule(
             clinic.id,
             {
               title: `🎂 ${created} birthday wish${created === 1 ? "" : "es"} ready`,
-              body: "Open Marketing → Campaigns to review and send them.",
+              body: "Open Marketing → Follow-ups to review and send them.",
             },
             { event: "birthdayWishesReady", channel: "alpha_clinic", data: { screen: "marketing" } }
           );
@@ -438,35 +411,19 @@ exports.leadSpeedAlerts = onSchedule(
 );
 
 // ---------------------------------------------------------------------------
-// 10:15 — occasion radar: 10 days ahead of each occasion, once.
+// 10:15 — occasion radar: RETIRED 2026-12-01.
+//
+// It pushed "Eid is 10 days away — prepare the content" to admins; the content studio it pointed
+// at is gone, replaced by the marketing analysis. The export and its schedule stay on purpose: the
+// CI functions deploy runs without --force, and firebase-tools refuses (non-interactive) to delete
+// a deployed function that has vanished from the code, which would abort every functions deploy.
+// So the job keeps its slot and does nothing. Deleting it for good is an owner step (a manual run
+// of deploy-functions.yml with `allow_deletions`), after which this export can go.
 // ---------------------------------------------------------------------------
 
 exports.occasionRadarPush = onSchedule(
   { schedule: "15 10 * * *", timeZone: TIMEZONE, timeoutSeconds: 300, memory: "256MiB" },
   async () => {
-    const today = DateTime.now().setZone(TIMEZONE).startOf("day");
-    // Fires only on the exact -10-days day, so the daily schedule itself is the dedupe.
-    const hit = OCCASION_DATES.find((o) => {
-      const days = DateTime.fromISO(o.date, { zone: TIMEZONE }).startOf("day").diff(today, "days").days;
-      return Math.round(days) === 10;
-    });
-    if (!hit) return;
-    const name = OCCASION_NAMES[hit.id] || { ar: hit.id, en: hit.id };
-
-    for (const clinic of await marketingClinics()) {
-      try {
-        await sendClinicPush(
-          db(),
-          clinic.id,
-          {
-            title: `📣 ${name.en} is 10 days away`,
-            body: `«${name.ar}» بعد ١٠ أيام — افتح صفحة التسويق وجهّز المحتوى والعروض من الآن.`,
-          },
-          { event: "occasionSoon", channel: "alpha_clinic", data: { screen: "marketing" } }
-        );
-      } catch (e) {
-        console.error(`occasionRadarPush failed for ${clinic.id}:`, e);
-      }
-    }
+    console.log("occasionRadarPush retired — marketing analysis replaced the content studio");
   }
 );

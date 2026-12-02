@@ -65,6 +65,7 @@ export function actionOf(r: ProReplyResult): string {
   if (r.reschedule) return "reschedule";
   if (r.appointmentChange) return r.appointmentChange;
   if (r.medicineId) return "suggest_medicine";
+  if (r.forOther) return "book_for_other";
   if (r.openBooking) return "open_booking";
   return "answer";
 }

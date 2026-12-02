@@ -242,6 +242,10 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
       label: ar ? "فيه تقسيط؟" : "Do you offer instalments?",
       placeholder: ar ? "أيوه، على ٣ أو ٦ شهور للزراعة والتقويم" : "Yes, over 3 or 6 months for implants and braces",
     },
+    payment: {
+      label: ar ? "المريض يدفع إزاي؟" : "How can patients pay?",
+      placeholder: ar ? "كاش، فيزا، وإنستاباي" : "Cash, card and InstaPay",
+    },
     walkIn: {
       label: ar ? "ينفع ييجي من غير ميعاد؟" : "Can patients walk in without an appointment?",
       placeholder: ar ? "ينفع، بس الأولوية للي حاجز" : "Yes, but booked patients go first",

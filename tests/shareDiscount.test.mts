@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import {
   dentistBase, insuranceTreatmentRows, lineCharge, lineDentistFor, parseLineDentists, parseShareDiscounts,
-  reshareLineDentists, shareDiscountOf, shareDiscountReason, type InsuranceClaim, type LineDentist,
+  reshareLineDentists, shareDiscountableLines, shareDiscountOf, shareDiscountReason, type InsuranceClaim, type LineDentist,
 } from "../src/lib/insurance/claims";
 
 let checks = 0;
@@ -97,5 +97,12 @@ eq(fullyOff?.charge.cost, 0, "a share discounted to nothing still has its row (t
 
 eq(shareDiscountReason({ insurerGap: 0, approvalText: "x", shareOff: 0, shareReason: "" }), null, "nothing to say");
 eq(shareDiscountReason({ insurerGap: 0, approvalText: "x", shareOff: 50, shareReason: "" }), "Patient share discount 50", "a discount with no reason still says what it is");
+
+// --- 6. Where the desk may give one: the screen offers the discount only on these lines ----------
+const paper = { status: "treated" as const, lines: [crown, { ...crown, patientShare: 0 }, { ...crown, patientShare: 40 }, crown], ledgerIds: { 0: { ledgerId: "L0", noteId: "N0" }, 1: { ledgerId: "L1", noteId: "N1" }, 2: { ledgerId: "L2", noteId: "N2" } }, removedLines: {} };
+eq(shareDiscountableLines(paper), [{ index: 0, ledgerId: "L0", share: 100 }, { index: 2, ledgerId: "L2", share: 40 }], "lines with a share and a treatment row; no share or no row is left out");
+eq(shareDiscountableLines({ ...paper, removedLines: { 0: { by: "u1", at: "2026-11-30" } } as never }).map((l) => l.index), [2], "a deleted service takes no discount");
+eq(shareDiscountableLines({ ...paper, status: "cancelled" }), [], "a cancelled approval takes none");
+eq(shareDiscountableLines({ ...paper, status: "approved", ledgerIds: {} }), [], "not treated yet: no rows, nothing to discount");
 
 console.log(`shareDiscount: ${checks} checks passed`);

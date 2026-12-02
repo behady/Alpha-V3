@@ -387,7 +387,7 @@ function LeadsPage({ whatsappOnly = false }: { whatsappOnly?: boolean }) {
     setConvertingId(lead.id);
     try {
       const { patientId, existed } = await findOrCreatePatientForLead({
-        name: lead.name, phone: lead.phone, source: lead.source,
+        name: lead.name, phone: lead.phone, source: lead.source, meta: lead.meta,
       });
       await updateDoc(getClinicDoc("leads", lead.id), {
         stage: "won",

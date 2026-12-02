@@ -15,6 +15,8 @@ import { cardIdentifiesPatient, checkApproval, readerFor } from "@/lib/insurance
 import { claimDocId, CLAIMS_COLLECTION } from "@/lib/insurance/claims";
 import { binNoticeOf, type BinNotice } from "@/lib/recycleBin";
 import { binEntry, liveEntryId } from "@/lib/server/recycleBinStore";
+import { unclearKeyNumbers } from "@/lib/insurance/paperText";
+import { readPhotoWords } from "@/lib/server/visionText";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,7 +60,8 @@ function segment(v: unknown): string {
  *
  * Gates, in order: body → staff with `patients.edit` (full-access roles pass) → the `insurance`
  * add-on → the payer exists, is active and has a document format → the path → the file (≤ 8 MB, a
- * PDF or an image, by the type Storage recorded) → the model.
+ * PDF or an image, by the type Storage recorded) → the model → for a photo, the text scanner's
+ * certainty on the card and approval numbers (422 `reason: "unclear_photo"`, lib/insurance/paperText.ts).
  *
  * Writes only `insurance_docs/{docId}` (which file, which payer, who) and a usage-log row at 0
  * credits so the token cost is visible to us. A model failure is a 502 with `retryable: true`; the
@@ -152,6 +155,11 @@ export async function POST(req: Request) {
     if (!data.length) return fail(400, "The uploaded document is empty.");
     if (data.length > MAX_BYTES) return fail(400, "The document is larger than 8 MB.");
 
+    // --- the text scanner, alongside the model ----------------------------------------------
+    // A photo also goes to Cloud Vision, which copies its words and says how sure it is of each.
+    // It runs while the model reads, so it adds no wait; null (PDF, HEIC, outage) skips the check.
+    const photoWords = readPhotoWords(data, contentType);
+
     // --- the model --------------------------------------------------------------------------
     const apiKey = process.env.GEMINI_API_KEY || "";
     if (!apiKey) {
@@ -197,6 +205,26 @@ export async function POST(req: Request) {
       });
     }
     const h = extraction.header;
+
+    // --- is the photo clear enough? ---------------------------------------------------------
+    // A misread card or approval number adds up to nothing, so the totals never catch it. When
+    // the scanner could not read one of them for sure, the photo is refused: retake it, or upload
+    // the portal's PDF (owner, 2026-12-01). Nothing is recorded for a refused photo.
+    const words = await photoWords;
+    if (words) {
+      const unclear = unclearKeyNumbers(words, [
+        { field: "approvalNumber", value: h.approvalNumber },
+        { field: "certificateNumber", value: h.certificateNumber },
+        { field: "claimNumber", value: h.claimNumber ?? "" },
+      ]);
+      if (unclear.length > 0) {
+        await logUsage(`photo not clear (${unclear.map((u) => u.field).join(", ")})`);
+        return fail(422, "The photo is not clear enough to read the card or approval number for sure. Retake it, or upload the PDF from the insurer's portal.", {
+          reason: "unclear_photo",
+          fields: unclear.map((u) => u.field),
+        });
+      }
+    }
 
     // --- patient match ----------------------------------------------------------------------
     const patientsSnap = await adminClinicCollection(clinicId, "patients").select("name", "nameLatin", "insurance").limit(MAX_PATIENTS).get();

@@ -73,6 +73,21 @@ run("January 2027 doubles Google, and Flash-Lite is untouched", () => {
   assert.equal(INTRO_PRICING_ENDS.getUTCFullYear(), 2027);
 });
 
+run("the marketing advice is priced as Claude Opus, not as Flash", () => {
+  // Anthropic bills $5 per million input tokens and $25 per million output tokens; thinking is output.
+  const input = costOfTokens("claude-opus-5", { input: 1_000_000, output: 0, thoughts: 0, cached: 0 }, BEFORE);
+  const output = costOfTokens("claude-opus-5", { input: 0, output: 1_000_000, thoughts: 0, cached: 0 }, BEFORE);
+  const thinking = costOfTokens("claude-opus-5", { input: 0, output: 0, thoughts: 1_000_000, cached: 0 }, BEFORE);
+  assert.equal(input, 5, "a million input tokens");
+  assert.equal(output, 25, "a million output tokens");
+  assert.equal(thinking, output, "thinking is billed as output");
+  // The real Asnany advice of November 2026: 4,433 tokens in, 2,579 out (thinking included) = $0.08664.
+  assert.equal(costOfTokens("claude-opus-5", { input: 4_433, output: 2_579, thoughts: 0, cached: 0 }, BEFORE), 0.08664);
+  assert.deepEqual(ratesFor("claude-opus-5", AFTER), ratesFor("claude-opus-5", BEFORE), "Google's January rise is not Anthropic's");
+  assert.deepEqual(ratesFor("claude-opus-4-8", BEFORE), ratesFor("claude-opus-5", BEFORE), "any Claude Opus id (a server-side fallback) at the same rate");
+  assert.deepEqual(ratesFor("Claude-Opus-5", BEFORE), ratesFor("claude-opus-5", BEFORE), "the name is read in any case");
+});
+
 const row = (over: Partial<ClinicCostRow> = {}): ClinicCostRow => ({
   clinicId: "c1",
   clinicName: "Alpha Dental",

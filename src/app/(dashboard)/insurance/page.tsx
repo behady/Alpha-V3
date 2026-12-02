@@ -294,7 +294,7 @@ function InsurancePage() {
     try {
       const outcome = await readDocument({ clinicId, payerId: payer.id, docId: row.id, docPath: row.path });
       if (!outcome.ok) {
-        showToast(outcome.error || t("rereadFailed"), "error");
+        showToast(outcome.unclear ? t("unclearPhoto") : outcome.error || t("rereadFailed"), "error");
         return;
       }
       const docUrl = await getDownloadURL(ref(storage, row.path)).catch(() => "");

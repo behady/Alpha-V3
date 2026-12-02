@@ -1,6 +1,6 @@
 import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
-import { FieldValue, type DocumentData, type DocumentReference, type DocumentSnapshot, type Transaction } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, type DocumentData, type DocumentReference, type DocumentSnapshot, type Transaction } from "firebase-admin/firestore";
 import { adminBucket, adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
@@ -11,7 +11,7 @@ import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { assertBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
 import { buildManualEntryRow, buildPaymentRow, sumPayments } from "@/lib/ledgerWrite";
-import { RECEIPT_SETTINGS_DOC, formatReceiptNumber, normalizeReceiptSettings, receiptCounterDocId, receiptPrefixOrClinic } from "@/lib/receiptSettings";
+import { RECEIPT_SETTINGS_DOC, formatReceiptNumber, normalizeReceiptSettings, receiptCounterBase, receiptCounterDocId, receiptPrefixOrClinic } from "@/lib/receiptSettings";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import { applyProcedureSync, readProcedurePayments, stampPaymentsDentist, type PaymentRowLite } from "@/lib/server/ledgerSync";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
@@ -25,6 +25,7 @@ import { INSURER_PAYMENT_METHOD, patientPortion } from "@/lib/ledgerInsurer";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { nameSimilarity } from "@/lib/insurance/matchPatient";
+import { cardOwnerIds } from "@/lib/insurance/cardOwners";
 import { hasHardFailure, normalizeMetlife, type Check } from "@/lib/insurance/metlife";
 import { checkApproval } from "@/lib/insurance/formats";
 import { foldToothDigits, isFdiTooth, sheetTeethOf, withLineTeeth } from "@/lib/insurance/nextcare";
@@ -547,6 +548,9 @@ function docFactsOf(data: DocumentData | undefined): DocFacts | null {
  *        wording?: { [code]: arabic }, docPath? }
  *   → 201 { ok: true, claimId, patientId }
  *   → 409 { ok: false, duplicate: { claimId, savedAt } } when this approval is already a claim
+ *   → 409 { ok: false, error, reason: "card_taken", owners: [{ id, name, fileId }] } when saving as a
+ *     new patient and a patient file already holds this card (lib/insurance/cardOwners.ts). The desk
+ *     confirms: the same person (save again with { id }) or someone else ({ create: { …, allowSameCard: true } }).
  *   → 409 { ok: false, error, claimId } when this document is already attached to another claim
  *   → 400 { ok: false, error, checks } when the extraction fails a hard check
  *
@@ -627,6 +631,8 @@ export async function POST(req: Request) {
     const newName = create && typeof create.name === "string" ? create.name.trim().replace(/\s+/g, " ") : "";
     const rawPhone = create && typeof create.phone === "string" ? create.phone.trim() : "";
     const newPhone = rawPhone ? normalizeToE164AssumingCountry(rawPhone) : "";
+    // The desk has seen that this card is already on a patient file and said it is someone else.
+    const allowSameCard = create?.allowSameCard === true;
     if (existingId ? create : !create) return fail(400, "patient must be either { id } or { create: { name } }.");
     if (create && (!newName || newName.length > MAX_NAME)) return fail(400, "The new patient needs a name.");
     if (rawPhone && !newPhone) return fail(400, "The new patient's phone number is not valid.");
@@ -730,6 +736,7 @@ export async function POST(req: Request) {
       | { kind: "no_patient" }
       | { kind: "no_staff" }
       | { kind: "not_dentist" }
+      | { kind: "card_taken"; owners: Array<{ id: string; name: string; fileId: string }> }
       | { kind: "saved"; charges: Charge[] };
     let outcome: Outcome;
     try {
@@ -748,7 +755,26 @@ export async function POST(req: Request) {
         const staffSnaps = await Promise.all(staffIds.map((id) => tx.get(adminClinicDoc(clinicId, "staff", id))));
         const patientSnap = existingId ? await tx.get(patientRef) : null;
         const counterSnap = existingId ? null : await tx.get(counterRef);
+        // A new patient whose card a file already holds: read inside the transaction, so a paper of
+        // the same person saved a second earlier (another card, another tab) is seen.
+        const card = String(paperEntry.certificateNumber ?? "").trim();
+        const holdersSnap =
+          !existingId && !allowSameCard && card
+            ? await tx.get(patients.where(new FieldPath("insurance", payerId, "certificateNumber"), "==", card).limit(10))
+            : null;
         if (patientSnap && !patientSnap.exists) return { kind: "no_patient" };
+        if (holdersSnap && !holdersSnap.empty) {
+          const owners = cardOwnerIds(payerId, format, paperEntry, holdersSnap.docs.map((d) => ({ id: d.id, insurance: d.get("insurance") })));
+          if (owners.length) {
+            return {
+              kind: "card_taken",
+              owners: owners.map((id) => {
+                const d = holdersSnap.docs.find((x) => x.id === id);
+                return { id, name: String(d?.get("name") ?? ""), fileId: String(d?.get("fileId") ?? "") };
+              }),
+            };
+          }
+        }
         if (staffSnaps.some((s) => !s.exists)) return { kind: "no_staff" };
         if (staffSnaps.some((s) => !isDentistStaff(s.data()))) return { kind: "not_dentist" };
         const staffById = new Map<string, { id: string; name: string } & CommissionRates>();
@@ -887,6 +913,12 @@ export async function POST(req: Request) {
       return fail(409, "This document is already attached to another claim.", { claimId: outcome.claimId });
     }
     if (outcome.kind === "no_patient") return fail(404, "That patient was not found.");
+    if (outcome.kind === "card_taken") {
+      return fail(409, "This card already belongs to a patient file. Save to that file, or confirm it is someone else.", {
+        reason: "card_taken",
+        owners: outcome.owners,
+      });
+    }
     if (outcome.kind === "no_staff") return fail(404, "That dentist was not found.");
     if (outcome.kind === "not_dentist") return fail(400, "That staff member is not a dentist.");
     if (outcome.kind === "saved" && outcome.charges.length) {
@@ -1706,7 +1738,7 @@ export async function PATCH(req: Request) {
         const payer = findPayer(parsePayers(payersSnap?.data()), claim.payerId);
         const payerName = payer?.name ?? claim.payerId;
         const receiptSettings = normalizeReceiptSettings(receiptSettingsSnap?.exists ? receiptSettingsSnap.data() : null);
-        let seq = Number(receiptCounterSnap?.exists ? receiptCounterSnap.data()?.last : 0) || 0;
+        let seq = receiptCounterBase(receiptCounterSnap?.exists ? receiptCounterSnap.data()?.last : 0, receiptSettings);
         let lastReceipt = "";
         const made: Charge[] = [];
         let sum = 0;

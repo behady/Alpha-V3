@@ -14,7 +14,7 @@ export type { BotBrief };
 const TEXT_CAP = 500;
 const FACT_CAP = 1000;
 
-/** The 14 clinic facts, in the order the editor shows them. */
+/** The 15 clinic facts, in the order the editor shows them. */
 export const BOT_FACT_KEYS: readonly (keyof BotFacts)[] = [
   "whyUs",
   "consultation",
@@ -23,6 +23,7 @@ export const BOT_FACT_KEYS: readonly (keyof BotFacts)[] = [
   "durations",
   "sessions",
   "installments",
+  "payment",
   "offers",
   "offersUntil",
   "insurance",
@@ -84,9 +85,9 @@ export function briefFilled(b: BotBrief | undefined, coaching: string | undefine
   return { filled, total: 6 };
 }
 
-export function factsFilled(f: BotFacts | undefined): { filled: number; total: 14 } {
+export function factsFilled(f: BotFacts | undefined): { filled: number; total: number } {
   const filled = BOT_FACT_KEYS.filter((k) => text(f?.[k], FACT_CAP)).length;
-  return { filled, total: 14 };
+  return { filled, total: BOT_FACT_KEYS.length };
 }
 
 export type AutoReplyStep = "clinic" | "brief" | "behaviour" | "test";

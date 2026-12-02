@@ -28,6 +28,7 @@ const CANNOT_MOVE_A_SHARE: Record<string, string> = {
   "src/lib/automation/briefing/data.ts": "reads ledger for the owner's briefing",
   "src/lib/bot/patientDossier.ts": "reads ledger for the bot's patient summary",
   "src/lib/deletePolicy.ts": "decides what a delete cascades to; the delete routes that act on it audit",
+  "src/lib/marketing/analysisServer.ts": "reads ledger for the marketing analysis; writes marketing_analysis and settings/ad_sources",
   "src/lib/mcp/tools.ts": "the connector may never write ledger (MCP_SERVER_ONLY_COLLECTIONS)",
   "src/lib/metaConversionsServer.ts": "reads ledger for ad conversions; writes its own queue",
   "src/lib/migration/verify.ts": "reads ledger to verify a migration",
@@ -35,6 +36,7 @@ const CANNOT_MOVE_A_SHARE: Record<string, string> = {
   "src/lib/paymentRecovery.ts": "reads ledger to find misallocated payments",
   "src/lib/reports/loadReportData.server.ts": "reads ledger for reports",
   "src/lib/revenueRecovery.ts": "reads ledger to find missed charges",
+  "src/lib/sara/answers.server.ts": "reads ledger for the assistant's ready answers; writes nothing (its only .set is on a Map)",
   "src/lib/server/companySheetData.ts": "reads ledger for the insurance company sheet",
   "src/lib/serverLogger.ts": "writes system_logs",
 };

@@ -106,6 +106,25 @@ export function nameSimilarity(a: string, b: string): number {
 const CANDIDATE_FLOOR = 0.5;
 const CANDIDATE_LIMIT = 3;
 
+/**
+ * The score of a short name found whole inside a longer one: above the floor, below any name that
+ * shares most of its words. The desk often files a patient under two names (ايمان اسماعيل) while
+ * the insurer prints five (EMAN ISMAIL ABDEL AZEEM ALI MAABAD); by share alone that is 2/6 and the
+ * card said "new patient" (DENT INN, 28 Nov 2026: a second file for the same woman).
+ */
+const CONTAINED_SCORE = 0.6;
+
+/** True when every word of the shorter name (two words at least) is in the longer one and both start with the same first name. */
+function oneNameInsideOther(a: string[], b: string[]): boolean {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length < 2 || short.length === long.length || short[0] !== long[0]) return false;
+  return Math.round(pairedShare(short, long) * long.length) === short.length;
+}
+
+function containedScore(a: string[], b: string[]): number {
+  return oneNameInsideOther(a, b) || oneNameInsideOther(mergePrefixes(a), mergePrefixes(b)) ? CONTAINED_SCORE : 0;
+}
+
 export function matchPatient(
   x: { payerId: string; certificateNumber: string; dependentCode: string; paperPatientName: string },
   patients: PatientLite[],
@@ -123,7 +142,14 @@ export function matchPatient(
         // A patient created from a paper keeps the paper's Latin spelling beside the Arabic name;
         // the better of the two readings is the score.
         const latin = typeof p.nameLatin === "string" ? p.nameLatin : "";
-        const score = Math.max(skeletonSimilarity(paper, latinSkeleton(name)), latin ? skeletonSimilarity(paper, latinSkeleton(latin)) : 0);
+        const arabic = latinSkeleton(name);
+        const latinTokens = latin ? latinSkeleton(latin) : [];
+        const score = Math.max(
+          skeletonSimilarity(paper, arabic),
+          latin ? skeletonSimilarity(paper, latinTokens) : 0,
+          containedScore(paper, arabic),
+          latin ? containedScore(paper, latinTokens) : 0,
+        );
         return { patientId: p.id, name, score };
       })
       .sort((p, q) => q.score - p.score || p.name.localeCompare(q.name));

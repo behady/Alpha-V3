@@ -165,6 +165,17 @@ async function pay(patientId: string, procedureId: string, amount: number, date:
   return { id: res.json.id as string, res };
 }
 const ledgerAction = (body: Json) => call(ledgerRoute.POST, "POST", "/api/finance/ledger", { clinicId: CLINIC, ...body });
+/**
+ * A company's money for one of its treatments. A treatment on a company's account is the company's
+ * bill, whole: the counter refuses the patient's cash against it (409 COMPANY_ROW), and the company's
+ * payment comes in through Finance's insurer-collect, for whatever is still unpaid on the treatment.
+ */
+async function collect(payerId: string, procedureId: string, date: string) {
+  const res = await ledgerAction({ action: "insurer-collect", payerId, chargeIds: [procedureId], date });
+  const paid = (await col("ledger").where("procedureId", "==", procedureId).where("type", "==", "payment").get()).docs;
+  if (res.status !== 200 || paid.length !== 1) throw new Error(`insurer-collect for ${procedureId}: ${res.status} ${JSON.stringify(res.json)} (${paid.length} payments)`);
+  return { id: paid[0].id, res };
+}
 const settle = (body: Json) => call(settleRoute.POST, "POST", "/api/staff/settlements", { clinicId: CLINIC, ...body });
 const payout = (staffId: string, amount: number, date: string, extra: Json = {}) => settle({ action: "create", staffId, kind: "payout", amount, date, ...extra });
 const deduction = (staffId: string, amount: number, date: string, note = "") => settle({ action: "create", staffId, kind: "deduction", amount, date, note });
@@ -344,7 +355,9 @@ scenario("D54 AXA patient: Dr Payer earns 40% usually, 30% for AXA; AXA's own de
   const proc = await row(t.ledgerId);
   check("charged to AXA on AXA's list", t.res.status === 200 && proc.payerId === "axa" && proc.priceListId === "axa-list", { payerId: proc.payerId, list: proc.priceListId });
   check("charge stamped at the dentist's own AXA rate 30% → 300", eq(proc.doctorCommissionPercentage, 30) && eq(proc.doctorCommissionAmount, 300), proc);
-  const p = await pay("P54", t.ledgerId, 1000, "2026-09-11");
+  const counter = await pay("P54", t.ledgerId, 1000, "2026-09-11");
+  check("the counter refuses the patient's cash against AXA's treatment (409 COMPANY_ROW)", counter.res.status === 409 && counter.res.json.reason === "COMPANY_ROW", counter.res.json);
+  const p = await collect("axa", t.ledgerId, "2026-09-11");
   const pr = await row(p.id);
   check("payment earns 300 at 30% and names AXA", eq(pr.doctorCommissionAmount, 300) && eq(pr.doctorCommissionPercentage, 30) && pr.payerId === "axa", pr);
   const tp = await treat({ patientId: "P54b", doctorId: "dP", date: "2026-09-10" });
@@ -356,17 +369,17 @@ scenario("D54 AXA patient: Dr Payer earns 40% usually, 30% for AXA; AXA's own de
 scenario("D55 Which rate wins: dentist's company rate → dentist's list rate → company rate → usual");
 {
   const a = await treat({ patientId: "P55", doctorId: "dL", payerId: "axa", date: "2026-09-12" });
-  const pa = await pay("P55", a.ledgerId, 1000, "2026-09-12");
+  const pa = await collect("axa", a.ledgerId, "2026-09-12");
   check("Dr List on AXA (list 35%, company 25%) → 35% = 350", eq((await row(pa.id)).doctorCommissionAmount, 350) && eq((await row(pa.id)).doctorCommissionPercentage, 35), await row(pa.id));
   const b = await treat({ patientId: "P55b", doctorId: "dC", payerId: "axa", date: "2026-09-12" });
-  const pb = await pay("P55b", b.ledgerId, 1000, "2026-09-12");
+  const pb = await collect("axa", b.ledgerId, "2026-09-12");
   check("Dr Company (no own rates) on AXA → company 25% = 250", eq((await row(pb.id)).doctorCommissionAmount, 250), await row(pb.id));
   const c = await treat({ patientId: "P55c", doctorId: "dL", priceListId: "vip-list", date: "2026-09-12" });
   const cProc = await row(c.ledgerId);
   const pc = await pay("P55c", c.ledgerId, 1000, "2026-09-12");
   check("Dr List on the VIP list (private) → list rate 50% = 500", cProc.payerId === "private" && eq((await row(pc.id)).doctorCommissionAmount, 500), { payer: cProc.payerId, pay: (await row(pc.id)).doctorCommissionAmount });
   const d = await treat({ patientId: "P55d", doctorId: "dPL", payerId: "axa", date: "2026-09-12" });
-  const pd = await pay("P55d", d.ledgerId, 1000, "2026-09-12");
+  const pd = await collect("axa", d.ledgerId, "2026-09-12");
   check("Dr Both (AXA 30%, AXA-list 35%) → own company rate wins: 300", eq((await row(pd.id)).doctorCommissionAmount, 300), await row(pd.id));
 }
 
@@ -374,11 +387,11 @@ scenario("D55 Which rate wins: dentist's company rate → dentist's list rate �
 scenario("D56 Dr Zero is set to an explicit 0% for Misr Insurance; Dr Amr has no Misr entry");
 {
   const z = await treat({ patientId: "P56", doctorId: "dZ", payerId: "misr", date: "2026-09-14" });
-  const pz = await pay("P56", z.ledgerId, 1000, "2026-09-14");
+  const pz = await collect("misr", z.ledgerId, "2026-09-14");
   const rz = await row(pz.id);
   check("Misr work earns Dr Zero exactly 0 (pct 0)", eq(rz.doctorCommissionAmount, 0) && rz.doctorCommissionPercentage === 0 && eq(rz.clinicProfit, 1000), rz);
   const a = await treat({ patientId: "P56b", doctorId: "dA", payerId: "misr", date: "2026-09-14" });
-  const pa = await pay("P56b", a.ledgerId, 1000, "2026-09-14");
+  const pa = await collect("misr", a.ledgerId, "2026-09-14");
   check("absent entry = usual rate: Dr Amr earns 40% = 400 on Misr", eq((await row(pa.id)).doctorCommissionAmount, 400));
   const view = await teamView("dZ");
   check("Dr Zero's Team page shows nothing earned / owed", eq(view.earned, 0) && eq(view.owed, 0), view);

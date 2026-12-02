@@ -12,6 +12,9 @@
  *   FIXTURE=file.json        replay cases from a local JSON array of SavedTestCase (plus an `id`)
  *                            instead of the clinic's bot_test_cases; the clinic data is still read
  *   DRY_REPLY="..."          (--dry only) the fixed reply the fake model sends
+ *   CACHE=1                  use the shared rulebook cache (writes its name to system_config)
+ *   PACE_MS=5000             wait this long per model call after each turn (rate-limited keys)
+ *   TRACE=1                  print every tool call the model makes and what the tool answered
  *
  * By default the built-in conversation set (scripts/lib/battery-conversations.ts, the same one
  * probe-model-battery.mts uses) is replayed first, then the clinic's saved cases. Built-in
@@ -37,11 +40,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { adminDb } from "../src/lib/firebaseAdmin";
+import { arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { briefLines } from "../src/lib/bot/brief";
 import { factLines } from "../src/lib/bot/botPrompt";
 import { expectFromKind, type SavedTestCase } from "../src/lib/bot/testCases";
 import { allowedNumbers, checkReply } from "../src/lib/botPro/checks";
 import { answerWithPro, geminiProModel, type ProModel } from "../src/lib/botPro/answerWithPro";
+import { claudeProModel } from "../src/lib/botPro/claudeModel";
 import type { ProArgs, ProContext, ProSink } from "../src/lib/botPro/proContext";
 import { loadReplayContext } from "../src/lib/botPro/replayContext";
 import type { AiThreadLine } from "../src/lib/bot/aiTypes";
@@ -50,6 +55,11 @@ import { CONVERSATIONS } from "./lib/battery-conversations";
 import { PRO_STRANGER, proKnownPerson, actionOf, replyTextOf } from "../src/lib/botPro/replay";
 
 const DRY = process.argv.includes("--dry");
+// The rulebook cache remembers its name in Firestore; the battery writes nothing, so it runs with the
+// cache off unless CACHE=1 asks for it (the words the model reads are the same either way).
+const WITH_CACHE = process.env.CACHE === "1";
+const PACE_MS = Number(process.env.PACE_MS) || 0;
+const TRACE = process.env.TRACE === "1";
 
 function loadEnv() {
   const f = path.resolve(process.cwd(), process.env.ENV_FILE || ".env.local");
@@ -61,6 +71,7 @@ function loadEnv() {
     if (eq === -1) continue;
     process.env[t.slice(0, eq).trim()] = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
   }
+  if (!WITH_CACHE) process.env.GEMINI_PRO_RULEBOOK_CACHE = "off";
 }
 
 function refuse(message: string): never {
@@ -89,9 +100,16 @@ type Usage = { calls: number; inTok: number; outTok: number; thoughtTok: number;
 /** Wraps a model to read the token counts off each response; a model without usage adds nothing. */
 function metered(inner: ProModel, usage: Usage): ProModel {
   return {
-    async send(contents, system) {
-      const turn = await inner.send(contents, system);
+    async send(contents, system, parts, opts) {
+      const turn = await inner.send(contents, system, parts, opts);
       usage.calls += 1;
+      if (TRACE) {
+        // What the model just read (the last tool result) and what it asked for next.
+        const last = (contents as Array<{ parts?: Array<{ functionResponse?: { response?: unknown } }> }>)[contents.length - 1];
+        const fr = last?.parts?.[0]?.functionResponse?.response;
+        if (fr) console.log(`      <- ${JSON.stringify(fr).slice(0, 400)}`);
+        console.log(`      -> ${turn.functionCall ? `${turn.functionCall.name} ${JSON.stringify(turn.functionCall.args).slice(0, 300)}` : `TEXT ${String(turn.text || "").slice(0, 200)}`}`);
+      }
       const u = (turn.usage as { usageMetadata?: Record<string, unknown> } | undefined)?.usageMetadata;
       if (u) {
         const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -116,13 +134,17 @@ async function main() {
   const clinicId = (process.env.CLINIC_ID || "").trim();
   if (!clinicId) refuse("CLINIC_ID is required (CLINIC_ID=<id> npx tsx scripts/pro-battery.mts).");
 
+  // BATTERY_MODEL=claude-haiku-5-5 runs the same turn loop on Claude (ANTHROPIC_API_KEY) instead.
+  const modelName = process.env.BATTERY_MODEL || process.env.GEMINI_PRO_MODEL || "gemini-pro-latest";
+  const onClaude = modelName.startsWith("claude-");
   const proKey = (process.env.GEMINI_PRO_API_KEY || "").trim();
   const stdKey = (process.env.GEMINI_API_KEY || "").trim();
-  if (!DRY) {
+  const claudeKey = (process.env.ANTHROPIC_API_KEY || "").trim();
+  if (!DRY && onClaude && !claudeKey) refuse("ANTHROPIC_API_KEY is not set (needed for a claude-* BATTERY_MODEL).");
+  if (!DRY && !onClaude) {
     if (!proKey) refuse("GEMINI_PRO_API_KEY is not set. Create the Pro key in Google AI Studio and put it in .env.local (or run with --dry to smoke-test the plumbing).");
     if (stdKey && proKey === stdKey) refuse("GEMINI_PRO_API_KEY equals GEMINI_API_KEY. The battery must run on the separate Pro key, never the standard one.");
   }
-  const modelName = process.env.GEMINI_PRO_MODEL || "gemini-pro-latest";
 
   // The clinic's real prices, schedule, doctors, calendar, facts, brief and approved answers, through
   // the same loader the publish test uses (reads only). The loader's own thread/person/gate reads
@@ -174,7 +196,7 @@ async function main() {
   if (limit > 0) plan = plan.slice(0, limit);
 
   console.log(`clinic: ${clinicName} (${clinicId})`);
-  console.log(`mode: ${DRY ? "DRY (scripted fake model, no key, no spend)" : `REAL model ${modelName} on the Pro key`}`);
+  console.log(`mode: ${DRY ? "DRY (scripted fake model, no key, no spend)" : `REAL model ${modelName} on the ${onClaude ? "Anthropic" : "Pro"} key`}`);
   console.log(`prices read: ${real.prices.length}   doctors: ${real.doctors.length}   cases: ${plan.length} (${plan.filter((c) => c.builtin).length} built-in, ${plan.filter((c) => !c.builtin).length} saved${process.env.FIXTURE ? ", from FIXTURE" : ""})\n`);
   if (!plan.length) {
     console.error("NOTHING TESTED: 0 cases to replay. Save some from the Chats page (Save as test case), or drop SAVED_ONLY / ONLY / LIMIT, then re-run.");
@@ -192,6 +214,8 @@ async function main() {
     const caseId = c.id;
     console.log(`=== case ${caseId}${c.clinical ? " (dentist mode)" : ""}${c.known ? " (known patient)" : ""}${c.note ? `  — ${c.note}` : ""}`);
     const thread: AiThreadLine[] = [];
+    // What the last turn offered, as production keeps it on the conversation (pendingSlots).
+    let offeredKeys: string[] = [];
     const who = c.known ? proKnownPerson(real.todayKey, real.doctors[0] || "") : { person: PRO_STRANGER, patient: { known: false, gender: "unknown" } as AiPatientContext };
 
     for (let i = 0; i < turns.length; i++) {
@@ -209,13 +233,14 @@ async function main() {
       const { blocked: _gate, ...open } = real; // the plan/credit gate is not what is under test
       const context: ProContext = { ...open, person: who.person, reloadPerson: async () => who.person, thread: [...thread] };
       const usage: Usage = { calls: 0, inTok: 0, outTok: 0, thoughtTok: 0, cachedTok: 0, seen: false };
-      const model = metered(DRY ? dryModel(t.q) : geminiProModel(proKey, modelName), usage);
+      const model = metered(DRY ? dryModel(t.q) : onClaude ? claudeProModel(claudeKey, modelName) : geminiProModel(proKey, modelName), usage);
       const args: ProArgs = {
         ...baseArgs, // facts, brief, coaching, hours, address, phone, persona, approved answers
         question: t.q,
         clinical: c.clinical,
         patient: who.patient,
         thread: [...thread],
+        previousSlotKeys: offeredKeys,
       };
 
       const t0 = Date.now();
@@ -226,6 +251,7 @@ async function main() {
       const text = replyTextOf(result);
       // An independent second look at the delivered text (the brain already checks, this proves it).
       const shown = result.kind === "answer" ? result.slotsShown ?? [] : [];
+      if (shown.length) offeredKeys = shown.map((s) => s.key);
       const breaks = text
         ? checkReply({
             question: t.q,
@@ -244,7 +270,8 @@ async function main() {
               ...shown.map((s) => s.label),
               `${real.todayKey}`,
             ]),
-            clocks: new Set([...shown.map((s) => s.label), hoursText, t.q]),
+            // The synthetic patient's own booked time may be said back (the brain allows it too).
+            clocks: new Set([...shown.map((s) => s.label), hoursText, t.q, ...who.person.upcoming.flatMap((a) => [a.time, arabicTimeLabel(a.time)])]),
             drugsAllowed: [t.q, ...thread.map((l) => l.text)].join(" \n "),
           }).map((v) => `${v.rule}: ${v.detail}`)
         : [];
@@ -274,6 +301,8 @@ async function main() {
       );
       if (text) console.log(`   reply: ${JSON.stringify(text).slice(0, 220)}`);
       console.log("");
+      // A key with a low requests-per-minute limit: wait PACE_MS for every model call the turn made.
+      if (PACE_MS > 0) await new Promise((r) => setTimeout(r, PACE_MS * Math.max(1, rounds)));
 
       // The thread the next turn sees: what actually happened in the saved chat.
       // Saved chats continue with what the bot actually said; built-in ones with the Pro brain's own words.

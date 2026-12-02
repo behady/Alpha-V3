@@ -23,16 +23,18 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDocs, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { ref, getDownloadURL } from "firebase/storage";
-import { CalendarPlus, FileText, Loader2, Banknote, CheckCircle2, RefreshCw, RotateCcw, Send, Undo2 } from "lucide-react";
+import { CalendarPlus, FileText, Loader2, Banknote, CheckCircle2, RefreshCw, RotateCcw, Send, Tag, Undo2 } from "lucide-react";
 import { db, storage } from "@/lib/firebase";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
-import { CLAIMS_COLLECTION, LINE_STATUSES, isLineRemoved, lineStatusOf, parseClaim, type ClaimStatus, type InsuranceClaim, type LineStatus } from "@/lib/insurance/claims";
+import { CLAIMS_COLLECTION, LINE_STATUSES, isLineRemoved, lineStatusOf, parseClaim, shareDiscountOf, shareDiscountableLines, type ClaimStatus, type InsuranceClaim, type LineStatus } from "@/lib/insurance/claims";
 import { claimFinishedDate } from "@/lib/insurance/billingMonth";
 import LineDoneControls from "./LineDoneControls";
+import ShareDiscountPanel from "./ShareDiscountPanel";
+import Protect from "@/components/Protect";
 import { bookLineUrl, claimProgress, lineBooking, type LinkedAppointmentLite } from "@/lib/insurance/appointments";
 import { readInsurance } from "@/lib/patientInsurance";
 import { useOpenShares } from "./useOpenShares";
@@ -52,6 +54,8 @@ const STATUS: Record<ClaimStatus, { key: TextKey; pill: string }> = {
 };
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+/** Everything the clinic took off the patient's share of this approval, over its services. */
+const shareDiscountTotal = (c: InsuranceClaim) => shareDiscountableLines(c).reduce((sum, l) => sum + shareDiscountOf(c, l.index), 0);
 
 export default function PatientInsuranceTab({ patientId, patient }: { patientId: string; patient: Record<string, unknown> }) {
   const { clinicId, clinic } = useClinic();
@@ -72,6 +76,8 @@ export default function PatientInsuranceTab({ patientId, patient }: { patientId:
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The approval whose share-discount form is open. */
+  const [discountFor, setDiscountFor] = useState<string | null>(null);
 
   useEffect(() => {
     if (!clinicId) return;
@@ -526,6 +532,16 @@ export default function PatientInsuranceTab({ patientId, patient }: { patientId:
                           <Banknote size={15} /> {t("collectShare")} <bdi dir="ltr" className="font-figure">{money(openShare(c) ?? c.totals.patientShare)}</bdi>
                         </button>
                       ))}
+                    {/* Dentists and admins: a discount on the patient's share, while any of it is still owed
+                        (or to look at / remove one already given). */}
+                    {shareDiscountableLines(c).length > 0 && (Object.keys(c.shareDiscounts).length > 0 || (!c.shareCollected && openShare(c) !== 0)) && (
+                      <Protect permission="clinical.edit">
+                        <button type="button" data-tour="share-discount-open" onClick={() => setDiscountFor((id) => (id === c.id ? null : c.id))} disabled={isBusy} className={actionBtn}>
+                          <Tag size={15} /> {t("discountShare")}
+                          {shareDiscountTotal(c) > 0 && <bdi dir="ltr" className="font-figure">−{money(shareDiscountTotal(c))}</bdi>}
+                        </button>
+                      </Protect>
+                    )}
                     {Object.keys(c.dentists).length > 0 && (
                       <button type="button" onClick={() => reapplyRates(c)} disabled={isBusy} className={actionBtn}>
                         <RefreshCw size={15} /> {t("reapplyRates")}
@@ -538,6 +554,13 @@ export default function PatientInsuranceTab({ patientId, patient }: { patientId:
                     )}
                     {isBusy && <Loader2 size={16} className="animate-spin text-ink-muted" />}
                   </div>
+                  {discountFor === c.id && (
+                    <div className="border-b border-line px-4 py-4 md:px-5">
+                      <div className="max-w-xl">
+                        <ShareDiscountPanel claim={c} language={language} nameOf={(line) => wording[line.code]?.trim() || line.description} onClose={() => setDiscountFor(null)} />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Phones: the services as cards — the 60rem table pushed the amounts off screen. */}
                   <div className="divide-y divide-line md:hidden">

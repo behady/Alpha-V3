@@ -36,7 +36,7 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
  * The three reception kinds were added when the appointment assistant gained the ability to act:
  * each one touches money, a patient's phone, or the calendar, so none of them execute inline.
  */
-export type PendingActionKind = "delete" | "appointment_update" | "payment" | "whatsapp";
+export type PendingActionKind = "delete" | "appointment_update" | "appointment_create" | "payment" | "whatsapp";
 
 /** One field the user is being asked to approve a change to. */
 export type PendingChange = { label: string; from: string; to: string };
@@ -220,6 +220,73 @@ export async function createPendingAppointmentUpdate(args: {
   };
 }
 
+/**
+ * Stage a NEW appointment. Nothing is written until it is approved.
+ *
+ * The main chat used to write a booking the moment the model decided on one, and then message the
+ * patient. A wrong name, day or dentist was on the calendar and in the patient's WhatsApp before
+ * anyone had read it. Now the card shows the booking as it will be stored, with any clash on that
+ * dentist's day said in words, and a person taps Confirm.
+ */
+export async function createPendingAppointment(args: {
+  clinicId: string;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  date: string;
+  time: string;
+  duration: number;
+  doctor: string;
+  doctorId: string | null;
+  treatment: string;
+  branchId: string | null;
+  branchName: string | null;
+  notes?: string;
+  /** Things the person should read before confirming: a clash, a day off. */
+  warnings?: string[];
+  userId: string;
+  userName?: string | null;
+  userRole?: string | null;
+}): Promise<StageResult> {
+  const { clinicId, userId, userName, userRole } = args;
+  const payload = {
+    patientId: args.patientId,
+    patientName: args.patientName,
+    patientPhone: args.patientPhone,
+    date: args.date,
+    time: args.time,
+    duration: args.duration,
+    doctor: args.doctor,
+    doctorId: args.doctorId,
+    treatment: args.treatment,
+    branchId: args.branchId,
+    branchName: args.branchName,
+    notes: String(args.notes || "").trim(),
+  };
+  const id = await stagePendingAction({
+    clinicId, kind: "appointment_create", collection: "appointments", documentId: "",
+    payload, snapshot: null, userId, userName, userRole,
+  });
+  const warnings = (args.warnings || []).filter(Boolean);
+  return {
+    ok: true,
+    preview: {
+      id, kind: "appointment_create", collection: "appointments", documentId: "",
+      title: "Book appointment",
+      summary: {
+        patientName: args.patientName,
+        date: args.date,
+        time: args.time,
+        doctor: args.doctor,
+        treatment: args.treatment,
+        duration: `${args.duration} min`,
+        ...(args.branchName ? { branch: args.branchName } : {}),
+      },
+      ...(warnings.length > 0 ? { note: warnings.join(" ") } : {}),
+    },
+  };
+}
+
 /** Stage a payment against a patient's ledger. Nothing is written until it is approved. */
 export async function createPendingPayment(args: {
   clinicId: string;
@@ -227,6 +294,12 @@ export async function createPendingPayment(args: {
   amount: number;
   description: string;
   date: string;
+  /**
+   * The branch this money belongs to, already checked against the branches this person works in.
+   * Null only for a clinic with no branches. A payment recorded here used to carry no branch, so
+   * a Finance page showing one branch did not count it.
+   */
+  branchId?: string | null;
   userId: string;
   userName?: string | null;
   userRole?: string | null;
@@ -241,7 +314,7 @@ export async function createPendingPayment(args: {
   if (!patientSnap.exists) return { ok: false, error: "That patient no longer exists." };
   const patientName = String((patientSnap.data() || {}).name || "Unknown");
 
-  const payload = { patientId, patientName, amount, description, date };
+  const payload = { patientId, patientName, amount, description, date, branchId: args.branchId || null };
   const id = await stagePendingAction({
     clinicId, kind: "payment", collection: "ledger", documentId: "",
     payload, snapshot: null, userId, userName, userRole,
@@ -411,6 +484,7 @@ export async function resolvePendingAiAction(args: {
    */
   const requiredForKind: Partial<Record<PendingActionKind, string>> = {
     appointment_update: "appointments.edit",
+    appointment_create: "appointments.add",
     payment: "finance.add",
   };
   const needed = requiredForKind[kind];
@@ -422,6 +496,65 @@ export async function resolvePendingAiAction(args: {
     pendingRef.update({ status: "approved", resolvedAt: FieldValue.serverTimestamp(), resolvedByUserId: userId });
   const markStale = () =>
     pendingRef.update({ status: "stale", resolvedAt: FieldValue.serverTimestamp() });
+
+  // --- New appointment ------------------------------------------------------------------------
+  if (kind === "appointment_create") {
+    const patientId = String(payload.patientId || "");
+    const patientSnap = patientId ? await adminClinicDoc(clinicId, "patients", patientId).get() : null;
+    if (!patientSnap?.exists) {
+      await markStale();
+      return { ok: false, error: "That patient no longer exists." };
+    }
+    const actor = `${userName || "Alpha AI"} (via assistant)`;
+    const ref = adminClinicCollection(clinicId, "appointments").doc();
+    // The shape the online and WhatsApp bookings already write, which every clinic screen reads.
+    const appointment: Record<string, unknown> = {
+      patientId,
+      patientName: payload.patientName ?? null,
+      patientPhone: payload.patientPhone || null,
+      date: String(payload.date),
+      time: String(payload.time),
+      duration: Number(payload.duration) > 0 ? Number(payload.duration) : 30,
+      branchId: payload.branchId || null,
+      branchName: payload.branchName || null,
+      doctor: String(payload.doctor || ""),
+      doctorId: payload.doctorId || null,
+      treatment: String(payload.treatment || "Consultation"),
+      type: "treatment",
+      status: "Scheduled",
+      statusHistory: [{ status: "Scheduled", timestamp: new Date(), modifiedBy: actor }],
+      source: "assistant",
+      notes: String(payload.notes || ""),
+      addedBy: actor,
+      id: ref.id,
+      createdAt: FieldValue.serverTimestamp(),
+    };
+    await ref.set(appointment);
+    await logAiAction({
+      clinicId, kind: "create", collection: "appointments", documentId: ref.id,
+      userId, userName, userRole, after: appointment,
+    });
+    await markApproved();
+
+    // The booking screens' own "your appointment is booked" message, through its own gates.
+    const patientNote = await tellPatient("booking confirmation", () =>
+      sendAppointmentPatientMessage({
+        clinicId,
+        patientId,
+        template: "new",
+        date: String(payload.date),
+        time: String(payload.time),
+        doctor: String(payload.doctor || ""),
+        patient: patientSnap.data() as Record<string, unknown>,
+      })
+    );
+
+    return {
+      ok: true, status: "approved", kind, collection: "appointments", documentId: ref.id,
+      newAppointmentId: ref.id,
+      message: `Booked ${payload.date} ${payload.time} with ${payload.doctor}.${patientNote}`,
+    };
+  }
 
   // --- Appointment change ---------------------------------------------------------------------
   if (kind === "appointment_update") {
@@ -495,6 +628,12 @@ export async function resolvePendingAiAction(args: {
         discountFixed: current.discountFixed ?? null,
         discountAmount: current.discountAmount ?? 0,
         clinicalNoteId: null,
+        // Where the visit happens moves with it. Without the branch the new appointment belonged
+        // to no branch at all, and a calendar showing one branch did not show it.
+        ...(current.branchId ? { branchId: current.branchId, branchName: current.branchName ?? null } : {}),
+        ...(current.roomId ? { roomId: current.roomId, roomName: current.roomName ?? null } : {}),
+        ...(Array.isArray(current.services) ? { services: current.services } : {}),
+        ...(current.patientPhone ? { patientPhone: current.patientPhone } : {}),
         status: "Scheduled",
         statusHistory: [{ status: "Scheduled", timestamp: now, modifiedBy: actor }],
         rescheduledFromId: documentId,
@@ -660,6 +799,7 @@ export async function resolvePendingAiAction(args: {
         procedure: null,
         actor: { uid: userId, name: `${userName || "Alpha AI"} (via assistant)` },
       }),
+      ...(payload.branchId ? { branchId: String(payload.branchId) } : {}),
       id: ref.id,
       receivedBy: userName || "Alpha AI",
       createdAt: FieldValue.serverTimestamp(),

@@ -208,20 +208,14 @@ export const FEATURE_CATALOG: FeatureInfo[] = [
   {
     key: "marketingText",
     group: "marketing",
-    labelEn: "Marketing — Text & Strategy",
-    labelAr: "التسويق — المحتوى والخطة",
-    descEn: "The content studio, calendar and playbooks.",
-    descAr: "استوديو المحتوى والتقويم وخطط التسويق.",
+    labelEn: "Marketing analysis",
+    labelAr: "تحليل التسويق",
+    descEn: "Which ads and sources bring patients and money, with advice; plus follow-ups, birthdays, reviews and referrals.",
+    descAr: "إعلاناتك ومصادرك جابت كام مريض وكام فلوس، مع نصايح؛ ومعاها متابعة المرضى وأعياد الميلاد والتقييمات والترشيحات.",
   },
-  {
-    key: "marketingDesign",
-    group: "marketing",
-    labelEn: "Marketing — Design",
-    labelAr: "التسويق — التصميم",
-    descEn: "Brand kit, branded templates and the before/after studio.",
-    descAr: "هوية العيادة والقوالب واستوديو قبل/بعد.",
-    requires: "marketingText",
-  },
+  // `marketingDesign` (brand kit, design studio, before/after cases) left the catalogue with the
+  // content studio on 2026-12-01. It stays in TIER_LIMITS and the Clinic type so a clinic document
+  // that still carries the switch parses as before; nothing reads it any more.
 ];
 
 /**

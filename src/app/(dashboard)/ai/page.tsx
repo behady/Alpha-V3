@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle, Newspaper, UserCheck } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import PageHeader from "@/components/dashboard/PageHeader";
-import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import PermissionGuard from "@/components/PermissionGuard";
 import BriefPanel from "@/components/ai/BriefPanel";
@@ -52,12 +51,16 @@ export default function IntelligencePage() {
 function IntelligenceHub() {
   const { language, isRTL } = useLanguage();
   const isAr = language === "ar";
-  const { user } = useAuth();
   const { isAdmin } = useClinic();
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const can = (permission: string) => isAdmin || !!user?.permissions?.includes(permission);
+  /**
+   * Owner/Admin only since 2026-12-01 (owner decision). Staff get no tab at all, so one who
+   * follows an old link lands on the access-denied screen below. Each tab's `permission` is kept
+   * for the day this opens up to staff again: put back `isAdmin || user.permissions.includes(...)`.
+   */
+  const can = () => isAdmin;
 
   // The chat screen lived here as a tab for one day; links from that day still point at it.
   const wantsChats = searchParams.get("tab") === "chats";
@@ -106,7 +109,7 @@ function IntelligenceHub() {
         ? "أغلق المواعيد السابقة التي لم يُسجَّل ما حدث فيها. هذا وحده ما يجعل أرقام الغياب ذات معنى."
         : "Close out past appointments nobody answered for. That is the only thing that makes attendance figures mean anything.",
     },
-  ].filter((tab) => can(tab.permission));
+  ].filter(() => can());
 
   /**
    * The URL decides which tab is open until somebody clicks one, and only then does state take
@@ -119,10 +122,11 @@ function IntelligenceHub() {
   const current = tabs.find((t) => t.key === (clicked ?? requested)) ?? tabs[0];
 
   // No tab this person may open. Rather than an empty page, hand them the same access-denied
-  // screen every other guarded page shows.
+  // screen every other guarded page shows. adminOnly, or staff holding dashboard.view would pass
+  // the guard and get a blank page.
   if (!current) {
     return (
-      <PermissionGuard permission="dashboard.view">
+      <PermissionGuard permission="dashboard.view" adminOnly>
         <div />
       </PermissionGuard>
     );

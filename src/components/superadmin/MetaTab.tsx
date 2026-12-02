@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Facebook, Link2, Loader2, Plug, PlugZap, RefreshCw, Unplug } from "lucide-react";
 import { auth } from "@/lib/firebase";
+import { useSuperAdminText } from "@/components/superadmin/i18n";
 
 /**
  * Facebook page ↔ clinic connections — the two-dropdowns-and-a-button screen.
@@ -69,6 +70,189 @@ function health(c: MetaConnection, pending: number) {
 interface ClinicOption {
   id: string;
   name: string;
+}
+
+interface AdAccountOption {
+  id: string;
+  name: string;
+  currency: string;
+  status: number | null;
+}
+interface ConnectedAdAccount {
+  actId: string;
+  clinicId: string;
+  name: string;
+  currency: string;
+  enabled: boolean;
+}
+
+/** Ad accounts ↔ clinics: read-only spend for the marketing analysis. Same two-dropdowns-and-a-button shape as pages. */
+function AdAccountsCard() {
+  const { isAr } = useSuperAdminText();
+  const tr = (en: string, ar: string) => (isAr ? ar : en);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [tokenMissingAds, setTokenMissingAds] = useState(false);
+  const [accounts, setAccounts] = useState<AdAccountOption[]>([]);
+  const [connected, setConnected] = useState<ConnectedAdAccount[]>([]);
+  const [clinics, setClinics] = useState<ClinicOption[]>([]);
+  const [selAccount, setSelAccount] = useState("");
+  const [selClinic, setSelClinic] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const authedFetch = useCallback(async (init?: RequestInit) => {
+    const token = await auth.currentUser?.getIdToken();
+    return fetch("/api/admin/meta-ad-accounts", {
+      ...init,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
+    });
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await authedFetch();
+      const body = await res.json();
+      if (!body.ok) throw new Error(body.error || "Failed to load");
+      setAccounts(body.accounts || []);
+      setConnected(body.connected || []);
+      setClinics(body.clinics || []);
+      setTokenMissingAds(Boolean(body.graphError));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load");
+    } finally {
+      setLoading(false);
+    }
+  }, [authedFetch]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const send = async (method: "POST" | "DELETE", payload: Record<string, string>, done: string) => {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      const res = await authedFetch({ method, body: JSON.stringify(payload) });
+      const body = await res.json();
+      if (!body.ok) throw new Error(body.error || "Failed");
+      setNotice(done);
+      setSelAccount("");
+      setSelClinic("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clinicName = (id: string) => clinics.find((c) => c.id === id)?.name || id;
+  const free = accounts.filter((a) => !connected.some((c) => c.actId === a.id && c.enabled));
+  const active = connected.filter((c) => c.enabled);
+
+  return (
+    <div className="space-y-4" dir={isAr ? "rtl" : "ltr"}>
+      <div className="bg-surface p-5 rounded-2xl border border-slate-200/60 shadow-sm">
+        <div className="flex items-center gap-2 mb-1">
+          <PlugZap size={18} className="text-indigo-600" />
+          <h4 className="font-bold text-ink">{tr("Ad accounts", "الحسابات الإعلانية")}</h4>
+        </div>
+        <p className="text-xs text-ink-muted mb-4">
+          {tr(
+            "Connect a clinic's ad account so its daily ad spend feeds the marketing analysis. Read-only — nothing is ever changed on Facebook.",
+            "اربط الحساب الإعلاني للعيادة عشان مصروف الإعلانات اليومي يدخل في تحليل التسويق. قراءة فقط — مفيش أي تغيير بيحصل على فيسبوك."
+          )}
+        </p>
+        {tokenMissingAds && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm font-bold rounded-xl p-3 mb-3">
+            {tr("The token needs the ads_read permission", "التوكن محتاج صلاحية ads_read")}
+          </div>
+        )}
+        {error && <div className="bg-rose-50 border border-rose-200 text-rose-700 text-sm font-bold rounded-xl p-3 mb-3">{error}</div>}
+        {notice && <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-bold rounded-xl p-3 mb-3">{notice}</div>}
+        <div className="flex flex-col md:flex-row gap-3">
+          <select
+            value={selAccount}
+            onChange={(e) => setSelAccount(e.target.value)}
+            className="flex-1 px-4 py-3 bg-surface-subtle border border-line rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
+          >
+            <option value="">
+              {free.length === 0 ? tr("No ad accounts to connect", "مفيش حسابات إعلانية للربط") : tr("Choose an ad account…", "اختار الحساب الإعلاني…")}
+            </option>
+            {free.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} · {a.currency || "?"}
+              </option>
+            ))}
+          </select>
+          <select
+            value={selClinic}
+            onChange={(e) => setSelClinic(e.target.value)}
+            className="flex-1 px-4 py-3 bg-surface-subtle border border-line rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-indigo-500"
+          >
+            <option value="">{tr("Choose a clinic…", "اختار العيادة…")}</option>
+            {clinics.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() =>
+              void send("POST", { actId: selAccount, clinicId: selClinic }, tr("Ad account connected.", "اتربط الحساب الإعلاني."))
+            }
+            disabled={busy || !selAccount || !selClinic}
+            className="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-black uppercase tracking-wide transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
+          >
+            {busy ? <Loader2 size={15} className="animate-spin" /> : <Plug size={15} />} {tr("Connect", "اربط")}
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-surface rounded-2xl border border-slate-200/60 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+          <Link2 size={16} className="text-ink-muted" />
+          <h4 className="font-bold text-ink">{tr("Connected ad accounts", "الحسابات الإعلانية المربوطة")}</h4>
+        </div>
+        {loading ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="w-6 h-6 text-slate-500 animate-spin" />
+          </div>
+        ) : active.length === 0 ? (
+          <p className="text-sm text-slate-500 font-bold text-center py-8">{tr("No ad accounts connected yet.", "لسه مفيش حسابات إعلانية مربوطة.")}</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {active.map((c) => (
+              <div key={c.actId} className="flex items-center gap-3 px-5 py-4 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-sm text-slate-800 truncate">{c.name || c.actId}</p>
+                  <p className="text-xs text-ink-muted font-semibold">
+                    → {clinicName(c.clinicId)}
+                    <span className="text-slate-500"> · </span>
+                    <span dir="ltr">
+                      {c.actId}
+                      {c.currency ? ` · ${c.currency}` : ""}
+                    </span>
+                  </p>
+                </div>
+                <button
+                  onClick={() => void send("DELETE", { actId: c.actId }, tr("Ad account disconnected.", "اتفصل الحساب الإعلاني."))}
+                  disabled={busy}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-50"
+                >
+                  <Unplug size={13} /> {tr("Disconnect", "افصل")}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function MetaTab() {
@@ -269,6 +453,8 @@ export function MetaTab() {
           </div>
         )}
       </div>
+
+      <AdAccountsCard />
     </div>
   );
 }

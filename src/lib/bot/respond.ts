@@ -72,6 +72,7 @@ import { asksPrice, isDecline, mentionsRelative, quickIntent } from "./quickAnsw
 import { markConversationDeclined } from "./conversation";
 import { guessGender, voiceFor } from "@/lib/arabicNames";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
+import { sourceForBotPatient } from "@/lib/marketing/patientSource";
 
 /**
  * Answering a patient's WhatsApp message, if the clinic has asked for that.
@@ -966,6 +967,8 @@ export async function respondToPatientMessage(args: {
   let reason = decision.reason;
   let handoff = decision.handoff;
   let pending: PendingOptions | undefined;
+  /** The time already chosen for a second person; it waits on the conversation until their name arrives. */
+  let otherPersonSlot: string | undefined;
   // The appointment being moved, if the patient is mid-reschedule. Rides on every list step.
   let rescheduleId = conversation.pendingReschedule || "";
   /** Has this patient already been introduced to the assistant by name in this thread? */
@@ -1752,7 +1755,7 @@ ${askName}` : askName;
           pending = { date: slotDate, times: [slotTime], doctor: slotDoctor, treatment: ctx.serviceMatch || aiInterest || conversation.lastInterest };
           reason = "ai_ask_name_slot";
         }
-      } else if (ai.kind === "answer" && (ai.openBooking || ai.bookSlot) && ctx.relative && ctx.canOfferBooking) {
+      } else if (ai.kind === "answer" && (((ai.openBooking || ai.bookSlot) && ctx.relative) || ai.forOther) && ctx.canOfferBooking) {
         /*
          * "عايز أحجز لمراتي" — the booking belongs to somebody else.
          *
@@ -1760,10 +1763,15 @@ ${askName}` : askName;
          * unreachable, so a wife's or a child's appointment was written on the sender's own
          * record and the desk saw the wrong patient in the chair. The model's own sentence still
          * carries the conversation; the name question is added to it.
+         *
+         * The Pro brain says so itself (`forOther`): the second person may have been named two
+         * messages ago ("ينفع أجيب بنت خالتي؟" … "أيوه احجزلها"), where no keyword sits in this one.
          */
         const intro = ai.text.trim();
         aiExchange = { q: act.question, a: intro };
         const askWho = "الحجز لمين بالظبط؟ ياريت تبعتلي الاسم الكامل بتاعه 🙏";
+        if (ai.forOther && ai.interest && !ctx.serviceMatch) ctx.serviceMatch = (await matchService(clinicId, ai.interest)) || undefined;
+        if (ai.forOther) otherPersonSlot = ai.forOtherSlot;
         replyText = intro ? `${intro}
 
 ${askWho}` : askWho;
@@ -1945,6 +1953,7 @@ ${askWho}` : askWho;
             ...(isLidChat ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),
             ...(registerAttribution ? { adAttribution: registerAttribution } : {}),
             source: "whatsapp_bot",
+            ...sourceForBotPatient(conversation),
           });
       patient = { id: created?.id ?? "dry_run", data: { name: act.name, phone } };
       ctx.patientName = act.name;
@@ -1965,7 +1974,11 @@ ${askWho}` : askWho;
   }
 
   // A name is being asked for: remember whose, and what they came for, until it arrives.
-  if (reason === "ask_relative_name") pending = { forRelative: true, treatment: ctx.serviceMatch };
+  if (reason === "ask_relative_name") {
+    // A time already chosen for them rides along, as a stranger's own does: the register step books it.
+    const [date, time, doctor = ""] = (otherPersonSlot || "").split("|");
+    pending = { forRelative: true, treatment: ctx.serviceMatch, ...(date && time ? { date, times: [time], doctor } : {}) };
+  }
   if (reason === "ask_name" || reason === "ai_ask_name") pending = { treatment: ctx.serviceMatch || conversation.lastInterest };
   // A stranger's chosen slot rides the ask-name turn; the register step books it.
   if (reason === "ai_ask_name_slot" && !pending) pending = { treatment: ctx.serviceMatch || conversation.lastInterest };

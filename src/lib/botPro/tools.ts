@@ -16,11 +16,15 @@ import { SchemaType, type FunctionDeclaration } from "@google/generative-ai";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import type { ProPerson } from "./person";
 
-/** Same 11 actions as the responseSchema enum of the standard brain (copied, not imported). */
+/**
+ * The 11 actions of the standard brain's responseSchema enum (copied, not imported), plus
+ * book_for_other: an appointment for a second person the patient is bringing along.
+ */
 export const PRO_REPLY_ACTIONS = [
   "answer",
   "open_booking",
   "book_slot",
+  "book_for_other",
   "reschedule",
   "cancel",
   "late",
@@ -79,7 +83,7 @@ export const PRO_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         action: { type: SchemaType.STRING, format: "enum", enum: [...PRO_REPLY_ACTIONS] },
         reply: { type: SchemaType.STRING, description: "The message to the patient." },
         interest: { type: SchemaType.STRING, description: "The service the patient is interested in, if any." },
-        slotId: { type: SchemaType.STRING, description: "A slot id returned by find_slots, for book_slot." },
+        slotId: { type: SchemaType.STRING, description: "A slot id returned by find_slots, for book_slot; with book_for_other, the time the patient chose for the other person." },
         medicineId: { type: SchemaType.STRING, description: "For suggest_medicine." },
         sendMedia: { type: SchemaType.STRING, description: "A media id to send with the reply." },
         extraAppointment: { type: SchemaType.BOOLEAN, description: "True when the patient wants an additional appointment, not a move." },
@@ -200,14 +204,49 @@ export function normalizeForMatch(s: string): string {
     .trim();
 }
 
+/**
+ * One service per row, in the two languages a clinic may have typed its price list in. Patients
+ * write "تقويم" and many lists say "Orthodontic": the plain word search found nothing, and the
+ * model spent its rounds guessing translations (Asnany, Nov 2026: 55 of 1,678 turns looked a price
+ * up twice or more, and a turn that runs out of rounds sends no reply at all).
+ * Arabic is in the folded form normalizeForMatch produces (ة→ه, أ→ا, no leading ال).
+ */
+const SERVICE_WORDS: string[][] = [
+  ["تقويم", "orthodon", "braces", "aligner"],
+  ["زراع", "زرع", "implant"],
+  ["تنضيف", "تنظيف", "جير", "clean", "scal", "polish"],
+  ["تبييض", "whiten", "bleach"],
+  ["حشو", "filling", "restorat", "composite"],
+  ["عصب", "root canal", "endo"],
+  ["خلع", "extract"],
+  ["تركيب", "تلبيس", "طربوش", "تاج", "crown", "زيركون", "zircon", "بورسلين", "porcelain"],
+  ["كشف", "استشار", "consult", "exam", "check"],
+  ["فينير", "عدسات", "veneer", "lumineer"],
+  ["اطفال", "طفل", "pedo", "pediatric", "child", "kids"],
+  ["طقم", "dentur"],
+  ["جسر", "كوبري", "bridge"],
+  ["لثه", "gum", "perio", "gingiv"],
+  ["اشعه", "بانوراما", "x-ray", "xray", "panoram", "radiograph"],
+  ["عقل", "wisdom"],
+];
+
+/** The clinic's list sent back on a miss; a longer list is cut here. */
+const MAX_SERVICES_ON_MISS = 30;
+const PRICE_MISS_NOTE =
+  "مفيش خدمة بالكلمة دي. دي خدمات العيادة بأسعارها: لو واحدة منهم هي اللي المريض يقصدها استخدم سعرها، وإلا اعتبر الخدمة مش في القايمة. متدوّرش تاني.";
+
 function getPrice(args: Record<string, unknown>, env: ToolEnv): Record<string, unknown> {
   const q = normalizeForMatch(typeof args.service === "string" ? args.service : "");
   if (!q) return { matches: [] };
-  const matches = env.prices
-    .filter((p) => normalizeForMatch(p.name).includes(q))
-    .slice(0, MAX_PRICE_MATCHES)
-    .map((p) => ({ name: p.name, price: p.price }));
-  return { matches };
+  const names = env.prices.map((p) => ({ p, n: normalizeForMatch(p.name) }));
+  // The word itself first, then the same service in the other language.
+  const direct = names.filter((x) => x.n.includes(q));
+  const words = SERVICE_WORDS.filter((row) => row.some((w) => q.includes(w) || (q.length >= 3 && w.includes(q)))).flat();
+  const translated = names.filter((x) => !direct.includes(x) && words.some((w) => x.n.includes(w)));
+  const matches = [...direct, ...translated].slice(0, MAX_PRICE_MATCHES).map((x) => ({ name: x.p.name, price: x.p.price }));
+  if (matches.length || !env.prices.length) return { matches };
+  // Nothing by that word: the list itself, so the next call is the reply and not another guess.
+  return { matches, services: env.prices.slice(0, MAX_SERVICES_ON_MISS).map((p) => ({ name: p.name, price: p.price })), note: PRICE_MISS_NOTE };
 }
 
 async function getPatientFile(args: Record<string, unknown>, env: ToolEnv): Promise<Record<string, unknown>> {

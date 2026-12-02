@@ -41,6 +41,8 @@ type Item = {
   state: "waiting" | "uploading" | "reading" | "failed";
   error: string;
   retryable: boolean;
+  /** Refused as not clear enough: the way on is a new photo or the portal's PDF, never this file. */
+  unclear?: boolean;
 };
 
 export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | null; onRead: (doc: OpenDoc) => void }) {
@@ -85,6 +87,10 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
         if (outcome.ok) {
           setItems((prev) => prev.filter((it) => it.key !== item.key));
           onRead({ payerId: payer.id, docId: item.docId, docPath: item.docPath, docUrl, contentType: item.contentType, result: outcome.result, typed: false });
+          return;
+        }
+        if (outcome.unclear) {
+          patch(item.key, { state: "failed", error: t("unclearPhoto"), retryable: false, unclear: true });
           return;
         }
         patch(item.key, { state: "failed", error: outcome.error || t("failed"), retryable: outcome.retryable });
@@ -156,6 +162,13 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
   };
 
   const dismiss = (item: Item) => setItems((prev) => prev.filter((it) => it.key !== item.key));
+
+  /** The refused photo leaves the list and the camera opens (on a computer: the file picker). */
+  const retake = (item: Item) => {
+    dismiss(item);
+    const phone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+    (phone ? cameraRef : inputRef).current?.click();
+  };
 
   const disabled = !payer;
 
@@ -229,6 +242,7 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
             <span className="min-w-0 text-center">{t("chooseFile")}</span>
           </button>
         </div>
+        {!disabled && <p className="max-w-md text-[12px] font-semibold text-ink-muted">{t("photoTip")}</p>}
         <input
           ref={cameraRef}
           type="file"
@@ -262,7 +276,8 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
               ) : (
                 <Loader2 size={16} className="shrink-0 animate-spin text-ink-muted" />
               )}
-              <div className="min-w-0 flex-1">
+              {/* basis-48: a long message keeps its width and the buttons drop below it on a phone. */}
+              <div className="min-w-0 flex-1 basis-48">
                 <p className="truncate text-[13px] font-black text-ink" dir="ltr">
                   {it.file.name}
                 </p>
@@ -277,7 +292,12 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
                       <RotateCcw size={13} /> {t("tryAgain")}
                     </button>
                   )}
-                  {it.uploaded && (
+                  {it.unclear && (
+                    <button type="button" onClick={() => retake(it)} className={chip}>
+                      <Camera size={13} /> {t("retake")}
+                    </button>
+                  )}
+                  {it.uploaded && !it.unclear && (
                     <button type="button" onClick={() => typeIt(it)} className={chip}>
                       <PencilLine size={13} /> {t("typeIt")}
                     </button>

@@ -60,10 +60,17 @@ export const PERMISSIONS_CATALOG: PermissionCatalogGroup[] = [
       { id: "access.reports", labelEn: "Reports", labelAr: "التقارير" },
       {
         id: "access.marketing",
-        labelEn: "Marketing studio",
-        labelAr: "استوديو التسويق",
+        labelEn: "Marketing",
+        labelAr: "التسويق",
         hintEn: "Only matters for clinics with the Marketing add-on. Admins always see it.",
         hintAr: "تعمل فقط للعيادات المشتركة في إضافة التسويق. المديرون يرونها دائماً.",
+      },
+      {
+        id: "marketing.analysis",
+        labelEn: "See marketing analysis",
+        labelAr: "عرض تحليل التسويق",
+        hintEn: "Money and patient names per ad. Owners and Admins always see it.",
+        hintAr: "الفلوس وأسماء المرضى لكل إعلان. المالك والمديرين بيشوفوه دايماً.",
       },
       { id: "access.settings", labelEn: "Settings (full page)", labelAr: "الإعدادات (الصفحة)" },
       {
