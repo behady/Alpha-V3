@@ -3,16 +3,27 @@
 /**
  * Claude's advice for the month, one short idea per bubble: what happened, what to do, warnings.
  *
- * The numbers above never wait for it. When the advice cannot be written (no key, no credit) the
- * last advice stays with its date and a quiet "paused" beside the title; with none at all, the
- * paused line stands alone.
+ * A new report is written once a week (Saturday morning); the line under it says so. The numbers
+ * above never wait for it. When the advice cannot be written (no key, no credit, or the clinic has
+ * too few AI credits left) the last advice stays with its date and a quiet line beside the title
+ * saying why; with none at all, that line stands alone.
  */
 import { Sparkles } from "lucide-react";
 import type { Advice } from "@/lib/marketing/advice";
 import { analysisText, momentText } from "./text";
 
-export default function AdviceCard({ advice, paused, isAr }: { advice: Advice | null; paused: boolean; isAr: boolean }) {
+export default function AdviceCard({
+  advice,
+  paused,
+  isAr,
+}: {
+  advice: Advice | null;
+  /** Why the advice is not being written (`advicePaused` on the month), or null. */
+  paused: string | null;
+  isAr: boolean;
+}) {
   const t = analysisText(isAr);
+  const pausedLine = paused === "no_clinic_credits" ? t.adviceNoCredits : t.advicePaused;
   const groups = advice
     ? [
         { key: "happened", title: t.happened, items: advice.happened },
@@ -28,11 +39,11 @@ export default function AdviceCard({ advice, paused, isAr }: { advice: Advice | 
           <Sparkles size={15} className="text-ink-muted" />
           {t.adviceTitle}
         </h3>
-        {paused && groups.length > 0 && <span className="text-[11px] font-semibold text-ink-muted">{t.advicePaused}</span>}
+        {paused && groups.length > 0 && <span className="text-[11px] font-semibold text-ink-muted">{pausedLine}</span>}
       </div>
 
       {groups.length === 0 ? (
-        <p className="text-[13px] font-semibold text-ink-muted">{paused ? t.advicePaused : t.adviceNone}</p>
+        <p className="text-[13px] font-semibold text-ink-muted">{paused ? pausedLine : t.adviceNone}</p>
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           {groups.map((g) => (
@@ -54,7 +65,11 @@ export default function AdviceCard({ advice, paused, isAr }: { advice: Advice | 
         </div>
       )}
 
-      {advice && <p className="mt-5 text-[11px] font-semibold text-ink-faint">{t.written(momentText(advice.writtenAt, isAr))}</p>}
+      {advice && (
+        <p className="mt-5 text-[11px] font-semibold text-ink-faint">
+          {t.written(momentText(advice.writtenAt, isAr))} · {t.adviceWeekly}
+        </p>
+      )}
     </section>
   );
 }

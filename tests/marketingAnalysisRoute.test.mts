@@ -22,7 +22,8 @@ const CLINIC = "MA1"; // the add-on on, a month built
 const LOCKED = "MA2"; // the add-on off
 const FRESH = "MA3"; // the add-on just switched on: nothing built yet
 const LAPSED = "MA4"; // the subscription ran out
-const CLINICS = [CLINIC, LOCKED, FRESH, LAPSED];
+const POOR = "MA5"; // 120 AI credits a month: "Refresh now" (100) fits only when 20 or fewer are used
+const CLINICS = [CLINIC, LOCKED, FRESH, LAPSED, POOR];
 const ADMIN = "ma-admin";
 const DESK = "ma-desk"; // a receptionist without marketing.analysis
 const ANALYST = "ma-analyst"; // a receptionist with it
@@ -85,6 +86,7 @@ const { monthsEndingAt } = await import("../src/lib/marketing/analysisServer");
 const { usageDay } = await import("../src/lib/usage");
 const analysisRoute = await import("../src/app/api/marketing/analysis/route");
 const refreshRoute = await import("../src/app/api/marketing/analysis/refresh/route");
+const { reserveAdviceCredits } = await import("../src/lib/marketing/adviceCredits");
 const patientRoute = await import("../src/app/api/marketing/analysis/patient/route");
 const settingsRoute = await import("../src/app/api/marketing/analysis/settings/route");
 
@@ -176,6 +178,12 @@ await db.collection("clinics").doc(CLINIC).set({ name: "Marketing Test", status:
 await db.collection("clinics").doc(LOCKED).set({ name: "No Add-on", status: "Active", subscriptionTier: "Premium", features: { marketingText: false } });
 await db.collection("clinics").doc(FRESH).set({ name: "Just Unlocked", status: "Active", subscriptionTier: "Premium", features: { marketingText: true } });
 await db.collection("clinics").doc(LAPSED).set({ name: "Lapsed", status: "Expired", subscriptionTier: "Premium", features: { marketingText: true } });
+await db.collection("clinics").doc(POOR).set({
+  name: "Few Credits",
+  status: "Active",
+  subscriptionTier: "Premium",
+  features: { marketingText: true, aiChat: true, aiMonthlyCredits: 120 },
+});
 
 const everywhere = Object.fromEntries(CLINICS.map((c) => [c, "Admin"]));
 await db.collection("users").doc(ADMIN).set({ name: "Owner", clinicRoles: everywhere });
@@ -403,6 +411,7 @@ console.log("refresh: two taps at once, the same day");
   check("the refusal is { ok: false, error: 'once_a_day' }", refused?.json.ok === false && refused?.json.error === "once_a_day", refused?.json);
   check("the run rebuilt 12 months", ran?.json.months === 12, ran?.json);
   check("its advice paused: no AI key in this test, so no API call", ran?.json.advice === "paused", ran?.json);
+  check("and no credits were taken: nothing was written", ran?.json.credits === 0, ran?.json);
   const current = (await analysis.doc(`${CLINIC}__${THIS_MONTH}`).get()).data();
   check("this month holds Mariam, who came today", current?.all?.totals?.people === 1, current?.all?.totals);
   check("and says the advice is paused for want of a key", current?.advicePaused === "no_key", current?.advicePaused);
@@ -426,6 +435,33 @@ console.log("refresh: yesterday's use does not block today");
   check("the month says refresh is available again", (await getMonth(ADMIN, CLINIC, THIS_MONTH)).json.refreshAvailable === true);
   const r = await refresh(ADMIN, CLINIC, THIS_MONTH);
   check("and it runs", r.status === 200 && r.json.ok === true, r.json);
+}
+
+console.log("refresh: it costs 100 AI credits, checked before anything runs");
+{
+  const monthKey = new Date().toISOString().slice(0, 7);
+  const usage = db.collection("clinics").doc(POOR).collection("ai_usage").doc(monthKey);
+  await usage.set({ monthKey, creditsUsed: 60 });
+  const refused = await refresh(ADMIN, POOR, THIS_MONTH);
+  check("60 of 120 used: 100 more does not fit → 402 no_credits", refused.status === 402 && refused.json.error === "no_credits" && refused.json.credits === 100, refused.json);
+  check("the day's refresh is not used up", !(await analysis.doc(`${POOR}__state`).get()).exists);
+  check("nothing was rebuilt", !(await analysis.doc(`${POOR}__${THIS_MONTH}`).get()).exists);
+  check("and nothing was charged", (await usage.get()).data()?.creditsUsed === 60);
+
+  await usage.set({ monthKey, creditsUsed: 20 });
+  const ran = await refresh(ADMIN, POOR, THIS_MONTH);
+  check("20 of 120 used: 100 more fits exactly → it runs", ran.status === 200 && ran.json.ok === true && ran.json.months === 12, ran.json);
+  check("an empty month gets no advice, so no credits are taken", ran.json.advice === "unchanged" && ran.json.credits === 0, ran.json);
+  check("the clinic's used credits did not move", (await usage.get()).data()?.creditsUsed === 20);
+
+  // The charge itself, as writeAdvice makes it once an advice is stored.
+  const reserved = await reserveAdviceCredits(POOR, 50, Date.now());
+  check("the weekly 50 fits beside 20", reserved.ok === true);
+  if (reserved.ok) await reserved.charge();
+  check("charging adds exactly 50 to the month's used credits", (await usage.get()).data()?.creditsUsed === 70);
+  check("after it, Refresh now's 100 no longer fits", (await reserveAdviceCredits(POOR, 100, Date.now())).ok === false);
+  check("but another weekly 50 still does (70 + 50 = 120)", (await reserveAdviceCredits(POOR, 50, Date.now())).ok === true);
+  check("a clinic that does not exist has no credits", (await reserveAdviceCredits("no-such-clinic", 1, Date.now())).ok === false);
 }
 
 await wipe();

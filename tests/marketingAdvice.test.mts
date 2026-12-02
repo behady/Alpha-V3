@@ -23,13 +23,17 @@ import {
 import { buildMonthAnalysis } from "../src/lib/marketing/analysis";
 import type { MonthAnalysis, Person } from "../src/lib/marketing/analysisTypes";
 import { settleWithLimit } from "../src/lib/automation/settleWithLimit";
+import { creditsFit } from "../src/lib/marketing/adviceCredits";
 import {
+  MARKETING_ADVICE_CREDITS,
+  MARKETING_REFRESH_CREDITS,
   NIGHTLY_ADVICE_CLIENT,
   REFRESH_ADVICE_CLIENT,
   adviceMonths,
   adviceRunFromQuery,
   nextAdviceStep,
   pauseReasonOf,
+  reportWeekStart,
   withoutSecret,
 } from "../src/lib/marketing/adviceServer";
 import type { ReferralAd } from "../src/lib/marketing/patientSource";
@@ -358,40 +362,74 @@ eq(NIGHTLY_ADVICE_CLIENT, { timeout: 180_000, maxRetries: 2 }, "the nightly clie
 eq(REFRESH_ADVICE_CLIENT, { timeout: 120_000, maxRetries: 1 }, "Refresh now's client waits 120 s and retries once (Ruling 55: it runs inside a 300 s request)");
 ok(/new Anthropic\(\{ apiKey, \.\.\.\(opts\.client \?\? NIGHTLY_ADVICE_CLIENT\) \}\)/.test(serverSource), "the client takes the caller's limits, else the nightly ones");
 const refreshRouteSource = readFileSync(join(process.cwd(), "src/app/api/marketing/analysis/refresh/route.ts"), "utf8");
-ok(/writeAdvice\(clinicId, month, \{ force: true, now, client: REFRESH_ADVICE_CLIENT \}\)/.test(refreshRouteSource), "Refresh now passes the shorter client");
-// Ruling 53: the advice is not charged yet; its tokens are still logged, and the price is kept for later.
-ok(/feature: "marketing_analysis",\s*credits: 0,\s*detail: month,\s*usage: tokenUsage\(message\),/.test(serverSource), "the advice is logged at 0 credits, with its token usage");
-ok(/export const MARKETING_ADVICE_CREDITS = 12;/.test(serverSource), "the 12-credit price is kept for when charging is switched on");
+ok(
+  /writeAdvice\(clinicId, month, \{ force: true, now, client: REFRESH_ADVICE_CLIENT, credits: MARKETING_REFRESH_CREDITS \}\)/.test(refreshRouteSource),
+  "Refresh now passes the shorter client and its own price",
+);
+// Owner's decision, 2 Dec 2026: one report a week for 50 credits; Refresh now for 100, priced high on purpose.
+eq(MARKETING_ADVICE_CREDITS, 50, "the weekly report costs 50 credits");
+eq(MARKETING_REFRESH_CREDITS, 100, "Refresh now costs 100 credits");
+ok(/const credits = opts\.credits \?\? MARKETING_ADVICE_CREDITS;/.test(serverSource), "an advice costs the weekly price unless the caller names another");
+ok(/feature: "marketing_analysis",\s*credits,\s*detail: month,\s*usage: tokenUsage\(message\),/.test(serverSource), "the advice is logged with its credits and its token usage");
+// Reserve before the paid call, charge only after the advice is stored.
+const reserveAt = serverSource.indexOf("await reserveAdviceCredits(clinicId, credits, opts.now)");
+const callAt = serverSource.indexOf(".beta.messages.create(");
+const storedAt = serverSource.indexOf("await snap.ref.update({ advice, advicePaused: FieldValue.delete() });");
+const chargeAt = serverSource.indexOf("await reserved.charge();");
+ok(reserveAt > 0 && reserveAt < callAt, "the clinic's credits are checked before Claude is asked");
+ok(storedAt > callAt && chargeAt > storedAt, "the credits are taken only after the advice is stored");
+ok(/if \(!reserved\.ok\) \{\s*await pause\(snap, doc, "no_clinic_credits"\);\s*return "paused";/.test(serverSource), "too few credits: paused, no call");
+// A monthly limit of 0 is no limit (the x-ray route's rule); otherwise the charge must fit under it.
+eq(creditsFit(300, 250, 50), true, "50 more fits exactly under 300");
+eq(creditsFit(300, 251, 50), false, "50 more would pass 300");
+eq(creditsFit(300, 201, 100), false, "Refresh now's 100 would pass 300");
+eq(creditsFit(0, 9999, 100), true, "a clinic with no limit is never refused");
 
-// --- 11. The advice cron: which months, on which Cairo day ------------------------------------------
-const thisMonth = (month: string) => ({ month, force: false, verdict: false });
+// --- 11. The advice cron: ONE report a week, written for Saturday morning -----------------------------
+const weekOf = (month: string, since: string) => ({ month, force: false, verdict: false, since });
 const verdictOf = (month: string) => ({ month, force: false, verdict: true });
-eq(adviceMonths("2026-11-21"), [thisMonth("2026-11")], "a normal day: this month, and only if its numbers changed");
-eq(adviceMonths("2026-12-01"), [verdictOf("2026-11"), thisMonth("2026-12")], "the 1st: last month's final verdict first, then the new month");
-eq(adviceMonths("2026-12-02"), [verdictOf("2026-11"), thisMonth("2026-12")], "the 2nd: the verdict again, in case the 1st failed");
-eq(adviceMonths("2026-12-03"), [verdictOf("2026-11"), thisMonth("2026-12")], "the 3rd: the verdict a last time");
-eq(adviceMonths("2026-12-04"), [thisMonth("2026-12")], "the 4th: never the verdict");
-eq(adviceMonths("2027-01-01"), [verdictOf("2026-12"), thisMonth("2027-01")], "1 January: the verdict is last December's");
-eq(adviceMonths("2026-01-15"), [thisMonth("2026-01")], "January is month 01, not the 1st of a month");
-eq(adviceMonths("2026-12-10"), [thisMonth("2026-12")], "the 10th is not the 1st");
-eq(adviceMonths("2026-12-31"), [thisMonth("2026-12")], "the 31st is not the 1st");
+// 2 Dec 2026 is a Wednesday; the report week starts on Saturday.
+eq(reportWeekStart("2026-12-05"), "2026-12-05", "a Saturday starts its own week");
+eq(reportWeekStart("2026-12-06"), "2026-12-05", "Sunday belongs to the Saturday before");
+eq(reportWeekStart("2026-12-02"), "2026-11-28", "Wednesday 2 Dec belongs to Saturday 28 Nov");
+eq(reportWeekStart("2026-12-04"), "2026-11-28", "Friday is the week's last day");
+eq(reportWeekStart("2027-01-01"), "2026-12-26", "a week can start in the year before");
+eq(adviceMonths("2026-11-21"), [weekOf("2026-11", "2026-11-21")], "Saturday 21 Nov: November's report for that week");
+eq(adviceMonths("2026-11-25"), [weekOf("2026-11", "2026-11-21")], "the Wednesday after: the same week, the same month — a retry, never a second report");
+eq(adviceMonths("2026-12-02"), [weekOf("2026-11", "2026-11-28")], "a week that began in November still belongs to November on 2 Dec");
+eq(adviceMonths("2026-12-05"), [verdictOf("2026-11")], "the first Saturday of December: November's final verdict instead of a report on 5 days");
+eq(adviceMonths("2026-12-11"), [verdictOf("2026-11")], "the rest of that week: still the verdict (a retry)");
+eq(adviceMonths("2026-12-12"), [weekOf("2026-12", "2026-12-12")], "the second Saturday: December's first report");
+eq(adviceMonths("2026-11-07"), [verdictOf("2026-10")], "a Saturday on the 7th is still a first-week Saturday");
+eq(adviceMonths("2026-11-14"), [weekOf("2026-11", "2026-11-14")], "a Saturday on the 14th is not");
+eq(adviceMonths("2027-01-02"), [verdictOf("2026-12")], "the first Saturday of January: last December's verdict");
+for (const day of ["2026-11-21", "2026-12-02", "2026-12-05", "2026-12-12", "2027-01-02"]) eq(adviceMonths(day).length, 1, `${day}: never more than one report`);
 // The cron fires at 00:40 UTC; the day is Cairo's (UTC+2 in winter, +3 in summer).
-eq(adviceMonths(usageDay(new Date("2026-11-30T22:40:00Z"))).map((m) => m.month), ["2026-11", "2026-12"], "00:40 Cairo on 1 Dec (still 30 Nov in UTC) is the 1st");
-eq(adviceMonths(usageDay(new Date("2026-12-03T22:30:00Z"))).map((m) => m.month), ["2026-12"], "00:30 Cairo on 4 Dec (still 3 Dec in UTC) is the 4th");
+eq(adviceMonths(usageDay(new Date("2026-12-04T22:40:00Z"))), [verdictOf("2026-11")], "00:40 Cairo on Saturday 5 Dec (still Friday in UTC) is already the new week");
+eq(adviceMonths(usageDay(new Date("2026-12-04T21:30:00Z"))), [weekOf("2026-11", "2026-11-28")], "23:30 Cairo on Friday 4 Dec is still the old week");
 
 // --- 11b. What writeAdvice does with a month: skip, pause, or ask Claude -------------------------------
 // November ends at 00:00 Cairo on 1 Dec = 22:00 UTC on 30 Nov.
 const novemberEnd = Date.parse("2026-11-30T22:00:00Z");
 const step = (over: Partial<Parameters<typeof nextAdviceStep>[0]> = {}) =>
   nextAdviceStep({ month: "2026-11", stored: undefined, input: midMonth, inputHash: hash, hasKey: true, force: false, verdict: false, ...over });
-for (const day of ["2026-12-01", "2026-12-02", "2026-12-03"]) {
+for (const day of ["2026-12-05", "2026-12-08", "2026-12-11"]) {
   const [verdict] = adviceMonths(day);
-  eq(verdict, verdictOf("2026-11"), `${day}: November's verdict is on the list`);
-  eq(step({ ...verdict, stored: { inputHash: hash, writtenAt: novemberEnd - 1 } }), "ask", `${day}: advice written before November ended is redone, even with the same numbers`);
-  eq(step({ ...verdict, stored: undefined }), "ask", `${day}: no advice at all is written`);
-  eq(step({ ...verdict, stored: { inputHash: "older", writtenAt: novemberEnd } }), "verdict_done", `${day}: advice written after November ended is the verdict, skipped`);
+  eq(verdict, verdictOf("2026-11"), `${day}: November's verdict is the week's one report`);
+  eq(step({ ...verdict, since: undefined, stored: { inputHash: hash, writtenAt: novemberEnd - 1 } }), "ask", `${day}: advice written before November ended is redone, even with the same numbers`);
+  eq(step({ ...verdict, since: undefined, stored: undefined }), "ask", `${day}: no advice at all is written`);
+  eq(step({ ...verdict, since: undefined, stored: { inputHash: "older", writtenAt: novemberEnd } }), "verdict_done", `${day}: advice written after November ended is the verdict, skipped`);
 }
 eq(step({ verdict: true, stored: { inputHash: "x", writtenAt: novemberEnd }, hasKey: false }), "verdict_done", "a finished verdict is not marked paused when the key is gone");
+// One report a week: Saturday 21 Nov begins at 00:00 Cairo = 22:00 UTC on Friday 20 Nov.
+const weekBegan = Date.parse("2026-11-20T22:00:00Z");
+eq(step({ since: weekBegan, stored: { inputHash: "older", writtenAt: weekBegan } }), "week_done", "this week's report is written: new numbers do not buy a second one");
+eq(step({ since: weekBegan, stored: { inputHash: "older", writtenAt: weekBegan + 3 * 86_400_000 } }), "week_done", "a Refresh now during the week counts as the week's report");
+eq(step({ since: weekBegan, stored: { inputHash: "older", writtenAt: weekBegan - 1 } }), "ask", "last week's advice and new numbers: this week's report is due");
+eq(step({ since: weekBegan, stored: { inputHash: hash, writtenAt: weekBegan - 1 } }), "same_numbers", "last week's advice and the same numbers: nothing to write, nothing charged");
+eq(step({ since: weekBegan, stored: undefined }), "ask", "no advice yet: the first report");
+eq(step({ since: weekBegan, stored: { inputHash: "older", writtenAt: weekBegan }, hasKey: false }), "week_done", "a week already written is not marked paused when the key is gone");
+eq(step({ since: weekBegan, stored: { inputHash: hash, writtenAt: weekBegan }, force: true }), "week_done", "the weekly marker is the job's own; forced runs pass none");
 eq(step({ stored: { inputHash: hash, writtenAt: 1 } }), "same_numbers", "same numbers, not forced: no call");
 eq(step({ stored: { inputHash: "older", writtenAt: 1 } }), "ask", "new numbers: ask");
 eq(step({ stored: { inputHash: hash, writtenAt: 1 }, force: true }), "ask", "forced: ask even with the same numbers");
@@ -405,7 +443,7 @@ const query = (q: string) => adviceRunFromQuery(new URLSearchParams(q), "2026-12
 eq(query(""), { clinicId: null, months: adviceMonths("2026-12-02") }, "no query: every clinic, the Cairo day's months");
 eq(query("clinicId=abc"), { clinicId: "abc", months: adviceMonths("2026-12-02") }, "one clinic, the Cairo day's months");
 eq(query("clinicId=abc&month=2026-10&force=1"), { clinicId: "abc", months: [{ month: "2026-10", force: true, verdict: false }] }, "one clinic, one month, redone");
-eq(query("clinicId=abc&month=2026-10"), { clinicId: "abc", months: [thisMonth("2026-10")] }, "one month without force: only if its numbers changed");
+eq(query("clinicId=abc&month=2026-10"), { clinicId: "abc", months: [{ month: "2026-10", force: false, verdict: false }] }, "one month without force: only if its numbers changed");
 ok("error" in query("month=2026-10&force=1"), "a month needs a clinic");
 ok("error" in query("clinicId=abc&month=2026-13"), "month 13 is refused");
 ok("error" in query("clinicId=abc&month=October"), "a month that is not YYYY-MM is refused");
@@ -444,8 +482,8 @@ ok(/const CLINICS_AT_ONCE = 3;/.test(adviceRoute) && /settleWithLimit\(clinicIds
 ok(/clinicHasFeature\(clinicId, "marketingText"\)/.test(adviceRoute), "only clinics with the add-on unlocked get advice");
 ok(
   /adviceRunFromQuery\(new URL\(request\.url\)\.searchParams, usageDay\(new Date\(now\)\)\)/.test(adviceRoute) &&
-    /writeAdvice\(clinicId, month, \{ force, verdict, now \}\)/.test(adviceRoute),
-  "each clinic gets the months of the Cairo day (or the one asked for)",
+    /writeAdvice\(clinicId, month, \{ force, verdict, since, now \}\)/.test(adviceRoute),
+  "each clinic gets the Cairo day's one report (or the month asked for), with the week it belongs to",
 );
 ok(/status: 400/.test(adviceRoute), "a bad ?month= is a 400");
 ok(/isCronAuthorized\(request\)/.test(adviceRoute) && /requireSuperAdmin\(request\)/.test(adviceRoute), "cron secret, else a superadmin");
@@ -453,6 +491,6 @@ ok(/export const maxDuration = 300;/.test(adviceRoute) && /export const maxDurat
 ok(!/writeAdvice/.test(rebuildRoute), "the rebuild cron no longer writes advice");
 const crons = (JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as { crons: Array<{ path: string; schedule: string }> }).crons;
 eq(crons.find((c) => c.path === "/api/automation/marketing-analysis")?.schedule, "10 0 * * *", "the rebuild at 00:10 UTC");
-eq(crons.find((c) => c.path === "/api/automation/marketing-advice")?.schedule, "40 0 * * *", "the advice 30 minutes after it");
+eq(crons.find((c) => c.path === "/api/automation/marketing-advice")?.schedule, "40 0 * * *", "the advice job 30 minutes after it, every night: the retries need the other six");
 
 console.log(`marketingAdvice: ${checks} checks passed`);

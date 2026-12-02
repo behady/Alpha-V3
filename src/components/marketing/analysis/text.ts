@@ -5,6 +5,7 @@
  * The stored summary keeps names as they were recorded ("Meta ads", "Ad not known", "Gen"); only
  * this file turns them into the reader's language, so the nightly job never writes a translation.
  */
+import { MARKETING_REFRESH_CREDITS } from "@/lib/marketing/advicePrices";
 import { UNKNOWN_AD_KEY } from "@/lib/marketing/analysis";
 import type { AdPatient, Ladder, Slice } from "@/lib/marketing/analysisTypes";
 import { UNKNOWN_SOURCE } from "@/lib/marketing/people";
@@ -26,6 +27,11 @@ const en = {
   refreshUsed: "Refreshed today — next refresh tomorrow",
   subscriptionEnded: "The clinic's subscription has ended — refresh is off",
   refreshFailed: "Could not refresh — try again",
+  refreshPrice: `${MARKETING_REFRESH_CREDITS} credits`,
+  refreshConfirm: `Refresh now uses ${MARKETING_REFRESH_CREDITS} AI credits. The advice is rewritten every Saturday anyway. Continue?`,
+  refreshNoCredits: `Not enough AI credits — Refresh now needs ${MARKETING_REFRESH_CREDITS}`,
+  refreshCharged: `Done — ${MARKETING_REFRESH_CREDITS} AI credits used`,
+  refreshNotCharged: "Numbers updated. The advice was not rewritten, so no credits were used.",
   loading: "Loading…",
   loadFailed: "The analysis could not be loaded.",
   retry: "Try again",
@@ -46,7 +52,9 @@ const en = {
   actions: "What to do",
   warnings: "Warnings",
   advicePaused: "AI advice paused",
-  adviceNone: "No advice for this month yet — it is written overnight.",
+  adviceNoCredits: "Not enough AI credits for this week's advice",
+  adviceNone: "No advice for this month yet — a new report is written every Saturday.",
+  adviceWeekly: "New advice every Saturday",
   written: (when: string) => `Written ${when}`,
 
   // the charts
@@ -138,6 +146,11 @@ const ar: AnalysisText = {
   refreshUsed: "اتحدّث النهارده — التحديث الجاي بكرة",
   subscriptionEnded: "اشتراك العيادة انتهى — التحديث متوقف",
   refreshFailed: "التحديث ما نجحش — جرّب تاني",
+  refreshPrice: `${MARKETING_REFRESH_CREDITS} رصيد`,
+  refreshConfirm: `«حدّث دلوقتي» بيخصم ${MARKETING_REFRESH_CREDITS} من رصيد الذكاء الاصطناعي. النصايح بتتكتب من نفسها كل يوم سبت. تكمل؟`,
+  refreshNoCredits: `الرصيد مش كفاية — «حدّث دلوقتي» محتاج ${MARKETING_REFRESH_CREDITS} رصيد`,
+  refreshCharged: `تم — اتخصم ${MARKETING_REFRESH_CREDITS} رصيد`,
+  refreshNotCharged: "الأرقام اتحدّثت. النصايح ما اتكتبتش من جديد، فمفيش رصيد اتخصم.",
   loading: "بنحمّل…",
   loadFailed: "مقدرناش نحمّل التحليل.",
   retry: "جرّب تاني",
@@ -156,7 +169,9 @@ const ar: AnalysisText = {
   actions: "تعمل إيه",
   warnings: "تنبيهات",
   advicePaused: "نصايح الذكاء الاصطناعي متوقفة",
-  adviceNone: "لسه مفيش نصايح للشهر ده — بتتكتب بالليل.",
+  adviceNoCredits: "رصيد الذكاء الاصطناعي مش كفاية لنصايح الأسبوع ده",
+  adviceNone: "لسه مفيش نصايح للشهر ده — تقرير جديد بيتكتب كل يوم سبت.",
+  adviceWeekly: "نصايح جديدة كل يوم سبت",
   written: (when: string) => `اتكتبت ${when}`,
 
   ladderTitle: "الناس وصلوا لحد فين",
@@ -360,7 +375,16 @@ export function analysisBranch(branchCount: number, scopeBranchId: string): stri
   return branchCount <= 1 ? "" : scopeBranchId;
 }
 
-export type RefreshNote = "refreshedToday" | "subscriptionEnded" | "refreshFailed";
+export type RefreshNote =
+  | "refreshedToday"
+  | "subscriptionEnded"
+  | "refreshFailed"
+  | "refreshNoCredits"
+  | "refreshCharged"
+  | "refreshNotCharged";
+
+/** Refresh notes that report a problem (shown in the danger colour). */
+export const REFRESH_PROBLEMS: ReadonlySet<RefreshNote> = new Set(["refreshFailed", "refreshNoCredits"]);
 
 /**
  * Can Refresh be tapped, and does the "refreshed today" line show under it (Rulings 37 and 40)?

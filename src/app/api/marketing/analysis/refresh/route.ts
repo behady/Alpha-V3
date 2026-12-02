@@ -3,6 +3,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { reserveAdviceCredits } from "@/lib/marketing/adviceCredits";
+import { MARKETING_REFRESH_CREDITS } from "@/lib/marketing/advicePrices";
 import { REFRESH_ADVICE_CLIENT, writeAdvice } from "@/lib/marketing/adviceServer";
 import { ANALYSIS_COLLECTION, rebuildClinic, refreshStateDocId } from "@/lib/marketing/analysisServer";
 import { reportServerError } from "@/lib/server/reportError";
@@ -16,6 +18,11 @@ export const maxDuration = 300;
 /**
  * POST { clinicId, month } — "Refresh now": rebuild the last 12 months the way the nightly job does,
  * then rewrite the AI advice for the month on screen even if its numbers did not change.
+ *
+ * It costs the clinic 100 AI credits (MARKETING_REFRESH_CREDITS — priced high on purpose: the weekly
+ * report is the normal road). A clinic without that many left this month is refused with 402
+ * `no_credits` BEFORE anything runs, and its day is not used. The credits are taken only when new
+ * advice was really written; the reply's `credits` says how many (100 or 0).
  *
  * Once per clinic per Cairo day. The day is claimed FIRST, in a transaction on
  * `marketing_analysis/{clinicId}__state.refreshDay`, so two taps (or two people) cannot both run it;
@@ -48,6 +55,15 @@ export async function POST(request: Request) {
   const now = Date.now();
   const today = usageDay(new Date(now));
   const db = adminDb();
+
+  try {
+    if (!(await reserveAdviceCredits(clinicId, MARKETING_REFRESH_CREDITS, now)).ok) {
+      return NextResponse.json({ ok: false, error: "no_credits", credits: MARKETING_REFRESH_CREDITS }, { status: 402 });
+    }
+  } catch (error) {
+    reportServerError("[MarketingAnalysis] refresh credit check failed", error, { clinicId });
+    return NextResponse.json({ ok: false, error: "Could not refresh the marketing analysis" }, { status: 500 });
+  }
   const stateRef = db.collection(ANALYSIS_COLLECTION).doc(refreshStateDocId(clinicId));
 
   let claim: { used: true } | { used: false; previousDay: string | null };
@@ -68,9 +84,9 @@ export async function POST(request: Request) {
     const built = await rebuildClinic(clinicId, { months: MONTHS, now, write: true });
     // writeAdvice never throws: a failure keeps the last advice and is reported on its own.
     const advice = built.some((m) => m.month === month)
-      ? await writeAdvice(clinicId, month, { force: true, now, client: REFRESH_ADVICE_CLIENT })
+      ? await writeAdvice(clinicId, month, { force: true, now, client: REFRESH_ADVICE_CLIENT, credits: MARKETING_REFRESH_CREDITS })
       : null;
-    return NextResponse.json({ ok: true, months: built.length, advice });
+    return NextResponse.json({ ok: true, months: built.length, advice, credits: advice === "written" ? MARKETING_REFRESH_CREDITS : 0 });
   } catch (error) {
     reportServerError("[MarketingAnalysis] refresh failed", error, { clinicId, month });
     // Give the day back: nothing was rebuilt, so the button should work again.

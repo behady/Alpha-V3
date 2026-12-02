@@ -5,14 +5,20 @@
  * WHAT IS WRITTEN
  *   Only the fields `advice` and `advicePaused` of `marketing_analysis/{clinicId}__{YYYY-MM}`, with
  *   `update()` — the summary the nightly rebuild wrote is never touched, and a month with no doc gets
- *   none. Plus one `logAiCreditUsage` row per advice written (0 credits, its tokens recorded).
+ *   none. Plus, per advice written: its credits taken from the clinic's monthly AI credits, and one
+ *   `logAiCreditUsage` row (the credits and the tokens).
+ *
+ * WHAT IT COSTS THE CLINIC (advicePrices.ts)
+ *   One report a week, 50 credits; "Refresh now", 100. Charged only after the advice is stored.
  *
  * OUTCOMES (which one is decided by `nextAdviceStep`, before any call)
- *   written    new advice stored, `advicePaused` removed, the usage logged.
- *   unchanged  no call: the advice on the doc was written for these same numbers, or the month has
- *              nobody and no spend, or (`verdict`) last month's final verdict is already written.
- *   paused     no key (`no_key`), or the key was refused / the account is out of credit
- *              (`no_credit`): `advicePaused` set, the last advice kept.
+ *   written    new advice stored, `advicePaused` removed, the credits charged, the usage logged.
+ *   unchanged  no call: this week's report is already written, or the advice on the doc was written
+ *              for these same numbers, or the month has nobody and no spend, or (`verdict`) last
+ *              month's final verdict is already written.
+ *   paused     no key (`no_key`), the key was refused / the account is out of credit (`no_credit`),
+ *              or the clinic has too few AI credits left this month (`no_clinic_credits`):
+ *              `advicePaused` set, the last advice kept, nothing charged.
  *   failed     anything else — a refusal, an unreadable reply, a network or server error, no month
  *              doc: nothing written, the last advice kept, the error reported. Never throws.
  *
@@ -40,15 +46,12 @@ import {
   type AdvicePaused,
   type HistoryMonth,
 } from "./advice";
+import { reserveAdviceCredits } from "./adviceCredits";
+import { MARKETING_ADVICE_CREDITS } from "./advicePrices";
 import { ANALYSIS_COLLECTION, analysisDocId, monthsEndingAt } from "./analysisServer";
 import type { MonthAnalysis } from "./analysisTypes";
 
-/**
- * Credits per advice: priced from one real report (Asnany, November 2026) so it never costs more
- * than it charges. Not charged yet — each advice is logged at 0 credits (Ruling 53). This is the
- * price if the owner switches charging on.
- */
-export const MARKETING_ADVICE_CREDITS = 12;
+export { MARKETING_ADVICE_CREDITS, MARKETING_REFRESH_CREDITS } from "./advicePrices";
 export const DEFAULT_MARKETING_AI_MODEL = "claude-opus-5";
 
 export type AdviceOutcome = "written" | "unchanged" | "paused" | "failed";
@@ -57,24 +60,36 @@ type MonthDoc = MonthAnalysis & { advice?: Advice; advicePaused?: AdvicePaused }
 
 /**
  * One month for the advice job. `verdict`: last month's final verdict — asked even with the same
- * numbers, until advice written after the month ended exists. `force`: asked even with the same numbers.
+ * numbers, until advice written after the month ended exists. `force`: asked even with the same
+ * numbers. `since` (a Cairo day): the day this report week began — advice written on or after it is
+ * this week's report, so the month is left alone until next week.
  */
-export type AdviceMonth = { month: string; force: boolean; verdict: boolean };
+export type AdviceMonth = { month: string; force: boolean; verdict: boolean; since?: string };
 
-/** On days 1 to 3 of a month (Cairo) the job also writes last month's verdict, so a failed night is retried. */
-export const VERDICT_DAYS = 3;
+/** A report week that begins in a month's first 7 days gives its one report to last month's verdict. */
+export const VERDICT_WEEK_DAYS = 7;
+
+/** The Saturday on or before Cairo day `today` (YYYY-MM-DD): the clinic week, and the report week, start there. */
+export function reportWeekStart(today: string): string {
+  const day = new Date(`${today}T00:00:00Z`);
+  // getUTCDay: Sunday 0 … Saturday 6 → days since Saturday.
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 1) % 7));
+  return day.toISOString().slice(0, 10);
+}
 
 /**
- * The months the nightly advice job writes on Cairo day `today` (YYYY-MM-DD): this month, only when
- * its numbers changed; and on days 1–3, first, last month's final verdict.
+ * The ONE month the advice job may write on Cairo day `today` (YYYY-MM-DD) — one report a week.
+ *
+ * The job runs every night, but a report is written on the week's first night (Saturday) only; the
+ * other nights exist to retry a night that failed, was paused, or had no new numbers. A week that
+ * begins in a month's first 7 days writes last month's final verdict instead of a report on a month
+ * a few days old. Any other week writes the month its Saturday falls in.
  */
 export function adviceMonths(today: string): AdviceMonth[] {
-  const month = today.slice(0, 7);
-  const day = Number(today.slice(8, 10));
-  const months: AdviceMonth[] = [];
-  if (day >= 1 && day <= VERDICT_DAYS) months.push({ month: monthsEndingAt(month, 2)[0], force: false, verdict: true });
-  months.push({ month, force: false, verdict: false });
-  return months;
+  const weekStart = reportWeekStart(today);
+  const month = weekStart.slice(0, 7);
+  if (Number(weekStart.slice(8, 10)) <= VERDICT_WEEK_DAYS) return [{ month: monthsEndingAt(month, 2)[0], force: false, verdict: true }];
+  return [{ month, force: false, verdict: false, since: weekStart }];
 }
 
 /**
@@ -99,9 +114,9 @@ export function monthEndMs(month: string): number {
   return cairoInstant(nextMonthStart(month), "00:00").getTime();
 }
 
-export type AdviceStep = "nothing_to_advise" | "verdict_done" | "no_key" | "same_numbers" | "ask";
+export type AdviceStep = "nothing_to_advise" | "verdict_done" | "week_done" | "no_key" | "same_numbers" | "ask";
 
-/** What writeAdvice does with a month, decided before any paid call. */
+/** What writeAdvice does with a month, decided before any paid call. `since`: the report week's first instant. */
 export function nextAdviceStep(a: {
   month: string;
   stored: Pick<Advice, "inputHash" | "writtenAt"> | undefined;
@@ -110,9 +125,11 @@ export function nextAdviceStep(a: {
   hasKey: boolean;
   force: boolean;
   verdict: boolean;
+  since?: number;
 }): AdviceStep {
   if (nothingToAdvise(a.input)) return "nothing_to_advise";
   if (a.verdict && a.stored && a.stored.writtenAt >= monthEndMs(a.month)) return "verdict_done";
+  if (a.since !== undefined && a.stored && a.stored.writtenAt >= a.since) return "week_done";
   if (!a.hasKey) return "no_key";
   if (!a.force && !a.verdict && a.stored?.inputHash === a.inputHash) return "same_numbers";
   return "ask";
@@ -166,13 +183,17 @@ export const NIGHTLY_ADVICE_CLIENT: AdviceClient = { timeout: 180_000, maxRetrie
 /** "Refresh now" runs inside a 300 s request, after a 12-month rebuild (Ruling 55). */
 export const REFRESH_ADVICE_CLIENT: AdviceClient = { timeout: 120_000, maxRetries: 1 };
 
-/** `client`: the call's wait and retries — the nightly ones when not given. */
-type WriteOptions = { force?: boolean; verdict?: boolean; now: number; client?: AdviceClient };
+/**
+ * `client`: the call's wait and retries — the nightly ones when not given. `since`: see AdviceMonth.
+ * `credits`: what a written advice costs the clinic — the weekly price when not given.
+ */
+type WriteOptions = { force?: boolean; verdict?: boolean; since?: string; now: number; client?: AdviceClient; credits?: number };
 
 /**
  * Writes the AI advice for `month` (YYYY-MM) of one clinic. Asks Claude only when the numbers
  * changed since the advice on the doc was written, with `force`, or (`verdict`) while no advice
- * written after the month ended exists. `now` decides today (Cairo) and is the advice's `writtenAt`.
+ * written after the month ended exists — and never twice in one report week (`since`), nor when the
+ * clinic has too few AI credits left. `now` decides today (Cairo) and is the advice's `writtenAt`.
  */
 export async function writeAdvice(clinicId: string, month: string, opts: WriteOptions): Promise<AdviceOutcome> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim() || "";
@@ -207,8 +228,9 @@ async function advise(clinicId: string, month: string, opts: WriteOptions, apiKe
     hasKey: Boolean(apiKey),
     force: opts.force === true,
     verdict: opts.verdict === true,
+    since: opts.since ? cairoInstant(opts.since, "00:00").getTime() : undefined,
   });
-  if (step === "nothing_to_advise" || step === "verdict_done") return "unchanged";
+  if (step === "nothing_to_advise" || step === "verdict_done" || step === "week_done") return "unchanged";
   if (step === "no_key") {
     await pause(snap, doc, "no_key");
     return "paused";
@@ -217,6 +239,14 @@ async function advise(clinicId: string, month: string, opts: WriteOptions, apiKe
     // The advice on the doc is for these very numbers, so a pause noted on an earlier night no longer applies.
     if (doc.advicePaused !== undefined) await snap.ref.update({ advicePaused: FieldValue.delete() });
     return "unchanged";
+  }
+
+  // The clinic pays in AI credits: no room this month, no call. Tried again the next night.
+  const credits = opts.credits ?? MARKETING_ADVICE_CREDITS;
+  const reserved = await reserveAdviceCredits(clinicId, credits, opts.now);
+  if (!reserved.ok) {
+    await pause(snap, doc, "no_clinic_credits");
+    return "paused";
   }
 
   const model = process.env.MARKETING_AI_MODEL?.trim() || DEFAULT_MARKETING_AI_MODEL;
@@ -239,10 +269,12 @@ async function advise(clinicId: string, month: string, opts: WriteOptions, apiKe
 
   const advice: Advice = { ...items, model: message.model, writtenAt: opts.now, inputHash };
   await snap.ref.update({ advice, advicePaused: FieldValue.delete() });
+  // Charged only now, with the advice stored: the clinic never pays for advice it did not get.
+  await reserved.charge();
   await logAiCreditUsage({
     clinicId,
     feature: "marketing_analysis",
-    credits: 0,
+    credits,
     detail: month,
     usage: tokenUsage(message),
   });

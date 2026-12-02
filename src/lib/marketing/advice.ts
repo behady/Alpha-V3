@@ -28,7 +28,7 @@ export type Advice = {
 };
 
 /** Stored on the month doc as `advicePaused` while the advice cannot be written. */
-export type AdvicePaused = "no_key" | "no_credit";
+export type AdvicePaused = "no_key" | "no_credit" | "no_clinic_credits";
 
 /** An ad's people below this, or its days running below `TOO_EARLY_DAYS`: too early to judge. */
 export const TOO_EARLY_PEOPLE = 20;

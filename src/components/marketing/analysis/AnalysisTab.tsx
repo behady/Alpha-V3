@@ -38,6 +38,7 @@ import {
   previousTotals,
   rateMissing,
   refreshButton,
+  REFRESH_PROBLEMS,
   shiftMonth,
 } from "./text";
 
@@ -119,13 +120,18 @@ export default function AnalysisTab({
   const failed = current !== null && current.data === null;
 
   const runRefresh = async () => {
+    // It costs the clinic credits: said, and agreed to, before anything runs.
+    if (!window.confirm(t.refreshConfirm)) return;
     const at = view;
     const note = (n: RefreshNote) => setNoteFor({ view: at, note: n });
     setRefreshing(true);
     setNoteFor(null);
     try {
       const { status, json } = await api("/api/marketing/analysis/refresh", { method: "POST", body: { clinicId, month } });
-      if (status === 200 && json.ok === true) setReloads((n) => n + 1);
+      if (status === 200 && json.ok === true) {
+        note(Number(json.credits) > 0 ? "refreshCharged" : "refreshNotCharged");
+        setReloads((n) => n + 1);
+      } else if (status === 402) note("refreshNoCredits");
       else if (status === 429) {
         note("refreshedToday");
         setReloads((n) => n + 1);
@@ -209,6 +215,7 @@ export default function AnalysisTab({
                 className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 font-black text-ink-body transition-colors hover:text-ink disabled:opacity-40 max-lg:min-h-10"
               >
                 <RefreshCw size={13} /> {t.refresh}
+                <span className="font-semibold text-ink-muted">· {t.refreshPrice}</span>
               </button>
             )}
           </div>
@@ -222,7 +229,7 @@ export default function AnalysisTab({
       </header>
 
       {refreshNote && (
-        <p className={`text-[12.5px] font-semibold ${refreshNote === "refreshFailed" ? "text-danger" : "text-ink-muted"}`}>{t[refreshNote]}</p>
+        <p className={`text-[12.5px] font-semibold ${REFRESH_PROBLEMS.has(refreshNote) ? "text-danger" : "text-ink-muted"}`}>{t[refreshNote]}</p>
       )}
 
       {!data ? (
@@ -308,7 +315,7 @@ function AnalysisBody({
         />
         {branchSelected && <p className="px-1 text-[11.5px] font-medium text-ink-faint">{t.branchCost}</p>}
       </div>
-      <AdviceCard advice={data.advice} paused={data.advicePaused !== null} isAr={isAr} />
+      <AdviceCard advice={data.advice} paused={data.advicePaused} isAr={isAr} />
       <AnalysisCharts
         slice={slice}
         history={data.history}

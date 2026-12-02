@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import {
   ANALYSIS_TEXT,
+  REFRESH_PROBLEMS,
   UNKNOWN_SOURCE_WARN_PCT,
   type RefreshNote,
   analysisBranch,
@@ -61,6 +62,13 @@ const slice = (over: Partial<Slice> = {}): Slice => ({ ...emptySlice(), ...over 
   // Ruling 37: a Refresh already used today says so in words, visible on a phone.
   eq(ANALYSIS_TEXT.ar.refreshUsed, "اتحدّث النهارده — التحديث الجاي بكرة", "used today, in Arabic");
   eq(ANALYSIS_TEXT.en.refreshUsed, "Refreshed today — next refresh tomorrow", "used today, in English");
+  // Owner's decision, 2 Dec 2026: Refresh now costs 100 credits, and says so before it runs.
+  eq(ANALYSIS_TEXT.en.refreshPrice, "100 credits", "the price sits on the button, in English");
+  eq(ANALYSIS_TEXT.ar.refreshPrice, "100 رصيد", "and in Arabic");
+  ok(ANALYSIS_TEXT.en.refreshConfirm.includes("100 AI credits") && ANALYSIS_TEXT.en.refreshConfirm.includes("every Saturday"), "the confirm names the price and the free weekly report");
+  ok(ANALYSIS_TEXT.ar.refreshConfirm.includes("100") && ANALYSIS_TEXT.ar.refreshConfirm.includes("كل يوم سبت"), "the Arabic confirm too");
+  eq(ANALYSIS_TEXT.en.adviceWeekly, "New advice every Saturday", "the advice box says when the next report comes");
+  eq([...REFRESH_PROBLEMS].sort(), ["refreshFailed", "refreshNoCredits"], "a failed refresh and too few credits are the two problems");
 }
 
 // --- 2. Names: sources, the "Ad not known" line, teeth, steps ------------------------------------

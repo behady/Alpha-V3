@@ -274,3 +274,24 @@ Arabic and English throughout; Arabic is the default for Egyptian clinics.
 - Meta auto-publishing, ad creation, budget changes — Alpha stays read-only.
 - Google Ads / TikTok spend import (hand-typed spend covers them).
 - Changing the Reports → Marketing tabs.
+
+## Amendment — 2 December 2026 (owner's decisions, after the build)
+
+These replace §9 "When it runs" and "Metering", and the refresh line in §8.
+
+- **One report a week, 50 AI credits.** The advice job still runs every night, but writes at most one
+  report per clinic per week, on the week's first night, so it is there on **Saturday morning**
+  (the report week starts on Saturday, Cairo). The other nights only retry a clinic whose night
+  failed, was paused, or had no new numbers. A week with no new numbers writes nothing and costs
+  nothing.
+- **Month end.** A week that begins in a month's first 7 days writes last month's final verdict
+  instead of a report on the new month — still one report that week.
+- **"Refresh now" costs 100 AI credits** — priced high on purpose, so it is used rarely. The page
+  shows the price on the button and asks to confirm. Still once per clinic per day. A clinic without
+  100 credits left is refused before anything runs, and its day is not used.
+- **Charging rule.** Credits come from the clinic's monthly AI credits (`ai_usage/{YYYY-MM}`), the
+  pool the WhatsApp bot uses. Reserved before the call, charged only after the advice is stored.
+  A clinic with too few credits gets no report: the box keeps the last advice and says so
+  (`advicePaused: "no_clinic_credits"`). A clinic with no monthly limit (0) is never refused — the
+  x-ray reading's rule.
+- A forced run from Superadmin (`?clinicId=&month=&force=1`) charges the weekly 50.

@@ -15,9 +15,12 @@ export const maxDuration = 300;
  * Nightly (~02:40 Cairo, 30 minutes after the marketing analysis rebuild): Claude's advice on the
  * month summaries that rebuild wrote.
  *
- * For every active clinic with the marketing add-on unlocked (`clinicHasFeature(…, "marketingText")`,
- * the page's own rule): this month's advice when its numbers changed, and on days 1–3 (Cairo) first
- * last month's final verdict, until one written after that month ended exists. One advice takes
+ * ONE REPORT A WEEK, 50 AI credits (owner's decision, 2 Dec 2026). The job still runs every night,
+ * but for every active clinic with the marketing add-on unlocked (`clinicHasFeature(…,
+ * "marketingText")`, the page's own rule) it writes at most one report per week — on the week's
+ * first night, so it is there on Saturday morning. The other nights only retry a clinic whose night
+ * failed, was paused, had no new numbers, or did not fit in the 300 s. A week that begins in a
+ * month's first 7 days writes last month's final verdict instead (`adviceMonths`). One advice takes
  * Claude 30–60 s, so clinics run 3 at a time.
  *
  * `?clinicId=` runs one clinic only; `?clinicId=…&month=YYYY-MM&force=1` redoes that one month.
@@ -48,7 +51,7 @@ async function adviseClinic(clinicId: string, months: AdviceMonth[], now: number
     result.unlocked = await clinicHasFeature(clinicId, "marketingText");
     if (!result.unlocked) return result;
     // One after another: last month's verdict goes first. writeAdvice reports its own errors.
-    for (const { month, force, verdict } of months) result.advice[month] = await writeAdvice(clinicId, month, { force, verdict, now });
+    for (const { month, force, verdict, since } of months) result.advice[month] = await writeAdvice(clinicId, month, { force, verdict, since, now });
   } catch (error) {
     reportServerError("Marketing advice failed:", error, { clinicId });
     result.error = error instanceof Error ? error.message : "Unknown error";
