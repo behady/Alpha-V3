@@ -24,8 +24,11 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import { LOCATIONS_DOC, parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
+import { usePricingPolicy } from "@/lib/usePricingPolicy";
+import { priceSheetTabs } from "@/lib/priceSheetTabs";
+import { priceSheetExport } from "@/lib/priceSheetExport";
+import { DENTAL_CATEGORIES, categoryLabel, categoryOf, suggestCategory } from "@/lib/dentalIcons";
 import {
-  DEFAULT_PRICE_LIST,
   DISCOUNTS_DOC,
   PRICE_LISTS_DOC,
   STANDARD_LIST_ID,
@@ -39,7 +42,7 @@ type SheetDialog = "listSettings" | "newList" | "discounts";
 
 export default function PricesHost() {
   const { language, isRTL } = useLanguage();
-  const { confirm } = useUI();
+  const { confirm, showToast } = useUI();
   const ar = language === "ar";
 
   const [currency, setCurrency] = useState("EGP");
@@ -85,13 +88,11 @@ export default function PricesHost() {
   /**
    * Clinic prices, then the lists in use, then the stopped ones (still reachable, so a stopped list
    * can be looked at or started again). A clinic whose stored lists somehow lack Standard still gets
-   * its clinic tab: the clinic price is the `price` field, and it exists either way.
+   * its clinic tab: the clinic price is the `price` field, and it exists either way. The retired
+   * leftover of an approval-paper insurer (MetLife, AXA…) gets no tab: see priceSheetTabs.
    */
-  const tabs = useMemo(() => {
-    const standard = lists.find((l) => l.id === STANDARD_LIST_ID) ?? DEFAULT_PRICE_LIST;
-    const others = lists.filter((l) => l.id !== STANDARD_LIST_ID);
-    return [standard, ...others.filter((l) => l.active), ...others.filter((l) => !l.active)];
-  }, [lists]);
+  const { payers } = usePricingPolicy();
+  const tabs = useMemo(() => priceSheetTabs(lists, payers), [lists, payers]);
 
   // Escape closes the settings / discount-rules window (the new-list window has its own close).
   useEffect(() => {
@@ -125,6 +126,37 @@ export default function PricesHost() {
   };
 
   const tabLabel = (l: PriceList) => (l.id === STANDARD_LIST_ID ? (ar ? "أسعار العيادة" : "Clinic prices") : ar && l.nameAr ? l.nameAr : l.name);
+
+  /**
+   * "Download Excel": every list in use as one file, a sheet per list, in the order of the tabs and
+   * grouped by category like the sheet on screen. Built in the browser; nothing is sent anywhere.
+   */
+  const downloadExcel = async () => {
+    try {
+      const XLSX = await import("xlsx");
+      const categoryKey = (s: { category?: string; name: string }) => s.category || suggestCategory(s.name);
+      const order = (s: { category?: string; name: string }) => DENTAL_CATEGORIES.findIndex((c) => c.key === categoryOf(categoryKey(s)).key);
+      const sorted = [...services].sort((a, b) => order(a) - order(b));
+      const sheets = priceSheetExport(sorted, tabs.filter((l) => l.active), {
+        ar,
+        labels: ar
+          ? { treatment: "العلاج", category: "الفئة", price: `السعر (${currency})`, note: "ملاحظة", sameAsClinic: "زي العيادة", clinicPrices: "أسعار العيادة" }
+          : { treatment: "Treatment", category: "Category", price: `Price (${currency})`, note: "Note", sameAsClinic: "Same as clinic", clinicPrices: "Clinic prices" },
+        categoryName: (s) => categoryLabel(categoryKey(s), language),
+      });
+      const book = XLSX.utils.book_new();
+      if (ar) book.Workbook = { Views: [{ RTL: true }] };
+      for (const sheet of sheets) {
+        const ws = XLSX.utils.aoa_to_sheet(sheet.rows);
+        ws["!cols"] = [{ wch: 36 }, { wch: 22 }, { wch: 14 }, { wch: 16 }];
+        XLSX.utils.book_append_sheet(book, ws, sheet.name);
+      }
+      XLSX.writeFile(book, `prices-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (error) {
+      console.error("price sheet download failed", error);
+      showToast(ar ? "الملف ماتحمّلش. جرّب تاني." : "The file could not be downloaded. Try again.", "error");
+    }
+  };
 
   const dialogTitle =
     dialog === "discounts"
@@ -178,6 +210,7 @@ export default function PricesHost() {
         list={active}
         currency={currency}
         onDirtyChange={onDirtyChange}
+        onDownload={() => void downloadExcel()}
         onOpenListSettings={() => setDialog("listSettings")}
         onOpenDiscounts={active.id === STANDARD_LIST_ID ? () => setDialog("discounts") : undefined}
       />
