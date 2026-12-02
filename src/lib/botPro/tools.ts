@@ -16,11 +16,15 @@ import { SchemaType, type FunctionDeclaration } from "@google/generative-ai";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import type { ProPerson } from "./person";
 
-/** Same 11 actions as the responseSchema enum of the standard brain (copied, not imported). */
+/**
+ * The 11 actions of the standard brain's responseSchema enum (copied, not imported), plus
+ * book_for_other: an appointment for a second person the patient is bringing along.
+ */
 export const PRO_REPLY_ACTIONS = [
   "answer",
   "open_booking",
   "book_slot",
+  "book_for_other",
   "reschedule",
   "cancel",
   "late",

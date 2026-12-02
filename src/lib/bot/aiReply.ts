@@ -105,6 +105,8 @@ export type AiReplyResult =
       text: string;
       /** Sales mode: the model judged the patient ready; the caller opens the booking lists. */
       openBooking?: boolean;
+      /** Pro brain: the appointment is for another person the patient is bringing; the caller asks for that person's name. */
+      forOther?: boolean;
       /** Sales mode: the service the patient is interested in, as the model read it. */
       interest?: string;
       /** The patient closed the subject without booking — too far, busy, not interested. Nothing automated should chase them. */

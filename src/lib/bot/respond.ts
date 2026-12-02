@@ -1916,7 +1916,7 @@ ${askName}` : askName;
           pending = { date: slotDate, times: [slotTime], doctor: slotDoctor, treatment: ctx.serviceMatch || aiInterest || conversation.lastInterest };
           reason = "ai_ask_name_slot";
         }
-      } else if (ai.kind === "answer" && (ai.openBooking || ai.bookSlot) && ctx.relative && ctx.canOfferBooking) {
+      } else if (ai.kind === "answer" && (((ai.openBooking || ai.bookSlot) && ctx.relative) || ai.forOther) && ctx.canOfferBooking) {
         /*
          * "عايز أحجز لمراتي" — the booking belongs to somebody else.
          *
@@ -1924,6 +1924,9 @@ ${askName}` : askName;
          * unreachable, so a wife's or a child's appointment was written on the sender's own
          * record and the desk saw the wrong patient in the chair. The model's own sentence still
          * carries the conversation; the name question is added to it.
+         *
+         * The Pro brain says so itself (`forOther`): the second person may have been named two
+         * messages ago ("ينفع أجيب بنت خالتي؟" … "أيوه احجزلها"), where no keyword sits in this one.
          */
         const intro = ai.text.trim();
         aiExchange = { q: act.question, a: intro };

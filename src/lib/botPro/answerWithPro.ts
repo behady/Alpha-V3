@@ -26,7 +26,7 @@ import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
 import { dossierLines } from "@/lib/bot/patientDossier";
 import { branchNumbersOf } from "@/lib/bot/ownerRules";
-import { asksForExtra, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
+import { asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
 import { allowedNumbers, checkReply, wantsArabicOnly, wrongScript, type Violation } from "./checks";
 import type { ProAppointment } from "./person";
 import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
@@ -48,7 +48,7 @@ const MAX_ROUNDS = 4;
 /** Slots that may be offered and booked by id in one turn (same cap as find_slots). */
 const MAX_SHOWN = 8;
 /** Actions whose text the patient reads as the clinic's answer (the rest hand off). */
-const SPOKEN = new Set(["answer", "open_booking", "book_slot", "reschedule", "cancel", "late", "suggest_medicine"]);
+const SPOKEN = new Set(["answer", "open_booking", "book_slot", "book_for_other", "reschedule", "cancel", "late", "suggest_medicine"]);
 
 export type ProReplyResult = AiReplyResult & { slotsShown?: Array<{ key: string; label: string }> };
 
@@ -295,6 +295,10 @@ const untoldNote = (upcoming: ProAppointment[], hideDoctor = false) =>
 const REMIND_FIRST_NOTE =
   "(ملاحظة من النظام: الرد ده متبعتش. انت عرضت ميعاد جديد من غير ما تقول للمريض إن عنده ميعاد محجوز بالفعل. ابدأ ردك بميعاده — اليوم والتاريخ والساعة — واسأله عايز ميعاد زيادة ولا يغيّر ميعاده.)";
 
+const NO_OTHER_PERSON_NOTE =
+  "(ملاحظة من النظام: book_for_other بس لما المريض نفسه يقول إن الميعاد لحد تاني جاي معاه أو من طرفه. هنا مقالش كده. لو الحجز ليه هو: book_slot أو open_booking. لو مش واضح الحجز لمين: اسأله في reply عادي.)";
+const OWN_FIRST_NOTE =
+  "(ملاحظة من النظام: المريض ده لسه ملوش ملف عندنا وكان بيختار ميعاد لنفسه، فميعاده هو يتسجّل الأول. لو اختار ميعاده فعلاً في رسالته: book_slot بيه. لو لسه مختارش: رد بـ answer تسأله يختار واحد من الميعادين اللي اتعرضوا عليه — متختارش انت مكانه. في الحالتين قوله إنك هتحجز للشخص التاني بعدها على طول، ومتقولش إن ميعاد التاني اتحجز ولا إن الاستقبال هيكلمه. بس لو المريض قال صراحةً إن الميعاد للشخص التاني بس: كرر book_for_other.)";
 const UNSEEN_SLOT_NOTE =
   "(ملاحظة من النظام: الحجز ده متعملش. الميعاد ده المريض لسه مشافوش ومقالش ساعته، فمينفعش يتحجز من غير اختياره. ابعت action answer تعرض عليه ميعادين من اللي find_slots رجّعتهم واستنى رده.)";
 
@@ -446,6 +450,8 @@ async function runTurn(
   let corrected = false;
   let warnedBooked = false;
   let warnedUnseen = false;
+  let warnedOther = false;
+  let warnedOwnFirst = false;
   let warnedRemind = false;
   let rechecked = false;
   let dropBooking = false;
@@ -534,6 +540,28 @@ async function runTurn(
       }
     }
 
+    // An appointment for a second person asks for a new name and opens a new file on this phone,
+    // so the model's word is not enough: the patient's own words must speak of somebody else.
+    // Without that it stays what it was before this action existed, the desk's.
+    if (r.action === "book_for_other") {
+      if (!canBook) return { kind: "handoff", topic: "other" };
+      if (!mentionsAnotherPerson(question, ctx.thread)) {
+        if (warnedOther || round >= MAX_ROUNDS) return { kind: "handoff", topic: "other" };
+        warnedOther = true;
+        respond({ rejected: true, note: NO_OTHER_PERSON_NOTE });
+        continue;
+      }
+      // A stranger still choosing their own time goes first. The other person, registered before
+      // them, would be the only name on this phone, and the sender's own booking a minute later
+      // would be written under it. Asked once: "it is only for her" is a fair answer.
+      const senderUnfiled = !person.patientId && person.family.length === 0 && !person.degraded;
+      if (senderUnfiled && offeredBefore.size > 0 && !warnedOwnFirst && round < MAX_ROUNDS) {
+        warnedOwnFirst = true;
+        respond({ rejected: true, note: OWN_FIRST_NOTE });
+        continue;
+      }
+    }
+
     // Any upcoming visit on the number, whoever's it is. A degraded read is not "none" but is not
     // "booked" either: the booking writer re-checks the slot itself. Opening the booking menu is
     // the same new booking, so it follows the same rule; once dropped, the text is still sent.
@@ -616,14 +644,17 @@ function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: bo
   const chosen = shown.get(r.slotId) ?? [...shown.values()].find((s) => s.key === r.slotId);
   const bookSlot = r.action === "book_slot" && canBook && !dropBooking && chosen ? chosen.key : undefined;
   const openBooking = canBook && !dropBooking && (r.action === "open_booking" || (r.action === "book_slot" && !bookSlot));
+  // The loop let it through only with canBook and a second person named by the patient.
+  const forOther = r.action === "book_for_other" && canBook;
   const medicineId = r.action === "suggest_medicine" && (args.medicines || []).some((m) => m.id === r.medicineId) ? r.medicineId : undefined;
   const sendMedia = (args.media || []).some((m) => m.id === r.sendMedia) ? r.sendMedia : undefined;
-  if (!text && !openBooking && !bookSlot && !reschedule && !appointmentChange && !medicineId) return { kind: "handoff", topic: "other" };
+  if (!text && !openBooking && !forOther && !bookSlot && !reschedule && !appointmentChange && !medicineId) return { kind: "handoff", topic: "other" };
   const interest = r.interest.slice(0, 60);
   return {
     kind: "answer",
     text: text || AI_DEFAULT_ACK,
     ...(openBooking ? { openBooking } : {}),
+    ...(forOther ? { forOther } : {}),
     ...(interest ? { interest } : {}),
     ...(bookSlot ? { bookSlot } : {}),
     ...(sendMedia ? { sendMedia } : {}),

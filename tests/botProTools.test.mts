@@ -176,9 +176,10 @@ await test("unknown tool and reply are not executed", async () => {
   assert.deepEqual(await runTool("reply", { action: "answer", reply: "hi" }, env), { error: "reply_is_final" });
 });
 
-await test("declarations: four tools, reply action enum has the 11 actions", () => {
+await test("declarations: four tools, reply action enum has the 12 actions (the standard 11 + book_for_other)", () => {
   assert.deepEqual(PRO_TOOL_DECLARATIONS.map((d) => d.name), ["find_slots", "get_patient_file", "get_price", "reply"]);
-  assert.equal(PRO_REPLY_ACTIONS.length, 11);
+  assert.equal(PRO_REPLY_ACTIONS.length, 12);
+  assert.ok((PRO_REPLY_ACTIONS as readonly string[]).includes("book_for_other"));
   const reply = PRO_TOOL_DECLARATIONS.find((d) => d.name === "reply")!;
   const action = (reply.parameters as unknown as { properties: { action: { enum: string[] } } }).properties.action;
   assert.deepEqual(action.enum, [...PRO_REPLY_ACTIONS]);

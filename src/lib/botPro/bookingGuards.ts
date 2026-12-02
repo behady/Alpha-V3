@@ -8,6 +8,10 @@
  *   - Has the patient seen, or named, the time being booked? "الأول" answered to a message that
  *     offered no times was booked into the first row of a list the patient never read.
  *
+ *   - Did the patient speak of a second person at all? A booking "for someone else" asks for a
+ *     new name and opens a new file on this phone; a model that picks it for the writer himself
+ *     would give a known patient a second file.
+ *
  * Pure functions of text: no model, no Firestore.
  *
  * Run: npm run test:pro-answer
@@ -55,6 +59,45 @@ const WANTS_EXTRA = /زياد|اضافي|كمان|extra|additional|another/;
 
 /** The patient's own message asks for one more appointment in so many words. */
 export const asksForExtra = (question: string): boolean => WANTS_EXTRA.test(fold(question));
+
+/**
+ * Somebody else, as a patient writes them: family, a friend, "someone with me". Whole words after
+ * the attached و / ل / ب / ال are taken off, so "لاختي" and "واختي" count and "بنتظر" does not.
+ */
+const OTHER_PEOPLE = new Set(
+  [
+    "مراتي", "زوجتي", "جوزي", "زوجي", "ابني", "بنتي", "ولدي", "اولادي", "ولادي", "عيالي", "طفلي", "طفلتي",
+    "اخويا", "اخي", "اختي", "اخواتي", "امي", "ماما", "مامتي", "والدتي", "ابويا", "بابا", "والدي",
+    "جدي", "جدتي", "خالي", "خالتي", "عمي", "عمتي", "حماتي", "حمايا", "خطيبتي", "خطيبي",
+    "صاحبي", "صاحبتي", "صديقي", "صديقتي", "قريبي", "قريبتي", "زميلي", "زميلتي", "جاري", "جارتي",
+    "wife", "husband", "son", "daughter", "kid", "kids", "mother", "mom", "father", "dad", "sister", "brother", "friend", "fiancee", "fiance",
+  ].map(fold)
+);
+/** Said in more than one word. Folded; matched as written. */
+const OTHER_PHRASES = [
+  "حد معايا", "معايا حد", "حد تاني", "شخص تاني", "واحد تاني", "واحده تانيه", "احنا الاتنين", "لينا احنا",
+  "هي كمان", "هو كمان", "ليا وليها", "ليا وليه", "بنت خال", "ابن خال", "بنت عم", "ابن عم", "اجيب", "هجيب", "جايب معايا",
+  "with me", "both of us", "two of us", "someone else",
+].map(fold);
+
+/** "ولبنتي" as "ولبنتي", "لبنتي", "بنتي": the word, then without the joined و/ف, then without ل/ال/ب. */
+function forms(word: string): string[] {
+  const noAnd = word.replace(/^[وف]/, "");
+  const strip = (w: string) => w.replace(/^(?:لل|ال|ل|ب)/, "");
+  return [word, noAnd, strip(word), strip(noAnd)];
+}
+
+function namesAnotherPerson(text: string): boolean {
+  const t = fold(text);
+  if (OTHER_PHRASES.some((p) => t.includes(p))) return true;
+  return t.split(/[^\p{L}]+/u).some((w) => !!w && forms(w).some((f) => OTHER_PEOPLE.has(f)));
+}
+
+/** The patient's own words, in this message or earlier in the chat, speak of a second person. */
+export function mentionsAnotherPerson(question: string, thread: AiThreadLine[]): boolean {
+  if (namesAnotherPerson(question)) return true;
+  return thread.filter((l) => l.author === "patient").slice(-10).some((l) => namesAnotherPerson(l.text || ""));
+}
 
 /** The hour as Egyptians write it in words, folded. "ست" is left out: it is also "lady". */
 const HOUR_WORDS: Record<number, string[]> = {

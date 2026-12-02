@@ -14,7 +14,7 @@ import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { EMPTY_LAYER } from "../src/lib/botPro/layer";
 import { proRulebook } from "../src/lib/botPro/proPrompt";
-import { asksForExtra, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
+import { asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
 import { petNames, withoutPetNames } from "../src/lib/botPro/tone";
 
 async function test(name: string, fn: () => Promise<void> | void) {
@@ -869,4 +869,95 @@ ${s.halves!.rest}`, s.system, "cached or not, the model reads the same words");
   assert.equal(seen[0].halves!.rulebook, seen[1].halves!.rulebook);
   assert.ok(seen[1].halves!.rest.includes("عيادة تانية خالص"));
   assert.ok(!seen[1].halves!.rulebook.includes("عيادة تانية خالص"));
+});
+
+await test("a second person in the patient's own words: family, a friend, someone with me; never a look-alike word", () => {
+  assert.equal(mentionsAnotherPerson("ينفع اجيب بنت خالت اختي؟", []), true);
+  assert.equal(mentionsAnotherPerson("عايز احجز لبنتي", []), true);
+  assert.equal(mentionsAnotherPerson("ليا انا وبنتي", []), true);
+  assert.equal(mentionsAnotherPerson("ولمراتي كمان", []), true);
+  assert.equal(mentionsAnotherPerson("معايا حد محتاج كشف", []), true);
+  assert.equal(mentionsAnotherPerson("can you book my wife too", []), true);
+  // Said two messages ago: "أيوه احجزلها" carries no such word itself.
+  assert.equal(mentionsAnotherPerson("ايوه احجزلها", [{ author: "patient", text: "ينفع اجيب صاحبي؟" }, { author: "bot", text: "تنورونا" }]), true);
+  // The clinic's side saying it is not the patient saying it.
+  assert.equal(mentionsAnotherPerson("ايوه", [{ author: "bot", text: "تحب أحجز لبنتك كمان؟" }]), false);
+  assert.equal(mentionsAnotherPerson("عايز احجز تنضيف الساعة 5", []), false);
+  assert.equal(mentionsAnotherPerson("بنتظر الميعاد", []), false);
+  assert.equal(mentionsAnotherPerson("انا مستني من امبارح", []), false);
+});
+
+await test("book_for_other with a second person named: the caller is told to ask whose name, nothing is booked", async () => {
+  const model = fakeModel([reply({ action: "book_for_other", reply: "تنورونا، هحجزلها حالاً" })]);
+  const thread = [{ author: "patient" as const, text: "ينفع اجيب بنت خالتي؟" }, { author: "bot" as const, text: "تنورونا طبعاً" }];
+  const r = await answerWithPro(args({ question: "ايوه احجزلها ميعاد" }), { model, context: makeContext({ thread }), sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind !== "answer") return;
+  assert.equal(r.forOther, true);
+  assert.equal(r.bookSlot, undefined);
+  assert.ok(!r.openBooking);
+  assert.equal(r.text, "تنورونا، هحجزلها حالاً");
+  assert.equal(model.calls.length, 1);
+});
+
+await test("book_for_other does not trip the already-booked guard: the sender's own visit is not the other person's", async () => {
+  const p = person({ upcoming: [appt()] });
+  const model = fakeModel([reply({ action: "book_for_other", reply: "تمام" })]);
+  const r = await answerWithPro(args({ question: "عايز احجز لمراتي كمان" }), { model, context: makeContext({ person: p }), sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.forOther, true);
+  assert.equal(model.calls.length, 1);
+});
+
+await test("book_for_other when the patient named nobody else: sent back once, then the desk; never a new file", async () => {
+  const corrected = fakeModel([
+    reply({ action: "book_for_other", reply: "تمام" }),
+    reply({ action: "open_booking", reply: "تمام، اختار اليوم" }),
+  ]);
+  const r = await answerWithPro(args(), { model: corrected, context: makeContext(), sink: fakeSink() });
+  assert.equal(corrected.calls.length, 2);
+  assert.match(lastText(corrected.calls[1]), /book_for_other بس لما المريض نفسه يقول/);
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") {
+    assert.ok(!r.forOther);
+    assert.equal(r.openBooking, true);
+  }
+  const stubborn = fakeModel([reply({ action: "book_for_other", reply: "تمام" }), reply({ action: "book_for_other", reply: "تمام" })]);
+  assert.deepEqual(await answerWithPro(args(), { model: stubborn, context: makeContext(), sink: fakeSink() }), { kind: "handoff", topic: "other" });
+});
+
+await test("book_for_other with booking closed for the number is the desk's", async () => {
+  const model = fakeModel([reply({ action: "book_for_other", reply: "تمام" })]);
+  const r = await answerWithPro(args({ question: "عايز احجز لبنتي", canBook: false }), { model, context: makeContext(), sink: fakeSink() });
+  assert.deepEqual(r, { kind: "handoff", topic: "other" });
+});
+
+await test("book_for_other from a stranger who was offered times for themself: their own booking first, asked once", async () => {
+  const prev = slotKey(addDays(TODAY, 1), "06:00 PM", "");
+  const thread = [{ author: "patient" as const, text: "ينفع اجيب صاحبتي معايا؟" }];
+  const stranger = person({ patientId: null, family: [], writerKnown: false });
+  const model = fakeModel([
+    reply({ action: "book_for_other", reply: "هسجل لحضرتك ولصاحبتك" }),
+    reply({ action: "answer", reply: "نحجز ميعادك الأول: تحبي أنهي ميعاد؟ وبعدها أحجز لصاحبتك على طول" }),
+  ]);
+  const r = await answerWithPro(args({ question: "اه احجزيلها هي كمان", previousSlotKeys: [prev] }), { model, context: makeContext({ thread, person: stranger }), sink: fakeSink() });
+  assert.equal(model.calls.length, 2);
+  assert.match(lastText(model.calls[1]), /فميعاده هو يتسجّل الأول/);
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.ok(!r.forOther);
+  // "Only for her" is a fair answer: the second time it goes through.
+  const only = fakeModel([reply({ action: "book_for_other", reply: "تمام" }), reply({ action: "book_for_other", reply: "تمام، هحجزلها" })]);
+  const r2 = await answerWithPro(args({ question: "لا الميعاد لصاحبتي بس", previousSlotKeys: [prev] }), { model: only, context: makeContext({ thread, person: stranger }), sink: fakeSink() });
+  assert.equal(r2.kind, "answer");
+  if (r2.kind === "answer") assert.equal(r2.forOther, true);
+  // A patient who already has a file is not asked: the new name is linked to theirs.
+  const known = fakeModel([reply({ action: "book_for_other", reply: "تمام" })]);
+  const r3 = await answerWithPro(args({ question: "احجز لمراتي كمان", previousSlotKeys: [prev] }), {
+    model: known,
+    context: makeContext({ person: person({ patientId: "p1", family: [{ id: "p1", name: "Omar" }], writerKnown: true }) }),
+    sink: fakeSink(),
+  });
+  assert.equal(known.calls.length, 1);
+  if (r3.kind === "answer") assert.equal(r3.forOther, true);
+  else assert.fail("expected an answer");
 });
