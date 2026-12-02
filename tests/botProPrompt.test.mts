@@ -474,7 +474,7 @@ test("bringing someone along: a plain question, their appointment is book_for_ot
   for (const clinical of [false, true]) {
     const r = proRulebook({ clinical, canBook: true });
     assert.ok(r.includes("\"ينفع أجيب حد معايا؟\" سؤال عادي مش تحويل"));
-    assert.ok(r.includes("book_for_other بجملة ترحيب بس"));
+    assert.ok(r.includes("book_for_other بجملة ترحيب بس (ومعاه slotId لو اختار له ميعاد)"));
     // The old rule sent every second-person booking to the desk.
     assert.ok(!r.includes("وحجز لحد تاني (من العيلة أو غيرها): handoff_other برضه"));
     // Somebody already on file under this number is still the desk's: a new name would be a second file.

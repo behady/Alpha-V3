@@ -133,3 +133,19 @@ export function slotWasSaid(slotKey: string, thread: AiThreadLine[]): boolean {
   if (!date || !clock) return false;
   return clinicLines(thread).some((t) => stands(t, date) && stands(t, clock));
 }
+
+/** "لبنتي", "ولمراتي", "for my son": the person is who the booking is FOR, not only somebody coming along. */
+function namesWhoItIsFor(text: string): boolean {
+  const t = fold(text);
+  if (/\bfor (my|our)\b/.test(t)) return true;
+  return t.split(/[^\p{L}]+/u).some((w) => {
+    const m = w.match(/^[وف]?(?:ل|لل)(.+)$/);
+    return !!m && OTHER_PEOPLE.has(m[1]);
+  });
+}
+
+/** The patient asked for an appointment FOR somebody else, in this message or one of their last six. */
+export function askedForAnotherPerson(question: string, thread: AiThreadLine[]): boolean {
+  if (namesWhoItIsFor(question)) return true;
+  return thread.filter((l) => l.author === "patient").slice(-6).some((l) => namesWhoItIsFor(l.text || ""));
+}

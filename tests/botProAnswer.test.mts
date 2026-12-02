@@ -14,7 +14,7 @@ import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
 import { EMPTY_LAYER } from "../src/lib/botPro/layer";
 import { proRulebook } from "../src/lib/botPro/proPrompt";
-import { asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
+import { askedForAnotherPerson, asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "../src/lib/botPro/bookingGuards";
 import { petNames, withoutPetNames } from "../src/lib/botPro/tone";
 
 async function test(name: string, fn: () => Promise<void> | void) {
@@ -960,4 +960,55 @@ await test("book_for_other from a stranger who was offered times for themself: t
   assert.equal(known.calls.length, 1);
   if (r3.kind === "answer") assert.equal(r3.forOther, true);
   else assert.fail("expected an answer");
+});
+
+await test("book_for_other with the time the patient chose for them: the slot rides along, and is not booked on the sender", async () => {
+  const prev = slotKey(addDays(TODAY, 1), "06:00 PM", "");
+  const model = fakeModel([reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك", slotId: "s1" })]);
+  const r = await answerWithPro(args({ question: "احجز لبنتي الأول", previousSlotKeys: [prev] }), { model, context: makeContext(), sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind !== "answer") return;
+  assert.equal(r.forOther, true);
+  assert.equal(r.forOtherSlot, prev);
+  assert.equal(r.bookSlot, undefined);
+  // A time found this turn that the patient has neither seen nor named is not theirs to have chosen.
+  const unseen = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "book_for_other", reply: "تمام", slotId: "s1" }),
+    reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك" }),
+  ]);
+  const r2 = await answerWithPro(args({ question: "عايز احجز لبنتي" }), { model: unseen, context: makeContext(), sink: fakeSink() });
+  assert.equal(unseen.calls.length, 3);
+  if (r2.kind !== "answer") assert.fail("expected an answer");
+  assert.equal(r2.forOther, true);
+  assert.equal(r2.forOtherSlot, undefined);
+});
+
+await test("a booking asked FOR somebody ('لبنتي') and then a plain pick: asked once whose it is", async () => {
+  assert.equal(askedForAnotherPerson("عايزة احجز لبنتي تنظيف", []), true);
+  assert.equal(askedForAnotherPerson("ليا ولمراتي", []), true);
+  assert.equal(askedForAnotherPerson("book a cleaning for my son", []), true);
+  // Coming along is not "for": the sender's own booking is not questioned.
+  assert.equal(askedForAnotherPerson("ينفع اجيب بنت خالت اختي؟", []), false);
+  assert.equal(askedForAnotherPerson("بنتي هتيجي معايا", []), false);
+  assert.equal(askedForAnotherPerson("عايز احجز تنضيف الساعة 5", []), false);
+
+  const prev = slotKey(addDays(TODAY, 1), "06:00 PM", "");
+  const thread = [{ author: "patient" as const, text: "عايزة احجز لبنتي تنظيف أسنان" }];
+  const model = fakeModel([
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+    reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك", slotId: "s1" }),
+  ]);
+  const r = await answerWithPro(args({ question: "الأول", previousSlotKeys: [prev] }), { model, context: makeContext({ thread }), sink: fakeSink() });
+  assert.equal(model.calls.length, 2);
+  assert.match(lastText(model.calls[1]), /بيتسجّل باسم اللي بيكتب/);
+  if (r.kind !== "answer") assert.fail("expected an answer");
+  assert.equal(r.forOtherSlot, prev);
+  assert.equal(r.bookSlot, undefined);
+  // "It is mine" said by repeating the same answer: booked on the sender, no third round.
+  const mine = fakeModel([reply({ action: "book_slot", reply: "تمام", slotId: "s1" }), reply({ action: "book_slot", reply: "تمام", slotId: "s1" })]);
+  const r2 = await answerWithPro(args({ question: "الأول", previousSlotKeys: [prev] }), { model: mine, context: makeContext({ thread }), sink: fakeSink() });
+  assert.equal(mine.calls.length, 2);
+  if (r2.kind !== "answer") assert.fail("expected an answer");
+  assert.equal(r2.bookSlot, prev);
 });

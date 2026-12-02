@@ -1049,6 +1049,8 @@ export async function respondToPatientMessage(args: {
   let reason = decision.reason;
   let handoff = decision.handoff;
   let pending: PendingOptions | undefined;
+  /** The time already chosen for a second person; it waits on the conversation until their name arrives. */
+  let otherPersonSlot: string | undefined;
   // The appointment being moved, if the patient is mid-reschedule. Rides on every list step.
   let rescheduleId = conversation.pendingReschedule || "";
   /** Has this patient already been introduced to the assistant by name in this thread? */
@@ -1931,6 +1933,8 @@ ${askName}` : askName;
         const intro = ai.text.trim();
         aiExchange = { q: act.question, a: intro };
         const askWho = "الحجز لمين بالظبط؟ ياريت تبعتلي الاسم الكامل بتاعه 🙏";
+        if (ai.forOther && ai.interest && !ctx.serviceMatch) ctx.serviceMatch = (await matchService(clinicId, ai.interest)) || undefined;
+        if (ai.forOther) otherPersonSlot = ai.forOtherSlot;
         replyText = intro ? `${intro}
 
 ${askWho}` : askWho;
@@ -2227,7 +2231,11 @@ ${askWho}` : askWho;
   }
 
   // A name is being asked for: remember whose, and what they came for, until it arrives.
-  if (reason === "ask_relative_name") pending = { forRelative: true, treatment: ctx.serviceMatch };
+  if (reason === "ask_relative_name") {
+    // A time already chosen for them rides along, as a stranger's own does: the register step books it.
+    const [date, time, doctor = ""] = (otherPersonSlot || "").split("|");
+    pending = { forRelative: true, treatment: ctx.serviceMatch, ...(date && time ? { date, times: [time], doctor } : {}) };
+  }
   if (reason === "ask_name" || reason === "ai_ask_name") pending = { treatment: ctx.serviceMatch || conversation.lastInterest };
   // A stranger's chosen slot rides the ask-name turn; the register step books it.
   if (reason === "ai_ask_name_slot" && !pending) pending = { treatment: ctx.serviceMatch || conversation.lastInterest };

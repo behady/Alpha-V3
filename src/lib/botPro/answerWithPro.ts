@@ -26,7 +26,7 @@ import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
 import { dossierLines } from "@/lib/bot/patientDossier";
 import { branchNumbersOf } from "@/lib/bot/ownerRules";
-import { asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
+import { askedForAnotherPerson, asksForExtra, mentionsAnotherPerson, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
 import { allowedNumbers, checkReply, wantsArabicOnly, wrongScript, type Violation } from "./checks";
 import type { ProAppointment } from "./person";
 import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
@@ -297,6 +297,8 @@ const REMIND_FIRST_NOTE =
 
 const NO_OTHER_PERSON_NOTE =
   "(ملاحظة من النظام: book_for_other بس لما المريض نفسه يقول إن الميعاد لحد تاني جاي معاه أو من طرفه. هنا مقالش كده. لو الحجز ليه هو: book_slot أو open_booking. لو مش واضح الحجز لمين: اسأله في reply عادي.)";
+const WHOSE_SLOT_NOTE =
+  "(ملاحظة من النظام: المريض طلب في المحادثة دي ميعاد لحد تاني. لو الميعاد ده للشخص التاني: book_for_other بنفس الـ slotId — الحجز بـ book_slot بيتسجّل باسم اللي بيكتب. لو للمريض نفسه: كرر ردك زي ما هو.)";
 const OWN_FIRST_NOTE =
   "(ملاحظة من النظام: المريض ده لسه ملوش ملف عندنا وكان بيختار ميعاد لنفسه، فميعاده هو يتسجّل الأول. لو اختار ميعاده فعلاً في رسالته: book_slot بيه. لو لسه مختارش: رد بـ answer تسأله يختار واحد من الميعادين اللي اتعرضوا عليه — متختارش انت مكانه. في الحالتين قوله إنك هتحجز للشخص التاني بعدها على طول، ومتقولش إن ميعاد التاني اتحجز ولا إن الاستقبال هيكلمه. بس لو المريض قال صراحةً إن الميعاد للشخص التاني بس: كرر book_for_other.)";
 const UNSEEN_SLOT_NOTE =
@@ -452,6 +454,7 @@ async function runTurn(
   let warnedUnseen = false;
   let warnedOther = false;
   let warnedOwnFirst = false;
+  let warnedWhose = false;
   let warnedRemind = false;
   let rechecked = false;
   let dropBooking = false;
@@ -540,6 +543,14 @@ async function runTurn(
       }
     }
 
+    // "عايزة أحجز لبنتي" … "الخميس 4": a plain book_slot would write the daughter's visit under
+    // whoever answers the name question. Asked once whose it is; the same answer again stands.
+    if ((r.action === "book_slot" || r.action === "open_booking") && canBook && !warnedWhose && round < MAX_ROUNDS && askedForAnotherPerson(question, ctx.thread)) {
+      warnedWhose = true;
+      respond({ rejected: true, note: WHOSE_SLOT_NOTE });
+      continue;
+    }
+
     // An appointment for a second person asks for a new name and opens a new file on this phone,
     // so the model's word is not enough: the patient's own words must speak of somebody else.
     // Without that it stays what it was before this action existed, the desk's.
@@ -582,7 +593,8 @@ async function runTurn(
 
     // A time may be booked only if the patient chose it: offered on an earlier turn, said in an
     // earlier message, or named by the hour in this one. Found a moment ago is not chosen.
-    if (r.action === "book_slot" && canBook && !dropBooking) {
+    // The same holds for the time chosen for a second person (book_for_other with a slot).
+    if ((r.action === "book_slot" || (r.action === "book_for_other" && !!r.slotId)) && canBook && !dropBooking) {
       const chosen = shown.get(r.slotId) ?? [...shown.values()].find((s) => s.key === r.slotId);
       if (chosen && !offeredBefore.has(chosen.key) && !namesSlotTime(question, chosen.key) && !slotWasSaid(chosen.key, ctx.thread)) {
         if (warnedUnseen || round >= MAX_ROUNDS) return { kind: "handoff", topic: "other" };
@@ -646,6 +658,7 @@ function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: bo
   const openBooking = canBook && !dropBooking && (r.action === "open_booking" || (r.action === "book_slot" && !bookSlot));
   // The loop let it through only with canBook and a second person named by the patient.
   const forOther = r.action === "book_for_other" && canBook;
+  const forOtherSlot = forOther && chosen ? chosen.key : undefined;
   const medicineId = r.action === "suggest_medicine" && (args.medicines || []).some((m) => m.id === r.medicineId) ? r.medicineId : undefined;
   const sendMedia = (args.media || []).some((m) => m.id === r.sendMedia) ? r.sendMedia : undefined;
   if (!text && !openBooking && !forOther && !bookSlot && !reschedule && !appointmentChange && !medicineId) return { kind: "handoff", topic: "other" };
@@ -655,6 +668,7 @@ function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: bo
     text: text || AI_DEFAULT_ACK,
     ...(openBooking ? { openBooking } : {}),
     ...(forOther ? { forOther } : {}),
+    ...(forOtherSlot ? { forOtherSlot } : {}),
     ...(interest ? { interest } : {}),
     ...(bookSlot ? { bookSlot } : {}),
     ...(sendMedia ? { sendMedia } : {}),

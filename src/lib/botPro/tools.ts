@@ -83,7 +83,7 @@ export const PRO_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         action: { type: SchemaType.STRING, format: "enum", enum: [...PRO_REPLY_ACTIONS] },
         reply: { type: SchemaType.STRING, description: "The message to the patient." },
         interest: { type: SchemaType.STRING, description: "The service the patient is interested in, if any." },
-        slotId: { type: SchemaType.STRING, description: "A slot id returned by find_slots, for book_slot." },
+        slotId: { type: SchemaType.STRING, description: "A slot id returned by find_slots, for book_slot; with book_for_other, the time the patient chose for the other person." },
         medicineId: { type: SchemaType.STRING, description: "For suggest_medicine." },
         sendMedia: { type: SchemaType.STRING, description: "A media id to send with the reply." },
         extraAppointment: { type: SchemaType.BOOLEAN, description: "True when the patient wants an additional appointment, not a move." },

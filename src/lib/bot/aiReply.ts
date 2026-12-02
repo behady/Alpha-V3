@@ -107,6 +107,8 @@ export type AiReplyResult =
       openBooking?: boolean;
       /** Pro brain: the appointment is for another person the patient is bringing; the caller asks for that person's name. */
       forOther?: boolean;
+      /** With forOther: the time the patient already chose for that person (a slot key); booked once the name arrives. */
+      forOtherSlot?: string;
       /** Sales mode: the service the patient is interested in, as the model read it. */
       interest?: string;
       /** The patient closed the subject without booking — too far, busy, not interested. Nothing automated should chase them. */
