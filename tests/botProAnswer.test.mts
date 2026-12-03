@@ -8,7 +8,7 @@
  * Run: npm run test:pro-answer
  */
 import assert from "node:assert/strict";
-import { answerWithPro, proEngines, PRO_CREDITS_PER_REPLY, realDoctor, type ProArgs, type ProModel, type ProTurn } from "../src/lib/botPro/answerWithPro";
+import { answerWithPro, proEngines, PRO_CREDITS_PER_REPLY, realDoctor, type ProArgs, type ProModel, type ProSystemParts, type ProTurn } from "../src/lib/botPro/answerWithPro";
 import type { ProContext, ProSink } from "../src/lib/botPro/proContext";
 import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
@@ -70,17 +70,20 @@ function makeContext(over: Partial<ProContext> = {}, spy: Spy = { freeTimesDocto
 
 type Step = { functionCall?: { name: string; args: Record<string, unknown> }; text?: string } | "hang";
 
-function fakeModel(script: Step[]): ProModel & { calls: unknown[][]; systems: string[]; replyOnly: boolean[] } {
+function fakeModel(script: Step[]): ProModel & { calls: unknown[][]; systems: string[]; replyOnly: boolean[]; parts: Array<ProSystemParts | undefined> } {
   const calls: unknown[][] = [];
   const systems: string[] = [];
+  const parts: Array<ProSystemParts | undefined> = [];
   const replyOnly: boolean[] = [];
   let i = 0;
   return {
     calls,
     systems,
     replyOnly,
-    async send(contents, system, _parts, opts) {
+    parts,
+    async send(contents, system, halves, opts) {
       calls.push(JSON.parse(JSON.stringify(contents)));
+      parts.push(halves);
       systems.push(system);
       replyOnly.push(opts?.replyOnly === true);
       const step = script[i++] ?? { text: "..." };
@@ -1101,4 +1104,36 @@ await test("a transfer the patient turned down: asked once to do it here; a hand
   const closed = fakeModel([reply({ action: "handoff_other", reply: "الاستقبال هيحجزلك" })]);
   await answerWithPro(args({ question: "احجزلي انت", canBook: false }), { model: closed, context: makeContext(), sink: fakeSink() });
   assert.equal(closed.calls.length, 1);
+});
+
+await test("find_slots for a weekday dated backwards: the model reads the past-date note, with the real next one", async () => {
+  // Thursday 3/12/2026, "في الحد" searched as last Sunday (Asnany, live).
+  const model = fakeModel([
+    call("find_slots", { from: "2026-11-29", to: "2026-11-29" }),
+    call("find_slots", { from: "2026-12-06", to: "2026-12-06" }),
+    reply({ action: "answer", reply: `عندي ${label("2026-12-06", "05:00 PM", "")}` }),
+  ]);
+  const r = await answerWithPro(args({ question: "في الحد" }), { model, context: makeContext({ todayKey: "2026-12-03" }), sink: fakeSink() });
+  const afterFirst = lastText(model.calls[1]);
+  assert.ok(afterFirst.includes("functionResponse"), afterFirst);
+  assert.ok(afterFirst.includes("التاريخ اللي طلبته فات"), afterFirst);
+  assert.ok(afterFirst.includes("الأحد 6/12 (2026-12-06)"), afterFirst);
+  assert.ok(afterFirst.includes('"slots":[]'), "nothing offered from the past window");
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.deepEqual(r.slotsShown?.map((s) => s.key), [slotKey("2026-12-06", "05:00 PM", "")]);
+});
+
+// Asnany 2/12/2026: a whitening care question trips no symptom word, so `clinical` is false; the
+// clinic-level switch still reaches Claude, which adds its care note from it.
+await test("dentist-mode clinic: systemParts.dentistClinic on a non-symptom turn; absent for any other clinic", async () => {
+  const q = "هل القهوة والسجاير بتأثر على التبييض؟";
+  const dentist = fakeModel([reply({ action: "answer", reply: "يفضل تبعد عنهم أول يومين" })]);
+  await answerWithPro(args({ question: q, dentistClinic: true }), { model: dentist, context: makeContext(), sink: fakeSink() });
+  assert.equal(dentist.parts[0]?.dentistClinic, true);
+  assert.equal(dentist.parts[0]?.clinical, undefined, "the message itself is not clinical");
+  const reception = fakeModel([reply({ action: "answer", reply: "يفضل تبعد عنهم أول يومين" })]);
+  await answerWithPro(args({ question: q }), { model: reception, context: makeContext(), sink: fakeSink() });
+  assert.equal(reception.parts[0]?.dentistClinic, undefined);
+  // Gemini's prompt is the same bytes either way.
+  assert.equal(dentist.systems[0], reception.systems[0]);
 });

@@ -112,9 +112,30 @@ export const CLAUDE_DENTIST_NOTE =
 export const CLAUDE_OTHER_NOTE =
   "ملاحظة توضيح للحجز لحد تاني: طلب ميعادين (للمريض ولحد جاي معاه) حاجة بتعملها انت بنفسك، مش سبب لـ handoff_other — حتى لو المريض متضايق أو بيهزر أو اتقاله قبل كده إنه هيتحوّل. ميعاده هو الأول: book_slot لو اختار ميعاده، أو answer تسأله يختار واحد من المواعيد المعروضة. وبعد ما ميعاده يتسجّل: book_for_other للتاني. ومع book_for_other من غير slotId متكتبش مواعيد في ردك — النظام بيعرض الأيام بعد ما ياخد الاسم.";
 
+/**
+ * A clinic in dentist mode, on every turn (not only a symptom turn). Asnany 2/12/2026: "does coffee
+ * or smoking affect the whitening?" trips no symptom word, so the turn was not clinical and the
+ * reception rule "أي سؤال طبي → handoff_medical" sent a care question to the doctor.
+ */
+export const CLAUDE_CARE_NOTE =
+  "ملاحظة توضيح للعيادة دي (وضع الدكتور شغال فيها): أسئلة العناية العامة والتعليمات بعد العلاج — الأكل والشرب، القهوة والشاي، السجاير، التفريش، بعد التبييض أو التنضيف أو الحشو أو الخلع — وإيه اللي بيحصل في العلاج، والنتيجة بتفضل قد إيه بشكل عام: دي مش \"سؤال طبي\" بيتحوّل. جاوبها انت بنفسك بـ action answer، باختصار وبشكل عملي، من غير تشخيص ومن غير وعود. handoff_medical بس لو فيه علامة خطر (ورم، سخونية، نزيف مش بيقف، خبطة أو إصابة)، أو سؤال عن دوا باسمه أو جرعة، أو سؤال دوا من حامل أو مرضعة أو لطفل أو لمريض مزمن، أو حاجة مينفعش تتجاوب غير بعد ما الدكتور يكشف.";
+
+/**
+ * Every turn. Asnany 2/12/2026: the persona "ايمان" wrote "وأنا آسف" to a man — the rulebook speaks
+ * to the model in the masculine, and only the name in the turn layer says who is writing.
+ */
+export const CLAUDE_PERSONA_NOTE =
+  "ملاحظة توضيح عن نفسك: التعليمات هنا مكتوبة بصيغة المذكر كطريقة كتابة بس. اسمك مكتوب تحت في معلومات العيادة: لو اسم ست، اتكلمي عن نفسك دايماً بصيغة المؤنث (آسفة، فاهمة، متأكدة، موجودة، مبسوطة) سواء المريض راجل أو ست؛ ولو اسم راجل، بصيغة المذكر. صيغتك انت بتمشي على اسمك انت، مش على المريض. (مخاطبة المريض نفسه زي ما هي في القواعد.)";
+
 /** The notes for this turn (one fixed text per mode, so it caches with the rulebook). */
-export function claudeNotes(clinical: boolean, canBook = false): string {
-  return [CLAUDE_CANCEL_NOTE, ...(clinical ? [CLAUDE_DENTIST_NOTE] : []), ...(canBook ? [CLAUDE_OTHER_NOTE] : [])].join("\n");
+export function claudeNotes(clinical: boolean, canBook = false, dentistClinic = false): string {
+  return [
+    CLAUDE_CANCEL_NOTE,
+    CLAUDE_PERSONA_NOTE,
+    ...(clinical ? [CLAUDE_DENTIST_NOTE] : []),
+    ...(dentistClinic ? [CLAUDE_CARE_NOTE] : []),
+    ...(canBook ? [CLAUDE_OTHER_NOTE] : []),
+  ].join("\n");
 }
 
 export function claudeProModel(apiKey: string, modelName: string): ProModel {
@@ -127,7 +148,7 @@ export function claudeProModel(apiKey: string, modelName: string): ProModel {
     async send(contents, systemInstruction, halves?: ProSystemParts, opts?: { replyOnly?: boolean }): Promise<ProTurn> {
       // The fixed rulebook and Claude's notes first, cached together; the clinic and the patient
       // after them, never cached.
-      const notes = claudeNotes(halves?.clinical === true, halves?.canBook === true);
+      const notes = claudeNotes(halves?.clinical === true, halves?.canBook === true, halves?.dentistClinic === true);
       const system: Anthropic.TextBlockParam[] =
         halves?.rulebook && halves.rest.trim()
           ? [

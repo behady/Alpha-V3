@@ -14,6 +14,7 @@
  */
 import { SchemaType, type FunctionDeclaration } from "@google/generative-ai";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
+import { arabicDayLabel } from "@/lib/arabicDateTime";
 import type { ProPerson } from "./person";
 
 /**
@@ -146,12 +147,26 @@ function spread(times: string[]): string[] {
   return [times[0], times[Math.floor((times.length - 1) / 2)], times[times.length - 1]];
 }
 
+/** Today and the seven days after it, labelled the way the turn layer's today line is. */
+function pastWindowNote(todayKey: string): string {
+  const today = parseDateKey(todayKey) as number;
+  const next = Array.from({ length: 7 }, (_, i) => {
+    const key = dateKeyOf(today + (i + 1) * DAY_MS);
+    return `${arabicDayLabel(key)} (${key})`;
+  });
+  return `التاريخ اللي طلبته فات خلاص. النهارده ${arabicDayLabel(todayKey)} (${todayKey}). الأيام الجاية: ${next.join("، ")}. لو المريض قال يوم بالاسم فهو يقصد الجاي — اطلب find_slots تاني بالتاريخ الصح`;
+}
+
 async function findSlots(args: Record<string, unknown>, env: ToolEnv): Promise<Record<string, unknown>> {
   const today = parseDateKey(env.todayKey);
   const fromRaw = parseDateKey(args.from);
   const hasTo = args.to !== undefined && args.to !== null && args.to !== "";
   const toRaw = hasTo ? parseDateKey(args.to) : null;
   if (today === null || fromRaw === null || (hasTo && toRaw === null)) return { slots: [], note: "bad date" };
+  // The whole window is behind today: a weekday the patient named was dated backwards (Asnany,
+  // 3/12/2026: "الحد" searched as 29/11). Clamping would answer with today's times and the model
+  // would tell the patient the past day is full; instead it is told the real dates and asks again.
+  if ((toRaw ?? fromRaw) < today) return { slots: [], note: pastWindowNote(env.todayKey) };
 
   const maxDay = today + MAX_DAYS_AHEAD * DAY_MS;
   const from = Math.max(fromRaw, today);

@@ -1427,6 +1427,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         branchId,
         profile,
         ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}),
+        ...(settings.clinicalDentist ? { dentistClinic: true } : {}),
       }).catch((): ProReplyResult => ({ kind: "unavailable", reason: "pro_error" }));
       const ai: AiReplyResult = proReply;
       /*

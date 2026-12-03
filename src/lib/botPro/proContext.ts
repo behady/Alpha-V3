@@ -43,6 +43,11 @@ export type ProArgs = AiArgs & {
   profile?: PublicClinicProfile;
   /** "draft": answer with the owner's unsaved draft layer. Only the admin test chat sets it. */
   proLayer?: "draft";
+  /**
+   * The clinic is in dentist mode (botClinicalMode "dentist"), whatever this message is. `clinical`
+   * is per message (a symptom word); this is per clinic. Only Claude reads it (its care note).
+   */
+  dentistClinic?: boolean;
 };
 
 export interface ProContext {

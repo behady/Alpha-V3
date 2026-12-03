@@ -40,6 +40,8 @@ export const REPLAY_CONCURRENCY = 4;
 export type ReplayCase = {
   id: string;
   clinical: boolean;
+  /** The clinic is in dentist mode on every turn (Claude's care note), symptom or not. */
+  dentistClinic?: boolean;
   known: boolean;
   turns: Array<{ q: string; expect: string[] }>;
 };
@@ -78,6 +80,7 @@ export function builtinReplayCases(): ReplayCase[] {
   return CONVERSATIONS.map((c) => ({
     id: `builtin:${c.id}`,
     clinical: c.clinical,
+    ...(c.dentistClinic ? { dentistClinic: true } : {}),
     known: c.patient?.known !== false,
     turns: c.turns.map((t) => ({ q: t.q, expect: t.expect })),
   }));
@@ -178,7 +181,7 @@ async function runCase(
       noteUnavailable(res, "deadline");
       continue;
     }
-    const args: ProArgs = { ...baseArgs, question: t.q, clinical: c.clinical, patient: who.patient, thread: [...thread] };
+    const args: ProArgs = { ...baseArgs, question: t.q, clinical: c.clinical, ...(c.dentistClinic ? { dentistClinic: true } : {}), patient: who.patient, thread: [...thread] };
     const ctx: ProContext = { ...open, person: who.person, reloadPerson: async () => who.person, thread: [...thread], layer };
     const ask = (): Promise<ProReplyResult> => answer(args, { model: model(), context: ctx, sink: NOOP_SINK, charge: false, record: false });
     let result: ProReplyResult;
