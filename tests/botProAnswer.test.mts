@@ -137,7 +137,8 @@ await test("find_slots then book_slot slotA books the shown key and returns what
   assert.equal(r.bookSlot, slotKey(TODAY, "05:00 PM", ""));
   assert.ok(!r.openBooking);
   assert.deepEqual(r.slotsShown, [{ key: slotKey(TODAY, "05:00 PM", ""), label: label(TODAY, "05:00 PM", "") }]);
-  assert.deepEqual(sink.charges, [PRO_CREDITS_PER_REPLY]);
+  // One reply = one credit (owner's decision, 2026-12-03); it was 3 during the pilot.
+  assert.deepEqual(sink.charges, [1]);
   assert.equal(sink.rows.length, 1);
   assert.equal(sink.rows[0].brain, "pro");
   assert.equal(sink.rows[0].rounds, 2);

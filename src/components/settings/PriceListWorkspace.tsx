@@ -32,6 +32,7 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
+  Download,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -84,10 +85,13 @@ export default function PriceListWorkspace({
   currency,
   onOpenListSettings,
   onOpenDiscounts,
+  onDownload,
   onDirtyChange,
 }: {
   list: PriceList;
   currency: string;
+  /** Downloads every price list as one Excel file, a sheet per list. */
+  onDownload?: () => void;
   /** The gear in the sheet header: this list's own settings window. */
   onOpenListSettings?: () => void;
   /** Clinic tab only: discount reasons and the staff ceiling. */
@@ -719,6 +723,19 @@ export default function PriceListWorkspace({
             {isStandard && onOpenDiscounts && (
               <button type="button" onClick={onOpenDiscounts} className={btn}>
                 <Percent size={14} /> {ar ? "قواعد الخصم" : "Discount rules"}
+              </button>
+            )}
+            {/* Off while typed prices are unsaved: the file must match what is saved, not what is half typed. */}
+            {onDownload && (
+              <button
+                type="button"
+                onClick={onDownload}
+                disabled={changed.length > 0 || services.length === 0}
+                title={changed.length > 0 ? (ar ? "احفظ أو الغي التعديلات الأول" : "Save or discard your changes first") : undefined}
+                className={btn}
+                data-tour="price-download"
+              >
+                <Download size={14} /> {ar ? "تحميل Excel" : "Download Excel"}
               </button>
             )}
             {onOpenListSettings && (

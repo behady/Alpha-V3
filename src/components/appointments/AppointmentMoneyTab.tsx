@@ -29,7 +29,7 @@ import { stagedLineTotal, stagedMode, stagedUnits, toothListLabel } from "@/lib/
 import type { Note, Service, Staff } from "@/components/clinical-notes/types";
 import { resolveListPrice } from "@/lib/discountMath";
 import { PRIVATE_PAYER_ID, findPayer, payerForPriceList } from "@/lib/payers";
-import { discountReasonLabel } from "@/lib/priceLists";
+import { discountReasonLabel, listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
 import { needsApproval, storedVisitPayer } from "@/lib/visitPayer";
 import { parseClaimLinks } from "@/lib/insurance/appointments";
 import { serviceMenuById } from "@/lib/serviceMenu";
@@ -133,7 +133,7 @@ export default function AppointmentMoneyTab({
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
   const { branches, allowedBranches } = useActiveBranch();
   const isAr = language === "ar";
-  const { priceLists, payers, discountSettings, maxDiscountPercent } = usePricingPolicy();
+  const { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList } = usePricingPolicy();
 
   /**
    * Which list this quick-added treatment is charged on — and therefore who is paying for it.
@@ -144,13 +144,17 @@ export default function AppointmentMoneyTab({
    * clinic had set up. It is also the fastest way to record a treatment, which means it is the
    * one the front desk actually uses.
    */
-  const activeLists = useMemo(() => priceLists.filter((l) => l.active), [priceLists]);
+  // The lists the visit's branch charges: its own, plus every clinic-wide one, and the branch's own
+  // default first — the same answer the booking pop-up gives. A visit with no branch offers all.
+  const visitBranchId: string | null = typeof appointment?.branchId === "string" && appointment.branchId ? appointment.branchId : null;
+  const activeLists = useMemo(() => listsForBranch(priceLists, visitBranchId).filter((l) => l.active), [priceLists, visitBranchId]);
+  const defaultListId = useMemo(() => resolveActiveListId(activeLists, null, null, visitBranchId), [activeLists, visitBranchId]);
   const [procListId, setProcListId] = useState("");
   useEffect(() => {
     if (activeLists.length === 0) return;
     if (activeLists.some((l) => l.id === procListId)) return;
-    setProcListId((activeLists.find((l) => l.isDefault) || activeLists[0]).id);
-  }, [activeLists, procListId]);
+    setProcListId(defaultListId);
+  }, [activeLists, procListId, defaultListId]);
 
   // Re-price a catalogue pick when the prefill list changes; a free-typed name keeps its typed price.
   useEffect(() => {
@@ -174,7 +178,7 @@ export default function AppointmentMoneyTab({
     } else if (payerForPriceList(payers, procListId).id !== PRIVATE_PAYER_ID && activeLists.length > 0) {
       // A payer with no list of its own (Private, always) must not keep another payer's list:
       // that recorded a private case at the insurer's tariff. Back to the default list.
-      setProcListId((activeLists.find((l) => l.isDefault) || activeLists[0]).id);
+      setProcListId(defaultListId);
     }
   };
 
@@ -1557,6 +1561,8 @@ export default function AppointmentMoneyTab({
             <select
               value={procListId}
               onChange={(e) => pickList(e.target.value)}
+              disabled={!canChangeList}
+              title={canChangeList ? undefined : priceListLockHint(isAr)}
               className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-bold text-ink outline-none"
             >
               {activeLists.map((l) => {
@@ -1566,7 +1572,7 @@ export default function AppointmentMoneyTab({
                 const owner = payerForPriceList(payers, l.id);
                 return (
                   <option key={l.id} value={l.id}>
-                    {isAr ? l.nameAr || l.name : l.name}
+                    {priceListLabel(l, isAr)}
                     {owner.id !== PRIVATE_PAYER_ID ? ` · ${owner.name}` : ""}
                   </option>
                 );

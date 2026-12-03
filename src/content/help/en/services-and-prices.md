@@ -69,6 +69,40 @@ For the yearly price rise, or a company's new contract, press **Raise / lower pr
 
 New prices are rounded to the nearest 10. Free treatments are left alone unless you tick them, and a price is never lowered to zero.
 
+## The kinds of price list
+
+- **Clinic prices** — your own price. A patient is charged from it unless another list is picked.
+- **A second list for your own patients** — a VIP list, for example, with its own prices.
+- **A company list** — a contract company such as GASCO, with the prices you agreed. An empty cell means the clinic price.
+- **A branch list** — belongs to one branch. The branch's name shows beside the tab, and treatments added at that branch start on it.
+
+Insurers that work by approval paper (MetLife, NextCare, AXA) have **no price list**. Their price comes on the approval itself.
+
+## Adding a price list
+
+Press **+ New list** at the end of the tabs.
+
+1. Type the list's name, or the company's.
+2. **Branch** — leave it on all branches, or pick one branch and the list is that branch's only.
+3. **Start fresh** gives an empty list you add treatments to. **A copy** takes another list's treatments and prices.
+4. If it is a company's list, choose **Yes, a company**. Press **Create**.
+
+Three ways to fill it:
+
+- **Type** each price in its cell and press **Save**.
+- **Tools** — for a company whose prices are a fixed discount off yours. Type the percentage, press **Fill**, check the cells, then **Save**.
+- **Import Excel** — upload the price file the company sent. Each price is matched to its treatment, and you see the result before anything is saved.
+
+## Picking the list while you work
+
+Wherever a treatment is added — the booking window under **Service → Add Procedure**, the visit's money tab, or the patient's file — the **Price list** is already chosen: the branch's own list if it has one, otherwise the clinic prices. Pick another list there and the price follows it.
+
+To stop someone changing the list, open **Settings → Staff & logins**, press **Permissions** beside their name, and switch off **Choose a different price list**. They then work from the list picked for them. Choosing a company as the payer still uses that company's prices.
+
+## Downloading your prices as Excel
+
+Press **Download Excel** in the header of the sheet. The file has one sheet per price list, like the tabs. Print it, or send a company its own sheet.
+
 ## What's next
 
 Setting the hours the clinic actually works.

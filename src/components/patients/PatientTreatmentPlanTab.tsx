@@ -22,7 +22,7 @@ import ServiceCombobox, { type ComboboxService } from "@/components/shared/Servi
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import { resolveListPrice } from "@/lib/discountMath";
-import { listsForBranch, resolveActiveListId } from "@/lib/priceLists";
+import { listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
 import { PRIVATE_PAYER_ID, findPayer, payerForPriceList, payerStamp } from "@/lib/payers";
 import { handleWhatsAppApiResult } from "@/lib/whatsappManual";
 import { isUnlocked } from "@/lib/featureCatalog";
@@ -329,7 +329,7 @@ export default function PatientTreatmentPlanTab({
   const { showToast, confirm } = useUI();
   const { user } = useAuth();
   const { clinicId, clinic } = useClinic();
-  const { priceLists, payers } = usePricingPolicy();
+  const { priceLists, payers, canChangeList } = usePricingPolicy();
   // Sold as an add-on; the route refuses the send too, this only keeps a dead button off the screen.
   const canSendPdf = isUnlocked(clinic, "clinicalPdfs");
   const ar = language === "ar";
@@ -1761,6 +1761,8 @@ export default function PatientTreatmentPlanTab({
                     <select
                       value={formPriceListId}
                       onChange={(e) => changePriceList(e.target.value)}
+                      disabled={!canChangeList}
+                      title={canChangeList ? undefined : priceListLockHint(language === "ar")}
                       className="w-full rounded-xl border border-line px-4 py-3 text-sm font-bold text-ink outline-none focus:border-accent focus:ring-2 focus:ring-emerald-100 transition-all bg-surface"
                     >
                       {/*
@@ -1775,7 +1777,7 @@ export default function PatientTreatmentPlanTab({
                         const payer = payerForPriceList(payers, l.id);
                         return (
                           <option key={l.id} value={l.id}>
-                            {payer.id === PRIVATE_PAYER_ID ? l.name : `${l.name} · ${payer.name}`}
+                            {payer.id === PRIVATE_PAYER_ID ? priceListLabel(l, ar) : `${priceListLabel(l, ar)} · ${payer.name}`}
                           </option>
                         );
                       })}
@@ -2353,7 +2355,8 @@ export default function PatientTreatmentPlanTab({
                       <select
                         value={aiPriceListId}
                         onChange={(e) => setAiPriceListId(e.target.value)}
-                        disabled={aiLoading}
+                        disabled={aiLoading || !canChangeList}
+                        title={canChangeList ? undefined : priceListLockHint(language === "ar")}
                         className="w-full rounded-xl border border-line px-4 py-3 text-sm font-bold text-ink outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 transition-all bg-surface disabled:opacity-60"
                       >
                         {!activeLists.some((l) => l.id === aiPriceListId) && (
@@ -2363,7 +2366,7 @@ export default function PatientTreatmentPlanTab({
                           const payer = payerForPriceList(payers, l.id);
                           return (
                             <option key={l.id} value={l.id}>
-                              {payer.id === PRIVATE_PAYER_ID ? l.name : `${l.name} · ${payer.name}`}
+                              {payer.id === PRIVATE_PAYER_ID ? priceListLabel(l, ar) : `${priceListLabel(l, ar)} · ${payer.name}`}
                             </option>
                           );
                         })}

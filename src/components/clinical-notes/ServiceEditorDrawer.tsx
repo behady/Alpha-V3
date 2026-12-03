@@ -32,7 +32,7 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import type { LabCaseSeed } from "@/lib/labCases";
 import DiscountEditor, { EMPTY_DISCOUNT, discountPayload, type DiscountState } from "@/components/shared/DiscountEditor";
 import { isDiscountMode, resolveListPrice, type DiscountMode } from "@/lib/discountMath";
-import { listsForBranch, resolveActiveListId } from "@/lib/priceLists";
+import { listsForBranch, priceListLabel, resolveActiveListId } from "@/lib/priceLists";
 import { PRIVATE_PAYER_ID, payerForPriceList } from "@/lib/payers";
 import { serviceDisplayName, serviceMatchesName } from "@/lib/serviceName";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
@@ -441,7 +441,7 @@ export default function ServiceEditorDrawer({
   const [addToLedger, setAddToLedger] = useState(true);
   // Price list + discount for this line. The server recomputes and enforces both; this is the
   // preview and the input.
-  const { priceLists, payers, discountSettings, maxDiscountPercent } = usePricingPolicy();
+  const { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList } = usePricingPolicy();
   /**
    * A dentist's NEW treatment: no discount, always billed. The list and the price are the
    * dentist's own choice now (owner, 2026-10-12) — the list prefills, the box is the price. An
@@ -980,14 +980,14 @@ export default function ServiceEditorDrawer({
             const owner = payerForPriceList(payers, list.id);
             return (
               <option key={list.id} value={list.id}>
-                {isAr && list.nameAr ? list.nameAr : list.name}
+                {priceListLabel(list, isAr)}
                 {owner.id !== PRIVATE_PAYER_ID ? ` · ${isAr ? owner.nameAr || owner.name : owner.name}` : ""}
               </option>
             );
           })}
         </select>
       ) : (
-        <p className={inputClass}>{isAr && activeLists[0].nameAr ? activeLists[0].nameAr : activeLists[0].name}</p>
+        <p className={inputClass}>{priceListLabel(activeLists[0], isAr)}</p>
       )}
     </div>
   ) : null;
@@ -1140,6 +1140,7 @@ export default function ServiceEditorDrawer({
       maxPercent={maxDiscountPercent}
       value={discount}
       onChange={setDiscount}
+      lockList={!canChangeList}
       disabled={isSaving}
     />
   );

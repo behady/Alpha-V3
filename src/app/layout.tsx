@@ -39,8 +39,11 @@ const figures = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Dental Clinic System",
-  description: "Advanced Dental Management",
+  // What a search result shows for alphadental.app. The public site (home.alphadental.app) is where
+  // the product is described; this address is the sign-in, so it names the product and points there.
+  title: "Alpha Dental — dental clinic management software",
+  description:
+    "Sign in to Alpha Dental, the Arabic and English dental clinic system made in Egypt: bookings, WhatsApp, patient files, money and insurance. Features and pricing: home.alphadental.app",
   // The name under the icon and the full-screen launch when an iPhone adds the site to its home
   // screen. The icon itself is app/apple-icon.png; Android reads app/manifest.ts instead.
   appleWebApp: {

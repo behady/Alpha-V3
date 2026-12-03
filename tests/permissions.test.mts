@@ -825,6 +825,15 @@ for (const file of walkRoutes(apiDir)) {
   );
 }
 
+// --- finance.pricelist: choosing a different price list. On for everyone until switched off for a person. ---
+{
+  const id = "finance.pricelist";
+  assert.ok(getDefaultOnPermissionIds().includes(id), "on by default: nobody's work changes the day it ships");
+  assert.equal(listHoldsPermission(["appointments.add"], id), true, "nothing stored = allowed");
+  assert.equal(listHoldsPermission(withPermission(["appointments.add"], id, false), id), false, "switched off for one person");
+  assert.deepEqual(withPermission(["appointments.add"], id, false), ["appointments.add", denyMarker(id)]);
+}
+
 console.log(
   `✓ permissions: ${ids.length} catalogue ids, ${enforced.size} enforced in code, ` +
     `${excluded.size} collections held out of the blanket write grant, ` +

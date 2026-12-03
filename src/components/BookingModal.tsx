@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import ServiceCombobox from "./shared/ServiceCombobox";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
-import { listsForBranch, resolveActiveListId } from "@/lib/priceLists";
+import { listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId } from "@/lib/priceLists";
 import { resolveListPrice } from "@/lib/discountMath";
 import { autosaveVerdict } from "@/lib/appointmentAutosave";
 import {
@@ -439,7 +439,7 @@ export default function BookingModal({
    * chair ever saw them. Reception is where a patient's rate is usually known ("she's on the
    * family list"), so the choice belongs here too.
    */
-  const { priceLists, payers } = usePricingPolicy();
+  const { priceLists, payers, canChangeList } = usePricingPolicy();
   const [procListId, setProcListId] = useState("");
   // Only the lists this branch actually charges: its own, plus every clinic-wide one. Booking at
   // the seaside desk must not be able to quote the downtown insurer's rates.
@@ -656,6 +656,14 @@ export default function BookingModal({
   const visitApprovalWarning = approvalWarning({ payer: visitPayerRow, linked: claimLinks.length > 0, openApprovalPayerIds });
   /** What the save sends: always on a new booking; on an edit only once someone changed it. */
   const payerIdToSave = !editAppointment || payerTouched ? visitPayer.payerId : undefined;
+  // A person who may not pick a price list (`finance.pricelist` off) still books company patients:
+  // the list follows who pays for the visit — that company's own list when this branch offers it,
+  // otherwise the branch's own. Everyone else keeps choosing the list themselves, as before.
+  const visitPayerListId = visitPayerRow?.priceListId || "";
+  useEffect(() => {
+    if (canChangeList) return;
+    setProcListId(visitPayerListId && activePriceLists.some((l) => l.id === visitPayerListId) ? visitPayerListId : "");
+  }, [canChangeList, visitPayerListId, activePriceLists]);
   const pickablePayers = useMemo(() => {
     const live = payers.filter((p) => p.active);
     return [...live.filter((p) => p.id === PRIVATE_PAYER_ID), ...live.filter((p) => p.id !== PRIVATE_PAYER_ID)];
@@ -1633,6 +1641,8 @@ servicesList.length > 0 && (
               {activePriceLists.length > 1 ? (
                 <select
                   value={effectiveListId}
+                  disabled={!canChangeList}
+                  title={canChangeList ? undefined : priceListLockHint(language === 'ar')}
                   onChange={(e) => {
                     const nextId = e.target.value;
                     setProcListId(nextId);
@@ -1650,7 +1660,7 @@ servicesList.length > 0 && (
                     const owner = payerForPriceList(payers, list.id);
                     return (
                       <option key={list.id} value={list.id}>
-                        {language === 'ar' && list.nameAr ? list.nameAr : list.name}
+                        {priceListLabel(list, language === 'ar')}
                         {owner.id !== PRIVATE_PAYER_ID ? ` · ${owner.name}` : ""}
                         {list.generalDiscountPercent > 0 ? ` — ${list.generalDiscountPercent}%` : ""}
                       </option>
@@ -1660,7 +1670,7 @@ servicesList.length > 0 && (
               ) : (
                 <p className="w-full px-3 py-3 text-sm font-bold text-ink-body border border-line rounded-xl bg-surface">
                   {selectedPriceList
-                    ? (language === 'ar' && selectedPriceList.nameAr ? selectedPriceList.nameAr : selectedPriceList.name)
+                    ? priceListLabel(selectedPriceList, language === 'ar')
                     : (language === 'ar' ? 'الأساسي' : 'Standard')}
                 </p>
               )}

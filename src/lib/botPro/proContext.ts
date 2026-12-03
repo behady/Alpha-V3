@@ -23,9 +23,8 @@ import { layerRef, onboardingStateRef, readState } from "./onboarding/store";
 import type { ToolEnv } from "./tools";
 
 /**
- * One credit per reply — the retired standard brain's price, so no clinic's bill changed on the day
- * it became the only brain (owner, 2026-11-07). The token log measures the real cost; the price is
- * reviewed after a month.
+ * One delivered reply = one credit, the same as every other AI reply (owner's decision, 2026-12-03).
+ * Was 3 while the pilot measured cost; a reply now costs us ~0.025 EGP on Claude Haiku.
  */
 export const PRO_CREDITS_PER_REPLY = 1;
 

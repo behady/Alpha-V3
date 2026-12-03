@@ -26,6 +26,7 @@ import {
 } from "@/lib/priceLists";
 import { allowedDiscount } from "@/lib/discountMath";
 import { parsePayers, type Payer } from "@/lib/payers";
+import { holdsPermission } from "@/lib/permissions";
 
 export type PricingPolicy = {
   priceLists: PriceList[];
@@ -37,6 +38,13 @@ export type PricingPolicy = {
   discountSettings: DiscountSettings;
   /** null = no ceiling (an Admin). */
   maxDiscountPercent: number | null;
+  /**
+   * May this person pick a price list other than the one the screen chose for them (the patient's
+   * usual list, else the branch's own, else the clinic's)? On for everyone until an admin switches
+   * `finance.pricelist` off for a person. It locks the picker; the typed price is still governed by
+   * the discount ceiling, as before.
+   */
+  canChangeList: boolean;
   loading: boolean;
 };
 
@@ -93,5 +101,7 @@ export function usePricingPolicy(): PricingPolicy {
     [user?.role, user?.permissions, discountSettings]
   );
 
-  return { priceLists, payers, discountSettings, maxDiscountPercent, loading };
+  const canChangeList = holdsPermission(user?.role, user?.permissions, "finance.pricelist");
+
+  return { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList, loading };
 }

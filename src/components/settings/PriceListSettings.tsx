@@ -29,6 +29,7 @@ import { logActivity } from "@/lib/logger";
 import { useAuth } from "@/context/AuthContext";
 import { LOCATIONS_DOC, parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
+import { isApprovalLeftover } from "@/lib/priceSheetTabs";
 import { payerIdFrom, payersDocFrom, type Payer } from "@/lib/payers";
 import type { ServiceRow } from "@/components/settings/ServiceFormDialog";
 import {
@@ -841,7 +842,8 @@ export default function PriceListSettings({
                     <span className="mt-0.5 block text-[11px] font-medium text-ink-muted">{txt.freshHint}</span>
                   </button>
 
-                  {lists.map((l) => (
+                  {/* The retired leftover of an approval-paper insurer is not offered as a source either. */}
+                  {lists.filter((l) => !isApprovalLeftover(l, payers)).map((l) => (
                     <button
                       type="button"
                       key={l.id}
