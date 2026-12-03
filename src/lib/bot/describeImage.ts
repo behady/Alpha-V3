@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection } from "@/lib/adminClinicDb";
+import { createUsageMeter } from "@/lib/aiCreditLog";
 import { loadMetaWhatsappConfig } from "@/lib/metaWhatsapp";
 import { reserveAiCredit } from "./aiCredits";
 
@@ -96,7 +97,10 @@ export async function describeImageBytes(
     const category = parsed.category === "dental" || parsed.category === "document" ? parsed.category : "other";
     const impression = category === "dental" ? String(parsed.impression || "").trim().slice(0, 600) : "";
 
-    await reservation.charge("whatsapp_photo", summary);
+    // Model and tokens ride along so the cost of reading a photo can be read from the usage log.
+    const meter = createUsageMeter(MODEL);
+    meter.add(result.response);
+    await reservation.charge("whatsapp_photo", summary, undefined, meter.snapshot());
     await adminClinicCollection(clinicId, "ai_debug")
       .doc(new Date().toISOString().replace(/[:.]/g, "-"))
       .set({ kind: "image", mediaId: ref, summary, urgent: parsed.urgent === true, category, impression, createdAt: FieldValue.serverTimestamp() })

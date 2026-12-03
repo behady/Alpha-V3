@@ -76,6 +76,8 @@ jobs:
         run: npm run --silent test:phone-lookup
       - name: Patient phone index is written by every save path
         run: npm run --silent test:phone-write-paths
+      - name: AI token meter (voice notes and photos log their cost)
+        run: npm run --silent test:tokens
       - name: Patient broadcasts
         run: npm run --silent test:broadcast
       - name: Attendance geofence

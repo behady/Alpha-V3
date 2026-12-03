@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
-import { logAiCreditUsage } from "@/lib/aiCreditLog";
+import { logAiCreditUsage, type AiTokenUsage } from "@/lib/aiCreditLog";
 import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
 import type { Clinic } from "@/types/saas";
 
@@ -10,10 +10,13 @@ import type { Clinic } from "@/types/saas";
  * The AI answer path had this inline; voice-note transcription needs the same check and the same
  * bill-on-success rule, and two copies of a billing rule is how one of them drifts. Reserve first
  * (plan gate + pool check), charge only after the model actually produced something.
+ *
+ * `usage` is what the call cost US (model + tokens, from `createUsageMeter`). It rides along to the
+ * usage log and never changes what the clinic is charged.
  */
 
 export type CreditReservation =
-  | { ok: true; charge: (feature: string, detail: string, credits?: number) => Promise<void> }
+  | { ok: true; charge: (feature: string, detail: string, credits?: number, usage?: AiTokenUsage) => Promise<void> }
   | { ok: false; reason: "plan" | "no_credits" | "no_clinic" };
 
 export async function reserveAiCredit(clinicId: string, credits = 1): Promise<CreditReservation> {
@@ -32,7 +35,7 @@ export async function reserveAiCredit(clinicId: string, credits = 1): Promise<Cr
 
   return {
     ok: true,
-    charge: async (feature, detail, n = credits) => {
+    charge: async (feature, detail, n = credits, usage) => {
       await usageRef.set(
         { monthKey, creditsUsed: FieldValue.increment(n), updatedAt: FieldValue.serverTimestamp() },
         { merge: true }
@@ -44,6 +47,7 @@ export async function reserveAiCredit(clinicId: string, credits = 1): Promise<Cr
         userId: "whatsapp_bot",
         userName: "WhatsApp Bot",
         detail: detail.slice(0, 120),
+        ...(usage ? { usage } : {}),
       }).catch(() => {});
     },
   };

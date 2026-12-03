@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection } from "@/lib/adminClinicDb";
+import { createUsageMeter } from "@/lib/aiCreditLog";
 import { loadMetaWhatsappConfig } from "@/lib/metaWhatsapp";
 import { reserveAiCredit } from "./aiCredits";
 
@@ -80,7 +81,10 @@ export async function transcribeAudioBytes(
     const text = result.response.text().trim();
     if (!text || /^EMPTY$/i.test(text)) return { ok: false, reason: "empty" };
 
-    await reservation.charge("whatsapp_voice", text);
+    // Model and tokens ride along so the cost of a voice note can be read from the usage log.
+    const meter = createUsageMeter(MODEL);
+    meter.add(result.response);
+    await reservation.charge("whatsapp_voice", text, undefined, meter.snapshot());
     // Same flight recorder the AI answers use, so a wrong transcript can be read back later.
     await adminClinicCollection(clinicId, "ai_debug")
       .doc(new Date().toISOString().replace(/[:.]/g, "-"))

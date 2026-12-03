@@ -10,6 +10,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createUsageMeter } from "../src/lib/aiCreditLog";
 
 const response = (
@@ -90,6 +91,34 @@ check("snapshot is a detached copy, not a live view", () => {
   assert.equal(snap.inputTokens, 1000, "the snapshot handed to the logger must not keep moving");
   assert.equal(m.inputTokens, 3000);
   assert.equal(snap.model, "gemini-pro-latest");
+});
+
+// Voice notes and photos read on WhatsApp were charged a credit but logged no model and no tokens,
+// so their real cost could not be read back. Source assertions: the two readers have no unit harness.
+console.log("\nVoice notes and photos carry their cost to the usage log");
+const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+for (const [file, feature, said] of [
+  ["src/lib/bot/transcribe.ts", "whatsapp_voice", "text"],
+  ["src/lib/bot/describeImage.ts", "whatsapp_photo", "summary"],
+] as const) {
+  check(`${feature}: the model's reply is metered and the snapshot rides the charge`, () => {
+    const code = src(file);
+    assert.ok(code.includes("const meter = createUsageMeter(MODEL);"), "metered under the model that was called");
+    assert.ok(code.includes("meter.add(result.response);"), "the response's token counts are read");
+    assert.ok(
+      code.includes(`await reservation.charge("${feature}", ${said}, undefined, meter.snapshot());`),
+      "credits left at the reservation's own amount; usage passed along"
+    );
+  });
+}
+
+check("the credit gate passes usage to the log and charges exactly what it charged before", () => {
+  const code = src("src/lib/bot/aiCredits.ts");
+  assert.ok(code.includes("charge: async (feature, detail, n = credits, usage) => {"));
+  assert.ok(code.includes("creditsUsed: FieldValue.increment(n)"), "the charge is the credits, never the tokens");
+  assert.ok(code.includes("credits: n,"));
+  assert.ok(code.includes("...(usage ? { usage } : {}),"), "no usage, no token fields: older callers log as before");
 });
 
 if (failures) {
