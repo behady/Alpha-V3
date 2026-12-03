@@ -148,6 +148,7 @@ export default function LoginPage() {
     hidePassword: language === 'ar' ? "إخفاء كلمة المرور" : "Hide password",
     backToLogin: language === 'ar' ? "العودة لتسجيل الدخول" : "Back to Sign In",
     newHere: language === 'ar' ? "عيادة جديدة؟" : "New clinic?",
+    aboutAlpha: language === 'ar' ? "إيه هو ألفا دنتال؟ المميزات والسعر" : "What is Alpha Dental? Features and pricing",
     createOne: language === 'ar' ? "أنشئ حساباً" : "Create an account",
     haveAccount: language === 'ar' ? "عندك حساب بالفعل؟" : "Already have an account?",
     successReset: language === 'ar' ? "تم إرسال رابط الاستعادة! تفقد بريدك الإلكتروني." : "Reset link sent! Please check your inbox.",
@@ -413,7 +414,7 @@ export default function LoginPage() {
   const fieldClass = `w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all pl-12 pr-12`;
 
   return (
-    <div className="min-h-screen bg-surface-subtle flex items-center justify-center p-4 font-sans selection:bg-primary-100 selection:text-primary-900" dir={isRTL ? 'rtl' : 'ltr'}>
+    <div className="min-h-screen bg-surface-subtle flex flex-col items-center justify-center p-4 font-sans selection:bg-primary-100 selection:text-primary-900" dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="max-w-md w-full bg-white rounded-[2.5rem] p-8 md:p-10 shadow-2xl shadow-slate-200/50 border border-slate-100 animate-in fade-in zoom-in-95 duration-500 relative">
         {/* The language switch, before anything else on the page has to be read. */}
         <LanguageToggle className={`absolute top-5 ${isRTL ? "left-5" : "right-5"}`} />
@@ -812,6 +813,17 @@ export default function LoginPage() {
         </div>
 
       </div>
+
+      {/* The way from the sign-in screen to the public site. Search engines only know this
+          address, so this link is how they find home.alphadental.app. Not in the phone app. */}
+      {!nativeApp && (
+        <a
+          href={language === 'ar' ? "https://home.alphadental.app" : "https://home.alphadental.app/en"}
+          className="mt-6 text-xs font-bold text-ink-muted hover:text-ink transition-colors"
+        >
+          {txt.aboutAlpha}
+        </a>
+      )}
     </div>
   );
 }
