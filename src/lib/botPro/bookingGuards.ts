@@ -17,7 +17,7 @@
  * Run: npm run test:pro-answer
  */
 import { arabicTimeLabel } from "@/lib/arabicDateTime";
-import type { AiThreadLine } from "@/lib/bot/aiReply";
+import type { AiThreadLine } from "@/lib/bot/aiTypes";
 import type { ProAppointment } from "./person";
 import { normalizeForMatch } from "./tools";
 

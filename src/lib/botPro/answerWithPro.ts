@@ -21,7 +21,7 @@ import { FunctionCallingMode, GoogleGenerativeAI, type Content, type GenerationC
 import { createUsageMeter, type AiUsageMeter } from "@/lib/aiCreditLog";
 import { claudeProModel } from "./claudeModel";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
-import { AI_DEFAULT_ACK, type AiReplyResult, type AiThreadLine } from "@/lib/bot/aiReply";
+import { AI_DEFAULT_ACK, type AiReplyResult, type AiThreadLine } from "@/lib/bot/aiTypes";
 import { briefLines, serviceNamesOnly } from "@/lib/bot/brief";
 import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
@@ -33,7 +33,7 @@ import type { ProAppointment } from "./person";
 import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
 import { petNames, withoutPetNames } from "./tone";
 import { firestoreProSink, loadProContext, PRO_CREDITS_PER_REPLY, PRO_THREAD_LINES, type ProArgs, type ProContext, type ProSink } from "./proContext";
-import { normalizeForMatch, PRO_TOOL_DECLARATIONS, runTool, type ToolEnv } from "./tools";
+import { normalizeForMatch, PRO_TOOL_DECLARATIONS, runTool, slotIdFor, type ToolEnv } from "./tools";
 
 export { PRO_CREDITS_PER_REPLY };
 export type { ProArgs };
@@ -224,7 +224,7 @@ export function realDoctor(wanted: unknown, doctors: string[]): string {
   return matches.length === 1 ? matches[0] : "";
 }
 
-/** The last turn's offer as s1..sn, past days dropped, labels re-rendered as absolute dates. */
+/** The last turn's offer as slotA.., past days dropped, labels re-rendered as absolute dates. */
 function seedPrevious(keys: string[] | undefined, ctx: ProContext, shown: ToolEnv["shown"]): Array<{ id: string; label: string }> {
   const out: Array<{ id: string; label: string }> = [];
   for (const key of keys ?? []) {
@@ -232,7 +232,7 @@ function seedPrevious(keys: string[] | undefined, ctx: ProContext, shown: ToolEn
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !time.trim() || day < ctx.todayKey) continue;
     if (shown.size >= MAX_SHOWN) break;
     if ([...shown.values()].some((s) => s.key === key)) continue;
-    const id = `s${shown.size + 1}`;
+    const id = slotIdFor(shown.size);
     const label = ctx.dayLabel(day, time, doctor);
     shown.set(id, { key, label });
     out.push({ id, label });
@@ -376,6 +376,9 @@ async function runTurn(
     // Owner switches; absent (not undefined) when off, so the input is Plan 1's.
     ...(args.branchesText?.trim() ? { branchesText: args.branchesText } : {}),
     ...(hideDoctors ? { hideDoctorNames: true } : {}),
+    // Offer patient whose offer covers the check-up (respond.ts): its ordinary fee stays out of
+    // the prompt. The number guard still reads the clinic's raw list (proMoneySources).
+    ...(args.checkupInOffer === true ? { checkupInOffer: true } : {}),
     // "No prices on WhatsApp": the names stay, the figures leave the prompt and the number guard.
     priceLines: consult ? serviceNamesOnly(ctx.priceLines) : ctx.priceLines,
     brief: args.brief,
@@ -712,14 +715,16 @@ export type ProAttempt = { model: ProModel; name: string; budgetMs?: number };
 /**
  * Which models answer this clinic's Pro turns, by name and in order (pure: the env is passed in).
  *
- * CLAUDE_PRO_CLINICS lists the clinic ids whose turns go to Claude first (comma-separated). It needs
+ * CLAUDE_PRO_CLINICS lists the clinic ids whose turns go to Claude first (comma-separated), or "*"
+ * for every clinic. It needs
  * ANTHROPIC_API_KEY; the model is CLAUDE_PRO_MODEL (default claude-haiku-5-5). Gemini stays behind
  * it whenever its own key is set, so a Claude outage, an empty balance or a slow answer costs the
  * patient a few seconds and not the reply. Every other clinic gets exactly what it had: Gemini alone.
  */
 export function proEngines(clinicId: string, env: Record<string, string | undefined>): Array<{ engine: "claude" | "gemini"; name: string }> {
   const listed = (env.CLAUDE_PRO_CLINICS || "").split(",").map((x) => x.trim()).filter(Boolean);
-  const claude = !!clinicId && listed.includes(clinicId) && !!(env.ANTHROPIC_API_KEY || "").trim();
+  // "*" means every clinic (owner, 2026-12-03: all WhatsApp on Claude, Gemini as the backup).
+  const claude = !!clinicId && (listed.includes("*") || listed.includes(clinicId)) && !!(env.ANTHROPIC_API_KEY || "").trim();
   return [
     ...(claude ? [{ engine: "claude" as const, name: (env.CLAUDE_PRO_MODEL || "").trim() || "claude-haiku-5-5" }] : []),
     // The Pro key only: the standard brain's key is never spent here.

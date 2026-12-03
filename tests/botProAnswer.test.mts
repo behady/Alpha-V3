@@ -128,10 +128,10 @@ function args(over: Partial<ProArgs> = {}): ProArgs {
 const lastText = (contents: unknown[]) => JSON.stringify(contents[contents.length - 1]);
 const slotKey = (day: string, time: string, doctor: string) => `${day}|${time}|${doctor}`;
 
-await test("find_slots then book_slot s1 books the shown key and returns what was shown", async () => {
+await test("find_slots then book_slot slotA books the shown key and returns what was shown", async () => {
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: `تمام، ${label(TODAY, "05:00 PM", "")}`, slotId: "s1" }),
+    reply({ action: "book_slot", reply: `تمام، ${label(TODAY, "05:00 PM", "")}`, slotId: "slotA" }),
   ]);
   const sink = fakeSink();
   const r = await answerWithPro(args(), { model, context: makeContext(), sink });
@@ -148,7 +148,7 @@ await test("find_slots then book_slot s1 books the shown key and returns what wa
   assert.deepEqual(sink.rows[0].toolsCalled, ["find_slots", "reply"]);
   // The tool result went back to the model as a function response.
   assert.match(lastText(model.calls[1]), /functionResponse/);
-  assert.match(lastText(model.calls[1]), /"s1"/);
+  assert.match(lastText(model.calls[1]), /"slotA"/);
 });
 
 await test("book_slot with a slotId that was never shown opens the lists instead", async () => {
@@ -210,8 +210,8 @@ await test("already booked (a family member's visit) + book_slot twice without e
   const p = person({ family: [{ id: "p1", name: "Mona" }, { id: "p2", name: "Omar" }], upcoming: [appt({ patientId: "p2" })] });
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام", slotId: "s1" }),
-    reply({ action: "book_slot", reply: "تمام برضه", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام", slotId: "slotA" }),
+    reply({ action: "book_slot", reply: "تمام برضه", slotId: "slotA" }),
   ]);
   const r = await answerWithPro(args(), { model, context: makeContext({ person: p }), sink: fakeSink() });
   assert.equal(r.kind, "answer");
@@ -227,8 +227,8 @@ await test("already booked by phone only (no patient id, nobody on file) still c
   const p = person({ patientId: null, family: [], writerKnown: false, upcoming: [appt({ patientId: undefined })] });
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام", slotId: "s1" }),
-    reply({ action: "book_slot", reply: "تمام", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام", slotId: "slotA" }),
+    reply({ action: "book_slot", reply: "تمام", slotId: "slotA" }),
   ]);
   const r = await answerWithPro(args(), { model, context: makeContext({ person: p }), sink: fakeSink() });
   assert.equal(r.kind, "answer");
@@ -240,7 +240,7 @@ await test("already booked + extraAppointment: true books", async () => {
   const p = person({ upcoming: [appt()] });
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام", slotId: "s1", extraAppointment: true }),
+    reply({ action: "book_slot", reply: "تمام", slotId: "slotA", extraAppointment: true }),
   ]);
   const r = await answerWithPro(args({ question: "عايز ميعاد زيادة الساعة 5" }), { model, context: makeContext({ person: p }), sink: fakeSink() });
   assert.equal(r.kind, "answer");
@@ -253,7 +253,7 @@ await test("re-check finds a new appointment: one more corrective round", async 
   const ctx = makeContext({ reloadPerson: async () => fresh });
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام", slotId: "slotA" }),
     reply({ action: "answer", reply: "حضرتك محجوز بالفعل" }),
   ]);
   const r = await answerWithPro(args(), { model, context: ctx, sink: fakeSink() });
@@ -300,11 +300,11 @@ await test("the same search asked twice is answered from the first, with a nudge
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
     call("find_slots", { to: TODAY, from: TODAY }),
-    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA" }),
   ]);
   const r = await answerWithPro(args(), { model, context: makeContext({}, spy), sink: fakeSink() });
   assert.equal(spy.freeTimesDoctors.length, 1);
-  assert.match(lastText(model.calls[2]), /"s1"/);
+  assert.match(lastText(model.calls[2]), /"slotA"/);
   assert.match(lastText(model.calls[2]), /نفس/);
   assert.equal(r.kind, "answer");
   if (r.kind !== "answer") return;
@@ -349,7 +349,7 @@ await test("already booked + extraAppointment on a patient who was never told an
   const p = person({ upcoming: [appt()] });
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1", extraAppointment: true }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA", extraAppointment: true }),
     reply({ action: "answer", reply: "حضرتك عندك ميعاد بالفعل، تحبي ميعاد زيادة ولا تغيير؟" }),
   ]);
   const r = await answerWithPro(args(), { model, context: makeContext({ person: p }), sink: fakeSink() });
@@ -377,7 +377,7 @@ await test("already booked + extraAppointment once the clinic's side of the chat
   ];
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1", extraAppointment: true }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA", extraAppointment: true }),
   ]);
   const r = await answerWithPro(args({ question: "ايوه الساعة 5" }), { model, context: makeContext({ person: p, thread }), sink: fakeSink() });
   assert.equal(model.calls.length, 2);
@@ -388,7 +388,7 @@ await test("already booked + extraAppointment once the clinic's side of the chat
 await test("a time the patient has neither seen nor named is offered, not booked", async () => {
   const model = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA" }),
     reply({ action: "answer", reply: `عندي ${label(TODAY, "05:00 PM", "")}، يناسبك؟` }),
   ]);
   const q = "الاول";
@@ -398,12 +398,12 @@ await test("a time the patient has neither seen nor named is offered, not booked
   assert.equal(r.kind, "answer");
   if (r.kind === "answer") assert.equal(r.bookSlot, undefined);
   // Seen on the turn before (the conversation's offered slots): booked straight away.
-  const seen = fakeModel([reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" })]);
+  const seen = fakeModel([reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA" })]);
   const r2 = await answerWithPro(args({ question: q, previousSlotKeys: [slotKey(TODAY, "05:00 PM", "")] }), { model: seen, context: makeContext({ thread: [{ author: "patient", text: q }] }), sink: fakeSink() });
   assert.equal(r2.kind, "answer");
   if (r2.kind === "answer") assert.equal(r2.bookSlot, slotKey(TODAY, "05:00 PM", ""));
   // Offered in an earlier message of the chat, even with nothing saved on the conversation: booked.
-  const said = fakeModel([call("find_slots", { from: TODAY, to: TODAY }), reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" })]);
+  const said = fakeModel([call("find_slots", { from: TODAY, to: TODAY }), reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA" })]);
   const thread = [{ author: "bot" as const, text: `عندي ${label(TODAY, "05:00 PM", "")}` }, { author: "patient" as const, text: q }];
   const r3 = await answerWithPro(args({ question: q }), { model: said, context: makeContext({ thread }), sink: fakeSink() });
   assert.equal(r3.kind, "answer");
@@ -411,8 +411,8 @@ await test("a time the patient has neither seen nor named is offered, not booked
   // A model that books it again anyway: the desk takes it, and no "booked" text is sent.
   const stubborn = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
-    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA" }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA" }),
   ]);
   assert.deepEqual(await answerWithPro(args({ question: q }), { model: stubborn, context: makeContext({ thread: [{ author: "patient", text: q }] }), sink: fakeSink() }), { kind: "handoff", topic: "other" });
 });
@@ -506,19 +506,19 @@ await test("charge: false and record: false write nothing", async () => {
   assert.deepEqual(sink.rows, []);
 });
 
-await test("previous offer: 'الأول' with slotId s1 books the earlier key; past keys dropped; numbering continues", async () => {
+await test("previous offer: 'الأول' with slotId slotA books the earlier key; past keys dropped; numbering continues", async () => {
   const prev = slotKey(addDays(TODAY, 1), "06:00 PM", "");
   const stale = slotKey(addDays(TODAY, -2), "05:00 PM", "");
-  const model = fakeModel([reply({ action: "book_slot", reply: "تمام", slotId: "s1" })]);
+  const model = fakeModel([reply({ action: "book_slot", reply: "تمام", slotId: "slotA" })]);
   const r = await answerWithPro(args({ question: "الأول", previousSlotKeys: [stale, prev] }), { model, context: makeContext(), sink: fakeSink() });
   assert.equal(r.kind, "answer");
   if (r.kind !== "answer") return;
   assert.equal(r.bookSlot, prev);
   // The turn layer listed it under the previous-offers heading, with its absolute day label.
-  assert.ok(model.systems[0].includes(`s1 → ${label(addDays(TODAY, 1), "06:00 PM", "")}`));
+  assert.ok(model.systems[0].includes(`slotA → ${label(addDays(TODAY, 1), "06:00 PM", "")}`));
   assert.ok(!model.systems[0].includes(arabicDayLabel(addDays(TODAY, -2)) + " الساعة"));
 
-  const model2 = fakeModel([call("find_slots", { from: TODAY, to: TODAY }), reply({ action: "book_slot", reply: "تمام", slotId: "s2" })]);
+  const model2 = fakeModel([call("find_slots", { from: TODAY, to: TODAY }), reply({ action: "book_slot", reply: "تمام", slotId: "slotB" })]);
   const r2 = await answerWithPro(args({ previousSlotKeys: [prev] }), { model: model2, context: makeContext(), sink: fakeSink() });
   if (r2.kind !== "answer") assert.fail("expected an answer");
   assert.equal(r2.bookSlot, slotKey(TODAY, "05:00 PM", ""));
@@ -972,7 +972,7 @@ await test("book_for_other from a stranger (times offered or not): their own boo
 
 await test("book_for_other with the time the patient chose for them: the slot rides along, and is not booked on the sender", async () => {
   const prev = slotKey(addDays(TODAY, 1), "06:00 PM", "");
-  const model = fakeModel([reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك", slotId: "s1" })]);
+  const model = fakeModel([reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك", slotId: "slotA" })]);
   const r = await answerWithPro(args({ question: "احجز لبنتي الأول", previousSlotKeys: [prev] }), { model, context: makeContext(), sink: fakeSink() });
   assert.equal(r.kind, "answer");
   if (r.kind !== "answer") return;
@@ -982,7 +982,7 @@ await test("book_for_other with the time the patient chose for them: the slot ri
   // A time found this turn that the patient has neither seen nor named is not theirs to have chosen.
   const unseen = fakeModel([
     call("find_slots", { from: TODAY, to: TODAY }),
-    reply({ action: "book_for_other", reply: "تمام", slotId: "s1" }),
+    reply({ action: "book_for_other", reply: "تمام", slotId: "slotA" }),
     reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك" }),
   ]);
   const r2 = await answerWithPro(args({ question: "عايز احجز لبنتي" }), { model: unseen, context: makeContext(), sink: fakeSink() });
@@ -1004,8 +1004,8 @@ await test("a booking asked FOR somebody ('لبنتي') and then a plain pick: a
   const prev = slotKey(addDays(TODAY, 1), "06:00 PM", "");
   const thread = [{ author: "patient" as const, text: "عايزة احجز لبنتي تنظيف أسنان" }];
   const model = fakeModel([
-    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "s1" }),
-    reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك", slotId: "s1" }),
+    reply({ action: "book_slot", reply: "تمام، حجزتلك", slotId: "slotA" }),
+    reply({ action: "book_for_other", reply: "تمام، هحجز لبنتك", slotId: "slotA" }),
   ]);
   const r = await answerWithPro(args({ question: "الأول", previousSlotKeys: [prev] }), { model, context: makeContext({ thread }), sink: fakeSink() });
   assert.equal(model.calls.length, 2);
@@ -1014,7 +1014,7 @@ await test("a booking asked FOR somebody ('لبنتي') and then a plain pick: a
   assert.equal(r.forOtherSlot, prev);
   assert.equal(r.bookSlot, undefined);
   // "It is mine" said by repeating the same answer: booked on the sender, no third round.
-  const mine = fakeModel([reply({ action: "book_slot", reply: "تمام", slotId: "s1" }), reply({ action: "book_slot", reply: "تمام", slotId: "s1" })]);
+  const mine = fakeModel([reply({ action: "book_slot", reply: "تمام", slotId: "slotA" }), reply({ action: "book_slot", reply: "تمام", slotId: "slotA" })]);
   const r2 = await answerWithPro(args({ question: "الأول", previousSlotKeys: [prev] }), { model: mine, context: makeContext({ thread }), sink: fakeSink() });
   assert.equal(mine.calls.length, 2);
   if (r2.kind !== "answer") assert.fail("expected an answer");
@@ -1033,6 +1033,17 @@ await test("which model answers a clinic: Claude first only for a listed clinic 
   // No Gemini key: Claude alone for a listed clinic, nothing for the rest (the standard brain answers).
   assert.deepEqual(proEngines("c1", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), [{ engine: "claude", name: "claude-haiku-5-5" }]);
   assert.deepEqual(proEngines("c2", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), []);
+});
+
+await test("CLAUDE_PRO_CLINICS=\"*\" puts every clinic on Claude first, Gemini behind it (owner, 2026-12-03)", () => {
+  const env = { GEMINI_PRO_API_KEY: "g", GEMINI_PRO_MODEL: "gemini-3.5-flash-lite", ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "*" };
+  for (const id of ["c1", "SmtW6r6jKaFhfRWYcxsG", "a-clinic-added-tomorrow"]) {
+    assert.deepEqual(proEngines(id, env), [{ engine: "claude", name: "claude-haiku-5-5" }, { engine: "gemini", name: "gemini-3.5-flash-lite" }], id);
+  }
+  assert.deepEqual(proEngines("c1", { ...env, CLAUDE_PRO_CLINICS: " * " })[0].engine, "claude", "spaces around the star are fine");
+  // Still needs the Anthropic key, and still never answers for no clinic at all.
+  assert.deepEqual(proEngines("c1", { ...env, ANTHROPIC_API_KEY: "" }), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+  assert.deepEqual(proEngines("", env), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
 });
 
 await test("the first model cannot answer: the second answers the same turn, one row each, charged once", async () => {
