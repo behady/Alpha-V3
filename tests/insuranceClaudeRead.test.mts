@@ -4,7 +4,8 @@
  *   npx tsx tests/insuranceClaudeRead.test.mts
  */
 import assert from "node:assert/strict";
-import { claudeCanRead, fixFlippedApprovalNumber, geminiToJsonSchema } from "../src/lib/server/insuranceClaudeRead";
+import sharp from "sharp";
+import { claudeCanRead, fixFlippedApprovalNumber, geminiToJsonSchema, prepareForClaude } from "../src/lib/server/insuranceClaudeRead";
 import { readerFor } from "../src/lib/insurance/formats";
 
 let passed = 0;
@@ -29,5 +30,18 @@ eq(claudeCanRead("application/pdf", 7_000_000), true, "PDFs go");
 eq(claudeCanRead("image/jpeg", 2_000_000), true, "normal photos go");
 eq(claudeCanRead("image/jpeg", 4_500_000), false, "photos over Claude's limit stay with Google");
 eq(claudeCanRead("image/heic", 1_000_000), false, "HEIC cannot be sent");
+
+// A big phone photo is shrunk under Claude's limit; HEIC is left to Google.
+{
+  const noise = Buffer.alloc(3000 * 3000 * 3);
+  for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
+  const big = await sharp(noise, { raw: { width: 3000, height: 3000, channels: 3 } }).jpeg({ quality: 100 }).toBuffer();
+  eq(big.length > 3_700_000, true, "the sample photo is over the limit");
+  const out = await prepareForClaude(big, "image/jpeg");
+  eq(!!out && out.data.length <= 3_700_000 && out.contentType === "image/jpeg", true, "big photo shrunk under the limit");
+  eq(await prepareForClaude(Buffer.from("x"), "image/heic"), null, "HEIC stays with Google");
+  const pdf = Buffer.from("%PDF-1.4");
+  eq((await prepareForClaude(pdf, "application/pdf"))?.data, pdf, "PDF sent as it is");
+}
 
 console.log(`insuranceClaudeRead: ${passed} checks passed`);

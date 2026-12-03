@@ -17,7 +17,7 @@ import { binNoticeOf, type BinNotice } from "@/lib/recycleBin";
 import { binEntry, liveEntryId } from "@/lib/server/recycleBinStore";
 import { unclearKeyNumbers } from "@/lib/insurance/paperText";
 import { readPhotoWords } from "@/lib/server/visionText";
-import { claudeCanRead, fixFlippedApprovalNumber, INSURANCE_CLAUDE_MODEL, NEXTCARE_TOOTH_NOTE, readApprovalWithClaude } from "@/lib/server/insuranceClaudeRead";
+import { fixFlippedApprovalNumber, prepareForClaude, INSURANCE_CLAUDE_MODEL, NEXTCARE_TOOTH_NOTE, readApprovalWithClaude } from "@/lib/server/insuranceClaudeRead";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -184,7 +184,10 @@ export async function POST(req: Request) {
     };
     let extraction: MetlifeExtraction | null = null;
     let googleError: unknown = null;
-    if (apiKey) {
+    const timeLeft = () => ROUTE_BUDGET_MS - (Date.now() - startedAt);
+
+    /** Google's reading. Its tokens go on the meter; any failure is kept in `googleError`. */
+    const readWithGoogle = async (timeoutMs: number): Promise<MetlifeExtraction | null> => {
       try {
         const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
           model: MODEL,
@@ -200,7 +203,7 @@ export async function POST(req: Request) {
         const result = await Promise.race([
           model.generateContent([{ text: reader.prompt() }, { inlineData: { data: data.toString("base64"), mimeType: contentType } }]),
           new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new ModelFailure("The reading took too long.")), TIMEOUT_MS);
+            timer = setTimeout(() => reject(new ModelFailure("The reading took too long.")), timeoutMs);
           }),
         ]).finally(() => clearTimeout(timer));
         meter.add(result.response);
@@ -211,14 +214,18 @@ export async function POST(req: Request) {
         } catch {
           throw new ModelFailure("The model's answer was not readable.");
         }
-        extraction = reader.normalize(asObject(parsed));
+        return reader.normalize(asObject(parsed));
       } catch (err) {
         googleError = err;
         reportServerError("Insurance read: model step failed:", err);
+        return null;
       }
-    }
-    const timeLeft = ROUTE_BUDGET_MS - (Date.now() - startedAt);
-    if (!extraction && claudeKey && claudeCanRead(contentType, data.length) && timeLeft > 20_000) {
+    };
+
+    /** Claude Haiku's reading of the same paper; its tokens are logged under its own name. */
+    const readWithClaude = async (): Promise<MetlifeExtraction | null> => {
+      const sendable = await prepareForClaude(data, contentType);
+      if (!sendable || timeLeft() < 20_000) return null;
       await logUsage("Google failed; Claude backup tried next");
       meter = createUsageMeter(INSURANCE_CLAUDE_MODEL);
       usageLogged = false;
@@ -226,17 +233,36 @@ export async function POST(req: Request) {
         const read = await readApprovalWithClaude({
           apiKey: claudeKey,
           schema: reader.schema,
-          prompt: format === "nextcare" ? `${reader.prompt()}\n\n${NEXTCARE_TOOTH_NOTE}` : reader.prompt(),
-          data,
-          contentType,
-          timeoutMs: Math.min(CLAUDE_TIMEOUT_MS, timeLeft - 5_000),
+          prompt: format === "nextcare" ? `${reader.prompt()}
+
+${NEXTCARE_TOOTH_NOTE}` : reader.prompt(),
+          data: sendable.data,
+          contentType: sendable.contentType,
+          timeoutMs: Math.min(CLAUDE_TIMEOUT_MS, timeLeft() - 5_000),
         });
         meter.add({ usageMetadata: read.usageMetadata });
-        extraction = reader.normalize(asObject(read.parsed));
-        if (format === "nextcare") extraction.header.approvalNumber = fixFlippedApprovalNumber(extraction.header.approvalNumber);
+        const out = reader.normalize(asObject(read.parsed));
+        if (format === "nextcare") out.header.approvalNumber = fixFlippedApprovalNumber(out.header.approvalNumber);
+        return out;
       } catch (err) {
         reportServerError("Insurance read: Claude backup failed:", err);
+        return null;
       }
+    };
+
+    // Google, then Claude when Google fails, then Google once more when Claude could not read it
+    // either and there is still time (a busy Google often answers a few seconds later).
+    if (apiKey) extraction = await readWithGoogle(TIMEOUT_MS);
+    if (!extraction && claudeKey) extraction = await readWithClaude();
+    if (!extraction && apiKey && timeLeft() > 30_000) {
+      await new Promise((r) => setTimeout(r, 2_000));
+      const before = meter.model;
+      if (before !== MODEL) {
+        await logUsage("Claude backup failed; Google tried again");
+        meter = createUsageMeter(MODEL);
+        usageLogged = false;
+      }
+      extraction = await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
     }
     if (!extraction) {
       if (!googleError) reportServerError("Insurance read: no reader could read the paper.", new Error("no reader"));

@@ -49,10 +49,33 @@ export function geminiToJsonSchema(s: GeminiSchema): Record<string, unknown> {
   };
 }
 
-/** Can Claude take this file at all? HEIC and very large photos cannot be sent as they are. */
+/** Can Claude take this file as it is? */
 export function claudeCanRead(contentType: string, bytes: number): boolean {
   if (contentType === "application/pdf") return true;
   return IMAGE_TYPES.has(contentType) && bytes <= MAX_IMAGE_BYTES;
+}
+
+/**
+ * The file as Claude can take it: PDFs and small photos as they are; a big JPG/PNG/WebP photo shrunk
+ * to 2,400 pixels on its long side as a JPG (how the 328-paper test sent the 10 big ones). HEIC
+ * cannot be opened on the server, so it returns null and the paper stays with Google.
+ */
+export async function prepareForClaude(
+  data: Buffer,
+  contentType: string,
+): Promise<{ data: Buffer; contentType: string } | null> {
+  if (claudeCanRead(contentType, data.length)) return { data, contentType };
+  if (!IMAGE_TYPES.has(contentType)) return null;
+  try {
+    const sharp = (await import("sharp")).default;
+    for (const quality of [85, 70]) {
+      const out = await sharp(data).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).jpeg({ quality }).toBuffer();
+      if (out.length <= MAX_IMAGE_BYTES) return { data: out, contentType: "image/jpeg" };
+    }
+  } catch {
+    // No image tool on this server, or a broken picture: Google stays the only reader.
+  }
+  return null;
 }
 
 /** Gemini-shaped usage, so the route's usage meter records Claude's tokens the same way. */
