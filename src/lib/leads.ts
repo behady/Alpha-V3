@@ -11,6 +11,7 @@ import { db } from "@/lib/firebase";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { addDoc, getDocs, query, where, limit } from "firebase/firestore";
 import { sourceForLead } from "@/lib/marketing/patientSource";
+import { phoneIndexFields } from "@/lib/patientPhone";
 
 export const LEAD_STAGES = ["new", "contacted", "booked", "won", "lost"] as const;
 export type LeadStage = (typeof LEAD_STAGES)[number];
@@ -259,6 +260,7 @@ export async function findOrCreatePatientForLead(lead: {
     fileId: `PT-${newIdNumber}`,
     name: lead.name,
     phone,
+    ...phoneIndexFields({ phone }),
     address: "",
     dateOfBirth: "",
     gender: "Male",

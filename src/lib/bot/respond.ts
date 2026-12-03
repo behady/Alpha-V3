@@ -17,10 +17,11 @@ import { waitForQuiet } from "./settle";
 import { clinicNow } from "@/lib/publicBooking";
 import { sendClinicPush } from "@/lib/push";
 import { clinicDisplayName } from "@/lib/sms/events";
-import { patientSendablePhone, phoneMatchKey, pickPatientPhone } from "@/lib/patientPhone";
+import { patientSendablePhone, phoneIndexFields } from "@/lib/patientPhone";
 import { normalizeToE164AssumingCountry } from "@/lib/phoneNumber";
 import { resolveLidToPhone } from "@/lib/whatsapp";
 import { findPatientByLid } from "@/lib/whatsappLid";
+import { firestorePatientStore, patientWithMainPhone } from "@/lib/patientPhoneLookup";
 import { isHiddenSender } from "@/lib/waUserId";
 import { resolveWhatsappDeliveryMode, sendPatientWhatsAppRich } from "@/lib/whatsappDelivery";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
@@ -519,32 +520,16 @@ async function matchService(clinicId: string, text: string): Promise<string> {
   return "";
 }
 
-/** The patient behind this number, if the clinic knows them. */
-async function findPatient(
+/**
+ * The patient behind this number, if the clinic knows them. One indexed query once the clinic's
+ * patient files carry `phoneKeys`; the old read of the whole list until then, with the same answer
+ * either way (lib/patientPhoneLookup.ts).
+ */
+function findPatient(
   clinicId: string,
   phone: string
 ): Promise<{ id: string; data: Record<string, unknown> } | null> {
-  const key = phoneMatchKey(phone);
-  if (key.length < 7) return null;
-
-  const digits = String(phone || "").replace(/\D/g, "");
-  if (digits) {
-    const direct = await adminClinicCollection(clinicId, "patients")
-      .where("phone", "==", `+${digits}`)
-      .limit(1)
-      .get();
-    if (!direct.empty) {
-      const doc = direct.docs[0];
-      return { id: doc.id, data: (doc.data() || {}) as Record<string, unknown> };
-    }
-  }
-
-  const scan = await adminClinicCollection(clinicId, "patients").limit(3000).get();
-  for (const doc of scan.docs) {
-    const data = (doc.data() || {}) as Record<string, unknown>;
-    if (phoneMatchKey(pickPatientPhone(data)) === key) return { id: doc.id, data };
-  }
-  return null;
+  return patientWithMainPhone(firestorePatientStore(clinicId), phone);
 }
 
 /**
@@ -2132,6 +2117,7 @@ ${askWho}` : askWho;
         : await adminClinicCollection(clinicId, "patients").add({
             name: act.name,
             phone,
+            ...phoneIndexFields({ phone }),
             createdAt: FieldValue.serverTimestamp(),
             lastVisit: null,
             // A relative shares the sender's phone. The link says whose phone it is, so the desk

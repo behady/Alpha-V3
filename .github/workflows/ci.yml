@@ -69,6 +69,13 @@ jobs:
         run: npm run --silent test:sms-schedule
       - name: Patient messaging opt-outs
         run: npm run --silent test:optout
+      # The WhatsApp bot finds who is writing from the phoneKeys index instead of reading every
+      # patient file. Both halves must hold: the index names the same patients as the old read,
+      # and every save path keeps the keys current.
+      - name: Patient phone index (same matches as the full read, fallback, small repair)
+        run: npm run --silent test:phone-lookup
+      - name: Patient phone index is written by every save path
+        run: npm run --silent test:phone-write-paths
       - name: Patient broadcasts
         run: npm run --silent test:broadcast
       - name: Attendance geofence
@@ -166,6 +173,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:company-sheet-route"
       - name: A treatment on a sent company sheet is locked in the patient file (owner or admin may confirm)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:sent-sheet-lock"
+      - name: Patient phone index on a real Firestore (array-contains, counts, the guarded repair write)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:phone-store"
 
   build:
     name: Production build

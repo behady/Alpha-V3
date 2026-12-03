@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { COLLECTION_WRITE_PERMISSIONS, holdsPermission, isFullAccessRole } from "@/lib/permissions";
 import { resolveBriefingAccess } from "@/lib/automation/briefing/build";
 import type { McpKeyScope } from "@/lib/mcp/keys";
+import { phoneIndexFields } from "@/lib/patientPhone";
 
 /**
  * What an outside AI assistant can do inside one clinic.
@@ -525,7 +526,16 @@ export async function runMcpTool(
       const ref = id
         ? adminClinicDoc(ctx.clinicId, collection, id)
         : adminClinicCollection(ctx.clinicId, collection).doc();
-      await ref.set(clean, { merge: args.merge !== false });
+      const merge = args.merge !== false;
+      // A patient carries the phone keys the WhatsApp bot finds it by, computed from the whole
+      // record after this write: a merge reads the stored phones first so the ones the patch
+      // left alone keep their keys.
+      if (collection === "patients") {
+        const existing = id && merge ? (await ref.get()).data() : undefined;
+        await ref.set({ ...clean, ...phoneIndexFields({ ...(existing || {}), ...clean }) }, { merge });
+      } else {
+        await ref.set(clean, { merge });
+      }
       return { ok: true, data: { written: true, collection, id: ref.id, mode: id ? "update" : "create" } };
     }
 

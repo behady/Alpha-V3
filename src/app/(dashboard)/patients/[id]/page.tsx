@@ -34,6 +34,7 @@ import { logActivity } from "@/lib/logger";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { readInsurance, writeInsurance, type PatientInsuranceEntry } from "@/lib/patientInsurance";
+import { phoneIndexFields } from "@/lib/patientPhone";
 import PatientInsuranceTab from "@/components/insurance/PatientInsuranceTab";
 import PatientLabTab from "@/components/lab/PatientLabTab";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
@@ -721,6 +722,9 @@ export default function PatientProfile() {
         ...medicalAuthorFields,
         name: combinedName,
         phone: normalizedPhone,
+        // The keys come from the whole patient after this save: the form only edits `phone`, so a
+        // second number stored on the file (whatsapp, mobile) keeps its key.
+        ...phoneIndexFields({ ...(patient || {}), phone: normalizedPhone }),
         address: editAddress,
         xrayCode: editXrayCode.trim().slice(0, 80),
         dateOfBirth: editDob,

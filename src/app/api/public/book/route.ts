@@ -10,6 +10,7 @@ import {
   PublicBookingError,
 } from "@/lib/publicBooking";
 import { normalizeDateKey, normalizeTimeKey } from "@/lib/appointmentTime";
+import { phoneIndexFields } from "@/lib/patientPhone";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 
 export const runtime = "nodejs";
@@ -178,6 +179,7 @@ export async function POST(request: Request) {
       const created = await patientsRef.add({
         name: patientName,
         phone,
+        ...phoneIndexFields({ phone }),
         createdAt: FieldValue.serverTimestamp(),
         lastVisit: null,
         notes: "Created via Online Booking",

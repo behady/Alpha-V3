@@ -18,6 +18,7 @@ import { recordMoneyChange } from "@/lib/server/ledgerAudit";
 import { restampStaffSettlementsFor } from "@/lib/server/staffSettlementSync";
 import { afterLedgerCreate } from "@/lib/alerts/moneyAlerts";
 import { normalizeToE164AssumingCountry } from "@/lib/phoneNumber";
+import { phoneIndexFields } from "@/lib/patientPhone";
 import { writeInsurance } from "@/lib/patientInsurance";
 import { binEntry, liveEntryId, stripUndefined } from "@/lib/server/recycleBinStore";
 import { binNoticeOf, type BinNotice } from "@/lib/recycleBin";
@@ -819,6 +820,7 @@ export async function POST(req: Request) {
               teethData: {},
               insurance: writeInsurance({ [payerId]: paperEntry }),
             }),
+            ...phoneIndexFields({ phone: newPhone }),
             createdAt: FieldValue.serverTimestamp(),
             createdBy: authz.uid,
           });

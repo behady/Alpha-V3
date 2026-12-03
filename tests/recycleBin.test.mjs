@@ -202,7 +202,10 @@ assert.deepEqual(restoreOverrides("treatment_plans", { status: "accepted" }), { 
 assert.deepEqual(restoreOverrides("treatment_plans", { status: "presented" }), { status: "draft" });
 assert.deepEqual(restoreOverrides("treatment_plans", { status: "draft" }), {}, "a draft is left alone");
 assert.deepEqual(restoreOverrides("marketing_content", {}), { status: "draft", scheduledDate: null, starred: false });
-assert.deepEqual(restoreOverrides("patients", { name: "Mona" }), {}, "clinical records come back verbatim");
+// A patient comes back verbatim too, plus only the derived phone keys the WhatsApp bot finds it by.
+const restoredPatient = restoreOverrides("patients", { name: "Mona" });
+assert.deepEqual(Object.keys(restoredPatient).sort(), ["phoneKeys", "phoneKeysV"], "clinical records come back verbatim");
+assert.deepEqual(restoredPatient.phoneKeys, [], "no phone on the snapshot, no keys");
 
 // --- the bin list is readable without opening anything -------------------------------------------------
 

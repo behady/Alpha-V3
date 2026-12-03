@@ -8,7 +8,7 @@ import { sendWhatsApp } from "@/lib/whatsapp";
 import { resolveWhatsappDeliveryMode } from "@/lib/whatsappDelivery";
 import { mergeWhatsAppTemplate } from "@/lib/whatsappTemplateMerge";
 import { resolveWhatsappTemplateForPatient } from "@/lib/whatsappDefaultBodies";
-import { pickPatientPhone } from "@/lib/patientPhone";
+import { phoneIndexFields, pickPatientPhone } from "@/lib/patientPhone";
 import { DIAGNOSIS_OPTIONS } from "@/lib/diagnosisCatalog";
 import { hasFeature, getAiCreditLimit } from "@/lib/subscriptions";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
@@ -1568,6 +1568,8 @@ export async function POST(req: Request) {
              const newRef = adminClinicCollection(clinicId, col).doc();
              await newRef.set({
                ...data,
+               // A patient made here carries the phone keys the WhatsApp bot finds it by.
+               ...(col === "patients" ? phoneIndexFields(data) : {}),
                ...branchStamp,
                id: newRef.id,
                addedBy: "Alpha AI",
@@ -1617,6 +1619,8 @@ export async function POST(req: Request) {
 
              await updateRef.set({
                ...data,
+               // Keys from the whole patient after the merge, so a phone the patch left alone keeps its key.
+               ...(col === "patients" ? phoneIndexFields({ ...(priorSnap.data() || {}), ...data }) : {}),
                modifiedBy: "Alpha AI",
                updatedAt: FieldValue.serverTimestamp()
              }, { merge: true });

@@ -22,6 +22,7 @@
 
 /** Collections the bin will accept, and what it takes to delete or restore one. */
 import { isFullAccessRole } from "@/lib/permissions";
+import { phoneIndexFields } from "@/lib/patientPhone";
 
 export type BinCollectionRule = {
   /** Granular permission required, or null when the role gate alone decides. */
@@ -466,6 +467,11 @@ export function restoreOverrides(
       // A restored "scheduled" item lands on the calendar already overdue, and a restored
       // starred/posted one silently re-enters the AI's style examples.
       return { status: "draft", scheduledDate: null, starred: false };
+    case "patients":
+      // Not a change to the record: the phone keys the WhatsApp bot finds a patient by, derived
+      // from the snapshot's own numbers. A patient deleted before the keys existed comes back
+      // without them otherwise, and the bot falls back to reading the whole patient list.
+      return phoneIndexFields(snapshot);
     default:
       return {};
   }

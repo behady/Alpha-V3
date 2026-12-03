@@ -15,21 +15,10 @@
  */
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
-import { phoneMatchKey } from "@/lib/patientPhone";
+import { phoneKeysOf, phoneMatchKey } from "@/lib/patientPhone";
+import { firestorePatientStore, patientsWithPhone } from "@/lib/patientPhoneLookup";
 
-/** Every phone-like field `pickPatientPhone` knows. Kept in step with that list. */
-const PHONE_FIELDS = [
-  "phone",
-  "phoneNumber",
-  "phoneE164",
-  "patientPhone",
-  "mobile",
-  "whatsapp",
-  "whatsApp",
-  "contactNumber",
-  "telephone",
-  "primaryPhone",
-] as const;
+export { phoneKeysOf };
 
 /** A key shorter than this is a fragment, not a number (same bar as samePhone). */
 const MIN_KEY = 7;
@@ -58,18 +47,6 @@ export interface ProPerson {
    * only the first match and must not be treated as the writer.
    */
   writerKnown: boolean;
-}
-
-/** The match key of every phone field on a patient file, deduped, empties dropped. */
-export function phoneKeysOf(patient: Record<string, unknown>): string[] {
-  const out: string[] = [];
-  for (const field of PHONE_FIELDS) {
-    const v = patient?.[field];
-    if (typeof v !== "string") continue;
-    const key = phoneMatchKey(v);
-    if (key && !out.includes(key)) out.push(key);
-  }
-  return out;
 }
 
 function nameOf(data: Record<string, unknown>): string {
@@ -194,27 +171,16 @@ async function safely<T>(health: Health, fn: () => Promise<T>, fallback: T): Pro
   }
 }
 
-/** Patients on this number: the direct `phone` hit first, then a capped scan for every other shape. */
+/**
+ * Patients on this number, in every shape and field it may be saved under. One indexed query once
+ * the clinic's patient files carry `phoneKeys`; the old read of the whole list until then
+ * (lib/patientPhoneLookup.ts decides which, and returns the same patients either way).
+ */
 async function patientsOnNumber(health: Health, clinicId: string, phone: string, senderKey: string): Promise<Doc[]> {
   if (senderKey.length < MIN_KEY) return [];
-  const found = new Map<string, Doc>();
-
-  const digits = phone.replace(/\D/g, "");
-  if (digits) {
-    const direct = await safely(
-      health,
-      () => adminClinicCollection(clinicId, "patients").where("phone", "==", `+${digits}`).limit(20).get(),
-      null
-    );
-    for (const d of direct?.docs ?? []) found.set(d.id, { id: d.id, data: (d.data() || {}) as Record<string, unknown> });
-  }
-
-  const scan = await safely(health, () => adminClinicCollection(clinicId, "patients").limit(3000).get(), null);
-  for (const d of scan?.docs ?? []) {
-    const data = (d.data() || {}) as Record<string, unknown>;
-    if (phoneKeysOf(data).includes(senderKey)) found.set(d.id, { id: d.id, data });
-  }
-  return [...found.values()];
+  const { patients, failed } = await patientsWithPhone(firestorePatientStore(clinicId), phone);
+  if (failed) health.degraded = true;
+  return patients;
 }
 
 function appointmentFrom(id: string, a: Record<string, unknown>): ProAppointment & { patientPhone?: string } {

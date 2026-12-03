@@ -14,6 +14,7 @@ import {
   getDocs,
 } from "firebase/firestore";
 import { logActivity } from "@/lib/logger";
+import { phoneIndexFields } from "@/lib/patientPhone";
 import type { ReferralAd } from "@/lib/marketing/patientSource";
 import { sendPatientAppointmentWhatsApp } from "@/lib/sendPatientAppointmentWhatsAppClient";
 import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-utils";
@@ -252,6 +253,7 @@ export async function saveBooking(
       fileId: generatedFileId,
       name: data.patientName,
       phone: data.newPatientPhone || "",
+      ...phoneIndexFields({ phone: data.newPatientPhone || "" }),
       address: data.newPatientAddress || "",
       dateOfBirth: data.newPatientDob || "",
       gender: data.newPatientGender || "Male",

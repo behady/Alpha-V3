@@ -23,6 +23,7 @@ import {
   COUNTRY_CODE_OPTIONS,
   buildE164FromCountryCode,
 } from "@/lib/phoneNumber";
+import { phoneIndexFields } from "@/lib/patientPhone";
 
 interface Props {
   isOpen: boolean;
@@ -185,6 +186,7 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
         fileId: generatedFileId,
         name,
         phone: normalizedPhone,
+        ...phoneIndexFields({ phone: normalizedPhone }),
         address,
         dateOfBirth: dob,
         gender,
