@@ -17,14 +17,18 @@ import { binNoticeOf, type BinNotice } from "@/lib/recycleBin";
 import { binEntry, liveEntryId } from "@/lib/server/recycleBinStore";
 import { unclearKeyNumbers } from "@/lib/insurance/paperText";
 import { readPhotoWords } from "@/lib/server/visionText";
+import { claudeCanRead, fixFlippedApprovalNumber, INSURANCE_CLAUDE_MODEL, NEXTCARE_TOOTH_NOTE, readApprovalWithClaude } from "@/lib/server/insuranceClaudeRead";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 90;
+export const maxDuration = 150;
 
 const MODEL = "gemini-flash-latest";
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 72_000;
+/** The backup reader gets what is left of the function's time, up to this, after Google failed. */
+const CLAUDE_TIMEOUT_MS = 60_000;
+const ROUTE_BUDGET_MS = 140_000;
 const MAX_PATIENTS = 5000;
 const FEATURE = "insurance_read";
 const ACCEPTED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
@@ -71,7 +75,9 @@ function segment(v: unknown): string {
  * carry; the PDF is sent whole and the 8 MB cap bounds it.
  */
 export async function POST(req: Request) {
-  const meter = createUsageMeter(MODEL);
+  const startedAt = Date.now();
+  // Swapped for Claude's when the backup reads the paper, so the usage log names the model that did.
+  let meter = createUsageMeter(MODEL);
   let usageLogged = false;
   let usageContext: { clinicId: string; uid: string; name: string } | null = null;
   const logUsage = async (detail: string, patient?: { id: string; name: string }) => {
@@ -161,44 +167,79 @@ export async function POST(req: Request) {
     const photoWords = readPhotoWords(data, contentType);
 
     // --- the model --------------------------------------------------------------------------
+    // Google reads first. When it fails (busy, timed out, an answer that is not readable) and there
+    // is time left, Claude Haiku reads the same paper with the same instructions and answer form:
+    // on 2026-12-03 Google answered "high demand" to every paper for hours and nothing was read.
     const apiKey = process.env.GEMINI_API_KEY || "";
-    if (!apiKey) {
+    const claudeKey = (process.env.ANTHROPIC_KEY_INSURANCE || "").trim();
+    if (!apiKey && !claudeKey) {
       reportServerError("Insurance read: GEMINI_API_KEY is missing.", new Error("GEMINI_API_KEY is missing."));
       return fail(500, "Document reading is not configured on this server.");
     }
-    let extraction: MetlifeExtraction;
-    try {
-      const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
-        model: MODEL,
-        generationConfig: {
-          responseMimeType: "application/json",
-          // Plain data in lib/insurance/metlife.ts / nextcare.ts (so tests can import it without the SDK);
-          // the SDK's ResponseSchema type wants its own enum for `type`, but the wire format is identical.
-          responseSchema: reader.schema as unknown as ResponseSchema,
-          temperature: 0.2,
-        },
-      });
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const result = await Promise.race([
-        model.generateContent([{ text: reader.prompt() }, { inlineData: { data: data.toString("base64"), mimeType: contentType } }]),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new ModelFailure("The reading took too long.")), TIMEOUT_MS);
-        }),
-      ]).finally(() => clearTimeout(timer));
-      meter.add(result.response);
-      let parsed: unknown;
-      try {
-        // text() throws when the answer was blocked or empty; both are model failures.
-        parsed = JSON.parse(result.response.text().replace(/```json/g, "").replace(/```/g, "").trim());
-      } catch {
-        throw new ModelFailure("The model's answer was not readable.");
-      }
+    const asObject = (parsed: unknown): Record<string, unknown> => {
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new ModelFailure("The model's answer was not readable.");
       }
-      extraction = reader.normalize(parsed);
-    } catch (err) {
-      reportServerError("Insurance read: model step failed:", err);
+      return parsed as Record<string, unknown>;
+    };
+    let extraction: MetlifeExtraction | null = null;
+    let googleError: unknown = null;
+    if (apiKey) {
+      try {
+        const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
+          model: MODEL,
+          generationConfig: {
+            responseMimeType: "application/json",
+            // Plain data in lib/insurance/metlife.ts / nextcare.ts (so tests can import it without the SDK);
+            // the SDK's ResponseSchema type wants its own enum for `type`, but the wire format is identical.
+            responseSchema: reader.schema as unknown as ResponseSchema,
+            temperature: 0.2,
+          },
+        });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const result = await Promise.race([
+          model.generateContent([{ text: reader.prompt() }, { inlineData: { data: data.toString("base64"), mimeType: contentType } }]),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new ModelFailure("The reading took too long.")), TIMEOUT_MS);
+          }),
+        ]).finally(() => clearTimeout(timer));
+        meter.add(result.response);
+        let parsed: unknown;
+        try {
+          // text() throws when the answer was blocked or empty; both are model failures.
+          parsed = JSON.parse(result.response.text().replace(/```json/g, "").replace(/```/g, "").trim());
+        } catch {
+          throw new ModelFailure("The model's answer was not readable.");
+        }
+        extraction = reader.normalize(asObject(parsed));
+      } catch (err) {
+        googleError = err;
+        reportServerError("Insurance read: model step failed:", err);
+      }
+    }
+    const timeLeft = ROUTE_BUDGET_MS - (Date.now() - startedAt);
+    if (!extraction && claudeKey && claudeCanRead(contentType, data.length) && timeLeft > 20_000) {
+      await logUsage("Google failed; Claude backup tried next");
+      meter = createUsageMeter(INSURANCE_CLAUDE_MODEL);
+      usageLogged = false;
+      try {
+        const read = await readApprovalWithClaude({
+          apiKey: claudeKey,
+          schema: reader.schema,
+          prompt: format === "nextcare" ? `${reader.prompt()}\n\n${NEXTCARE_TOOTH_NOTE}` : reader.prompt(),
+          data,
+          contentType,
+          timeoutMs: Math.min(CLAUDE_TIMEOUT_MS, timeLeft - 5_000),
+        });
+        meter.add({ usageMetadata: read.usageMetadata });
+        extraction = reader.normalize(asObject(read.parsed));
+        if (format === "nextcare") extraction.header.approvalNumber = fixFlippedApprovalNumber(extraction.header.approvalNumber);
+      } catch (err) {
+        reportServerError("Insurance read: Claude backup failed:", err);
+      }
+    }
+    if (!extraction) {
+      if (!googleError) reportServerError("Insurance read: no reader could read the paper.", new Error("no reader"));
       await logUsage("read failed");
       return fail(502, "The document could not be read this time. Try again, or type the approval in by hand.", {
         retryable: true,
