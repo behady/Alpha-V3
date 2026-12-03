@@ -58,6 +58,8 @@ import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { creditSuggestions, type CreditRow } from "@/lib/creditSuggestions";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
+import StatementFilterBar from "@/components/finance/StatementFilterBar";
+import { NO_FILTER, applyStatementFilter, isFilterActive, type StatementFilter } from "@/lib/statementFilter";
 function formatWhatsAppLedgerMessage(
   patientName: string,
   clinicName: string,
@@ -267,6 +269,8 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
   const [whatsappSendingId, setWhatsappSendingId] = useState<string | null>(null);
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const [expandedProcs, setExpandedProcs] = useState<Record<string, boolean>>({});
+  /** Services picked or a date range: the boxes, the list and the statement then show only those. */
+  const [statementFilter, setStatementFilter] = useState<StatementFilter>(NO_FILTER);
 
   const toggleProcExpand = (id: string) => {
     setExpandedProcs(prev => ({ ...prev, [id]: !prev[id] }));
@@ -467,11 +471,19 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
     });
   }, [transactions]);
 
+  // The filter (services picked by hand, or From/To dates). Off = everything, exactly as before.
+  const filterOn = isFilterActive(statementFilter);
+  const filtered = useMemo(() => applyStatementFilter(transactions, statementFilter), [transactions, statementFilter]);
+  const shownTransactions = filterOn ? filtered.rows : transactions;
+  const shown = filterOn
+    ? { cost: filtered.totals.cost, paid: filtered.totals.paid, balance: filtered.totals.balance, awaiting: filtered.totals.awaitingInsurer }
+    : { cost: totalCost, paid: totalPaid, balance, awaiting: awaitingInsurer };
+
   // The history list, grouped: each treatment with the payments that settle it, then payments that
   // settle nothing. The table (wide screens) and the cards (phones) both draw from this.
   const historyRows = useMemo(() => {
-    const rawProcs = transactions.filter(t => t.type === 'procedure');
-    const payments = transactions.filter(t => t.type === 'payment');
+    const rawProcs = shownTransactions.filter(t => t.type === 'procedure');
+    const payments = shownTransactions.filter(t => t.type === 'payment');
     const procs = rawProcs.map(proc => {
         const linkedPayments = payments.filter(p => p.procedureId === proc.id);
         const paidForThis = linkedPayments.reduce((sum, p) => sum + (Number(p.paid) || 0), 0);
@@ -484,7 +496,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
     });
     const unlinkedPayments = payments.filter(p => !p.procedureId || !rawProcs.some(rp => rp.id === p.procedureId));
     return { procs, unlinkedPayments };
-  }, [transactions]);
+  }, [shownTransactions]);
 
   /**
    * The Pay button on a treatment row: the usual payment form, already pointed at that treatment
@@ -734,7 +746,9 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
       ageSex = patientGender;
     }
 
-    const active = transactions.filter((t) => t.status !== "deleted" && t.status !== "cancelled");
+    // With the filter on, the paper carries the ticked services / the date range, and the same
+    // three figures the boxes show. Off, it is the whole account exactly as it always printed.
+    const active = shownTransactions.filter((t) => t.status !== "deleted" && t.status !== "cancelled");
     const totalTreatmentPdf = active.reduce((s, t) => s + (t.type === "procedure" ? Number(t.cost) || 0 : 0), 0);
     const totalPaidPdf = active.reduce((s, t) => s + (t.type === "payment" ? Number(t.paid) || 0 : 0), 0);
 
@@ -772,7 +786,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
       totals: {
         totalTreatment: totalTreatmentPdf,
         totalPaid: totalPaidPdf,
-        balance: totalTreatmentPdf - totalPaidPdf,
+        balance: filterOn ? filtered.totals.balance : totalTreatmentPdf - totalPaidPdf,
       },
     });
   };
@@ -846,10 +860,10 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
       const text = formatWhatsAppLedgerMessage(
         patientName,
         clinicInfo.name?.trim() || "عيادة الأسنان",
-        totalCost,
-        totalPaid,
-        balance,
-        transactions
+        shown.cost,
+        shown.paid,
+        shown.balance,
+        shownTransactions
       );
       const res = await fetch("/api/whatsapp/send-patient-message", {
         method: "POST",
@@ -987,36 +1001,44 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
       
       {/* 💻 SCREEN UI */}
       <div className="print:hidden space-y-6">
+        <StatementFilterBar
+          services={transactions}
+          filter={statementFilter}
+          onChange={setStatementFilter}
+          generalLeftOut={filterOn ? filtered.generalLeftOut : 0}
+          isAr={language === 'ar'}
+          currency={egp}
+        />
         {/* Phones: the three totals as one compact row instead of three full-width cards. */}
         <div className="md:hidden bg-surface rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="grid grid-cols-3 divide-x divide-gray-100">
             <div className="px-2 py-3 text-center min-w-0">
               <div className="text-[10px] font-black text-gray-400 uppercase tracking-wide truncate">{txt.totalShort}</div>
-              <div className="text-base font-black text-gray-900 tabular-nums truncate">{totalCost.toLocaleString()}</div>
+              <div className="text-base font-black text-gray-900 tabular-nums truncate">{shown.cost.toLocaleString()}</div>
             </div>
             <div className="px-2 py-3 text-center min-w-0">
               <div className="text-[10px] font-black text-gray-400 uppercase tracking-wide truncate">{txt.paidShort}</div>
-              <div className="text-base font-black text-green-600 tabular-nums truncate">{totalPaid.toLocaleString()}</div>
+              <div className="text-base font-black text-green-600 tabular-nums truncate">{shown.paid.toLocaleString()}</div>
             </div>
-            <div className={`px-2 py-3 text-center min-w-0 ${balance > 0 ? 'bg-red-50' : balance < 0 ? 'bg-amber-50' : 'bg-green-50'}`}>
-              <div className={`text-[10px] font-black uppercase tracking-wide truncate ${balance > 0 ? 'text-red-400' : balance < 0 ? 'text-amber-600' : 'text-green-600'}`}>{balance < 0 ? txt.creditShort : txt.dueShort}</div>
-              <div className={`text-base font-black tabular-nums truncate ${balance > 0 ? 'text-red-600' : balance < 0 ? 'text-amber-700' : 'text-green-600'}`}>{Math.abs(balance).toLocaleString()}</div>
+            <div className={`px-2 py-3 text-center min-w-0 ${shown.balance > 0 ? 'bg-red-50' : shown.balance < 0 ? 'bg-amber-50' : 'bg-green-50'}`}>
+              <div className={`text-[10px] font-black uppercase tracking-wide truncate ${shown.balance > 0 ? 'text-red-400' : shown.balance < 0 ? 'text-amber-600' : 'text-green-600'}`}>{shown.balance < 0 ? txt.creditShort : txt.dueShort}</div>
+              <div className={`text-base font-black tabular-nums truncate ${shown.balance > 0 ? 'text-red-600' : shown.balance < 0 ? 'text-amber-700' : 'text-green-600'}`}>{Math.abs(shown.balance).toLocaleString()}</div>
             </div>
           </div>
-          {awaitingInsurer > 0 && (
+          {shown.awaiting > 0 && (
             <div className="border-t border-gray-100 px-3 py-1.5 text-center text-[11px] font-bold text-ink-muted">
-              {language === 'ar' ? `في انتظار شركة التأمين: ${awaitingInsurer.toLocaleString()} ج.م` : `Awaiting the insurer: ${awaitingInsurer.toLocaleString()} EGP`}
+              {language === 'ar' ? `في انتظار شركة التأمين: ${shown.awaiting.toLocaleString()} ج.م` : `Awaiting the insurer: ${shown.awaiting.toLocaleString()} EGP`}
             </div>
           )}
         </div>
         <div className="hidden md:grid md:grid-cols-3 gap-4">
             <div className="bg-surface p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col items-center justify-center gap-2">
             <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{txt.totalTreatment}</span>
-            <span className="text-2xl font-black text-gray-900">{totalCost.toLocaleString()} <span className="text-xs text-gray-400">{egp}</span></span>
+            <span className="text-2xl font-black text-gray-900">{shown.cost.toLocaleString()} <span className="text-xs text-gray-400">{egp}</span></span>
             </div>
             <div className="bg-surface p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col items-center justify-center gap-2">
             <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{txt.totalPaid}</span>
-            <span className="text-2xl font-black text-green-600">{totalPaid.toLocaleString()} <span className="text-xs text-green-400">{egp}</span></span>
+            <span className="text-2xl font-black text-green-600">{shown.paid.toLocaleString()} <span className="text-xs text-green-400">{egp}</span></span>
             </div>
             {/*
               A negative balance is not a smaller amount owed — it is money the clinic is holding.
@@ -1024,12 +1046,12 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
               a patient sat for weeks looking as though she were owed 1,200 EGP nobody had given
               her. Credit gets its own name and its own colour.
             */}
-            <div className={`p-5 rounded-2xl border shadow-sm flex flex-col items-center justify-center gap-2 ${balance > 0 ? 'bg-red-50 border-red-100' : balance < 0 ? 'bg-amber-50 border-amber-200' : 'bg-green-50 border-green-100'}`}>
-            <span className={`text-[10px] font-black uppercase tracking-widest ${balance > 0 ? 'text-red-400' : balance < 0 ? 'text-amber-600' : 'text-green-500'}`}>{balance < 0 ? txt.creditBalance : txt.balanceDue}</span>
-            <span className={`text-2xl font-black ${balance > 0 ? 'text-red-600' : balance < 0 ? 'text-amber-700' : 'text-green-600'}`}>{Math.abs(balance).toLocaleString()} <span className="text-xs opacity-50">{egp}</span></span>
-            {awaitingInsurer > 0 && (
+            <div className={`p-5 rounded-2xl border shadow-sm flex flex-col items-center justify-center gap-2 ${shown.balance > 0 ? 'bg-red-50 border-red-100' : shown.balance < 0 ? 'bg-amber-50 border-amber-200' : 'bg-green-50 border-green-100'}`}>
+            <span className={`text-[10px] font-black uppercase tracking-widest ${shown.balance > 0 ? 'text-red-400' : shown.balance < 0 ? 'text-amber-600' : 'text-green-500'}`}>{shown.balance < 0 ? txt.creditBalance : txt.balanceDue}</span>
+            <span className={`text-2xl font-black ${shown.balance > 0 ? 'text-red-600' : shown.balance < 0 ? 'text-amber-700' : 'text-green-600'}`}>{Math.abs(shown.balance).toLocaleString()} <span className="text-xs opacity-50">{egp}</span></span>
+            {shown.awaiting > 0 && (
               <span className="text-[11px] font-bold text-ink-muted">
-                {language === 'ar' ? `في انتظار شركة التأمين: ${awaitingInsurer.toLocaleString()} ج.م` : `Awaiting the insurer: ${awaitingInsurer.toLocaleString()} EGP`}
+                {language === 'ar' ? `في انتظار شركة التأمين: ${shown.awaiting.toLocaleString()} ج.م` : `Awaiting the insurer: ${shown.awaiting.toLocaleString()} EGP`}
               </span>
             )}
             </div>

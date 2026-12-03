@@ -116,6 +116,8 @@ jobs:
         run: npm run --silent test:clinic-locations
       - name: Receipt numbers per branch
         run: npm run --silent test:receipt-numbers
+      - name: Patient finance filter (picked services / date range totals)
+        run: npm run --silent test:statement-filter
       - name: Patient account (one account, every branch)
         run: npm run --silent test:patient-account
       - name: Home view per role
