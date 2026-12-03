@@ -26,8 +26,8 @@ export const maxDuration = 150;
 const MODEL = "gemini-flash-latest";
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 72_000;
-/** The backup reader gets what is left of the function's time, up to this, after Google failed. */
-const CLAUDE_TIMEOUT_MS = 60_000;
+/** Claude's time limit; Google gets what is left of the function's time after it. */
+const CLAUDE_TIMEOUT_MS = 50_000;
 const ROUTE_BUDGET_MS = 140_000;
 const MAX_PATIENTS = 5000;
 const FEATURE = "insurance_read";
@@ -167,9 +167,7 @@ export async function POST(req: Request) {
     const photoWords = readPhotoWords(data, contentType);
 
     // --- the model --------------------------------------------------------------------------
-    // Google reads first. When it fails (busy, timed out, an answer that is not readable) and there
-    // is time left, Claude Haiku reads the same paper with the same instructions and answer form:
-    // on 2026-12-03 Google answered "high demand" to every paper for hours and nothing was read.
+    // Two readers with the same instructions and answer form, so the same checks run on either.
     const apiKey = process.env.GEMINI_API_KEY || "";
     const claudeKey = (process.env.ANTHROPIC_KEY_INSURANCE || "").trim();
     if (!apiKey && !claudeKey) {
@@ -226,7 +224,6 @@ export async function POST(req: Request) {
     const readWithClaude = async (): Promise<MetlifeExtraction | null> => {
       const sendable = await prepareForClaude(data, contentType);
       if (!sendable || timeLeft() < 20_000) return null;
-      await logUsage("Google failed; Claude backup tried next");
       meter = createUsageMeter(INSURANCE_CLAUDE_MODEL);
       usageLogged = false;
       try {
@@ -250,19 +247,21 @@ ${NEXTCARE_TOOTH_NOTE}` : reader.prompt(),
       }
     };
 
-    // Google, then Claude when Google fails, then Google once more when Claude could not read it
-    // either and there is still time (a busy Google often answers a few seconds later).
-    if (apiKey) extraction = await readWithGoogle(TIMEOUT_MS);
-    if (!extraction && claudeKey) extraction = await readWithClaude();
-    if (!extraction && apiKey && timeLeft() > 30_000) {
-      await new Promise((r) => setTimeout(r, 2_000));
-      const before = meter.model;
-      if (before !== MODEL) {
-        await logUsage("Claude backup failed; Google tried again");
+    // Claude Haiku reads first (owner, 2026-12-03, after Google answered "high demand" for hours;
+    // Haiku was the better reader on 328 DENT INN papers). Google reads when Claude fails or cannot
+    // take the file (HEIC), and gets a second try when it fails too and there is still time.
+    if (claudeKey) extraction = await readWithClaude();
+    if (!extraction && apiKey) {
+      if (meter.model !== MODEL) {
+        await logUsage("Claude failed; Google tried next");
         meter = createUsageMeter(MODEL);
         usageLogged = false;
       }
       extraction = await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
+      if (!extraction && timeLeft() > 30_000) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        extraction = await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
+      }
     }
     if (!extraction) {
       if (!googleError) reportServerError("Insurance read: no reader could read the paper.", new Error("no reader"));
