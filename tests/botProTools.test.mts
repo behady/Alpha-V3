@@ -83,9 +83,10 @@ await test("morning < 12:00 and afternoon 12:00-16:59", async () => {
   assert.deepEqual([...env2.shown.values()].map((v) => v.key.split("|")[1]), ["01:00 PM", "03:00 PM"]);
 });
 
-await test("a past from is clamped to today; a missing to is from+6", async () => {
+await test("a window that only starts in the past is clamped to today, silently; a missing to is from+6", async () => {
   const env = makeEnv();
-  await runTool("find_slots", { from: "2020-01-01" }, env);
+  const r = await runTool("find_slots", { from: addDays(TODAY, -3), to: addDays(TODAY, 2) }, env);
+  assert.equal(r.note, undefined);
   const days = new Set([...env.shown.values()].map((v) => v.key.split("|")[0]));
   assert.ok(days.has(TODAY));
   assert.ok([...days].every((d) => d >= TODAY));
@@ -93,6 +94,26 @@ await test("a past from is clamped to today; a missing to is from+6", async () =
   await runTool("find_slots", { from: addDays(TODAY, 3) }, env2);
   const days2 = [...new Set([...env2.shown.values()].map((v) => v.key.split("|")[0]))];
   assert.ok(days2.every((d) => d <= addDays(TODAY, 9)));
+});
+
+// Asnany, Thursday 3/12/2026: "في الحد" was searched as last Sunday (29/11); the silent clamp
+// answered with Thursday's times and the patient was told "الأحد 29/11 مش فاضي".
+await test("a window wholly before today: no slots, and a note with today and the next seven days", async () => {
+  const thursday = "2026-12-03";
+  for (const args of [{ from: "2026-11-29", to: "2026-11-29" }, { from: "2026-11-29" }]) {
+    const env = makeEnv({ todayKey: thursday });
+    const r = await runTool("find_slots", args, env);
+    assert.deepEqual(r.slots, []);
+    assert.equal(env.shown.size, 0, "nothing offered from a past window");
+    const note = String(r.note);
+    assert.ok(note.includes("فات"), note);
+    assert.ok(note.includes("النهارده الخميس 3/12 (2026-12-03)"), note);
+    assert.ok(note.includes("الأحد 6/12 (2026-12-06)"), "next Sunday with its real date");
+    assert.ok(note.includes("الخميس 10/12 (2026-12-10)"), "seven days ahead");
+    assert.ok(!note.includes("11/12"), "seven days, not eight");
+    assert.ok(!note.includes("29/11"), "the wrong date is not repeated back");
+    assert.ok(note.endsWith("لو المريض قال يوم بالاسم فهو يقصد الجاي — اطلب find_slots تاني بالتاريخ الصح"), note);
+  }
 });
 
 await test("a window entirely beyond today+14 finds nothing", async () => {

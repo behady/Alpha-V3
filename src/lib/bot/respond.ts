@@ -1587,7 +1587,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       const brain: AiBrain = (args.dryRun && args.brainOverride) || settings.aiBrain;
       const brainReply = await pickReply(
         brain === "pro" && sales ? "pro" : "standard",
-        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: conversation.pendingSlots, branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}) }),
+        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: conversation.pendingSlots, branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}), ...(settings.clinicalDentist ? { dentistClinic: true } : {}) }),
         () => answerWithAi(aiArgs)
       );
       const ai = brainReply.ai;

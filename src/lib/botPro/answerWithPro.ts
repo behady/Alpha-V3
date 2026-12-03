@@ -74,6 +74,8 @@ export interface ProSystemParts {
   clinical?: boolean;
   /** Booking is open for this number this turn (Claude's booking note is added only then). */
   canBook?: boolean;
+  /** The clinic is in dentist mode, whatever this message is (Claude's care note; Gemini reads nothing from this). */
+  dentistClinic?: boolean;
 }
 
 export interface ProModel {
@@ -407,7 +409,13 @@ async function runTurn(
   const remindNote = untold ? `\n${untoldNote(person.upcoming, hideDoctors)}` : "";
   const rest = `${clinicLayer ? `${clinicLayer}\n` : ""}${proTurnLayer(input, person, { todayKey: ctx.todayKey, previousSlots })}${latinNote}${remindNote}`;
   const system = `${rulebook}\n${rest}`;
-  const systemParts: ProSystemParts = { rulebook, rest, ...(input.clinical ? { clinical: true } : {}), ...(canBook ? { canBook: true } : {}) };
+  const systemParts: ProSystemParts = {
+    rulebook,
+    rest,
+    ...(input.clinical ? { clinical: true } : {}),
+    ...(canBook ? { canBook: true } : {}),
+    ...(args.dentistClinic === true ? { dentistClinic: true } : {}),
+  };
   const contents: unknown[] = threadContents(ctx.thread, question);
 
   // Every source a figure, a time or a medicine name may come from. Tool results join as they arrive.

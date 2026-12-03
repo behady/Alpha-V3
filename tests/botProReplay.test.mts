@@ -186,8 +186,14 @@ await test("builtinReplayCases mirrors CONVERSATIONS", () => {
   for (const [i, c] of CONVERSATIONS.entries()) {
     assert.equal(b[i].known, c.patient?.known !== false);
     assert.equal(b[i].turns.length, c.turns.length);
+    assert.equal(b[i].dentistClinic === true, c.dentistClinic === true);
   }
   assert.ok(b.some((c) => c.known) && b.some((c) => !c.known));
+  // The care question and its guard run in a dentist-mode clinic on a non-symptom turn.
+  const care = b.find((c) => c.id === "builtin:whitening-aftercare");
+  const guard = b.find((c) => c.id === "builtin:whitening-aftercare-pregnant");
+  assert.ok(care?.dentistClinic && !care.clinical && care.turns[0].expect.join() === "answer");
+  assert.ok(guard?.dentistClinic && guard.turns[0].expect.join() === "handoff_medical");
 });
 
 await test("savedReplayCases maps bot_test_cases docs, skips empty ones, honours max and the reviewer's expect", () => {

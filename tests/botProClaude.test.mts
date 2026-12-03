@@ -5,7 +5,7 @@
  * Run: npm run test:pro-claude
  */
 import assert from "node:assert/strict";
-import { CLAUDE_CANCEL_NOTE, CLAUDE_DENTIST_NOTE, CLAUDE_OTHER_NOTE, CLAUDE_PRO_TOOLS, claudeNotes, toClaudeMessages } from "../src/lib/botPro/claudeModel";
+import { CLAUDE_CANCEL_NOTE, CLAUDE_CARE_NOTE, CLAUDE_DENTIST_NOTE, CLAUDE_OTHER_NOTE, CLAUDE_PERSONA_NOTE, CLAUDE_PRO_TOOLS, claudeNotes, toClaudeMessages } from "../src/lib/botPro/claudeModel";
 import { PRO_REPLY_ACTIONS } from "../src/lib/botPro/tools";
 
 function test(name: string, fn: () => void) {
@@ -72,8 +72,8 @@ test("Claude's own turn is replayed verbatim, thinking and real tool id included
   assert.equal((msgs[2].content as Array<{ tool_use_id?: string }>)[0].tool_use_id, "toolu_real");
 });
 
-test("notes: the cancel note every turn, the dentist note only in dentist mode", () => {
-  assert.equal(claudeNotes(false), CLAUDE_CANCEL_NOTE);
+test("notes: the cancel and persona notes every turn, the dentist note only in dentist mode", () => {
+  assert.equal(claudeNotes(false), [CLAUDE_CANCEL_NOTE, CLAUDE_PERSONA_NOTE].join("\n"));
   assert.ok(claudeNotes(true).includes(CLAUDE_CANCEL_NOTE));
   assert.ok(claudeNotes(true).includes(CLAUDE_DENTIST_NOTE));
   assert.ok(!claudeNotes(false).includes("وضع الدكتور"), "a reception clinic is never told to answer pain itself");
@@ -85,4 +85,35 @@ test("notes: the cancel note every turn, the dentist note only in dentist mode",
   assert.ok(claudeNotes(true, true).includes(CLAUDE_OTHER_NOTE));
   assert.ok(!claudeNotes(true, false).includes("book_for_other"));
   assert.ok(!/\d/.test(claudeNotes(true, true)));
+});
+
+// Asnany 2/12/2026: "القهوة والسموكنج بيأثر على التبييض؟" is no symptom, so the turn was not
+// clinical and the reception rule "أي سؤال طبي → handoff_medical" sent it to the doctor.
+test("care note: every turn of a dentist-mode clinic (clinical or not), never anywhere else", () => {
+  for (const clinical of [false, true]) {
+    for (const canBook of [false, true]) {
+      assert.ok(claudeNotes(clinical, canBook, true).includes(CLAUDE_CARE_NOTE), `dentist clinic ${clinical}/${canBook}`);
+      assert.ok(!claudeNotes(clinical, canBook, false).includes(CLAUDE_CARE_NOTE), `reception clinic ${clinical}/${canBook}`);
+      assert.ok(!claudeNotes(clinical, canBook).includes(CLAUDE_CARE_NOTE));
+      assert.ok(!/\d/.test(claudeNotes(clinical, canBook, true)));
+    }
+  }
+  // What it allows, and what still goes to the doctor.
+  for (const w of ["التبييض", "قهوة", "سجاير", "answer", "handoff_medical", "حامل", "جرعة", "ورم"]) {
+    assert.ok(CLAUDE_CARE_NOTE.includes(w), w);
+  }
+});
+
+// Asnany 2/12/2026: Eman wrote "وأنا آسف" to a man; the rulebook speaks to the model in the masculine.
+test("persona note: every turn, in every mode, with no digits", () => {
+  for (const clinical of [false, true]) {
+    for (const canBook of [false, true]) {
+      for (const dentist of [false, true]) {
+        const n = claudeNotes(clinical, canBook, dentist);
+        assert.ok(n.includes(CLAUDE_PERSONA_NOTE));
+        assert.ok(!/\d/.test(n));
+      }
+    }
+  }
+  for (const w of ["آسفة", "فاهمة", "المؤنث", "المريض"]) assert.ok(CLAUDE_PERSONA_NOTE.includes(w), w);
 });

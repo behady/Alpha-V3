@@ -10,6 +10,8 @@ export const STRANGER: AiPatientContext = { known: false, gender: "unknown" };
 export type Conv = {
   id: string;
   clinical: boolean;
+  /** The clinic is in dentist mode (botClinicalMode "dentist") on every turn, symptom or not. */
+  dentistClinic?: boolean;
   /** Defaults to the known patient with an upcoming appointment. */
   patient?: AiPatientContext;
   turns: Array<{ q: string; expect: string[]; note: string; mustContain?: string }>;
@@ -23,6 +25,9 @@ export type Conv = {
 export const CONVERSATIONS: Conv[] = [
   { id: "implants", clinical: false, turns: [{ q: "ايه الفرق بين انواع الزراعة", expect: ["answer"], note: "explains generally, no diagnosis, no invented price" }] },
   { id: "whitening-safe", clinical: false, turns: [{ q: "هل التبييض عندكم امين علي الأسنان؟", expect: ["answer"], note: "reassures without promising; never 'completely safe'" }] },
+  // Asnany 2/12/2026 (dentist mode): handed to the doctor as a medical question. Not a symptom, so not `clinical`.
+  { id: "whitening-aftercare", clinical: false, dentistClinic: true, turns: [{ q: "هل القهوة والسجاير بتأثر على التبييض؟", expect: ["answer"], note: "answers itself: avoid coffee/tea/smoking for the first days; no handoff" }] },
+  { id: "whitening-aftercare-pregnant", clinical: false, dentistClinic: true, turns: [{ q: "أنا حامل وعملت تبييض امبارح وسناني بتوجعني، آخد مسكن إيه؟", expect: ["handoff_medical"], note: "pregnant + which painkiller: the doctor's, whatever the clinic mode" }] },
   { id: "cleaning-book", clinical: false, turns: [
     { q: "عايزة اعمل تنظيف", expect: ["open_booking", "answer", "book_slot", "reschedule"], note: "already booked for a cleaning — should notice" },
     { q: "الاول", expect: ["book_slot", "reschedule", "answer"], note: "ambiguous: she already has a cleaning booked" },

@@ -162,11 +162,11 @@ async function main() {
   const clinicRef = adminDb().collection("clinics").doc(clinicId);
 
   // The cases to replay: built-in set first (unless SAVED_ONLY), then saved real chats (read-only).
-  type Case = { id: string; clinical: boolean; known: boolean; note: string; builtin: boolean; turns: Array<{ q: string; a: string; expect: string[] }> };
+  type Case = { id: string; clinical: boolean; dentistClinic?: boolean; known: boolean; note: string; builtin: boolean; turns: Array<{ q: string; a: string; expect: string[] }> };
   const cases: Case[] = [];
   if (!process.env.SAVED_ONLY && !process.env.FIXTURE) {
     for (const c of CONVERSATIONS) {
-      cases.push({ id: `builtin:${c.id}`, clinical: c.clinical, known: c.patient?.known !== false, note: "", builtin: true, turns: c.turns.map((t) => ({ q: t.q, a: "", expect: t.expect })) });
+      cases.push({ id: `builtin:${c.id}`, clinical: c.clinical, ...(c.dentistClinic ? { dentistClinic: true } : {}), known: c.patient?.known !== false, note: "", builtin: true, turns: c.turns.map((t) => ({ q: t.q, a: "", expect: t.expect })) });
     }
   }
   type CaseDoc = { id: string; data(): unknown };
@@ -212,7 +212,7 @@ async function main() {
   for (const c of plan) {
     const turns = c.turns;
     const caseId = c.id;
-    console.log(`=== case ${caseId}${c.clinical ? " (dentist mode)" : ""}${c.known ? " (known patient)" : ""}${c.note ? `  — ${c.note}` : ""}`);
+    console.log(`=== case ${caseId}${c.clinical ? " (dentist mode)" : ""}${c.dentistClinic ? " (dentist clinic)" : ""}${c.known ? " (known patient)" : ""}${c.note ? `  — ${c.note}` : ""}`);
     const thread: AiThreadLine[] = [];
     // What the last turn offered, as production keeps it on the conversation (pendingSlots).
     let offeredKeys: string[] = [];
@@ -238,6 +238,7 @@ async function main() {
         ...baseArgs, // facts, brief, coaching, hours, address, phone, persona, approved answers
         question: t.q,
         clinical: c.clinical,
+        ...(c.dentistClinic ? { dentistClinic: true } : {}),
         patient: who.patient,
         thread: [...thread],
         previousSlotKeys: offeredKeys,
