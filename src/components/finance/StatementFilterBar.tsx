@@ -147,8 +147,8 @@ export default function StatementFilterBar({
         <div className="text-xs font-bold text-ink-muted space-y-0.5">
           <div>
             {isAr
-              ? `الأرقام والقائمة وكشف الحساب تعرض الخدمات المختارة فقط (${pickedCount}) ومدفوعاتها.`
-              : `The boxes, the list and the statement show ${pickedCount} service(s) and their payments only.`}
+              ? `الأرقام وكشف الحساب تعرض الخدمات المختارة فقط (${pickedCount}) ومدفوعاتها.`
+              : `The boxes and the statement show ${pickedCount} service(s) and their payments only.`}
           </div>
           {generalLeftOut > 0 && (
             <div>

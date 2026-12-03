@@ -59,7 +59,7 @@ import { useActiveBranch } from "@/lib/useActiveBranch";
 import { creditSuggestions, type CreditRow } from "@/lib/creditSuggestions";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
 import StatementFilterBar from "@/components/finance/StatementFilterBar";
-import { NO_FILTER, applyStatementFilter, isFilterActive, type StatementFilter } from "@/lib/statementFilter";
+import { NO_FILTER, applyStatementFilter, isFilterActive, servicesInRange, togglePicked, type StatementFilter } from "@/lib/statementFilter";
 function formatWhatsAppLedgerMessage(
   patientName: string,
   clinicName: string,
@@ -475,6 +475,19 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
   const filterOn = isFilterActive(statementFilter);
   const filtered = useMemo(() => applyStatementFilter(transactions, statementFilter), [transactions, statementFilter]);
   const shownTransactions = filterOn ? filtered.rows : transactions;
+  // The list keeps every service the dates allow, ticked or not, so a row unticked in the list can be
+  // ticked again right there; unticked rows are only greyed. The boxes and the paper use the ticks.
+  const listTransactions = useMemo(
+    () => (filterOn ? applyStatementFilter(transactions, { ...statementFilter, picked: null }).rows : transactions),
+    [filterOn, transactions, statementFilter],
+  );
+  const isPicked = (id: string) => !statementFilter.picked || statementFilter.picked.includes(id);
+  const toggleRowTick = (id: string) =>
+    setStatementFilter((f) => ({
+      ...f,
+      picked: togglePicked(f, servicesInRange(transactions, f.from, f.to).map((r) => r.id), id),
+    }));
+  const tickLabel = language === 'ar' ? 'احسب هذه الخدمة' : 'Count this service';
   const shown = filterOn
     ? { cost: filtered.totals.cost, paid: filtered.totals.paid, balance: filtered.totals.balance, awaiting: filtered.totals.awaitingInsurer }
     : { cost: totalCost, paid: totalPaid, balance, awaiting: awaitingInsurer };
@@ -482,8 +495,8 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
   // The history list, grouped: each treatment with the payments that settle it, then payments that
   // settle nothing. The table (wide screens) and the cards (phones) both draw from this.
   const historyRows = useMemo(() => {
-    const rawProcs = shownTransactions.filter(t => t.type === 'procedure');
-    const payments = shownTransactions.filter(t => t.type === 'payment');
+    const rawProcs = listTransactions.filter(t => t.type === 'procedure');
+    const payments = listTransactions.filter(t => t.type === 'payment');
     const procs = rawProcs.map(proc => {
         const linkedPayments = payments.filter(p => p.procedureId === proc.id);
         const paidForThis = linkedPayments.reduce((sum, p) => sum + (Number(p.paid) || 0), 0);
@@ -496,7 +509,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
     });
     const unlinkedPayments = payments.filter(p => !p.procedureId || !rawProcs.some(rp => rp.id === p.procedureId));
     return { procs, unlinkedPayments };
-  }, [shownTransactions]);
+  }, [listTransactions]);
 
   /**
    * The Pay button on a treatment row: the usual payment form, already pointed at that treatment
@@ -1366,11 +1379,19 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                   <div
                     key={item.id}
                     id={`txm-${item.id}`}
-                    className={`bg-surface rounded-2xl border shadow-sm overflow-hidden ${highlightTxId === item.id ? 'border-blue-500 ring-2 ring-blue-500' : 'border-gray-200'}`}
+                    className={`bg-surface rounded-2xl border shadow-sm overflow-hidden transition-opacity ${highlightTxId === item.id ? 'border-blue-500 ring-2 ring-blue-500' : 'border-gray-200'} ${isPicked(item.id) ? '' : 'opacity-50'}`}
                   >
                     <div className="p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isPicked(item.id)}
+                          onChange={() => toggleRowTick(item.id)}
+                          aria-label={tickLabel}
+                          title={tickLabel}
+                          className="w-5 h-5 mt-0.5 shrink-0 accent-black cursor-pointer"
+                        />
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-gray-500">
                             <span>{item.date}</span>
                             {procTime && <span className="inline-flex items-center gap-1 text-slate-400"><Clock size={10} className="text-emerald-500" />{procTime}</span>}
@@ -1504,7 +1525,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
               {historyRows.unlinkedPayments.map((payment) => (
                 <div
                   key={payment.id}
-                  className={`bg-surface rounded-2xl border shadow-sm overflow-hidden ${highlightTxId === payment.id ? 'border-blue-500 ring-2 ring-blue-500' : 'border-gray-200'}`}
+                  className={`bg-surface rounded-2xl border shadow-sm overflow-hidden ${highlightTxId === payment.id ? 'border-blue-500 ring-2 ring-blue-500' : 'border-gray-200'} ${statementFilter.picked ? 'opacity-50' : ''}`}
                 >
                   {renderPaymentCardBody(payment, true)}
                 </div>
@@ -1534,11 +1555,20 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                         <Fragment key={item.id}>
                                             <tr 
                                               id={`tx-${item.id}`}
-                                              className={`transition-colors group cursor-pointer ${highlightTxId === item.id ? 'bg-blue-50/50 ring-2 ring-blue-500 ring-inset' : 'hover:bg-gray-50'}`}
+                                              className={`transition-colors group cursor-pointer ${highlightTxId === item.id ? 'bg-blue-50/50 ring-2 ring-blue-500 ring-inset' : 'hover:bg-gray-50'} ${isPicked(item.id) ? '' : 'opacity-50'}`}
                                               onClick={() => item.linkedPayments.length > 0 && toggleProcExpand(item.id)}
                                             >
                                                 <td className="p-4 font-bold text-gray-500 text-xs">
                                                     <div className="flex items-center gap-2">
+                                                        <input
+                                                          type="checkbox"
+                                                          checked={isPicked(item.id)}
+                                                          onChange={() => toggleRowTick(item.id)}
+                                                          onClick={(e) => e.stopPropagation()}
+                                                          aria-label={tickLabel}
+                                                          title={tickLabel}
+                                                          className="w-5 h-5 shrink-0 accent-black cursor-pointer"
+                                                        />
                                                         {item.linkedPayments.length > 0 ? (
                                                             <div className="text-gray-400">
                                                                 {expandedProcs[item.id] ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -1672,7 +1702,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                                 const payTime = formatTxTime(payment);
                                                 const payUser = readableUser(payment);
                                                 return (
-                                                <tr id={`tx-${payment.id}`} key={payment.id} className={`transition-colors ${highlightTxId === payment.id ? 'bg-blue-50/80 ring-2 ring-blue-500 ring-inset' : 'bg-slate-50/50 hover:bg-surface-subtle'}`}>
+                                                <tr id={`tx-${payment.id}`} key={payment.id} className={`transition-colors ${highlightTxId === payment.id ? 'bg-blue-50/80 ring-2 ring-blue-500 ring-inset' : 'bg-slate-50/50 hover:bg-surface-subtle'} ${isPicked(item.id) ? '' : 'opacity-50'}`}>
                                                     <td className="p-4 pl-12 font-bold text-gray-400 text-xs">
                                                         <div className="flex items-center gap-2">
                                                             <div className="w-1.5 h-1.5 rounded-full bg-slate-300"></div>
@@ -1740,7 +1770,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                         const payTime = formatTxTime(payment);
                                         const payUser = readableUser(payment);
                                         return (
-                                        <tr id={`tx-${payment.id}`} key={payment.id} className={`transition-colors ${highlightTxId === payment.id ? 'bg-blue-50/80 ring-2 ring-blue-500 ring-inset' : 'hover:bg-gray-50'}`}>
+                                        <tr id={`tx-${payment.id}`} key={payment.id} className={`transition-colors ${highlightTxId === payment.id ? 'bg-blue-50/80 ring-2 ring-blue-500 ring-inset' : 'hover:bg-gray-50'} ${statementFilter.picked ? 'opacity-50' : ''}`}>
                                             <td className="p-4 font-bold text-gray-500 text-xs pl-8">
                                                 <div>
                                                     <div>{payment.date}{branchName(payment.branchId) && <span className="text-[10px] font-bold text-slate-400 ms-1.5">{branchName(payment.branchId)}</span>}</div>
