@@ -23,8 +23,11 @@ import { sanitizeLayer, type ClinicLayer } from "./layer";
 import { layerRef, onboardingStateRef, readState } from "./onboarding/store";
 import type { ToolEnv } from "./tools";
 
-/** Placeholder until the pilot measures what a Pro turn really costs (spec §12). */
-export const PRO_CREDITS_PER_REPLY = 3;
+/**
+ * One delivered reply = one credit, the same as every other AI reply (owner's decision, 2026-12-03).
+ * Was 3 while the pilot measured cost; a reply now costs us ~0.025 EGP on Claude Haiku.
+ */
+export const PRO_CREDITS_PER_REPLY = 1;
 
 /** How much of the thread the Pro brain reads: more than the standard brain's 16. */
 export const PRO_THREAD_LINES = 40;
