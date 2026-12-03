@@ -1035,6 +1035,17 @@ await test("which model answers a clinic: Claude first only for a listed clinic 
   assert.deepEqual(proEngines("c2", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), []);
 });
 
+await test("CLAUDE_PRO_CLINICS=\"*\" puts every clinic on Claude first, Gemini behind it (owner, 2026-12-03)", () => {
+  const env = { GEMINI_PRO_API_KEY: "g", GEMINI_PRO_MODEL: "gemini-3.5-flash-lite", ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "*" };
+  for (const id of ["c1", "SmtW6r6jKaFhfRWYcxsG", "a-clinic-added-tomorrow"]) {
+    assert.deepEqual(proEngines(id, env), [{ engine: "claude", name: "claude-haiku-5-5" }, { engine: "gemini", name: "gemini-3.5-flash-lite" }], id);
+  }
+  assert.deepEqual(proEngines("c1", { ...env, CLAUDE_PRO_CLINICS: " * " })[0].engine, "claude", "spaces around the star are fine");
+  // Still needs the Anthropic key, and still never answers for no clinic at all.
+  assert.deepEqual(proEngines("c1", { ...env, ANTHROPIC_API_KEY: "" }), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+  assert.deepEqual(proEngines("", env), [{ engine: "gemini", name: "gemini-3.5-flash-lite" }]);
+});
+
 await test("the first model cannot answer: the second answers the same turn, one row each, charged once", async () => {
   const broken: ProModel = { send: async () => { throw new Error("credit balance is too low"); } };
   const second = fakeModel([reply({ action: "answer", reply: "أهلاً بحضرتك" })]);
