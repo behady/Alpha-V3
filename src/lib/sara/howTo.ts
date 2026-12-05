@@ -71,6 +71,9 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // Finance → Manual entry, which needs finance.add; the welcome journey's "Record what you spend" and the guided
   // lesson use the same gate. The lesson rides on the card, so it is listed once.
   "add-expense": { requires: "finance.add", tutorialId: "add-expense", also: { en: "record rent, supplies, a bill, money the clinic spent", ar: "أسجّل إيجار، خامات، فاتورة، فلوس العيادة صرفتها" } },
+  // The Patients page is guarded by access.patients; the guided lesson and the welcome journey's "Find anyone in two
+  // seconds" use the same gate. The lesson rides on the card, so it is listed once.
+  "find-patient": { requires: "access.patients", tutorialId: "find-patient", also: { en: "search for a patient, open a patient's file, find by phone number", ar: "أدوّر على مريض، أفتح ملف مريض، ألاقي مريض برقم التليفون" } },
 };
 
 export type HowToTopic = {

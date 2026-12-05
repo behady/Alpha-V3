@@ -1077,5 +1077,36 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "find-patient",
+    "slug": "find-patient-file",
+    "title": {
+      "en": "Find a patient's file",
+      "ar": "الوصول لملف مريض"
+    },
+    "ask": {
+      "en": "How do I find a patient's file quickly by name or phone number?",
+      "ar": "إزاي ألاقي ملف مريض بسرعة بالاسم أو برقم التليفون؟"
+    },
+    "steps": {
+      "en": [
+        "The Patients page",
+        "Search by name",
+        "Search by phone",
+        "Open the file",
+        "The top of the file",
+        "The file's tabs"
+      ],
+      "ar": [
+        "صفحة المرضى",
+        "البحث بالاسم",
+        "البحث بالتليفون",
+        "فتح الملف",
+        "أول الملف",
+        "تبويبات الملف"
+      ]
+    },
+    "phoneTake": true
   }
 ];

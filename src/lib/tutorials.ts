@@ -380,6 +380,9 @@ export const TUTORIALS: Tutorial[] = [
       en: "Search the patient directory by name or phone number.",
       ar: "البحث في سجل المرضى بالاسم أو رقم التليفون.",
     },
+    // The Patients page it opens is guarded by access.patients, as is the welcome journey's "Find anyone in two
+    // seconds" mission that opens this lesson.
+    requires: "access.patients",
     steps: [
       {
         anchor: "nav-patients",
