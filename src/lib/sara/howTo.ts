@@ -62,6 +62,9 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   "record-payment": { requires: "access.finance", tutorialId: "record-payment" },
   "give-discount": { requires: "access.finance" },
   "fix-payment": { requires: "access.finance" },
+  // Settings → Treatments & prices is Admin-only (the services and price-list docs are Admin-only in
+  // the rules). The film covers the guided "update the price list" lesson, so it rides on this card.
+  "price-lists": { adminOnly: true, tutorialId: "update-prices", also: { en: "change a price, add a treatment, a company price list", ar: "أغيّر سعر، أضيف علاج، قائمة أسعار شركة" } },
 };
 
 export type HowToTopic = {

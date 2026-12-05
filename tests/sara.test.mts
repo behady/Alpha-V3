@@ -599,6 +599,8 @@ eq(ids(deskTopics).filter((id) => ["staff-pay", "user-permissions", "owner-dashb
 ok(!ids(howToTopicsFor(DENTIST_VIEW)).includes("fix-payment") && ids(howToTopicsFor(DENTIST_VIEW)).includes("teeth-chart"), "a dentist: the chart lessons, not the payments ones");
 ok(deskTopics.some((t) => t.id === "explore-reports" && !t.article), "the reports lesson stands alone for someone who is not shown the owner-screen film");
 ok(ownerTopics.find((t) => t.id === "owner-dashboard")?.tutorialId === "explore-reports" && !ids(ownerTopics).includes("explore-reports"), "and rides on that film's card for an owner, listed once");
+ok(ownerTopics.find((t) => t.id === "price-lists")?.tutorialId === "update-prices" && !ids(ownerTopics).includes("update-prices"), "the price-lists film carries the update-prices lesson for an owner, listed once");
+ok(!ids(deskTopics).includes("price-lists") && !ids(howToTopicsFor(DENTIST_VIEW)).includes("price-lists"), "the price-lists film is for Owners and Admins only, like the screen");
 const noInsurance = howToTopicsFor({ ...OWNER_VIEW, hasFeature: (k) => k !== "insurance" && k !== "lab" });
 eq(ids(noInsurance).filter((id) => ["metlife", "nextcare", "axa", "gasco", "lab-orders"].includes(id)), [], "a module the clinic has switched off is not taught");
 const deskWithheld = howToWithheldFor(DESK_VIEW);

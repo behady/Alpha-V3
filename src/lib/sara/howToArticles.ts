@@ -970,5 +970,46 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "price-lists",
+    "slug": "price-lists",
+    "title": {
+      "en": "Price lists",
+      "ar": "قوائم الأسعار"
+    },
+    "ask": {
+      "en": "How do I set up price lists for my clinic and my contract companies, and pick one while I work?",
+      "ar": "إزاي أعمل قوائم أسعار للعيادة وللشركات، وأختار منها وقت الشغل؟"
+    },
+    "steps": {
+      "en": [
+        "What a price list is",
+        "The kinds of list",
+        "Approval-paper insurers",
+        "A new list",
+        "Pricing the list",
+        "One price, and a new treatment",
+        "Raise or lower every price",
+        "Old work keeps its price",
+        "Picking the list while you work",
+        "Who may change the list",
+        "Excel and the settings"
+      ],
+      "ar": [
+        "يعني إيه قائمة أسعار",
+        "أنواع القوائم",
+        "شركات الموافقات",
+        "قائمة جديدة",
+        "تسعير القائمة",
+        "سعر علاج، وعلاج جديد",
+        "زوّد أو قلّل كل الأسعار",
+        "الشغل القديم بيفضل بسعره",
+        "اختيار القائمة وقت الشغل",
+        "مين يقدر يغيّر القائمة",
+        "إكسل والإعدادات"
+      ]
+    },
+    "phoneTake": true
   }
 ];
