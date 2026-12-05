@@ -471,6 +471,9 @@ export const TUTORIALS: Tutorial[] = [
       en: "Open the prescription studio from a patient's file, add medicines, save and print.",
       ar: "فتح استوديو الروشتة من ملف المريض، إضافة الأدوية، الحفظ والطباعة.",
     },
+    // The prescription studio its "Write New Prescription" button opens is guarded by clinical.edit (so are the
+    // rules for saving one and the PDF routes), as is the welcome journey's "Write a prescription" mission.
+    requires: "clinical.edit",
     steps: [
       {
         anchor: "nav-patients",

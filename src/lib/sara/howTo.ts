@@ -74,6 +74,10 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // The Patients page is guarded by access.patients; the guided lesson and the welcome journey's "Find anyone in two
   // seconds" use the same gate. The lesson rides on the card, so it is listed once.
   "find-patient": { requires: "access.patients", tutorialId: "find-patient", also: { en: "search for a patient, open a patient's file, find by phone number", ar: "أدوّر على مريض، أفتح ملف مريض، ألاقي مريض برقم التليفون" } },
+  // The prescription studio is guarded by clinical.edit (as are saving a prescription in the rules and the PDF
+  // routes); the guided lesson and the welcome journey's "Write a prescription" use the same gate. The lesson rides
+  // on the card, so it is listed once.
+  "write-prescription": { requires: "clinical.edit", tutorialId: "write-prescription", also: { en: "print a prescription, add a medicine, send a prescription on WhatsApp", ar: "أطبع روشتة، أضيف دوا، أبعت روشتة واتساب" } },
 };
 
 export type HowToTopic = {

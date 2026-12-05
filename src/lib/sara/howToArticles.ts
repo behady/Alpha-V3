@@ -1108,5 +1108,38 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "write-prescription",
+    "slug": "write-prescription",
+    "title": {
+      "en": "Write a prescription",
+      "ar": "كتابة روشتة"
+    },
+    "ask": {
+      "en": "How do I write and print a prescription for a patient?",
+      "ar": "إزاي أكتب روشتة لمريض وأطبعها؟"
+    },
+    "steps": {
+      "en": [
+        "Open the prescription",
+        "Doctor and diagnosis",
+        "A drug from the list",
+        "The quick add",
+        "A drug typed by hand",
+        "Save and print",
+        "In the patient's file"
+      ],
+      "ar": [
+        "فتح الروشتة",
+        "الطبيب والتشخيص",
+        "دوا من القايمة",
+        "الإضافة السريعة",
+        "دوا بإيدك",
+        "حفظ وطباعة",
+        "في ملف المريض"
+      ]
+    },
+    "phoneTake": true
   }
 ];
