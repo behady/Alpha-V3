@@ -1,4 +1,5 @@
 import { normalizeReplyText } from "@/lib/patientMessaging";
+import { PRICE_LINE_TAIL } from "@/lib/bot/brief";
 
 /**
  * The check-up a patient already has in their offer.
@@ -59,7 +60,7 @@ export function plainCheckupPrices(services: Array<Record<string, unknown>>): nu
   return services.filter((s) => isPlainCheckup(String(s.name || ""))).map((s) => Number(s.price) || 0);
 }
 
-const serviceName = (l: string) => l.replace(/\s*:\s*يبدأ من.*$/, "").trim();
+const serviceName = (l: string) => l.replace(PRICE_LINE_TAIL, "").trim();
 
 /** The prompt's price list for this patient: the plain check-up line says it is in the offer. */
 export function checkupPriceInOffer(priceLines: string): string {

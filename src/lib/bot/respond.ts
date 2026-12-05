@@ -28,7 +28,7 @@ import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { loadMetaWhatsappConfig, sendMetaWhatsappMedia } from "@/lib/metaWhatsapp";
 import type { MetaInteractive } from "@/lib/metaWhatsapp";
 import type { BotBrief, BotFacts, BotMedicine, BotScript } from "@/types/whatsapp";
-import { cleanBrief } from "./brief";
+import { cleanBrief, exactPrices, priceLine } from "./brief";
 import { cleanScripts } from "./scripts";
 import { arabicClock, arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { normalizeReplyText } from "@/lib/patientMessaging";
@@ -1456,6 +1456,8 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       reason = "open_now";
     } else if (act.type === "price_list") {
       const servicesSnap = await adminClinicCollection(clinicId, "services").limit(200).get();
+      // "Exact prices" in the brief: the list is the price, so no "تبدأ من" and no "reception confirms".
+      const exact = exactPrices(settings.brief);
       const lines = servicesSnap.docs
         .map((d) => {
           const s = (d.data() || {}) as Record<string, unknown>;
@@ -1464,12 +1466,14 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           // An offer patient whose offer covers the check-up is not shown its ordinary fee.
           if (!name || price <= 0 || (checkupInOffer && isPlainCheckup(name))) return "";
           const perTooth = s.pricingMode === "per_tooth" ? " للسن" : "";
-          return `• ${name}: يبدأ من ${price.toLocaleString("en-US")} ج.م${perTooth}`;
+          return `• ${priceLine(name, price, exact)}${perTooth}`;
         })
         .filter(Boolean)
         .slice(0, 25);
       if (lines.length) {
-        replyText = ["💰 *أسعارنا تبدأ من:*", "", ...lines, "", "الأسعار دي بداية السعر، والاستقبال بيأكد السعر النهائي بعد الكشف."].join("\n");
+        replyText = exact
+          ? ["💰 *أسعارنا:*", "", ...lines].join("\n")
+          : ["💰 *أسعارنا تبدأ من:*", "", ...lines, "", "الأسعار دي بداية السعر، والاستقبال بيأكد السعر النهائي بعد الكشف."].join("\n");
         reason = "price_list";
       } else {
         replyText = "الاستقبال هيبعتلك قائمة الأسعار حالاً 🙏";

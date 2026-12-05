@@ -16,7 +16,7 @@ import { PHONE_HIDDEN_LINE } from "../src/lib/bot/botPrompt";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { PREVIOUS_SLOTS_HEADING, proRulebook, proTurnLayer } from "../src/lib/botPro/proPrompt";
+import { EXACT_PRICE_RULE, PREVIOUS_SLOTS_HEADING, proRulebook, proTurnLayer } from "../src/lib/botPro/proPrompt";
 import type { BotPromptInput } from "../src/lib/bot/botPrompt";
 import type { ProAppointment, ProPerson } from "../src/lib/botPro/person";
 import { arabicDayLabel, arabicTimeLabel } from "../src/lib/arabicDateTime";
@@ -483,4 +483,16 @@ test("bringing someone along: a plain question, their appointment is book_for_ot
     assert.ok(!proRulebook({ clinical, canBook: false }).includes("book_for_other"));
   }
   for (const v of VARIANTS) assert.ok(proRulebook(v).includes("اعملها في نفس الرد من غير تحويل"));
+});
+
+test("exact prices swap only the first price rule; off, the rulebook is unchanged", () => {
+  for (const v of VARIANTS) {
+    const off = proRulebook(v);
+    const on = proRulebook({ ...v, exactPrices: true });
+    assert.equal(proRulebook({ ...v, exactPrices: false }), off, "false = absent, byte for byte");
+    assert.ok(off.includes('بصيغة "يبدأ من"'));
+    assert.ok(!on.includes('بصيغة "يبدأ من"'));
+    assert.ok(on.includes(EXACT_PRICE_RULE));
+    assert.equal(on.split("\n").length, off.split("\n").length, "one line swapped, none added");
+  }
 });

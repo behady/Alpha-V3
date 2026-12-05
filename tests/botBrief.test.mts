@@ -19,6 +19,8 @@ import {
   sanitizeDraft,
   isEmptyDraft,
   serviceNamesOnly,
+  exactPrices,
+  priceLine,
   draftRows,
   mergeDraft,
   BOT_FACT_KEYS,
@@ -132,4 +134,15 @@ test("serviceNamesOnly keeps the names and drops every price figure", () => {
 test("tour anchor ignores the query string", () => {
   assert.equal(movedTabKey("/chats/bot?step=ai"), "bot");
   assert.equal(movedTabKey("/chats/settings"), "settings");
+});
+
+test("exact prices: kept by cleanBrief, lines carry no يبدأ من, names still strip", () => {
+  assert.deepEqual(cleanBrief({ prices: "exact" }), { prices: "exact" });
+  assert.equal(exactPrices({ prices: "exact" }), true);
+  assert.equal(exactPrices({ prices: "consult" }), false);
+  assert.equal(exactPrices(undefined), false);
+  assert.equal(briefLines({ prices: "exact" }), "", "the rule lives in the rulebook, not the brief lines");
+  assert.equal(priceLine("تبييض", 999, true), "تبييض: 999 ج.م");
+  assert.equal(priceLine("تبييض", 3500, false), "تبييض: يبدأ من 3,500 ج.م");
+  assert.equal(serviceNamesOnly("كشف: 25 ج.م\nتبييض: 3,500 ج.م"), "كشف\nتبييض");
 });

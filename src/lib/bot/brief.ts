@@ -54,9 +54,25 @@ export function cleanBrief(b: unknown): BotBrief {
     if (v) out[k] = v;
   }
   if (b.tone === "formal" || b.tone === "short") out.tone = b.tone;
-  if (b.prices === "consult") out.prices = "consult";
+  if (b.prices === "consult" || b.prices === "exact") out.prices = b.prices;
   return out;
 }
+
+/** The owner chose "Exact prices": list prices are said as they are, no "يبدأ من". */
+export function exactPrices(b: BotBrief | undefined): boolean {
+  return cleanBrief(b).prices === "exact";
+}
+
+/**
+ * One price-list line as the prompts show it. Ranges (the default): "name: يبدأ من 1,200 ج.م".
+ * Exact: "name: 1,200 ج.م". `serviceNamesOnly` and the offer check-up strip either form.
+ */
+export function priceLine(name: string, price: number, exact: boolean): string {
+  return `${name}: ${exact ? "" : "يبدأ من "}${price.toLocaleString("en-US")} ج.م`;
+}
+
+/** Everything after the service name in a `priceLine`, in either form. */
+export const PRICE_LINE_TAIL = /\s*:\s*(?:يبدأ من.*|[\d,.]+\s*ج\.م.*)$/;
 
 /** The lines appended to the AI prompt. Empty for an empty or default brief. */
 export function briefLines(b: BotBrief | undefined): string {
@@ -137,7 +153,7 @@ export function isEmptyDraft(d: BriefDraft): boolean {
 export function serviceNamesOnly(priceLines: string): string {
   return (priceLines || "")
     .split("\n")
-    .map((l) => l.replace(/\s*:\s*يبدأ من.*$/, "").trim())
+    .map((l) => l.replace(PRICE_LINE_TAIL, "").trim())
     .filter(Boolean)
     .join("\n");
 }

@@ -9,7 +9,7 @@ import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
 import { clinicNow } from "@/lib/publicBooking";
 import type { Clinic } from "@/types/saas";
 import type { BotBrief, BotFacts } from "@/types/whatsapp";
-import { briefLines, serviceNamesOnly } from "./brief";
+import { briefLines, exactPrices, priceLine, serviceNamesOnly } from "./brief";
 import { dossierLines, type PatientDossier } from "./patientDossier";
 import { branchNumbersOf } from "./ownerRules";
 import { strayDrugNames } from "./drugGuard";
@@ -245,10 +245,11 @@ export async function answerWithAi(args: {
   }
 
   /*
-   * Price context: names and starting prices from the clinic's own service list. The model is
-   * ordered to speak in ranges ("يبدأ من") and to ALWAYS say reception confirms the final price —
-   * the clinic's decision, made explicitly: a quoted-exact price that drifted from reality
-   * arrives in a patient's hand as a promise the clinic never made.
+   * Price context: names and starting prices from the clinic's own service list. By default the
+   * model is ordered to speak in ranges ("يبدأ من") and to ALWAYS say reception confirms the final
+   * price — a quoted-exact price that drifted from reality arrives in a patient's hand as a promise
+   * the clinic never made. A clinic whose list IS its price chooses "Exact prices" in the brief
+   * (Asnany, 2026-12-05): then the lines carry no "يبدأ من" and the rule says the price as it is.
    */
   let priceLines = "";
   try {
@@ -258,7 +259,7 @@ export async function answerWithAi(args: {
         const s = (d.data() || {}) as Record<string, unknown>;
         const name = String(s.name || "").trim();
         const price = Number(s.price) || 0;
-        return name && price > 0 ? `${name}: يبدأ من ${price.toLocaleString("en-US")} ج.م` : "";
+        return name && price > 0 ? priceLine(name, price, exactPrices(args.brief)) : "";
       })
       .filter(Boolean)
       .slice(0, 80)
@@ -339,7 +340,7 @@ export async function answerWithAi(args: {
    * Joined back together when there is no cache, so the model reads exactly the same prompt
    * either way.
    */
-  const sharedSystem = fixedPromptLayers(promptInput.mode, promptInput.clinical, promptInput.canBook, args.hideDoctorNames === true, args.phoneHidden === true)
+  const sharedSystem = fixedPromptLayers(promptInput.mode, promptInput.clinical, promptInput.canBook, args.hideDoctorNames === true, args.phoneHidden === true, exactPrices(args.brief))
     .filter(Boolean)
     .join("\n");
   const turnText = clinicAndPatientLayer(promptInput).filter(Boolean).join("\n");
@@ -578,7 +579,7 @@ export async function answerWithAi(args: {
         raw: raw.slice(0, 1000),
         mode: sales ? "sales" : "assisted",
         model: MODEL,
-        promptVersion: promptVersion(promptInput.mode, promptInput.clinical, promptInput.canBook, args.hideDoctorNames === true, args.phoneHidden === true),
+        promptVersion: promptVersion(promptInput.mode, promptInput.clinical, promptInput.canBook, args.hideDoctorNames === true, args.phoneHidden === true, exactPrices(args.brief)),
         action: String(parsed?.action || ""),
         langRetries,
         photo: Boolean(args.photo),

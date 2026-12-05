@@ -47,6 +47,10 @@ export default function BotBriefEditor({
     pricesRangesHint: isAr
       ? "بيقول نطاق السعر من قائمة أسعارك، وإن الدكتور بيأكده في الكشف."
       : "Gives a range from your price list and says the dentist confirms it.",
+    pricesExact: isAr ? "أسعار ثابتة" : "Exact prices",
+    pricesExactHint: isAr
+      ? "بيقول السعر زي ما هو في قائمة أسعارك، من غير «يبدأ من»."
+      : "Says the price exactly as it is in your price list, with no \"starting from\".",
     pricesConsult: isAr ? "بعد الكشف بس" : "After the consultation",
     pricesConsultHint: isAr ? "مش بيقول أي سعر، وبيعرض حجز كشف بدل كده." : "Never quotes a price; offers a consultation instead.",
     botPriceNote: isAr
@@ -148,6 +152,7 @@ export default function BotBriefEditor({
         brief.prices ?? "ranges",
         [
           { id: "ranges", label: t.pricesRanges, hint: t.pricesRangesHint },
+          { id: "exact", label: t.pricesExact, hint: t.pricesExactHint },
           { id: "consult", label: t.pricesConsult, hint: t.pricesConsultHint },
         ],
         setPrices,

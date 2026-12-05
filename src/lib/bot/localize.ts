@@ -72,6 +72,7 @@ const SENTENCES: Array<[string, string]> = [
   ["اختار من الأزرار 👇", "Choose from the buttons 👇"],
   ["الأسعار دي بداية السعر، والاستقبال بيأكد السعر النهائي بعد الكشف.", "These are starting prices; reception confirms the final price after the examination."],
   ["💰 *أسعارنا تبدأ من:*", "💰 *Our prices start from:*"],
+  ["💰 *أسعارنا:*", "💰 *Our prices:*"],
   ["الاستقبال هيبعتلك قائمة الأسعار حالاً 🙏", "Reception will send you the price list shortly 🙏"],
   // --- media ----------------------------------------------------------------------------------
   ["وصلتنا الرسالة الصوتية 🎙️ حد من العيادة هيسمعها ويرد عليك حالاً.", "Got your voice note 🎙️ someone from the clinic will listen and reply to you shortly."],

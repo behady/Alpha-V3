@@ -17,6 +17,7 @@ import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
 import type { Clinic } from "@/types/saas";
 import type { answerWithAi, AiThreadLine } from "@/lib/bot/aiReply";
 import { conversationKey } from "@/lib/bot/conversation";
+import { exactPrices, priceLine } from "@/lib/bot/brief";
 import { dossierLines, loadPatientDossier } from "@/lib/bot/patientDossier";
 import { loadProPerson, type ProPerson } from "./person";
 import { sanitizeLayer, type ClinicLayer } from "./layer";
@@ -201,7 +202,7 @@ export async function loadProContext(args: ProArgs): Promise<ProContext> {
     reloadPerson: loadPerson,
     thread,
     prices,
-    priceLines: prices.map((p) => `${p.name}: يبدأ من ${p.price.toLocaleString("en-US")} ج.م`).join("\n"),
+    priceLines: prices.map((p) => priceLine(p.name, p.price, exactPrices(args.brief))).join("\n"),
     doctors: profile?.doctors ?? [],
     // A clinic that never set its hours parses as open every day 9-9; offer nothing rather than that.
     openDays: (from, to) => {

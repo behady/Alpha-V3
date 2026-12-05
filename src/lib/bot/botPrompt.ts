@@ -1,6 +1,6 @@
 import type { BotBrief, BotFacts } from "@/types/whatsapp";
 import { adPromptLines, type AdReferral } from "./adReferral";
-import { briefLines, serviceNamesOnly } from "./brief";
+import { briefLines, exactPrices, serviceNamesOnly } from "./brief";
 import { arabicDayLabel } from "@/lib/arabicDateTime";
 import { relativeDayWord, shiftDateKey } from "./relativeDay";
 import { CHECKUP_IN_OFFER_FACT, CHECKUP_IN_OFFER_RULE, checkupPriceInOffer } from "./offerCheckup";
@@ -279,6 +279,10 @@ const PRICE_RULES = [
   "- أي رقم عن حالته هو (كام جلسة ليه، هياخد قد إيه، هيعيش كام سنة) بيتحدد في الكشف. اشرح ليه: كل حالة بتختلف حسب العضم واللثة وعدد الأسنان.",
 ];
 
+/** "Exact prices" (brief.prices "exact"): replaces the first price rule only. */
+export const EXACT_PRICE_RULE =
+  "- الأسعار: جاوب من القايمة تحت. أسعار القايمة أسعار ثابتة: قول السعر زي ما هو مكتوب بالظبط، من غير \"يبدأ من\" ولا \"حوالي\" ولا \"تقريباً\"، ومتقولش إن الاستقبال أو الدكتور هيأكد السعر. لو المريض سأل عن حاجة ليها خدمة مشابهة أو قريبة في القايمة (مثلاً سأل عن التقويم والقايمة فيها \"تقويم معدن\") اعتبرها موجودة وجاوب بسعرها. بس لو مفيش أي خدمة قريبة منها خالص: handoff_other.";
+
 const MEDICINE_RULES = [
   "الأدوية (اللي الدكتور كتبه بس):",
   "- لو المريض سأل \"الدكتور كتبلي إيه؟\" أو \"آخد الدوا إزاي؟\" وفي روشتة مكتوبة في ملفه تحت: اقرأها له زي ما هي بالظبط — الاسم والجرعة والمدة اللي الدكتور كتبها، من غير ما تزود ولا تفسر.",
@@ -367,8 +371,8 @@ const ASSISTED_VOICE = [
  * answer is a guess from commit dates. FNV-1a over the joined text; eight hex characters is
  * enough to tell two prompts apart and short enough to read in a list.
  */
-export function promptVersion(mode: "assisted" | "sales", clinical: boolean, canBook?: boolean, hideDoctorNames?: boolean, phoneHidden?: boolean): string {
-  const text = fixedPromptLayers(mode, clinical, canBook, hideDoctorNames, phoneHidden).filter(Boolean).join("\n");
+export function promptVersion(mode: "assisted" | "sales", clinical: boolean, canBook?: boolean, hideDoctorNames?: boolean, phoneHidden?: boolean, exactPrices?: boolean): string {
+  const text = fixedPromptLayers(mode, clinical, canBook, hideDoctorNames, phoneHidden, exactPrices).filter(Boolean).join("\n");
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -377,7 +381,7 @@ export function promptVersion(mode: "assisted" | "sales", clinical: boolean, can
   return h.toString(16).padStart(8, "0");
 }
 
-export function fixedPromptLayers(mode: "assisted" | "sales", clinical: boolean, canBook?: boolean, hideDoctorNames?: boolean, phoneHidden?: boolean): string[] {
+export function fixedPromptLayers(mode: "assisted" | "sales", clinical: boolean, canBook?: boolean, hideDoctorNames?: boolean, phoneHidden?: boolean, exactPrices?: boolean): string[] {
   const sales = mode === "sales";
   const hide = hideDoctorNames === true;
   return [
@@ -391,7 +395,7 @@ export function fixedPromptLayers(mode: "assisted" | "sales", clinical: boolean,
     "",
     ...(hide ? BOOKING_RULES.filter((l) => !l.startsWith(USUAL_DENTIST_RULE_PREFIX)) : BOOKING_RULES),
     "",
-    ...PRICE_RULES,
+    ...(exactPrices === true ? [PRICE_RULES[0], EXACT_PRICE_RULE, ...PRICE_RULES.slice(2)] : PRICE_RULES),
     "",
     ...MEDICINE_RULES,
     "",
@@ -530,5 +534,5 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
 
 /** The system prompt for one WhatsApp turn. Deterministic: same input, same string. */
 export function buildBotPrompt(input: BotPromptInput): string {
-  return [...fixedPromptLayers(input.mode, input.clinical, input.canBook, input.hideDoctorNames, input.phoneHidden), ...clinicAndPatientLayer(input)].filter(Boolean).join("\n");
+  return [...fixedPromptLayers(input.mode, input.clinical, input.canBook, input.hideDoctorNames, input.phoneHidden, exactPrices(input.brief)), ...clinicAndPatientLayer(input)].filter(Boolean).join("\n");
 }

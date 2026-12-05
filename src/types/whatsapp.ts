@@ -253,8 +253,11 @@ export interface BotBrief {
   focus?: string;
   /** Voice only. Absent means friendly. */
   tone?: "friendly" | "formal" | "short";
-  /** Absent means ranges. "consult" forbids quoting a price at all. */
-  prices?: "ranges" | "consult";
+  /**
+   * Absent means ranges ("يبدأ من" + reception confirms). "exact" says the list price as it is,
+   * with no "starting from". "consult" forbids quoting a price at all.
+   */
+  prices?: "ranges" | "exact" | "consult";
   /** Topics the AI must not discuss. */
   neverSay?: string;
   /** Situations that always go to a person. */

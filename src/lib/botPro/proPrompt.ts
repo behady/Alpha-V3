@@ -166,6 +166,17 @@ const PRICE_RULES = [
   "- ممنوع \"آمن تماماً\" أو \"مفيش منه ضرر\" أو \"مضمون\" عن أي علاج — قول إن الدكتور بيتأكد إنه مناسب لحالتك في الكشف.",
 ];
 
+/**
+ * The owner chose "Exact prices" (brief.prices "exact"): the list price is said as it is. Swaps
+ * the first price rule only; everything else about prices stays.
+ */
+export const EXACT_PRICE_RULE =
+  "- الأسعار: أسعار القايمة أسعار ثابتة: قول السعر زي ما هو مكتوب بالظبط، من غير \"يبدأ من\" ولا \"حوالي\" ولا \"تقريباً\"، ومتقولش إن الاستقبال أو الدكتور هيأكد السعر. لو في خدمة مشابهة أو قريبة (سأل عن التقويم والقايمة فيها \"تقويم معدن\") اعتبرها موجودة وجاوب بسعرها. لو مفيش أي خدمة قريبة خالص: handoff_other.";
+
+function priceRules(exact: boolean): string[] {
+  return exact ? [PRICE_RULES[0], EXACT_PRICE_RULE, ...PRICE_RULES.slice(2)] : PRICE_RULES;
+}
+
 const MEDICINE_RULES = [
   "الأدوية (اللي الدكتور كتبه بس):",
   "- لو المريض سأل \"الدكتور كتبلي إيه؟\" أو \"آخد الدوا إزاي؟\": اقرا ملفه بـ get_patient_file، ولو فيه روشتة اقرأها له زي ما هي بالظبط — الاسم والجرعة والمدة اللي الدكتور كتبها، من غير ما تزود ولا تفسر.",
@@ -220,7 +231,7 @@ const VOICE = [
  * The fixed part of the Pro system prompt. Pure: same switches, same bytes — no clinic, patient,
  * date or clock in here, so Gemini's implicit prefix cache can hold it.
  */
-export function proRulebook(args: { clinical: boolean; canBook: boolean; hideDoctorNames?: boolean; phoneHidden?: boolean }): string {
+export function proRulebook(args: { clinical: boolean; canBook: boolean; hideDoctorNames?: boolean; phoneHidden?: boolean; exactPrices?: boolean }): string {
   const clinical = args.clinical === true;
   const canBook = args.canBook === true;
   // A lid sender: booking is closed only until they type their number, so the model asks for it.
@@ -241,7 +252,7 @@ export function proRulebook(args: { clinical: boolean; canBook: boolean; hideDoc
     "",
     ...bookingRules(canBook).filter((l) => !named(l)),
     "",
-    ...PRICE_RULES,
+    ...priceRules(args.exactPrices === true),
     "",
     ...MEDICINE_RULES,
     "",

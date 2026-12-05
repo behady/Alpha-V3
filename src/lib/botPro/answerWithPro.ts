@@ -22,7 +22,7 @@ import { createUsageMeter, type AiUsageMeter } from "@/lib/aiCreditLog";
 import { claudeProModel } from "./claudeModel";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { AI_DEFAULT_ACK, type AiReplyResult, type AiThreadLine } from "@/lib/bot/aiReply";
-import { briefLines, serviceNamesOnly } from "@/lib/bot/brief";
+import { briefLines, exactPrices, serviceNamesOnly } from "@/lib/bot/brief";
 import { getRulebookCache } from "@/lib/bot/rulebookCache";
 import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
 import { dossierLines } from "@/lib/bot/patientDossier";
@@ -397,7 +397,7 @@ async function runTurn(
   };
   // The clinic layer sits between the fixed rulebook and the turn; empty, it adds no line at all.
   const clinicLayer = proClinicLayer(ctx.layer);
-  const rulebook = proRulebook({ clinical: input.clinical, canBook, ...(hideDoctors ? { hideDoctorNames: true } : {}), ...(args.phoneHidden === true ? { phoneHidden: true } : {}) });
+  const rulebook = proRulebook({ clinical: input.clinical, canBook, ...(hideDoctors ? { hideDoctorNames: true } : {}), ...(args.phoneHidden === true ? { phoneHidden: true } : {}), ...(exactPrices(args.brief) ? { exactPrices: true } : {}) });
   // The owner's own words decide the language check: an Arabic-only clinic is never pushed into English.
   const arabicOnly = wantsArabicOnly([...(ctx.layer?.rules ?? []), coaching || ""]);
   // Said before the model answers, exactly when an Arabic reply would be sent back by the script

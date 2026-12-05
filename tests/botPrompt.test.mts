@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildBotPrompt, fixedPromptLayers, LANGUAGE_RULE, PHONE_HIDDEN_LINE, promptVersion, type BotPromptInput } from "../src/lib/bot/botPrompt";
+import { buildBotPrompt, EXACT_PRICE_RULE, fixedPromptLayers, LANGUAGE_RULE, PHONE_HIDDEN_LINE, promptVersion, type BotPromptInput } from "../src/lib/bot/botPrompt";
 import { CHECKUP_IN_OFFER_FACT, CHECKUP_IN_OFFER_RULE } from "../src/lib/bot/offerCheckup";
 
 /**
@@ -374,4 +374,17 @@ run("ad patient whose offer includes the check-up: no standalone fee in the prom
   // "No prices on WhatsApp" clinics: names-only list untouched, and still no fee.
   const consult = buildBotPrompt({ ...input, brief: { prices: "consult" }, checkupInOffer: true });
   assert.ok(!/(^|\D)200(\D|$)/.test(consult) && !consult.includes("كشف: يبدأ"));
+});
+
+run("exact prices: the rule swaps one line, and nothing says يبدأ من", () => {
+  const off = fixedPromptLayers("sales", false, true);
+  assert.deepEqual(fixedPromptLayers("sales", false, true, false, false, false), off, "false = absent");
+  const on = fixedPromptLayers("sales", false, true, false, false, true);
+  assert.equal(on.length, off.length);
+  assert.ok(on.includes(EXACT_PRICE_RULE));
+  assert.notEqual(promptVersion("sales", false, true, false, false, true), promptVersion("sales", false, true));
+  const p = buildBotPrompt({ ...base, priceLines: ["تبييض: 999 ج.م", "كشف: 25 ج.م"].join("\n"), brief: { prices: "exact" } });
+  assert.ok(p.includes(EXACT_PRICE_RULE));
+  assert.ok(!p.includes('بصيغة "يبدأ من"'));
+  assert.ok(p.includes("تبييض: 999 ج.م"));
 });
