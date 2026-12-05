@@ -65,6 +65,9 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // Settings → Treatments & prices is Admin-only (the services and price-list docs are Admin-only in
   // the rules). The film covers the guided "update the price list" lesson, so it rides on this card.
   "price-lists": { adminOnly: true, tutorialId: "update-prices", also: { en: "change a price, add a treatment, a company price list", ar: "أغيّر سعر، أضيف علاج، قائمة أسعار شركة" } },
+  // The Clinical tab's "Add New Procedure" button, which needs clinical.edit (the welcome journey's "Record a
+  // treatment" uses the same gate). The guided lesson of the same name rides on the card, so it is listed once.
+  "record-treatment": { requires: "clinical.edit", tutorialId: "record-treatment", also: { en: "log a procedure, add a treatment to a patient", ar: "أسجّل إجراء، أضيف علاج لمريض" } },
 };
 
 export type HowToTopic = {

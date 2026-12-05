@@ -1011,5 +1011,38 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "record-treatment",
+    "slug": "record-treatment",
+    "title": {
+      "en": "Record a treatment",
+      "ar": "تسجيل علاج على المريض"
+    },
+    "ask": {
+      "en": "How do I record a treatment on a patient so it goes on their bill?",
+      "ar": "إزاي أسجّل علاج على المريض وينزل على حسابه؟"
+    },
+    "steps": {
+      "en": [
+        "The patient's file",
+        "Add New Procedure",
+        "Pick the tooth",
+        "The state and the dentist",
+        "The treatment and the price",
+        "The note and saving",
+        "On the patient's bill"
+      ],
+      "ar": [
+        "ملف المريض",
+        "إضافة إجراء جديد",
+        "اختار السن",
+        "الحالة والدكتور",
+        "العلاج والسعر",
+        "الملاحظة والحفظ",
+        "على حساب المريض"
+      ]
+    },
+    "phoneTake": true
   }
 ];

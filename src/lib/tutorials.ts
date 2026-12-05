@@ -408,6 +408,9 @@ export const TUTORIALS: Tutorial[] = [
       en: "Log a procedure on a patient's clinical file — this also posts its charge to their balance.",
       ar: "تسجيل إجراء في الملف الإكلينيكي للمريض — وده كمان بيسجّل تكلفته على حسابه.",
     },
+    // The "Add New Procedure" button it points at shows only with clinical.edit (and the Clinical tab with
+    // access.clinical; every role holding one holds both by default). Reception sees neither.
+    requires: "clinical.edit",
     steps: [
       {
         anchor: "nav-patients",
