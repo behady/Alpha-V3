@@ -1422,7 +1422,8 @@ export default function ServiceEditorDrawer({
   if (clinicalEditorMode === 'modal') {
     return createPortal(
       <div className={`fixed inset-0 ${layerClass} flex items-center justify-center p-2 sm:p-6`}>
-        <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity" onClick={onClose} />
+        {/* Clicking outside does NOT close: a stray click used to throw away a half-filled procedure. Close with the X. */}
+        <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity" />
         {/*
           Wide enough for the chart to be the size it wants to be. The teeth need ~820px including
           the card around them; at the old `max-w-4xl` (896px) they just cleared it with the form
@@ -1438,7 +1439,8 @@ export default function ServiceEditorDrawer({
 
   return createPortal(
     <div className={`fixed inset-0 ${layerClass}`}>
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity" onClick={onClose} />
+      {/* Clicking outside does NOT close: a stray click used to throw away a half-filled procedure. Close with the X. */}
+      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity" />
       <div className="absolute inset-y-0 right-0 w-full max-w-3xl z-50 transform transition-transform duration-300 translate-x-0">
         {content}
       </div>
