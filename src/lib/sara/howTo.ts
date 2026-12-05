@@ -86,6 +86,10 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // stock route's add-item needs inventory.add; the page itself is the Stock add-on. The welcome journey's "Put your
   // stock in" uses the same gate, and so does the guided lesson now. The lesson rides on the card, so it is listed once.
   "add-inventory-item": { requires: "inventory.add", feature: "inventory", tutorialId: "add-inventory-item", also: { en: "add a new stock item, put an item in a drawer, add a material to the cupboard", ar: "أضيف صنف للمخزون، أحط صنف في درج، أضيف خامة للدولاب" } },
+  // Settings → Working hours is ADMIN to view and edit in the settings registry (it writes settings/clinic_info); the
+  // guided lesson and the welcome journey's "Set your working hours" are adminOnly too. The lesson rides on the card,
+  // so it is listed once.
+  "set-working-hours": { adminOnly: true, tutorialId: "set-working-hours", also: { en: "change the clinic's hours, set the closing time, set the day off, appointment slot length", ar: "أغيّر مواعيد العيادة، أظبط معاد القفل، أحدد يوم الأجازة، مدة الموعد" } },
 };
 
 export type HowToTopic = {

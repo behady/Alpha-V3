@@ -1201,5 +1201,34 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "set-working-hours",
+    "slug": "clinic-working-hours",
+    "title": {
+      "en": "The clinic's hours",
+      "ar": "ساعات عمل العيادة"
+    },
+    "ask": {
+      "en": "How do I set when the clinic opens, when it closes and which days it is shut?",
+      "ar": "إزاي أظبط العيادة بتفتح وبتقفل إمتى وأجازتها يوم إيه على البرنامج؟"
+    },
+    "steps": {
+      "en": [
+        "Open Working hours",
+        "Opening and closing time",
+        "Slot duration",
+        "The closed days",
+        "Save schedule"
+      ],
+      "ar": [
+        "افتح ساعات العمل",
+        "وقت الفتح والإغلاق",
+        "مدة الموعد",
+        "أيام القفل",
+        "احفظ الجدول"
+      ]
+    },
+    "phoneTake": true
   }
 ];
