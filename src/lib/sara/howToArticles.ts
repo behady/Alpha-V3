@@ -1172,5 +1172,34 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "add-inventory-item",
+    "slug": "add-stock-item",
+    "title": {
+      "en": "A new stock item",
+      "ar": "صنف جديد في الدولاب"
+    },
+    "ask": {
+      "en": "How do I add a new item to stock, in its own drawer?",
+      "ar": "إزاي أضيف صنف جديد للمخزون في الدرج بتاعه؟"
+    },
+    "steps": {
+      "en": [
+        "Open the drawer",
+        "Add an item here",
+        "From the catalogue",
+        "Its count and warning level",
+        "My own item"
+      ],
+      "ar": [
+        "افتح الدرج",
+        "ضيف صنف هنا",
+        "من الكتالوج",
+        "العدد وحد التنبيه",
+        "صنف من عندي"
+      ]
+    },
+    "phoneTake": true
   }
 ];

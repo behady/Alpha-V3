@@ -347,6 +347,9 @@ export const TUTORIALS: Tutorial[] = [
       en: "Put a new item in the cupboard: open its drawer, press Add an item here, pick it.",
       ar: "تسجيل صنف جديد في الدولاب: افتح الدرج بتاعه، اضغط ضيف صنف هنا، واختاره.",
     },
+    // «ضيف صنف هنا» shows only to an admin or someone with inventory.add, and the stock route's add-item needs it;
+    // the welcome journey's "Put your stock in" mission that opens this lesson uses the same gate.
+    requires: "inventory.add",
     steps: [
       {
         route: "/inventory",

@@ -82,6 +82,10 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // guided lesson and the welcome journey's "Bring your team in" are adminOnly too. The lesson rides on the card, so it
   // is listed once.
   "invite-team": { adminOnly: true, tutorialId: "invite-team", also: { en: "add a staff member, create a login for a colleague, send an invite link", ar: "أضيف موظف، أعمل حساب لزميل، أبعت رابط دعوة" } },
+  // A drawer's «ضيف صنف هنا» shows only to an admin or someone with inventory.add (StockPage canStructure), and the
+  // stock route's add-item needs inventory.add; the page itself is the Stock add-on. The welcome journey's "Put your
+  // stock in" uses the same gate, and so does the guided lesson now. The lesson rides on the card, so it is listed once.
+  "add-inventory-item": { requires: "inventory.add", feature: "inventory", tutorialId: "add-inventory-item", also: { en: "add a new stock item, put an item in a drawer, add a material to the cupboard", ar: "أضيف صنف للمخزون، أحط صنف في درج، أضيف خامة للدولاب" } },
 };
 
 export type HowToTopic = {
