@@ -531,6 +531,9 @@ export const TUTORIALS: Tutorial[] = [
       en: "Log money the clinic spent (rent, supplies, a bill) so the finance page shows true profit.",
       ar: "تسجيل فلوس صرفتها العيادة (إيجار، خامات، فاتورة) عشان صفحة المالية تطلع الربح الحقيقي.",
     },
+    // The Manual entry button it points at needs finance.add, as does the welcome journey's "Record what you
+    // spend" mission that opens this lesson.
+    requires: "finance.add",
     steps: [
       {
         route: "/finance",

@@ -68,6 +68,9 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // The Clinical tab's "Add New Procedure" button, which needs clinical.edit (the welcome journey's "Record a
   // treatment" uses the same gate). The guided lesson of the same name rides on the card, so it is listed once.
   "record-treatment": { requires: "clinical.edit", tutorialId: "record-treatment", also: { en: "log a procedure, add a treatment to a patient", ar: "أسجّل إجراء، أضيف علاج لمريض" } },
+  // Finance → Manual entry, which needs finance.add; the welcome journey's "Record what you spend" and the guided
+  // lesson use the same gate. The lesson rides on the card, so it is listed once.
+  "add-expense": { requires: "finance.add", tutorialId: "add-expense", also: { en: "record rent, supplies, a bill, money the clinic spent", ar: "أسجّل إيجار، خامات، فاتورة، فلوس العيادة صرفتها" } },
 };
 
 export type HowToTopic = {

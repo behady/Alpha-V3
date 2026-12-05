@@ -1044,5 +1044,38 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "add-expense",
+    "slug": "record-clinic-expense",
+    "title": {
+      "en": "Record a clinic expense",
+      "ar": "تسجيل مصروف للعيادة"
+    },
+    "ask": {
+      "en": "How do I record a clinic expense like rent, supplies or a bill?",
+      "ar": "إزاي أسجّل مصروف للعيادة زي الإيجار أو الخامات أو الفواتير؟"
+    },
+    "steps": {
+      "en": [
+        "The Finance page",
+        "Manual entry, then Expense",
+        "Description and amount",
+        "Category and how it was paid",
+        "Monthly? Then Save",
+        "The expense in the books",
+        "Edit or delete"
+      ],
+      "ar": [
+        "صفحة الحسابات",
+        "إدخال يدوي ← مصروف",
+        "الوصف والمبلغ",
+        "التصنيف وطريقة الدفع",
+        "كل شهر؟ وبعدين حفظ",
+        "المصروف في الدفتر",
+        "تعديل أو مسح"
+      ]
+    },
+    "phoneTake": true
   }
 ];
