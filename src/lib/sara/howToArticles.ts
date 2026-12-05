@@ -1141,5 +1141,36 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "invite-team",
+    "slug": "add-team-member",
+    "title": {
+      "en": "Add a team member",
+      "ar": "إضافة عضو للفريق"
+    },
+    "ask": {
+      "en": "How do I add a new staff member or dentist to the clinic's system?",
+      "ar": "إزاي أضيف موظف أو دكتور جديد للعيادة على البرنامج؟"
+    },
+    "steps": {
+      "en": [
+        "The staff page",
+        "The account details",
+        "The role",
+        "Create the login",
+        "Invite link",
+        "After adding"
+      ],
+      "ar": [
+        "صفحة الموظفين",
+        "بيانات الحساب",
+        "الدور",
+        "إنشاء الحساب",
+        "رابط دعوة",
+        "بعد الإضافة"
+      ]
+    },
+    "phoneTake": true
   }
 ];

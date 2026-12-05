@@ -78,6 +78,10 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // routes); the guided lesson and the welcome journey's "Write a prescription" use the same gate. The lesson rides
   // on the card, so it is listed once.
   "write-prescription": { requires: "clinical.edit", tutorialId: "write-prescription", also: { en: "print a prescription, add a medicine, send a prescription on WhatsApp", ar: "أطبع روشتة، أضيف دوا، أبعت روشتة واتساب" } },
+  // Settings → Staff & logins is Admin-only, and /api/staff/create refuses anyone who is not an admin of the clinic; the
+  // guided lesson and the welcome journey's "Bring your team in" are adminOnly too. The lesson rides on the card, so it
+  // is listed once.
+  "invite-team": { adminOnly: true, tutorialId: "invite-team", also: { en: "add a staff member, create a login for a colleague, send an invite link", ar: "أضيف موظف، أعمل حساب لزميل، أبعت رابط دعوة" } },
 };
 
 export type HowToTopic = {
