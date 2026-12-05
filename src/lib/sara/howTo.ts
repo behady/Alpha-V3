@@ -90,6 +90,10 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   // guided lesson and the welcome journey's "Set your working hours" are adminOnly too. The lesson rides on the card,
   // so it is listed once.
   "set-working-hours": { adminOnly: true, tutorialId: "set-working-hours", also: { en: "change the clinic's hours, set the closing time, set the day off, appointment slot length", ar: "أغيّر مواعيد العيادة، أظبط معاد القفل، أحدد يوم الأجازة، مدة الموعد" } },
+  // Settings → Clinic details is ADMIN to view and edit in the settings registry (it writes settings/clinic_info); the
+  // guided lesson and the welcome journey's "Put your clinic's name on it" are adminOnly too. The lesson rides on the
+  // card, so it is listed once.
+  "clinic-profile": { adminOnly: true, tutorialId: "clinic-profile", also: { en: "change the clinic's name, upload the logo, clinic phone and address on prescriptions, Google review link, prescription header", ar: "أغيّر اسم العيادة، أرفع الشعار، تليفون وعنوان العيادة على الروشتة، لينك تقييم جوجل، ترويسة الروشتة" } },
 };
 
 export type HowToTopic = {

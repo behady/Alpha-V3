@@ -1230,5 +1230,34 @@ export const HOWTO_ARTICLES: HowToArticle[] = [
       ]
     },
     "phoneTake": true
+  },
+  {
+    "key": "clinic-profile",
+    "slug": "clinic-name-and-logo",
+    "title": {
+      "en": "Your clinic's name and logo",
+      "ar": "اسم العيادة وشعارها"
+    },
+    "ask": {
+      "en": "How do I put my clinic's name, logo, phone and address on the system?",
+      "ar": "إزاي أحط اسم العيادة وشعارها وتليفونها وعنوانها على البرنامج؟"
+    },
+    "steps": {
+      "en": [
+        "Open Clinic details",
+        "Name and logo",
+        "How patients reach you",
+        "Currency and prescription header",
+        "Save"
+      ],
+      "ar": [
+        "افتح بيانات العيادة",
+        "الاسم والشعار",
+        "طرق التواصل",
+        "العملة والروشتة",
+        "احفظ"
+      ]
+    },
+    "phoneTake": true
   }
 ];
