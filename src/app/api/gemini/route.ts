@@ -62,7 +62,8 @@ import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { LEAD_FILTERS, leadsDigest, leadsPdfSections, type LeadFilter } from "@/lib/sara/leadsAnswer";
 import { STOCK_FILTERS, stockDigest, stockPdfSections, type StockFilter } from "@/lib/sara/stockAnswer";
 import { priceDigest } from "@/lib/sara/priceAnswer";
-import { howToCard, howToIntro, howToText, howToTopicsFor, howToWithheldFor } from "@/lib/sara/howTo";
+import { howToCard, howToIntro, howToText, howToTopicsFor, howToWithheldFor, INSURER_CHOICE_ASK, INSURER_CHOICE_ID, insurerChoiceLabel, insurerChoiceQuestion, insurerChoiceText, insurerHowToChoices } from "@/lib/sara/howTo";
+import { isInsurerFormat, parsePayers } from "@/lib/payers";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
@@ -670,6 +671,11 @@ export async function POST(req: Request) {
         ? ` These are not switched on for this clinic: ${withheldHowTo.off.join("; ")}. If asked, say so in one sentence and do not describe them.`
         : "");
     const clientCanShowHowTo = (client === "web-widget" && !isReception) || clientIsWhatsappStaff;
+    // "Add an insurance approval" with no company named: one more topic, answered with a question.
+    const howToToolTopics: { id: string; ask: string }[] = [
+      ...availableHowTo.map((t) => ({ id: t.id, ask: t.ask.en })),
+      ...(insurerHowToChoices(availableHowTo).length > 1 ? [{ id: INSURER_CHOICE_ID, ask: INSURER_CHOICE_ASK }] : []),
+    ];
 
     const functionDeclarations = [
       {
@@ -797,13 +803,13 @@ export async function POST(req: Request) {
         description:
           "Answers 'how do I…' and 'where do I find…' questions about using this app. It shows the person a ready card: the steps, a short lesson video, the full article and, where there is one, a button that walks them through it on the real screen. " +
           "ALWAYS use this when the person asks HOW to do one of the things below, instead of describing screens in words. It ends the turn: do not call anything else with it. Pick the closest topic: " +
-          availableHowTo.map((t) => `'${t.id}' (${t.ask.en})`).join("; ") + "." + withheldHowToNote,
+          howToToolTopics.map((t) => `'${t.id}' (${t.ask})`).join("; ") + "." + withheldHowToNote,
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
             topic: {
               type: SchemaType.STRING,
-              enum: availableHowTo.map((t) => t.id),
+              enum: howToToolTopics.map((t) => t.id),
               description: "The topic that answers the question.",
             },
           },
@@ -2492,11 +2498,34 @@ ${replyLanguage}`;
           } else if (call.name === "how_to") {
              const wanted = String((call.args as any).topic || "").trim();
              // availableHowTo, not the whole list: a topic this person may not see is refused.
-             const topic = clientCanShowHowTo ? availableHowTo.find((t) => t.id === wanted) : undefined;
+             let topic = clientCanShowHowTo ? availableHowTo.find((t) => t.id === wanted) : undefined;
+             let choices: typeof availableHowTo = [];
+             if (clientCanShowHowTo && wanted === INSURER_CHOICE_ID) {
+                // Which company? Only the ones this person may see, narrowed to the companies the
+                // clinic has set up when it has. One left is simply the answer.
+                const payersSnap = await adminClinicDoc(clinicId, "settings", "payers").get().catch(() => null);
+                const inUse = parsePayers(payersSnap?.data()).filter((p) => p.active && isInsurerFormat(p.format)).map((p) => String(p.format));
+                choices = insurerHowToChoices(availableHowTo, inUse);
+                if (choices.length === 1) topic = choices[0];
+             }
+             if (!topic && choices.length > 1) {
+                await finishTurn();
+                // WhatsApp gets the numbered question and each answer's text, kept for the reply 1/2/3.
+                if (clientIsWhatsappStaff) {
+                   return NextResponse.json({
+                      reply: insurerChoiceText(choices, answerLang),
+                      howToChoice: choices.map((t) => howToText(howToCard(t, answerLang), answerLang)),
+                   });
+                }
+                return NextResponse.json({
+                   reply: insurerChoiceQuestion(answerLang),
+                   howToChoices: choices.map((t) => ({ id: t.id, label: insurerChoiceLabel(t, answerLang) })),
+                });
+             }
              if (!topic) {
                 toolResult = {
                    success: false,
-                   error: `No how-to named '${wanted}' is available to this person. Valid topics: ${availableHowTo.map((t) => t.id).join(", ")}. If none fits, explain the steps in words.`,
+                   error: `No how-to named '${wanted}' is available to this person. Valid topics: ${howToToolTopics.map((t) => t.id).join(", ")}. If none fits, explain the steps in words.`,
                 };
              } else {
                 const card = howToCard(topic, answerLang);

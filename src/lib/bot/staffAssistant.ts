@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminAuth } from "@/lib/firebaseAdmin";
+import { pickedChoice } from "@/lib/sara/howTo";
 
 /**
  * A staff member's free question on WhatsApp, answered by the clinic's own assistant.
@@ -160,17 +161,44 @@ export async function askAssistantForStaff(args: { clinicId: string; uid: string
         systemInstruction: WHATSAPP_STAFF_INSTRUCTION,
       }),
     });
-    const json = (await res.json().catch(() => ({}))) as { reply?: string; error?: string; pendingAction?: PreviewLike | null; document?: StaffDocument | null };
+    const json = (await res.json().catch(() => ({}))) as { reply?: string; error?: string; pendingAction?: PreviewLike | null; document?: StaffDocument | null; howToChoice?: unknown };
     if (!res.ok) return { ok: false, reason: "error", error: json.error || `HTTP ${res.status}` };
     const reply = String(json.reply || "").trim();
     const pending = json.pendingAction ? toStaffPending(json.pendingAction) : null;
     if (!reply && !pending && !json.document) return { ok: false, reason: "no_reply" };
     await saveHistory(clinicId, uid, [...history, { role: "user", content: question }, { role: "assistant", content: reply || pending?.title || "" }]);
-    await adminClinicDoc(clinicId, "staff_line", uid).set({ pending: pending || FieldValue.delete() }, { merge: true }).catch(() => {});
+    // "Which company? Reply 1, 2 or 3": the answers ride along, so the reply costs no AI call.
+    const choice = Array.isArray(json.howToChoice) && json.howToChoice.length > 1 && json.howToChoice.every((t) => typeof t === "string")
+      ? { texts: (json.howToChoice as string[]).map((t) => t.slice(0, 3000)), at: Date.now() }
+      : null;
+    await adminClinicDoc(clinicId, "staff_line", uid)
+      .set({ pending: pending || FieldValue.delete(), howToChoice: choice || FieldValue.delete() }, { merge: true })
+      .catch(() => {});
     const document = json.document && Array.isArray(json.document.sections) ? json.document : null;
     return { ok: true, reply, pending, document };
   } catch (error) {
     return { ok: false, reason: "error", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * A reply of 1, 2 or 3 to "which company?": that card's text, or null. The question is kept for as
+ * long as a staged action is, and any other message drops it.
+ */
+export async function takeStaffHowToChoice(clinicId: string, uid: string, text: string): Promise<string | null> {
+  try {
+    const ref = adminClinicDoc(clinicId, "staff_line", uid);
+    const c = (await ref.get()).data()?.howToChoice as { texts?: unknown; at?: unknown } | undefined;
+    if (!c || !Array.isArray(c.texts) || typeof c.at !== "number") return null;
+    const live = Date.now() - c.at <= STAFF_PENDING_TTL_MS;
+    const i = live ? pickedChoice(text, c.texts.length) : null;
+    await ref.set({ howToChoice: FieldValue.delete() }, { merge: true }).catch(() => {});
+    if (i === null || typeof c.texts[i] !== "string") return null;
+    const answer = c.texts[i] as string;
+    await saveHistory(clinicId, uid, [...(await loadHistory(clinicId, uid)), { role: "user", content: text }, { role: "assistant", content: answer }]);
+    return answer;
+  } catch {
+    return null;
   }
 }
 

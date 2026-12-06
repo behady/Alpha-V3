@@ -13,6 +13,7 @@ import {
   confirmPrompt,
   decideStaffPending,
   loadStaffPending,
+  takeStaffHowToChoice,
   staffDecision,
 } from "@/lib/bot/staffAssistant";
 import { normalizeToE164AssumingCountry } from "@/lib/phoneNumber";
@@ -222,6 +223,13 @@ export async function respondToStaffMessage(args: {
   void noteReply(clinicId, sender.uid, replyTimes);
   const intent = staffIntent(text);
   const language = staffLanguage(text);
+
+  // "Which company? Reply 1, 2 or 3" — the number shows that card's text, with no AI call.
+  const picked = await takeStaffHowToChoice(clinicId, sender.uid, text);
+  if (picked) {
+    const sent = await sendStaffWhatsApp({ clinicId, to, text: picked });
+    return sent.sent ? { status: "replied", text: picked, handoff: false, reason: "staff_howto_choice" } : { status: "skipped", reason: "staff_send_failed" };
+  }
 
   // A staged action first: the person's next word decides it. Anything that is not a yes or a no
   // drops the staged action — a new question is a change of mind — and is answered on its own.

@@ -32,9 +32,10 @@ type Gate = {
 
 /** Who each website lesson is for. Keys are the website's article keys. */
 export const ARTICLE_GATES: Record<string, Gate> = {
-  metlife: { requires: "patients.edit", feature: "insurance", also: { en: "add an insurance approval (MetLife)", ar: "أضيف موافقة تأمين متلايف" } },
-  nextcare: { requires: "patients.edit", feature: "insurance", also: { en: "add an insurance approval (NextCare)", ar: "أضيف موافقة تأمين نكست كير" } },
-  axa: { requires: "patients.edit", feature: "insurance", also: { en: "add an insurance approval (AXA)", ar: "أضيف موافقة تأمين أكسا" } },
+  // Picked only when the company is named; "an insurance approval" with no company is INSURER_CHOICE_ID.
+  metlife: { requires: "patients.edit", feature: "insurance", also: { en: "add a MetLife insurance approval, only when MetLife is named", ar: "أضيف موافقة تأمين متلايف" } },
+  nextcare: { requires: "patients.edit", feature: "insurance", also: { en: "add a NextCare insurance approval, only when NextCare is named", ar: "أضيف موافقة تأمين نكست كير" } },
+  axa: { requires: "patients.edit", feature: "insurance", also: { en: "add an AXA insurance approval, only when AXA is named", ar: "أضيف موافقة تأمين أكسا" } },
   gasco: { requires: "access.finance", feature: "insurance" },
   "treatment-tracking": { requires: "access.reports", feature: "reports" },
   "staff-attendance-alerts": { adminOnly: true, feature: "attendance" },
@@ -234,6 +235,72 @@ export function howToCard(topic: HowToTopic, lang: "ar" | "en"): HowToCard {
 export function howToIntro(card: HowToCard, lang: "ar" | "en"): string {
   if (lang === "ar") return card.video ? `ده شرح **${card.title}**: فيديو قصير والخطوات.` : `ده شرح **${card.title}**.`;
   return card.video ? `Here is **${card.title}**: a short video and the steps.` : `Here is **${card.title}**.`;
+}
+
+/**
+ * "How do I add an insurance approval?" with no company named.
+ *
+ * MetLife, NextCare and AXA papers are read differently and each has its own film, so Sara asks
+ * which company in place of guessing. The model picks this id; the server answers with the
+ * question and the buttons, and a tap shows the card with no model and no credit.
+ */
+export const INSURER_CHOICE_ID = "insurance-approval";
+/** The three approval cards, in the order the buttons show them. */
+export const INSURER_HOWTO_IDS = ["metlife", "nextcare", "axa"] as const;
+const INSURER_NAMES: Record<(typeof INSURER_HOWTO_IDS)[number], Words> = {
+  metlife: { en: "MetLife", ar: "متلايف" },
+  nextcare: { en: "NextCare", ar: "نكست كير" },
+  axa: { en: "AXA", ar: "أكسا" },
+};
+
+/** What the model is told the choice topic is for. */
+export const INSURER_CHOICE_ASK =
+  "add an insurance approval when the company is NOT named (MetLife, NextCare or AXA) — the person is asked which company";
+
+/**
+ * The approval cards to offer: only the ones this person may see (`topics` is already gated), and,
+ * when the clinic has set up some of the three companies, only those. `inUse` is the list of
+ * insurer formats on the clinic's payers; empty or missing means "not known", so all are offered.
+ * One left means no question: that card is the answer.
+ */
+export function insurerHowToChoices(topics: readonly HowToTopic[], inUse?: readonly string[]): HowToTopic[] {
+  const allowed = INSURER_HOWTO_IDS.map((id) => topics.find((t) => t.id === id)).filter((t): t is HowToTopic => !!t);
+  const used = allowed.filter((t) => inUse?.includes(t.id));
+  return used.length > 0 ? used : allowed;
+}
+
+/** The button label for one approval card: the company's name. */
+export function insurerChoiceLabel(topic: HowToTopic, lang: "ar" | "en"): string {
+  return INSURER_NAMES[topic.id as keyof typeof INSURER_NAMES]?.[lang] ?? topic.title[lang];
+}
+
+/** The one short question above the buttons. */
+export function insurerChoiceQuestion(lang: "ar" | "en"): string {
+  return lang === "ar" ? "الموافقة من أنهي شركة؟" : "Which company is the approval from?";
+}
+
+/** The same question on WhatsApp, numbered: "Reply 1, 2 or 3". */
+export function insurerChoiceText(choices: readonly HowToTopic[], lang: "ar" | "en"): string {
+  const nums = choices.map((_, i) => String(i + 1));
+  const or = lang === "ar" ? " أو " : " or ";
+  const list = nums.length > 1 ? `${nums.slice(0, -1).join(", ")}${or}${nums[nums.length - 1]}` : nums[0];
+  return [
+    insurerChoiceQuestion(lang),
+    ...choices.map((t, i) => `${i + 1}. ${insurerChoiceLabel(t, lang)}`),
+    lang === "ar" ? `رد بـ ${list}.` : `Reply ${list}.`,
+  ].join("\n");
+}
+
+/** A WhatsApp reply that picks one of `count` numbered choices ("2", "٢", "2."), as a 0-based index. */
+export function pickedChoice(text: string, count: number): number | null {
+  const t = String(text || "")
+    .trim()
+    .replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) - (d.charCodeAt(0) >= 0x06f0 ? 0x06f0 : 0x0660)))
+    .replace(/[.)\-!،,]+$/g, "")
+    .trim();
+  if (!/^\d$/.test(t)) return null;
+  const n = Number(t);
+  return n >= 1 && n <= count ? n - 1 : null;
 }
 
 /** The same answer as plain text, for a chat that cannot draw the card (the WhatsApp staff line). */

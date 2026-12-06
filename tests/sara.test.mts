@@ -30,7 +30,7 @@ import { reportHtml } from "../src/lib/sara/printTables";
 import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfSections } from "../src/lib/sara/schedule";
 import { buildPatientFile, findLookalikes, matchPatients, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
 import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
-import { ARTICLE_GATES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor, howToWithheldFor } from "../src/lib/sara/howTo";
+import { ARTICLE_GATES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor, howToWithheldFor, INSURER_CHOICE_ID, insurerChoiceLabel, insurerChoiceQuestion, insurerChoiceText, insurerHowToChoices, pickedChoice } from "../src/lib/sara/howTo";
 import { HOWTO_ARTICLES } from "../src/lib/sara/howToArticles";
 import { quickQuestions } from "../src/lib/sara/quickQuestions";
 import { TUTORIALS, tutorialsFor } from "../src/lib/tutorials";
@@ -654,6 +654,26 @@ ok(howToIntro(sheetAr, "ar").includes(sheetAr.title) && howToIntro(fix, "en").in
 const asText = howToText(sheetEn, "en");
 ok(asText.startsWith("*Daily money sheet*") && asText.includes("1. ") && asText.endsWith(`${HOWTO_SITE}/en/articles/daily-money-sheet`), "on WhatsApp the same answer is the steps and the article link");
 eq(outcomeOf({ tools: ["how_to"], noAnswer: false, deep: false, acted: false }), "ready", "how_to is logged as a ready answer");
+
+// "How do I add an insurance approval?" with no company: ask which, with the companies as buttons.
+const insurerIds = (topics: Parameters<typeof insurerHowToChoices>[0], inUse?: string[]) => ids(insurerHowToChoices(topics, inUse));
+eq(insurerIds(ownerTopics), ["metlife", "nextcare", "axa"], "no company named and none set up: all three companies are offered, MetLife first");
+eq(insurerIds(ownerTopics, ["axa"]), ["axa"], "a clinic that works with AXA only gets the AXA card with no question");
+eq(insurerIds(ownerTopics, ["metlife", "axa", "axa"]), ["metlife", "axa"], "a clinic with two companies is asked between those two");
+eq(insurerIds(ownerTopics, ["bupa"]), ["metlife", "nextcare", "axa"], "an unknown company on the payers does not narrow the choice to nothing");
+eq(insurerIds(howToTopicsFor({ ...DESK_VIEW, permissions: ROLE_BASELINE.Receptionist.filter((p) => p !== "patients.edit") })), [], "someone who may not edit patients is offered no approval card at all");
+eq(insurerIds(howToTopicsFor({ ...OWNER_VIEW, hasFeature: (k) => k !== "insurance" })), [], "no insurance add-on, no approval cards");
+ok(!ids(ownerTopics).includes(INSURER_CHOICE_ID), "the choice is not a card of its own: the chat's free list keeps the three company cards");
+ok(["metlife", "nextcare", "axa"].every((id) => /only when/.test(ARTICLE_GATES[id].also!.en) && ARTICLE_GATES[id].also!.en.toLowerCase().includes(id === "nextcare" ? "nextcare" : id === "axa" ? "axa" : "metlife")), "each company card is picked only when that company is named");
+const three = insurerHowToChoices(ownerTopics);
+eq(three.map((t) => insurerChoiceLabel(t, "en")), ["MetLife", "NextCare", "AXA"], "the buttons are the company names");
+eq(three.map((t) => insurerChoiceLabel(t, "ar")), ["متلايف", "نكست كير", "أكسا"], "and in Arabic");
+ok(insurerChoiceQuestion("en").endsWith("?") && /[؀-ۿ]/.test(insurerChoiceQuestion("ar")), "one short question above the buttons, in the asker's language");
+eq(insurerChoiceText(three, "en"), "Which company is the approval from?\n1. MetLife\n2. NextCare\n3. AXA\nReply 1, 2 or 3.", "on WhatsApp the same question, numbered: Reply 1, 2 or 3");
+ok(insurerChoiceText(insurerHowToChoices(ownerTopics, ["nextcare", "axa"]), "ar").endsWith("رد بـ 1 أو 2."), "two companies: Reply 1 or 2, in Arabic");
+eq([pickedChoice("1", 3), pickedChoice(" 3 ", 3), pickedChoice("٢", 3), pickedChoice("۲", 3), pickedChoice("2.", 3)], [0, 2, 1, 1, 1], "a reply of 1, 2 or 3 picks that company, Arabic digits too");
+eq([pickedChoice("4", 3), pickedChoice("0", 3), pickedChoice("12", 3), pickedChoice("3", 2), pickedChoice("AXA please", 3), pickedChoice("", 3)], [null, null, null, null, null, null], "anything else is not a pick and goes to Sara as a new question");
+ok(howToText(howToCard(three[2], "en"), "en").includes("/en/articles/axa-approval-monthly-sheet"), "the AXA pick is the AXA card's own text and link");
 
 const q = (v: Parameters<typeof quickQuestions>[0]) => quickQuestions(v).map((x) => x.id);
 eq(q({ ...OWNER_VIEW, lang: "en" }), ["incomeToday", "profitMonth", "whoOwes", "tomorrow", "lab", "stock"], "an owner's buttons open on the money");

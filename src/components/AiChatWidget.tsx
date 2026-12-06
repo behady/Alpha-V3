@@ -55,6 +55,8 @@ interface ChatMessage {
   remind?: ReminderOffer;
   /** A "how do I…" answer: the lesson film, the steps, the article and the on-screen lesson. */
   howTo?: HowToCard;
+  /** "Which company?" under an insurance-approval question: a tap shows that card, with no model. */
+  howToChoices?: { id: string; label: string }[];
 }
 
 /**
@@ -540,6 +542,9 @@ export default function AiChatWidget() {
         ...(Number(data.deepSearchOffer?.credits) > 0 ? { deepOffer: { credits: Number(data.deepSearchOffer.credits), question: prompt } } : {}),
         ...(Array.isArray(data.remindOffer?.appointmentIds) && data.remindOffer.appointmentIds.length > 0 ? { remind: data.remindOffer as ReminderOffer } : {}),
         ...(typeof data.howTo?.id === "string" && Array.isArray(data.howTo.steps) ? { howTo: data.howTo as HowToCard } : {}),
+        ...(Array.isArray(data.howToChoices) && data.howToChoices.length > 0
+          ? { howToChoices: (data.howToChoices as { id?: unknown; label?: unknown }[]).filter((c) => typeof c?.id === "string" && typeof c?.label === "string") as { id: string; label: string }[] }
+          : {}),
       };
 
       pushMessage(mode, assistantMsg);
@@ -873,6 +878,25 @@ export default function AiChatWidget() {
                     </div>
                   )}
                   {msg.howTo && <HowToCardView card={msg.howTo} isAr={isAr} onShowOnScreen={handleStartLesson} />}
+                  {/* Which company: the same card as the list below the chat, from this browser, free. Only
+                      a topic this person's own list holds is shown, so a stale or foreign id does nothing. */}
+                  {msg.howToChoices && msg.id === messages[messages.length - 1]?.id && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {msg.howToChoices.map((c) => {
+                        const topic = howToTopics.find((t) => t.id === c.id);
+                        return topic ? (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => handleShowHowTo(topic)}
+                            className="rounded-lg bg-ink-slab px-3 py-1.5 text-[12px] font-bold text-white active:scale-[0.98] transition-transform"
+                          >
+                            {c.label}
+                          </button>
+                        ) : null;
+                      })}
+                    </div>
+                  )}
                   {/* Prepared, not sent: the tap is what sends. Gone once anything follows it. */}
                   {msg.remind && msg.id === messages[messages.length - 1]?.id && (
                     <div className="mt-2 rounded-xl border border-line bg-surface-subtle px-3 py-2">
