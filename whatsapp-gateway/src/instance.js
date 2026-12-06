@@ -29,6 +29,13 @@ import {
 } from "./shape.js";
 
 /**
+ * Socket events removed when a socket is retired. `creds.update` stays: right after a QR scan
+ * WhatsApp closes the socket (515) and the new login keys can still be in flight, and losing
+ * them would undo the scan.
+ */
+const SOCKET_EVENTS = ["connection.update", "messages.upsert", "messages.update", "messaging-history.set"];
+
+/**
  * One clinic's WhatsApp, kept alive.
  *
  * An instance is a WhatsApp Web session (the same thing the phone shows under Linked devices)
@@ -67,6 +74,13 @@ export class Instance {
     this.phone = null;
     this.lastError = null;
     this.connectedAt = null;
+    // When this line last stopped being "open" (null while it is open). The web app's watchdog
+    // reads it to tell "reconnecting for a second" from "down for half an hour".
+    this.downSince = Date.now();
+    // When a patient last wrote in on this line. A busy clinic with no message for hours is the
+    // other way a dead line shows itself.
+    this.lastInboundAt = null;
+    this.waVersion = null;
 
     this.sock = null;
     this.auth = null;
@@ -112,13 +126,26 @@ export class Instance {
     await this.#saveState().catch(() => {});
     const sock = this.sock;
     this.sock = null;
-    if (sock) {
-      try {
-        sock.ev.removeAllListeners("connection.update");
-        sock.end(undefined);
-      } catch {
-        /* already closed */
-      }
+    this.#retire(sock);
+  }
+
+  /**
+   * Take an old socket fully down: every listener off, the connection ended. Before this, a
+   * closed socket was only dropped (`this.sock = null`) with its listeners still attached, so
+   * every reconnect left one more half-dead socket in memory. On 2026-12-05 a reconnect loop
+   * (WhatsApp answering 405 every few seconds) piled those up until the gateway ran out of memory.
+   */
+  #retire(sock) {
+    if (!sock) return;
+    try {
+      for (const ev of SOCKET_EVENTS) sock.ev.removeAllListeners(ev);
+    } catch {
+      /* nothing attached */
+    }
+    try {
+      sock.end(undefined);
+    } catch {
+      /* already closed */
     }
   }
 
@@ -161,6 +188,7 @@ export class Instance {
       if (raw?.contacts) this.contacts = { inbound: raw.contacts.inbound || {}, contacted: raw.contacts.contacted || {} };
       if (raw?.daily) this.daily = raw.daily;
       if (raw?.connectedAt) this.connectedAt = raw.connectedAt;
+      if (raw?.lastInboundAt) this.lastInboundAt = raw.lastInboundAt;
       if (raw?.firstConnectedAt) this.meta.firstConnectedAt = raw.firstConnectedAt;
     } catch {
       /* first run */
@@ -170,7 +198,13 @@ export class Instance {
   async #saveState() {
     await writeFile(
       join(this.dir, "state.json"),
-      JSON.stringify({ contacts: this.contacts, daily: this.daily, connectedAt: this.connectedAt, firstConnectedAt: this.meta.firstConnectedAt })
+      JSON.stringify({
+        contacts: this.contacts,
+        daily: this.daily,
+        connectedAt: this.connectedAt,
+        firstConnectedAt: this.meta.firstConnectedAt,
+        lastInboundAt: this.lastInboundAt,
+      })
     );
     this.contactsDirty = false;
   }
@@ -186,10 +220,16 @@ export class Instance {
     if (this.stopping) return;
     this.state = this.phone ? "connecting" : "starting";
     this.qr = null;
+    // Never two sockets for one number: a stray earlier one is taken down first.
+    const prev = this.sock;
+    this.sock = null;
+    this.#retire(prev);
 
     try {
       this.auth = await useEncryptedFileAuthState(join(this.dir, "auth"), config.sessionKey);
-      const { version } = await resolveWaVersion(this.log);
+      const { version, source } = await resolveWaVersion(this.log);
+      this.waVersion = version ? `${version.join(".")} (${source})` : "bundled";
+      if (this.stopping) return;
 
       const sock = makeWASocket({
         version,
@@ -206,7 +246,10 @@ export class Instance {
       this.sock = sock;
 
       sock.ev.on("creds.update", () => this.auth.saveCreds().catch((e) => this.log.error({ err: e?.message }, "saveCreds failed")));
-      sock.ev.on("connection.update", (u) => this.#onConnection(u));
+      // A socket that has been replaced may still fire one last event; only the current one counts.
+      sock.ev.on("connection.update", (u) => {
+        if (this.sock === sock) this.#onConnection(u);
+      });
       sock.ev.on("messages.upsert", (u) => this.#onUpsert(u).catch((e) => this.log.error({ err: e?.message }, "upsert handler failed")));
       sock.ev.on("messages.update", (updates) => this.#onUpdates(updates).catch(() => {}));
       sock.ev.on("messaging-history.set", (h) => this.#onHistory(h).catch((e) => this.log.error({ err: e?.message }, "history handler failed")));
@@ -231,6 +274,7 @@ export class Instance {
     }
     if (connection === "open") {
       this.state = "open";
+      this.downSince = null;
       this.qr = null;
       this.lastError = null;
       this.reconnectAttempt = 0;
@@ -251,7 +295,11 @@ export class Instance {
       const code = lastDisconnect?.error?.output?.statusCode;
       const reason = lastDisconnect?.error?.message || "closed";
       this.lastError = reason;
+      if (this.downSince == null) this.downSince = Date.now();
+      const dead = this.sock;
       this.sock = null;
+      // Let Baileys finish its own close handling, then take the old socket down for good.
+      setImmediate(() => this.#retire(dead));
 
       if (code === DisconnectReason.forbidden) {
         // WhatsApp refused the session outright. That is what a ban or restriction looks like
@@ -316,7 +364,11 @@ export class Instance {
   #scheduleReconnect(delayMs) {
     if (this.stopping || this.state === "restricted") return;
     clearTimeout(this.reconnectTimer);
-    const backoff = Math.min(60_000, 1000 * 2 ** Math.min(this.reconnectAttempt, 6));
+    // 1s, 2s, 4s … up to a minute; after eight failures in a row, once every five minutes. A line
+    // that keeps failing is a WhatsApp-side problem a person must look at, and knocking faster
+    // only burns memory (and looks like a bot to WhatsApp).
+    const backoff =
+      this.reconnectAttempt >= 8 ? 5 * 60_000 : Math.min(60_000, 1000 * 2 ** Math.min(this.reconnectAttempt, 6));
     const delay = delayMs ?? backoff;
     this.reconnectAttempt += 1;
     this.reconnectTimer = setTimeout(() => this.#connect(), delay);
@@ -363,6 +415,7 @@ export class Instance {
       // under both ids WhatsApp may use for the same person, so a send addressed by phone is
       // recognised as a reply to a message that arrived under a lid.
       const now = Date.now();
+      this.lastInboundAt = now;
       this.contacts.inbound[jid] = now;
       if (phoneJid) this.contacts.inbound[jidNormalizedUser(phoneJid)] = now;
       this.#touchState();
@@ -710,6 +763,10 @@ export class Instance {
       state: this.state,
       phone: this.phone,
       connectedAt: this.connectedAt,
+      downSince: this.downSince,
+      lastInboundAt: this.lastInboundAt,
+      reconnectAttempt: this.reconnectAttempt,
+      waVersion: this.waVersion,
       firstConnectedAt: this.meta.firstConnectedAt || null,
       qrAt: this.qrAt,
       lastError: this.lastError,
