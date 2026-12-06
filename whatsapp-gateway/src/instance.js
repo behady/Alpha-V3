@@ -4,7 +4,6 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   downloadMediaMessage,
-  fetchLatestBaileysVersion,
   generateMessageIDV2,
   jidNormalizedUser,
 } from "@whiskeysockets/baileys";
@@ -12,6 +11,7 @@ import { useEncryptedFileAuthState } from "./authState.js";
 import { config } from "./config.js";
 import { classify, dailyProactiveCap, daysBetween, inSendWindow, nextWindowOpen, zonedParts } from "./policy.js";
 import { PersistedQueue } from "./queue.js";
+import { resolveWaVersion } from "./waVersion.js";
 import {
   buildAckEvent,
   buildHistoryEvent,
@@ -189,7 +189,7 @@ export class Instance {
 
     try {
       this.auth = await useEncryptedFileAuthState(join(this.dir, "auth"), config.sessionKey);
-      const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+      const { version } = await resolveWaVersion(this.log);
 
       const sock = makeWASocket({
         version,
