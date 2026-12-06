@@ -38,7 +38,8 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { logActivity } from "@/lib/logger";
 import { deleteRecord, RecycleBinError } from "@/lib/recycleBinApi";
 import { createStaffSettlement, deleteStaffSettlement, MoneyApiError, setPaymentCommission, setStaffPaidDaily, updateStaffSettlement, type StaffSettlementDraft } from "@/lib/moneyApi";
-import { owedBefore, parseSettlement, SETTLEMENTS_COLLECTION, settledInPeriod, settleEarnings, unpaidBefore, type Earning, type StaffSettlement } from "@/lib/staffSettlement";
+import { parseSettlement, SETTLEMENTS_COLLECTION, type StaffSettlement } from "@/lib/staffSettlement";
+import { buildSettlement } from "@/lib/staffSettlementView";
 import FeatureGate from "@/components/FeatureGate";
 import PageHeader from "@/components/dashboard/PageHeader";
 import AddUserModal from "@/components/settings/AddUserModal";
@@ -61,7 +62,7 @@ import BranchSelector from "@/components/shared/BranchSelector";
 import { settingsText } from "@/config/settingsText";
 import TeamList, { type RailPerson } from "./TeamList";
 import StaffProfile, { type PayDraft, type ProfileStaff, type RateRow, type SettlementView } from "./StaffProfile";
-import { parseTab, type EarlierWork, type ProfileTab } from "./profileKit";
+import { parseTab, type ProfileTab } from "./profileKit";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { STANDARD_LIST_ID } from "@/lib/priceLists";
@@ -318,37 +319,15 @@ function TeamPage() {
 
   const settlementView: SettlementView | null = useMemo(() => {
     if (!history || history.loaded < 3 || !selectedDoc || history.staffId !== selectedDoc.id) return null;
-    const staff = [{ id: selectedDoc.id, name: String(selectedDoc.name ?? "") }];
-    const insuranceRowIds = new Set(history.claims.flatMap((c) => Object.values(c.ledgerIds).map((l) => l.ledgerId)));
-    const historyLedger = history.ledger.filter((r) => rowInScope(r, scopeBranchId));
-    const historySettlements = history.settlements.filter((s) => rowInScope(s, scopeBranchId));
-    const privateWork = commissionByStaff(historyLedger, staff, insuranceRowIds).get(selectedDoc.id) ?? NO_COMMISSION;
-    const insuranceWorkAll = insuranceWorkByStaff(history.claims.filter((c) => rowInScope(c, scopeBranchId)), wording).get(selectedDoc.id) ?? NO_INSURANCE_WORK;
-    const earnings: Earning[] = [
-      ...privateWork.entries.map((e) => ({ key: e.id, date: e.date, amount: e.amount })),
-      ...insuranceWorkAll.entries.map((e) => ({ key: `${e.claimId}#${e.lineIndex}`, date: e.date, amount: e.share })),
-    ];
-    const result = settleEarnings(earnings, historySettlements);
-    const inPeriod = settledInPeriod(historySettlements, { start: range.start, end: range.end });
-    const describe = new Map<string, Omit<EarlierWork, "key" | "date" | "remaining">>([
-      ...privateWork.entries.map((e) => [e.id, { patientName: e.patientName, service: e.serviceName, approvalNumber: null }] as const),
-      ...insuranceWorkAll.entries.map((e) => [`${e.claimId}#${e.lineIndex}`, { patientName: e.patientName, service: e.service, approvalNumber: e.approvalNumber }] as const),
-    ]);
-    return {
-      byKey: result.byKey,
-      owed: result.owed,
-      owedBefore: owedBefore(result, earnings, range.start),
-      earlier: unpaidBefore(result, earnings, range.start).map((u) => ({
-        ...u,
-        ...(describe.get(u.key) ?? { patientName: "", service: "", approvalNumber: null }),
-      })),
-      paidInPeriod: inPeriod.paid,
-      deductedInPeriod: inPeriod.deducted,
-      // A paid-daily dentist has one automatic line per working day: only the period's are listed.
-      items: historySettlements
-        .filter((s) => s.auto !== "daily" || (s.date >= range.start && s.date <= range.end))
-        .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)),
-    };
+    return buildSettlement({
+      staff: { id: selectedDoc.id, name: String(selectedDoc.name ?? "") },
+      ledger: history.ledger,
+      claims: history.claims,
+      settlements: history.settlements,
+      wording,
+      scopeBranchId,
+      period: { start: range.start, end: range.end },
+    }).view;
   }, [history, selectedDoc, wording, range.start, range.end, scopeBranchId]);
 
   const profileStaff: ProfileStaff | null = useMemo(() => {

@@ -76,6 +76,7 @@ export const READY_TOOLS = new Set([
   "run_clinic_report",
   "attendance_report",
   "dentist_shares",
+  "dentist_owed",
   "suggest_appointment_slots",
   "audit_patient_records",
   "find_duplicate_ledger_entries",

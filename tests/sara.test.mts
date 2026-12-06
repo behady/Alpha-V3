@@ -13,6 +13,7 @@
 //   9. A booking written on a guess: a past day, no dentist, or a clash nobody was shown.
 //  10. Lab, insurance, stock, leads and price answers that disagree with their own pages' rules.
 //  11. A how-to that teaches a screen the asker cannot open, or links to a film that does not exist.
+//  12. A "still owed to Dr X" that disagrees with the Team page, or reaches someone not allowed to hear it.
 //
 // Run with tsx: npm run test:sara
 import assert from "node:assert/strict";
@@ -44,6 +45,11 @@ import { buildLeadsAnswer } from "../src/lib/sara/leadsAnswer";
 import { buildStockAnswer } from "../src/lib/sara/stockAnswer";
 import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockVariant } from "../src/lib/stock/types";
 import { buildPriceAnswer, nameMatches } from "../src/lib/sara/priceAnswer";
+import { buildStaffOwedAnswer, matchStaff, owedWho, staffOwedDigest, type OwedStaff } from "../src/lib/sara/staffOwedAnswer";
+import { buildSettlement } from "../src/lib/staffSettlementView";
+import { owedBefore, settledInPeriod, settleEarnings, unpaidBefore, type StaffSettlement } from "../src/lib/staffSettlement";
+import { commissionByStaff } from "../src/lib/staffCommission";
+import { rowInScope } from "../src/lib/branchAccess";
 
 let checks = 0;
 function ok(condition: unknown, message: string) {
@@ -655,5 +661,94 @@ eq(q({ ...DESK_VIEW, lang: "en" }), ["today", "unconfirmed", "patient", "tomorro
 eq(q({ ...DENTIST_VIEW, lang: "ar" }), ["today", "unconfirmed", "patient", "tomorrow", "lab"], "a dentist is offered no money question");
 ok(!q({ ...OWNER_VIEW, hasFeature: (k) => k !== "lab" && k !== "inventory", lang: "en" }).some((id) => id === "lab" || id === "stock"), "no button for a module that is switched off");
 ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.test(x.label) && /[\u0600-\u06FF]/.test(x.prompt)), "Arabic buttons ask in Arabic");
+
+// --- 12. What the clinic still owes a dentist ------------------------------------------------------
+
+{
+  const TEAM: OwedStaff[] = [
+    { id: "s-omar", name: "Omar Khaled", uid: "u-omar", role: "Dentist" },
+    { id: "s-ehab", name: "Mohamed Ehab", uid: "u-ehab", role: "Dentist", paidDaily: true, paidDailyFrom: "2026-11-01" },
+    { id: "s-ahmed1", name: "Ahmed Samir", uid: "u-a1", role: "Dentist" },
+    { id: "s-ahmed2", name: "Ahmed Fathy", uid: "u-a2", role: "Assistant" },
+    { id: "s-owner", name: "Hady", uid: "u-owner", role: "Owner", isDentist: true },
+    { id: "s-desk", name: "Malak", uid: "u-desk", role: "Receptionist" },
+  ];
+
+  // Who the question is about.
+  eq(matchStaff(TEAM, "Dr Omar").map((s) => s.id), ["s-omar"], "'Dr Omar' finds Omar Khaled: the title is dropped");
+  eq(matchStaff(TEAM, "د. عمر|Omar").map((s) => s.id), ["s-omar"], "an Arabic spelling that finds no one falls through to the Latin one");
+  eq(matchStaff(TEAM, "ahmed").length, 2, "a shared first name finds both");
+  const ownerAsks = (query: string) => owedWho({ role: "Owner", uid: "u-owner", staff: TEAM, query });
+  ok(!ownerAsks("").ok, "an owner who names nobody is asked which dentist");
+  const omar = ownerAsks("Dr Omar");
+  ok(omar.ok && omar.who.id === "s-omar" && !omar.self, "an owner may ask about any dentist");
+  ok(owedWho({ role: "Admin", uid: "u-x", staff: TEAM, query: "Ehab" }).ok, "so may an admin");
+  const two = ownerAsks("Ahmed");
+  ok(!two.ok && two.candidates?.length === 2, "two matches: she lists them and asks which one");
+  const none = ownerAsks("Zeinab");
+  ok(!none.ok && (none.candidates ?? []).includes("Omar Khaled") && !(none.candidates ?? []).includes("Malak"), "no match: she offers the dentists' names, not the desk's");
+  const dentistAsks = (query: string) => owedWho({ role: "Dentist", uid: "u-omar", staff: TEAM, query });
+  const self = dentistAsks("");
+  ok(self.ok && self.who.id === "s-omar" && self.self, "a dentist asking about himself gets his own line");
+  ok(dentistAsks("Omar").ok && dentistAsks("me").ok, "naming himself, or 'me', is still himself");
+  ok(!dentistAsks("Ehab").ok, "a dentist asking about another dentist is refused");
+  ok(!dentistAsks("Zeinab").ok, "an unknown name is refused too, so the refusal never confirms who is on the team");
+  ok(!owedWho({ role: "Receptionist", uid: "u-desk", staff: TEAM, query: "Omar" }).ok, "reception is refused");
+  ok(!owedWho({ role: "Assistant", uid: "u-a2", staff: TEAM, query: "" }).ok, "an assistant is refused, even about herself");
+  ok(!owedWho({ role: "Dentist", uid: "u-new", staff: TEAM, query: "" }).ok, "a dentist with no team profile gets no figure");
+
+  // The figures: the Team page's own builder, oldest work first.
+  const pay = (id: string, date: string, commission: number, branchId: string, patientName = "Mona", serviceName = "Crown") =>
+    ({ id, type: "payment", date, paid: commission * 2, doctorId: "s-omar", doctorCommissionAmount: commission, patientName, serviceName, branchId });
+  const set = (id: string, kind: "payout" | "deduction", amount: number, date: string, branchId: string): StaffSettlement =>
+    ({ id, staffId: "s-omar", kind, amount, date, note: "", method: kind === "payout" ? "Cash" : null, ledgerId: null, branchId });
+  const ledger = [pay("p1", "2026-09-20", 1200, "b1"), pay("p2", "2026-10-05", 800, "b2", "Sara", "Filling"), pay("p3", "2026-11-02", 1000, "b1")];
+  const settlements = [set("x1", "payout", 1500, "2026-10-10", "b1"), set("x2", "deduction", 400, "2026-10-12", "b1")];
+  const input = { staff: { id: "s-omar", name: "Omar Khaled" }, ledger, claims: [], settlements, wording: {}, scopeBranchId: "", period: { start: "2026-11-01", end: "2026-11-30" } };
+  const built = buildSettlement(input);
+  const a = buildStaffOwedAnswer(TEAM[0], built.totals, built.view.owed);
+  eq([a.earned, a.paid, a.deducted, a.owed, a.since], [3000, 1500, 400, 1100, "2026-09-20"], "earned 3,000 since 20 Sep, paid 1,500, deducted 400 → still owed 1,100");
+  eq(a.oldestUnpaid, { date: "2026-10-05", patient: "Sara", service: "Filling", approvalNumber: null, amount: 100 }, "the oldest unpaid item is the October filling's last 100");
+  eq(a.unpaidLines, 2, "two items still unpaid");
+  const d = staffOwedDigest(a, false);
+  ok(d.stillOwed === 1100 && d.person === "Omar Khaled" && d.oldestUnpaid?.amount === 100 && d.currency === "EGP", "the digest carries the figures as worked out");
+
+  // The same figures the Team page showed before the builder was shared (its old inline code, here).
+  const teamPageBefore = (scope: string) => {
+    const pw = commissionByStaff(ledger.filter((r) => rowInScope(r, scope)), [{ id: "s-omar", name: "Omar Khaled" }]).get("s-omar")!;
+    const earnings = pw.entries.map((e) => ({ key: e.id, date: e.date, amount: e.amount }));
+    const ss = settlements.filter((s) => rowInScope(s, scope));
+    const r = settleEarnings(earnings, ss);
+    return { owed: r.owed, before: owedBefore(r, earnings, "2026-11-01"), earlier: unpaidBefore(r, earnings, "2026-11-01").map((u) => u.key), inPeriod: settledInPeriod(ss, { start: "2026-11-01", end: "2026-11-30" }), byKey: [...r.byKey] };
+  };
+  for (const scope of ["", "b1"]) {
+    const v = buildSettlement({ ...input, scopeBranchId: scope }).view;
+    const was = teamPageBefore(scope);
+    eq({ owed: v.owed, before: v.owedBefore, earlier: v.earlier.map((e) => e.key), inPeriod: { paid: v.paidInPeriod, deducted: v.deductedInPeriod }, byKey: [...v.byKey] }, was, `the Team page's figures are unchanged by the shared builder (${scope || "all branches"})`);
+  }
+  eq(buildSettlement({ ...input, scopeBranchId: "b1" }).view.owed, 300, "the branch on screen: only that branch's work and payouts");
+
+  // Paid more than earned: nothing owed, never a negative figure.
+  const ahead = buildSettlement({ ...input, settlements: [...settlements, set("x3", "payout", 2000, "2026-11-20", "b1")] });
+  const ad = staffOwedDigest(buildStaffOwedAnswer(TEAM[0], ahead.totals, ahead.view.owed), false);
+  ok(ad.stillOwed === 0 && ad.oldestUnpaid === null && ad.notes.some((n) => n.includes("900 ahead")), "paid 900 ahead: still owed 0, said as paid ahead");
+
+  // A paid-daily dentist: the days he took his share are paid, only the older work is owed.
+  const ehabPay = (id: string, date: string, commission: number) => ({ id, type: "payment", date, paid: commission * 2, doctorId: "s-ehab", doctorCommissionAmount: commission, patientName: "P", serviceName: "S" });
+  const daily = (id: string, amount: number, date: string, paymentIds: string[]): StaffSettlement =>
+    ({ id, staffId: "s-ehab", kind: "payout", amount, date, note: "", method: "Cash", ledgerId: null, auto: "daily", paymentIds });
+  const eb = buildSettlement({
+    staff: { id: "s-ehab", name: "Mohamed Ehab" },
+    ledger: [ehabPay("q1", "2026-10-20", 500), ehabPay("q2", "2026-11-03", 600), ehabPay("q3", "2026-11-04", 400)],
+    claims: [], wording: {}, scopeBranchId: "", period: { start: "2026-12-06", end: "2026-12-06" },
+    settlements: [daily("d1", 600, "2026-11-03", ["q2"]), daily("d2", 400, "2026-11-04", ["q3"])],
+  });
+  const ea = buildStaffOwedAnswer(TEAM[1], eb.totals, eb.view.owed);
+  ok(ea.owed === 500 && ea.unpaidLines === 1 && ea.oldestUnpaid?.date === "2026-10-20", "paid daily from 1 Nov: nothing owed for the November days, October's 500 still is");
+  ok(ea.paidDailyFrom === "2026-11-01" && staffOwedDigest(ea, true).notes.some((n) => n.includes("Paid daily since 2026-11-01")), "the answer says he is paid daily, and since when");
+
+  ok(staffOwedDigest(buildStaffOwedAnswer(TEAM[5], buildSettlement({ ...input, staff: { id: "s-desk", name: "Malak" }, ledger: [], settlements: [] }).totals, 0), false).notes[0].startsWith("Nothing earned"), "nothing recorded: she says so plainly");
+  eq(outcomeOf({ tools: ["dentist_owed"], noAnswer: false, deep: false, acted: false }), "ready", "dentist_owed is logged as a ready answer");
+}
 
 console.log(`sara: ${checks} checks passed`);

@@ -54,7 +54,8 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { staffOwedDigest } from "@/lib/sara/staffOwedAnswer";
+import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerStaffOwed, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
@@ -1095,6 +1096,17 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "dentist_owed",
+        description:
+          "What the clinic STILL OWES a dentist (or any team member) after payouts and deductions — the Team page's own figures: earned since the first day, paid, deducted, still owed, and the oldest unpaid item. ALWAYS use this for 'how much do we still owe Dr X', 'what is left for Dr X', 'كام فاضل للدكتور', and for a dentist asking 'how much do you still owe me'. Never work this out from dentist_shares. Leave `dentist` empty when the person asks about themselves.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            dentist: { type: SchemaType.STRING, description: "The team member's name as the person said it, without 'Dr'. Give an Arabic and a Latin spelling separated by '|' when sure of both. Empty when they ask about themselves." }
+          }
+        }
+      },
+      {
         name: "send_pdf_document",
         description:
           "Sends the person a PDF on WhatsApp, laid out from tables YOU fill with data your other tools just returned. USE THIS whenever they ask for details, a statement, a sheet, 'بالتفصيل', 'PDF', a list longer than about eight lines, or anything they would want to print or forward — attendance day by day, a dentist's share statement, payments in a period, a patient's account. Every row must come from a tool result in this conversation; never invent, round or fill in a value. After calling it, reply with one or two lines summarising what the PDF shows.",
@@ -1350,7 +1362,7 @@ ${replyLanguage}`;
       - **NEVER INVENT A MENU PATH**: when telling the user where something is, use only WHERE THINGS LIVE ON SCREEN above. If it is not listed, say you are not sure and offer to navigate or start a lesson instead.
       - **TRAINER & SUPPORT**: When the user reports that a number looks wrong ("the balance is wrong", "this doesn't add up", "the count is off"): (1) call 'audit_patient_records' for a patient figure or 'run_clinic_report' for a clinic-wide figure — NEVER recompute by hand; (2) explain what was found in plain, kind language, naming the exact records and dates; (3) say precisely how to fix each finding in the app; (4) if 'start_tutorial' is available and a lesson would stop the mistake recurring, offer it; (5) if the audit is clean, explain how that number is defined (see HOW THE MONEY SCREENS CALCULATE) and what they might have expected instead. Data-entry slips are normal — never blame.
       - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'how_to' with the closest topic if that tool is available — its card carries the steps, the lesson video, the article and the on-screen walkthrough, and beats any written description. Call 'start_tutorial' instead only when they ask to be shown on the screen right now. Describe in words only when no topic matches or the tools are absent.
-      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts is not in any tool: give the share earned from 'dentist_shares' and say the paid and still-owed figures are on the Team page, under that person's payouts. Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
+      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts and deductions → 'dentist_owed' alone (a dentist may ask about himself only). Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
       - **BE BRIEF**: Keep your chat responses extremely short, direct, and concise. Do not write long paragraphs.
       - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}
 ${replyLanguage}`;
@@ -1374,6 +1386,8 @@ ${replyLanguage}`;
       .filter((f) => f.name !== "who_owes" || mayMoney || mayPatients)
       .filter((f) => f.name !== "run_report" || mayReports)
       .filter((f) => f.name !== "payment_changes" || isFullAccessRole(authz.role))
+      // The Team page is the Owner's and Admins'; a dentist may hear only his own line.
+      .filter((f) => f.name !== "dentist_owed" || isFullAccessRole(authz.role) || authz.role === "Dentist")
       .filter((f) => f.name !== "book_appointment" || mainChatCards)
       // With cards, the confirmed action sends the clinic's own message through its own gates.
       .filter((f) => f.name !== "trigger_whatsapp_appointment" || !mainChatCards)
@@ -2159,6 +2173,20 @@ ${replyLanguage}`;
                       report: { startDate, endDate, currency: "EGP", dentists, totals: { collected: sum("collected"), dentistShare: sum("dentistShare"), labFees: sum("labFees"), clinicShare: sum("clinicShare") }, notes },
                    };
                 }
+             }
+          } else if (call.name === "dentist_owed") {
+             // Reads only. The handler checks the asker again: the filter above only hides the tool.
+             if (!isFullAccessRole(authz.role) && authz.role !== "Dentist") {
+                toolResult = { success: false, error: "What the clinic owes a team member is on the Team page, which only the Owner and Admins open. Tell them so politely and give no figure." };
+             } else {
+                const owed = await answerStaffOwed({
+                   clinicId, uid: userId, role: authz.role, branchId: body.branchId,
+                   today: ymdInTimeZone(clinicTimeZone()),
+                   dentist: String((call.args as any).dentist || ""),
+                });
+                toolResult = owed.ok
+                   ? { success: true, ...staffOwedDigest(owed.answer, owed.self), ...(owed.branchLabel ? { branch: owed.branchLabel } : {}) }
+                   : { success: false, error: owed.error, ...(owed.candidates ? { candidates: owed.candidates } : {}) };
              }
           } else if (call.name === "send_pdf_document") {
              if (!clientIsWhatsappStaff) {

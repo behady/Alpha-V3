@@ -30,6 +30,11 @@ import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockV
 import { buildStockAnswer, type StockAnswer, type StockFilter } from "./stockAnswer";
 import { PRICE_LISTS_DOC, parsePriceLists } from "@/lib/priceLists";
 import { buildPriceAnswer, type PriceAnswer } from "./priceAnswer";
+import { WORDING_DOC } from "@/lib/insurance/claims";
+import { DEFAULT_METLIFE_WORDING } from "@/lib/insuranceStatementMetlife";
+import { parseSettlement, SETTLEMENTS_COLLECTION, type StaffSettlement } from "@/lib/staffSettlement";
+import { buildSettlement } from "@/lib/staffSettlementView";
+import { buildStaffOwedAnswer, owedWho, type OwedStaff, type StaffOwedAnswer } from "./staffOwedAnswer";
 
 type Row = Record<string, unknown> & { id: string };
 type Snap = { docs: { id: string; data: () => Record<string, unknown> }[] };
@@ -415,4 +420,81 @@ export async function answerPrice(args: { clinicId: string; service: string; com
     service: args.service,
     company: args.company,
   });
+}
+
+export type StaffOwedResult =
+  | { ok: true; answer: StaffOwedAnswer; self: boolean; branchLabel: string }
+  | { ok: false; error: string; candidates?: string[] };
+
+/**
+ * What the clinic still owes one team member after payouts and deductions: the Team page's own
+ * reads (their ledger rows, the treated/sent approvals, their settlements) run through the Team
+ * page's own builder. Reads only.
+ *
+ * Branch: an Owner or Admin gets the branch on their screen, like the Team page; a dentist asking
+ * about himself gets every branch, since all of it is his.
+ */
+export async function answerStaffOwed(args: {
+  clinicId: string;
+  uid: string;
+  role: string | null | undefined;
+  branchId?: unknown;
+  today: string;
+  dentist: string;
+}): Promise<StaffOwedResult> {
+  const { clinicId } = args;
+  const staffSnap = await adminClinicCollection(clinicId, "staff").select("name", "uid", "role", "isDentist", "paidDaily", "paidDailyFrom").get();
+  const staff: OwedStaff[] = (staffSnap as Snap).docs.map((d) => {
+    const r = d.data();
+    return {
+      id: d.id,
+      name: String(r.name ?? "").trim(),
+      uid: typeof r.uid === "string" ? r.uid : undefined,
+      role: String(r.role ?? ""),
+      isDentist: r.isDentist === true,
+      paidDaily: r.paidDaily === true,
+      paidDailyFrom: typeof r.paidDailyFrom === "string" ? r.paidDailyFrom : undefined,
+    };
+  }).filter((s) => s.name);
+  const who = owedWho({ role: args.role, uid: args.uid, staff, query: args.dentist });
+  if (!who.ok) return who;
+
+  let scopeBranchId = "";
+  let branchLabel = "";
+  const sent = typeof args.branchId === "string" ? args.branchId : "";
+  if (sent && isFullAccessRole(args.role)) {
+    const locations = await adminClinicDoc(clinicId, "settings", LOCATIONS_DOC).get();
+    const branch = parseClinicBranches(locations.exists ? locations.data() : null).find((b) => b.id === sent);
+    if (branch) {
+      scopeBranchId = branch.id;
+      branchLabel = branch.name;
+    }
+  }
+
+  const staffId = who.who.id;
+  const [ledgerSnap, claimsSnap, settleSnap, wordingSnap] = await Promise.all([
+    adminClinicCollection(clinicId, "ledger").where("doctorId", "==", staffId).get(),
+    adminClinicCollection(clinicId, CLAIMS_COLLECTION).where("status", "in", ["treated", "sent"]).get(),
+    adminClinicCollection(clinicId, SETTLEMENTS_COLLECTION).where("staffId", "==", staffId).get(),
+    adminClinicDoc(clinicId, "settings", WORDING_DOC).get(),
+  ]);
+  // The clinic's names for insurance service codes, the way the Team page reads them (useWording).
+  const wording: Record<string, string> = { ...DEFAULT_METLIFE_WORDING };
+  const table = wordingSnap.exists ? wordingSnap.get("metlife") : null;
+  if (table && typeof table === "object") {
+    for (const [code, entry] of Object.entries(table as Record<string, unknown>)) {
+      const ar = entry && typeof entry === "object" ? (entry as { ar?: unknown }).ar : undefined;
+      if (typeof ar === "string" && ar.trim()) wording[code] = ar.trim();
+    }
+  }
+  const { view, totals } = buildSettlement({
+    staff: { id: staffId, name: who.who.name },
+    ledger: rows(ledgerSnap as Snap),
+    claims: (claimsSnap as Snap).docs.map((d) => parseClaim(d.id, d.data())).filter((c): c is InsuranceClaim => c !== null),
+    settlements: (settleSnap as Snap).docs.map((d) => parseSettlement(d.id, d.data())).filter((s): s is StaffSettlement => s !== null),
+    wording,
+    scopeBranchId,
+    period: { start: args.today, end: args.today },
+  });
+  return { ok: true, answer: buildStaffOwedAnswer(who.who, totals, view.owed), self: who.self, branchLabel };
 }
