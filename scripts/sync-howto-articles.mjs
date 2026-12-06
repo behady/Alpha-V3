@@ -15,7 +15,8 @@ if (!site || !existsSync(path.join(site, "content", "articles.mjs"))) {
 }
 const { ARTICLES } = await import(pathToFileURL(path.join(site, "content", "articles.mjs")).href);
 
-const rows = ARTICLES.map((a) => {
+// A screenshots-only article (noVideo) has no film for the card to play, so Sara does not offer it.
+const rows = ARTICLES.filter((a) => !a.noVideo).map((a) => {
   const lesson = JSON.parse(readFileSync(path.join(site, "content", "lessons", `${a.key}.json`), "utf8"));
   for (const lang of ["en", "ar"]) {
     if (!a[lang]?.short || !a[lang]?.q) throw new Error(`${a.key}: no short title or question in ${lang}`);
