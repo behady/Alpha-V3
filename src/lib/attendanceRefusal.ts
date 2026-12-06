@@ -14,6 +14,8 @@ import type { LocationFailure } from "./attendanceLocation";
 
 export type PunchRefusal =
   | { kind: "noProfile" }
+  | { kind: "profileLoading" }
+  | { kind: "profileError" }
   | { kind: "settingsLoading" }
   | { kind: "wrongDevice" }
   | { kind: "noLocationSet" }
@@ -59,6 +61,10 @@ function reasonText(refusal: PunchRefusal): string {
   switch (refusal.kind) {
     case "noProfile":
       return "No staff profile is linked to this login.";
+    case "profileLoading":
+      return "Pressed before the staff profile finished loading.";
+    case "profileError":
+      return "The staff profile could not be loaded (connection problem).";
     case "settingsLoading":
       return "Pressed before the clinic settings finished loading.";
     case "wrongDevice":

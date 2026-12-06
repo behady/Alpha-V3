@@ -134,6 +134,10 @@ export default function AttendancePage() {
   const [activeSession, setActiveSession] = useState<any | null>(null);
   const [personalLogs, setPersonalLogs] = useState<any[]>([]);
   const [myProfile, setMyProfile] = useState<any | null>(null);
+  // `myProfile` alone cannot tell "still looking" from "no profile" from "lookup failed": all three
+  // were null, so a tap in the first second after opening the page told staff their profile did
+  // not exist (DENT INN, 2026-12-05). The status keeps the three apart.
+  const [profileStatus, setProfileStatus] = useState<"loading" | "found" | "missing" | "error">("loading");
   const [liveDuration, setLiveDuration] = useState("");
 
   // ADMIN STATE
@@ -162,6 +166,9 @@ export default function AttendancePage() {
   useEffect(() => {
     if (!user?.uid) return;
     let unsubStaff: any; let unsubLogs: any;
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    setProfileStatus("loading");
 
     const fetchGeofence = async () => {
         try {
@@ -184,7 +191,8 @@ export default function AttendancePage() {
     };
     fetchGeofence();
 
-    const setupProfileListener = async () => {
+    // A weak connection can fail the lookup once; try a few times before calling it an error.
+    const setupProfileListener = async (attempt = 1) => {
         let staffDocId = null;
         try {
             const uidQ = query(getClinicCollection("staff"), where("uid", "==", user.uid));
@@ -201,12 +209,18 @@ export default function AttendancePage() {
                 }
             }
 
+            if (cancelled) return;
             if (staffDocId) {
                 unsubStaff = onSnapshot(getClinicDoc("staff", staffDocId), (snap) => {
-                    if (snap.exists()) setMyProfile({ id: snap.id, ...snap.data() }); else setMyProfile(null);
-                });
-            } else setMyProfile(null);
-        } catch (error) { setMyProfile(null); }
+                    if (snap.exists()) { setMyProfile({ id: snap.id, ...snap.data() }); setProfileStatus("found"); }
+                    else { setMyProfile(null); setProfileStatus("missing"); }
+                }, () => { setMyProfile(null); setProfileStatus("error"); });
+            } else { setMyProfile(null); setProfileStatus("missing"); }
+        } catch (error) {
+            if (cancelled) return;
+            if (attempt < 3) { retryTimer = setTimeout(() => setupProfileListener(attempt + 1), 3000); return; }
+            setMyProfile(null); setProfileStatus("error");
+        }
     };
     setupProfileListener();
 
@@ -220,7 +234,7 @@ export default function AttendancePage() {
         setLoading(false);
     });
 
-    return () => { if (unsubStaff) unsubStaff(); if (unsubLogs) unsubLogs(); };
+    return () => { cancelled = true; if (retryTimer) clearTimeout(retryTimer); if (unsubStaff) unsubStaff(); if (unsubLogs) unsubLogs(); };
   }, [user]);
 
   useEffect(() => {
@@ -605,6 +619,24 @@ export default function AttendancePage() {
           void logActivity(user, action, details);
       };
 
+      if (profileStatus === "loading" && user?.uid) {
+          noteRefusal({ kind: "profileLoading" });
+          showToast(
+              isAr ? "لسه بنحمّل ملفك. ثانية وجرّب تاني." : "Still loading your profile — try again in a moment.",
+              "info"
+          );
+          return;
+      }
+      if (profileStatus === "error" && user?.uid) {
+          noteRefusal({ kind: "profileError" });
+          showToast(
+              isAr
+                  ? "مقدرناش نحمّل ملفك. اتأكد من الإنترنت وافتح الصفحة تاني."
+                  : "Couldn't load your profile. Check the internet and open the page again.",
+              "error"
+          );
+          return;
+      }
       if (!myProfile?.id || !user?.uid) {
           noteRefusal({ kind: "noProfile" });
           showToast(

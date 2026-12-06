@@ -47,6 +47,10 @@ check("each location failure reads differently", () => {
 check("the plain refusals", () => {
   const text = (refusal: Parameters<typeof punchRefusalLog>[1]) => punchRefusalLog("in", refusal, "phone").details;
   assert.ok(text({ kind: "noProfile" }).startsWith("No staff profile is linked to this login."));
+  // A tap before the profile arrives, or a failed lookup, must never read as "no profile".
+  assert.ok(text({ kind: "profileLoading" }).startsWith("Pressed before the staff profile finished loading."));
+  assert.ok(text({ kind: "profileError" }).startsWith("The staff profile could not be loaded"));
+  assert.ok(!/No staff profile/.test(text({ kind: "profileLoading" }) + text({ kind: "profileError" })));
   assert.ok(text({ kind: "settingsLoading" }).startsWith("Pressed before the clinic settings finished loading."));
   assert.ok(text({ kind: "wrongDevice" }).startsWith("Not the phone registered to this person."));
   assert.ok(text({ kind: "noLocationSet" }).startsWith("The clinic has no clock-in location saved."));
