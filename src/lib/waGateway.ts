@@ -31,6 +31,13 @@ export type GatewayInstanceStatus = {
   state: GatewayState;
   phone: string | null;
   connectedAt: number | null;
+  /** When the line last stopped being open; null while open. Older gateways leave it out. */
+  downSince?: number | null;
+  /** When a patient last wrote in on this line. */
+  lastInboundAt?: number | null;
+  /** Different chats that wrote in over the last 7 days (a chat can count twice: phone + lid). */
+  inboundChats7d?: number;
+  firstConnectedAt?: number | null;
   qrAt: number | null;
   lastError: string | null;
   webhookUrl: string;
@@ -87,6 +94,12 @@ async function readJson<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
   if (!res.ok || data.ok === false) throw new Error(data.error || `Gateway answered ${res.status}`);
   return data;
+}
+
+/** Every instance on the gateway, for the watchdog. Throws when the gateway does not answer. */
+export async function gatewayListInstances(): Promise<GatewayInstanceStatus[]> {
+  const data = await readJson<{ instances?: GatewayInstanceStatus[] }>(await adminFetch("/admin/instances"));
+  return Array.isArray(data.instances) ? data.instances : [];
 }
 
 /** Create the instance, or refresh its webhook if it already exists. Returns the SAME token either way. */

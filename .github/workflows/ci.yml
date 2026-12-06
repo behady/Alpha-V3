@@ -39,6 +39,8 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
       - name: Permissions catalogue + rules drift checks
         run: npm run --silent test:permissions
+      - name: WhatsApp line watchdog
+        run: npm run --silent test:gateway-watch
       - name: Add-on catalogue vs tier presets
         run: npm run --silent test:features
       - name: AI x-ray report shape
