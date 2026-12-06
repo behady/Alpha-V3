@@ -59,6 +59,7 @@ import {
 } from "@/lib/phoneNumber";
 import PageHeader from "@/components/dashboard/PageHeader";
 import { isUnlocked } from "@/lib/featureCatalog";
+import { doctorWithTitle } from "@/lib/rxText";
 
 // Helper for the CRM Timeline Icons, Colors & Human Titles
 function formatWhatsAppLogType(type: string) {
@@ -832,7 +833,7 @@ export default function PatientProfile() {
     return {
       clinicName,
       rxHeader:
-        (typeof ci.rxHeader === "string" && ci.rxHeader.trim()) || (doctor ? `Dr. ${doctor}` : ""),
+        (typeof ci.rxHeader === "string" && ci.rxHeader.trim()) || doctorWithTitle(doctor),
       dateLabel,
       patientName: String(record?.patientName || patient.name || "Patient"),
       ageSex,

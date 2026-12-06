@@ -32,7 +32,7 @@ import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/s
 import { ARTICLE_GATES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor, howToWithheldFor } from "../src/lib/sara/howTo";
 import { HOWTO_ARTICLES } from "../src/lib/sara/howToArticles";
 import { quickQuestions } from "../src/lib/sara/quickQuestions";
-import { TUTORIALS } from "../src/lib/tutorials";
+import { TUTORIALS, tutorialsFor } from "../src/lib/tutorials";
 import { ROLE_BASELINE } from "../src/lib/permissions";
 import { bookingWarnings, checkBookingAsk } from "../src/lib/sara/bookingCheck";
 import { buildLabAnswer, labDigest, labPdfSections, type LabFilter } from "../src/lib/sara/labAnswer";
@@ -603,6 +603,8 @@ ok(ownerTopics.find((t) => t.id === "price-lists")?.tutorialId === "update-price
 ok(!ids(deskTopics).includes("price-lists") && !ids(howToTopicsFor(DENTIST_VIEW)).includes("price-lists"), "the price-lists film is for Owners and Admins only, like the screen");
 const noInsurance = howToTopicsFor({ ...OWNER_VIEW, hasFeature: (k) => k !== "insurance" && k !== "lab" });
 eq(ids(noInsurance).filter((id) => ["metlife", "nextcare", "axa", "gasco", "lab-orders"].includes(id)), [], "a module the clinic has switched off is not taught");
+ok(!ids(noInsurance).includes("lab-order") && ids(howToTopicsFor(OWNER_VIEW)).some((id) => id === "lab-order" || id === "lab-orders"), "nor is its on-screen lesson, while a clinic with the lab on still gets it");
+ok(!tutorialsFor(true, [], (k) => k !== "inventory").some((t) => t.id === "add-inventory-item") && tutorialsFor(true, []).some((t) => t.id === "add-inventory-item"), "the stock lesson follows the stock add-on, for owners too");
 const deskWithheld = howToWithheldFor(DESK_VIEW);
 ok(deskWithheld.role.includes("Staff pay") && deskWithheld.role.includes("Stock cupboard") && !deskWithheld.role.includes("Daily money sheet") && deskWithheld.off.length === 0, "what reception is not shown is named, so it is declined and not described");
 eq([howToWithheldFor(OWNER_VIEW).role, howToWithheldFor({ ...OWNER_VIEW, hasFeature: (k) => k !== "lab" }).off], [[], ["Lab orders"]], "nothing is withheld from an owner but a module that is switched off");

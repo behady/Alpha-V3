@@ -654,7 +654,7 @@ function AddItemHere({ ctx, drawer, onDone }: { ctx: StockCtx; drawer: StockDraw
               {["box", "syringe", "bottle", "pack", "jar", "bag", "cartridge", "piece", "vial", "set", "roll", "can", "tube", "kit", "strip"].map((u) => <option key={u} value={u}>{unitLabel(u, 1, ar)}</option>)}
             </select>
           </Field>
-          <Field label={t("What one unit holds", "الوحدة فيها إيه")}><input value={per} onChange={(e) => setPer(e.target.value)} className={inputCls} placeholder="50 pcs" /></Field>
+          <Field label={t("What one unit holds", "الوحدة فيها إيه")}><input value={per} onChange={(e) => setPer(e.target.value)} className={inputCls} placeholder={t("50 pcs", "50 قطعة")} /></Field>
           <Field label={t("How many now", "كام دلوقتي")}><NumberBox value={qty} onChange={setQty} className={inputCls} /></Field>
           <div className="self-end"><PhotoButton label={photo ? t("Photo attached ✓", "الصورة اتضافت ✓") : t("Photo", "صورة")} onFile={setPhoto} /></div>
           {!nameEn.trim() && !nameAr.trim() ? <p className="text-[12.5px] font-semibold text-ink-body sm:col-span-2">{t("Still needed: the item's name", "لسه ناقص: اسم الصنف")}</p> : null}

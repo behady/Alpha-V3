@@ -647,7 +647,7 @@ export async function POST(req: Request) {
      * well as in the widget's menu means the model is never even told those lessons exist for
      * this person — it cannot offer one, and cannot pick one if the user asks in words.
      */
-    const availableTutorials = tutorialsFor(isFullAccessRole(authz.role), authz.permissions);
+    const availableTutorials = tutorialsFor(isFullAccessRole(authz.role), authz.permissions, (key) => hasFeature(clinicRecord, key));
     /**
      * "How do I…" topics this person can be shown: the lesson films, their website pages and
      * the guided lessons, each behind the same kind of gate as the screen it teaches. The card

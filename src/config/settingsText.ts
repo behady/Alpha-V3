@@ -1029,6 +1029,7 @@ export const SETTINGS_TEXT = {
     // only, so its sentence is kept for the one outcome this side has no wording for — an
     // existing account being reused, where the message names the person it found.
     created: { en: "Account created!", ar: "تم إنشاء الحساب!" },
+    existingAccount: { en: "This email already has an account. They were added to the clinic and keep their own password.", ar: "الإيميل ده عليه حساب قبل كده. اتضاف للعيادة وفضل بكلمة السر بتاعته." },
     failed: { en: "Operation failed", ar: "لم تتم العملية" },
   },
 } as const;

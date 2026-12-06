@@ -1,4 +1,5 @@
 import type { PrescriptionPdfPayload, RxItem } from "@/lib/prescriptionPdfHtml";
+import { doctorWithTitle } from "@/lib/rxText";
 
 type StoredRxItem = {
   id?: string;
@@ -130,7 +131,7 @@ export function buildPrescriptionPayloadFromRecord(
     clinicName,
     rxHeader:
       (typeof clinicInfo.rxHeader === "string" && clinicInfo.rxHeader.trim()) ||
-      (doctor ? `Dr. ${doctor}` : ""),
+      doctorWithTitle(doctor),
     dateLabel,
     patientName: String(record?.patientName || patient.name || "Patient"),
     ageSex,

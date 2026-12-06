@@ -146,7 +146,7 @@ export type HowToViewer = {
  * lesson that no topic above already carries.
  */
 export function howToTopicsFor(viewer: HowToViewer): HowToTopic[] {
-  const lessons = tutorialsFor(viewer.isAdmin, viewer.permissions);
+  const lessons = tutorialsFor(viewer.isAdmin, viewer.permissions, viewer.hasFeature);
   const lessonIds = new Set(lessons.map((t) => t.id));
   const allowed = (t: HowToTopic) =>
     (!t.feature || viewer.hasFeature(t.feature)) &&

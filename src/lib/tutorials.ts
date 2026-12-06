@@ -1,4 +1,5 @@
 // src/lib/tutorials.ts
+import type { FeatureKey } from "@/lib/featureCatalog";
 /**
  * The lessons the assistant can teach by pointing at the real screen.
  *
@@ -52,13 +53,23 @@ export interface Tutorial {
    */
   adminOnly?: boolean;
   requires?: string;
+  /** The add-on the screen belongs to. A clinic that has it switched off is not offered the lesson. */
+  feature?: FeatureKey;
 }
 
-/** The lessons this person can actually complete. Admins pass everything. */
-export function tutorialsFor(isAdmin: boolean, permissions: readonly string[] | undefined): Tutorial[] {
-  if (isAdmin) return TUTORIALS;
+/**
+ * The lessons this person can actually complete. Admins pass every role gate; nobody is offered a
+ * lesson for an add-on the clinic has switched off (when `hasFeature` is given).
+ */
+export function tutorialsFor(
+  isAdmin: boolean,
+  permissions: readonly string[] | undefined,
+  hasFeature?: (key: FeatureKey) => boolean,
+): Tutorial[] {
+  const moduleOn = (t: Tutorial) => !t.feature || !hasFeature || hasFeature(t.feature);
+  if (isAdmin) return TUTORIALS.filter(moduleOn);
   return TUTORIALS.filter(
-    (t) => !t.adminOnly && (!t.requires || !!permissions?.includes(t.requires)),
+    (t) => moduleOn(t) && !t.adminOnly && (!t.requires || !!permissions?.includes(t.requires)),
   );
 }
 
@@ -77,8 +88,8 @@ export const TUTORIALS: Tutorial[] = [
         route: "/settings",
         anchor: "settings-tab-clinic",
         text: {
-          en: "In Settings, click Clinic profile (under Clinic Management). On a phone, open the sections menu at the top first.",
-          ar: "في الإعدادات، اضغط ملف العيادة (تحت إدارة العيادة). على الموبايل افتح قايمة الأقسام اللي فوق الأول.",
+          en: "In Settings, click Clinic details (under Clinic). On a phone, open the sections menu at the top first.",
+          ar: "في الإعدادات، اضغط بيانات العيادة (تحت العيادة). على الموبايل افتح قايمة الأقسام اللي فوق الأول.",
         },
       },
       {
@@ -120,8 +131,8 @@ export const TUTORIALS: Tutorial[] = [
         route: "/settings",
         anchor: "settings-tab-users",
         text: {
-          en: "In Settings, click Users (under People). On a phone, open the sections menu at the top first.",
-          ar: "في الإعدادات، اضغط المستخدمين (تحت الأشخاص). على الموبايل افتح قايمة الأقسام اللي فوق الأول.",
+          en: "In Settings, click Staff & logins (under Team). On a phone, open the sections menu at the top first.",
+          ar: "في الإعدادات، اضغط الموظفون وحساباتهم (تحت الفريق). على الموبايل افتح قايمة الأقسام اللي فوق الأول.",
         },
       },
       {
@@ -158,6 +169,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: "lab-order",
+    feature: "lab",
     title: { en: "Send a case to the lab", ar: "إرسال شغل للمعمل" },
     description: {
       en: "Raise a lab order for a crown or a denture and track it until it comes back.",
@@ -177,7 +189,7 @@ export const TUTORIALS: Tutorial[] = [
         anchor: "lab-case-lab",
         advanceOn: "next",
         text: {
-          en: "Choose which lab it's going to. If the list is empty, add your labs first under Settings → Dental Labs — the lab's turnaround days are what set the due date.",
+          en: "Choose which lab it's going to. If the list is empty, add your labs first under Settings → Dental labs — the lab's turnaround days are what set the due date.",
           ar: "اختار المعمل اللي رايحله. لو القايمة فاضية ضيف معاملك الأول من الإعدادات ← المعامل — أيام التسليم بتاعة المعمل هي اللي بتحدد تاريخ الاستحقاق.",
         },
       },
@@ -342,6 +354,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: "add-inventory-item",
+    feature: "inventory",
     title: { en: "Add an inventory item", ar: "إضافة صنف للمخزون" },
     description: {
       en: "Put a new item in the cupboard: open its drawer, press Add an item here, pick it.",
@@ -631,8 +644,8 @@ export const TUTORIALS: Tutorial[] = [
         route: "/settings",
         anchor: "settings-tab-schedule",
         text: {
-          en: "In Settings, click Schedule (under Clinic Management). On a phone, open the sections menu at the top first — the ring will find it.",
-          ar: "في الإعدادات، اضغط الجدول (تحت إدارة العيادة). على الموبايل افتح قايمة الأقسام اللي فوق الأول — الدايرة هتلاقيه.",
+          en: "In Settings, click Working hours (under Booking & patients). On a phone, open the sections menu at the top first — the ring will find it.",
+          ar: "في الإعدادات، اضغط ساعات العمل (تحت الحجز والمرضى). على الموبايل افتح قايمة الأقسام اللي فوق الأول — الدايرة هتلاقيه.",
         },
       },
       {
@@ -655,8 +668,8 @@ export const TUTORIALS: Tutorial[] = [
         anchor: "schedule-days-off",
         advanceOn: "next",
         text: {
-          en: "Tap the days the clinic is closed — they turn red. The assistant will never suggest times on these days.",
-          ar: "اضغط على أيام الأجازة — بتتلون أحمر. المساعد عمره ما هيقترح مواعيد في الأيام دي.",
+          en: "Tap the days the clinic is closed — they turn yellow. The assistant will never suggest times on these days.",
+          ar: "اضغط على أيام الأجازة — بتتلون أصفر. المساعد عمره ما هيقترح مواعيد في الأيام دي.",
         },
       },
       {
@@ -672,8 +685,8 @@ export const TUTORIALS: Tutorial[] = [
     id: "update-prices",
     title: { en: "Update the price list", ar: "تحديث قائمة الأسعار" },
     description: {
-      en: "Add or change a treatment's price in Settings → Prices — the catalog every charge and the assistant's answers draw from. Admins only.",
-      ar: "إضافة أو تعديل سعر علاج من الإعدادات → الأسعار — الكتالوج اللي كل الحسابات وإجابات المساعد بتعتمد عليه. للمدير فقط.",
+      en: "Add or change a treatment's price in Settings → Treatments & prices — the catalog every charge and the assistant's answers draw from. Admins only.",
+      ar: "إضافة أو تعديل سعر علاج من الإعدادات → العلاجات والأسعار — الكتالوج اللي كل الحسابات وإجابات المساعد بتعتمد عليه. للمدير فقط.",
     },
     /**
      * Admin, not `access.settings`.
@@ -692,8 +705,8 @@ export const TUTORIALS: Tutorial[] = [
         route: "/settings",
         anchor: "settings-tab-prices",
         text: {
-          en: "In Settings, click Prices — the whole price list lives here. On a phone, open the sections menu at the top first.",
-          ar: "في الإعدادات، اضغط الأسعار — قائمة الأسعار كلها هنا. على الموبايل افتح قايمة الأقسام اللي فوق الأول.",
+          en: "In Settings, click Treatments & prices — the whole price list lives here. On a phone, open the sections menu at the top first.",
+          ar: "في الإعدادات، اضغط العلاجات والأسعار — قائمة الأسعار كلها هنا. على الموبايل افتح قايمة الأقسام اللي فوق الأول.",
         },
       },
       {

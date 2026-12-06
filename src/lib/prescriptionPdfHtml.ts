@@ -1,4 +1,5 @@
 import { clinicLogoImgHtml, getClinicLogo, type ClinicLogoAsset } from "@/lib/clinicLogo";
+import { doctorWithTitle, htmlWithNumberRuns } from "@/lib/rxText";
 
 /**
  * `doseAr` / `noteAr` carry the Arabic twin of each line and print underneath the English one.
@@ -112,7 +113,7 @@ export function buildPrescriptionSrcDoc(p: PrescriptionPdfPayload): string {
         ${logoImg}
         <div style="min-width:0;">
           <h2 style="margin:0 0 4px 0;font-size:18px;font-weight:900;text-transform:uppercase;letter-spacing:-0.02em;line-height:1.2;color:#0f172a;">${esc(p.clinicName)}</h2>
-          <p style="margin:0;font-size:10px;font-weight:700;color:#475569;white-space:pre-wrap;line-height:1.4;">${esc(p.rxHeader)}</p>
+          <p dir="auto" style="margin:0;font-size:10px;font-weight:700;color:#475569;white-space:pre-wrap;line-height:1.4;">${htmlWithNumberRuns(p.rxHeader, esc)}</p>
         </div>
       </div>
       <div style="width:33%;text-align:right;">
@@ -129,7 +130,7 @@ export function buildPrescriptionSrcDoc(p: PrescriptionPdfPayload): string {
     </div>
     <div style="text-align:right;">
       <p style="margin:0;font-size:8px;font-weight:900;color:#94a3b8;text-transform:uppercase;letter-spacing:0.05em;">Age / Sex</p>
-      <p style="margin:0;font-size:12px;font-weight:700;color:#334155;">${esc(p.ageSex)}</p>
+      <p dir="ltr" style="margin:0;font-size:12px;font-weight:700;color:#334155;">${esc(p.ageSex)}</p>
     </div>
     ${diagnosisBlock}
   </div>
@@ -154,7 +155,7 @@ export function buildPrescriptionSrcDoc(p: PrescriptionPdfPayload): string {
     </div>
     <div style="text-align:center;width:38%;">
       <div style="border-bottom:1px dashed #cbd5e1;height:20px;margin-bottom:6px;"></div>
-      <p style="margin:0;font-size:12px;font-weight:900;color:#0f172a;">Dr. ${esc(p.doctor)}</p>
+      <p style="margin:0;font-size:12px;font-weight:900;color:#0f172a;">${esc(doctorWithTitle(p.doctor))}</p>
     </div>
   </div>
 </div>`;
