@@ -25,6 +25,7 @@ import {
   messageText,
   pickHistoryMessages,
   randomGap,
+  splitLateMessages,
   toWaJid,
 } from "./shape.js";
 
@@ -388,14 +389,19 @@ export class Instance {
   async #onUpsert({ messages, type }) {
     // "notify" is a message that just happened. "append" is the rest: our own sends echoed back,
     // and messages that piled up while the socket was down (typed on the phone, or a patient
-    // writing during a reconnect). Those must not be answered as if they were said just now —
-    // but they must not vanish either, so they are filed as history: on the thread, unanswered.
+    // writing during a reconnect). A patient message there that is recent and still unanswered
+    // goes down the live path — unread mark, desk alert, bot reply — because the patient is
+    // still waiting; filing it as history hid real chats from the desk (Asnany, Dec 2026). The
+    // rest is filed as history: on the thread, unanswered.
+    let live = messages || [];
     if (type !== "notify") {
-      const mine = (messages || []).filter((m) => !(m?.key?.fromMe && this.ownIds.has(m.key.id)));
+      const split = splitLateMessages(messages);
+      const mine = split.history.filter((m) => !(m?.key?.fromMe && this.ownIds.has(m.key.id)));
       await this.#forwardHistory(mine, "offline");
-      return;
+      if (split.live.length) this.log.info({ count: split.live.length }, "late messages handled as new");
+      live = split.live;
     }
-    for (const msg of messages || []) {
+    for (const msg of live) {
       try {
         await this.#handleMessage(msg);
       } catch (e) {

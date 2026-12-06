@@ -12,6 +12,7 @@ import {
   messageText,
   pickHistoryMessages,
   randomGap,
+  splitLateMessages,
   toChatId,
   toWaJid,
   tsSeconds,
@@ -239,4 +240,34 @@ test("text: a location pin, a contact card and a poll are spelled out instead of
   // Words still win over the fallbacks, and a pin inside a disappearing-message envelope is read.
   assert.equal(messageText({ ephemeralMessage: { message: { locationMessage: { degreesLatitude: 1, degreesLongitude: 2 } } } }), "📍 https://maps.google.com/?q=1,2");
   assert.equal(isSilentMessage({ locationMessage: { degreesLatitude: 1, degreesLongitude: 2 } }), false);
+});
+
+test("late messages: a recent unanswered patient message is handled as new, the rest stays history", () => {
+  const now = 1_800_000_000;
+  const m = (id, jid, ts, fromMe = false, extra = {}) => ({
+    key: { id, remoteJid: jid, fromMe, ...extra },
+    messageTimestamp: ts,
+    message: { conversation: id },
+  });
+  const { live, history } = splitLateMessages(
+    [
+      m("waiting", "111@lid", now - 1800),
+      m("answered", "222@s.whatsapp.net", now - 1200),
+      m("phone-reply", "222@s.whatsapp.net", now - 600, true),
+      m("too-old", "333@s.whatsapp.net", now - 7 * 3600),
+      m("group", "1234-5678@g.us", now - 60),
+      m("story", "status@broadcast", now - 60),
+      m("answered-under-phone", "444@lid", now - 900, false, { remoteJidAlt: "201000000444@s.whatsapp.net" }),
+      m("reply-by-phone-id", "201000000444@s.whatsapp.net", now - 300, true),
+      m("after-our-reply", "222@s.whatsapp.net", now - 60),
+      { key: { id: "long", remoteJid: "555@lid" }, messageTimestamp: { low: now - 100, high: 0 }, message: { conversation: "x" } },
+    ],
+    { nowSec: now }
+  );
+  assert.deepEqual(live.map((x) => x.key.id), ["waiting", "long", "after-our-reply"]);
+  assert.deepEqual(
+    history.map((x) => x.key.id).sort(),
+    ["answered", "answered-under-phone", "group", "phone-reply", "reply-by-phone-id", "story", "too-old"]
+  );
+  assert.deepEqual(splitLateMessages(undefined), { live: [], history: [] });
 });
