@@ -33,17 +33,31 @@ export function checkBookingAsk(ask: Pick<BookingAsk, "date" | "time" | "doctorN
   return { ok: true, time, duration: minutes >= 5 ? Math.round(minutes) : DEFAULT_MINUTES };
 }
 
-/** What the person should read before confirming. Pure. */
-export function bookingWarnings(args: { sameDay: readonly (ConflictCandidate & { patientId?: unknown; patientName?: unknown })[]; patientId: string; doctorId: string | null; doctorName: string; time: string; duration: number }): string[] {
+/**
+ * What the person should read before confirming. Pure.
+ *
+ * `closed` is the clinic's own day off (Settings → Schedule), worked out by the caller. `language`
+ * is the language the person asked in: the app's card reads English, the WhatsApp staff line
+ * answers in whatever the staff member wrote.
+ */
+export function bookingWarnings(args: { sameDay: readonly (ConflictCandidate & { patientId?: unknown; patientName?: unknown })[]; patientId: string; doctorId: string | null; doctorName: string; time: string; duration: number; closed?: boolean; language?: "ar" | "en" }): string[] {
+  const ar = args.language === "ar";
   const warnings: string[] = [];
+  if (args.closed) warnings.push(ar ? "العيادة إجازة اليوم ده." : "The clinic is closed that day.");
   const clashes = findDoctorConflicts(args.sameDay as ConflictCandidate[], { time: args.time, duration: args.duration, doctorId: args.doctorId, doctorName: args.doctorName });
   if (clashes.length > 0) {
-    const names = clashes.map((c) => String((c as { patientName?: unknown }).patientName || "another patient")).slice(0, 3).join(", ");
+    const names = clashes.map((c) => String((c as { patientName?: unknown }).patientName || (ar ? "مريض تاني" : "another patient"))).slice(0, 3).join(ar ? "، " : ", ");
     // A General visit (no dentist) clashes with anything in that chair time, as the booking screen
     // checks it; there is no dentist name to put in front of the sentence.
-    warnings.push(`${args.doctorName || "The clinic"} already has ${clashes.length === 1 ? "an appointment" : `${clashes.length} appointments`} at that time (${names}).`);
+    const count = ar ? (clashes.length === 1 ? "ميعاد" : `${clashes.length} مواعيد`) : (clashes.length === 1 ? "an appointment" : `${clashes.length} appointments`);
+    warnings.push(ar
+      ? (args.doctorName ? `${args.doctorName} عنده ${count} في نفس الوقت (${names}).` : `العيادة عندها ${count} في نفس الوقت (${names}).`)
+      : `${args.doctorName || "The clinic"} already has ${count} at that time (${names}).`);
   }
   const already = args.sameDay.filter((a) => String(a.patientId || "") === args.patientId && !isReleasedAppointment(a.status));
-  if (already.length > 0) warnings.push(`This patient already has an appointment that day at ${already.map((a) => String(a.time || "")).join(", ")}.`);
+  if (already.length > 0) {
+    const times = already.map((a) => String(a.time || "")).join(", ");
+    warnings.push(ar ? `المريض عنده ميعاد تاني في نفس اليوم الساعة ${times}.` : `This patient already has an appointment that day at ${times}.`);
+  }
   return warnings;
 }

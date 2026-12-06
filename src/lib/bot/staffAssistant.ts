@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
+import { pendingTtlMs } from "@/lib/aiPendingTtl";
 import { adminAuth } from "@/lib/firebaseAdmin";
 import { pickedChoice } from "@/lib/sara/howTo";
 
@@ -13,8 +14,9 @@ import { pickedChoice } from "@/lib/sara/howTo";
  * same person it would see from the app. A receptionist asking "how much did we take today" on
  * WhatsApp is refused the money exactly as she is on screen.
  *
- * The route is told `client: "whatsapp-staff"`, which narrows it to the read-only tools — nothing
- * on WhatsApp can book, edit, delete, navigate or open a screen. Answers are plain text.
+ * The route is told `client: "whatsapp-staff"`, which removes the tools whose result is a screen.
+ * Booking, moving, cancelling, payments and deletes are staged exactly as in the app's own chat;
+ * here the card becomes one message ending in "reply yes or no". Answers are plain text.
  */
 
 const ORIGIN =
@@ -70,8 +72,8 @@ export const WHATSAPP_STAFF_INSTRUCTION =
   "Plain text only: no markdown headings, no tables, no bullet symbols other than •, bold at most a number or a name with *asterisks*. " +
   "Keep it under eight short lines. You cannot open screens or show anything; describe instead. " +
   "You CAN act here with the person's own permissions. Two rules: " +
-  "(1) The acting tools (set_appointment_status, reschedule_appointment, record_payment, send_patient_whatsapp, db_delete) stage a preview and the system asks the person to reply yes or no — never say it is done until the system confirms. " +
-  "(2) Before db_write or db_update, first state exactly what you will create or change (every field) and ask them to confirm in words; call the tool only after they have said yes in a later message. " +
+  "(1) The acting tools (book_appointment, set_appointment_status, reschedule_appointment, record_payment, db_delete) stage a preview and the system adds the details and asks the person to reply yes or no. After one of them, reply in ONE short line (for example 'I prepared this booking'), do not repeat the details, and never say it is done — nothing happens until they say yes. The patient is messaged by the system after the yes; you never send it. " +
+  "(2) Before db_write or db_update on anything else (a new patient, a note, a charge), first state exactly what you will create or change (every field) and ask them to confirm in words; call the tool only after they have said yes in a later message. " +
   "For an open question — recommendations, how are we doing, what should I focus on, where are we losing money — call run_clinic_report (and generate_financial_summary if money is in scope) FIRST, then give at most three concrete recommendations, each tied to a number you actually read. Never advise from general knowledge when the clinic's own figures are one tool call away. " +
   "When they ask for detail — every day, a statement, a sheet, a list, 'بالتفصيل', a PDF — read the data with the right tool (attendance_report with 'person' for one person's days, dentist_shares for shares, db_read on ledger for payments) and send it with send_pdf_document, then reply in one or two lines. Never say the detail is not available when a tool returns it. " +
   "Answer in the language the question was written in.";
@@ -85,9 +87,6 @@ export interface StaffPending {
   at: number;
 }
 
-/** Ten minutes, the same as the staged action's own life in lib/aiPendingActions. */
-export const STAFF_PENDING_TTL_MS = 10 * 60 * 1000;
-
 type PreviewLike = {
   id?: string;
   kind?: string;
@@ -98,10 +97,41 @@ type PreviewLike = {
   recipient?: string;
   amount?: number;
   note?: string;
+  warnings?: string[];
 };
 
+const BOOKING_LABELS = {
+  en: { patient: "Patient", date: "Date", time: "Time", doctor: "Dentist", branch: "Branch", treatment: "Treatment" },
+  ar: { patient: "المريض", date: "اليوم", time: "الساعة", doctor: "الدكتور", branch: "الفرع", treatment: "العلاج" },
+} as const;
+
+/**
+ * A new booking, one fact per line: patient, day, time, dentist, branch, treatment, then each
+ * warning. The same preview the app's card shows, in the language the staff member wrote in.
+ */
+function bookingLines(p: PreviewLike, language: "ar" | "en"): string[] {
+  const s = p.summary || {};
+  const L = BOOKING_LABELS[language];
+  const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
+  const lines: string[] = [];
+  const push = (label: string, v: unknown) => {
+    const t = text(v);
+    if (t) lines.push(`${label}: ${t}`);
+  };
+  push(L.patient, s.patientName);
+  push(L.date, s.date);
+  push(L.time, s.time);
+  push(L.doctor, s.doctor);
+  push(L.branch, s.branch);
+  push(L.treatment, s.treatment);
+  const warnings = Array.isArray(p.warnings) && p.warnings.length > 0 ? p.warnings : p.note ? [p.note] : [];
+  for (const w of warnings) if (String(w).trim()) lines.push(`⚠️ ${String(w).trim()}`);
+  return lines;
+}
+
 /** The confirmation card, as lines of text. Pure, so the wording is testable. */
-export function pendingToLines(p: PreviewLike): string[] {
+export function pendingToLines(p: PreviewLike, language: "ar" | "en" = "en"): string[] {
+  if (p.kind === "appointment_create") return bookingLines(p, language);
   const lines: string[] = [];
   const summary = p.summary || {};
   const who = [summary.patientName, summary.name].map((v) => (typeof v === "string" ? v.trim() : "")).find(Boolean);
@@ -115,9 +145,15 @@ export function pendingToLines(p: PreviewLike): string[] {
   return lines;
 }
 
-export function toStaffPending(p: PreviewLike): StaffPending | null {
+export function toStaffPending(p: PreviewLike, language: "ar" | "en" = "en"): StaffPending | null {
   if (!p?.id) return null;
-  return { id: p.id, kind: String(p.kind || ""), title: String(p.title || p.kind || "Action"), lines: pendingToLines(p), at: Date.now() };
+  const title = p.kind === "appointment_create" && language === "ar" ? "حجز ميعاد" : String(p.title || p.kind || "Action");
+  return { id: p.id, kind: String(p.kind || ""), title, lines: pendingToLines(p, language), at: Date.now() };
+}
+
+/** Whether a staged action is still waiting for its yes. Pure: the clock is passed in. */
+export function staffPendingAlive(p: Pick<StaffPending, "kind" | "at">, now: number): boolean {
+  return now - p.at <= pendingTtlMs(p.kind);
 }
 
 /** "yes" / "no" in the words staff actually type, or null when it is neither. */
@@ -128,8 +164,9 @@ export function staffDecision(text: string): "approve" | "reject" | null {
   return null;
 }
 
-/** The question under a staged action. */
-export function confirmPrompt(language: "ar" | "en"): string {
+/** The question under a staged action. A booking says what yes does. */
+export function confirmPrompt(language: "ar" | "en", kind?: string): string {
+  if (kind === "appointment_create") return language === "ar" ? "رد بـ *نعم* للحجز أو *لا* للإلغاء." : "Reply *yes* to book or *no* to cancel.";
   return language === "ar" ? "رد بـ *نعم* للتنفيذ أو *لا* للإلغاء." : "Reply *yes* to do it or *no* to cancel.";
 }
 
@@ -164,7 +201,7 @@ export async function askAssistantForStaff(args: { clinicId: string; uid: string
     const json = (await res.json().catch(() => ({}))) as { reply?: string; error?: string; pendingAction?: PreviewLike | null; document?: StaffDocument | null; howToChoice?: unknown };
     if (!res.ok) return { ok: false, reason: "error", error: json.error || `HTTP ${res.status}` };
     const reply = String(json.reply || "").trim();
-    const pending = json.pendingAction ? toStaffPending(json.pendingAction) : null;
+    const pending = json.pendingAction ? toStaffPending(json.pendingAction, /[؀-ۿ]/.test(question) ? "ar" : "en") : null;
     if (!reply && !pending && !json.document) return { ok: false, reason: "no_reply" };
     await saveHistory(clinicId, uid, [...history, { role: "user", content: question }, { role: "assistant", content: reply || pending?.title || "" }]);
     // "Which company? Reply 1, 2 or 3": the answers ride along, so the reply costs no AI call.
@@ -190,7 +227,8 @@ export async function takeStaffHowToChoice(clinicId: string, uid: string, text: 
     const ref = adminClinicDoc(clinicId, "staff_line", uid);
     const c = (await ref.get()).data()?.howToChoice as { texts?: unknown; at?: unknown } | undefined;
     if (!c || !Array.isArray(c.texts) || typeof c.at !== "number") return null;
-    const live = Date.now() - c.at <= STAFF_PENDING_TTL_MS;
+    // The ordinary 10-minute life of a staged action (a booking alone gets 15).
+    const live = Date.now() - c.at <= pendingTtlMs("how_to_choice");
     const i = live ? pickedChoice(text, c.texts.length) : null;
     await ref.set({ howToChoice: FieldValue.delete() }, { merge: true }).catch(() => {});
     if (i === null || typeof c.texts[i] !== "string") return null;
@@ -208,7 +246,7 @@ export async function loadStaffPending(clinicId: string, uid: string): Promise<S
     const snap = await adminClinicDoc(clinicId, "staff_line", uid).get();
     const p = snap.data()?.pending as StaffPending | undefined;
     if (!p || !p.id || typeof p.at !== "number") return null;
-    if (Date.now() - p.at > STAFF_PENDING_TTL_MS) return null;
+    if (!staffPendingAlive(p, Date.now())) return null;
     return p;
   } catch {
     return null;

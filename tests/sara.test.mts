@@ -495,6 +495,9 @@ const DAY = [
 const clash = bookingWarnings({ sameDay: DAY, patientId: "p1", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "05:30 PM", duration: 30 });
 ok(clash.length === 2 && clash[0].includes("already has an appointment at that time (Ahmed)") && clash[1].includes("already has an appointment that day at 10:00 AM"), "the card says the dentist is busy, and that the patient is already booked that day; a cancelled slot blocks nothing");
 eq(bookingWarnings({ sameDay: DAY, patientId: "p9", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "07:00 PM", duration: 30 }), [], "a free time for a patient with no other visit has no warning");
+eq(bookingWarnings({ sameDay: [], patientId: "p9", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "07:00 PM", duration: 30, closed: true }), ["The clinic is closed that day."], "the clinic's day off is said first");
+const clashAr = bookingWarnings({ sameDay: DAY, patientId: "p1", doctorId: "omar", doctorName: "Dr. Omar Sherif", time: "05:30 PM", duration: 30, closed: true, language: "ar" });
+eq(clashAr, ["العيادة إجازة اليوم ده.", "Dr. Omar Sherif عنده ميعاد في نفس الوقت (Ahmed).", "المريض عنده ميعاد تاني في نفس اليوم الساعة 10:00 AM."], "the staff line hears the same three warnings in Arabic");
 
 // --- 14. The lab board -------------------------------------------------------------------------------
 

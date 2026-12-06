@@ -454,9 +454,14 @@ export async function POST(req: Request) {
      * The main chat in the app can show a confirmation card, so there a booking, a move, a
      * cancellation, a status change and a payment are PREPARED and a person taps Confirm. They
      * used to be written the moment the model decided, and the patient messaged straight after.
-     * The WhatsApp staff line has no card and keeps its own way of working.
+     *
+     * The WhatsApp staff line prepares them the same way (owner's design (a), 2026-12-05): the
+     * staff line turns the same preview into one message ending "reply yes or no", and the yes
+     * goes to the same confirm route. Before this, a booking on WhatsApp was a db_write the model
+     * made after an "ok?" in words, and a move or a payment there was refused for want of an open
+     * appointment, so the model fell back to writing the appointment directly.
      */
-    const mainChatCards = client === "web-widget" && !isReception;
+    const stagedActions = (client === "web-widget" && !isReception) || clientIsWhatsappStaff;
     /** Set by the quota block below; the report tool needs the clinic's add-ons. */
     let clinicRecord: Clinic | null = null;
     /** This month's AI credits, for the prompt: the question "how many credits are left" needs no tool. */
@@ -1350,12 +1355,12 @@ ${replyLanguage}`;
       - The time format for appointments MUST strictly be 'hh:mm AM/PM' with a leading zero.
       - When adding a service/procedure, ALWAYS look up the price from the 'services' collection first. Never guess prices.
       
-      ${mainChatCards ? `CRITICAL WORKFLOW — APPOINTMENTS AND PAYMENTS (always by preparing, never by doing):
+      ${stagedActions ? `CRITICAL WORKFLOW — APPOINTMENTS AND PAYMENTS (always by preparing, never by doing):
       - To BOOK: ask for the time if it was not given. The dentist is the one they named; when they say any dentist / أي دكتور / مش فارق, use doctorName "General" (the clinic's General option) and never insist on a name. Then call 'book_appointment'. Never db_write an appointment.
       - "Who is free?" / «مين الدكتور المتاح» / «مين فاضي»: call 'suggest_appointment_slots' WITHOUT doctorName (pass 'time' when they named one) and answer with the dentists' names from 'freeDentists' / 'freeAtThatTime'.
       - To MOVE, CANCEL, CONFIRM, mark ARRIVED or NO-SHOW: find the appointment with 'schedule' or 'patient_file' (they return its appointmentId), then call 'reschedule_appointment' or 'set_appointment_status' with that appointmentId. "Arrived" is the status Checked In. Never db_update an appointment.
       - To record a PAYMENT from a patient: call 'record_payment' with the patient and the amount. Never db_write a payment.
-      - Each of these shows the user a confirmation card and does NOTHING until they tap Confirm. Say what you PREPARED and that you need their confirmation. NEVER say it is booked, moved, cancelled, saved, sent or paid. The patient is messaged by the system after the tap; you do not send it.
+      - Each of these shows the user a confirmation (a card in the app; a yes/no question on WhatsApp) and does NOTHING until they confirm. Say what you PREPARED and that you need their confirmation. NEVER say it is booked, moved, cancelled, saved, sent or paid. The patient is messaged by the system after the tap; you do not send it.
       - If several appointments could be meant, list them (date, time, dentist) and ask which one.
       ` : `CRITICAL WORKFLOW — BOOKING AN APPOINTMENT:
       1. You MUST ask the user for the preferred Doctor and the Duration of the appointment if they don't specify them. Do NOT assume a doctor or duration. When they say any dentist / أي دكتور / مش فارق, that IS the answer: write doctor "General" (the system stores the clinic's General option) and do not ask for a name again.
@@ -1394,9 +1399,9 @@ ${replyLanguage}`;
       .filter((f) => f.name !== "payment_changes" || isFullAccessRole(authz.role))
       // The Team page is the Owner's and Admins'; a dentist may hear only his own line.
       .filter((f) => f.name !== "dentist_owed" || isFullAccessRole(authz.role) || authz.role === "Dentist")
-      .filter((f) => f.name !== "book_appointment" || mainChatCards)
+      .filter((f) => f.name !== "book_appointment" || stagedActions)
       // With cards, the confirmed action sends the clinic's own message through its own gates.
-      .filter((f) => f.name !== "trigger_whatsapp_appointment" || !mainChatCards)
+      .filter((f) => f.name !== "trigger_whatsapp_appointment" || !stagedActions)
       .filter((f) => f.name !== "patient_file" || mayPatients)
       .filter((f) => f.name !== "schedule" || mayAppointments)
       .filter((f) => f.name !== "lab_work" || mayLab)
@@ -1571,11 +1576,13 @@ ${replyLanguage}`;
              assertCollectionAllowed(col, "write", readableCollections);
              assertWritePermission(col, "create", authz.role, authz.permissions);
              // "Any dentist" on an appointment is the booking screen's General (doctor "", doctorId
-             // null), mapped here on the server: the WhatsApp staff line books through this write.
+             // null), mapped here on the server. The WhatsApp staff line used to book through this
+             // write; it now stages through book_appointment (refused just below), so this mapping
+             // only matters for a client that still writes appointments directly. Kept on purpose.
              const data = withGeneralDentist(String(col), JSON.parse((call.args as any).dataJson));
 
              // In the main chat these two are prepared on a card, never written from here.
-             if (mainChatCards && (col === "appointments" || (col === "ledger" && String(data?.type || "") === "payment"))) {
+             if (stagedActions && (col === "appointments" || (col === "ledger" && String(data?.type || "") === "payment"))) {
                functionResponses.push({
                  functionResponse: { name: call.name, response: { success: false, error: col === "appointments" ? "Appointments are not written with db_write. Use book_appointment: it shows the user a card to confirm." : "A patient payment is not written with db_write. Use record_payment: it shows the user a card to confirm." } },
                });
@@ -1631,7 +1638,7 @@ ${replyLanguage}`;
              assertCollectionAllowed(col, "write", readableCollections);
              assertWritePermission(col, "update", authz.role, authz.permissions);
              const id = (call.args as any).documentId;
-             if (mainChatCards && col === "appointments") {
+             if (stagedActions && col === "appointments") {
                functionResponses.push({
                  functionResponse: { name: call.name, response: { success: false, error: "Appointments are not changed with db_update. Use set_appointment_status (confirm, arrived, cancel, no-show) or reschedule_appointment (new day, time or dentist) with the appointmentId: each shows the user a card to confirm." } },
                });
@@ -1732,7 +1739,7 @@ ${replyLanguage}`;
              }
 
           } else if (call.name === "book_appointment") {
-             if (!mainChatCards) {
+             if (!stagedActions) {
                 toolResult = { success: false, error: "Booking is not prepared from here." };
              } else if (!holdsPermission(authz.role, authz.permissions, "appointments.add")) {
                 toolResult = { success: false, error: "This person does not have permission to add appointments. Tell them so plainly; an admin can switch it on for them in Team." };
@@ -1741,6 +1748,8 @@ ${replyLanguage}`;
                 const staged = await stageBooking({
                    clinicId, uid: userId, role: authz.role, userName, branchId: body.branchId,
                    today: ymdInTimeZone(clinicTimeZone()),
+                   // The WhatsApp staff line answers in the staff member's language; the app's card reads English.
+                   language: clientIsWhatsappStaff ? answerLang : "en",
                    ask: {
                       patient: String(a.patient || "").trim(),
                       date: String(a.date || "").trim(),
@@ -1786,7 +1795,7 @@ ${replyLanguage}`;
                 return check.ok ? { ok: true as const, branchId: check.branchId } : { ok: false as const };
              };
              const NO_BRANCH = "This payment has no branch. Ask them to choose the branch at the top of the screen, then ask again.";
-             const fromMainChat = mainChatCards && call.name !== "send_patient_whatsapp";
+             const fromMainChat = stagedActions && call.name !== "send_patient_whatsapp";
              const targetAppointmentId = inPanel ? receptionAppointmentId : String((call.args as any).appointmentId || "").trim();
              if (!inPanel && !fromMainChat) {
                 toolResult = { success: false, error: "No appointment is open on screen, so there is nothing to act on." };

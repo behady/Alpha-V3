@@ -9,9 +9,11 @@
  * Server only.
  */
 
-import { adminClinicCollection } from "@/lib/adminClinicDb";
+import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { createPendingAppointment, type PendingActionPreview } from "@/lib/aiPendingActions";
 import type { ConflictCandidate } from "@/lib/appointmentConflicts";
+import { parseClinicSchedule } from "@/lib/clinicSchedule";
+import { isClinicClosedOn } from "@/lib/publicBooking";
 import { assertBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
 import { findPatients, type PatientMatch } from "./answers.server";
 import { bookingWarnings, checkBookingAsk, type BookingAsk } from "./bookingCheck";
@@ -30,6 +32,8 @@ export async function stageBooking(args: {
   branchId: unknown;
   ask: BookingAsk;
   today: string;
+  /** The language the warnings are written in. The app's card reads English; the staff line answers in the asker's. */
+  language?: "ar" | "en";
 }): Promise<BookingStage> {
   const { clinicId, ask } = args;
   const checked = checkBookingAsk(ask, args.today);
@@ -57,7 +61,12 @@ export async function stageBooking(args: {
 
   const daySnap = await adminClinicCollection(clinicId, "appointments").where("date", "==", ask.date).get();
   const sameDay = daySnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) })) as (ConflictCandidate & { patientId?: unknown; patientName?: unknown })[];
-  const warnings = bookingWarnings({ sameDay, patientId: patient.id, doctorId: dentist.id, doctorName: dentist.name, time: checked.time, duration: checked.duration });
+  // The clinic's own day off. A clinic that never set its hours parses as open every day, so say
+  // nothing then rather than guess.
+  const infoSnap = await adminClinicDoc(clinicId, "settings", "clinic_info").get().catch(() => null);
+  const schedule = parseClinicSchedule(infoSnap?.exists ? infoSnap.data() || {} : {});
+  const closed = schedule.isConfigured && isClinicClosedOn(ask.date, schedule);
+  const warnings = bookingWarnings({ sameDay, patientId: patient.id, doctorId: dentist.id, doctorName: dentist.name, time: checked.time, duration: checked.duration, closed, language: args.language });
 
   const staged = await createPendingAppointment({
     clinicId,

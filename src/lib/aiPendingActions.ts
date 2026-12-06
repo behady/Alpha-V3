@@ -8,6 +8,7 @@ import { applyPatientOptOutFooter, resolveWhatsappDeliveryMode } from "@/lib/wha
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { isFullAccessRole } from "@/lib/permissions";
 import { dentistDisplay, messageDoctor, rescheduledDentist } from "@/lib/sara/bookingDentist";
+import { pendingTtlMs } from "@/lib/aiPendingTtl";
 import {
   type PatientMessageOutcome,
   sendAppointmentPatientMessage,
@@ -61,6 +62,8 @@ export type PendingActionPreview = {
   amount?: number;
   /** Plain-language explainer shown under the summary, for actions with a non-obvious mechanic. */
   note?: string;
+  /** For `appointment_create`: each thing to read before confirming, one per line on WhatsApp. */
+  warnings?: string[];
 };
 
 /** Fields worth showing so a person can tell whether this is the record they meant. */
@@ -141,7 +144,7 @@ async function stagePendingAction(args: {
     requestedByName: args.userName || null,
     requestedByRole: args.userRole || null,
     requestedAt: FieldValue.serverTimestamp(),
-    expiresAt: Date.now() + PENDING_TTL_MS,
+    expiresAt: Date.now() + pendingTtlMs(args.kind),
   });
   return ref.id;
 }
@@ -286,7 +289,7 @@ export async function createPendingAppointment(args: {
         duration: `${args.duration} min`,
         ...(args.branchName ? { branch: args.branchName } : {}),
       },
-      ...(warnings.length > 0 ? { note: warnings.join(" ") } : {}),
+      ...(warnings.length > 0 ? { note: warnings.join(" "), warnings } : {}),
     },
   };
 }

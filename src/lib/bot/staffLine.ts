@@ -138,7 +138,7 @@ export function staffHelpText(sender: StaffSender, clinicName: string, language:
       "• *حضور* — ساعات الفريق وتأخيراته للشهر ده (للمدير)",
       "",
       "أو اسألني أي سؤال عن العيادة بكلامك — مين محجوز بكرة، كام اتحصّل الأسبوع ده، رصيد مريض معين.",
-      "وأقدر أنفّذ: احجز، انقل ميعاد، سجّل دفعة، ابعت رسالة لمريض — بأكّد معاك بـ نعم/لا قبل أي خطوة.",
+      "وأقدر أنفّذ: احجز، انقل أو الغي ميعاد، سجّل دفعة — بأكّد معاك بـ نعم/لا قبل أي خطوة، والمريض بتوصله رسالته المعتادة.",
     ].join("\n");
   }
   return [
@@ -153,7 +153,7 @@ export function staffHelpText(sender: StaffSender, clinicName: string, language:
     "• *attendance* — the team's hours and lates this month (admins)",
     "",
     "Or just ask me anything about the clinic in your own words — who is booked tomorrow, what came in this week, a patient's balance.",
-    "I can also act: book, move an appointment, record a payment, message a patient — I confirm with you (yes/no) before every step.",
+    "I can also act: book, move or cancel an appointment, record a payment — I confirm with you (yes/no) before every step, and the patient gets the usual message.",
   ].join("\n");
 }
 
@@ -284,7 +284,7 @@ export async function respondToStaffMessage(args: {
     if (answer.ok) {
       // A staged action becomes the card, in words, with the question under it.
       const reply = echo + (answer.pending
-        ? [answer.reply, "", `📋 *${answer.pending.title}*`, ...answer.pending.lines, "", confirmPrompt(language)].filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").trim()
+        ? [answer.reply, "", `📋 *${answer.pending.title}*`, ...answer.pending.lines, "", confirmPrompt(language, answer.pending.kind)].filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").trim()
         : answer.reply);
       const sent = reply.trim() ? await sendStaffWhatsApp({ clinicId, to, text: reply }) : { sent: true as const, via: "meta" as const };
       if (answer.document) {
