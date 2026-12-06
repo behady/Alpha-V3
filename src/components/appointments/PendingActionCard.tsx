@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, ArrowRight, CalendarClock, CalendarPlus, Loader2, MessageCircle, Wallet } from "lucide-react";
+import { generalDoctorLabel } from "@/lib/generalDentist";
 
 /**
  * The confirmation card for something the assistant has prepared but not done.
@@ -96,7 +97,8 @@ export default function PendingActionCard({
             {([
               [isAr ? "اليوم" : "Day", action.summary?.date],
               [isAr ? "الساعة" : "Time", action.summary?.time],
-              [isAr ? "الطبيب" : "Dentist", action.summary?.doctor],
+              // No dentist on the booking = the clinic's General option, named the way the booking screen names it.
+              [isAr ? "الطبيب" : "Dentist", action.summary?.doctor || generalDoctorLabel(isAr ? "ar" : "en")],
               [isAr ? "الزيارة" : "For", action.summary?.treatment],
               [isAr ? "المدة" : "Length", action.summary?.duration],
               [isAr ? "الفرع" : "Branch", action.summary?.branch],

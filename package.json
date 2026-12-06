@@ -81,6 +81,7 @@
     "test:errors": "npx tsx tests/friendlyErrors.test.mts",
     "test:sara": "npx tsx tests/sara.test.mts",
     "test:sara-haiku": "npx tsx tests/saraHaiku.test.mts",
+    "test:sara-booking": "npx tsx tests/saraBooking.test.mts",
     "test:dentist": "npx tsx tests/dentistHome.test.mts",
     "test:dentist-visit": "npx tsx tests/dentistVisit.test.mts",
     "test:dentist-report": "npx tsx tests/dentistReport.test.mts",

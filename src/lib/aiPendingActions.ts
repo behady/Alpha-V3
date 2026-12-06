@@ -552,7 +552,8 @@ export async function resolvePendingAiAction(args: {
     return {
       ok: true, status: "approved", kind, collection: "appointments", documentId: ref.id,
       newAppointmentId: ref.id,
-      message: `Booked ${payload.date} ${payload.time} with ${payload.doctor}.${patientNote}`,
+      // No dentist = the booking screen's General option.
+      message: `Booked ${payload.date} ${payload.time} with ${payload.doctor || "General (no specific dentist)"}.${patientNote}`,
     };
   }
 

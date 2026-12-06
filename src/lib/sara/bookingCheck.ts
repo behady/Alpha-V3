@@ -27,7 +27,7 @@ export function checkBookingAsk(ask: Pick<BookingAsk, "date" | "time" | "doctorN
   if (ask.date < today) return { ok: false, error: "That day has passed. Ask which day they mean." };
   const time = normalizeTimeKey(String(ask.time || ""));
   if (!/^\d{2}:\d{2} (AM|PM)$/.test(time)) return { ok: false, error: "time must be a clock time, for example 05:30 PM. Ask what time." };
-  if (!String(ask.doctorName || "").trim()) return { ok: false, error: "Ask which dentist. Never choose one yourself." };
+  if (!String(ask.doctorName || "").trim()) return { ok: false, error: 'Ask which dentist. Never choose one yourself. If they say any dentist, call again with doctorName "General".' };
   const minutes = Number(ask.durationMinutes);
   if (ask.durationMinutes !== undefined && !(minutes >= 5 && minutes <= 600)) return { ok: false, error: "durationMinutes must be between 5 and 600." };
   return { ok: true, time, duration: minutes >= 5 ? Math.round(minutes) : DEFAULT_MINUTES };
@@ -39,7 +39,9 @@ export function bookingWarnings(args: { sameDay: readonly (ConflictCandidate & {
   const clashes = findDoctorConflicts(args.sameDay as ConflictCandidate[], { time: args.time, duration: args.duration, doctorId: args.doctorId, doctorName: args.doctorName });
   if (clashes.length > 0) {
     const names = clashes.map((c) => String((c as { patientName?: unknown }).patientName || "another patient")).slice(0, 3).join(", ");
-    warnings.push(`${args.doctorName} already has ${clashes.length === 1 ? "an appointment" : `${clashes.length} appointments`} at that time (${names}).`);
+    // A General visit (no dentist) clashes with anything in that chair time, as the booking screen
+    // checks it; there is no dentist name to put in front of the sentence.
+    warnings.push(`${args.doctorName || "The clinic"} already has ${clashes.length === 1 ? "an appointment" : `${clashes.length} appointments`} at that time (${names}).`);
   }
   const already = args.sameDay.filter((a) => String(a.patientId || "") === args.patientId && !isReleasedAppointment(a.status));
   if (already.length > 0) warnings.push(`This patient already has an appointment that day at ${already.map((a) => String(a.time || "")).join(", ")}.`);

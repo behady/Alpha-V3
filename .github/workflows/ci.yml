@@ -53,6 +53,8 @@ jobs:
         run: npm run --silent test:sara
       - name: Assistant on Claude Haiku (spelled-out date)
         run: npm run --silent test:sara-haiku
+      - name: Assistant booking (any dentist = General, who is free, reply language)
+        run: npm run --silent test:sara-booking
       - name: Delete policy
         run: npm run --silent test:delete
       - name: Payment repair classifier

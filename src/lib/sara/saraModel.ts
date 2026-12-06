@@ -14,8 +14,9 @@
  *     carry Gemini's placeholder thought signature, so a mid-question handover is not rejected;
  *   - mode "gemini" (or no Claude key) is Google only, as today.
  *
- * The system prompt is cached on Anthropic's side. Two lines change on every question (the
- * current time, the AI credits) and would break the cache, so they move to a second, uncached block.
+ * The system prompt is cached on Anthropic's side. Three lines change between questions (the
+ * current time, the AI credits, the reply language) and would break the cache, so they move to a
+ * second, uncached block.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
@@ -44,7 +45,9 @@ type ModelConfig = { model: string; systemInstruction?: string; tools?: unknown 
 type ContentRequest = { contents: unknown[]; toolConfig?: unknown };
 type DeclaredFunction = { name: string; description?: string; parameters?: Parameters<typeof toJsonSchema>[0] };
 
-const VOLATILE_LINES = [/Current local time: [^\n]*/g, /AI CREDITS THIS MONTH: [^\n]*/g];
+// The reply language is decided per question (replyLanguage.ts); it goes last, so it is the last
+// thing Claude reads.
+const VOLATILE_LINES = [/Current local time: [^\n]*/g, /AI CREDITS THIS MONTH: [^\n]*/g, /REPLY LANGUAGE: [^\n]*/g];
 
 /** The stable prompt (cached) first; the lines that change every question after it. */
 function splitSystem(sys: string): Anthropic.TextBlockParam[] {

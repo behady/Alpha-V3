@@ -66,6 +66,8 @@ import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFil
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
 import { stageBooking } from "@/lib/sara/bookingStage.server";
+import { dentistsToCheck, freeDentistsFrom } from "@/lib/sara/bookingDentist";
+import { replyLanguageLine } from "@/lib/sara/replyLanguage";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
 import { cairoNowLine } from "@/lib/sara/cairoNow";
@@ -1114,12 +1116,13 @@ export async function POST(req: Request) {
       {
         name: "suggest_appointment_slots",
         description:
-          "Finds free appointment times on a given date, taking the clinic's opening hours, the dentist's working hours, existing bookings and the treatment's duration into account. USE THIS instead of guessing availability. The result includes a 'basis' section and 'notes'; you MUST repeat any caveat there — especially when clinic hours were never configured, the dentist has no hours on file, or the treatment has no recorded duration — because each of those means the times are partly assumed.",
+          "Finds free appointment times on a given date, taking the clinic's opening hours, the dentist's working hours, existing bookings and the treatment's duration into account. USE THIS instead of guessing availability. The result includes a 'basis' section and 'notes'; you MUST repeat any caveat there — especially when clinic hours were never configured, the dentist has no hours on file, or the treatment has no recorded duration — because each of those means the times are partly assumed. WHO IS FREE: called WITHOUT doctorName, the result also has 'freeDentists' — each dentist who has free times that day, by name, with their first free times — and, when you pass 'time', 'freeAtThatTime' — the dentists free to start a visit then. Use these to answer 'who is free / which dentist is available / مين الدكتور المتاح / مين فاضي' with the dentists' names; never say you cannot see which dentist is free. An empty list means no dentist is free (then).",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
             date: { type: SchemaType.STRING, description: "The date to check (YYYY-MM-DD)" },
-            doctorName: { type: SchemaType.STRING, description: "Optional. Dentist's name; matched against the staff list." },
+            doctorName: { type: SchemaType.STRING, description: "Optional. Dentist's name; matched against the staff list. Leave it out to learn which dentists are free." },
+            time: { type: SchemaType.STRING, description: "Optional. HH:MM, 24-hour (e.g. 21:00 for 9 PM): the time they asked about, to learn which dentists are free then." },
             serviceName: { type: SchemaType.STRING, description: "Optional. Treatment name, used to look up how long it takes." },
             durationMinutes: { type: SchemaType.NUMBER, description: "Optional. Overrides the treatment's duration when the user states one." }
           },
@@ -1176,14 +1179,14 @@ export async function POST(req: Request) {
       {
         name: "book_appointment",
         description:
-          "Prepares a NEW appointment. This does NOT book anything — it shows the user a confirmation card with the patient, day, time and dentist as they will be stored, and a warning when that dentist is already busy. Only their tap books it, and the patient is then told by the clinic's own message. Ask for the dentist and the time if they were not given; never choose them yourself. After calling it, say what you PREPARED and that you need their confirmation. Never say it is booked.",
+          "Prepares a NEW appointment. This does NOT book anything — it shows the user a confirmation card with the patient, day, time and dentist as they will be stored, and a warning when that dentist is already busy. Only their tap books it, and the patient is then told by the clinic's own message. Ask for the time if it was not given; never choose it yourself. The dentist: the one they named. When they say any dentist / أي دكتور / مش فارق / whoever is free, pass doctorName \"General\" — the clinic's General option (no specific dentist), exactly as the booking screen offers it — and do NOT ask for a name again. If no dentist was mentioned at all, ask which dentist and say General (any dentist) is fine too. After calling it, say what you PREPARED and that you need their confirmation. Never say it is booked.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
             patient: { type: SchemaType.STRING, description: "The patient's name, phone number, file number or id. Up to four spellings separated by |." },
             date: { type: SchemaType.STRING, description: "YYYY-MM-DD." },
             time: { type: SchemaType.STRING, description: "hh:mm AM/PM, for example 05:30 PM." },
-            doctorName: { type: SchemaType.STRING, description: "The dentist's name." },
+            doctorName: { type: SchemaType.STRING, description: "The dentist's name, or \"General\" when they do not mind which dentist." },
             durationMinutes: { type: SchemaType.NUMBER, description: "Length in minutes. 30 when not said." },
             treatment: { type: SchemaType.STRING, description: "What the visit is for, e.g. Consultation, Scaling." },
             notes: { type: SchemaType.STRING, description: "Optional note for the desk." },
@@ -1291,6 +1294,11 @@ export async function POST(req: Request) {
 - Say numbers, dates and times the way a person would speak them.`
       : "";
 
+    // The question's language, decided before the prompts so both personas end with it: Haiku
+    // drifted to English after English tool results when the only rule sat deep in the prompt.
+    const answerLang: "ar" | "en" = /[؀-ۿ]/.test(String(prompt || "")) ? "ar" : "en";
+    const replyLanguage = replyLanguageLine(answerLang);
+
     const receptionInstruction = `${RECEPTION_PERSONA}${voiceInstruction}
 
       Current local time: ${currentDate}.
@@ -1300,7 +1308,8 @@ export async function POST(req: Request) {
       CLINIC RULES YOU HAVE BEEN TAUGHT:
       ${userPreferences}
 
-      ${ALPHA_DATABASE_SCHEMAS}`;
+      ${ALPHA_DATABASE_SCHEMAS}
+${replyLanguage}`;
 
     const generalInstruction = `You are Sara (in Arabic: سارة), the assistant built into the Alpha Dental System. You have native read/write/delete access to the entire platform.
       Current local time: ${currentDate}.
@@ -1322,7 +1331,8 @@ export async function POST(req: Request) {
       - When adding a service/procedure, ALWAYS look up the price from the 'services' collection first. Never guess prices.
       
       ${mainChatCards ? `CRITICAL WORKFLOW — APPOINTMENTS AND PAYMENTS (always by preparing, never by doing):
-      - To BOOK: ask for the dentist and the time if they were not given, then call 'book_appointment'. Never db_write an appointment.
+      - To BOOK: ask for the time if it was not given. The dentist is the one they named; when they say any dentist / أي دكتور / مش فارق, use doctorName "General" (the clinic's General option) and never insist on a name. Then call 'book_appointment'. Never db_write an appointment.
+      - "Who is free?" / «مين الدكتور المتاح» / «مين فاضي»: call 'suggest_appointment_slots' WITHOUT doctorName (pass 'time' when they named one) and answer with the dentists' names from 'freeDentists' / 'freeAtThatTime'.
       - To MOVE, CANCEL, CONFIRM, mark ARRIVED or NO-SHOW: find the appointment with 'schedule' or 'patient_file' (they return its appointmentId), then call 'reschedule_appointment' or 'set_appointment_status' with that appointmentId. "Arrived" is the status Checked In. Never db_update an appointment.
       - To record a PAYMENT from a patient: call 'record_payment' with the patient and the amount. Never db_write a payment.
       - Each of these shows the user a confirmation card and does NOTHING until they tap Confirm. Say what you PREPARED and that you need their confirmation. NEVER say it is booked, moved, cancelled, saved, sent or paid. The patient is messaged by the system after the tap; you do not send it.
@@ -1340,7 +1350,8 @@ export async function POST(req: Request) {
       - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'how_to' with the closest topic if that tool is available — its card carries the steps, the lesson video, the article and the on-screen walkthrough, and beats any written description. Call 'start_tutorial' instead only when they ask to be shown on the screen right now. Describe in words only when no topic matches or the tools are absent.
       - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts is not in any tool: give the share earned from 'dentist_shares' and say the paid and still-owed figures are on the Team page, under that person's payouts. Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
       - **BE BRIEF**: Keep your chat responses extremely short, direct, and concise. Do not write long paragraphs.
-      - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}`;
+      - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}
+${replyLanguage}`;
 
     // Reception gets a strict subset. Filtering the declarations rather than hiding them in the
     // prompt matters: a tool the model cannot see is one it cannot call, whatever it is asked.
@@ -1427,7 +1438,6 @@ export async function POST(req: Request) {
     let remindOffer: { date: string; count: number; appointmentIds: string[]; names: string[] } | null = null;
     /** One card never sends more than this many reminders. */
     const REMIND_MAX = 80;
-    const answerLang: "ar" | "en" = /[؀-ۿ]/.test(String(prompt || "")) ? "ar" : "en";
     /**
      * Hands a ready answer's full tables to whoever can show them: the web chat always gets
      * them behind a button; the WhatsApp staff line gets a PDF only when one was asked for,
@@ -1720,7 +1730,11 @@ export async function POST(req: Request) {
                    toolResult = { success: false, error: staged.error, ...(staged.candidates ? { candidates: staged.candidates } : {}), ...(staged.dentists ? { dentists: staged.dentists } : {}) };
                 } else {
                    pendingAction = staged.preview;
-                   toolResult = { ...AWAITING_CONFIRMATION, ...(staged.warnings.length > 0 ? { warningsOnTheCard: staged.warnings } : {}) };
+                   toolResult = {
+                      ...AWAITING_CONFIRMATION,
+                      ...(staged.general ? { dentistOnTheCard: "General — no specific dentist, the booking screen's General option" } : {}),
+                      ...(staged.warnings.length > 0 ? { warningsOnTheCard: staged.warnings } : {}),
+                   };
                 }
              }
           } else if (
@@ -1978,6 +1992,30 @@ export async function POST(req: Request) {
                 doctorResolved: askedDoctor ? Boolean(resolvedDoctorId) : null,
                 serviceResolved: askedService ? Boolean(resolvedServiceId) : null,
              };
+
+             // "Who is free?" The clinic-wide slots above cannot say which dentist, so each dentist's
+             // own free times are worked out with the same calculation, one dentist at a time.
+             const askedTime = String((call.args as any).time || "").trim();
+             if (!askedDoctor || !String(askedDoctor).trim()) {
+                try {
+                   const staffSnap = await adminClinicCollection(clinicId, "staff").limit(500).get();
+                   const dentists = dentistsToCheck(staffSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as { id: string; name?: unknown; role?: string; isDentist?: boolean }));
+                   const perDentist = await Promise.all(dentists.map(async (d) => {
+                      const s = await suggestSlots({
+                         clinicId,
+                         date,
+                         doctorId: d.id,
+                         serviceId: resolvedServiceId,
+                         durationMinutes: Number(durationMinutes) > 0 ? Number(durationMinutes) : null,
+                      });
+                      return { name: String(d.name || "").trim(), slots: s.slots, durationMinutes: s.durationMinutes };
+                   }));
+                   Object.assign(toolResult, freeDentistsFrom(perDentist, askedTime || undefined));
+                } catch (e) {
+                   console.error("[Sara] free dentists failed:", e);
+                   toolResult.freeDentistsError = "Could not work out which dentists are free. Give the clinic's free times above and say the per-dentist list is not available right now.";
+                }
+             }
 
           } else if (call.name === "run_clinic_report") {
              const { metric, groupBy, startDate, endDate } = call.args as any;
