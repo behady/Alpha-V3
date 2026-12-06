@@ -72,12 +72,56 @@ export const FREE_DENTISTS_MAX = 12;
 /** Free times listed per dentist. */
 export const FREE_TIMES_SHOWN = 8;
 
-/** The dentists to check for "who is free": the app's dentists, with a name, in staff order, capped. */
-export function dentistsToCheck<T extends StaffRoleFields & { id: string; name?: unknown }>(staff: readonly T[]): T[] {
-  return staff.filter((s) => String(s.name || "").trim() && isDentistStaff(s)).slice(0, FREE_DENTISTS_MAX);
+/**
+ * Does this person work in the branch on screen? The app's own rule (the dashboard's worksHere):
+ * no branch list means every branch, and no branch on screen means everyone.
+ */
+export function worksInBranch(member: { branchIds?: unknown }, branchId: unknown): boolean {
+  const here = typeof branchId === "string" ? branchId.trim() : "";
+  if (!here) return true;
+  const ids = member.branchIds;
+  return !Array.isArray(ids) || ids.length === 0 || ids.includes(here);
+}
+
+/**
+ * The dentists to check for "who is free": the app's dentists, with a name, who work in the branch
+ * on screen, in staff order, capped (after the branch filter, so a busy other branch cannot crowd
+ * this one out).
+ */
+export function dentistsToCheck<T extends StaffRoleFields & { id: string; name?: unknown }>(staff: readonly T[], branchId?: unknown): T[] {
+  return staff
+    .filter((s) => String(s.name || "").trim() && isDentistStaff(s) && worksInBranch(s, branchId))
+    .slice(0, FREE_DENTISTS_MAX);
+}
+
+/**
+ * The staff id a dentist's name in the slots tool means, or null. Blank names are skipped: an
+ * empty name is contained in every name and used to match whoever was asked for. "General" / any
+ * dentist is nobody in particular, so it resolves to null.
+ */
+export function resolveStaffByName(staff: readonly { id: string; name?: unknown }[], asked: string): string | null {
+  const needle = String(asked || "").trim().toLowerCase();
+  if (!needle || isAnyDentist(needle)) return null;
+  const match = staff.find((s) => {
+    const n = String(s.name || "").trim().toLowerCase();
+    return !!n && (n === needle || n.includes(needle) || needle.includes(n));
+  });
+  return match ? match.id : null;
+}
+
+/** The minute of the day the clock reads in `timeZone` at `now` (0..1439). */
+export function minutesInTimeZone(timeZone: string, now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour12: false, hour: "2-digit", minute: "2-digit" }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return (get("hour") % 24) * 60 + get("minute");
 }
 
 type Slot = { time: string; startMinutes: number; endMinutes: number };
+
+/** Today, a time that has already started cannot be offered: drop slots starting before now. */
+export function slotsFromNow<S extends Slot>(slots: readonly S[], at: { date: string; today: string; nowMinutes: number }): S[] {
+  return at.date === at.today ? slots.filter((s) => s.startMinutes >= at.nowMinutes) : [...slots];
+}
 
 /** "hh:mm AM/PM" or "HH:MM" → minutes from midnight; null when it is not a clock time. */
 function clockMinutes(value: string): number | null {
@@ -108,17 +152,25 @@ function freeAt(slots: readonly Slot[], start: number, length: number): boolean 
   return cursor >= end;
 }
 
-export type FreeDentists = { freeDentists: { name: string; freeTimes: string[] }[]; freeAtThatTime?: string[] };
+export type FreeDentists = { freeDentists: { name: string; freeTimes: string[]; hoursKnown?: boolean }[]; freeAtThatTime?: string[] };
 
 /**
  * Who is free, from each dentist's own free slots (suggestSlots with that dentist). Dentists with
  * no free time are left out. With a clock time, also who can take a visit starting then.
+ * `hoursKnown` false = no working hours on file for that dentist: their times are the clinic's.
  */
-export function freeDentistsFrom(rows: readonly { name: string; slots: readonly Slot[]; durationMinutes: number }[], askedTime?: string): FreeDentists {
+export function freeDentistsFrom(
+  rows: readonly { name: string; slots: readonly Slot[]; durationMinutes: number; hoursKnown?: boolean }[],
+  askedTime?: string,
+): FreeDentists {
   const out: FreeDentists = {
     freeDentists: rows
       .filter((r) => r.slots.length > 0)
-      .map((r) => ({ name: r.name, freeTimes: r.slots.slice(0, FREE_TIMES_SHOWN).map((s) => s.time) })),
+      .map((r) => ({
+        name: r.name,
+        freeTimes: r.slots.slice(0, FREE_TIMES_SHOWN).map((s) => s.time),
+        ...(r.hoursKnown !== undefined ? { hoursKnown: r.hoursKnown } : {}),
+      })),
   };
   const at = askedTime ? clockMinutes(askedTime) : null;
   if (at !== null) out.freeAtThatTime = rows.filter((r) => freeAt(r.slots, at, r.durationMinutes > 0 ? r.durationMinutes : 30)).map((r) => r.name);

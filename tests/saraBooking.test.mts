@@ -17,9 +17,13 @@ import {
   dentistsToCheck,
   freeDentistsFrom,
   isAnyDentist,
+  minutesInTimeZone,
   pickBookingDentist,
+  resolveStaffByName,
+  slotsFromNow,
+  worksInBranch,
 } from "../src/lib/sara/bookingDentist";
-import { replyLanguageLine } from "../src/lib/sara/replyLanguage";
+import { replyLangFor, replyLanguageLine } from "../src/lib/sara/replyLanguage";
 import { saraGenAI } from "../src/lib/sara/saraModel";
 import { doctorFieldFromPicker, GENERAL_DOCTOR_VALUE } from "../src/lib/generalDentist";
 
@@ -112,12 +116,68 @@ ok(!("freeAtThatTime" in freeDentistsFrom(ROWS, "evening")), "a time that is not
 const longVisit = freeDentistsFrom([{ name: "Dr. Mona Adel", slots: [slot(18, 0, 60), slot(18, 30, 60)], durationMinutes: 60 }], "18:30");
 eq(longVisit.freeAtThatTime, ["Dr. Mona Adel"], "uses the visit's own length");
 
+// Fix round 1 — hours on file, past times today, branch, "General" in the slots tool, blank names.
+const withHours = freeDentistsFrom([
+  { name: "Dr. Omar Sherif", slots: [slot(18, 0)], durationMinutes: 30, hoursKnown: true },
+  { name: "Dr. Mona Adel", slots: [slot(18, 0)], durationMinutes: 30, hoursKnown: false },
+]);
+eq(withHours.freeDentists.map((d) => d.hoursKnown), [true, false], "each dentist says whether their working hours are on file");
+
+const TODAY = "2026-12-06";
+eq(slotsFromNow(omarSlots, { date: TODAY, today: TODAY, nowMinutes: 20 * 60 + 10 }).map((s) => s.time), ["08:30 PM", "09:00 PM", "09:30 PM"], "today: times that already started are dropped (8:10 PM now)");
+eq(slotsFromNow(omarSlots, { date: TODAY, today: TODAY, nowMinutes: 20 * 60 + 30 }).map((s) => s.time), ["08:30 PM", "09:00 PM", "09:30 PM"], "a slot starting this very minute stays");
+eq(slotsFromNow(omarSlots, { date: "2026-12-07", today: TODAY, nowMinutes: 23 * 60 }).length, 10, "another day: nothing dropped");
+eq(minutesInTimeZone("Africa/Cairo", new Date("2026-12-06T18:10:00Z")), 20 * 60 + 10, "Cairo clock minutes (UTC+2 in December)");
+eq(minutesInTimeZone("Africa/Cairo", new Date("2026-12-05T22:05:00Z")), 5, "just after midnight in Cairo is minute 5, not 24:05");
+
+ok(worksInBranch({ branchIds: ["b1", "b2"] }, "b1"), "a dentist listed for the branch works there");
+ok(!worksInBranch({ branchIds: ["b2"] }, "b1"), "a dentist limited to another branch does not");
+ok(worksInBranch({ branchIds: [] }, "b1") && worksInBranch({}, "b1"), "no branch list = every branch");
+ok(worksInBranch({ branchIds: ["b2"] }, "") && worksInBranch({ branchIds: ["b2"] }, undefined), "no branch on screen = everyone");
+const branchStaff = [
+  { id: "a", name: "Dr. A", role: "Dentist", branchIds: ["b2"] },
+  { id: "b", name: "Dr. B", role: "Dentist", branchIds: ["b1"] },
+  { id: "c", name: "Dr. C", role: "Dentist" },
+];
+eq(dentistsToCheck(branchStaff, "b1").map((d) => d.id), ["b", "c"], "who-is-free checks only dentists who work in the branch on screen");
+eq(dentistsToCheck(branchStaff).map((d) => d.id), ["a", "b", "c"], "no branch: all dentists");
+const manyElsewhere = [...Array.from({ length: 12 }, (_, i) => ({ id: `x${i}`, name: `Dr. X${i}`, role: "Dentist", branchIds: ["b2"] })), { id: "here", name: "Dr. Here", role: "Dentist", branchIds: ["b1"] }];
+eq(dentistsToCheck(manyElsewhere, "b1").map((d) => d.id), ["here"], "the branch filter runs before the cap of 12");
+
+const NAMED = [{ id: "blank", name: "" }, { id: "omar", name: "Dr. Omar Sherif" }, { id: "mona", name: "Dr. Mona Adel" }];
+eq(resolveStaffByName(NAMED, "Omar"), "omar", "a name resolves to that dentist");
+eq(resolveStaffByName(NAMED, "Khaled"), null, "a blank staff name no longer matches every name");
+eq(resolveStaffByName(NAMED, "General"), null, "General is not a staff member");
+eq(resolveStaffByName(NAMED, "أي دكتور"), null, "nor is any dentist");
+
 // --- 3. Reply language -----------------------------------------------------------------------------
 const ar = replyLanguageLine("ar");
-ok(/^REPLY LANGUAGE: Arabic/.test(ar) && ar.includes("Egyptian") && /Arabic letters only/.test(ar) && /tool results are in English/.test(ar), `Arabic line: ${ar}`);
+ok(/^REPLY LANGUAGE: Arabic/.test(ar) && ar.includes("Egyptian") && /tool results are in English/.test(ar), `Arabic line: ${ar}`);
+ok(!/letters only/i.test(ar), "no 'Arabic letters only': names stay as written");
+ok(/Keep names, numbers, times and codes exactly as written/.test(ar), "names, numbers, times and codes are kept as written");
 const en = replyLanguageLine("en");
-ok(/^REPLY LANGUAGE: English/.test(en), `English line: ${en}`);
+ok(/^REPLY LANGUAGE: English/.test(en) && /Keep names, numbers, times and codes exactly as written/.test(en), `English line: ${en}`);
 ok(!ar.includes("\n") && !en.includes("\n"), "one line each, so the volatile split takes all of it");
+ok(replyLanguageLine(null) === "", "no language decided: no line at all");
+
+// Which language: the letters decide, majority wins; a question with no letters looks back.
+eq(replyLangFor("مين الدكتور المتاح", []), "ar", "an Arabic question");
+eq(replyLangFor("who is free today?", []), "en", "an English question");
+eq(replyLangFor("Book أحمد at 5 PM", []), "en", "mostly English with an Arabic name: English");
+eq(replyLangFor("احجز Omar الساعة ٥", []), "ar", "mostly Arabic with an English name: Arabic");
+const AR_CHAT = [
+  { role: "user", content: "هو اجزي موعد انهارده الساعه ٩م" },
+  { role: "assistant", content: "Which dentist?" },
+];
+eq(replyLangFor("5", AR_CHAT), "ar", "a bare number mid-Arabic chat stays Arabic");
+eq(replyLangFor("17:00", AR_CHAT), "ar", "a bare time stays Arabic");
+eq(replyLangFor("ok", AR_CHAT), "ar", "a two-letter \"ok\" is too short to decide: the chat stays Arabic");
+eq(replyLangFor("ok", []), "en", "\"ok\" with nothing before it: English");
+eq(replyLangFor("okay thanks", AR_CHAT), "en", "a real English sentence decides on its own");
+eq(replyLangFor("٥", [{ role: "user", parts: [{ text: "book Mona at 5" }] }, { role: "model", parts: [{ text: "تمام" }] }]), "en", "the last USER turn with letters decides, not Sara's own reply");
+eq(replyLangFor("5", [{ role: "user", content: "123" }]), null, "no letters anywhere: no line");
+eq(replyLangFor("", undefined), null, "nothing at all: no line");
+eq(replyLangFor("ab اب", []), null, "a tie with no history: no line");
 
 type Rec = Record<string, any>;
 await (async () => {

@@ -66,8 +66,8 @@ import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFil
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
 import { stageBooking } from "@/lib/sara/bookingStage.server";
-import { dentistsToCheck, freeDentistsFrom } from "@/lib/sara/bookingDentist";
-import { replyLanguageLine } from "@/lib/sara/replyLanguage";
+import { dentistsToCheck, freeDentistsFrom, isAnyDentist, minutesInTimeZone, resolveStaffByName, slotsFromNow } from "@/lib/sara/bookingDentist";
+import { replyLangFor, replyLanguageLine } from "@/lib/sara/replyLanguage";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
 import { cairoNowLine } from "@/lib/sara/cairoNow";
@@ -1116,7 +1116,7 @@ export async function POST(req: Request) {
       {
         name: "suggest_appointment_slots",
         description:
-          "Finds free appointment times on a given date, taking the clinic's opening hours, the dentist's working hours, existing bookings and the treatment's duration into account. USE THIS instead of guessing availability. The result includes a 'basis' section and 'notes'; you MUST repeat any caveat there — especially when clinic hours were never configured, the dentist has no hours on file, or the treatment has no recorded duration — because each of those means the times are partly assumed. WHO IS FREE: called WITHOUT doctorName, the result also has 'freeDentists' — each dentist who has free times that day, by name, with their first free times — and, when you pass 'time', 'freeAtThatTime' — the dentists free to start a visit then. Use these to answer 'who is free / which dentist is available / مين الدكتور المتاح / مين فاضي' with the dentists' names; never say you cannot see which dentist is free. An empty list means no dentist is free (then).",
+          "Finds free appointment times on a given date, taking the clinic's opening hours, the dentist's working hours, existing bookings and the treatment's duration into account. USE THIS instead of guessing availability. The result includes a 'basis' section and 'notes'; you MUST repeat any caveat there — especially when clinic hours were never configured, the dentist has no hours on file, or the treatment has no recorded duration — because each of those means the times are partly assumed. WHO IS FREE: called WITHOUT doctorName, the result also has 'freeDentists' — each dentist who has free times that day, by name, with their first free times — and, when you pass 'time', 'freeAtThatTime' — the dentists free to start a visit then. Use these to answer 'who is free / which dentist is available / مين الدكتور المتاح / مين فاضي' with the dentists' names; never say you cannot see which dentist is free. An empty list means no dentist is free (then). Only dentists working in the branch on screen are listed, and for today only times still ahead. A dentist with hoursKnown false has no working hours on file: say their times are the clinic's hours, so they may not be in. \"General\" or any dentist as doctorName counts as no dentist.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
@@ -1294,10 +1294,12 @@ export async function POST(req: Request) {
 - Say numbers, dates and times the way a person would speak them.`
       : "";
 
-    // The question's language, decided before the prompts so both personas end with it: Haiku
-    // drifted to English after English tool results when the only rule sat deep in the prompt.
+    // The question's language for PDFs and ready answers (unchanged rule).
     const answerLang: "ar" | "en" = /[؀-ۿ]/.test(String(prompt || "")) ? "ar" : "en";
-    const replyLanguage = replyLanguageLine(answerLang);
+    // The reply-language line, at the end of both personas: Haiku drifted to English after English
+    // tool results when the only rule sat deep in the prompt. Decided by the letters, majority wins;
+    // a "5" or "17:00" follows the person's last message with words; nothing decisive → no line.
+    const replyLanguage = replyLanguageLine(replyLangFor(prompt, history));
 
     const receptionInstruction = `${RECEPTION_PERSONA}${voiceInstruction}
 
@@ -1956,15 +1958,13 @@ ${replyLanguage}`;
 
              // The user says a name; the scheduler needs an id. Resolved here rather than making
              // the model chain a db_read and risk it inventing an id that looks plausible.
+             // "General" / any dentist names nobody: treated as no dentist, so the answer says who is free.
+             const namedDoctor = askedDoctor && String(askedDoctor).trim() && !isAnyDentist(String(askedDoctor)) ? String(askedDoctor).trim() : "";
              let resolvedDoctorId: string | null = null;
-             if (askedDoctor && String(askedDoctor).trim()) {
-                const needle = String(askedDoctor).trim().toLowerCase();
+             if (namedDoctor) {
                 const staffSnap = await adminClinicCollection(clinicId, "staff").limit(500).get();
-                const match = staffSnap.docs.find((d) => {
-                   const n = String((d.data() || {}).name || "").toLowerCase();
-                   return n === needle || n.includes(needle) || needle.includes(n);
-                });
-                resolvedDoctorId = match ? match.id : null;
+                // Blank staff names are skipped: "" is inside every name and used to match anyone.
+                resolvedDoctorId = resolveStaffByName(staffSnap.docs.map((d) => ({ id: d.id, name: (d.data() || {}).name })), namedDoctor);
              }
 
              let resolvedServiceId: string | null = null;
@@ -1989,17 +1989,23 @@ ${replyLanguage}`;
                 suggestion,
                 // Said plainly so the model does not quietly present clinic-wide availability as
                 // that specific dentist's.
-                doctorResolved: askedDoctor ? Boolean(resolvedDoctorId) : null,
+                doctorResolved: namedDoctor ? Boolean(resolvedDoctorId) : null,
                 serviceResolved: askedService ? Boolean(resolvedServiceId) : null,
              };
 
              // "Who is free?" The clinic-wide slots above cannot say which dentist, so each dentist's
-             // own free times are worked out with the same calculation, one dentist at a time.
+             // own free times are worked out with the same calculation, one dentist at a time — only
+             // dentists who work in the branch on screen, and today only times still ahead.
              const askedTime = String((call.args as any).time || "").trim();
-             if (!askedDoctor || !String(askedDoctor).trim()) {
+             if (!namedDoctor) {
                 try {
+                   const timeZone = clinicTimeZone();
+                   const now = { date: String(date || ""), today: ymdInTimeZone(timeZone), nowMinutes: minutesInTimeZone(timeZone) };
                    const staffSnap = await adminClinicCollection(clinicId, "staff").limit(500).get();
-                   const dentists = dentistsToCheck(staffSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as { id: string; name?: unknown; role?: string; isDentist?: boolean }));
+                   const dentists = dentistsToCheck(
+                      staffSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as { id: string; name?: unknown; role?: string; isDentist?: boolean; branchIds?: string[] }),
+                      body.branchId,
+                   );
                    const perDentist = await Promise.all(dentists.map(async (d) => {
                       const s = await suggestSlots({
                          clinicId,
@@ -2008,7 +2014,7 @@ ${replyLanguage}`;
                          serviceId: resolvedServiceId,
                          durationMinutes: Number(durationMinutes) > 0 ? Number(durationMinutes) : null,
                       });
-                      return { name: String(d.name || "").trim(), slots: s.slots, durationMinutes: s.durationMinutes };
+                      return { name: String(d.name || "").trim(), slots: slotsFromNow(s.slots, now), durationMinutes: s.durationMinutes, hoursKnown: s.basis.doctorHoursKnown };
                    }));
                    Object.assign(toolResult, freeDentistsFrom(perDentist, askedTime || undefined));
                 } catch (e) {
