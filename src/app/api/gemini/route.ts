@@ -1,7 +1,8 @@
 import { reportServerError } from "@/lib/server/reportError";
 // src/app/api/gemini/route.ts
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
+import { SchemaType } from "@google/generative-ai";
+import { saraGenAI, saraModelMode } from "@/lib/sara/saraModel";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { sendWhatsApp } from "@/lib/whatsapp";
@@ -85,8 +86,9 @@ import {
  * at access time, so this list can only ever address the caller's own tenant.
  */
 /**
- * The model this route talks to, in one place so the usage log records the same name that was
- * actually called.
+ * The Google model this route talks to. Sara answers on Claude Haiku first (saraGenAI) and uses
+ * this model as the per-question backup, or alone when SARA_MODEL=gemini. The usage log records
+ * whichever model answered last (`model.lastServedModel`), not this name.
  *
  * `-latest` is a moving alias: Google reassigns it to each new Flash release, which changes both
  * behaviour and per-token price without anything being deployed here. Pin it to a dated version
@@ -339,7 +341,9 @@ export async function POST(req: Request) {
     const apiKey = process.env.GEMINI_API_KEY || "";
     if (!apiKey) throw new Error("GEMINI_API_KEY is missing.");
 
-    const genAI = new GoogleGenerativeAI(apiKey);
+    // Claude Haiku answers; Google (CHAT_MODEL) takes over for the rest of a question if Claude
+    // fails. SARA_MODEL=gemini puts Sara back on Google only.
+    const genAI = saraGenAI({ mode: saraModelMode(process.env.SARA_MODEL), geminiKey: apiKey, claudeKey: process.env.ANTHROPIC_KEY_SARA });
     const db = adminDb();
     const body = await req.json();
 
@@ -1451,6 +1455,8 @@ export async function POST(req: Request) {
      * way. Every exit of this route goes through here so the log has no blind spots.
      */
     const finishTurn = async (opts: { noAnswer?: boolean; deepOffered?: boolean } = {}) => {
+      // Both logs below (credit usage, question log) record the model that answered last.
+      meter.model = model.lastServedModel;
       if (!opts.noAnswer) await chargeCredits?.();
       await logSaraQuestion({
         clinicId,
