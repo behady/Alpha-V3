@@ -66,7 +66,7 @@ import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFil
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
 import { stageBooking } from "@/lib/sara/bookingStage.server";
-import { dentistsToCheck, freeDentistsFrom, isAnyDentist, messageDoctor, minutesInTimeZone, resolveStaffByName, slotsFromNow, withGeneralDentist } from "@/lib/sara/bookingDentist";
+import { dentistsToCheck, freeDentistsFrom, isAnyDentist, messageDoctor, minutesInTimeZone, rescheduleDentist, resolveStaffByName, slotsFromNow, withGeneralDentist } from "@/lib/sara/bookingDentist";
 import { replyLangFor, replyLanguageLine } from "@/lib/sara/replyLanguage";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
@@ -1220,7 +1220,7 @@ export async function POST(req: Request) {
             date: { type: SchemaType.STRING, description: "New date, YYYY-MM-DD. Omit to keep the current date." },
             time: { type: SchemaType.STRING, description: "New time, strictly hh:mm AM/PM with a leading zero. Omit to keep the current time." },
             durationMinutes: { type: SchemaType.NUMBER, description: "Optional new length in minutes." },
-            doctorName: { type: SchemaType.STRING, description: "Optional new dentist's display name." },
+            doctorName: { type: SchemaType.STRING, description: "Optional new dentist's display name, or \"General\" when they say any dentist / أي دكتور. Omit to keep the current dentist." },
             appointmentId: { type: SchemaType.STRING, description: "In the main chat only: the appointment's id, from `schedule` or `patient_file`. Not needed when an appointment is open on screen." },
           },
           required: [],
@@ -1819,7 +1819,8 @@ ${replyLanguage}`;
                 // Stored the one way the calendar stores it, whatever the model wrote ("5 pm", "17:00").
                 if (time) updates.time = normalizeTimeKey(String(time));
                 if (Number(durationMinutes) > 0) updates.duration = Number(durationMinutes);
-                if (doctorName) updates.doctor = String(doctorName).trim();
+                // "Any dentist" stages the booking screen's General (doctor ""); no dentist asked = no change.
+                Object.assign(updates, rescheduleDentist(doctorName));
 
                 if (Object.keys(updates).length === 0) {
                    toolResult = { success: false, error: "Give at least a new date, time, duration or dentist." };

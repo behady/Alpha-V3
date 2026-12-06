@@ -63,6 +63,36 @@ export function messageDoctor(doctor: unknown): string {
   return isAnyDentist(d) ? "" : d;
 }
 
+/**
+ * The dentist part of a reschedule card. "Any dentist" stages General (doctor ""); a real name as
+ * given; nothing asked → no dentist change at all (a move never clears the dentist).
+ */
+export function rescheduleDentist(doctorName: unknown): { doctor?: string } {
+  const d = String(doctorName ?? "").trim();
+  if (!d) return {};
+  return { doctor: isAnyDentist(d) ? "" : d };
+}
+
+/**
+ * The dentist a rescheduled appointment is stored with, on approval. A staged "" or any-dentist
+ * phrase is General: doctor "" and doctorId null, so the old dentist is not paid for a visit that
+ * is no longer theirs. A real name is applied as before (name changes, id kept); no dentist in
+ * the move keeps the current dentist and id.
+ */
+export function rescheduledDentist(updates: Record<string, unknown>, current: { doctor?: unknown; doctorId?: unknown }): { doctor: string; doctorId: string | null } {
+  const currentId = typeof current.doctorId === "string" && current.doctorId ? current.doctorId : null;
+  if (updates.doctor === undefined || updates.doctor === null) return { doctor: String(current.doctor ?? ""), doctorId: currentId };
+  const d = String(updates.doctor).trim();
+  if (!d || isAnyDentist(d)) return { doctor: "", doctorId: null };
+  return { doctor: d, doctorId: currentId };
+}
+
+/** How a stored dentist reads on a change card: an empty dentist is the General option. */
+export function dentistDisplay(doctor: unknown): string {
+  const d = String(doctor ?? "").trim();
+  return d || GENERAL_DENTIST_ARG;
+}
+
 export type StaffLite = { id: string; name: string; role: string; isDentist?: boolean };
 
 export type BookingDentist =

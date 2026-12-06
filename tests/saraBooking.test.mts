@@ -21,6 +21,9 @@ import {
   minutesInTimeZone,
   pickBookingDentist,
   withGeneralDentist,
+  dentistDisplay,
+  rescheduleDentist,
+  rescheduledDentist,
   resolveStaffByName,
   slotsFromNow,
   worksInBranch,
@@ -218,5 +221,28 @@ eq(rest, BASE, "every other field is kept as given");
 eq(messageDoctor("أي دكتور"), "", "the patient's template gets no 'أي دكتور' as the dentist (it prints —, as the booking screen's General does)");
 eq(messageDoctor("General"), "", "nor 'General'");
 eq(messageDoctor("Dr. Omar Sherif"), "Dr. Omar Sherif", "a real dentist is named in the message");
+
+// --- 5. Fix round 3: reschedule_appointment to "any dentist" (main chat + reception panel) -------
+// Staging: what goes on the card's updates.
+for (const said of ["any dentist", "أي دكتور", "General", "عام"]) {
+  eq(rescheduleDentist(said), { doctor: "" }, `reschedule to "${said}": the card stages General (doctor "")`);
+}
+eq(rescheduleDentist("Dr. Mona Adel"), { doctor: "Dr. Mona Adel" }, "reschedule to a real dentist: staged as before");
+eq(rescheduleDentist(" Dr. Mona Adel "), { doctor: "Dr. Mona Adel" }, "trimmed as before");
+eq(rescheduleDentist(undefined), {}, "no dentist asked: no dentist change on the card");
+eq(rescheduleDentist("  "), {}, "a blank dentist is no change, never a clear");
+eq(dentistDisplay(""), "General", "the card shows an empty dentist as General (the Arabic card shows عام)");
+eq(dentistDisplay("Dr. Omar Sherif"), "Dr. Omar Sherif", "a real dentist shows its name");
+
+// Applying: what is stored on approval (second safety layer, also reads old staged payloads).
+const CURRENT = { doctor: "Dr. Omar Sherif", doctorId: "omar" };
+for (const staged of ["", "any dentist", "أي دكتور", "General"]) {
+  eq(rescheduledDentist({ doctor: staged }, CURRENT), { doctor: "", doctorId: null }, `apply "${staged}": General — no name, and Omar's id is dropped so he is not paid for it`);
+}
+eq(rescheduledDentist({ doctor: "Dr. Mona Adel" }, CURRENT), { doctor: "Dr. Mona Adel", doctorId: "omar" }, "a real dentist name works as before (name changes; the id handling is unchanged)");
+eq(rescheduledDentist({}, CURRENT), { doctor: "Dr. Omar Sherif", doctorId: "omar" }, "no dentist in the move: the current dentist and id are kept");
+eq(rescheduledDentist({ date: "2026-12-07" }, CURRENT), { doctor: "Dr. Omar Sherif", doctorId: "omar" }, "a date-only move keeps the dentist");
+eq(rescheduledDentist({}, {}), { doctor: "", doctorId: null }, "an appointment that had no dentist stays General");
+eq(messageDoctor(rescheduledDentist({ doctor: "أي دكتور" }, CURRENT).doctor) || "—", "—", "the patient's 'moved' message prints — for General");
 
 console.log(`sara-booking: ${checks} checks passed`);

@@ -7,6 +7,7 @@ import { sendWhatsApp } from "@/lib/whatsapp";
 import { applyPatientOptOutFooter, resolveWhatsappDeliveryMode } from "@/lib/whatsappDelivery";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { isFullAccessRole } from "@/lib/permissions";
+import { dentistDisplay, messageDoctor, rescheduledDentist } from "@/lib/sara/bookingDentist";
 import {
   type PatientMessageOutcome,
   sendAppointmentPatientMessage,
@@ -154,6 +155,8 @@ const APPOINTMENT_FIELD_LABELS: Record<string, string> = {
 };
 
 function displayValue(field: string, value: unknown): string {
+  // An empty dentist is the booking screen's General option, not a missing value.
+  if (field === "doctor") return dentistDisplay(value);
   if (value === undefined || value === null || value === "") return "—";
   if (field === "duration") return `${value} min`;
   return String(value);
@@ -184,7 +187,8 @@ export async function createPendingAppointmentUpdate(args: {
   const changes: PendingChange[] = [];
   const effective: Record<string, string | number> = {};
   for (const [field, value] of Object.entries(updates)) {
-    if (value === undefined || value === null || value === "") continue;
+    // doctor "" is a real choice — General (no specific dentist) — not an empty field to skip.
+    if (value === undefined || value === null || (value === "" && field !== "doctor")) continue;
     if (String(data[field] ?? "") === String(value)) continue;
     changes.push({
       label: APPOINTMENT_FIELD_LABELS[field] || field,
@@ -581,6 +585,9 @@ export async function resolvePendingAiAction(args: {
 
     const dateChanging = updates.date !== undefined && String(current.date ?? "") !== String(updates.date);
     const timeChanging = updates.time !== undefined && String(current.time ?? "") !== String(updates.time);
+    // Second safety layer: a staged dentist of "" or an any-dentist phrase is General (doctor "",
+    // doctorId null). No dentist in the move keeps the current one.
+    const toGeneral = updates.doctor !== undefined && rescheduledDentist(updates, current).doctor === "";
 
     /*
      * A date/time move keeps the OLD document exactly where it is — still on its original day,
@@ -613,8 +620,10 @@ export async function resolvePendingAiAction(args: {
         patientId: current.patientId ?? null,
         patientName: current.patientName ?? null,
         treatment: current.treatment ?? "",
-        doctor: updates.doctor ?? current.doctor ?? "",
-        doctorId: current.doctorId ?? null,
+        // A move to General (any dentist) stores no name and no id, so the old dentist is not paid
+        // for it; otherwise exactly as before.
+        doctor: toGeneral ? "" : updates.doctor ?? current.doctor ?? "",
+        doctorId: toGeneral ? null : current.doctorId ?? null,
         date: toDate,
         time: toTime,
         duration: updates.duration ?? current.duration ?? 30,
@@ -680,7 +689,8 @@ export async function resolvePendingAiAction(args: {
           template: "edit",
           date: toDate,
           time: toTime,
-          doctor: String(updates.doctor ?? current.doctor ?? ""),
+          // General prints "—" in the template, as the booking screen's General does.
+          doctor: messageDoctor(String(newAppointment.doctor ?? "")),
         })
       );
 
@@ -697,6 +707,8 @@ export async function resolvePendingAiAction(args: {
 
     const updatePayload: Record<string, unknown> = {
       ...updates,
+      // Handed to General: no name and no id, so the old dentist is not paid for the visit.
+      ...(toGeneral ? { doctor: "", doctorId: null } : {}),
       modifiedBy: `${userName || "Alpha AI"} (via assistant)`,
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -760,7 +772,7 @@ export async function resolvePendingAiAction(args: {
           template: "cancel",
           date: String(current.date ?? ""),
           time: String(current.time ?? ""),
-          doctor: String(updates.doctor ?? current.doctor ?? ""),
+          doctor: messageDoctor(toGeneral ? "" : String(updates.doctor ?? current.doctor ?? "")),
         })
       );
     } else if (doctorChanged) {
@@ -771,7 +783,8 @@ export async function resolvePendingAiAction(args: {
           template: "edit",
           date: String(current.date ?? ""),
           time: String(current.time ?? ""),
-          doctor: String(updates.doctor),
+          // General prints "—" in the template, as the booking screen's General does.
+          doctor: messageDoctor(toGeneral ? "" : String(updates.doctor)),
         })
       );
     }
