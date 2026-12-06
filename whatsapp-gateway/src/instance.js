@@ -189,6 +189,11 @@ export class Instance {
       if (raw?.daily) this.daily = raw.daily;
       if (raw?.connectedAt) this.connectedAt = raw.connectedAt;
       if (raw?.lastInboundAt) this.lastInboundAt = raw.lastInboundAt;
+      // Saved number: the line was down when the gateway stopped, since then. Saved null: it was
+      // open, so it is down only since this boot. Not saved at all (state from before this field
+      // existed): the last time it was connected is the best guess.
+      if (typeof raw?.downSince === "number") this.downSince = raw.downSince;
+      else if (raw && !("downSince" in raw) && raw.connectedAt) this.downSince = raw.connectedAt;
       if (raw?.firstConnectedAt) this.meta.firstConnectedAt = raw.firstConnectedAt;
     } catch {
       /* first run */
@@ -204,6 +209,7 @@ export class Instance {
         connectedAt: this.connectedAt,
         firstConnectedAt: this.meta.firstConnectedAt,
         lastInboundAt: this.lastInboundAt,
+        downSince: this.downSince,
       })
     );
     this.contactsDirty = false;
@@ -295,7 +301,10 @@ export class Instance {
       const code = lastDisconnect?.error?.output?.statusCode;
       const reason = lastDisconnect?.error?.message || "closed";
       this.lastError = reason;
-      if (this.downSince == null) this.downSince = Date.now();
+      if (this.downSince == null) {
+        this.downSince = Date.now();
+        this.#touchState();
+      }
       const dead = this.sock;
       this.sock = null;
       // Let Baileys finish its own close handling, then take the old socket down for good.
@@ -765,6 +774,9 @@ export class Instance {
       connectedAt: this.connectedAt,
       downSince: this.downSince,
       lastInboundAt: this.lastInboundAt,
+      // How many different chats wrote in over the last week: tells a busy line, where hours of
+      // silence mean something is wrong, from a quiet one where they do not.
+      inboundChats7d: Object.values(this.contacts.inbound).filter((t) => now.getTime() - t < 7 * 86_400_000).length,
       reconnectAttempt: this.reconnectAttempt,
       waVersion: this.waVersion,
       firstConnectedAt: this.meta.firstConnectedAt || null,
