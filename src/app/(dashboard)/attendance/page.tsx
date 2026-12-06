@@ -214,7 +214,9 @@ export default function AttendancePage() {
                 unsubStaff = onSnapshot(getClinicDoc("staff", staffDocId), (snap) => {
                     if (snap.exists()) { setMyProfile({ id: snap.id, ...snap.data() }); setProfileStatus("found"); }
                     else { setMyProfile(null); setProfileStatus("missing"); }
-                }, () => { setMyProfile(null); setProfileStatus("error"); });
+                // A listener that fails after the profile already arrived keeps it: the punch
+                // re-reads the staff row anyway, and clocking in must work exactly as before.
+                }, () => { setProfileStatus((s) => (s === "found" ? s : "error")); });
             } else { setMyProfile(null); setProfileStatus("missing"); }
         } catch (error) {
             if (cancelled) return;
