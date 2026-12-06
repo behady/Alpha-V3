@@ -51,6 +51,8 @@ jobs:
         run: npm run --silent test:ledger
       - name: Assistant ready answers (read policy, limits, money, debts, digest)
         run: npm run --silent test:sara
+      - name: Assistant on Claude Haiku (spelled-out date)
+        run: npm run --silent test:sara-haiku
       - name: Delete policy
         run: npm run --silent test:delete
       - name: Payment repair classifier

@@ -67,6 +67,7 @@ import { runSaraReport } from "@/lib/sara/reportRunner.server";
 import { stageBooking } from "@/lib/sara/bookingStage.server";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
+import { cairoNowLine } from "@/lib/sara/cairoNow";
 import type { Clinic } from "@/types/saas";
 import {
   AI_WRITABLE_COLLECTIONS,
@@ -343,7 +344,7 @@ export async function POST(req: Request) {
     const body = await req.json();
 
     const { prompt, image, history, userName, systemInstruction, clinicId } = body;
-    const currentDate = new Date().toLocaleString("en-US", { timeZone: "Africa/Cairo" });
+    const currentDate = cairoNowLine(new Date());
 
     // The appointment-panel receptionist. Same endpoint so the credit meter, plan gate and tool
     // execution stay in one place; a narrower persona, tool set and read allowlist.
