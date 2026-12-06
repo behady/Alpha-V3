@@ -66,7 +66,7 @@ import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFil
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
 import { stageBooking } from "@/lib/sara/bookingStage.server";
-import { dentistsToCheck, freeDentistsFrom, isAnyDentist, minutesInTimeZone, resolveStaffByName, slotsFromNow } from "@/lib/sara/bookingDentist";
+import { dentistsToCheck, freeDentistsFrom, isAnyDentist, messageDoctor, minutesInTimeZone, resolveStaffByName, slotsFromNow, withGeneralDentist } from "@/lib/sara/bookingDentist";
 import { replyLangFor, replyLanguageLine } from "@/lib/sara/replyLanguage";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
@@ -1340,7 +1340,7 @@ ${replyLanguage}`;
       - Each of these shows the user a confirmation card and does NOTHING until they tap Confirm. Say what you PREPARED and that you need their confirmation. NEVER say it is booked, moved, cancelled, saved, sent or paid. The patient is messaged by the system after the tap; you do not send it.
       - If several appointments could be meant, list them (date, time, dentist) and ask which one.
       ` : `CRITICAL WORKFLOW — BOOKING AN APPOINTMENT:
-      1. You MUST ask the user for the preferred Doctor and the Duration of the appointment if they don't specify them. Do NOT assume a doctor or duration.
+      1. You MUST ask the user for the preferred Doctor and the Duration of the appointment if they don't specify them. Do NOT assume a doctor or duration. When they say any dentist / أي دكتور / مش فارق, that IS the answer: write doctor "General" (the system stores the clinic's General option) and do not ask for a name again.
       2. Use db_write to create the appointment in the 'appointments' collection.
       3. You MUST immediately use the 'trigger_whatsapp_appointment' tool to send the official automated confirmation message to the patient (type: 'new'). Do not use raw messages.
       `}
@@ -1550,7 +1550,9 @@ ${replyLanguage}`;
              const col = (call.args as any).collection;
              assertCollectionAllowed(col, "write", readableCollections);
              assertWritePermission(col, "create", authz.role, authz.permissions);
-             const data = JSON.parse((call.args as any).dataJson);
+             // "Any dentist" on an appointment is the booking screen's General (doctor "", doctorId
+             // null), mapped here on the server: the WhatsApp staff line books through this write.
+             const data = withGeneralDentist(String(col), JSON.parse((call.args as any).dataJson));
 
              // In the main chat these two are prepared on a card, never written from here.
              if (mainChatCards && (col === "appointments" || (col === "ledger" && String(data?.type || "") === "payment"))) {
@@ -1615,7 +1617,8 @@ ${replyLanguage}`;
                });
                continue;
              }
-             const data = JSON.parse((call.args as any).dataJson);
+             // Moving a visit to "any dentist" stores General, as on db_write above.
+             const data = withGeneralDentist(String(col), JSON.parse((call.args as any).dataJson));
 
              if (data.duration) data.duration = Number(data.duration);
              if (data.cost) data.cost = Number(data.cost);
@@ -1914,7 +1917,8 @@ ${replyLanguage}`;
                          const merged = mergeWhatsAppTemplate(tplText, {
                             patient_name: patient.name || "Patient",
                             clinic_name: String(clinicRecord?.name || "").trim() || "the clinic",
-                            doctor: doctor || "—",
+                            // "Any dentist" names nobody: — as for the booking screen's General.
+                            doctor: messageDoctor(doctor) || "—",
                             date: date || "—",
                             time: time || "—",
                             google_link: "—"

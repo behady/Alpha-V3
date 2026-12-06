@@ -42,6 +42,27 @@ export function isAnyDentist(asked: string): boolean {
   return f !== "" && ANY_DENTIST.has(f);
 }
 
+/**
+ * An appointment the assistant writes directly (db_write / db_update — the WhatsApp staff line's
+ * path) with "any dentist" as its dentist is stored as the booking screen's General: doctor ""
+ * and doctorId null. Never the words "General", «عام» or «أي دكتور» as a dentist's name, which
+ * no screen would recognise as General and which would group as a dentist of its own.
+ * Appointments only, and only doctor/doctorId; everything else is returned as given.
+ */
+export function withGeneralDentist<T extends Record<string, unknown>>(collection: string, data: T): T & { doctorId?: unknown } {
+  if (collection !== "appointments" || !data || typeof data !== "object") return data;
+  const doctor = typeof data.doctor === "string" ? data.doctor : null;
+  const doctorId = typeof data.doctorId === "string" ? data.doctorId : null;
+  const general = (doctor !== null && isAnyDentist(doctor)) || (doctorId !== null && isAnyDentist(doctorId));
+  return general ? { ...data, doctor: "", doctorId: null } : data;
+}
+
+/** The dentist named in the patient's template: nobody for "any dentist" (the template prints —). */
+export function messageDoctor(doctor: unknown): string {
+  const d = String(doctor ?? "").trim();
+  return isAnyDentist(d) ? "" : d;
+}
+
 export type StaffLite = { id: string; name: string; role: string; isDentist?: boolean };
 
 export type BookingDentist =

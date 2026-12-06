@@ -17,8 +17,10 @@ import {
   dentistsToCheck,
   freeDentistsFrom,
   isAnyDentist,
+  messageDoctor,
   minutesInTimeZone,
   pickBookingDentist,
+  withGeneralDentist,
   resolveStaffByName,
   slotsFromNow,
   worksInBranch,
@@ -193,5 +195,28 @@ await (async () => {
   ok(blocks[1].text.includes(ar), `the language line rides in the uncached block: ${blocks[1].text}`);
   ok(blocks[1].text.trimEnd().endsWith(ar), "and it is the last thing Claude reads in the system prompt");
 })();
+
+// --- 4. Fix round 2: the WhatsApp staff line books with db_write, written straight away ----------
+// The server maps "any dentist" to the booking screen's General before the write: doctor "",
+// doctorId null. Appointments only, doctor and doctorId only.
+const BASE = { patientId: "p1", patientName: "Mariam", date: "2026-12-06", time: "09:00 PM", treatment: "Root canal", duration: 30 };
+for (const said of ["أي دكتور", "General", "general", "عام", "any dentist", "مش فارق"]) {
+  const out = withGeneralDentist("appointments", { ...BASE, doctor: said });
+  eq({ doctor: out.doctor, doctorId: out.doctorId }, { doctor: "", doctorId: null }, `staff line, "${said}": stored as General (doctor "", doctorId null)`);
+  ok(!/general|عام|دكتور|any/i.test(String(out.doctor)), `the text "${said}" is never stored as the dentist`);
+}
+eq(withGeneralDentist("appointments", { ...BASE, doctor: "أي دكتور", doctorId: "General" }).doctorId, null, "a made-up doctorId alongside it is dropped too");
+eq(withGeneralDentist("appointments", { ...BASE, doctor: "", doctorId: "General" }), { ...BASE, doctor: "", doctorId: null }, "doctorId \"General\" alone is General as well");
+eq(withGeneralDentist("appointments", { ...BASE, doctor: "Dr. Omar Sherif", doctorId: "omar" }), { ...BASE, doctor: "Dr. Omar Sherif", doctorId: "omar" }, "a real dentist is stored exactly as before");
+eq(withGeneralDentist("appointments", { ...BASE, doctor: "Dr. Omar Sherif" }), { ...BASE, doctor: "Dr. Omar Sherif" }, "no doctorId is added for a real name");
+eq(withGeneralDentist("appointments", { ...BASE }), { ...BASE }, "no dentist field at all: nothing added");
+eq(withGeneralDentist("appointments", { status: "Confirmed" }), { status: "Confirmed" }, "an update that does not touch the dentist is left alone");
+eq(withGeneralDentist("clinical_notes", { doctor: "General", note: "x" }), { doctor: "General", note: "x" }, "other collections are not touched");
+const generalRow = withGeneralDentist("appointments", { ...BASE, doctor: "عام" });
+const { doctor: _d, doctorId: _i, ...rest } = generalRow;
+eq(rest, BASE, "every other field is kept as given");
+eq(messageDoctor("أي دكتور"), "", "the patient's template gets no 'أي دكتور' as the dentist (it prints —, as the booking screen's General does)");
+eq(messageDoctor("General"), "", "nor 'General'");
+eq(messageDoctor("Dr. Omar Sherif"), "Dr. Omar Sherif", "a real dentist is named in the message");
 
 console.log(`sara-booking: ${checks} checks passed`);
