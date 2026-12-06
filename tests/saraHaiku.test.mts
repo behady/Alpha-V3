@@ -128,7 +128,8 @@ await test("caches the stable system part", async () => {
 await test("falls back to Google when Claude throws", async () => {
   const claude = fakeClaude(new Error("529 overloaded"));
   const gemini = fakeGemini();
-  const model = saraGenAI({ mode: "claude", geminiKey: "g", claudeKey: "c", anthropic: claude, gemini }).getGenerativeModel(CFG);
+  const reported: unknown[] = [];
+  const model = saraGenAI({ mode: "claude", geminiKey: "g", claudeKey: "c", anthropic: claude, gemini, report: (_label, e) => reported.push(e) }).getGenerativeModel(CFG);
   const contents = [
     { role: "user", parts: [{ text: "how many patients today?" }] },
     { role: "model", parts: [{ functionCall: { name: "how_to", args: {} } }], claude: [{ type: "tool_use", id: "toolu_9", name: "how_to", input: {} }] },
@@ -141,9 +142,54 @@ await test("falls back to Google when Claude throws", async () => {
   ok(gemini.configs[0].model === "gemini-flash-latest" && gemini.configs[0].systemInstruction === SYSTEM && gemini.configs[0].tools === CFG.tools, "Google gets the route's own model config");
   const sent = gemini.requests[0].contents as Rec[];
   ok(sent.length === 3 && sent.every((t) => !("claude" in t)), "the claude field is stripped from every turn");
-  assert.deepEqual(sent[1], { role: "model", parts: [{ functionCall: { name: "how_to", args: {} } }] });
-  ok(true, "the rest of the turn is untouched");
+  ok(sent[0] === contents[0] && sent[2] === contents[2], "turns that never came from Claude go as they are");
   ok("claude" in contents[1], "the route's own history is not changed");
+  ok(reported.length === 1 && (reported[0] as Error).message === "529 overloaded", "the Claude failure is reported");
+});
+
+await test("after a Claude failure the rest of the question stays on Google", async () => {
+  const claude = fakeClaude(new Error("timeout"));
+  const gemini = fakeGemini();
+  const model = saraGenAI({ mode: "claude", geminiKey: "g", claudeKey: "c", anthropic: claude, gemini, report: () => {} }).getGenerativeModel(CFG);
+  await model.generateContent(ASK);
+  const second = await model.generateContent(ASK);
+  ok(claude.calls.length === 1, `Claude is tried once per question, not every round: ${claude.calls.length}`);
+  ok(gemini.requests.length === 2, "both rounds answered by Google");
+  ok(second.response.text() === "from google", "the second round is Google's");
+  ok(model.lastServedModel === "gemini-flash-latest", `lastServedModel stays the Gemini model: ${model.lastServedModel}`);
+});
+
+await test("Claude tool calls handed to Google carry a placeholder signature", async () => {
+  const claude = fakeClaude(new Error("529 overloaded"));
+  const gemini = fakeGemini();
+  const model = saraGenAI({ mode: "claude", geminiKey: "g", claudeKey: "c", anthropic: claude, gemini, report: () => {} }).getGenerativeModel(CFG);
+  const fromClaude = {
+    role: "model",
+    parts: [{ text: "Let me look." }, { functionCall: { name: "db_read", args: { collection: "patients" } } }, { functionCall: { name: "how_to", args: {} }, thoughtSignature: "real-sig" }],
+    claude: [{ type: "tool_use", id: "toolu_1", name: "db_read", input: { collection: "patients" } }],
+  };
+  const fromGoogle = { role: "model", parts: [{ functionCall: { name: "how_to", args: {} } }] };
+  const contents = [
+    { role: "user", parts: [{ text: "how many patients today?" }] },
+    fromClaude,
+    { role: "user", parts: [{ functionResponse: { name: "db_read", response: {} } }, { functionResponse: { name: "how_to", response: {} } }] },
+    fromGoogle,
+    { role: "user", parts: [{ functionResponse: { name: "how_to", response: {} } }] },
+  ];
+  await model.generateContent({ contents });
+  const sent = gemini.requests[0].contents as Rec[];
+  ok(JSON.stringify(sent).indexOf('"claude"') === -1, "no claude field anywhere");
+  assert.deepEqual(sent[1], {
+    role: "model",
+    parts: [
+      { text: "Let me look." },
+      { functionCall: { name: "db_read", args: { collection: "patients" } }, thoughtSignature: "skip_thought_signature_validator" },
+      { functionCall: { name: "how_to", args: {} }, thoughtSignature: "real-sig" },
+    ],
+  });
+  ok(true, "Claude's calls carry the placeholder; an existing signature is kept; text parts untouched");
+  ok(sent[3] === fromGoogle, "a turn Google itself wrote goes as it is");
+  ok(!("thoughtSignature" in fromClaude.parts[1]) && "claude" in fromClaude, "the route's own turn is not changed");
 });
 
 await test("gemini mode never calls Claude", async () => {

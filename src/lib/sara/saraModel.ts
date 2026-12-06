@@ -7,8 +7,11 @@
  *   - Claude answers (the 3 Dec 2026 test kit, proven on 100 real questions): the route's
  *     Gemini-shaped conversation goes through the WhatsApp bot's own converter, Claude's raw turn
  *     travels back on `candidates[0].content.claude` so its thinking and tool ids replay exactly;
- *   - if Claude fails for any reason, the same call goes to Google with the route's own model
- *     config, so a Claude outage costs one slow answer, not a broken assistant;
+ *   - if Claude fails for any reason, the failure is reported (console + Sentry) and the same call
+ *     goes to Google with the route's own model config. The fallback is sticky for the rest of the
+ *     question (the route builds one model per question) and Claude is never retried, so a hanging
+ *     Claude costs at most 25 s once, not once per tool round. Claude's tool calls handed to Google
+ *     carry Gemini's placeholder thought signature, so a mid-question handover is not rejected;
  *   - mode "gemini" (or no Claude key) is Google only, as today.
  *
  * The system prompt is cached on Anthropic's side. Two lines change on every question (the
@@ -17,6 +20,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { toClaudeMessages, toJsonSchema } from "../botPro/claudeModel";
+import { reportServerError } from "../server/reportError";
 
 export type SaraModelMode = "claude" | "gemini";
 
@@ -97,12 +101,25 @@ function asGeminiResponse(r: Anthropic.Message): SaraResponse {
   };
 }
 
-/** The conversation as Google expects it: Claude's raw turns are Claude-only. */
+/**
+ * Gemini's documented placeholder for a function call it did not write itself. Gemini 3 rejects a
+ * call part without a thought signature (400), and Claude's calls never carry one.
+ */
+const SKIP_SIGNATURE = "skip_thought_signature_validator";
+
+/**
+ * The conversation as Google expects it: Claude's raw turns are Claude-only, and the calls in a
+ * turn Claude wrote get the placeholder signature. Copies; the route's own history is not changed.
+ */
 function withoutClaude(contents: unknown[]): unknown[] {
   return contents.map((turn) => {
     if (!turn || typeof turn !== "object" || !("claude" in turn)) return turn;
     const { claude: _claude, ...rest } = turn as Record<string, unknown>;
-    return rest;
+    if (!Array.isArray(rest.parts)) return rest;
+    const parts = (rest.parts as Array<Record<string, unknown>>).map((p) =>
+      p && p.functionCall && !p.thoughtSignature ? { ...p, thoughtSignature: SKIP_SIGNATURE } : p
+    );
+    return { ...rest, parts };
   });
 }
 
@@ -116,13 +133,16 @@ export function saraGenAI(opts: {
   anthropic?: ClaudeClient;
   /** Injected in tests. */
   gemini?: GeminiClient;
+  /** Where a Claude failure is reported (console + Sentry); injected in tests to keep them quiet. */
+  report?: (label: string, error: unknown) => void;
 }) {
   const claudeModel = opts.claudeModel || "claude-haiku-5-5";
+  const report = opts.report ?? reportServerError;
   const useClaude = opts.mode === "claude" && !!opts.claudeKey;
   let claude: ClaudeClient | null = null;
   let gemini: GeminiClient | null = null;
   const claudeClient = (): ClaudeClient =>
-    (claude ??= opts.anthropic ?? (new Anthropic({ apiKey: opts.claudeKey, maxRetries: 1, timeout: 25_000 }) as unknown as ClaudeClient));
+    (claude ??= opts.anthropic ?? (new Anthropic({ apiKey: opts.claudeKey, maxRetries: 0, timeout: 25_000 }) as unknown as ClaudeClient));
   const geminiClient = (): GeminiClient => (gemini ??= opts.gemini ?? (new GoogleGenerativeAI(opts.geminiKey) as unknown as GeminiClient));
 
   return {
@@ -132,12 +152,15 @@ export function saraGenAI(opts: {
       // Built once per model, so the cached prefix is byte-identical on every round.
       const system = useClaude ? splitSystem(String(cfg.systemInstruction || "")) : [];
       const tools = useClaude ? claudeTools(cfg.tools) : [];
+      // The route builds one model per question. Once Claude fails, the rest of that question stays
+      // on Google: no retry (Google is the retry), so a hanging Claude costs 25 s once, not per round.
+      let claudeDown = false;
 
       const model = {
         /** Who answered the last call: the Claude model, or the Gemini model name. */
         lastServedModel: useClaude ? claudeModel : cfg.model,
         async generateContent(req: ContentRequest): Promise<{ response: SaraResponse }> {
-          if (useClaude) {
+          if (useClaude && !claudeDown) {
             try {
               const none = (req.toolConfig as { functionCallingConfig?: { mode?: string } } | undefined)?.functionCallingConfig?.mode === "NONE";
               const r = (await claudeClient().messages.create({
@@ -152,7 +175,8 @@ export function saraGenAI(opts: {
               model.lastServedModel = claudeModel;
               return { response: asGeminiResponse(r) };
             } catch (error) {
-              console.warn("[sara] Claude failed, answering with Google:", error instanceof Error ? error.message : error);
+              claudeDown = true;
+              report("Sara: Claude failed, answering with Google", error);
             }
           }
           const result = (await google().generateContent({ ...req, contents: withoutClaude(req.contents || []) })) as { response: SaraResponse };
