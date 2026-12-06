@@ -147,6 +147,19 @@ await test("falls back to Google when Claude throws", async () => {
   ok(reported.length === 1 && (reported[0] as Error).message === "529 overloaded", "the Claude failure is reported");
 });
 
+await test("a cut-off Claude answer goes to Google", async () => {
+  const cut = { ...claudeReply([{ type: "text", text: "Let me" }, { type: "tool_use", id: "toolu_1", name: "db_read", input: {} }]), stop_reason: "max_tokens" };
+  const claude = fakeClaude(cut);
+  const gemini = fakeGemini();
+  const reported: unknown[] = [];
+  const model = saraGenAI({ mode: "claude", geminiKey: "g", claudeKey: "c", anthropic: claude, gemini, report: (_label, e) => reported.push(e) }).getGenerativeModel(CFG);
+  const { response } = await model.generateContent(ASK);
+  ok(claude.calls.length === 1 && gemini.requests.length === 1, "Claude tried once, then Google");
+  ok(response.text() === "from google" && response.functionCalls() === undefined, "Google's answer, not the half call");
+  ok(model.lastServedModel === "gemini-flash-latest", `lastServedModel is the Gemini model: ${model.lastServedModel}`);
+  ok(reported.length === 1 && /max_tokens/.test((reported[0] as Error).message), "the cut-off is reported once");
+});
+
 await test("after a Claude failure the rest of the question stays on Google", async () => {
   const claude = fakeClaude(new Error("timeout"));
   const gemini = fakeGemini();

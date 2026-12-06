@@ -172,6 +172,8 @@ export function saraGenAI(opts: {
                 output_config: { effort: "low" },
                 messages: toClaudeMessages(req.contents || []),
               })) as Anthropic.Message;
+              // A cut-off answer may end in half a tool call or half a sentence: Google answers instead.
+              if (r.stop_reason === "max_tokens") throw new Error("Sara: Claude answer cut off (max_tokens)");
               model.lastServedModel = claudeModel;
               return { response: asGeminiResponse(r) };
             } catch (error) {
