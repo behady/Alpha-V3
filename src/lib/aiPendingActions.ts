@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
+import { adminDb } from "@/lib/firebaseAdmin";
 import { buildPaymentRow } from "@/lib/ledgerWrite";
 import { logAiAction } from "@/lib/serverLogger";
 import { syncDailyPayFor, touchedByRows } from "@/lib/server/dailyPaySync";
@@ -9,6 +10,7 @@ import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { isFullAccessRole } from "@/lib/permissions";
 import { dentistDisplay, messageDoctor, rescheduledDentist } from "@/lib/sara/bookingDentist";
 import { pendingTtlMs } from "@/lib/aiPendingTtl";
+import { linesOf, noteFields, systemLine, systemNoteFields, withSystemLine } from "@/lib/noteLines";
 import {
   type PatientMessageOutcome,
   sendAppointmentPatientMessage,
@@ -531,7 +533,11 @@ export async function resolvePendingAiAction(args: {
       status: "Scheduled",
       statusHistory: [{ status: "Scheduled", timestamp: new Date(), modifiedBy: actor }],
       source: "assistant",
-      notes: String(payload.notes || ""),
+      // The note the assistant wrote is not on the card the person confirmed, so it is the system's
+      // sentence, not theirs: a locked "System" line, rebuilt into `notes`.
+      ...(String(payload.notes || "").trim()
+        ? systemNoteFields(String(payload.notes).trim().slice(0, 1000), Date.now())
+        : { notes: "" }),
       addedBy: actor,
       id: ref.id,
       createdAt: FieldValue.serverTimestamp(),
@@ -616,7 +622,8 @@ export async function resolvePendingAiAction(args: {
       // waitingMood/statusHistory/clinicalNoteId, which belong to the old slot's own outcome, and
       // not doctorId when the dentist's display name changed, since the tool that stages a
       // reschedule only ever supplies a new `doctor` string, never a resolved staff id.
-      const carryFromOldNotes = String(current.notes || "").trim();
+      // The visit note's signed lines travel with the visit (an old unsigned note as its legacy line).
+      const carriedLines = linesOf(current);
       const forwardTraceLine = `Rescheduled from ${fromDate} ${fromTime} (via assistant).`;
 
       const newAppointment: Record<string, unknown> = {
@@ -631,7 +638,7 @@ export async function resolvePendingAiAction(args: {
         time: toTime,
         duration: updates.duration ?? current.duration ?? 30,
         type: current.type ?? "consult",
-        notes: carryFromOldNotes ? `${carryFromOldNotes}\n${forwardTraceLine}` : forwardTraceLine,
+        ...noteFields([...carriedLines, systemLine(forwardTraceLine, now.getTime())]),
         cost: current.cost ?? 0,
         serviceId: current.serviceId ?? null,
         serviceName: current.serviceName ?? null,
@@ -659,16 +666,20 @@ export async function resolvePendingAiAction(args: {
       await newRef.set(newAppointment);
 
       const backTraceLine = `Rescheduled to ${toDate} ${toTime} (via assistant).`;
-      const oldNotes = carryFromOldNotes ? `${carryFromOldNotes}\n${backTraceLine}` : backTraceLine;
-      await ref.update({
-        status: "Rescheduled",
-        notes: oldNotes,
-        statusHistory: FieldValue.arrayUnion({ status: "Rescheduled", timestamp: now, modifiedBy: actor }),
-        rescheduledToId: newRef.id,
-        rescheduledToDate: toDate,
-        rescheduledToTime: toTime,
-        modifiedBy: actor,
-        updatedAt: FieldValue.serverTimestamp(),
+      // In a transaction: the trace line is appended to the lines as they are NOW, so a line someone
+      // added since `current` was read is kept rather than overwritten.
+      await adminDb().runTransaction(async (tx) => {
+        const fresh = await tx.get(ref);
+        tx.update(ref, {
+          status: "Rescheduled",
+          ...withSystemLine(fresh.data() || current, backTraceLine, now.getTime()),
+          statusHistory: FieldValue.arrayUnion({ status: "Rescheduled", timestamp: now, modifiedBy: actor }),
+          rescheduledToId: newRef.id,
+          rescheduledToDate: toDate,
+          rescheduledToTime: toTime,
+          modifiedBy: actor,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
       });
 
       await logAiAction({

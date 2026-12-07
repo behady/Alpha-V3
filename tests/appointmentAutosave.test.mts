@@ -63,22 +63,31 @@ ok(!isUsableDate("08/09/2026"), "the display form is not the stored form");
 eq(changedFields(saved, { ...saved, time: "3:30 PM" }, ALL), [], "the same time written differently is not a change");
 eq(changedFields(saved, { ...saved, time: "15:30" }, ALL), [], "nor is the same time in 24-hour");
 eq(changedFields(saved, { ...saved, duration: "30" }, ALL), [], "a number that arrived as text is the same number");
-eq(changedFields(saved, { ...saved, notes: "  " }, ALL), [], "whitespace is not a note");
+eq(changedFields(saved, { ...saved, treatment: " كشف  " }, ALL), [], "whitespace around a word is not a change");
 eq(changedFields(saved, { ...saved, time: "04:00 PM" }, ALL), ["time"], "a real move is a change");
-eq(changedFields(saved, { ...saved, notes: "brought x-ray" }, ALL), ["notes"], "so is a note");
+eq(changedFields(saved, { ...saved, treatment: "حشو" }, ALL), ["treatment"], "so is a new reason for the visit");
 eq(
-  changedFields(saved, { ...saved, doctor: "Dr. Omar", notes: "swapped" }, ALL).sort(),
-  ["doctor", "notes"],
+  changedFields(saved, { ...saved, doctor: "Dr. Omar", treatment: "حشو" }, ALL).sort(),
+  ["doctor", "treatment"],
   "two at once"
 );
+
+// --- 2b. The visit note is not the form's any more -------------------------------------------------
+//
+// The note is signed lines written one at a time through /api/appointments/note-lines. If the
+// panels still compared and sent `notes`, a desk save would write back the text it opened with and
+// wipe a line the dentist added from the phone in the meantime.
+ok(!(ALL as readonly string[]).includes("notes"), "notes is not an autosave field");
+eq(changedFields(saved, { ...saved, notes: "brought x-ray" }, ALL), [], "a different note on screen is not an edit to save");
+eq(autosaveVerdict(saved, { ...saved, notes: "brought x-ray" }), { save: false, reason: "unchanged" }, "and never triggers a save");
 
 // --- 3. Loud and quiet ------------------------------------------------------------------------------
 
 eq(autosaveVerdict(saved, saved), { save: false, reason: "unchanged" }, "nothing typed, nothing written");
 
 {
-  const v = autosaveVerdict(saved, { ...saved, notes: "brought x-ray" });
-  eq(v, { save: true, delayMs: QUIET_DELAY_MS, loud: false, changed: ["notes"] }, "a note settles quickly and tells nobody");
+  const v = autosaveVerdict(saved, { ...saved, treatment: "حشو" });
+  eq(v, { save: true, delayMs: QUIET_DELAY_MS, loud: false, changed: ["treatment"] }, "a reason for the visit settles quickly and tells nobody");
 }
 {
   const v = autosaveVerdict(saved, { ...saved, duration: 45 });
@@ -106,9 +115,9 @@ eq(autosaveVerdict(saved, saved), { save: false, reason: "unchanged" }, "nothing
 }
 
 // A quiet edit riding along with a half-typed loud one is held back too: the panel writes the whole
-// form at once, so letting the note through would carry "03:" with it.
+// form at once, so letting the reason through would carry "03:" with it.
 eq(
-  autosaveVerdict(saved, { ...saved, time: "03:", notes: "brought x-ray" }),
+  autosaveVerdict(saved, { ...saved, time: "03:", treatment: "حشو" }),
   { save: false, reason: "unusable_time" },
   "one unusable field holds the whole write"
 );
@@ -121,25 +130,25 @@ eq(
 // --- 4. A booking being created rather than edited ----------------------------------------------------
 
 const REQUIRED = ["patientId", "doctor", "date", "time"] as const;
-const blank = { patientId: "", doctor: "", date: "", time: "", notes: "" };
+const blank = { patientId: "", doctor: "", date: "", time: "", treatment: "" };
 {
   const v = autosaveVerdict(blank, { ...blank, doctor: "Dr. Nour" }, { required: REQUIRED });
   eq(v, { save: false, reason: "incomplete" }, "a form with no patient yet is not an appointment");
 }
 {
-  const half = { patientId: "p1", doctor: "Dr. Nour", date: "2026-09-08", time: "03:", notes: "" };
+  const half = { patientId: "p1", doctor: "Dr. Nour", date: "2026-09-08", time: "03:", treatment: "" };
   eq(autosaveVerdict(blank, half, { required: REQUIRED }), { save: false, reason: "unusable_time" }, "nor is one whose time is half typed");
 }
 {
-  const full = { patientId: "p1", doctor: "Dr. Nour", date: "2026-09-08", time: "03:30 PM", notes: "" };
-  const v = autosaveVerdict(blank, full, { required: REQUIRED, fields: [...REQUIRED, "notes"] });
+  const full = { patientId: "p1", doctor: "Dr. Nour", date: "2026-09-08", time: "03:30 PM", treatment: "" };
+  const v = autosaveVerdict(blank, full, { required: REQUIRED, fields: [...REQUIRED, "treatment"] });
   ok(v.save && v.loud && v.delayMs === LOUD_DELAY_MS, "a complete new booking is written, and waits: creating it messages the patient");
 }
 {
-  // Already created. Now only the note changes — quiet again, even though time is still required.
-  const full = { patientId: "p1", doctor: "Dr. Nour", date: "2026-09-08", time: "03:30 PM", notes: "" };
-  const v = autosaveVerdict(full, { ...full, notes: "brought x-ray" }, { required: REQUIRED, fields: [...REQUIRED, "notes"] });
-  ok(v.save && !v.loud, "once it exists, a note on it is as quiet as anywhere else");
+  // Already created. Now only the reason changes — quiet again, even though time is still required.
+  const full = { patientId: "p1", doctor: "Dr. Nour", date: "2026-09-08", time: "03:30 PM", treatment: "" };
+  const v = autosaveVerdict(full, { ...full, treatment: "حشو" }, { required: REQUIRED, fields: [...REQUIRED, "treatment"] });
+  ok(v.save && !v.loud, "once it exists, a quiet edit on it is as quiet as anywhere else");
 }
 
 console.log(`appointmentAutosave: ${checks} checks passed`);

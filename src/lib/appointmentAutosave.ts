@@ -9,7 +9,7 @@
  *
  * 1. **Some edits speak to the patient and most do not.** `lib/bookingService` messages the
  *    patient when the date, the time or the dentist changes ("your appointment moved"), and when
- *    the status becomes Cancelled. Everything else — notes, duration, reason for visit, any other
+ *    the status becomes Cancelled. Everything else — duration, reason for visit, any other
  *    status — is silent bookkeeping. So the quiet edits settle quickly and the loud ones wait
  *    longer, which collapses a person still choosing into ONE write and therefore one message
  *    rather than one per keystroke.
@@ -25,8 +25,14 @@ import { normalizeTimeKey } from "@/lib/appointmentTime";
 /** Fields whose change sends the patient a message. Mirrors `scheduleChanged` in bookingService. */
 export const LOUD_FIELDS = ["date", "time", "doctor"] as const;
 
-/** Everything else the two panels can edit. Silent — nobody outside the clinic hears about these. */
-export const QUIET_FIELDS = ["treatment", "duration", "notes", "status", "roomId"] as const;
+/**
+ * Everything else the two panels can edit. Silent — nobody outside the clinic hears about these.
+ *
+ * Not `notes`: the visit note is signed lines, each written on its own through
+ * /api/appointments/note-lines. A form that compared and sent `notes` would write back the text it
+ * opened with and wipe a line added from the dentist's phone in the meantime.
+ */
+export const QUIET_FIELDS = ["treatment", "duration", "status", "roomId"] as const;
 
 /** A settled edit nobody hears about. Short enough to feel instant. */
 export const QUIET_DELAY_MS = 700;

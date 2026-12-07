@@ -25,8 +25,11 @@ import AppointmentMoneyTab from "@/components/appointments/AppointmentMoneyTab";
  * Comparing anything else against the saved record is how autosave gets stuck in a loop: the form
  * only holds these keys, so a field it never shows (a room, a discount) reads as "" against a
  * stored value, counts as a change every render, and saves forever.
+ *
+ * Not `notes`: the visit note is signed lines (VisitNoteLines), each saved on its own through
+ * /api/appointments/note-lines. Sending `notes` here would wipe a line added from the phone.
  */
-const EDITED_FIELDS = ["date", "time", "doctor", "treatment", "duration", "notes", "status"] as const;
+const EDITED_FIELDS = ["date", "time", "doctor", "treatment", "duration", "status"] as const;
 
 /**
  * Two tabs: the booking, and the money.
@@ -126,7 +129,6 @@ export default function AppointmentSidePanel({
         time: selectedAppointment.time || '',
         duration: selectedAppointment.duration || 30,
         status: selectedAppointment.status || 'Scheduled',
-        notes: selectedAppointment.notes || '',
         discountAmount: selectedAppointment.discountAmount || 0,
         services: selectedAppointment.services ? JSON.parse(JSON.stringify(selectedAppointment.services)) : [],
       });
@@ -216,7 +218,6 @@ export default function AppointmentSidePanel({
         time: inlineEdit.time,
         duration: Number(inlineEdit.duration) || 30,
         type: selectedAppointment.type || 'consult',
-        notes: inlineEdit.notes,
         discountAmount: 0,
         discountMode: "none",
         cost: 0,

@@ -2,6 +2,8 @@
 // `notes` text rebuilt from the lines so every screen that reads it keeps working.
 // Run: npm run test:note-lines
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   LEGACY_LINE_ID,
   NOTE_LINE_MAX,
@@ -28,9 +30,9 @@ const check = (name: string, fn: () => void) => {
 };
 
 const mona = (over: Partial<NoteLine> = {}): NoteLine =>
-  personLine({ id: "l-mona", text: "bring the x-ray", uid: "mona", name: "Mona", role: "Receptionist", at: 1000, ...over });
+  ({ ...personLine({ id: "l-mona", text: "bring the x-ray", uid: "mona", name: "Mona", role: "Receptionist", at: 1000 }), ...over });
 const ali = (over: Partial<NoteLine> = {}): NoteLine =>
-  personLine({ id: "l-ali", text: "check 36", uid: "ali", name: "Dr Ali", role: "Dentist", at: 2000, ...over });
+  ({ ...personLine({ id: "l-ali", text: "check 36", uid: "ali", name: "Dr Ali", role: "Dentist", at: 2000 }), ...over });
 
 /** Firestore refuses a write holding `undefined` anywhere. */
 function hasUndefined(v: unknown): boolean {
@@ -180,6 +182,55 @@ check("a system line appended to an old booking keeps the old text above it", ()
 check("line ids are unique enough for one booking", () => {
   const ids = new Set(Array.from({ length: 200 }, () => makeLineId()));
   assert.equal(ids.size, 200);
+});
+
+// --- every other writer of `notes` ---------------------------------------------------------------
+//
+// A save that sends `notes` writes back the text the screen opened with, wiping any line added since
+// (from the phone, or another desk). So no website UPDATE path may send it, and the text the system
+// writes on its own goes in as a system line.
+
+const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+const between = (text: string, from: string, to: string) => {
+  const a = text.indexOf(from);
+  const b = text.indexOf(to, a + from.length);
+  assert.ok(a >= 0 && b > a, `markers not found: ${from} … ${to}`);
+  return text.slice(a, b);
+};
+
+check("bookingService: an edit never writes notes; a new booking signs its first line", () => {
+  const src = read("src/lib/bookingService.ts");
+  const edit = between(src, "if (data.existingAppointmentId) {", "// New appointment flow");
+  assert.ok(!/\bnotes\s*:/.test(edit), "the edit payload still sends notes");
+  const create = src.slice(src.indexOf("// New appointment flow"));
+  assert.ok(/newBookingNoteFields\(/.test(create), "a new booking must sign its note line");
+  assert.ok(!/\bnotes:\s*data\.notes/.test(create), "a new booking writes notes through newBookingNoteFields only");
+});
+
+check("booking pop-up and side panel autosave never compare or send notes", () => {
+  const modal = read("src/components/BookingModal.tsx");
+  assert.ok(!/AUTOSAVE_FIELDS = \[[^\]]*"notes"/.test(modal));
+  assert.ok(!/\bnotes\s*:/.test(between(modal, "const autosaveFields = useMemo(", "const autosaveRef")), "autosave fields still hold notes");
+  const panel = read("src/components/appointments/AppointmentSidePanel.tsx");
+  assert.ok(!/EDITED_FIELDS = \[[^\]]*"notes"/.test(panel));
+  assert.ok(!/notes:\s*inlineEdit\.notes/.test(panel), "the side panel still saves notes");
+});
+
+check("dashboard inline save and both Delayed saves never send notes", () => {
+  const dash = read("src/components/dashboard/DesktopDashboard.tsx");
+  assert.ok(!/notes:\s*inlineEdit\.notes/.test(dash));
+  assert.ok(!/notes:\s*delayedAppointmentData\.notes/.test(dash));
+  assert.ok(!/const fields = \[[^\]]*'notes'/.test(dash), "the unsaved-changes check still compares notes");
+});
+
+check("the system's own sentences are system lines", () => {
+  const pub = read("src/lib/publicBooking.ts");
+  assert.ok(/systemNoteFields\("WhatsApp assistant booking"/.test(pub));
+  const book = read("src/app/api/public/book/route.ts");
+  assert.ok(/systemNoteFields\("Online Booking Request"/.test(book));
+  const ai = read("src/lib/aiPendingActions.ts");
+  assert.ok(!/notes:\s*(oldNotes|carryFromOldNotes|String\(payload\.notes)/.test(ai), "the assistant still writes notes as plain text");
+  assert.ok(/withSystemLine\(/.test(ai), "a reschedule must append system lines");
 });
 
 console.log(`\n${passed} note-line checks passed`);

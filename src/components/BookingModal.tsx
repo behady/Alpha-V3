@@ -273,7 +273,8 @@ interface Props {
  * Anything else — a discount, a cost, a clinical note id — is carried through untouched, and
  * comparing it would report a change on every render and autosave in a loop.
  */
-const AUTOSAVE_FIELDS = ["date", "time", "doctor", "treatment", "duration", "notes", "status", "roomId", "patientKind", "workKind", "payerId"] as const;
+// Not `notes`: an existing visit's note is signed lines (VisitNoteLines), each saved on its own.
+const AUTOSAVE_FIELDS = ["date", "time", "doctor", "treatment", "duration", "status", "roomId", "patientKind", "workKind", "payerId"] as const;
 
 function dateIsClinicClosed(dateStr: string, offDays: string[]): boolean {
   if (!dateStr || !offDays.length) return false;
@@ -1170,11 +1171,11 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     // `doctorField`, not `doctor`: the comparison is against what is stored, and the General
     // sentinel would otherwise look like an unsaved edit the moment the panel opened.
     () => ({
-      date, time, doctor: doctorField, treatment: treatment.trim(), duration, notes: visitNotes.trim(), status: appointmentStatus, roomId, patientKind, workKind,
+      date, time, doctor: doctorField, treatment: treatment.trim(), duration, status: appointmentStatus, roomId, patientKind, workKind,
       // Untouched = whatever is stored, so merely opening a visit is never an edit.
       payerId: payerIdToSave ?? String(editAppointment?.payerId ?? ""),
     }),
-    [date, time, doctorField, treatment, duration, visitNotes, appointmentStatus, roomId, patientKind, workKind, payerIdToSave, editAppointment]
+    [date, time, doctorField, treatment, duration, appointmentStatus, roomId, patientKind, workKind, payerIdToSave, editAppointment]
   );
   const savedFields = useMemo(
     () =>
@@ -1185,7 +1186,6 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
             doctor: editAppointment.doctor || "",
             treatment: editAppointment.treatment || "",
             duration: editAppointment.duration ?? 0,
-            notes: editAppointment.notes || "",
             status: editAppointment.status || "",
             roomId: editAppointment.roomId || "",
             patientKind: normalizePatientKind(editAppointment.patientKind) || "",

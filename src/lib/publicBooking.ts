@@ -24,6 +24,7 @@ import { apptBlocksDoctor } from "@/lib/appointmentConflicts";
 import { minutesToTimeKey, normalizeDateKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { isFullAccessRole } from "@/lib/permissions";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { systemNoteFields } from "@/lib/noteLines";
 
 /** Statuses that do NOT hold a slot. A cancelled 3pm must not block 3pm forever. */
 const RELEASED_STATUSES = new Set(["Cancelled", "No Show"]);
@@ -405,7 +406,8 @@ export async function createPatientBooking(args: {
     treatment,
     status: autoConfirm ? "Confirmed" : "Scheduled",
     source,
-    notes: "WhatsApp assistant booking",
+    // The sentence is the system's, not a person's: a locked "System" line, rebuilt into `notes`.
+    ...systemNoteFields("WhatsApp assistant booking", Date.now()),
     createdAt: FieldValue.serverTimestamp(),
   });
 

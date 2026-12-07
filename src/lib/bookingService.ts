@@ -22,6 +22,7 @@ import { syncClaimLineFromAppointment } from "@/lib/insurance/appointmentSync";
 import { appointmentLinkFields, type ClaimLink } from "@/lib/insurance/appointments";
 import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
 import { movedFromFields } from "@/lib/movedFrom";
+import { newBookingNoteFields } from "@/lib/noteLines";
 
 /**
  * The link fields to store, or null when the caller sent neither form (keep what is stored).
@@ -305,7 +306,9 @@ export async function saveBooking(
       roomId: data.roomId !== undefined ? data.roomId || null : (prev.roomId as string | undefined) ?? null,
       roomName: data.roomName !== undefined ? data.roomName || null : (prev.roomName as string | undefined) ?? null,
       type: data.type || "consult",
-      notes: data.notes || "",
+      // No `notes` here, ever. The visit note is signed lines (`noteLines`) written one at a time by
+      // /api/appointments/note-lines, which rebuilds `notes` itself. Sending the text this screen
+      // opened with would wipe any line added since — from the dentist's phone or another desk.
       // Only when the caller has the pickers: a status-only save must not wipe reception's answer.
       ...(data.patientKind !== undefined ? { patientKind: normalizePatientKind(data.patientKind) } : {}),
       ...(data.workKind !== undefined ? { workKind: normalizeWorkKind(data.workKind) } : {}),
@@ -454,7 +457,10 @@ export async function saveBooking(
     roomId: data.roomId || null,
     roomName: data.roomName || null,
     type: data.type || "consult",
-    notes: data.notes || "",
+    // The new booking's one text box becomes its first signed line, signed here by the person
+    // creating the booking from their own profile. Client-written on create is accepted for now
+    // (the creator is the writer); every later line goes through /api/appointments/note-lines.
+    ...newBookingNoteFields(data.notes, { uid: userCtx.uid, name: userCtx.name, role: userCtx.role }, Date.now()),
     patientKind: normalizePatientKind(data.patientKind),
     workKind: normalizeWorkKind(data.workKind),
     cost: normalizedCost,

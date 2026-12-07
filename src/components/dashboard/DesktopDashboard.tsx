@@ -479,7 +479,6 @@ export default function DesktopDashboard() {
         time: selectedAppointment.time || '',
         duration: selectedAppointment.duration || 30,
         status: selectedAppointment.status || 'Scheduled',
-        notes: selectedAppointment.notes || '',
         cost: selectedAppointment.cost || 0,
         serviceId: selectedAppointment.serviceId || '',
         serviceName: selectedAppointment.serviceName || '',
@@ -489,7 +488,9 @@ export default function DesktopDashboard() {
 
   const hasUnsavedChanges = useMemo(() => {
     if (!selectedAppointment) return false;
-    const fields = ['patientName', 'treatment', 'doctor', 'date', 'time', 'duration', 'status', 'notes', 'cost', 'serviceId'];
+    // Not 'notes': the visit note is signed lines saved one at a time (VisitNoteLines). Comparing it
+    // here read a line added from the phone as an unsaved edit, and "Save" then wiped that line.
+    const fields = ['patientName', 'treatment', 'doctor', 'date', 'time', 'duration', 'status', 'cost', 'serviceId'];
     for (const key of fields) {
       let oldVal = (selectedAppointment as any)[key];
       let newVal = inlineEdit[key];
@@ -517,7 +518,6 @@ export default function DesktopDashboard() {
         time: inlineEdit.time,
         duration: Number(inlineEdit.duration) || 30,
         status: inlineEdit.status,
-        notes: inlineEdit.notes,
         cost: Number(inlineEdit.cost) || 0,
         serviceId: inlineEdit.serviceId || null,
         serviceName: inlineEdit.serviceName || null,
@@ -2132,7 +2132,6 @@ export default function DesktopDashboard() {
                       time: delayedAppointmentData.time,
                       duration: Number(delayedAppointmentData.duration) || 30,
                       status: "Delayed",
-                      notes: delayedAppointmentData.notes,
                       cost: Number(delayedAppointmentData.cost) || 0,
                       serviceId: delayedAppointmentData.serviceId || null,
                       serviceName: delayedAppointmentData.serviceName || null,
@@ -2175,7 +2174,6 @@ export default function DesktopDashboard() {
                       time: delayedAppointmentData.time,
                       duration: Number(delayedAppointmentData.duration) || 30,
                       status: "Delayed",
-                      notes: delayedAppointmentData.notes,
                       cost: Number(delayedAppointmentData.cost) || 0,
                       serviceId: delayedAppointmentData.serviceId || null,
                       serviceName: delayedAppointmentData.serviceName || null,
