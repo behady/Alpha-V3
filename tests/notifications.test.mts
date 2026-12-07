@@ -115,6 +115,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "src/lib/alerts/complaint.ts",
     "src/lib/alerts/callReminderSweep.ts",
     "src/app/api/notifications/raise/route.ts",
+    "functions/dentistBookingPush.js",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {

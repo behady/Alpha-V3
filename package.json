@@ -89,6 +89,7 @@
     "test:dentist-visit": "npx tsx tests/dentistVisit.test.mts",
     "test:dentist-report": "npx tsx tests/dentistReport.test.mts",
     "test:dentist-of": "npx tsx tests/dentistOf.test.mts",
+    "test:dentist-booking-push": "node functions/test-dentistBookingPush.js",
     "test:owner": "npx tsx tests/ownerHome.test.mts",
     "test:owner-alerts": "npx tsx tests/ownerAlerts.test.mts",
     "test:owner-summary": "npx tsx tests/ownerSummary.test.mts",

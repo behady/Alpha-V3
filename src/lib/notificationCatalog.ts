@@ -431,6 +431,19 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     bell: false,
     push: false,
   },
+  {
+    // Raised by the Cloud Function functions/dentistBookingPush.js on any booking write.
+    id: "dentistBookingChanged",
+    group: "frontdesk",
+    en: "My booking was added, moved or cancelled (to the dentist)",
+    ar: "حجز ليا اتضاف أو اتنقل أو اتلغى (للدكتور)",
+    whenEn: "Goes to the dentist of that booking only, for today and later. Not for a booking with no dentist.",
+    whenAr: "بتوصل لدكتور الحجز ده بس، للنهارده وبعد كده. مش للحجز اللي من غير دكتور.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
   // Patient flow: what the day actually did, as it happens.
   {
     id: "noShowMarked",
