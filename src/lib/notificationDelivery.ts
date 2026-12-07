@@ -491,6 +491,9 @@ export function screenToUrl(screen: string | undefined): string | null {
       return "/settings";
     case "lab":
       return "/lab";
+    // The person's own clock-in (shift reminders); the phone app opens its "Me" tab.
+    case "me":
+      return "/attendance";
     default:
       return null;
   }

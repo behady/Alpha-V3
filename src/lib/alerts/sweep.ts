@@ -8,7 +8,7 @@ import { clinicHourNow, deliverClinicNotification, readAlertPreferences } from "
 import { getAiCreditLimit } from "@/lib/subscriptions";
 import type { Clinic } from "@/types/saas";
 import { sendDueCallReminders, sendMissedCalls } from "@/lib/alerts/callReminderSweep";
-import { attendanceAlertsDue, type RosterRow } from "@/lib/alerts/attendanceAlerts";
+import { attendanceAlertsDue, shiftRemindersDue, type RosterRow } from "@/lib/alerts/attendanceAlerts";
 import { dentistUidFor, type StaffLite } from "@/lib/alerts/dentistOf";
 
 /**
@@ -150,21 +150,25 @@ async function rosteredToday(clinicId: string, today: string): Promise<RosterRow
     const d = doc.data() || {};
     const uid = str(d.uid);
     if (!uid) continue;
-    const cfg = (d.attendanceSchedule as Record<string, { active?: boolean; start?: string }> | undefined)?.[String(weekday)];
+    const cfg = (d.attendanceSchedule as Record<string, { active?: boolean; start?: string; end?: string }> | undefined)?.[String(weekday)];
     if (!cfg || !cfg.active) continue;
-    rows.push({ uid, name: str(d.name) || "Staff", start: str(cfg.start) || null });
+    rows.push({ uid, name: str(d.name) || "Staff", start: str(cfg.start) || null, end: str(cfg.end) || null });
   }
   return rows;
 }
 
-async function punchedToday(clinicId: string, today: string): Promise<Set<string>> {
+/** Who punched today at all, and who is still clocked in (an `active` row). */
+async function attendanceToday(clinicId: string, today: string): Promise<{ punched: Set<string>; open: Set<string> }> {
   const snap = await adminClinicCollection(clinicId, "attendance").where("date", "==", today).get();
-  const uids = new Set<string>();
+  const punched = new Set<string>();
+  const open = new Set<string>();
   for (const doc of snap.docs) {
     const uid = str(doc.data()?.userId);
-    if (uid) uids.add(uid);
+    if (!uid) continue;
+    punched.add(uid);
+    if (str(doc.data()?.status) === "active") open.add(uid);
   }
-  return uids;
+  return { punched, open };
 }
 
 async function staffAttendance(clinicId: string, prefs: AlertPreferences, today: string, now: Date, out: string[]) {
@@ -173,7 +177,7 @@ async function staffAttendance(clinicId: string, prefs: AlertPreferences, today:
   if (!late && !absent) return;
   const roster = await rosteredToday(clinicId, today);
   if (roster.length === 0) return;
-  const punched = await punchedToday(clinicId, today);
+  const { punched } = await attendanceToday(clinicId, today);
   // Each person measured from their own shift start — see attendanceAlerts.ts.
   const due = attendanceAlertsDue({
     roster,
@@ -186,6 +190,21 @@ async function staffAttendance(clinicId: string, prefs: AlertPreferences, today:
     if (!(await once(clinicId, `${a.event}_${a.uid}_${today}`))) continue;
     await raise(clinicId, a.event, a.title, a.body, { screen: "settings" });
     out.push(`${a.event}:${a.uid}`);
+  }
+}
+
+/** Reminders to the person on shift themselves — see shiftRemindersDue. Every tick. */
+async function shiftReminders(clinicId: string, prefs: AlertPreferences, today: string, now: Date, out: string[]) {
+  const on = { notClockedIn: isOn("shiftNotClockedIn", prefs), endingSoon: isOn("shiftEndingSoon", prefs), forgot: isOn("forgotClockOut", prefs) };
+  if (!on.notClockedIn && !on.endingSoon && !on.forgot) return;
+  const roster = await rosteredToday(clinicId, today);
+  if (roster.length === 0) return;
+  const { punched, open } = await attendanceToday(clinicId, today);
+  const due = shiftRemindersDue({ roster, punched, open, minutesNow: clinicMinutesNow(now), on });
+  for (const r of due) {
+    if (!(await once(clinicId, `${r.event}_${r.uid}_${today}`))) continue;
+    await raise(clinicId, r.event, r.title, r.body, { screen: "me", uids: [r.uid] });
+    out.push(`${r.event}:${r.uid}`);
   }
 }
 
@@ -326,6 +345,7 @@ export async function runAlertSweep(clinicId: string, now = new Date()): Promise
   // Every ten minutes: the two that are about people standing in the building.
   if (any("patientWaitingLong", "dentistPatientWaiting")) await waitingPatients(clinicId, prefs, today, now, out, staff).catch((e) => console.warn("waiting sweep:", e));
   if (any("staffLate", "staffAbsent")) await staffAttendance(clinicId, prefs, today, now, out).catch((e) => console.warn("attendance sweep:", e));
+  if (any("shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut")) await shiftReminders(clinicId, prefs, today, now, out).catch((e) => console.warn("shift reminders sweep:", e));
   // Call reminders set for a day and time by the desk (lib/alerts/callReminderSweep.ts).
   if (any("callReminderDue")) await sendDueCallReminders(clinicId, now, out).catch((e) => console.warn("call reminders sweep:", e));
 

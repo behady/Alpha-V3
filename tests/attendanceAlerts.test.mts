@@ -1,8 +1,8 @@
 // Who the owner hears about as late or absent, and when.
 // Run: npm run test:attendance-alerts
 import assert from "node:assert/strict";
-import { attendanceAlertsDue, type RosterRow } from "../src/lib/alerts/attendanceAlerts";
-import { notifyTiming } from "../src/lib/notificationCatalog";
+import { attendanceAlertsDue, shiftRemindersDue, type RosterRow } from "../src/lib/alerts/attendanceAlerts";
+import { notifyEvent, notifyTiming } from "../src/lib/notificationCatalog";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => {
@@ -90,7 +90,90 @@ check("the wording is Arabic and names the shift start", () => {
   assert.equal(absent.body, "الشيفت بدأ 14:00 — عدّى 2 ساعة ومفيش تسجيل حضور");
 });
 
+console.log("shiftRemindersDue");
+
+const shift: RosterRow[] = [{ uid: "sohila", name: "sohila ahmed", start: "10:00", end: "18:00" }];
+const allOn = { notClockedIn: true, endingSoon: true, forgot: true };
+const remind = (time: string, o: { punched?: string[]; open?: string[]; on?: Partial<typeof allOn>; rows?: RosterRow[] } = {}) =>
+  shiftRemindersDue({
+    roster: o.rows ?? shift,
+    punched: new Set(o.punched ?? []),
+    open: new Set(o.open ?? []),
+    minutesNow: at(time),
+    on: { ...allOn, ...(o.on ?? {}) },
+  });
+
+check("four minutes into the shift: nothing yet", () => {
+  assert.deepEqual(remind("10:04"), []);
+});
+
+check("five minutes in with no clock-in: the person is reminded", () => {
+  const out = remind("10:05");
+  assert.equal(out.length, 1);
+  assert.equal(out[0].event, "shiftNotClockedIn");
+  assert.equal(out[0].uid, "sohila");
+  assert.equal(out[0].title, "Your shift started at 10:00 AM");
+  assert.equal(out[0].body, "You haven't clocked in yet.");
+});
+
+check("an hour in, the window has closed (the owner's late/absent alerts take over)", () => {
+  assert.deepEqual(remind("11:00"), []);
+});
+
+check("clocked in: no reminder to clock in", () => {
+  assert.deepEqual(remind("10:05", { punched: ["sohila"] }), []);
+});
+
+check("ten minutes before the end, still clocked in: shift ending", () => {
+  const out = remind("17:50", { punched: ["sohila"], open: ["sohila"] });
+  assert.deepEqual(out.map((r) => r.event), ["shiftEndingSoon"]);
+  assert.equal(out[0].title, "Your shift ends at 6:00 PM");
+  assert.equal(out[0].body, "Clock out before you leave.");
+  assert.deepEqual(remind("17:49", { punched: ["sohila"], open: ["sohila"] }), []);
+  assert.deepEqual(remind("18:00", { punched: ["sohila"], open: ["sohila"] }), []);
+});
+
+check("already clocked out: no end-of-shift reminders", () => {
+  assert.deepEqual(remind("17:55", { punched: ["sohila"] }), []);
+  assert.deepEqual(remind("18:30", { punched: ["sohila"] }), []);
+});
+
+check("half an hour after the end, still clocked in: forgot to clock out", () => {
+  const out = remind("18:30", { punched: ["sohila"], open: ["sohila"] });
+  assert.deepEqual(out.map((r) => r.event), ["forgotClockOut"]);
+  assert.equal(out[0].title, "You're still clocked in");
+  assert.equal(out[0].body, "Your shift ended at 6:00 PM. Clock out now or tell the desk.");
+  assert.deepEqual(remind("18:29", { punched: ["sohila"], open: ["sohila"] }), []);
+});
+
+check("a shift with no end time: no ending or forgot reminder", () => {
+  const rows: RosterRow[] = [{ uid: "sohila", name: "s", start: "10:00", end: null }];
+  assert.deepEqual(remind("17:55", { rows, punched: ["sohila"], open: ["sohila"] }), []);
+  assert.deepEqual(remind("23:00", { rows, punched: ["sohila"], open: ["sohila"] }), []);
+});
+
+check("nobody rostered: nothing", () => {
+  assert.deepEqual(remind("10:05", { rows: [] }), []);
+});
+
+check("each switch is respected", () => {
+  assert.deepEqual(remind("10:05", { on: { notClockedIn: false } }), []);
+  assert.deepEqual(remind("17:55", { open: ["sohila"], punched: ["sohila"], on: { endingSoon: false } }), []);
+  assert.deepEqual(remind("18:45", { open: ["sohila"], punched: ["sohila"], on: { forgot: false } }), []);
+});
+
 console.log("catalogue");
+
+check("the three shift reminders are personal and off until the owner switches them on", () => {
+  for (const id of ["shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut"]) {
+    const e = notifyEvent(id);
+    assert.ok(e, `${id} is missing from the catalogue`);
+    assert.equal(e!.rolesFixed, true);
+    assert.equal(e!.bell, false);
+    assert.equal(e!.push, false);
+    assert.equal(e!.roles.length, 5, `${id} can reach anyone on shift`);
+  }
+});
 
 check("absent is measured in hours after the shift, two by default", () => {
   assert.equal(notifyTiming("staffAbsent", "hours", {}), 2);
