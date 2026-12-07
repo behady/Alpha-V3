@@ -118,6 +118,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "src/lib/alerts/callReminderSweep.ts",
     "src/app/api/notifications/raise/route.ts",
     "functions/dentistBookingPush.js",
+    "src/app/api/appointments/note-lines/route.ts",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {
@@ -227,7 +228,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
 // New for the dentist app. Their audience is the booking's or case's own dentist (never a role
 // broadcast), and they stay OFF until the owner switches them on, so no live clinic changes.
 {
-  for (const id of ["dentistPatientWaiting", "dentistLabCaseBack", "dentistLabCaseLate"]) {
+  for (const id of ["dentistPatientWaiting", "dentistLabCaseBack", "dentistLabCaseLate", "noteLineAdded"]) {
     const e = notifyEvent(id);
     ok(e, `"${id}" is missing from the catalogue`);
     ok(e?.rolesFixed === true, `"${id}" must have a fixed audience — it goes to one dentist`);
@@ -434,6 +435,9 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     ["eveningDigest", "patientArrived"],
     "unmuting a group removes only that group's alerts"
   );
+  ok(PHONE_ALERT_GROUPS.find((g) => g.id === "notes")!.events.includes("noteLineAdded"), "a new line on my booking belongs to the phone's Notes group");
+  const noteRoute = read("src/app/api/appointments/note-lines/route.ts");
+  ok(/dentistUidFor\(/.test(noteRoute), "the note-line route must find the booking's dentist itself");
   eq(withPhoneGroupMute(["b", "a"], "discount", true), ["a", "b"], "an empty group changes nothing, and the list stays sorted");
 }
 
