@@ -482,6 +482,20 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     ignoresQuietHours: true,
     timings: [{ key: "minutes", kind: "minutes", en: "Longer than", ar: "أكتر من", fallback: 20, min: 5, max: 180 }],
   },
+  {
+    // The same wait as the row above (its minutes), told to the patient's own dentist instead.
+    id: "dentistPatientWaiting",
+    group: "frontdesk",
+    en: "My patient has waited too long (to the dentist)",
+    ar: "مريضي مستني كتير (للدكتور)",
+    whenEn: "Goes to the dentist of that booking only, after the same minutes as the alert above. Once per patient.",
+    whenAr: "بتوصل لدكتور الحجز ده بس، بعد نفس الدقايق بتاعة التنبيه اللي فوق. مرة لكل مريض.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+    ignoresQuietHours: true,
+  },
 
   // --- Leads ---------------------------------------------------------------------------------
   {
@@ -845,6 +859,30 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     bell: false,
     push: false,
     legacyKey: "labReady",
+  },
+  {
+    id: "dentistLabCaseBack",
+    group: "clinic",
+    en: "My lab case is back (to the dentist)",
+    ar: "حالة المعمل بتاعتي وصلت (للدكتور)",
+    whenEn: "Goes to the dentist of that case only, when somebody marks it received.",
+    whenAr: "بتوصل لدكتور الحالة دي بس، لما حد يسجّل إنها وصلت.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
+  {
+    id: "dentistLabCaseLate",
+    group: "clinic",
+    en: "My lab case is late (to the dentist)",
+    ar: "حالة المعمل بتاعتي اتأخرت (للدكتور)",
+    whenEn: "Goes to the dentist of that case only, when it is past its due date by the days of the overdue alert. Once per case.",
+    whenAr: "بتوصل لدكتور الحالة دي بس، لما تعدّي ميعادها بأيام تنبيه التأخير. مرة لكل حالة.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
   },
   {
     id: "reviewRequestsReady",

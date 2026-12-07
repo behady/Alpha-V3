@@ -21,7 +21,7 @@
  */
 
 import { auth } from "@/lib/firebase";
-import { wantsLabReadyAlert, type LabCase } from "@/lib/labCases";
+import type { LabCase } from "@/lib/labCases";
 import type { AlertPreferences as CatalogueAlertPreferences } from "@/lib/notificationCatalog";
 
 /** The catalogue id. Also what the bell row carries as `eventType`. */
@@ -38,13 +38,16 @@ export async function notifyLabCaseReady(
   clinicId?: string | null,
 ): Promise<void> {
   /**
-   * Checked here as well as on the server.
+   * Checked on the server only.
    *
-   * Not belt and braces — this is the cheap check. The clinic's answer is already in hand on the
-   * page, so a clinic that does not want lab alerts costs nothing rather than a round trip and a
-   * token mint. The server checks again because this one can be skipped by a stale page.
+   * This used to skip the call when `wantsLabReadyAlert(alertPreferences)` said no. But the page
+   * hands in `clinics/{id}.alertPreferences`, while Settings → Alerts saves to
+   * `settings/clinic_info` — so a clinic that switched the alert on there was stopped here and
+   * never told. The server reads the right document, and also tells the case's own dentist
+   * (`dentistLabCaseBack`), which has its own switch this page cannot see. One small request per
+   * case received is the price.
    */
-  if (!wantsLabReadyAlert(alertPreferences)) return;
+  void alertPreferences;
   if (!clinicId) return;
 
   const isAr = language === "ar";

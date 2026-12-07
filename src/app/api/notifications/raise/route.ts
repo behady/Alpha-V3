@@ -4,6 +4,9 @@ import { isFullAccessRole } from "@/lib/permissions";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
 import { notifyEvent } from "@/lib/notificationCatalog";
 import { sendStaffReport } from "@/lib/reports/sendStaffReport";
+import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
+import { LAB_CASES_COLLECTION, workTypeLabel } from "@/lib/labCases";
+import { dentistUidFor } from "@/lib/alerts/dentistOf";
 
 /**
  * Raise one catalogued alert, from the browser.
@@ -27,6 +30,31 @@ import { sendStaffReport } from "@/lib/reports/sendStaffReport";
 
 /** Alerts a non-admin member of the clinic may raise, because their own action is the trigger. */
 const CLIENT_RAISABLE = new Set(["labCaseBack"]);
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/** "Lab case back" to the case's own dentist — skipped when there is none, or it is the person who marked it. */
+async function tellCaseDentist(clinicId: string, labCaseId: string, markedBy: string) {
+  const snap = await adminClinicDoc(clinicId, LAB_CASES_COLLECTION, labCaseId).get();
+  if (!snap.exists) return;
+  const c = snap.data() || {};
+  const staffSnap = await adminClinicCollection(clinicId, "staff").get();
+  const staffRows = staffSnap.docs.map((d) => ({ id: d.id, uid: str(d.data()?.uid), name: str(d.data()?.name) }));
+  const uid = dentistUidFor(c, staffRows);
+  if (!uid || uid === markedBy) return;
+  const patient = str(c.patientName) || "A patient";
+  const what = str(c.workDescription) || (str(c.workType) ? workTypeLabel(str(c.workType), "en") : "");
+  await deliverClinicNotification(
+    clinicId,
+    { title: `Lab case back · ${patient}`, body: `${str(c.code)}${what ? ` · ${what}` : ""} is back from ${str(c.labName) || "the lab"}.` },
+    {
+      event: "dentistLabCaseBack",
+      uids: [uid],
+      actionUrl: "/lab",
+      data: { screen: "lab", labCaseId, patientId: str(c.patientId) || undefined },
+    },
+  );
+}
 
 export async function POST(request: Request) {
   try {
@@ -89,6 +117,13 @@ export async function POST(request: Request) {
         ...(body.data ? { data: body.data } : {}),
       },
     );
+
+    // The case's own dentist hears too (their own switch, off by default). The server reads the case
+    // and finds the dentist itself: the browser names the case, never the person to tell.
+    const labCaseId = typeof body.data?.labCaseId === "string" ? body.data.labCaseId.trim() : "";
+    if (eventId === "labCaseBack" && !test && labCaseId && !labCaseId.includes("/")) {
+      await tellCaseDentist(clinicId, labCaseId, staff.uid).catch((e) => console.warn("dentistLabCaseBack failed:", e));
+    }
 
     return NextResponse.json({ ok: true, ...result, event: undefined, raised: result.raised });
   } catch (e: unknown) {

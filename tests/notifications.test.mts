@@ -114,6 +114,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "src/app/api/attendance/punch-alert/route.ts",
     "src/lib/alerts/complaint.ts",
     "src/lib/alerts/callReminderSweep.ts",
+    "src/app/api/notifications/raise/route.ts",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {
@@ -216,6 +217,24 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
       ok(new RegExp(`\\b${id}\\b`).test(data), `${rel}: the ${marker} push carries no ${id}, so a tap cannot open it`);
     }
   }
+}
+
+// --- 4c. Alerts to the patient's own dentist ---------------------------------------------------
+//
+// New for the dentist app. Their audience is the booking's or case's own dentist (never a role
+// broadcast), and they stay OFF until the owner switches them on, so no live clinic changes.
+{
+  for (const id of ["dentistPatientWaiting", "dentistLabCaseBack", "dentistLabCaseLate"]) {
+    const e = notifyEvent(id);
+    ok(e, `"${id}" is missing from the catalogue`);
+    ok(e?.rolesFixed === true, `"${id}" must have a fixed audience — it goes to one dentist`);
+    eq(e?.roles, ["Dentist"], `"${id}" is addressed to the patient's dentist only`);
+    ok(e?.bell === false && e?.push === false && !e?.whatsapp, `"${id}" must be off by default`);
+  }
+  ok(notifyEvent("dentistPatientWaiting")?.ignoresQuietHours === true, "a waiting patient is not a thing to hear about in the morning");
+  ok(!notifyEvent("dentistPatientWaiting")?.timings, "the dentist's waiting alert reuses the desk's minutes, it has no own timing");
+  const route = read("src/app/api/notifications/raise/route.ts");
+  ok(/dentistUidFor\(/.test(route), "the raise route must find the case's dentist itself — the browser cannot name the uid");
 }
 
 // --- 5. The owner bug: targeting can see somebody with no staff row ---------------------------
@@ -349,6 +368,8 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     // A patient physically in the waiting room past the clinic's own limit: by definition inside
     // opening hours, and the person to tell is standing thirty feet away.
     "patientWaitingLong",
+    // The same wait, told to that patient's own dentist.
+    "dentistPatientWaiting",
   ]);
   for (const e of NOTIFY_EVENTS) {
     if (e.ignoresQuietHours) {
