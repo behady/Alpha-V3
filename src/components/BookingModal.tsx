@@ -69,7 +69,8 @@ import {
 import PatientPicker from "./appointments/booking/PatientPicker";
 
 import SlotPicker from "./appointments/booking/SlotPicker";
-import VisitNoteLines from "./appointments/VisitNoteLines";
+import VisitNoteLines, { type VisitNoteLinesHandle } from "./appointments/VisitNoteLines";
+import { settleDraftBeforeLeaving } from "@/lib/noteLineDraft";
 import PatientTimeline, { formatDayLabel, formatTimeLabel, type TimelineAppointment } from "./appointments/booking/PatientTimeline";
 import AvailabilityPicker from "./appointments/booking/AvailabilityPicker";
 import InsuranceApprovals from "./appointments/booking/InsuranceApprovals";
@@ -359,17 +360,38 @@ export default function BookingModal({
   // Read by the Esc handler below without re-binding it: Esc in the reminder window closes that
   // window, not the booking (and the half-filled booking) behind it.
   const callReminderOpenRef = useRef(false);
+  /**
+   * The visit-note lines on an existing visit. A line typed into "Add a line" goes with Save, and
+   * closing with one typed asks first — it used to vanish without a word.
+   */
+  const noteLinesRef = useRef<VisitNoteLinesHandle>(null);
+  const settleNoteDraft = () =>
+    settleDraftBeforeLeaving(
+      !!noteLinesRef.current?.hasDraft(),
+      () =>
+        confirm(language === "ar" ? "كتبت سطر في ملاحظة الزيارة ولسه ما اتحفظش. تحفظه؟" : "You typed a note line that is not saved yet. Save it?", {
+          title: language === "ar" ? "تحفظ سطر الملاحظة؟" : "Save this note line?",
+          confirmLabel: language === "ar" ? "احفظه" : "Save it",
+          cancelLabel: language === "ar" ? "لأ، سيبه" : "Don't save",
+        }),
+      async () => (await noteLinesRef.current?.flush()) ?? "none"
+    );
+  const closeAsking = async () => {
+    if (await settleNoteDraft()) onClose();
+  };
+  const closeAskingRef = useRef(closeAsking);
+  closeAskingRef.current = closeAsking;
   useEffect(() => {
     callReminderOpenRef.current = callReminderOpen;
   }, [callReminderOpen]);
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !callReminderOpenRef.current) onClose();
+      if (e.key === "Escape" && !callReminderOpenRef.current) void closeAskingRef.current();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const [doctor, setDoctor] = useState(preSelectedDoctor || (doctors.length > 0 ? doctors[0].name : ""));
   /**
@@ -1097,6 +1119,9 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
         }
       }
 
+      // A line typed into "Add a line" but not saved goes with this Save, not into the bin.
+      if (editAppointment && (await noteLinesRef.current?.flush()) === "failed") return;
+
       if (stay && onSaveAndStay) await onSaveAndStay(buildPayload());
       else await onSave(buildPayload());
     } catch (error) {
@@ -1420,6 +1445,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
   const switchVisit = async (next: VisitSwitch) => {
     if (next.kind === "edit" && editAppointment?.id === next.appt.id) return;
     if (next.kind === "new" && !editAppointment) return;
+    if (!(await settleNoteDraft())) return;
     if (hasUnsavedEdits && !autosaveOn) {
       const leave = await confirm(
         language === "ar" ? "في تعديلات على الزيارة دي لسه مش متحفظة. تسيبها وتفتح التانية؟" : "This visit has changes that are not saved yet. Leave them and open the other one?",
@@ -1441,6 +1467,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
    * when there are edits that would be lost, the same question a switch to another visit asks.
    */
   const leaveFor = async (go: () => void) => {
+    if (!(await settleNoteDraft())) return;
     if (hasUnsavedEdits && !autosaveOn) {
       const leave = await confirm(
         language === "ar" ? "في تعديلات على الزيارة دي لسه مش متحفظة. تسيبها؟" : "This visit has changes that are not saved yet. Leave them?",
@@ -1951,7 +1978,7 @@ servicesList.length > 0 && (
                   <p className="text-sm font-medium text-ink-muted mt-0.5 line-clamp-1">{txt.subtitle}</p>
                 </div>
             </div>
-            <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"><X size={18}/></button>
+            <button onClick={() => void closeAsking()} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"><X size={18}/></button>
           </div>
         ) : (
           <div className="shrink-0 border-b border-slate-100 bg-gradient-to-br from-primary-600 to-primary-800 px-6 py-5 text-white">
@@ -1965,7 +1992,7 @@ servicesList.length > 0 && (
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => void closeAsking()}
                 className="rounded-full bg-white/10 p-2 max-lg:p-[11px] text-white transition hover:bg-white/20"
                 aria-label={language === "ar" ? "إغلاق" : "Close"}
               >
@@ -2067,7 +2094,7 @@ servicesList.length > 0 && (
             setAppointmentStatus={setAppointmentStatus}
             visitNotes={visitNotes}
             setVisitNotes={setVisitNotes}
-            notesEditor={editAppointment ? <VisitNoteLines appointmentId={editAppointment.id} /> : undefined}
+            notesEditor={editAppointment ? <VisitNoteLines ref={noteLinesRef} appointmentId={editAppointment.id} /> : undefined}
             getLocalDate={getLocalDate}
           />
         </div>
@@ -2090,7 +2117,7 @@ servicesList.length > 0 && (
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void closeAsking()}
             className={`${autosaveOn ? "flex-1" : "flex-1"} rounded-xl border border-line bg-surface py-3.5 text-xs font-black uppercase tracking-wide text-ink-body transition hover:bg-surface-muted`}
           >
             {autosaveOn ? txt.done : txt.cancel}
@@ -2370,7 +2397,7 @@ servicesList.length > 0 && (
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => void closeAsking()}
                 aria-label={isAr ? "إغلاق" : "Close"}
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/20 text-white/80 transition-colors active:bg-white/10"
               >
@@ -2491,7 +2518,7 @@ servicesList.length > 0 && (
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void closeAsking()}
             aria-label={isAr ? "إغلاق" : "Close"}
             className="mb-auto grid h-10 w-10 place-items-center rounded-full border border-white/20 text-white/75 transition-colors hover:border-white/50 hover:bg-white/5 hover:text-white"
           >
@@ -2644,7 +2671,7 @@ servicesList.length > 0 && (
                     // An existing visit's note is signed lines, each saved on its own — never part of
                     // this form's save, so nothing here can wipe a line added from the phone.
                     <div className="max-w-2xl">
-                      <VisitNoteLines appointmentId={editAppointment.id} />
+                      <VisitNoteLines ref={noteLinesRef} appointmentId={editAppointment.id} />
                     </div>
                   ) : (
                     <textarea
@@ -2796,7 +2823,7 @@ servicesList.length > 0 && (
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => void closeAsking()}
                 className={`h-12 min-w-0 flex-1 rounded-xl px-3 text-[15px] font-semibold transition-colors ${quickPay ? "bg-accent font-bold text-ink-on-accent active:bg-accent-strong" : "border border-line-strong text-ink-body active:border-ink"}`}
               >
                 {autosaveOn || quickPay ? txt.done : txt.cancel}
@@ -2855,7 +2882,7 @@ servicesList.length > 0 && (
                 </button>
               </Protect>
             )}
-            <button type="button" onClick={onClose} className={`h-12 rounded-xl px-5 text-[15px] font-semibold transition-colors ${quickPay ? "bg-accent text-ink-on-accent hover:bg-accent-strong font-bold px-7" : "border border-line-strong text-ink-body hover:border-ink hover:text-ink"}`}>
+            <button type="button" onClick={() => void closeAsking()} className={`h-12 rounded-xl px-5 text-[15px] font-semibold transition-colors ${quickPay ? "bg-accent text-ink-on-accent hover:bg-accent-strong font-bold px-7" : "border border-line-strong text-ink-body hover:border-ink hover:text-ink"}`}>
               {autosaveOn || quickPay ? txt.done : txt.cancel}
             </button>
             {quickPay ? null : autosaveOn ? (

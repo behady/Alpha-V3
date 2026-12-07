@@ -18,7 +18,8 @@ import { autosaveVerdict } from "@/lib/appointmentAutosave";
 import { generalDoctorLabel } from "@/lib/generalDentist";
 import AppointmentStagePicker from "@/components/appointments/AppointmentStagePicker";
 import AppointmentMoneyTab from "@/components/appointments/AppointmentMoneyTab";
-import VisitNoteLines from "@/components/appointments/VisitNoteLines";
+import VisitNoteLines, { type VisitNoteLinesHandle } from "@/components/appointments/VisitNoteLines";
+import { settleDraftBeforeLeaving } from "@/lib/noteLineDraft";
 
 /**
  * Exactly the fields this panel puts on screen — nothing more.
@@ -84,6 +85,7 @@ export default function AppointmentSidePanel({
   const router = useRouter();
 
   const [inlineEdit, setInlineEdit] = useState<Record<string, any>>({});
+  const noteLinesRef = useRef<VisitNoteLinesHandle>(null);
   const [visitReasonsOptions, setVisitReasonsOptions] = useState<string[]>(["كشف"]);
 
   useEffect(() => {
@@ -271,6 +273,18 @@ export default function AppointmentSidePanel({
    * because that one really would be lost.
    */
   const handleClose = async () => {
+    // A note line typed but not saved: ask before it is lost (lib/noteLineDraft).
+    const settled = await settleDraftBeforeLeaving(
+      !!noteLinesRef.current?.hasDraft(),
+      () =>
+        confirm(language === "ar" ? "كتبت سطر في ملاحظة الزيارة ولسه ما اتحفظش. تحفظه؟" : "You typed a note line that is not saved yet. Save it?", {
+          title: language === "ar" ? "تحفظ سطر الملاحظة؟" : "Save this note line?",
+          confirmLabel: language === "ar" ? "احفظه" : "Save it",
+          cancelLabel: language === "ar" ? "لأ، سيبه" : "Don't save",
+        }),
+      async () => (await noteLinesRef.current?.flush()) ?? "none"
+    );
+    if (!settled) return;
     const verdict = autosaveVerdict(selectedAppointment, inlineEdit, { fields: EDITED_FIELDS });
     if (verdict.save) {
       await runAutosave();
@@ -456,7 +470,7 @@ export default function AppointmentSidePanel({
                   <div>
                       <label className="text-xs font-black text-ink-muted uppercase tracking-widest block mb-2">{language === 'ar' ? 'ملاحظات' : 'Notes'}</label>
                       {/* Signed lines, each saved on its own — never part of this panel's autosave. */}
-                      <VisitNoteLines appointmentId={String(selectedAppointment.id)} />
+                      <VisitNoteLines ref={noteLinesRef} appointmentId={String(selectedAppointment.id)} />
                   </div>
                   
                   {/* Quick Actions */}

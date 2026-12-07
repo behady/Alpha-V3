@@ -13,7 +13,7 @@
  * without a reload, and no save on this screen can overwrite it.
  */
 
-import { useEffect, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { onSnapshot } from "firebase/firestore";
 import { Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -22,6 +22,17 @@ import { useUI } from "@/context/UIContext";
 import { getClinicDoc } from "@/lib/db-utils";
 import { canChangeLine, linesOf, NOTE_LINE_MAX, type NoteLine } from "@/lib/noteLines";
 import { NoteLineError, postNoteLine } from "@/lib/noteLinesClient";
+import { flushNoteDraft, type DraftOutcome } from "@/lib/noteLineDraft";
+import Protect from "@/components/Protect";
+
+/**
+ * For the screen around it: is a line typed but not saved, and send it now. The booking pop-up's
+ * Save calls `flush()`; its close button asks first when `hasDraft()` (lib/noteLineDraft).
+ */
+export type VisitNoteLinesHandle = {
+  hasDraft: () => boolean;
+  flush: () => Promise<DraftOutcome>;
+};
 
 type Props = {
   appointmentId: string;
@@ -49,7 +60,7 @@ function clock(ms: number, isAr: boolean): string {
   return `${day} ${time}`;
 }
 
-export default function VisitNoteLines({ appointmentId, appointment, tone = "light" }: Props) {
+const VisitNoteLines = forwardRef<VisitNoteLinesHandle, Props>(function VisitNoteLines({ appointmentId, appointment, tone = "light" }, ref) {
   const { user } = useAuth();
   const { language } = useLanguage();
   const { showToast, confirm } = useUI();
@@ -80,6 +91,14 @@ export default function VisitNoteLines({ appointmentId, appointment, tone = "lig
   const [editDraft, setEditDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Another booking on the same screen starts clean: a half-typed line must never land on it.
+  useEffect(() => {
+    setAdding(false);
+    setDraft("");
+    setEditId("");
+    setEditDraft("");
+  }, [appointmentId]);
+
   const fail = (e: unknown) => {
     const reason = e instanceof NoteLineError ? e.reason : undefined;
     const msg =
@@ -105,6 +124,41 @@ export default function VisitNoteLines({ appointmentId, appointment, tone = "lig
       setBusy(false);
     }
   };
+
+  const editedLine = editId ? lines.find((l) => l.id === editId) : undefined;
+  const editPending = !!editedLine && !!editDraft.trim() && editDraft.trim() !== editedLine.text;
+  const addPending = adding && !!draft.trim();
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      hasDraft: () => addPending || editPending,
+      flush: async () => {
+        const outcomes: DraftOutcome[] = [];
+        if (addPending) {
+          const o = await flushNoteDraft(draft, async (text) => setAnswered((await postNoteLine(appointmentId, { action: "add", text })).lines));
+          if (o === "saved") {
+            setDraft("");
+            setAdding(false);
+          }
+          outcomes.push(o);
+        }
+        if (editPending && editedLine) {
+          const o = await flushNoteDraft(editDraft, async (text) =>
+            setAnswered((await postNoteLine(appointmentId, { action: "edit", lineId: editedLine.id, text })).lines)
+          );
+          if (o === "saved") setEditId("");
+          outcomes.push(o);
+        }
+        if (outcomes.includes("failed")) {
+          showToast(isAr ? "مقدرناش نحفظ سطر الملاحظة اللي كتبته" : "Could not save the note line you typed", "error");
+          return "failed";
+        }
+        return outcomes.includes("saved") ? "saved" : "none";
+      },
+    }),
+    [addPending, editPending, editedLine, draft, editDraft, appointmentId, showToast, isAr]
+  );
 
   const add = () => {
     const text = draft.trim();
@@ -159,8 +213,16 @@ export default function VisitNoteLines({ appointmentId, appointment, tone = "lig
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") onCancel();
-          if (e.key === "Enter" && !e.shiftKey) {
+          // Typing Arabic or with an IME: the Enter that picks a word is not ours.
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Escape") {
+            // Esc drops this line only; it must not also close the pop-up around it.
+            e.stopPropagation();
+            onCancel();
+            return;
+          }
+          // As the old note box: Enter is a new row, Ctrl/Cmd+Enter saves.
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             onSave();
           }
@@ -237,19 +299,24 @@ export default function VisitNoteLines({ appointmentId, appointment, tone = "lig
           })}
         </ul>
       )}
-      {adding ? (
-        editor(draft, setDraft, add, () => { setAdding(false); setDraft(""); }, isAr ? "سطر جديد" : "New line")
-      ) : (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className={`self-start inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-dashed text-[12px] font-bold transition-colors ${
-            dark ? "border-white/30 text-white/75 hover:text-white" : "border-line-strong text-ink-muted hover:text-ink"
-          }`}
-        >
-          <Plus size={12} strokeWidth={2.6} /> {isAr ? "أضف سطر" : "Add a line"}
-        </button>
-      )}
+      {/* Adding needs access.appointments, as the server asks; without it there is no box to fail. */}
+      <Protect permission="access.appointments">
+        {adding ? (
+          editor(draft, setDraft, add, () => { setAdding(false); setDraft(""); }, isAr ? "سطر جديد" : "New line")
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className={`self-start inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-dashed text-[12px] font-bold transition-colors ${
+              dark ? "border-white/30 text-white/75 hover:text-white" : "border-line-strong text-ink-muted hover:text-ink"
+            }`}
+          >
+            <Plus size={12} strokeWidth={2.6} /> {isAr ? "أضف سطر" : "Add a line"}
+          </button>
+        )}
+      </Protect>
     </div>
   );
-}
+});
+
+export default VisitNoteLines;

@@ -21,6 +21,7 @@ import {
   withSystemLine,
   type NoteLine,
 } from "../src/lib/noteLines";
+import { flushNoteDraft, settleDraftBeforeLeaving } from "../src/lib/noteLineDraft";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => {
@@ -179,6 +180,51 @@ check("a system line appended to an old booking keeps the old text above it", ()
   assert.equal(f.notes, "old words\nRescheduled to 2026-12-09 10:00 AM (via assistant).");
 });
 
+// --- text written to `notes` from outside the lines ---------------------------------------------
+//
+// An old browser tab's autosave, or a generic write_document, can still set `notes` whole on a
+// booking that already has lines. That text must show (as an unsigned line) and survive the next
+// line write exactly once — never vanish.
+
+check("a foreign notes edit on a booking with lines shows as a locked legacy line", () => {
+  const lines = linesOf({ noteLines: [mona()], notes: "Mona: bring the x-ray\nold tab typed this" });
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1].kind, "legacy");
+  assert.equal(lines[1].text, "old tab typed this");
+  assert.equal(canChangeLine(lines[1], "mona"), false);
+});
+
+check("notes that match the lines (or are empty) add nothing", () => {
+  assert.equal(linesOf({ noteLines: [mona(), ali()], notes: "Mona: bring the x-ray\nDr Ali: check 36" }).length, 2);
+  assert.equal(linesOf({ noteLines: [mona()], notes: "  Mona: bring the x-ray  " }).length, 1);
+  assert.equal(linesOf({ noteLines: [mona()], notes: "" }).length, 1);
+  // A writer that dropped a row adds nothing new either.
+  assert.equal(linesOf({ noteLines: [mona(), ali()], notes: "Dr Ali: check 36" }).length, 2);
+});
+
+check("notes replaced whole: all of the foreign text is kept", () => {
+  const lines = linesOf({ noteLines: [mona()], notes: "completely new text\nsecond row" });
+  assert.equal(lines.at(-1)!.text, "completely new text\nsecond row");
+});
+
+check("lines + a foreign notes edit → add a line → the foreign text survives exactly once", () => {
+  const appt = { noteLines: [mona()], notes: "Mona: bring the x-ray\nold tab typed this" };
+  const r = applyLineChange(appt, { action: "add", line: ali() });
+  assert.ok(r.ok);
+  const f = noteFields(r.lines);
+  assert.equal(f.notes, "Mona: bring the x-ray\nold tab typed this\nDr Ali: check 36");
+  assert.equal(f.notes.split("old tab typed this").length - 1, 1);
+  // Stored for real: reading the result back finds nothing foreign any more.
+  assert.equal(linesOf(f).length, 3);
+  const again = applyLineChange(f, { action: "delete", lineId: "l-ali", uid: "ali" });
+  assert.ok(again.ok);
+  assert.equal(noteFields(again.lines).notes, "Mona: bring the x-ray\nold tab typed this");
+});
+
+check("a new booking typed by someone with no uid is not signed", () => {
+  assert.deepEqual(newBookingNoteFields("bring x-ray", { uid: "", name: "System", role: "" }, 1, "n1"), { notes: "bring x-ray" });
+});
+
 check("line ids are unique enough for one booking", () => {
   const ids = new Set(Array.from({ length: 200 }, () => makeLineId()));
   assert.equal(ids.size, 200);
@@ -240,6 +286,43 @@ check("the system's own sentences are system lines", () => {
   const ai = read("src/lib/aiPendingActions.ts");
   assert.ok(!/notes:\s*(oldNotes|carryFromOldNotes|String\(payload\.notes)/.test(ai), "the assistant still writes notes as plain text");
   assert.ok(/withSystemLine\(/.test(ai), "a reschedule must append system lines");
+});
+
+// --- a typed line is never lost silently -------------------------------------------------------
+//
+// Reception types a line, then presses the pop-up's Save or closes it. Save sends the line too;
+// closing asks first. These are the two steps the pop-up and the side panel call.
+{
+  const sent: string[] = [];
+  const ok = async (t: string) => { sent.push(t); };
+  const boom = async () => { throw new Error("offline"); };
+
+  assert.equal(await flushNoteDraft("   ", ok), "none");
+  assert.equal(await flushNoteDraft("  call before 5 ", ok), "saved");
+  assert.deepEqual(sent, ["call before 5"]);
+  assert.equal(await flushNoteDraft("x".repeat(NOTE_LINE_MAX + 1), ok), "failed");
+  assert.equal(await flushNoteDraft("hi", boom), "failed");
+  passed += 1;
+  console.log("  ok  Save flushes a typed line; nothing typed sends nothing; a failure is reported");
+
+  let asked = 0;
+  const yes = async () => { asked += 1; return true; };
+  const no = async () => { asked += 1; return false; };
+  assert.equal(await settleDraftBeforeLeaving(false, yes, async () => "saved"), true);
+  assert.equal(asked, 0, "nothing typed: no question");
+  assert.equal(await settleDraftBeforeLeaving(true, yes, async () => "saved"), true);
+  assert.equal(await settleDraftBeforeLeaving(true, yes, async () => "failed"), false, "a save that failed keeps the pop-up open");
+  assert.equal(await settleDraftBeforeLeaving(true, no, async () => { throw new Error("must not save"); }), true, "Don't save leaves without saving");
+  passed += 1;
+  console.log("  ok  closing with a typed line asks Save this note line?, and stays open when the save fails");
+}
+
+check("the pop-up and the side panel flush or ask before they lose a typed line", () => {
+  const modal = read("src/components/BookingModal.tsx");
+  assert.ok(/noteLinesRef\.current\?\.flush\(\)/.test(modal), "Save must send the typed line");
+  assert.ok(/settleDraftBeforeLeaving\(/.test(modal), "closing must ask about a typed line");
+  const panel = read("src/components/appointments/AppointmentSidePanel.tsx");
+  assert.ok(/settleDraftBeforeLeaving\(/.test(panel), "closing the panel must ask about a typed line");
 });
 
 console.log(`\n${passed} note-line checks passed`);

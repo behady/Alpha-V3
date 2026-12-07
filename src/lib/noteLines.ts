@@ -99,10 +99,46 @@ export function storedLines(appt: Row): NoteLine[] {
  */
 export function linesOf(appt: Row): NoteLine[] {
   const stored = storedLines(appt);
-  if (stored.length > 0) return stored;
+  if (stored.length > 0) {
+    // `notes` written from outside the lines (an old open tab's autosave, a generic write) is shown
+    // as an unsigned line and, through applyLineChange, stored for real on the next write — never
+    // dropped. Text that is already the lines' own adds nothing.
+    const extra = foreignText(str(appt?.notes), stored);
+    if (!extra) return stored;
+    return [...stored, { id: `${LEGACY_LINE_ID}-${hashText(extra)}`, text: extra, uid: null, name: "", role: "", at: toMs(appt?.updatedAt), kind: "legacy" }];
+  }
   const old = str(appt?.notes).trim();
   if (!old) return [];
   return [{ id: LEGACY_LINE_ID, text: old, uid: null, name: "", role: "", at: toMs(appt?.createdAt), kind: "legacy" }];
+}
+
+/** The rows of `notes` that none of the lines account for (each line row counted once). */
+function foreignText(notes: string, lines: readonly NoteLine[]): string {
+  if (!notes.trim()) return "";
+  const rebuilt = notesFromLines(lines);
+  if (notes.trim() === rebuilt.trim()) return "";
+  const known = new Map<string, number>();
+  for (const row of rebuilt.split("\n")) {
+    const k = row.trim();
+    if (k) known.set(k, (known.get(k) ?? 0) + 1);
+  }
+  const kept: string[] = [];
+  for (const row of notes.split("\n")) {
+    const k = row.trim();
+    const left = known.get(k) ?? 0;
+    if (k && left > 0) {
+      known.set(k, left - 1);
+      continue;
+    }
+    kept.push(row);
+  }
+  return kept.join("\n").trim();
+}
+
+function hashText(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
 }
 
 /** One line as it reads inside the old `notes` text. */
@@ -183,6 +219,8 @@ export function newBookingNoteFields(
 ): { notes: string } | { notes: string; noteLines: NoteLine[] } {
   const clean = typeof text === "string" ? text.trim().slice(0, NOTE_LINE_MAX).trim() : "";
   if (!clean) return { notes: "" };
+  // Nobody to sign it for: kept as plain text, which reads as "written before signing".
+  if (!author.uid.trim()) return { notes: clean };
   return noteFields([personLine({ id, text: clean, uid: author.uid, name: author.name, role: author.role, at })]);
 }
 
