@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { isFullAccessRole } from "@/lib/permissions";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
 import { notifyEvent } from "@/lib/notificationCatalog";
 import { sendStaffReport } from "@/lib/reports/sendStaffReport";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
-import { LAB_CASES_COLLECTION, workTypeLabel } from "@/lib/labCases";
+import { LAB_CASES_COLLECTION, statusFor, workTypeLabel } from "@/lib/labCases";
 import { dentistUidFor } from "@/lib/alerts/dentistOf";
 
 /**
@@ -38,10 +39,19 @@ async function tellCaseDentist(clinicId: string, labCaseId: string, markedBy: st
   const snap = await adminClinicDoc(clinicId, LAB_CASES_COLLECTION, labCaseId).get();
   if (!snap.exists) return;
   const c = snap.data() || {};
+  // Only a case that really is back. The bell event is raised by the browser, so the server
+  // checks the case itself rather than trusting the call.
+  if (statusFor(str(c.status)).id !== "back") return;
   const staffSnap = await adminClinicCollection(clinicId, "staff").get();
   const staffRows = staffSnap.docs.map((d) => ({ id: d.id, uid: str(d.data()?.uid), name: str(d.data()?.name) }));
   const uid = dentistUidFor(c, staffRows);
   if (!uid || uid === markedBy) return;
+  // Once per case, however often "back" is raised. A remake is a new case, so it tells again.
+  try {
+    await adminClinicDoc(clinicId, "alert_marks", `dentistLabCaseBack_${labCaseId}`).create({ at: FieldValue.serverTimestamp() });
+  } catch {
+    return;
+  }
   const patient = str(c.patientName) || "A patient";
   const what = str(c.workDescription) || (str(c.workType) ? workTypeLabel(str(c.workType), "en") : "");
   await deliverClinicNotification(
