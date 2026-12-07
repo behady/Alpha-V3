@@ -216,6 +216,15 @@ check("booking pop-up and side panel autosave never compare or send notes", () =
   assert.ok(!/notes:\s*inlineEdit\.notes/.test(panel), "the side panel still saves notes");
 });
 
+check("an existing booking's note is the signed-lines editor, not a text box", () => {
+  const modal = read("src/components/BookingModal.tsx");
+  assert.ok((modal.match(/<VisitNoteLines/g) || []).length >= 1, "the booking pop-up must show the lines for an existing booking");
+  assert.ok(/notesEditor=/.test(modal), "the narrow layout's SlotPicker gets the lines editor too");
+  const panel = read("src/components/appointments/AppointmentSidePanel.tsx");
+  assert.ok(panel.includes("<VisitNoteLines"), "the side panel must show the lines");
+  assert.ok(!/inlineEdit\.notes/.test(panel), "the side panel's old note box is gone");
+});
+
 check("dashboard inline save and both Delayed saves never send notes", () => {
   const dash = read("src/components/dashboard/DesktopDashboard.tsx");
   assert.ok(!/notes:\s*inlineEdit\.notes/.test(dash));

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
-  X, Trash2, Wallet, Clock, FileText, Loader2, Check,
+  X, Trash2, Wallet, Clock, Loader2, Check,
   Stethoscope, Calendar, Hourglass, ClipboardList, ChevronDown, Sparkles, CloudOff
 } from "lucide-react";
 import { getDoc, onSnapshot, query, where } from "firebase/firestore";
@@ -18,6 +18,7 @@ import { autosaveVerdict } from "@/lib/appointmentAutosave";
 import { generalDoctorLabel } from "@/lib/generalDentist";
 import AppointmentStagePicker from "@/components/appointments/AppointmentStagePicker";
 import AppointmentMoneyTab from "@/components/appointments/AppointmentMoneyTab";
+import VisitNoteLines from "@/components/appointments/VisitNoteLines";
 
 /**
  * Exactly the fields this panel puts on screen — nothing more.
@@ -454,10 +455,8 @@ export default function AppointmentSidePanel({
                   {/* Notes */}
                   <div>
                       <label className="text-xs font-black text-ink-muted uppercase tracking-widest block mb-2">{language === 'ar' ? 'ملاحظات' : 'Notes'}</label>
-                      <div className="relative group">
-                        <FileText size={16} className="absolute left-3 top-3 text-slate-400 transition-colors group-focus-within:text-emerald-500 pointer-events-none" />
-                        <textarea value={inlineEdit.notes || ''} onChange={e => setInlineEdit(p => ({...p, notes: e.target.value}))} rows={2} className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-9 pr-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 resize-none shadow-sm"/>
-                      </div>
+                      {/* Signed lines, each saved on its own — never part of this panel's autosave. */}
+                      <VisitNoteLines appointmentId={String(selectedAppointment.id)} />
                   </div>
                   
                   {/* Quick Actions */}

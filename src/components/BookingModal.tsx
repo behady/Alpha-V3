@@ -69,6 +69,7 @@ import {
 import PatientPicker from "./appointments/booking/PatientPicker";
 
 import SlotPicker from "./appointments/booking/SlotPicker";
+import VisitNoteLines from "./appointments/VisitNoteLines";
 import PatientTimeline, { formatDayLabel, formatTimeLabel, type TimelineAppointment } from "./appointments/booking/PatientTimeline";
 import AvailabilityPicker from "./appointments/booking/AvailabilityPicker";
 import InsuranceApprovals from "./appointments/booking/InsuranceApprovals";
@@ -2066,6 +2067,7 @@ servicesList.length > 0 && (
             setAppointmentStatus={setAppointmentStatus}
             visitNotes={visitNotes}
             setVisitNotes={setVisitNotes}
+            notesEditor={editAppointment ? <VisitNoteLines appointmentId={editAppointment.id} /> : undefined}
             getLocalDate={getLocalDate}
           />
         </div>
@@ -2635,16 +2637,24 @@ servicesList.length > 0 && (
                   </div>
                 )}
                 <div className={fieldRow}>
-                  <label className={fieldLabel} htmlFor="booking-notes">
+                  <label className={fieldLabel} htmlFor={editAppointment ? undefined : "booking-notes"}>
                     {txt.notesLabel}
                   </label>
-                  <textarea
-                    id="booking-notes"
-                    value={visitNotes}
-                    onChange={(e) => setVisitNotes(e.target.value)}
-                    rows={3}
-                    className={`${input} max-w-2xl resize-none leading-relaxed`}
-                  />
+                  {editAppointment ? (
+                    // An existing visit's note is signed lines, each saved on its own — never part of
+                    // this form's save, so nothing here can wipe a line added from the phone.
+                    <div className="max-w-2xl">
+                      <VisitNoteLines appointmentId={editAppointment.id} />
+                    </div>
+                  ) : (
+                    <textarea
+                      id="booking-notes"
+                      value={visitNotes}
+                      onChange={(e) => setVisitNotes(e.target.value)}
+                      rows={3}
+                      className={`${input} max-w-2xl resize-none leading-relaxed`}
+                    />
+                  )}
                 </div>
               </>
             )}
