@@ -21,6 +21,7 @@ import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-uti
 import { syncClaimLineFromAppointment } from "@/lib/insurance/appointmentSync";
 import { appointmentLinkFields, type ClaimLink } from "@/lib/insurance/appointments";
 import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
+import { movedFromFields } from "@/lib/movedFrom";
 
 /**
  * The link fields to store, or null when the caller sent neither form (keep what is stored).
@@ -294,6 +295,8 @@ export async function saveBooking(
       doctorId: data.doctorId !== undefined ? data.doctorId || null : (prev.doctorId as string | undefined) ?? null,
       date: normalizedDate || data.date,
       time: normalizedTime || data.time,
+      // "Moved from 1:30 PM" for the dentist app; nothing when the slot did not really change.
+      ...movedFromFields(prev, normalizedDate || data.date, normalizedTime || data.time, "desk"),
       duration: Number(data.duration) || 30,
       // undefined = caller didn't touch location (status-only edits) → keep what was there.
       // "" or null = caller cleared the picker → store null.
@@ -538,7 +541,7 @@ export async function updateBookingTime(id: string, newDate: string, droppedTime
   // time and must not text anybody.
   const prevSnap = await getDoc(ref);
   const prev = prevSnap.exists() ? (prevSnap.data() as Record<string, unknown>) : {};
-  await updateDoc(ref, { date: newDate, time: newTime });
+  await updateDoc(ref, { date: newDate, time: newTime, ...movedFromFields(prev, newDate, newTime, "drag") });
 
   const moved =
     normalizeDateKey(String(prev.date ?? "")) !== normalizeDateKey(newDate) ||
