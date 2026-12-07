@@ -102,21 +102,28 @@ Bottom bar: **Today · Patients · Me**.
 Each part is built in its own worktree from main, tested on the test clinic first, and changes nothing
 for a live clinic until it is used or switched on. Nothing is pushed without the owner's yes.
 
-### W1. Alerts and settings (mostly invisible)
-- A push carries `patientId` / `appointmentId` / `labCaseId` / `noteId`, so a tap opens that exact patient
-  or note (website and app).
-- `patientWaitingLong`, `labCaseBack` and booking added / moved / cancelled can also go to **the booking's
-  own dentist** (new recipient choice in the owner's alert settings; off until the owner turns it on).
-- Fix: the lab-back alert only reads the old switch (`wantsLabReadyAlert`), so a clinic that turned it on
-  only on the new page never gets it. Switch it to the same check as every other alert.
-- New events (off by default): someone added a note line on my patient · discount answered · shift started
-  and not clocked in · 10 minutes before shift end · forgot to clock out.
-- `users/{uid}` gains `language`, `alertGroupMutes[clinicId]` (6 groups: patient, booking, lab, notes,
-  clock, discount) and `animationsOff[]`. The website's language choice is saved there too.
-- A route that gives a dentist **their own** month: days, hours, late minutes, and earnings only if the
-  owner allows it.
-- Clock in from the phone goes through a server route that checks the distance to the clinic on the
-  server (today the browser checks it).
+### W1. Alerts and settings (mostly invisible) — as built (part 1, 2026-12-07)
+- A push carries `patientId` / `appointmentId` / `labCaseId` / `noteId`, so a tap can open that exact
+  patient, case or note (arrival, still waiting, lab back, lab late, note due). Website tap targets unchanged.
+- The patient's own dentist is told through **their own events**, not a recipient choice on the desk's
+  alerts: `dentistPatientWaiting` (uses the desk's `patientWaitingLong` minutes), `dentistLabCaseBack`,
+  `dentistLabCaseLate` (uses `labCaseOverdue` days) and `dentistBookingChanged` (added / moved /
+  cancelled, Cloud Function `onDentistBookingChanged`). All OFF by default, audience fixed; a booking for
+  "General" or an unknown/shared name tells nobody (`dentistUidFor`, one rule in two copies).
+- Fix: the lab-back alert now reads the Alerts page's answer (`resolveNotify`), and the browser no longer
+  pre-checks it against the wrong document; the server decides.
+- New shift reminders to the person on shift (OFF by default): `shiftNotClockedIn` (start + 5 min, first
+  hour only), `shiftEndingSoon` (last 10 min), `forgotClockOut` (end + 30 min). Note-line and
+  discount-answered events come with W2 and W7.
+- Phone group mutes (patient, booking, lab, notes, clock, discount) are not a new field: a group is a list
+  of event ids (`PHONE_ALERT_GROUPS`) written to the existing `users/{uid}.notificationMutes[clinicId]`
+  with `withPhoneGroupMute`, so website and phone agree. The website's language switch is saved to
+  `users/{uid}.language`. `animationsOff[]` is left for the app part.
+- `GET /api/me/attendance-month`: the caller's own month (days, minutes worked, late minutes, open
+  shifts); `pay` is null until W8.
+- `POST /api/attendance/punch`: clock in/out with the distance, phone lock and location checked on the
+  server, same rows and refusal log as the website page. The website's own clock-in page is unchanged
+  for now (still saves from the browser).
 
 ### W2. Signed visit-note lines
 - Appointments gain `noteLines[]` = {id, text, uid, name, role, at, editedAt}. A server route adds, edits
