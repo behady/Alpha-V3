@@ -102,7 +102,9 @@ const VisitNoteLines = forwardRef<VisitNoteLinesHandle, Props>(function VisitNot
   const fail = (e: unknown) => {
     const reason = e instanceof NoteLineError ? e.reason : undefined;
     const msg =
-      reason === "notYours" || reason === "locked"
+      reason === "branch_forbidden"
+        ? isAr ? "الحجز ده تبع فرع تاني" : "This booking belongs to another branch"
+        : reason === "notYours" || reason === "locked"
         ? isAr ? "تقدر تعدّل أو تمسح السطر بتاعك بس" : "You can only change your own line"
         : reason === "badText"
           ? isAr ? `السطر لازم يكون من حرف لـ ${NOTE_LINE_MAX} حرف` : `A line is 1 to ${NOTE_LINE_MAX} characters`

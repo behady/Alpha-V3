@@ -115,6 +115,16 @@ const call = (as: string, body: Record<string, unknown>) =>
 
 type Line = { id: string; text: string; uid: string | null; name: string; role: string; at: number; editedAt?: number; kind?: string };
 const appt = async () => (await db.doc(APPT).get()).data() as { notes: string; noteLines?: Line[] };
+/** The alert is sent after the answer (after()), so give it a moment to land. */
+const settle = () => new Promise((r) => setTimeout(r, 600));
+const bellRows = async (want: number) => {
+  for (let i = 0; i < 25; i++) {
+    const found = (await bell()).filter((r) => r.eventType === "noteLineAdded");
+    if (found.length >= want) return found;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return (await bell()).filter((r) => r.eventType === "noteLineAdded");
+};
 const bell = async () =>
   (await db.collection("clinics/N1/notifications").get()).docs.map((d) => d.data() as { title: string; body: string; audience: string[]; eventType: string });
 
@@ -143,10 +153,13 @@ await check("Mona adds a line to an old booking: the old note is kept word for w
   assert.equal(line.uid, MONA);
   assert.equal(line.name, "Mona Adel", "the name comes from the clinic's staff row, never the body");
   assert.equal(line.role, "Receptionist");
+  const raw = (await db.doc(APPT).get()).data()!;
+  assert.equal(raw.modifiedBy, undefined, "a line is not an edit of the whole booking: modifiedBy stays as it was");
+  assert.ok(raw.noteLinesUpdatedAt, "the lines carry their own stamp");
   assert.equal(typeof line.at, "number");
   assert.ok(!("editedAt" in line) && !("kind" in line));
   assert.equal(d.notes, "paid by GASCO\nbring the panoramic\nMona Adel: patient will be 10 min late");
-  const rows = (await bell()).filter((r) => r.eventType === "noteLineAdded");
+  const rows = await bellRows(1);
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0].audience, [ALI], "only the booking's dentist");
   assert.equal(rows[0].title, "New note · Hassan Omar");
@@ -159,6 +172,7 @@ await check("Dr Ali adds his own line: stored, nobody told", async () => {
   assert.equal(res.status, 200, JSON.stringify(a));
   aliLine = a.line.id;
   assert.equal((await appt()).noteLines?.length, 3);
+  await settle();
   assert.equal((await bell()).filter((r) => r.eventType === "noteLineAdded").length, 1);
 });
 
@@ -170,6 +184,7 @@ await check("Dr Ali edits his own line: new text, editedAt, notes rebuilt", asyn
   assert.equal(line.text, "x-ray 36 and 37 first");
   assert.equal(typeof line.editedAt, "number");
   assert.ok(d.notes.endsWith("Ali Samir: x-ray 36 and 37 first"));
+  await settle();
   assert.equal((await bell()).filter((r) => r.eventType === "noteLineAdded").length, 1, "an edit tells nobody");
 });
 
@@ -226,8 +241,25 @@ await check("a General booking (no dentist) tells nobody", async () => {
   await db.doc("clinics/N1/appointments/a2").set({ patientId: "p2", patientName: "Sara", doctor: "General", date: "2026-12-08", time: "11:00 AM", status: "Scheduled" });
   const before = (await bell()).length;
   assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a2", action: "add", text: "walk-in" })).status, 200);
+  await settle();
   assert.equal((await bell()).length, before);
   assert.equal(((await db.doc("clinics/N1/appointments/a2").get()).data() as { notes: string }).notes, "Mona Adel: walk-in");
+});
+
+await check("a branch-scoped person cannot write on another branch's booking", async () => {
+  await db.doc("clinics/N1/settings/locations").set({ branches: [{ id: "b1", name: "Maadi", rooms: [] }, { id: "b2", name: "Zayed", rooms: [] }] });
+  await db.doc("clinics/N1/staff/st-mona").update({ branchIds: ["b1"] });
+  await db.doc("clinics/N1/appointments/a3").set({ patientId: "p3", patientName: "Omar", doctor: "Dr Ali", doctorId: "st-ali", branchId: "b2", date: "2026-12-08", time: "12:00 PM", status: "Scheduled" });
+  const res = await call(MONA, { clinicId: "N1", appointmentId: "a3", action: "add", text: "hi" });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).reason, "branch_forbidden");
+  assert.equal((await db.doc("clinics/N1/appointments/a3").get()).data()?.noteLines, undefined);
+  // Her own branch is fine, and an admin may write anywhere.
+  await db.doc("clinics/N1/appointments/a3").update({ branchId: "b1" });
+  assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a3", action: "add", text: "hi" })).status, 200);
+  await db.doc("clinics/N1/appointments/a3").update({ branchId: "b2" });
+  assert.equal((await call(OWNER, { clinicId: "N1", appointmentId: "a3", action: "add", text: "owner here" })).status, 200);
+  await db.doc("clinics/N1/staff/st-mona").update({ branchIds: [] });
 });
 
 // --- the assistant's own writes are System lines ------------------------------------------------

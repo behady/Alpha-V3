@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
@@ -7,6 +7,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { holdsPermission } from "@/lib/permissions";
 import { dentistUidFor } from "@/lib/alerts/dentistOf";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
+import { assertRowBranchAllowed } from "@/lib/server/branchAccess";
 import { applyLineChange, cleanLineText, noteFields, personLine, type LineChange, type NoteLine } from "@/lib/noteLines";
 
 /**
@@ -25,8 +26,14 @@ import { applyLineChange, cleanLineText, noteFields, personLine, type LineChange
  * an old booking's legacy note for real on the first change) and writes `noteLines` together with
  * the rebuilt `notes`, so every screen that reads `notes` stays right.
  *
+ * A person whose branches are ticked may write only on bookings of those branches (the row's own
+ * branch decides, as for every other row: `assertRowBranchAllowed`).
+ *
+ * `modifiedBy` is left alone: a line is not an edit of the whole booking, and the patient's Notes
+ * tab reads `modifiedBy` as the note's writer. The lines carry their own stamp, `noteLinesUpdatedAt`.
+ *
  * When someone other than the booking's own dentist adds a line, that dentist is told
- * (`noteLineAdded`, off by default). The alert never fails the write.
+ * (`noteLineAdded`, off by default), after the answer has gone. The alert never fails the write.
  */
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -76,13 +83,22 @@ export async function POST(request: Request) {
           : { action: "delete", lineId, uid: staff.uid };
 
     const ref = adminClinicDoc(clinicId, "appointments", appointmentId);
+    // Another branch's booking is not this person's to write on. Read before the transaction: a
+    // line write never changes the booking's branch.
+    const before = await ref.get();
+    if (!before.exists) return NextResponse.json({ ok: false, reason: "notFound" }, { status: 404 });
+    const gate = await assertRowBranchAllowed({ clinicId, uid: staff.uid, role: staff.role, rowBranchId: before.data()?.branchId });
+    if (!gate.ok) {
+      return NextResponse.json({ ok: false, reason: "branch_forbidden", error: "This booking belongs to another branch." }, { status: 403 });
+    }
+
     const outcome = await adminDb().runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) return { ok: false as const, reason: "notFound" as const, appointment: null };
       const appointment = snap.data() || {};
       const result = applyLineChange(appointment, change);
       if (!result.ok) return { ...result, appointment };
-      tx.update(ref, { ...noteFields(result.lines), modifiedBy: name, updatedAt: FieldValue.serverTimestamp() });
+      tx.update(ref, { ...noteFields(result.lines), noteLinesUpdatedAt: FieldValue.serverTimestamp() });
       return { ...result, appointment };
     });
 
@@ -91,15 +107,23 @@ export async function POST(request: Request) {
     }
 
     if (action === "add" && outcome.line && outcome.appointment) {
-      await tellTheDentist(clinicId, appointmentId, outcome.appointment, outcome.line, staff.uid, staffRows).catch((e) =>
-        console.warn("noteLineAdded failed:", e)
-      );
+      const { line, appointment } = outcome;
+      later(() => tellTheDentist(clinicId, appointmentId, appointment, line, staff.uid, staffRows).catch((e) => console.warn("noteLineAdded failed:", e)));
     }
 
     return NextResponse.json({ ok: true, ...(outcome.line ? { line: outcome.line } : {}), lines: noteFields(outcome.lines).noteLines });
   } catch (error) {
     console.error("note-lines failed", error);
     return NextResponse.json({ ok: false, error: "Could not save the note." }, { status: 500 });
+  }
+}
+
+/** Run after the answer has gone (after()); outside a request (a script, a test) just start it. */
+function later(task: () => Promise<void>) {
+  try {
+    after(task);
+  } catch {
+    void task();
   }
 }
 

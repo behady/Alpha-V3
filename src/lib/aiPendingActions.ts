@@ -623,7 +623,7 @@ export async function resolvePendingAiAction(args: {
       // not doctorId when the dentist's display name changed, since the tool that stages a
       // reschedule only ever supplies a new `doctor` string, never a resolved staff id.
       // The visit note's signed lines travel with the visit (an old unsigned note as its legacy line).
-      const carriedLines = linesOf(current);
+      // They are read again inside the transaction below, so a line added meanwhile is not left behind.
       const forwardTraceLine = `Rescheduled from ${fromDate} ${fromTime} (via assistant).`;
 
       const newAppointment: Record<string, unknown> = {
@@ -638,7 +638,6 @@ export async function resolvePendingAiAction(args: {
         time: toTime,
         duration: updates.duration ?? current.duration ?? 30,
         type: current.type ?? "consult",
-        ...noteFields([...carriedLines, systemLine(forwardTraceLine, now.getTime())]),
         cost: current.cost ?? 0,
         serviceId: current.serviceId ?? null,
         serviceName: current.serviceName ?? null,
@@ -663,16 +662,17 @@ export async function resolvePendingAiAction(args: {
         id: newRef.id,
         createdAt: FieldValue.serverTimestamp(),
       };
-      await newRef.set(newAppointment);
-
       const backTraceLine = `Rescheduled to ${toDate} ${toTime} (via assistant).`;
-      // In a transaction: the trace line is appended to the lines as they are NOW, so a line someone
-      // added since `current` was read is kept rather than overwritten.
+      // One transaction reads the old booking's lines as they are NOW and writes both bookings: the
+      // new one carries every line (a line added since `current` was read included) plus its trace
+      // line, and the old one gains its own trace line without losing any.
       await adminDb().runTransaction(async (tx) => {
-        const fresh = await tx.get(ref);
+        const fresh = (await tx.get(ref)).data() || current;
+        Object.assign(newAppointment, noteFields([...linesOf(fresh), systemLine(forwardTraceLine, now.getTime())]));
+        tx.set(newRef, newAppointment);
         tx.update(ref, {
           status: "Rescheduled",
-          ...withSystemLine(fresh.data() || current, backTraceLine, now.getTime()),
+          ...withSystemLine(fresh, backTraceLine, now.getTime()),
           statusHistory: FieldValue.arrayUnion({ status: "Rescheduled", timestamp: now, modifiedBy: actor }),
           rescheduledToId: newRef.id,
           rescheduledToDate: toDate,

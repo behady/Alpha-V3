@@ -251,6 +251,7 @@ check("bookingService: an edit never writes notes; a new booking signs its first
   const create = src.slice(src.indexOf("// New appointment flow"));
   assert.ok(/newBookingNoteFields\(/.test(create), "a new booking must sign its note line");
   assert.ok(!/\bnotes:\s*data\.notes/.test(create), "a new booking writes notes through newBookingNoteFields only");
+  assert.ok(/signerName\(/.test(create), "the first line is signed with the clinic's staff-row name, as the route signs");
 });
 
 check("booking pop-up and side panel autosave never compare or send notes", () => {
