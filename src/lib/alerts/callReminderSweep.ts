@@ -99,7 +99,7 @@ export async function sendDueCallReminders(clinicId: string, now: Date, out: str
           event: "callReminderDue",
           uids,
           actionUrl: `/notes?id=${doc.id}`,
-          data: { screen: "calls" },
+          data: { screen: "calls", noteId: doc.id, patientId: reminder.patientId || undefined },
           whatsappText: reminderWhatsappText(reminder, `${APP_URL}/notes?id=${doc.id}`),
         },
       );

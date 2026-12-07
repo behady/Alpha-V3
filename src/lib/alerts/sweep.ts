@@ -53,12 +53,19 @@ async function once(clinicId: string, key: string): Promise<boolean> {
   }
 }
 
-async function raise(clinicId: string, event: string, title: string, body: string, opts: { screen?: string; channel?: string; uids?: string[] } = {}) {
+async function raise(
+  clinicId: string,
+  event: string,
+  title: string,
+  body: string,
+  opts: { screen?: string; channel?: string; uids?: string[]; data?: Record<string, string | undefined> } = {},
+) {
   try {
     await deliverClinicNotification(
       clinicId,
       { title, body },
-      { event, channel: opts.channel || "alpha_bookings", data: { screen: opts.screen || "day" }, whatsappText: `*${title}*\n${body}`, ...(opts.uids ? { uids: opts.uids } : {}) },
+      // `data` carries the ids the dentist app opens on tap; `screen` stays first so it is never lost.
+      { event, channel: opts.channel || "alpha_bookings", data: { screen: opts.screen || "day", ...(opts.data || {}) }, whatsappText: `*${title}*\n${body}`, ...(opts.uids ? { uids: opts.uids } : {}) },
     );
   } catch (error) {
     console.warn(`${event} failed:`, error);
@@ -88,7 +95,10 @@ async function waitingPatients(clinicId: string, prefs: AlertPreferences, today:
     if (!(await once(clinicId, `patientWaitingLong_${doc.id}`))) continue;
     const name = str(a.patientName) || "A patient";
     const doctor = str(a.doctorName) || str(a.doctor);
-    await raise(clinicId, "patientWaitingLong", `⏳ ${name} has waited ${waited} min`, `${doctor ? `${doctor} · ` : ""}${str(a.time)}`, { screen: "day" });
+    await raise(clinicId, "patientWaitingLong", `⏳ ${name} has waited ${waited} min`, `${doctor ? `${doctor} · ` : ""}${str(a.time)}`, {
+      screen: "day",
+      data: { appointmentId: doc.id, patientId: str(a.patientId) || undefined },
+    });
     out.push(`patientWaitingLong:${doc.id}`);
   }
 }
@@ -155,7 +165,10 @@ async function overdueLabCases(clinicId: string, prefs: AlertPreferences, today:
     if (d === null || -d < days) continue;
     if (!(await once(clinicId, `labCaseOverdue_${doc.id}_${due}`))) continue;
     const label = str(c.code) || str(c.patientName) || doc.id;
-    await raise(clinicId, "labCaseOverdue", `🧪 Lab case ${label} is ${-d} day${-d === 1 ? "" : "s"} overdue`, `${str(c.patientName)}${str(c.labName) ? ` · ${str(c.labName)}` : ""} · due ${due}`, { screen: "lab" });
+    await raise(clinicId, "labCaseOverdue", `🧪 Lab case ${label} is ${-d} day${-d === 1 ? "" : "s"} overdue`, `${str(c.patientName)}${str(c.labName) ? ` · ${str(c.labName)}` : ""} · due ${due}`, {
+      screen: "lab",
+      data: { labCaseId: doc.id, patientId: str(c.patientId) || undefined },
+    });
     out.push(`labCaseOverdue:${doc.id}`);
   }
 }

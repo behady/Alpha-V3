@@ -65,7 +65,9 @@ export async function notifyLabCaseReady(
           ? `${labCase.code}${who ? ` — ${who}` : ""} وصلت من ${labCase.labName}. كلّم المريض واحجزله التركيب.`
           : `${labCase.code}${who ? ` — ${who}` : ""} is back from ${labCase.labName}. Call the patient and book the fitting.`,
         actionUrl: "/lab",
-        data: { screen: "lab" },
+        // The ids let the dentist app open this case; the server also uses labCaseId to find the
+        // case's own dentist (raise route). Absent ones drop out of the JSON.
+        data: { screen: "lab", labCaseId: labCase.id || undefined, patientId: labCase.patientId || undefined },
       }),
     });
   } catch (error) {

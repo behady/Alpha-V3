@@ -155,8 +155,11 @@ export interface DeliverOptions {
   roles?: string[];
   /** Android notification channel, so a phone can mute one category at the OS level. */
   channel?: string;
-  /** Delivered with the push; `screen` tells the app what to open on tap. */
-  data?: Record<string, string>;
+  /**
+   * Delivered with the push; `screen` tells the app what to open on tap. Undefined values (an id
+   * the record does not have) are dropped before sending.
+   */
+  data?: Record<string, string | undefined>;
   /** Where the bell row navigates to. Falls back to the catalogue-free `/` if absent. */
   actionUrl?: string;
   /**

@@ -195,6 +195,29 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
   }
 }
 
+// --- 4b. Pushes carry the ids the phone opens --------------------------------------------------
+//
+// A tap on the dentist app opens that exact patient, booking, case or note. Without the id in the
+// push's data the app can only open a list. The website's own tap target (`url`) is unchanged.
+{
+  const SENDS: [string, string, string[]][] = [
+    ["functions/pushPhase1.js", 'event: "patientArrived"', ["patientId", "appointmentId"]],
+    ["src/lib/alerts/sweep.ts", 'raise(clinicId, "patientWaitingLong"', ["patientId", "appointmentId"]],
+    ["src/lib/alerts/sweep.ts", 'raise(clinicId, "labCaseOverdue"', ["patientId", "labCaseId"]],
+    ["src/lib/alerts/callReminderSweep.ts", 'event: "callReminderDue"', ["patientId", "noteId"]],
+    ["src/lib/labNotify.ts", "event: LAB_READY_EVENT", ["patientId", "labCaseId"]],
+  ];
+  for (const [rel, marker, ids] of SENDS) {
+    const text = read(rel);
+    const at = text.indexOf(marker);
+    ok(at >= 0, `${rel} no longer sends ${marker}`);
+    const data = /data:\s*\{[^}]*\}/.exec(text.slice(at, at + 900))?.[0] || "";
+    for (const id of ids) {
+      ok(new RegExp(`\\b${id}\\b`).test(data), `${rel}: the ${marker} push carries no ${id}, so a tap cannot open it`);
+    }
+  }
+}
+
 // --- 5. The owner bug: targeting can see somebody with no staff row ---------------------------
 {
   for (const rel of ["src/lib/notificationDelivery.ts", "functions/clinicPush.js"]) {
