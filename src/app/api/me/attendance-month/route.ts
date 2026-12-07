@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { adminClinicCollection } from "@/lib/adminClinicDb";
+import { myStaffRow } from "@/lib/server/myStaffRow";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { buildAttendanceSheet } from "@/lib/attendanceSheet";
 import { expectedScheduleFor, punchRecordFrom } from "@/lib/hrClient";
@@ -45,8 +46,8 @@ export async function GET(request: Request) {
     if (!staff.ok) return staff.response;
 
     // Their own staff row (for the roster) and their own punches, nobody else's.
-    const staffSnap = await adminClinicCollection(clinicId, "staff").where("uid", "==", staff.uid).limit(1).get();
-    const profile = (staffSnap.docs[0]?.data() || {}) as Record<string, unknown>;
+    // Found the way the website finds it: by uid, then doc id, then email (and linked).
+    const profile = ((await myStaffRow(clinicId, staff.uid))?.data() || {}) as Record<string, unknown>;
     const { schedule, assumed } = expectedScheduleFor(profile.attendanceSchedule);
 
     const startDate = `${month}-01`;

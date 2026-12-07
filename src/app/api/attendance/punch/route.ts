@@ -10,6 +10,7 @@ import { deviceKind, punchRefusalLog, type PunchRefusal } from "@/lib/attendance
 import { judgeSites, punchBranchFields, readAttendanceSites } from "@/lib/attendanceSites";
 import { LOCATIONS_DOC, parseClinicBranches } from "@/lib/clinicLocations";
 import { logActivityServer } from "@/lib/server/systemLog";
+import { myStaffRow } from "@/lib/server/myStaffRow";
 import { POST as raisePunchAlert } from "@/app/api/attendance/punch-alert/route";
 
 /**
@@ -65,8 +66,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, ...answer }, { status });
     };
 
-    const profileSnap = await adminClinicCollection(clinicId, "staff").where("uid", "==", staff.uid).limit(1).get();
-    const profileDoc = profileSnap.docs[0];
+    // Found the way the website finds it: by uid, then doc id, then email (and linked).
+    const profileDoc = await myStaffRow(clinicId, staff.uid);
     if (!profileDoc) return refuse({ kind: "noProfile" }, 403, { reason: "noProfile" });
     const profile = profileDoc.data() || {};
 
@@ -82,11 +83,19 @@ export async function POST(request: Request) {
     const checks = readAttendanceChecks(info);
     const sites = readAttendanceSites(info, branches);
     const deviceId = str(body.deviceId);
+    // With the phone lock on, a clock-in that names no phone would skip the lock entirely.
+    if (type === "in" && checks.device && !deviceId) {
+      return NextResponse.json({ ok: false, reason: "noDevice" }, { status: 400 });
+    }
 
     const openQuery = adminClinicCollection(clinicId, "attendance").where("userId", "==", staff.uid).where("status", "==", "active").limit(1);
     const open = (await openQuery.get()).docs[0] ?? null;
     if (type === "in" && open) return NextResponse.json({ ok: false, reason: "alreadyIn" }, { status: 409 });
-    if (type === "out" && !open) return NextResponse.json({ ok: false, reason: "notIn" }, { status: 409 });
+    // An open row with no usable clock-in time cannot be closed (its length would be counted from
+    // 1970) — the website's button refuses it the same way.
+    if (type === "out" && (!open || !toMs(open.data()?.checkIn))) {
+      return NextResponse.json({ ok: false, reason: "notIn" }, { status: 409 });
+    }
 
     if (type === "in" && isDeviceRefused({ checks, registeredDeviceId: profile.registeredDeviceId, currentDeviceId: deviceId })) {
       return refuse({ kind: "wrongDevice" }, 403, { reason: "wrongDevice" });

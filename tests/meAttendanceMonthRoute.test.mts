@@ -103,6 +103,21 @@ await punch("s0", SOHILA, "2026-10-31", "2026-10-31T08:00:00Z", "2026-10-31T16:0
 await punch("f1", FATEN, "2026-11-03", "2026-11-03T09:00:00Z", "2026-11-03T16:00:00Z", 420);
 await punch("f2", FATEN, "2026-11-06", "2026-11-06T09:00:00Z", "2026-11-06T16:00:00Z", 420);
 
+// Mona's staff row has no `uid` (an old invite); the website finds it by her email. Her roster
+// starts at 10:00, so a 10:30 clock-in is 30 minutes late — on the assumed 13:00 roster it would not be.
+const MONA = "mona-uid";
+await db.doc("clinics/C1/staff/st-mona").set({ name: "mona", email: "mona@clinic.test", role: "Dentist", attendanceSchedule: everyDay });
+await db.doc(`users/${MONA}`).set({ email: "mona@clinic.test", clinicRoles: { C1: "Dentist" } });
+await db.doc("clinics/C1/attendance/m1").set({
+  userId: MONA,
+  staffId: "st-mona",
+  date: "2026-11-10",
+  checkIn: at("2026-11-10T08:30:00Z"),
+  checkOut: at("2026-11-10T16:00:00Z"),
+  durationMinutes: 450,
+  status: "completed",
+});
+
 const call = (as: string, query: string) =>
   GET(
     new Request(`http://localhost/api/me/attendance-month?${query}`, {
@@ -137,6 +152,13 @@ await check("Faten's answer is Faten's", async () => {
   assert.equal(a.daysWorked, 2);
   assert.equal(a.lateMinutes, 120);
   assert.equal(a.openShifts, 0);
+});
+
+await check("a staff row found by email is measured against its own roster", async () => {
+  const a = await (await call(MONA, "clinicId=C1&month=2026-11")).json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.equal(a.daysWorked, 1);
+  assert.equal(a.lateMinutes, 30, "her real 10:00 roster, not the assumed one");
 });
 
 await check("a clinic she does not work at is refused", async () => {

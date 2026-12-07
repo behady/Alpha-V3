@@ -94,6 +94,18 @@ await seedClinic("P3", {});
 for (const [uid, role] of [[OWNER, "Owner"], [SOHILA, "Receptionist"], [FATEN, "Receptionist"]] as const) {
   await db.doc(`users/${uid}`).set({ name: uid, clinicRoles: { P1: role, P2: role, P3: role } });
 }
+// Staff rows the website page also finds: one with no `uid` field (found by email, as old invites
+// left them), one whose document id IS the uid. And Hany, whose open row lost its clock-in time.
+const MONA = "mona-uid";
+const KARIM = "karim-uid";
+const HANY = "hany-uid";
+await db.doc("clinics/P1/staff/st-mona").set({ name: "mona", email: "mona@clinic.test", role: "Dentist" });
+await db.doc(`clinics/P1/staff/${KARIM}`).set({ name: "karim", role: "Dentist" });
+await db.doc("clinics/P2/staff/st-hany").set({ name: "hany", uid: HANY, role: "Assistant" });
+await db.doc(`users/${MONA}`).set({ name: "mona", email: "mona@clinic.test", clinicRoles: { P1: "Dentist" } });
+await db.doc(`users/${KARIM}`).set({ name: "karim", clinicRoles: { P1: "Dentist" } });
+await db.doc(`users/${HANY}`).set({ name: "hany", clinicRoles: { P2: "Assistant" } });
+await db.doc("clinics/P2/attendance/broken").set({ userId: HANY, staffId: "st-hany", date: today, checkIn: null, checkOut: null, status: "active" });
 
 const call = (as: string, body: Record<string, unknown>) =>
   POST(
@@ -211,6 +223,39 @@ await check("a clinic that never saved its location: refused, not waved through"
   const res = await call(SOHILA, { clinicId: "P3", type: "in", ...near, deviceId: "dev-A" });
   assert.equal(res.status, 403);
   assert.equal((await res.json()).reason, "noLocationSet");
+});
+
+await check("the phone lock is on and no phone is named: refused, nothing written", async () => {
+  const res = await call(FATEN, { clinicId: "P1", type: "in", ...near });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).reason, "noDevice");
+  const blank = await call(FATEN, { clinicId: "P1", type: "in", ...near, deviceId: "  " });
+  assert.equal(blank.status, 400);
+  assert.equal((await rowsOf("P1", FATEN)).length, 0);
+  assert.equal((await db.doc("clinics/P1/staff/st-faten").get()).data()?.registeredDeviceId, undefined);
+});
+
+await check("an open row with no clock-in time is not closed with a duration from 1970", async () => {
+  const res = await call(HANY, { clinicId: "P2", type: "out", deviceId: "dev-H" });
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).reason, "notIn");
+  const r = (await db.doc("clinics/P2/attendance/broken").get()).data();
+  assert.equal(r?.status, "active");
+});
+
+await check("a staff row with no uid, found by email like the website does: clocks in, and gets the uid", async () => {
+  const res = await call(MONA, { clinicId: "P1", type: "in", ...near, deviceId: "dev-M" });
+  const a = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(a));
+  assert.equal((await rowsOf("P1", MONA))[0].staffId, "st-mona");
+  assert.equal((await db.doc("clinics/P1/staff/st-mona").get()).data()?.uid, MONA, "the row is linked for next time");
+});
+
+await check("a staff row whose id is the uid: clocks in, and gets the uid", async () => {
+  const res = await call(KARIM, { clinicId: "P1", type: "in", ...near, deviceId: "dev-K" });
+  assert.equal(res.status, 200);
+  assert.equal((await rowsOf("P1", KARIM))[0].staffId, KARIM);
+  assert.equal((await db.doc(`clinics/P1/staff/${KARIM}`).get()).data()?.uid, KARIM);
 });
 
 await check("a bad request is refused, not guessed", async () => {
