@@ -1377,3 +1377,31 @@ export function withMute(
   else set.delete(eventId);
   return [...set].sort();
 }
+
+/* --- the dentist app's six alert groups ------------------------------------------------------- */
+
+/**
+ * The phone app lets each person switch off a whole group of alerts for their phone ("Lab",
+ * "Clock", ...). A group is only a name for several catalogue ids: switching it off writes those
+ * ids to the same `notificationMutes[clinicId]` list the website's personal mutes use, so the
+ * website and the phone always agree, and the clinic's setting stays the ceiling.
+ * `discount` is empty until the discount approvals part (W7) adds its event.
+ */
+export type PhoneAlertGroupId = "patient" | "booking" | "lab" | "notes" | "clock" | "discount";
+
+export const PHONE_ALERT_GROUPS: readonly { id: PhoneAlertGroupId; events: readonly string[] }[] = [
+  { id: "patient", events: ["patientArrived", "dentistPatientWaiting"] },
+  { id: "booking", events: ["dentistBookingChanged"] },
+  { id: "lab", events: ["dentistLabCaseBack", "dentistLabCaseLate"] },
+  { id: "notes", events: ["callReminderDue"] },
+  { id: "clock", events: ["shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut"] },
+  { id: "discount", events: [] },
+];
+
+/** The mute list after switching one phone group off (`off: true`) or back on. Sorted, like withMute. */
+export function withPhoneGroupMute(current: string[], group: PhoneAlertGroupId, off: boolean): string[] {
+  const events = PHONE_ALERT_GROUPS.find((g) => g.id === group)?.events ?? [];
+  let next = [...new Set(current)].sort();
+  for (const id of events) next = withMute(next, id, off);
+  return next;
+}

@@ -34,7 +34,7 @@
  * `scripts/generate-functions-notification-catalog.mjs`). Edit this file; never that one.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.REPORT_MONEY_DETAILS = exports.REPORT_SECTIONS = exports.BATCHING_MODES = exports.NOTIFY_EVENTS = exports.NOTIFY_GROUPS = exports.NOTIFY_ROLES = void 0;
+exports.PHONE_ALERT_GROUPS = exports.REPORT_MONEY_DETAILS = exports.REPORT_SECTIONS = exports.BATCHING_MODES = exports.NOTIFY_EVENTS = exports.NOTIFY_GROUPS = exports.NOTIFY_ROLES = void 0;
 exports.notifyEvent = notifyEvent;
 exports.notifyEventsIn = notifyEventsIn;
 exports.resolveNotify = resolveNotify;
@@ -48,6 +48,7 @@ exports.pushAllowedNow = pushAllowedNow;
 exports.mutedEventsFor = mutedEventsFor;
 exports.isMutedFor = isMutedFor;
 exports.withMute = withMute;
+exports.withPhoneGroupMute = withPhoneGroupMute;
 exports.NOTIFY_ROLES = ["Owner", "Admin", "Dentist", "Receptionist", "Assistant"];
 exports.NOTIFY_GROUPS = [
     {
@@ -1152,4 +1153,20 @@ function withMute(current, eventId, muted) {
     else
         set.delete(eventId);
     return [...set].sort();
+}
+exports.PHONE_ALERT_GROUPS = [
+    { id: "patient", events: ["patientArrived", "dentistPatientWaiting"] },
+    { id: "booking", events: ["dentistBookingChanged"] },
+    { id: "lab", events: ["dentistLabCaseBack", "dentistLabCaseLate"] },
+    { id: "notes", events: ["callReminderDue"] },
+    { id: "clock", events: ["shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut"] },
+    { id: "discount", events: [] },
+];
+/** The mute list after switching one phone group off (`off: true`) or back on. Sorted, like withMute. */
+function withPhoneGroupMute(current, group, off) {
+    const events = exports.PHONE_ALERT_GROUPS.find((g) => g.id === group)?.events ?? [];
+    let next = [...new Set(current)].sort();
+    for (const id of events)
+        next = withMute(next, id, off);
+    return next;
 }

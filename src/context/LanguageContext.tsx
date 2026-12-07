@@ -887,6 +887,21 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
+/**
+ * The choice is also kept on `users/{uid}.language`, so the dentist phone app opens in the same
+ * language. Best-effort: signed out, offline or refused, the switch still works from localStorage.
+ * Firebase is loaded only when the switch is used, so pages without a sign-in do not pull it in.
+ */
+async function saveLanguageOnUser(lang: Language) {
+  try {
+    const [{ auth, db }, { doc, updateDoc }] = await Promise.all([import("@/lib/firebase"), import("firebase/firestore")]);
+    const uid = auth.currentUser?.uid;
+    if (uid) await updateDoc(doc(db, "users", uid), { language: lang });
+  } catch {
+    /* the local choice already stands */
+  }
+}
+
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguage] = useState<Language>('en');
 
@@ -914,6 +929,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('alpha-lang', newLang);
       return newLang;
     });
+    void saveLanguageOnUser(language === 'en' ? 'ar' : 'en');
   };
 
   const t = (key: TranslationKeys | string) => {

@@ -25,6 +25,8 @@ import {
   NOTIFY_EVENTS,
   NOTIFY_GROUPS,
   NOTIFY_ROLES,
+  PHONE_ALERT_GROUPS,
+  withPhoneGroupMute,
   inQuietHours,
   isMutedFor,
   mutedEventsFor,
@@ -409,6 +411,30 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
       `${rel} lost the note saying mutes only subtract — this is the invariant that makes the clinic setting worth anything`
     );
   }
+}
+
+// --- 9b. The phone's six alert groups sit on the same personal mute list ----------------------
+{
+  eq(
+    PHONE_ALERT_GROUPS.map((g) => g.id),
+    ["patient", "booking", "lab", "notes", "clock", "discount"],
+    "the dentist app shows six groups, in this order"
+  );
+  for (const g of PHONE_ALERT_GROUPS) {
+    for (const id of g.events) ok(notifyEvent(id), `phone group "${g.id}" names "${id}", which is not in the catalogue`);
+  }
+  const lab = PHONE_ALERT_GROUPS.find((g) => g.id === "lab")!.events;
+  eq(
+    withPhoneGroupMute(["eveningDigest"], "lab", true),
+    [...lab, "eveningDigest"].sort(),
+    "muting a group adds each of its alerts and keeps the person's other mutes"
+  );
+  eq(
+    withPhoneGroupMute([...lab, "eveningDigest", "patientArrived"].sort(), "lab", false),
+    ["eveningDigest", "patientArrived"],
+    "unmuting a group removes only that group's alerts"
+  );
+  eq(withPhoneGroupMute(["b", "a"], "discount", true), ["a", "b"], "an empty group changes nothing, and the list stays sorted");
 }
 
 // --- 10. The bell is a per-person feed --------------------------------------------------------
