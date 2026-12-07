@@ -22,11 +22,12 @@
 
 import { auth } from "@/lib/firebase";
 import { wantsLabReadyAlert, type LabCase } from "@/lib/labCases";
+import type { AlertPreferences as CatalogueAlertPreferences } from "@/lib/notificationCatalog";
 
 /** The catalogue id. Also what the bell row carries as `eventType`. */
 export const LAB_READY_EVENT = "labCaseBack";
 
-type AlertPreferences = { inApp?: { labReady?: boolean } } | null | undefined;
+type AlertPreferences = CatalogueAlertPreferences | null | undefined;
 
 export { wantsLabReadyAlert } from "@/lib/labCases";
 

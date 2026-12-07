@@ -910,6 +910,9 @@ assert.equal(wantsLabReadyAlert({ inApp: { labReady: false } }), false);
 assert.equal(wantsLabReadyAlert({ inApp: { labReady: true } }), true);
 // Another alert being on does not turn this one on.
 assert.equal(wantsLabReadyAlert({ inApp: { patientArrival: true } }), false);
+// The Alerts page's own answer is read, not only the old switch — and when both exist it wins.
+assert.equal(wantsLabReadyAlert({ events: { labCaseBack: { push: true } } }), true);
+assert.equal(wantsLabReadyAlert({ events: { labCaseBack: { bell: false, push: false } }, inApp: { labReady: true } }), false);
 
 console.log("✓ lab phase 3: the lab's message keeps the patient's full name out of it, and the bell stays off until asked");
 

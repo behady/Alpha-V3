@@ -17,6 +17,8 @@
  * `labCaseWrite.ts`, the same split `procedurePricing.ts` / `ledgerWrite.ts` already use.
  */
 
+import { resolveNotify, type AlertPreferences } from "@/lib/notificationCatalog";
+
 /** Subcollection under clinics/{clinicId}. Governed by the blanket grant in firestore.rules. */
 export const LAB_CASES_COLLECTION = "lab_cases";
 
@@ -805,11 +807,14 @@ export function labCasesByNote<T extends Pick<LabCase, "status" | "codeNumber"> 
  * because it is a policy, not I/O. Absent reads as OFF: a clinic that has never opened the Alerts
  * screen has not asked to be interrupted, and an alert nobody chose is the kind that teaches
  * people to ignore the bell.
+ *
+ * It used to read only the old `inApp.labReady` switch, so a clinic that turned "A lab case is
+ * back" on in Settings → Alerts never got it. It now asks the catalogue like every other alert;
+ * the old switch is still honoured there as the event's `legacyKey`.
  */
-export function wantsLabReadyAlert(
-  alertPreferences: { inApp?: { labReady?: boolean } } | null | undefined
-): boolean {
-  return alertPreferences?.inApp?.labReady === true;
+export function wantsLabReadyAlert(alertPreferences: AlertPreferences | null | undefined): boolean {
+  const resolved = resolveNotify("labCaseBack", alertPreferences);
+  return !!resolved && (resolved.bell || resolved.push || resolved.whatsapp);
 }
 
 // ---------------------------------------------------------------------------
