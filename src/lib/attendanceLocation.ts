@@ -32,7 +32,7 @@ const HARD_TIMEOUT_MS = 20000;
  * Beyond this, the reading tells us nothing useful. Forgiving a ±500m fix would mean anyone
  * within half a kilometre could clock in, which defeats the point of a geofence.
  */
-const MAX_TRUSTED_ACCURACY_M = 200;
+export const MAX_TRUSTED_ACCURACY_M = 200;
 
 /**
  * The most slop we will forgive, even if the reading claims to be worse. Keeps a mediocre fix
