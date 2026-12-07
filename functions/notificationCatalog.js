@@ -379,6 +379,20 @@ exports.NOTIFY_EVENTS = [
         bell: false,
         push: false,
     },
+    {
+        // Raised by POST /api/appointments/note-lines when someone other than the booking's dentist
+        // adds a signed line to its visit note. Never for text the system writes.
+        id: "noteLineAdded",
+        group: "frontdesk",
+        en: "Someone added a note to my booking (to the dentist)",
+        ar: "حد كتب ملاحظة على حجز ليا (للدكتور)",
+        whenEn: "Goes to the dentist of that booking only, when another person adds a line to its visit note.",
+        whenAr: "بتوصل لدكتور الحجز ده بس، لما حد تاني يضيف سطر في ملاحظة الزيارة.",
+        roles: ["Dentist"],
+        rolesFixed: true,
+        bell: false,
+        push: false,
+    },
     // Patient flow: what the day actually did, as it happens.
     {
         id: "noShowMarked",
@@ -1158,7 +1172,7 @@ exports.PHONE_ALERT_GROUPS = [
     { id: "patient", events: ["patientArrived", "dentistPatientWaiting"] },
     { id: "booking", events: ["dentistBookingChanged"] },
     { id: "lab", events: ["dentistLabCaseBack", "dentistLabCaseLate"] },
-    { id: "notes", events: ["callReminderDue"] },
+    { id: "notes", events: ["callReminderDue", "noteLineAdded"] },
     { id: "clock", events: ["shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut"] },
     { id: "discount", events: [] },
 ];
