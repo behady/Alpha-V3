@@ -125,15 +125,23 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   server, same rows and refusal log as the website page. The website's own clock-in page is unchanged
   for now (still saves from the browser).
 
-### W2. Signed visit-note lines
-- Appointments gain `noteLines[]` = {id, text, uid, name, role, at, editedAt}. A server route adds, edits
-  or deletes **own** lines only; after each change the server rebuilds the old `notes` text from the lines,
-  so everything that reads `notes` keeps working.
-- Website editors (booking pop-up, dentist home, side panel, both dashboards) switch from one text box to
-  lines + "Add a line". The booking autosave stops sending `notes`, so a save on the website can never wipe
-  a line added from the phone.
-- Old notes become one line marked "written before signing". Text the system writes (online booking,
-  WhatsApp bot, AI reschedule) becomes a line signed "System".
+### W2. Signed visit-note lines — as built (part 2, 2026-12-07)
+- Appointments gain `noteLines[]` = {id, text, uid, name, role, at (ms), editedAt?, kind? "legacy"|"system"}
+  (`src/lib/noteLines.ts`). `POST /api/appointments/note-lines` {clinicId, appointmentId, action
+  add|edit|delete, lineId?, text?} adds (needs `access.appointments`), edits or deletes **own** lines only,
+  owner included; name and role come from the server (clinic staff row, clinic role). One transaction
+  writes the lines and the rebuilt `notes` (`Name: text` per person line; legacy and system lines bare).
+- Website editors for an EXISTING booking (booking pop-up both layouts, dentist home, side panel) show
+  `VisitNoteLines`: who/role/time, pencil and bin on own lines only, "Add a line". A NEW booking keeps one
+  text box; its text becomes the first line, signed by the creator in the browser (accepted for now).
+- No website update path sends `notes` any more (booking autosave, side panel, dashboard inline save and
+  both "Delayed" saves, `bookingService` edit), so a website save can never wipe a phone line.
+- Old notes show as one virtual line "written before signing"; the first line write stores it for real.
+  No bulk backfill. Online booking, WhatsApp bot booking and the assistant's booking/reschedule write
+  locked `kind:"system"` lines signed "System" (reschedule: lines travel to the new booking; the trace
+  line on the old one is appended in a transaction).
+- New alert `noteLineAdded` (off by default, phone group "notes"): to the booking's dentist when someone
+  else adds a line. MCP's generic `write_document` can still write any field (left alone).
 
 ### W3. Teeth numbering setting
 - Settings → "Teeth numbering": International (16) or Palmer (UR6), default International.
