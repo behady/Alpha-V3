@@ -13,7 +13,7 @@
 const admin = require("firebase-admin");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { DateTime } = require("luxon");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { sendClinicPush, readAlertPreferences } = require("./clinicPush");
 const { resolveNotify } = require("./notificationCatalog");
 const { dentistUidFor } = require("./dentistOf");
@@ -34,8 +34,8 @@ function normalizeDateKey(value) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) return trimmed;
-  const local = new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60000);
-  return local.toISOString().split("T")[0];
+  // The server runs in UTC: read the day on the clinic's clock, not the machine's.
+  return DateTime.fromJSDate(parsed).setZone(TIMEZONE).toFormat("yyyy-MM-dd");
 }
 
 function normalizeTimeKey(value) {
@@ -173,34 +173,57 @@ exports.onDentistBookingChanged = onDocumentWritten(
   },
   async (event) => {
     try {
-      const before = event.data?.before?.exists ? event.data.before.data() : null;
-      const after = event.data?.after?.exists ? event.data.after.data() : null;
-      const today = todayKey();
-      const change = bookingChange(before, after, today);
-      if (!change) return;
-
-      const clinicId = event.params.clinicId;
-      // Off for every clinic until the owner switches it on: answer that before reading staff.
-      const resolved = resolveNotify(EVENT, await readAlertPreferences(db(), clinicId));
-      if (!resolved || (!resolved.bell && !resolved.push)) return;
-
-      const staffSnap = await db().collection(`clinics/${clinicId}/staff`).get();
-      const staff = staffSnap.docs.map((doc) => ({ id: doc.id, uid: str(doc.data()?.uid), name: str(doc.data()?.name) }));
-      const uid = dentistUidFor(change.dentistOf, staff);
-      // No dentist to tell is a skip, not a broadcast.
-      if (!uid) return;
-
-      await sendClinicPush(db(), clinicId, bookingChangeText(change, today), {
-        event: "dentistBookingChanged",
-        uids: [uid],
-        channel: "alpha_bookings",
-        data: { screen: "day", appointmentId: event.params.appointmentId, patientId: change.patientId },
-      });
+      await handleBookingWrite(event);
     } catch (e) {
       console.error("onDentistBookingChanged failed:", e);
     }
   }
 );
 
+/**
+ * The trigger body. `deps` lets the test run it without Firebase.
+ * Triggers are delivered "at least once": the mark `alert_marks/dentistBookingChanged_<event.id>`
+ * is created right before sending, so a repeat delivery of the same write finds it and stays quiet.
+ */
+async function handleBookingWrite(event, deps = {}) {
+  const database = deps.db || db();
+  const send = deps.send || sendClinicPush;
+  const readPrefs = deps.readPrefs || readAlertPreferences;
+  const today = deps.today || todayKey();
+
+  const before = event.data?.before?.exists ? event.data.before.data() : null;
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  const change = bookingChange(before, after, today);
+  if (!change) return;
+
+  const clinicId = event.params.clinicId;
+  // Off for every clinic until the owner switches it on: answer that before reading staff.
+  const resolved = resolveNotify(EVENT, await readPrefs(database, clinicId));
+  if (!resolved || (!resolved.bell && !resolved.push)) return;
+
+  const staffSnap = await database.collection(`clinics/${clinicId}/staff`).get();
+  const staff = staffSnap.docs.map((doc) => ({ id: doc.id, uid: str(doc.data()?.uid), name: str(doc.data()?.name) }));
+  const uid = dentistUidFor(change.dentistOf, staff);
+  // No dentist to tell is a skip, not a broadcast.
+  if (!uid) return;
+
+  try {
+    await database
+      .doc(`clinics/${clinicId}/alert_marks/dentistBookingChanged_${event.id}`)
+      .create({ at: FieldValue.serverTimestamp() });
+  } catch {
+    return; // this delivery was already handled
+  }
+
+  await send(database, clinicId, bookingChangeText(change, today), {
+    event: "dentistBookingChanged",
+    uids: [uid],
+    channel: "alpha_bookings",
+    data: { screen: "day", appointmentId: event.params.appointmentId, patientId: change.patientId },
+  });
+}
+
 exports.bookingChange = bookingChange;
 exports.bookingChangeText = bookingChangeText;
+exports.handleBookingWrite = handleBookingWrite;
+exports.normalizeDateKey = normalizeDateKey;

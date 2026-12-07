@@ -7,7 +7,7 @@
  * slot buzzing "moved", a note edit on last week's visit buzzing at all.
  */
 const assert = require("node:assert");
-const { bookingChange, bookingChangeText } = require("./dentistBookingPush");
+const { bookingChange, bookingChangeText, handleBookingWrite, normalizeDateKey } = require("./dentistBookingPush");
 
 const TODAY = "2026-12-09"; // a Wednesday
 const appt = (over = {}) => ({
@@ -128,4 +128,62 @@ check("the words: cancelled", () => {
   assert.equal(t.body, "1:30 PM tomorrow was cancelled. That time is free.");
 });
 
-console.log(`dentistBookingPush: ${passed} checks passed`);
+check("a date written as a full timestamp is read on Cairo's calendar, not the server's UTC", () => {
+  // 23:30 UTC on the 9th is already the 10th in Cairo.
+  assert.equal(normalizeDateKey("2026-12-09T23:30:00Z"), "2026-12-10");
+  assert.equal(normalizeDateKey("2026-12-09"), "2026-12-09");
+});
+
+// --- the trigger itself, on a pretend database -------------------------------------------------
+// Firestore can deliver the same trigger event twice; the dentist must still be told once.
+async function triggerChecks() {
+  const marks = new Set();
+  const sent = [];
+  const fakeDb = {
+    doc: (path) => ({
+      create: async () => {
+        if (marks.has(path)) throw Object.assign(new Error("ALREADY_EXISTS"), { code: 6 });
+        marks.add(path);
+      },
+    }),
+    collection: () => ({ get: async () => ({ docs: [{ id: "s-ali", data: () => ({ uid: "u-ali", name: "Ali Samir" }) }] }) }),
+  };
+  const deps = {
+    db: fakeDb,
+    today: TODAY,
+    readPrefs: async () => ({ events: { dentistBookingChanged: { push: true } } }),
+    send: async (_db, clinicId, text, options) => sent.push({ clinicId, text, options }),
+  };
+  const event = (id) => ({
+    id,
+    params: { clinicId: "C1", appointmentId: "a1" },
+    data: { before: { exists: false }, after: { exists: true, data: () => appt() } },
+  });
+
+  await handleBookingWrite(event("evt-1"), deps);
+  await handleBookingWrite(event("evt-1"), deps); // the same delivery again
+  assert.equal(sent.length, 1, "one push for one event, however often it is delivered");
+  assert.deepEqual(sent[0].options.uids, ["u-ali"]);
+  assert.ok(marks.has("clinics/C1/alert_marks/dentistBookingChanged_evt-1"));
+  passed += 1;
+  console.log("  ok  a trigger delivered twice pushes once");
+
+  await handleBookingWrite(event("evt-2"), deps); // a real second change is a second event id
+  assert.equal(sent.length, 2);
+  passed += 1;
+  console.log("  ok  a new event id is a new push");
+
+  const off = { ...deps, readPrefs: async () => ({}) };
+  await handleBookingWrite(event("evt-3"), off);
+  assert.equal(sent.length, 2, "off by default: nothing sent");
+  assert.ok(!marks.has("clinics/C1/alert_marks/dentistBookingChanged_evt-3"), "and no mark spent");
+  passed += 1;
+  console.log("  ok  switched off: no push, no mark");
+}
+
+triggerChecks()
+  .then(() => console.log(`dentistBookingPush: ${passed} checks passed`))
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
