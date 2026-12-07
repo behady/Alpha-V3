@@ -51,6 +51,9 @@ process.env.FIREBASE_CLIENT_EMAIL = `sa@${PROJECT}.iam.gserviceaccount.com`;
 process.env.FIREBASE_PRIVATE_KEY = PEM;
 process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8085";
 process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${authPort}`;
+// The assistant's module reaches the browser SDK config through its imports; it is never used here.
+process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||= "test-key";
+process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||= PROJECT;
 
 function idToken(uid: string): string {
   const now = Math.floor(Date.now() / 1000);
@@ -225,6 +228,46 @@ await check("a General booking (no dentist) tells nobody", async () => {
   assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a2", action: "add", text: "walk-in" })).status, 200);
   assert.equal((await bell()).length, before);
   assert.equal(((await db.doc("clinics/N1/appointments/a2").get()).data() as { notes: string }).notes, "Mona Adel: walk-in");
+});
+
+// --- the assistant's own writes are System lines ------------------------------------------------
+const { createPendingAppointment, createPendingAppointmentUpdate, resolvePendingAiAction } = await import("../src/lib/aiPendingActions");
+
+await check("an assistant reschedule: the signed lines travel to the new booking, both get a System trace line", async () => {
+  const staged = await createPendingAppointmentUpdate({
+    clinicId: "N1", appointmentId: "a1", updates: { time: "11:30 AM" }, title: "Move appointment", userId: OWNER, userName: "The Owner", userRole: "Owner",
+  });
+  assert.ok(staged.ok);
+  const done = await resolvePendingAiAction({ clinicId: "N1", actionId: (staged as { preview: { id: string } }).preview.id, decision: "approve", userId: OWNER, userName: "The Owner", userRole: "Owner" });
+  assert.ok(done.ok, JSON.stringify(done));
+  const old = await appt();
+  const last = old.noteLines!.at(-1)!;
+  assert.equal(last.kind, "system");
+  assert.equal(last.name, "System");
+  assert.equal(last.text, "Rescheduled to 2026-12-08 11:30 AM (via assistant).");
+  assert.equal(old.noteLines!.length, 3, "the old booking keeps its lines and gains one");
+  assert.ok(old.notes.endsWith("Ali Samir: x-ray 36 and 37 first\nRescheduled to 2026-12-08 11:30 AM (via assistant)."));
+  const newId = (done as { newAppointmentId?: string }).newAppointmentId!;
+  const moved = (await db.doc(`clinics/N1/appointments/${newId}`).get()).data() as { notes: string; noteLines: Line[] };
+  assert.deepEqual(moved.noteLines.slice(0, 2), old.noteLines!.slice(0, 2), "the lines travel with the visit, signatures intact");
+  assert.equal(moved.noteLines[2].text, "Rescheduled from 2026-12-08 10:00 AM (via assistant).");
+  assert.equal(moved.noteLines[2].kind, "system");
+});
+
+await check("an assistant booking's note is a System line", async () => {
+  const staged = await createPendingAppointment({
+    clinicId: "N1", patientId: "p1", patientName: "Hassan Omar", patientPhone: "", date: "2026-12-10", time: "01:00 PM", duration: 30,
+    doctor: "Dr Ali", doctorId: "st-ali", treatment: "Consultation", branchId: null, branchName: null, notes: " bring the old x-ray ",
+    userId: OWNER, userName: "The Owner", userRole: "Owner",
+  });
+  assert.ok(staged.ok);
+  await db.doc("clinics/N1/patients/p1").set({ name: "Hassan Omar" });
+  const done = await resolvePendingAiAction({ clinicId: "N1", actionId: (staged as { preview: { id: string } }).preview.id, decision: "approve", userId: OWNER, userName: "The Owner", userRole: "Owner" });
+  assert.ok(done.ok, JSON.stringify(done));
+  const made = (await db.doc(`clinics/N1/appointments/${(done as { newAppointmentId?: string }).newAppointmentId}`).get()).data() as { notes: string; noteLines: Line[] };
+  assert.equal(made.notes, "bring the old x-ray");
+  assert.equal(made.noteLines.length, 1);
+  assert.equal(made.noteLines[0].kind, "system");
 });
 
 console.log(`\n${passed} passed`);
