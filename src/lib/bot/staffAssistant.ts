@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { pendingTtlMs } from "@/lib/aiPendingTtl";
+import { generalDoctorLabel } from "@/lib/generalDentist";
 import { adminAuth } from "@/lib/firebaseAdmin";
 import { pickedChoice } from "@/lib/sara/howTo";
 
@@ -121,7 +122,8 @@ function bookingLines(p: PreviewLike, language: "ar" | "en"): string[] {
   push(L.patient, s.patientName);
   push(L.date, s.date);
   push(L.time, s.time);
-  push(L.doctor, s.doctor);
+  // No dentist on the booking is the clinic's General option ("any dentist"), named as the app's card names it.
+  push(L.doctor, text(s.doctor) || generalDoctorLabel(language));
   push(L.branch, s.branch);
   push(L.treatment, s.treatment);
   const warnings = Array.isArray(p.warnings) && p.warnings.length > 0 ? p.warnings : p.note ? [p.note] : [];
@@ -137,7 +139,9 @@ export function pendingToLines(p: PreviewLike, language: "ar" | "en" = "en"): st
   const who = [summary.patientName, summary.name].map((v) => (typeof v === "string" ? v.trim() : "")).find(Boolean);
   const when = [summary.date, summary.time].map((v) => (typeof v === "string" ? v.trim() : "")).filter(Boolean).join(" ");
   if (who || when) lines.push([who, when].filter(Boolean).join(" · "));
-  for (const c of p.changes || []) lines.push(`${c.label}: ${c.from || "—"} → ${c.to || "—"}`);
+  // A move to "any dentist" reads "General" on the change (server side); in Arabic that is «عام», as on the app's card.
+  const val = (label: string, v: string) => (label === "Dentist" && v === "General" ? generalDoctorLabel(language) : v);
+  for (const c of p.changes || []) lines.push(`${c.label}: ${val(c.label, c.from) || "—"} → ${val(c.label, c.to) || "—"}`);
   if (typeof p.amount === "number") lines.push(`${Math.round(p.amount).toLocaleString("en-US")} EGP`);
   if (p.recipient) lines.push(`→ ${p.recipient}`);
   if (p.messageBody) lines.push(`"${p.messageBody.slice(0, 300)}"`);

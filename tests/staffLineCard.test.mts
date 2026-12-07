@@ -45,6 +45,14 @@ function eq<T>(actual: T, expected: T, message: string) {
   ok(/const stagedActions = \(client === "web-widget" && !isReception\) \|\| clientIsWhatsappStaff;/.test(gemini), "the staff line no longer prepares bookings, moves and payments the way the app chat does");
   ok(gemini.includes('.filter((f) => f.name !== "trigger_whatsapp_appointment" || !stagedActions)'), "the staff line can message a patient without a yes");
   ok(!gemini.includes("mainChatCards"), "a check still reads the old app-chat-only switch");
+  // "Any dentist" = General (hotfix 2026-12-06) on the staff line's card, as on the app's card.
+  const general = { ...booking, summary: { ...booking.summary, doctor: "" }, warnings: [], note: undefined };
+  ok(pendingToLines(general).includes("Dentist: General"), "a General booking still shows its Dentist line");
+  ok(pendingToLines(general, "ar").includes("الدكتور: عام"), "and in Arabic it reads عام");
+  const move = { id: "m1", kind: "appointment_update", title: "Move appointment", summary: { patientName: "Karim" }, changes: [{ label: "Dentist", from: "Dr Omar", to: "General" }] };
+  ok(pendingToLines(move, "ar").includes("Dentist: Dr Omar → عام"), "a move to any dentist reads عام in Arabic");
+  ok(pendingToLines(move).includes("Dentist: Dr Omar → General"), "and General in English");
+  ok(gemini.includes('use doctorName "General"') && /\$\{stagedActions \? `CRITICAL WORKFLOW/.test(gemini), "the staff line's prompt lost the any-dentist = General rule");
 }
 
 console.log(`staff line card: ${count} checks passed`);

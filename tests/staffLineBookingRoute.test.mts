@@ -309,6 +309,25 @@ check("and not moved yet", (await clinic.collection("appointments").doc("busy").
 script = null;
 await say("no");
 
+// --- 8. "Any dentist" is General on the staged booking and the staged move (hotfix 2026-12-06) --
+console.log("any dentist books and moves as General");
+script = { ...BOOK(OPEN_DAY), args: { ...BOOK(OPEN_DAY).args, patient: "Laila", time: "03:00 PM", doctorName: "أي دكتور" } };
+r = await say("book Laila 3 pm, any dentist");
+const generalCard = toStaff(r.sent).map(bodyText).join("\n");
+check("the card names the dentist General", generalCard.includes("Dentist: General"), generalCard);
+script = null;
+await say("yes");
+const lailaRows = await booked("p3");
+check("one General appointment was written", lailaRows.length === 1 && lailaRows[0]?.doctor === "" && (lailaRows[0]?.doctorId ?? null) === null, lailaRows);
+script = { tool: "reschedule_appointment", args: { appointmentId: "busy", doctorName: "any dentist" }, reply: "I prepared the move." };
+r = await say("move Karim to any dentist");
+const moveCard = toStaff(r.sent).map(bodyText).join("\n");
+check("the move card says Dr Omar Sherif → General", moveCard.includes("Dr Omar Sherif → General"), moveCard);
+script = null;
+await say("yes");
+const movedRow = (await clinic.collection("appointments").doc("busy").get()).data();
+check("after yes the visit is General (no dentist, no dentist id)", movedRow?.doctor === "" && (movedRow?.doctorId ?? null) === null, movedRow);
+
 // --- Proof nothing left the machine except to the stub -------------------------------------------
 check("every outgoing request went to the stubbed gateway only", outgoing.every((o) => o.url.startsWith("https://gateway.invalid")), outgoing.map((o) => o.url));
 
