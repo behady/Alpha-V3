@@ -356,6 +356,32 @@ export function withLineTeeth<T extends { teeth?: string[]; noTeeth?: boolean }>
 // --- Normalising ----------------------------------------------------------------------------------------
 
 /**
+ * On a capped approval some lines are 0 from the insurer and fully on the patient. The model sometimes
+ * reads such a line the other way round (insurer = the whole price, patient 0). When the lines then miss
+ * BOTH printed totals by the same amount, and exactly one line holds that amount on the insurer's side
+ * with nothing on the patient's, that line is moved to the patient and flagged for the desk to look at.
+ * Anything less certain is left alone: the hard check stays and the desk types it in.
+ */
+function repairSwappedLine(
+  lines: { approvedAmount: unknown; patientShare: unknown; confidence: number }[],
+  insurerTotal: number | null,
+  shareTotal: number | null,
+): void {
+  if (insurerTotal === null || shareTotal === null || lines.length === 0) return;
+  const nums = lines.map((l) => ({ ins: parseMoney(l.approvedAmount), share: parseMoney(l.patientShare) }));
+  if (nums.some((n) => n.ins === null || n.share === null)) return;
+  const gap = round2(nums.reduce((t, n) => t + n.ins!, 0) - insurerTotal);
+  const shareGap = round2(shareTotal - nums.reduce((t, n) => t + n.share!, 0));
+  if (gap <= 0.01 || Math.abs(gap - shareGap) > 0.01) return;
+  const hits = nums.map((n, i) => (Math.abs(n.ins! - gap) <= 0.01 && n.share === 0 ? i : -1)).filter((i) => i >= 0);
+  if (hits.length !== 1) return;
+  const l = lines[hits[0]];
+  l.patientShare = nums[hits[0]].ins;
+  l.approvedAmount = 0;
+  l.confidence = Math.min(l.confidence, 0.5);
+}
+
+/**
  * The model's NextCare-shaped JSON → the shared record's shape (still raw values: strings may hold
  * "1,610.0", dates "04-Jul-2026"). `normalizeNextcare` then tidies it. Kept apart so the confirm card
  * and the server, which post and re-read the shared shape, never go through this mapping twice.
@@ -393,6 +419,17 @@ export function fromNextcareModel(raw: unknown): Record<string, unknown> {
   const shareTotal = parseMoney(h.patientShareTotal);
   let insurerTotal = parseMoney(h.insuranceShareTotal);
   if (insurerTotal === null && approvedPriceTotal !== null) insurerTotal = round2(approvedPriceTotal - (shareTotal ?? 0));
+  // The total row prints approved price = patient + insurer. When the model's figures only add up with
+  // the approved-price and insurer totals swapped, they were swapped (DENT INN C0015279140/1, a capped
+  // approval: insurer 6,000 of 8,596.25).
+  if (
+    insurerTotal !== null && approvedPriceTotal !== null && shareTotal !== null &&
+    Math.abs(round2(insurerTotal + shareTotal) - approvedPriceTotal) > 0.01 &&
+    Math.abs(round2(approvedPriceTotal + shareTotal) - insurerTotal) <= 0.01
+  ) {
+    insurerTotal = approvedPriceTotal;
+  }
+  repairSwappedLine(lines, insurerTotal, shareTotal);
   const confidence = isRecord(h.confidence) ? h.confidence : {};
   return {
     header: {
