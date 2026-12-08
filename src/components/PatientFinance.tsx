@@ -42,7 +42,8 @@ import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { discountReasonLabel } from "@/lib/priceLists";
 import { patchClaim } from "@/components/insurance/api";
 import RowShareDiscount from "@/components/insurance/RowShareDiscount";
-import { insurerOutstanding, isApprovalRow, patientPortion } from "@/lib/ledgerInsurer";
+import { isApprovalRow, patientPortion } from "@/lib/ledgerInsurer";
+import { patientMoneyTotals } from "@/lib/patientMoneyTotals";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { handleWhatsAppApiResult } from "@/lib/whatsappManual";
 import {
@@ -428,15 +429,14 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
       });
       setTransactions(data);
       
-      const cost = data.reduce((sum, item) => sum + (item.type === "procedure" ? (Number(item.cost) || 0) : 0), 0);
-      const paid = data.reduce((sum, item) => sum + (item.type === "payment" ? (Number(item.paid) || 0) : 0), 0);
       // What the insurer still owes on approval-recorded rows is the clinic's receivable from the
       // insurer, not this patient's debt: it leaves the balance until the insurer's payment lands.
-      const awaitingInsurer = data.reduce((sum, item) => sum + insurerOutstanding(item), 0);
-      setTotalCost(cost);
-      setTotalPaid(paid);
-      setAwaitingInsurer(awaitingInsurer);
-      setBalance(cost - paid - awaitingInsurer);
+      // The same function serves the dentist app (GET /api/patients/money), so the two agree.
+      const totals = patientMoneyTotals(data);
+      setTotalCost(totals.cost);
+      setTotalPaid(totals.paid);
+      setAwaitingInsurer(totals.awaitingInsurer);
+      setBalance(totals.balance);
       setLoading(false);
     });
 

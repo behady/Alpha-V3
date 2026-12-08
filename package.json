@@ -224,6 +224,8 @@
     "test:arch": "npx tsx tests/archSelection.test.mts",
     "test:chair": "npx tsx tests/chairMode.test.mts",
     "test:money-switch": "npx tsx tests/dentistMoneySwitch.test.mts",
+    "test:patient-money": "npx tsx tests/patientMoneyTotals.test.mts",
+    "test:patient-money-route": "npx tsx tests/patientMoneyRoute.test.mts",
     "test:calls": "npx tsx tests/callReminders.test.mts",
     "test:chair-popup": "npx tsx tests/chairPopup.test.mts",
     "test:service-name": "npx tsx tests/serviceName.test.mts",
