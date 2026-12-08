@@ -151,6 +151,8 @@ const DISPLAY_SITES = [
   "src/components/appointments/DeleteAppointmentDialog.tsx",
   "src/components/chair/ChairNoteCard.tsx",
   "src/components/patients/PatientTimelineTab.tsx",
+  "src/app/(dashboard)/patients/[id]/diagnosis/page.tsx",
+  "src/components/perio/PerioInputModal.tsx",
 ];
 for (const rel of DISPLAY_SITES) {
   const text = code(rel);
@@ -182,5 +184,10 @@ ok(/function insurerToothLabel|insurerToothLabel/.test(insurance), "insurerTooth
 const chart = code("src/components/TeethChart.tsx");
 ok(!/>\s*\{id\}\s*</.test(chart), "no bare {id} printed as a tooth's number");
 ok(/FDI \{activeTooth\}/.test(chart), "the diagnosis pop-up still names the FDI number");
+
+// The diagnosis page: a search for "UR6" finds tooth 16 when the clinic reads Palmer, and the PDF
+// report it prints stays FDI (diagnosisReportPdf is on the never list above).
+const diagnosis = code("src/app/(dashboard)/patients/[id]/diagnosis/page.tsx");
+ok(/toothLabel\(row\.id, numbering\)\.toLowerCase\(\)\.includes\(term\)/.test(diagnosis), "search matches the label as well as the FDI number");
 
 console.log(`toothNumbering: ${checks} checks passed`);

@@ -35,11 +35,16 @@ import {
 import { generateDiagnosisReport } from "@/lib/diagnosisReportPdf";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import PageHeader from "@/components/dashboard/PageHeader";
+import { toothLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 export default function DiagnosisPage() {
   const params = useParams();
   const router = useRouter();
   const { language, isRTL, t } = useLanguage();
+  // How this clinic reads a tooth ("16" or "UR6"). The list and the chart follow it; the saved
+  // keys and the printed diagnosis report stay FDI.
+  const numbering = useToothNumbering();
   const { showToast } = useUI();
   const { user } = useAuth();
 
@@ -171,7 +176,7 @@ export default function DiagnosisPage() {
         if (!inCat) return false;
       }
       if (term) {
-        const matchesId = row.id.includes(term);
+        const matchesId = row.id.includes(term) || toothLabel(row.id, numbering).toLowerCase().includes(term);
         const matchesNotes = (row.notes || "").toLowerCase().includes(term);
         const matchesStatus = row.statuses.some(s => {
           const opt = findOption(s);
@@ -182,7 +187,7 @@ export default function DiagnosisPage() {
       }
       return true;
     });
-  }, [teethData, filterCat, search]);
+  }, [teethData, filterCat, search, numbering]);
 
   // Stats
   const stats = useMemo(() => {
@@ -490,11 +495,12 @@ function DiagnosisRow({
   onDelete: () => void;
 }) {
   const { language } = useLanguage();
+  const numbering = useToothNumbering();
 
   return (
     <div className="group relative bg-surface rounded-xl border border-slate-100 hover:border-accent-soft hover:shadow-sm transition-all p-3 flex gap-3">
-      <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-slate-50 to-slate-100 border border-line flex items-center justify-center font-bold text-slate-700 shrink-0 tabular-nums shadow-inner">
-        {row.id}
+      <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-slate-50 to-slate-100 border border-line flex items-center justify-center font-bold text-slate-700 shrink-0 tabular-nums shadow-inner" dir="ltr">
+        {toothLabel(row.id, numbering)}
       </div>
 
       <div className="min-w-0 flex-1">
