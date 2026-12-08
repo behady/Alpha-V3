@@ -195,6 +195,30 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - New permission "See patient money" (off by default, per dentist). On: the patient Money tab (read-only)
   on website and app, lab prices, and earnings in My month.
 
+### W8 — as built (part 4, 2026-12-09)
+- Permission id `finance.see` ("See patient money" / "يشوف حسابات المرضى"), finance group, no `defaultOn`,
+  in no role baseline. Stored per clinic (`clinicPermissions[clinicId]`) like every other switch;
+  Owner/Admin pass without it. One helper: `seesPatientMoney(role, permissions)` (`src/lib/permissions.ts`).
+- Website **only adds**. Chair mode with the switch OFF is unchanged. With it ON, the patient file shows
+  the Finance tab, the header/overview balance and money summary, and money on the Timeline and Lab tabs;
+  the Money tab is read only (`PatientFinance readOnly`): totals, statement filter, statement print and
+  per-payment receipt print stay; add treatment, add payment, pay / insurer-paid buttons, send receipt
+  and per-row WhatsApp, edit, delete, credit suggestions and the share discount are not rendered. The
+  Insurance tab stays hidden in chair mode. The booking pop-up, side panel Money tab, Lab page, dentist
+  home and chair pop-up are untouched for every role.
+- `GET /api/me/attendance-month` now fills `pay` = { earned, paid, deducted, owed } for someone holding
+  the switch at that clinic (or Owner/Admin) and leaves it null otherwise, or when the caller has no staff
+  row. Earned = commission on payments dated in the month + insurance shares for work in the month (the
+  Team page's month figure); paid/deducted = settlements dated in the month; owed = all history, the
+  Team page's "still owed" (`loadMyEarnings`, `src/lib/server/myEarnings.ts`, via `buildSettlement`).
+- `GET /api/patients/money?clinicId&patientId` (new): `{ totals, rows }` newest first, read only. 403
+  `noMoneyPermission` without the switch (receptionists included: the route is for the app), 404 for a
+  patient not in the clinic. Totals from `patientMoneyTotals` (`src/lib/patientMoneyTotals.ts`), which
+  the website's Money tab now calls too: one source of truth.
+- Lab prices in the app come with W9 and read the same switch.
+- Open: firestore.rules still let a signed-in browser read `ledger` directly; closing that is on the
+  owner's Tasks list (task lilEkhsgfVGQD9BzsMg5). No rules change in this part.
+
 ### W9. Lab cases
 - New first status "Waiting for the desk" (`requested`) for a dentist's clinical-only order; the desk adds
   lab, price and due date, then sends it.
