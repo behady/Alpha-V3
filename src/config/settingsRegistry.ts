@@ -219,6 +219,22 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     view: ADMIN,
     edit: ADMIN,
   },
+  // How a tooth is SHOWN on this clinic's screens: International (16) or Palmer (UR6). Display
+  // only — every tooth is still saved as an international number, and insurer sheets stay
+  // International whatever is picked here. One field, `toothNumbering`; missing = International.
+  {
+    id: "teeth",
+    route: "/settings/teeth",
+    group: "clinic",
+    labelEn: "Teeth numbering",
+    labelAr: "ترقيم الأسنان",
+    hintEn: "Show teeth as International numbers (16) or in Palmer (UR6).",
+    hintAr: "الأسنان تظهر بالترقيم الدولي (16) أو بالمر (UR6).",
+    keywords: ["teeth", "tooth", "numbering", "palmer", "fdi", "international", "chart", "الأسنان", "سن", "ترقيم", "بالمر", "دولي"],
+    writes: [{ kind: "settingsDoc", docId: "clinic_info" }],
+    view: ADMIN,
+    edit: ADMIN,
+  },
   {
     id: "appearance",
     route: "/settings/theme",

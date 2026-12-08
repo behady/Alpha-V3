@@ -97,4 +97,41 @@ const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), "utf8");
 const labSource = read("src/lib/labCases.ts");
 ok(!/PALMER_BY_FDI_QUADRANT\s*:/.test(labSource), "the Palmer table is not kept twice");
 
+// --- 6. The setting: Admin only, one field on clinic_info, labels as agreed ----------------------
+
+const { SETTINGS_SECTIONS } = await import("../src/config/settingsRegistry");
+const { SETTINGS_TEXT } = await import("../src/config/settingsText");
+const teethSection = SETTINGS_SECTIONS.find((s) => s.id === "teeth");
+ok(teethSection, "a Teeth numbering section in the settings registry");
+eq(teethSection!.labelEn, "Teeth numbering");
+eq(teethSection!.labelAr, "ترقيم الأسنان");
+eq(teethSection!.group, "clinic", "with the clinic's own settings");
+eq(JSON.stringify(teethSection!.writes), JSON.stringify([{ kind: "settingsDoc", docId: "clinic_info" }]));
+eq(teethSection!.view.kind, "admin", "Owner/Admin only, like the other clinic settings");
+eq(teethSection!.edit.kind, "admin");
+const teethText = (SETTINGS_TEXT as unknown as Record<string, Record<string, { en: string; ar: string }>>).teeth;
+ok(teethText, "settingsText has a teeth block");
+eq(teethText.fdi.en, "International (16)");
+eq(teethText.fdi.ar, "دولي (16)");
+eq(teethText.palmer.en, "Palmer (UR6)");
+eq(teethText.palmer.ar, "بالمر (UR6)");
+
+const host = read("src/components/settings/hosts/TeethNumberingHost.tsx");
+ok(/fields=\{\["toothNumbering"\]\}/.test(host), "the host saves the one field and nothing else");
+ok(/ClinicInfoHost/.test(host), "through the shared clinic_info host (merge write, no undefined)");
+const panels = read("src/components/settings/panels.tsx");
+ok(/teeth:\s*panel\(\(\) => import\("@\/components\/settings\/hosts\/TeethNumberingHost"\)\)/.test(panels), "panel registered");
+const panelUi = read("src/components/settings/TeethNumberingSettings.tsx");
+ok(/"palmer"/.test(panelUi) && /"fdi"/.test(panelUi), "the panel writes only the two agreed values");
+
+// --- 7. The hook: one listener per clinic, International until told otherwise ----------------------
+
+const hook = read("src/lib/useToothNumbering.ts");
+const hookCode = hook.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+eq((hookCode.match(/onSnapshot\(/g) || []).length, 1, "one onSnapshot in the hook");
+ok(/useSyncExternalStore/.test(hookCode), "components share the one listener through a store");
+ok(/"clinic_info"/.test(hookCode) && /toothNumbering/.test(hookCode), "reads clinic_info.toothNumbering");
+ok(/readToothNumbering\(/.test(hookCode), "missing or odd values mean International");
+ok(/useClinic\(\)/.test(hookCode), "keyed on the clinic on screen, so a switch reads the new clinic");
+
 console.log(`toothNumbering: ${checks} checks passed`);

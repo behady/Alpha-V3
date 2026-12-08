@@ -27,6 +27,7 @@ import {
   Flame,
   FlaskConical,
   Globe,
+  Hash,
   History,
   MapPinned,
   Megaphone,
@@ -62,6 +63,7 @@ export const SETTINGS_ICONS: Record<string, LucideIcon> = {
   clinic_profile: Building2,    // the clinic itself
   clinical: CalendarClock,      // working hours
   locations: MapPinned,         // the places it works from
+  teeth: Hash,                  // how a tooth is numbered on screen
   labs: FlaskConical,
   payers: Wallet,               // who is paying: the clinic, or an insurer
   targets: Target,              // the month's goals
@@ -114,6 +116,7 @@ export const SETTINGS_PANELS: Record<string, ComponentType<SettingsPanelProps>> 
   // --- Clinic ---
   clinical: panel(() => import("@/components/settings/hosts/ScheduleHost")),
   locations: panel(() => import("@/components/settings/LocationsSettings")),
+  teeth: panel(() => import("@/components/settings/hosts/TeethNumberingHost")),
   labs: panel(() => import("@/components/settings/DentalLabsSettings")),
   services: panel(() => import("@/components/settings/hosts/PricesHost")),
   payers: panel(() => import("@/components/settings/PayersSettings")),
