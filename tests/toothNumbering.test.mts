@@ -1,0 +1,100 @@
+// Teeth numbering (W3): teeth are STORED as FDI everywhere and a clinic may choose to SEE them in
+// Palmer. One rule for the label, the lab's Palmer code reused, and the screens that must never
+// change (insurer sheets, the AI x-ray reading, anything saved) kept away from the helper.
+// Run: npm run test:tooth-numbering
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { readToothNumbering, teethLabel, toothLabel, toPalmer } from "../src/lib/toothNumbering";
+import * as labCases from "../src/lib/labCases";
+
+let checks = 0;
+function eq(actual: unknown, expected: unknown, message?: string) {
+  assert.equal(actual, expected, message);
+  checks++;
+}
+function ok(condition: unknown, message: string) {
+  assert.ok(condition, message);
+  checks++;
+}
+
+// --- 1. The full table ---------------------------------------------------------------------------
+
+// Quadrant 1 = upper right, 2 = upper left, 3 = lower left, 4 = lower right (5-8 the same for baby
+// teeth). The second digit counts out from the midline, so it IS the Palmer position.
+const ADULT: Record<number, string> = { 1: "UR", 2: "UL", 3: "LL", 4: "LR" };
+for (const [q, quad] of Object.entries(ADULT)) {
+  for (let i = 1; i <= 8; i++) {
+    const fdi = Number(q) * 10 + i;
+    eq(toothLabel(fdi, "palmer"), `${quad}${i}`, `adult ${fdi}`);
+    eq(toothLabel(String(fdi), "palmer"), `${quad}${i}`, `adult ${fdi} as text`);
+    eq(toothLabel(fdi, "fdi"), String(fdi), `adult ${fdi} stays FDI`);
+  }
+}
+const BABY: Record<number, string> = { 5: "UR", 6: "UL", 7: "LL", 8: "LR" };
+const LETTERS = ["A", "B", "C", "D", "E"];
+for (const [q, quad] of Object.entries(BABY)) {
+  for (let i = 1; i <= 5; i++) {
+    const fdi = Number(q) * 10 + i;
+    eq(toothLabel(fdi, "palmer"), `${quad}${LETTERS[i - 1]}`, `baby ${fdi}`);
+    eq(toothLabel(fdi, "fdi"), String(fdi), `baby ${fdi} stays FDI`);
+  }
+}
+
+// The ones named in the spec.
+eq(toothLabel(16, "palmer"), "UR6");
+eq(toothLabel(21, "palmer"), "UL1");
+eq(toothLabel(38, "palmer"), "LL8");
+eq(toothLabel(45, "palmer"), "LR5");
+eq(toothLabel(55, "palmer"), "URE");
+eq(toothLabel(51, "palmer"), "URA");
+eq(toothLabel(74, "palmer"), "LLD");
+
+// --- 2. Anything that is not a tooth passes through ------------------------------------------------
+
+for (const raw of ["Gen", "gen", "", "Full mouth", "الفم كله", "19", "56", "99", "0", "UR6", "Upper"]) {
+  eq(toothLabel(raw, "palmer"), raw, `"${raw}" passes through`);
+  eq(toothLabel(raw, "fdi"), raw, `"${raw}" passes through in FDI too`);
+}
+eq(toothLabel(" 16 ", "palmer"), "UR6", "spaces around a number are not a different tooth");
+eq(toothLabel(" 16 ", "fdi"), "16");
+
+// --- 3. Lists -----------------------------------------------------------------------------------
+
+eq(teethLabel([16, 17], "palmer"), "UR6, UR7", "array, picked order kept");
+eq(teethLabel(["16", "55"], "palmer"), "UR6, URE");
+eq(teethLabel([16, 17], "fdi"), "16, 17");
+eq(teethLabel([], "palmer"), "");
+eq(teethLabel("16,17", "palmer"), "UR6, UR7", "a note's comma string");
+eq(teethLabel("16, 17", "palmer"), "UR6, UR7");
+eq(teethLabel("16 17", "palmer"), "UR6, UR7");
+eq(teethLabel("16,17", "fdi"), "16,17", "FDI leaves the stored text exactly as it was");
+eq(teethLabel("Gen", "palmer"), "Gen", "Gen is not a tooth");
+eq(teethLabel("", "palmer"), "");
+eq(teethLabel("16, Gen", "palmer"), "UR6, Gen", "a word in a list passes through in place");
+eq(teethLabel("Full mouth", "palmer"), "Full mouth", "free text is not chopped into a list");
+eq(teethLabel("الفك العلوي", "palmer"), "الفك العلوي");
+eq(teethLabel("upper 16-17", "palmer"), "upper UR6-UR7", "free text keeps its words, numbers swapped in place");
+eq(teethLabel("19, 16", "palmer"), "19, UR6", "a number that is no tooth stays as it is");
+
+// --- 4. The stored choice ---------------------------------------------------------------------------
+
+eq(readToothNumbering("palmer"), "palmer");
+eq(readToothNumbering("fdi"), "fdi");
+eq(readToothNumbering(undefined), "fdi", "missing = International, so no live clinic changes");
+eq(readToothNumbering(null), "fdi");
+eq(readToothNumbering("Palmer"), "fdi", "only the exact value switches it");
+eq(readToothNumbering(1), "fdi");
+
+// --- 5. One implementation: the lab's Palmer code lives here now ------------------------------------
+
+ok(labCases.toPalmer === toPalmer, "labCases re-exports the same toPalmer, not a copy");
+eq(labCases.formatPalmerShorthand([13, 23]), "UR3, UL3", "lab shorthand unchanged");
+eq(labCases.formatPalmer([15, 14]), "5┘ 4┘", "lab bracket form unchanged");
+
+const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
+const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), "utf8");
+const labSource = read("src/lib/labCases.ts");
+ok(!/PALMER_BY_FDI_QUADRANT\s*:/.test(labSource), "the Palmer table is not kept twice");
+
+console.log(`toothNumbering: ${checks} checks passed`);
