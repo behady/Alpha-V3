@@ -134,4 +134,45 @@ ok(/"clinic_info"/.test(hookCode) && /toothNumbering/.test(hookCode), "reads cli
 ok(/readToothNumbering\(/.test(hookCode), "missing or odd values mean International");
 ok(/useClinic\(\)/.test(hookCode), "keyed on the clinic on screen, so a switch reads the new clinic");
 
+// --- 8. Every screen that shows a tooth asks the clinic, and nothing saved or sent does -----------
+
+const code = (rel: string) => read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+
+/** Screens that SHOW a tooth number: each reads the setting and labels through the helper. */
+const DISPLAY_SITES = [
+  "src/components/TeethChart.tsx",
+  "src/components/clinical-notes/ServiceEditorDrawer.tsx",
+  "src/components/clinical-notes/ChartWorkspace.tsx",
+];
+for (const rel of DISPLAY_SITES) {
+  const text = code(rel);
+  ok(/useToothNumbering\(\)/.test(text), `${rel} reads the clinic's numbering`);
+  ok(/\b(toothLabel|teethLabel|toothListLabel)\(/.test(text), `${rel} labels teeth through the one helper`);
+}
+
+/**
+ * What must stay International whatever the clinic picks: insurer sheets and claims, the AI x-ray
+ * reading, exports and reports, patient-facing PDFs and messages.
+ */
+const NEVER_SITES = [
+  "src/lib/insuranceStatement.ts",
+  "src/components/insurance/ClaimsTable.tsx",
+  "src/components/insurance/LineTeethField.tsx",
+  "src/components/patients/XrayReportView.tsx",
+  "src/components/reports/TreatmentStatusReport.tsx",
+  "src/lib/treatmentPlanPdfHtml.ts",
+  "src/lib/diagnosisReportPdf.ts",
+];
+for (const rel of NEVER_SITES) {
+  if (!fs.existsSync(path.join(REPO, rel))) continue;
+  ok(!/toothNumbering|useToothNumbering/.test(read(rel)), `${rel} stays International`);
+}
+const insurance = read("src/lib/insuranceStatement.ts");
+ok(/function insurerToothLabel|insurerToothLabel/.test(insurance), "insurerToothLabel is still there, FDI");
+
+// The chart: the number under each tooth follows the setting; the FDI number stays findable.
+const chart = code("src/components/TeethChart.tsx");
+ok(!/>\s*\{id\}\s*</.test(chart), "no bare {id} printed as a tooth's number");
+ok(/FDI \{activeTooth\}/.test(chart), "the diagnosis pop-up still names the FDI number");
+
 console.log(`toothNumbering: ${checks} checks passed`);

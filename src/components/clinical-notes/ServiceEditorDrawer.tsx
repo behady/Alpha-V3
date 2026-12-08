@@ -36,6 +36,8 @@ import { listsForBranch, priceListLabel, resolveActiveListId } from "@/lib/price
 import { PRIVATE_PAYER_ID, payerForPriceList } from "@/lib/payers";
 import { serviceDisplayName, serviceMatchesName } from "@/lib/serviceName";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
+import { teethLabel, toothLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 interface Props {
   isOpen: boolean;
@@ -129,6 +131,8 @@ export const TeethChartSelector = memo(function TeethChartSelector({
   patientId?: string;
 }) {
     const { confirm, showToast } = useUI();
+    // Labels only ("16" or "UR6"); every code this panel hands back stays FDI.
+    const numbering = useToothNumbering();
     // Convert string array to number array for TeethChart
     const selectedNumbers = selected.map(s => parseInt(s, 10)).filter(n => !isNaN(n));
 
@@ -198,8 +202,8 @@ export const TeethChartSelector = memo(function TeethChartSelector({
       if (gone.length > 0 && !isArchPicked(selected, pick, missing, primary)) {
         includeMissing = await confirm(
           isAr
-            ? `الأسنان دي متسجلة مخلوعة أو مش موجودة: ${gone.join("، ")}. تتحسب مع الفك؟`
-            : `These teeth are recorded as extracted or missing: ${gone.join(", ")}. Count them in?`,
+            ? `الأسنان دي متسجلة مخلوعة أو مش موجودة: ${gone.map((t) => toothLabel(t, numbering)).join("، ")}. تتحسب مع الفك؟`
+            : `These teeth are recorded as extracted or missing: ${teethLabel(gone, numbering)}. Count them in?`,
           {
             title: isAr ? "أسنان مش موجودة" : "Missing teeth",
             confirmLabel: isAr ? `احسبهم (${gone.length})` : `Count them (${gone.length})`,
@@ -237,7 +241,7 @@ export const TeethChartSelector = memo(function TeethChartSelector({
             .map((d) => (isAr ? TREATMENT_STATES[d.state].labelAr : TREATMENT_STATES[d.state].labelEn)),
           ...(pending.length ? [isAr ? "مخطط له" : "planned"] : []),
         ];
-        return `${t}: ${parts.join(" · ")}`;
+        return `${toothLabel(t, numbering)}: ${parts.join(" · ")}`;
       })
       .filter(Boolean) as string[];
 
@@ -339,7 +343,7 @@ export const TeethChartSelector = memo(function TeethChartSelector({
                 ? isAr ? "مختار كمان من أسنان البالغ:" : "Also picked on the adult chart:"
                 : isAr ? "مختار كمان من أسنان الأطفال:" : "Also picked on the child chart:"}
             </span>{" "}
-            {offChart.join(", ")}
+            <bdi dir="ltr">{teethLabel(offChart, numbering)}</bdi>
           </p>
         )}
 
