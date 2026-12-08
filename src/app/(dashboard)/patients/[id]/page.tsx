@@ -30,7 +30,8 @@ import { generalDoctorLabel } from "@/lib/generalDentist";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useChairMode } from "@/lib/useChairMode";
-import { seesPatientMoney } from "@/lib/permissions";
+import { permissionsInClinic } from "@/lib/permissions";
+import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { logActivity } from "@/lib/logger";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
@@ -197,8 +198,10 @@ export default function PatientProfile() {
   /**
    * Money shows unless this is chair mode — and in chair mode it shows anyway for a dentist the
    * clinic gave "See patient money" (finance.see). Then the Money tab is read only.
+   * Chair mode already means this clinic's role is Dentist, so only THIS clinic's list is read: the
+   * user doc's top-level role/permissions belong to whichever clinic was edited last.
    */
-  const moneyOk = !chair || seesPatientMoney(user?.role, user?.permissions);
+  const moneyOk = !chair || listHoldsPermission(permissionsInClinic(user, clinicId), "finance.see");
   // Sold as an add-on; the route refuses the send too, this only keeps a dead button off the screen.
   const canSendPdf = isUnlocked(clinic, "clinicalPdfs");
   

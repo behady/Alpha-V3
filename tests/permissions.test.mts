@@ -39,6 +39,7 @@ import {
   presetDiff,
   rolePreset,
   sanitizePermissionList,
+  permissionsInClinic,
   seesPatientMoney,
 } from "../src/lib/permissions";
 
@@ -860,6 +861,17 @@ for (const file of walkRoutes(apiDir)) {
   assert.equal(seesPatientMoney("Dentist", ["no:finance.see"]), false);
   assert.equal(seesPatientMoney(undefined, []), false);
   assert.deepEqual(sanitizePermissionList(["finance.see"]), ["finance.see"], "update-user stores it");
+
+  // The browser's list for THIS clinic: the per-clinic map first, the flat legacy list only when
+  // the map has no entry (the same order requireStaffUser uses on the server).
+  const doc = { permissions: ["finance.see"], clinicPermissions: { A: ["finance.see"], B: ["clinical.edit"] } };
+  assert.deepEqual(permissionsInClinic(doc, "B"), ["clinical.edit"], "clinic B's own list, not the flat copy");
+  assert.equal(listHoldsPermission(permissionsInClinic(doc, "B"), id), false, "switch ON at A does not leak into B");
+  assert.equal(listHoldsPermission(permissionsInClinic(doc, "A"), id), true);
+  assert.deepEqual(permissionsInClinic({ permissions: ["x.y"] }, "A"), ["x.y"], "no map: the flat list");
+  assert.deepEqual(permissionsInClinic({ permissions: ["x.y"], clinicPermissions: { A: "junk" } }, "A"), ["x.y"]);
+  assert.equal(permissionsInClinic(null, "A"), undefined);
+  assert.deepEqual(permissionsInClinic(doc, null), ["finance.see"], "no clinic yet: the flat list");
 }
 
 console.log(

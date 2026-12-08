@@ -248,6 +248,23 @@ export function holdsPermission(
 }
 
 /**
+ * The permission list a user document holds for ONE clinic, read the way the server reads it
+ * (`requireStaffUser`): `clinicPermissions[clinicId]` when it is a list, else the flat legacy
+ * `permissions`. The flat copy is rewritten for whichever clinic was edited last, so a screen that
+ * decides something for the clinic on screen must not read it first.
+ */
+export function permissionsInClinic(
+  userDoc: { permissions?: unknown; clinicPermissions?: unknown } | null | undefined,
+  clinicId: string | null | undefined
+): string[] | undefined {
+  if (!userDoc) return undefined;
+  const map = userDoc.clinicPermissions;
+  const own = clinicId && map && typeof map === "object" ? (map as Record<string, unknown>)[clinicId] : undefined;
+  const list = Array.isArray(own) ? own : userDoc.permissions;
+  return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string") : undefined;
+}
+
+/**
  * May this person see patient money ("See patient money", `finance.see`)?
  *
  * Owner/Admin always may. Anyone else needs the switch, which is off by default. Used to ADD money

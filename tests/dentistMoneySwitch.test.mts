@@ -57,8 +57,13 @@ function noneGuarded(src: string, marker: string, guard: string): boolean {
 // --- 1. The patient page ---------------------------------------------------------------------------
 {
   const page = read("src/app/(dashboard)/patients/[id]/page.tsx");
-  ok(page.includes("const moneyOk = !chair || seesPatientMoney(user?.role, user?.permissions)"), "page computes moneyOk");
-  ok(/import \{[^}]*\bseesPatientMoney\b[^}]*\} from "@\/lib\/permissions"/.test(page), "page imports seesPatientMoney");
+  // Chair mode already means this clinic's role is Dentist, so only THIS clinic's switch decides.
+  // The user doc's top-level role/permissions belong to whichever clinic was edited last.
+  ok(page.includes('const moneyOk = !chair || listHoldsPermission(permissionsInClinic(user, clinicId), "finance.see")'), "page computes moneyOk from this clinic's list");
+  ok(/import \{[^}]*\bpermissionsInClinic\b[^}]*\} from "@\/lib\/permissions"/.test(page), "page imports permissionsInClinic");
+  ok(/import \{[^}]*\blistHoldsPermission\b[^}]*\} from "@\/config\/permissionsCatalog"/.test(page), "page imports listHoldsPermission");
+  const moneyLine = page.split("\n").find((l) => l.includes("const moneyOk")) ?? "";
+  ok(!moneyLine.includes("user?.role") && !moneyLine.includes("user?.permissions") && !page.includes("seesPatientMoney("), "the money decision never reads the top-level role or permissions");
   ok(/id: "finance",[^\n]*show: moneyOk\b/.test(page), "Finance tab shows on moneyOk");
   ok(!/id: "finance",[^\n]*show: !chair/.test(page), "Finance tab no longer keyed on !chair");
   ok(page.includes('moneyOk ? "finance" : ""'), "tab-strip key follows moneyOk");
