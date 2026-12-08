@@ -248,6 +248,19 @@ export function holdsPermission(
 }
 
 /**
+ * May this person see patient money ("See patient money", `finance.see`)?
+ *
+ * Owner/Admin always may. Anyone else needs the switch, which is off by default. Used to ADD money
+ * to dentist screens (chair mode, the phone app); it never hides anything a role already sees.
+ */
+export function seesPatientMoney(
+  role: string | null | undefined,
+  permissions: readonly string[] | null | undefined
+): boolean {
+  return holdsPermission(role, permissions ? [...permissions] : permissions, "finance.see");
+}
+
+/**
  * Which permission guards a write to each clinic subcollection.
  *
  * Mirrors permCreate/permUpdate/permDelete in firestore.rules. A collection absent from a map is

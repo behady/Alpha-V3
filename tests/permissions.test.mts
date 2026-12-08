@@ -39,6 +39,7 @@ import {
   presetDiff,
   rolePreset,
   sanitizePermissionList,
+  seesPatientMoney,
 } from "../src/lib/permissions";
 
 // fileURLToPath, not .pathname: on Windows the latter yields "/C:/Users/..." and every join()
@@ -832,6 +833,33 @@ for (const file of walkRoutes(apiDir)) {
   assert.equal(listHoldsPermission(["appointments.add"], id), true, "nothing stored = allowed");
   assert.equal(listHoldsPermission(withPermission(["appointments.add"], id, false), id), false, "switched off for one person");
   assert.deepEqual(withPermission(["appointments.add"], id, false), ["appointments.add", denyMarker(id)]);
+}
+
+// --- finance.see: "See patient money". Off by default, per person, per clinic. ---
+{
+  const id = "finance.see";
+  const group = PERMISSIONS_CATALOG.find((g) => g.items.some((i) => i.id === id));
+  assert.equal(group?.id, "finance", "finance.see sits in the finance group");
+  const item = group!.items.find((i) => i.id === id)!;
+  assert.equal(item.labelEn, "See patient money");
+  assert.equal(item.labelAr, "يشوف حسابات المرضى");
+  assert.equal(item.hintEn, "Patient Money tab (read only), lab prices and own earnings on the phone app.");
+  assert.equal(item.hintAr, "تبويب الحسابات للمريض (قراءة فقط)، أسعار المعمل، ومستحقاته على تطبيق الموبايل.");
+  assert.ok(item.defaultOn !== true, "off by default");
+  assert.ok(!getDefaultOnPermissionIds().includes(id), "off by default");
+  for (const role of ["Dentist", "Assistant", "Receptionist"]) {
+    assert.ok(!(ROLE_BASELINE[role] || []).includes(id), `${role} does not arrive with ${id}`);
+    assert.ok(!rolePreset(role).includes(id), `${role} preset does not include ${id}`);
+  }
+  assert.ok(rolePreset("Owner").includes(id));
+  assert.equal(seesPatientMoney("Dentist", []), false);
+  assert.equal(seesPatientMoney("Dentist", undefined), false);
+  assert.equal(seesPatientMoney("Dentist", ["finance.see"]), true);
+  assert.equal(seesPatientMoney("Owner", []), true);
+  assert.equal(seesPatientMoney("Admin", []), true);
+  assert.equal(seesPatientMoney("Dentist", ["no:finance.see"]), false);
+  assert.equal(seesPatientMoney(undefined, []), false);
+  assert.deepEqual(sanitizePermissionList(["finance.see"]), ["finance.see"], "update-user stores it");
 }
 
 console.log(

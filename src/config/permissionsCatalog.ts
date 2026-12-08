@@ -169,6 +169,16 @@ export const PERMISSIONS_CATALOG: PermissionCatalogGroup[] = [
         hintAr: "شغّالة للكل إلا لو قفلتها. لو مقفولة: الشخص بيشتغل بقائمة أسعار الفرع ومايقدرش يغيّرها.",
         defaultOn: true,
       },
+      {
+        // "See patient money" for a dentist (W8). Adds only: the patient Money tab read-only in chair
+        // mode, lab prices, and the person's own earnings in the phone app's "My month". Off unless
+        // someone switches it on; it never takes away what a role already sees.
+        id: "finance.see",
+        labelEn: "See patient money",
+        labelAr: "يشوف حسابات المرضى",
+        hintEn: "Patient Money tab (read only), lab prices and own earnings on the phone app.",
+        hintAr: "تبويب الحسابات للمريض (قراءة فقط)، أسعار المعمل، ومستحقاته على تطبيق الموبايل.",
+      },
     ],
   },
   {
