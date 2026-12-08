@@ -8,6 +8,10 @@
  * punchAlertRoute.test.mts). The story: Sohila opens "My month" on the dentist app and sees her own
  * November — days, hours, late minutes, the shift she left open — and nothing of Faten's; she
  * cannot ask about a clinic she does not work at, or a month that does not exist; pay stays empty.
+ *
+ * W8: Rania, a dentist the clinic gave "See patient money" (finance.see), also sees her month's
+ * money: earned in the month, paid in the month, and what is still owed over all history. The
+ * switch is per clinic, and Owner/Admin see their own without it.
  */
 
 import assert from "node:assert/strict";
@@ -118,6 +122,32 @@ await db.doc("clinics/C1/attendance/m1").set({
   status: "completed",
 });
 
+// Rania: commission stamped on her payments (200 + 300 in November, 100 in October) and one
+// 250 payout in November. Earned in November 500, paid 250, still owed 600 - 250 = 350.
+const RANIA = "rania-uid";
+const OWNER = "owner-uid";
+await db.doc("clinics/C1/staff/st-rania").set({ name: "rania", uid: RANIA, role: "Dentist", attendanceSchedule: everyDay });
+await db.doc("clinics/C1/staff/st-owner").set({ name: "the owner", uid: OWNER, role: "Owner" });
+await db.doc(`users/${OWNER}`).set({ clinicRoles: { C1: "Owner" } });
+const pay = (id: string, date: string, commission: number) =>
+  db.doc(`clinics/C1/ledger/${id}`).set({
+    type: "payment",
+    patientId: "p1",
+    patientName: "p one",
+    date,
+    paid: commission * 4,
+    doctorId: "st-rania",
+    doctorName: "rania",
+    doctorCommissionAmount: commission,
+    doctorCommissionPercentage: 25,
+  });
+await pay("r1", "2026-11-02", 200);
+await pay("r2", "2026-11-20", 300);
+await pay("r0", "2026-10-15", 100);
+await db.doc("clinics/C1/staff_settlements/rs1").set({ staffId: "st-rania", kind: "payout", amount: 250, date: "2026-11-25", note: "", method: "Cash" });
+const raniaPermissions = (map: Record<string, string[]>) =>
+  db.doc(`users/${RANIA}`).set({ clinicRoles: { C1: "Dentist" }, clinicPermissions: map });
+
 const call = (as: string, query: string) =>
   GET(
     new Request(`http://localhost/api/me/attendance-month?${query}`, {
@@ -144,7 +174,7 @@ await check("Sohila gets her own November", async () => {
   assert.equal(a.lateMinutes, 20, "only her own 20 minutes, none of Faten's hours");
   assert.equal(a.openShifts, 1, "the 5th she never clocked out");
   assert.ok(a.workedMinutes >= 460 + 480, `worked ${a.workedMinutes}`);
-  assert.equal(a.pay, null, "pay stays empty until the money permission exists");
+  assert.equal(a.pay, null, "no See patient money: pay stays empty");
 });
 
 await check("Faten's answer is Faten's", async () => {
@@ -179,6 +209,35 @@ await check("another person's month cannot be asked for", async () => {
   // The route takes no uid at all: naming one changes nothing.
   const a = await (await call(SOHILA, `clinicId=C1&month=2026-11&uid=${FATEN}`)).json();
   assert.equal(a.lateMinutes, 20);
+});
+
+await check("a dentist without See patient money gets no pay", async () => {
+  await raniaPermissions({ C1: ["clinical.edit"] });
+  const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.equal(a.pay, null);
+});
+
+await check("a dentist with See patient money in this clinic gets her month's pay", async () => {
+  await raniaPermissions({ C1: ["clinical.edit", "finance.see"] });
+  const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(a.pay, { earned: 500, paid: 250, deducted: 0, owed: 350 });
+  const oct = await (await call(RANIA, "clinicId=C1&month=2026-10")).json();
+  assert.deepEqual(oct.pay, { earned: 100, paid: 0, deducted: 0, owed: 350 }, "October: its own earnings, the same all-history owed");
+});
+
+await check("the switch in another clinic's map does not count here", async () => {
+  await raniaPermissions({ C1: ["clinical.edit"], C2: ["finance.see"] });
+  const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.equal(a.pay, null);
+});
+
+await check("the owner sees their own pay without the switch", async () => {
+  const a = await (await call(OWNER, "clinicId=C1&month=2026-11")).json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(a.pay, { earned: 0, paid: 0, deducted: 0, owed: 0 });
 });
 
 console.log(`\n${passed} passed`);

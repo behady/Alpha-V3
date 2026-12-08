@@ -5,13 +5,20 @@ import { myStaffRow } from "@/lib/server/myStaffRow";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { buildAttendanceSheet } from "@/lib/attendanceSheet";
 import { expectedScheduleFor, punchRecordFrom } from "@/lib/hrClient";
+import { seesPatientMoney } from "@/lib/permissions";
+import { loadMyEarnings, type MonthPay } from "@/lib/server/myEarnings";
 
 /**
  * "My month" for the signed-in person (the dentist phone app): days worked, hours, late minutes
  * and shifts left open, from the same sheet the Team page's clock-in tab shows.
  *
  * It takes no uid: the answer is always the caller's own, read from their own staff row and their
- * own attendance rows. `pay` stays null until the "See patient money" permission exists (W8).
+ * own attendance rows.
+ *
+ * `pay` ({ earned, paid, deducted, owed }, W8) is filled only for someone holding "See patient money"
+ * (finance.see) in THIS clinic, or an Owner/Admin; for everyone else it is null. Earned/paid/
+ * deducted are the month's; owed is over all history, the Team page's "still owed". Someone with no
+ * staff row has nobody to compute for and gets null too.
  *
  *   GET /api/me/attendance-month?clinicId=<id>&month=YYYY-MM
  */
@@ -47,7 +54,8 @@ export async function GET(request: Request) {
 
     // Their own staff row (for the roster) and their own punches, nobody else's.
     // Found the way the website finds it: by uid, then doc id, then email (and linked).
-    const profile = ((await myStaffRow(clinicId, staff.uid))?.data() || {}) as Record<string, unknown>;
+    const row = await myStaffRow(clinicId, staff.uid);
+    const profile = (row?.data() || {}) as Record<string, unknown>;
     const { schedule, assumed } = expectedScheduleFor(profile.attendanceSchedule);
 
     const startDate = `${month}-01`;
@@ -64,7 +72,7 @@ export async function GET(request: Request) {
       punches,
       schedule,
       assumed,
-      // No salary in: the money stays out of this answer until W8.
+      // No salary in: the hours sheet carries no money; `pay` below is the money, when allowed.
       baseSalary: 0,
       overtimeMultiplier: 1.5,
       startDate,
@@ -74,6 +82,12 @@ export async function GET(request: Request) {
       timeZone,
     });
 
+    // Their own earnings, only with "See patient money" (checked after the clinic is resolved).
+    let pay: MonthPay | null = null;
+    if (row && seesPatientMoney(staff.role, staff.permissions)) {
+      pay = await loadMyEarnings(clinicId, { id: row.id, name: String(profile.name ?? "").trim() }, month);
+    }
+
     return NextResponse.json({
       ok: true,
       month,
@@ -81,7 +95,7 @@ export async function GET(request: Request) {
       workedMinutes: sheet.totals.worked,
       lateMinutes: sheet.totals.lateMinutes,
       openShifts: sheet.counts.open,
-      pay: null,
+      pay,
     });
   } catch (e: unknown) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Failed" }, { status: 500 });
