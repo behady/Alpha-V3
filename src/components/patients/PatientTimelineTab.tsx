@@ -11,6 +11,8 @@ import { MoneyApiError, deleteAppointment, deleteProcedure } from "@/lib/moneyAp
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { getAppointmentStageLabel } from "@/lib/appointmentStages";
 import { STATUS_OPTIONS as NOTE_STATUS_OPTIONS } from "@/components/chair/ChairNoteCard";
+import { teethLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 interface StatusHistoryEntry {
   status: string;
@@ -33,6 +35,7 @@ interface VisitEntry {
 
 export default function PatientTimelineTab({ patientId, hideMoney = false }: { patientId: string; hideMoney?: boolean }) {
   const { language } = useLanguage();
+  const numbering = useToothNumbering();
   const isAr = language === "ar";
   // Stored statuses are English ids; only the Arabic screen swaps them for the app's own labels.
   const apptStatusLabel = (s: string | undefined) => (isAr ? getAppointmentStageLabel(s, "ar") : s || "");
@@ -349,7 +352,7 @@ export default function PatientTimelineTab({ patientId, hideMoney = false }: { p
                         {visit.tooth && visit.tooth !== "Gen" && (
                           <div>
                             <p className="text-slate-400 text-xs font-bold uppercase mb-0.5">{language === "ar" ? "السن" : "Tooth"}</p>
-                            <p className="text-slate-700 font-medium">{visit.tooth}</p>
+                            <p className="text-slate-700 font-medium"><bdi dir="ltr">{teethLabel(visit.tooth, numbering)}</bdi></p>
                           </div>
                         )}
                         {!hideMoney && visit.cost !== undefined && (

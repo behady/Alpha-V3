@@ -143,6 +143,14 @@ const DISPLAY_SITES = [
   "src/components/TeethChart.tsx",
   "src/components/clinical-notes/ServiceEditorDrawer.tsx",
   "src/components/clinical-notes/ChartWorkspace.tsx",
+  "src/components/clinical-notes/ServiceItem.tsx",
+  "src/components/dashboard/DentistHome.tsx",
+  "src/components/BookingModal.tsx",
+  "src/components/appointments/AppointmentMoneyTab.tsx",
+  "src/components/appointments/PatientHistoryDrawer.tsx",
+  "src/components/appointments/DeleteAppointmentDialog.tsx",
+  "src/components/chair/ChairNoteCard.tsx",
+  "src/components/patients/PatientTimelineTab.tsx",
 ];
 for (const rel of DISPLAY_SITES) {
   const text = code(rel);

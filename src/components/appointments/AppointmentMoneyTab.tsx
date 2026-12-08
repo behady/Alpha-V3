@@ -39,6 +39,8 @@ import { patientAccount } from "@/lib/ledgerInsurer";
 import Protect from "@/components/Protect";
 import { useClinic } from "@/context/ClinicContext";
 import { patchClaim, InsuranceCallError } from "@/components/insurance/api";
+import { teethLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 /**
  * The money and the treatments it is for, on one screen.
@@ -129,6 +131,8 @@ export default function AppointmentMoneyTab({
   scope?: "visit" | "patient";
 }) {
   const { language } = useLanguage();
+  // How this clinic reads a tooth ("16" or "UR6"). Labels only.
+  const numbering = useToothNumbering();
   const { showToast, confirm } = useUI();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
   const { branches, allowedBranches } = useActiveBranch();
@@ -960,7 +964,7 @@ export default function AppointmentMoneyTab({
             <p className="text-sm font-bold text-slate-800 truncate">{charge.description}</p>
             <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
               {charge.date}
-              {note?.tooth && note.tooth !== "Gen" ? ` · ${note.tooth}` : ""}
+              {note?.tooth && note.tooth !== "Gen" ? ` · ⁦${teethLabel(note.tooth, numbering)}⁩` : ""}
               {charge.branchName && <span className="ms-1 text-slate-500">· {charge.branchName}</span>}
             </p>
             {!charge.dentistName && (!settled || companyLeft > 0.009) && (
@@ -1088,7 +1092,7 @@ export default function AppointmentMoneyTab({
             <p className="text-sm font-bold text-slate-800 truncate">{charge.description}</p>
             <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
               {charge.date}
-              {note?.tooth && note.tooth !== "Gen" ? ` · ${note.tooth}` : ""}
+              {note?.tooth && note.tooth !== "Gen" ? ` · ⁦${teethLabel(note.tooth, numbering)}⁩` : ""}
               {charge.branchName && <span className="ms-1 text-slate-500">· {charge.branchName}</span>}
             </p>
           </div>
@@ -1663,7 +1667,7 @@ export default function AppointmentMoneyTab({
               />
               <p className="mt-1.5 text-xs font-semibold text-ink-body">
                 {procTeeth.length
-                  ? `${isAr ? "الأسنان:" : "Teeth:"} ${toothListLabel(procTeeth)}`
+                  ? `${isAr ? "الأسنان:" : "Teeth:"} ⁦${toothListLabel(procTeeth, numbering)}⁩`
                   : isAr ? "من غير أسنان = علاج عام" : "No teeth picked = a general treatment"}
                 {procTeeth.length > 0 && (
                   <button type="button" onClick={() => setProcTeeth([])} className="ms-3 text-xs font-bold text-ink-muted underline hover:text-ink">

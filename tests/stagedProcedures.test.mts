@@ -32,6 +32,8 @@ assert.equal(
 
 assert.equal(toothListLabel(["17", "16", "55"]), "16, 17, 55", "teeth listed in number order");
 assert.equal(toothListLabel([]), "");
+assert.equal(toothListLabel(["17", "16", "55"], "palmer"), "UR6, UR7, URE", "Palmer labels, still in FDI number order");
+assert.equal(toothListLabel(["17", "16"], "fdi"), "16, 17");
 
 // Each staged treatment is saved under its id as a request key (api/clinical/procedures writes a
 // key once), so the id must pass the server's key rule and never repeat.

@@ -96,6 +96,7 @@ import { serviceMenuById } from "@/lib/serviceMenu";
 import { serviceDisplayName } from "@/lib/serviceName";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import XrayCodeField from "@/components/patients/XrayCodeField";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 interface AppointmentData {
   patientId: string;
@@ -312,6 +313,8 @@ export default function BookingModal({
   quickPay = false,
 }: Props) {
   const { language } = useLanguage();
+  // How this clinic reads a tooth ("16" or "UR6"). Labels only; staged teeth stay FDI codes.
+  const numbering = useToothNumbering();
   const { showToast, confirm } = useUI();
   const { user } = useAuth();
   const router = useRouter();
@@ -1768,7 +1771,7 @@ servicesList.length > 0 && (
                 />
                 <p className="mt-1.5 text-xs font-semibold text-ink-body">
                   {procTeeth.length
-                    ? `${language === 'ar' ? 'الأسنان:' : 'Teeth:'} ${toothListLabel(procTeeth)}`
+                    ? `${language === 'ar' ? 'الأسنان:' : 'Teeth:'} ⁦${toothListLabel(procTeeth, numbering)}⁩`
                     : language === 'ar' ? 'من غير أسنان = علاج عام' : 'No teeth picked = a general treatment'}
                   {procTeeth.length > 0 && (
                     <button type="button" onClick={() => setProcTeeth([])} className="ms-3 text-xs font-bold text-ink-muted underline hover:text-ink">
@@ -1903,7 +1906,7 @@ servicesList.length > 0 && (
                     <span className="block font-bold text-slate-700">{sp.name}</span>
                     {sp.teeth && sp.teeth.length > 0 && (
                       <span className="block text-xs font-semibold text-ink-body">
-                        {language === 'ar' ? 'الأسنان:' : 'Teeth:'} {toothListLabel(sp.teeth)}
+                        {language === 'ar' ? 'الأسنان:' : 'Teeth:'} <bdi dir="ltr">{toothListLabel(sp.teeth, numbering)}</bdi>
                       </span>
                     )}
                   </span>
@@ -2270,7 +2273,7 @@ servicesList.length > 0 && (
               <li key={p.id} className="flex items-center justify-between gap-3 px-5 py-3.5 text-[15px]">
                 <span className="min-w-0 truncate font-semibold text-ink">
                   {p.name}
-                  {p.teeth && p.teeth.length > 0 && <span className="ms-2 text-[13px] font-normal text-ink-body">({toothListLabel(p.teeth)})</span>}
+                  {p.teeth && p.teeth.length > 0 && <span className="ms-2 text-[13px] font-normal text-ink-body">(<bdi dir="ltr">{toothListLabel(p.teeth, numbering)}</bdi>)</span>}
                   {!p.addToLedger && <span className="ms-2 text-xs font-normal text-ink-muted">{isAr ? "(من غير حساب)" : "(not charged)"}</span>}
                 </span>
                 <span className="shrink-0 font-figure font-semibold tabular-nums text-ink">{stagedLineTotal(p).toLocaleString("en-US")}</span>

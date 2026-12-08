@@ -8,6 +8,7 @@
  * the chart existed.
  */
 import { DEFAULT_PRICING_MODE, isPricingMode, pricingUnitsFor, type PricingMode } from "@/components/clinical-notes/utils";
+import { teethLabel, type ToothNumbering } from "@/lib/toothNumbering";
 
 export type StagedPricing = {
   cost: number;
@@ -34,9 +35,12 @@ export function stagedChargeTotal(list: readonly StagedPricing[]): number {
   return Math.round(list.filter((p) => p.addToLedger).reduce((sum, p) => sum + stagedLineTotal(p), 0) * 100) / 100;
 }
 
-/** "16, 17, 55" — the picked teeth in number order. */
-export function toothListLabel(teeth: readonly string[]): string {
-  return [...teeth].sort((a, b) => Number(a) - Number(b)).join(", ");
+/**
+ * "16, 17, 55" — the picked teeth in number order; in Palmer "UR6, UR7, URE", still sorted by the
+ * stored FDI number. Display only.
+ */
+export function toothListLabel(teeth: readonly string[], system: ToothNumbering = "fdi"): string {
+  return teethLabel([...teeth].sort((a, b) => Number(a) - Number(b)), system);
 }
 
 /**

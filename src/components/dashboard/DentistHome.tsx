@@ -37,6 +37,8 @@ import type { ToothData } from "@/lib/diagnosisCatalog";
 import { isDone, isMine, pickChair, sortDay, waitingMinutes, type DentistIdentity, type Row } from "@/lib/dentistHome";
 import PageHeader from "@/components/dashboard/PageHeader";
 import HomeViewTabs from "@/components/dashboard/HomeViewTabs";
+import { teethLabel as teethInNumbering } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 /**
  * What a dentist sees on sign-in, instead of the reception desk.
@@ -270,7 +272,10 @@ export default function DentistHome() {
     const who = (isAr && payer?.nameAr) || payer?.name || t.payerName || (isAr ? "تأمين" : "Insurance");
     return `${state} · ${who}`;
   };
-  const teethLabel = (teeth: string) => `${isAr ? "سن" : teeth.includes(",") ? "teeth" : "tooth"} ${teeth}`;
+  // The clinic's numbering ("16" or "UR6"); the stored text is FDI either way.
+  const numbering = useToothNumbering();
+  const teethLabel = (teeth: string) =>
+    `${isAr ? "سن" : teeth.includes(",") ? "teeth" : "tooth"} ⁦${teethInNumbering(teeth, numbering)}⁩`;
 
   // --- Acting from it ---------------------------------------------------------------------------
   const [busyId, setBusyId] = useState("");
