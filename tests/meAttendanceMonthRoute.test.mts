@@ -160,6 +160,13 @@ const pay = (id: string, date: string, commission: number) =>
 await pay("r1", "2026-11-02", 200);
 await pay("r2", "2026-11-20", 300);
 await pay("r0", "2026-10-15", 100);
+// An old payment that names her but carries no doctorId: the Team page's "Earned this period"
+// matches it by name (staffIdForRow), so My month must too. It is not in the all-history owed
+// (the Team page's settlement reads rows by doctorId only).
+await db.doc("clinics/C1/ledger/r-old").set({
+  type: "payment", patientId: "p1", patientName: "p one", date: "2026-11-08", paid: 200,
+  doctorName: "Rania", doctorCommissionAmount: 50, doctorCommissionPercentage: 25,
+});
 await db.doc("clinics/C1/staff_settlements/rs1").set({ staffId: "st-rania", kind: "payout", amount: 250, date: "2026-11-25", note: "", method: "Cash" });
 const raniaPermissions = (map: Record<string, string[]>) =>
   db.doc(`users/${RANIA}`).set({ clinicRoles: { C1: "Dentist" }, clinicPermissions: map });
@@ -239,7 +246,8 @@ await check("a dentist with See patient money in this clinic gets her month's pa
   const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
   assert.equal(a.ok, true, JSON.stringify(a));
   // Owed is the Team page's figure for a dentist: November's base pay (300) + all-history unpaid (350).
-  assert.deepEqual(a.pay, { earned: 500, paid: 250, deducted: 0, owed: 650 });
+  // Earned 200 + 300 by id, plus 50 on the name-only row.
+  assert.deepEqual(a.pay, { earned: 550, paid: 250, deducted: 0, owed: 650 });
   const oct = await (await call(RANIA, "clinicId=C1&month=2026-10")).json();
   assert.deepEqual(oct.pay, { earned: 100, paid: 0, deducted: 0, owed: 350 }, "October: its own earnings, no shift so no base pay, the same all-history unpaid");
 });

@@ -45,8 +45,12 @@ export async function loadMyEarnings(
   who: { dentist: boolean; basePay: number },
 ): Promise<MonthPay> {
   const period = { start: `${month}-01`, end: lastDayOf(month) };
-  const [ledgerSnap, claimsSnap, settleSnap, wordingSnap] = await Promise.all([
+  const [ledgerSnap, monthSnap, rosterSnap, claimsSnap, settleSnap, wordingSnap] = await Promise.all([
     adminClinicCollection(clinicId, "ledger").where("doctorId", "==", staff.id).get(),
+    // The month's rows, as the Team page loads them for "Earned this period": old rows that name the
+    // dentist but carry no doctorId are matched by name against the roster (`staffIdForRow`).
+    adminClinicCollection(clinicId, "ledger").where("date", ">=", period.start).where("date", "<=", period.end).get(),
+    adminClinicCollection(clinicId, "staff").select("name").get(),
     adminClinicCollection(clinicId, CLAIMS_COLLECTION).where("status", "in", ["treated", "sent"]).get(),
     adminClinicCollection(clinicId, SETTLEMENTS_COLLECTION).where("staffId", "==", staff.id).get(),
     adminClinicDoc(clinicId, "settings", WORDING_DOC).get(),
@@ -73,12 +77,12 @@ export async function loadMyEarnings(
 
   // The month's earnings, as the Team page totals them: payments dated in the month (insurance
   // rows earn through the claim instead), plus insurance shares for services done in the month.
+  // Same function, same inputs: the month's rows and the whole roster, so name-only rows count.
   const insuranceRowIds = new Set(claims.flatMap((c) => Object.values(c.ledgerIds).map((l) => l.ledgerId)));
-  const monthLedger = ledger.filter((r) => {
-    const date = String(r.date ?? "").slice(0, 10);
-    return date >= period.start && date <= period.end;
-  });
-  const privateTotal = commissionByStaff(monthLedger, [staff], insuranceRowIds).get(staff.id)?.total ?? 0;
+  const monthLedger = (monthSnap as unknown as Snap).docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>);
+  const roster = (rosterSnap as unknown as Snap).docs.map((d) => ({ id: d.id, name: String(d.data().name ?? "") }));
+  if (!roster.some((r) => r.id === staff.id)) roster.push(staff);
+  const privateTotal = commissionByStaff(monthLedger, roster, insuranceRowIds).get(staff.id)?.total ?? 0;
   const insuranceTotal = insuranceWorkByStaff(claims, wording, period).get(staff.id)?.total ?? 0;
   const earned = who.dentist ? privateTotal + insuranceTotal : 0;
 
