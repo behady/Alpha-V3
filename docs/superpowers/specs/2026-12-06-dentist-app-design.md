@@ -143,10 +143,28 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - New alert `noteLineAdded` (off by default, phone group "notes"): to the booking's dentist when someone
   else adds a line. MCP's generic `write_document` can still write any field (left alone).
 
-### W3. Teeth numbering setting
-- Settings → "Teeth numbering": International (16) or Palmer (UR6), default International.
-- One label helper (reusing the lab's existing Palmer code) used by the chart, clinical notes, dentist
-  home, booking pop-up and the app. Insurance sheets always stay International.
+### W3. Teeth numbering setting — as built (part 3, 2026-12-08)
+- Settings → Clinic → "Teeth numbering" (`/settings/teeth`, AR "ترقيم الأسنان"): "International (16)" /
+  "Palmer (UR6)" (AR "دولي (16)" / "بالمر (UR6)"). Owner/Admin only. Stored as
+  `settings/clinic_info.toothNumbering` = `"fdi" | "palmer"`; missing (every clinic today) or any other
+  value = International. Display only: every tooth is still saved as FDI.
+- `src/lib/toothNumbering.ts`: `toothLabel` / `teethLabel` / `readToothNumbering`, plus the lab's Palmer
+  table and `toPalmer`, moved here; `labCases.ts` re-exports them, lab outputs unchanged. Palmer =
+  UR/UL/LL/LR + 1–8 from the midline, baby teeth A–E (55 → URE). "Gen", words and non-teeth pass through.
+- **Arabic shows the same Latin code (`UR6`)**, LTR-isolated, as decided in the prototype.
+- `useToothNumbering()` shares one Firestore listener per clinic between all components (closes a
+  minute after the last one unmounts).
+- Follows the setting: tooth chart numbers, tooltip, aria label and diagnosis pop-up badge ("FDI 16"
+  line kept); the picker ("already on these", missing-teeth question, off-chart list); chart workspace
+  lists and chips; clinical-note cards (both layouts); dentist home; booking pop-up picked teeth and
+  treatment chips; booking money tab rows; patient history drawer; delete-visit dialog; chair note card;
+  patient timeline; diagnosis page rows (search finds "UR6" or "16"); perio pop-up title.
+- Stays International on purpose: insurer statements / company sheets / Excel (`insurerToothLabel`),
+  claims and approval lines (claims table, line teeth field, chair approval lines, approval summary in
+  the treatment editor), AI x-ray reading, treatment-status report and its export, treatment-plan and
+  diagnosis PDFs, the follow-up booking reason (saved text), WhatsApp/patient messages, URL params.
+  Lab screens and printouts keep their own Palmer brackets as before. The phone app follows the same
+  field when it is built.
 
 ### W4. Treatment plans
 - Plans move to a server route. Options are grouped (`planGroupId`, letter A/B/C, status Draft / Shown /
