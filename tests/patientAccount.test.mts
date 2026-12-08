@@ -138,7 +138,11 @@ check("the patient file's top card leaves the insurer's part out of the balance,
   assert.match(page, /awaitingInsurer \+= insurerOutstanding\(d\)/, "the card no longer reads the insurer's rows");
   assert.match(page, /setBalance\(tCost - tPaid - awaitingInsurer\)/, "the card shows the insurer's part as the patient's debt again");
   const finance = readFileSync(new URL("../src/components/PatientFinance.tsx", import.meta.url), "utf8");
-  assert.match(finance, /setBalance\(cost - paid - awaitingInsurer\)/, "the Finance tab changed its rule: the card above it must follow");
+  // The Finance tab's sums live in patientMoneyTotals (shared with the phone app's money route).
+  assert.match(finance, /patientMoneyTotals\(data\)/, "the Finance tab no longer reads its sums from patientMoneyTotals");
+  assert.match(finance, /setBalance\(totals\.balance\)/, "the Finance tab changed its rule: the card above it must follow");
+  const totalsSrc = readFileSync(new URL("../src/lib/patientMoneyTotals.ts", import.meta.url), "utf8");
+  assert.match(totalsSrc, /balance: cost - paid - awaitingInsurer/, "the Finance tab changed its rule: the card above it must follow");
 });
 
 console.log(`\n${passed} checks passed`);
