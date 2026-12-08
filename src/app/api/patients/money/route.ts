@@ -3,7 +3,7 @@ import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { seesPatientMoney } from "@/lib/permissions";
-import { patientMoneyTotals } from "@/lib/patientMoneyTotals";
+import { patientMoneyTotals, type LedgerRowLike } from "@/lib/patientMoneyTotals";
 
 /**
  * One patient's money for the dentist phone app (W8, "See patient money"): the Money tab's three
@@ -24,7 +24,7 @@ import { patientMoneyTotals } from "@/lib/patientMoneyTotals";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-type Row = Record<string, unknown> & { id: string };
+type Row = LedgerRowLike & Record<string, unknown> & { id: string };
 
 function millis(v: unknown): number {
   if (v && typeof v === "object" && typeof (v as { toMillis?: unknown }).toMillis === "function") {
