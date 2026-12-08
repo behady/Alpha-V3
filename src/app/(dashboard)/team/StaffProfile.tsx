@@ -11,6 +11,7 @@ import { formatStaffRoleLabel, isDentistStaff } from "@/lib/staffRoles";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import type { StaffCommission } from "@/lib/staffCommission";
 import type { StaffInsuranceWork } from "@/lib/staffInsurance";
+import { staffOwedFigure } from "@/lib/staffSettlementView";
 import type { StaffSettlementDraft } from "@/lib/moneyApi";
 import type { AttendanceSheet } from "@/lib/attendanceSheet";
 import { shortName } from "./TeamList";
@@ -122,9 +123,8 @@ export default function StaffProfile({
   // A dentist is owed their commission history less what was paid, plus this period's base pay.
   // Anyone else is owed this period's base pay less what was paid in it — and with no salary set
   // the payouts are simply recorded, not held against a figure nobody typed.
-  const total = dentist
-    ? basePay + (settlement ? settlement.owed : commission.total + insurance.total)
-    : Math.max(0, basePay - (settlement?.paidInPeriod ?? 0) - (settlement?.deductedInPeriod ?? 0));
+  // One function with the phone app's My month (`staffOwedFigure`), so the two never disagree.
+  const total = staffOwedFigure({ dentist, basePay, settlement, earnedFallback: commission.total + insurance.total });
   const daysWorked = row?.daysWorked ?? 0;
   const minutesWorked = row?.minutesWorked ?? 0;
   const earned = commission.total + insurance.total;

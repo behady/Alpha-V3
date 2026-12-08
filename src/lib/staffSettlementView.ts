@@ -78,6 +78,30 @@ export type SettlementInputs = {
   period: { start: string; end: string };
 };
 
+/**
+ * "Still owed" for one person and period: the figure the Team page profile shows and the phone
+ * app's My month returns (one function, so the two never disagree).
+ *
+ * A dentist is owed this period's base pay plus their whole history's unpaid earnings
+ * (`settlement.owed`; negative when paid ahead). While the settlements are still loading, this
+ * period's earnings stand in. Anyone else is owed this period's base pay less what was paid and
+ * deducted in it, never below zero — with no salary set the payouts are simply recorded, not held
+ * against a figure nobody typed.
+ */
+export function staffOwedFigure(args: {
+  dentist: boolean;
+  /** This period's base pay (the attendance engine's estimated pay). */
+  basePay: number;
+  settlement: Pick<SettlementView, "owed" | "paidInPeriod" | "deductedInPeriod"> | null;
+  /** This period's earnings, used for a dentist only while `settlement` is null. */
+  earnedFallback: number;
+}): number {
+  const { dentist, basePay, settlement, earnedFallback } = args;
+  return dentist
+    ? basePay + (settlement ? settlement.owed : earnedFallback)
+    : Math.max(0, basePay - (settlement?.paidInPeriod ?? 0) - (settlement?.deductedInPeriod ?? 0));
+}
+
 export function buildSettlement(input: SettlementInputs): { view: SettlementView; totals: SettlementTotals } {
   const { staff, wording, scopeBranchId, period } = input;
   const insuranceRowIds = new Set(input.claims.flatMap((c) => Object.values(c.ledgerIds).map((l) => l.ledgerId)));

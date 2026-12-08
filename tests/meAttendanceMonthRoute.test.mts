@@ -126,7 +126,23 @@ await db.doc("clinics/C1/attendance/m1").set({
 // 250 payout in November. Earned in November 500, paid 250, still owed 600 - 250 = 350.
 const RANIA = "rania-uid";
 const OWNER = "owner-uid";
-await db.doc("clinics/C1/staff/st-rania").set({ name: "rania", uid: RANIA, role: "Dentist", attendanceSchedule: everyDay });
+// Her salary: 9,100 a month on a 56-hour week is 37.5 an hour, so the one full 8-hour shift she
+// worked in November is 300 of base pay — the Team page's "estimated pay" for the month.
+await db.doc("clinics/C1/staff/st-rania").set({ name: "rania", uid: RANIA, role: "Dentist", attendanceSchedule: everyDay, baseSalary: 9100 });
+await db.doc("clinics/C1/attendance/r-p1").set({
+  userId: RANIA, staffId: "st-rania", date: "2026-11-12",
+  checkIn: at("2026-11-12T08:00:00Z"), checkOut: at("2026-11-12T16:00:00Z"), durationMinutes: 480, status: "completed",
+});
+// Hana, a receptionist on the same salary and roster, also given the switch: one 8-hour shift
+// (300 of base pay) and a 500 payout in November. The Team page holds that at zero, never -200.
+const HANA = "hana-uid";
+await db.doc("clinics/C1/staff/st-hana").set({ name: "hana", uid: HANA, role: "Receptionist", attendanceSchedule: everyDay, baseSalary: 9100 });
+await db.doc(`users/${HANA}`).set({ clinicRoles: { C1: "Receptionist" }, clinicPermissions: { C1: ["finance.see"] } });
+await db.doc("clinics/C1/attendance/h-p1").set({
+  userId: HANA, staffId: "st-hana", date: "2026-11-12",
+  checkIn: at("2026-11-12T08:00:00Z"), checkOut: at("2026-11-12T16:00:00Z"), durationMinutes: 480, status: "completed",
+});
+await db.doc("clinics/C1/staff_settlements/hs1").set({ staffId: "st-hana", kind: "payout", amount: 500, date: "2026-11-28", note: "", method: "Cash" });
 await db.doc("clinics/C1/staff/st-owner").set({ name: "the owner", uid: OWNER, role: "Owner" });
 await db.doc(`users/${OWNER}`).set({ clinicRoles: { C1: "Owner" } });
 const pay = (id: string, date: string, commission: number) =>
@@ -222,9 +238,10 @@ await check("a dentist with See patient money in this clinic gets her month's pa
   await raniaPermissions({ C1: ["clinical.edit", "finance.see"] });
   const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
   assert.equal(a.ok, true, JSON.stringify(a));
-  assert.deepEqual(a.pay, { earned: 500, paid: 250, deducted: 0, owed: 350 });
+  // Owed is the Team page's figure for a dentist: November's base pay (300) + all-history unpaid (350).
+  assert.deepEqual(a.pay, { earned: 500, paid: 250, deducted: 0, owed: 650 });
   const oct = await (await call(RANIA, "clinicId=C1&month=2026-10")).json();
-  assert.deepEqual(oct.pay, { earned: 100, paid: 0, deducted: 0, owed: 350 }, "October: its own earnings, the same all-history owed");
+  assert.deepEqual(oct.pay, { earned: 100, paid: 0, deducted: 0, owed: 350 }, "October: its own earnings, no shift so no base pay, the same all-history unpaid");
 });
 
 await check("the switch in another clinic's map does not count here", async () => {
@@ -232,6 +249,12 @@ await check("the switch in another clinic's map does not count here", async () =
   const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.equal(a.pay, null);
+});
+
+await check("a receptionist with the switch: base pay less the month's payouts, never negative", async () => {
+  const a = await (await call(HANA, "clinicId=C1&month=2026-11")).json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(a.pay, { earned: 0, paid: 500, deducted: 0, owed: 0 });
 });
 
 await check("the owner sees their own pay without the switch", async () => {

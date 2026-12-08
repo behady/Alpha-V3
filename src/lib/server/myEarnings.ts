@@ -8,7 +8,10 @@
  *                done in the month (the Team page's month figure);
  *   - paid     = payouts dated in the month;
  *   - deducted = deductions dated in the month;
- *   - owed     = still owed over everything ever earned and settled (the Team page's "still owed").
+ *   - owed     = the Team page's "still owed" (`staffOwedFigure`): for a dentist this month's base pay
+ *                plus everything ever earned less everything settled; for anyone else this month's
+ *                base pay less the month's payouts and deductions, never below zero.
+ * Earned is the Team page's too: a non-dentist earns nothing here (no commission is shown for them).
  * Every branch (`scopeBranchId` ""): it is the person's own money, wherever it was earned.
  *
  * Read only.
@@ -20,7 +23,7 @@ import { DEFAULT_METLIFE_WORDING } from "@/lib/insuranceStatementMetlife";
 import { commissionByStaff } from "@/lib/staffCommission";
 import { insuranceWorkByStaff } from "@/lib/staffInsurance";
 import { parseSettlement, SETTLEMENTS_COLLECTION, type StaffSettlement } from "@/lib/staffSettlement";
-import { buildSettlement } from "@/lib/staffSettlementView";
+import { buildSettlement, staffOwedFigure } from "@/lib/staffSettlementView";
 
 export type MonthPay = { earned: number; paid: number; deducted: number; owed: number };
 
@@ -38,6 +41,8 @@ export async function loadMyEarnings(
   clinicId: string,
   staff: { id: string; name: string },
   month: string,
+  /** Whether the Team page treats them as a dentist, and their base pay for the month (estimated pay). */
+  who: { dentist: boolean; basePay: number },
 ): Promise<MonthPay> {
   const period = { start: `${month}-01`, end: lastDayOf(month) };
   const [ledgerSnap, claimsSnap, settleSnap, wordingSnap] = await Promise.all([
@@ -75,11 +80,12 @@ export async function loadMyEarnings(
   });
   const privateTotal = commissionByStaff(monthLedger, [staff], insuranceRowIds).get(staff.id)?.total ?? 0;
   const insuranceTotal = insuranceWorkByStaff(claims, wording, period).get(staff.id)?.total ?? 0;
+  const earned = who.dentist ? privateTotal + insuranceTotal : 0;
 
   return {
-    earned: round2(privateTotal + insuranceTotal),
+    earned: round2(earned),
     paid: round2(view.paidInPeriod),
     deducted: round2(view.deductedInPeriod),
-    owed: round2(view.owed),
+    owed: round2(staffOwedFigure({ dentist: who.dentist, basePay: who.basePay, settlement: view, earnedFallback: earned })),
   };
 }

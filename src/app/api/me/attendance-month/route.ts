@@ -4,7 +4,9 @@ import { adminClinicCollection } from "@/lib/adminClinicDb";
 import { myStaffRow } from "@/lib/server/myStaffRow";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { buildAttendanceSheet } from "@/lib/attendanceSheet";
-import { expectedScheduleFor, punchRecordFrom } from "@/lib/hrClient";
+import { expectedScheduleFor, punchRecordFrom, staffRecordFrom } from "@/lib/hrClient";
+import { buildHrSection } from "@/lib/automation/briefing/hr";
+import { isDentistStaff } from "@/lib/staffRoles";
 import { seesPatientMoney } from "@/lib/permissions";
 import { loadMyEarnings, type MonthPay } from "@/lib/server/myEarnings";
 
@@ -17,8 +19,9 @@ import { loadMyEarnings, type MonthPay } from "@/lib/server/myEarnings";
  *
  * `pay` ({ earned, paid, deducted, owed }, W8) is filled only for someone holding "See patient money"
  * (finance.see) in THIS clinic, or an Owner/Admin; for everyone else it is null. Earned/paid/
- * deducted are the month's; owed is over all history, the Team page's "still owed". Someone with no
- * staff row has nobody to compute for and gets null too.
+ * deducted are the month's; owed is the Team page's "still owed" for the month (`staffOwedFigure`,
+ * with the month's base pay worked out the way the Team page does: `buildHrSection`'s estimated
+ * pay). Someone with no staff row has nobody to compute for and gets null too.
  *
  *   GET /api/me/attendance-month?clinicId=<id>&month=YYYY-MM
  */
@@ -85,7 +88,21 @@ export async function GET(request: Request) {
     // Their own earnings, only with "See patient money" (checked after the clinic is resolved).
     let pay: MonthPay | null = null;
     if (row && seesPatientMoney(staff.role, staff.permissions)) {
-      pay = await loadMyEarnings(clinicId, { id: row.id, name: String(profile.name ?? "").trim() }, month);
+      // Base pay for the month exactly as the Team page works it out (its row's `estimatedPay`).
+      const { section } = buildHrSection({
+        staff: [staffRecordFrom(row.id, profile)],
+        punches,
+        startDate,
+        endDate,
+        today: ymdInTimeZone(timeZone, now),
+        nowMinutes: minutesInZone(timeZone, now),
+        timeZone,
+        geofenceRadiusM: 200,
+        monthStart: startDate,
+      });
+      const basePay = section.staff.find((r) => r.staffId === row.id)?.estimatedPay ?? 0;
+      const dentist = isDentistStaff({ role: String(profile.role ?? ""), isDentist: profile.isDentist === true });
+      pay = await loadMyEarnings(clinicId, { id: row.id, name: String(profile.name ?? "").trim() }, month, { dentist, basePay });
     }
 
     return NextResponse.json({

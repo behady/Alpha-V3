@@ -4,7 +4,9 @@
  *   npm run test:staff-settlement
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { owedBefore, parseSettlement, settleEarnings, settledInPeriod, unpaidBefore, type Earning, type StaffSettlement } from "../src/lib/staffSettlement";
+import { staffOwedFigure } from "../src/lib/staffSettlementView";
 
 const earnings: Earning[] = [
   { key: "pay-b", date: "2026-09-10", amount: 300 },
@@ -124,6 +126,26 @@ const s = (id: string, kind: "payout" | "deduction", amount: number, date: strin
   assert.equal(parseSettlement("id3", { staffId: "s1", kind: "payout", amount: 0, date: "2026-10-05" }), null, "zero amount");
   assert.equal(parseSettlement("id4", { staffId: "s1", kind: "payout", amount: 10, date: "5/10/2026" }), null, "bad date");
   assert.equal(parseSettlement("id5", "junk"), null);
+}
+
+// --- "Still owed", the one figure the Team page and the phone app's My month both show ---
+{
+  const s = { owed: 350, paidInPeriod: 500, deductedInPeriod: 50 };
+  // A dentist: this period's base pay on top of the whole history's unpaid earnings.
+  assert.equal(staffOwedFigure({ dentist: true, basePay: 300, settlement: s, earnedFallback: 999 }), 650);
+  assert.equal(staffOwedFigure({ dentist: true, basePay: 0, settlement: { ...s, owed: -100 } , earnedFallback: 0 }), -100, "paid ahead shows as negative for a dentist");
+  assert.equal(staffOwedFigure({ dentist: true, basePay: 300, settlement: null, earnedFallback: 120 }), 420, "settlements still loading: this period's earnings stand in");
+  // Anyone else: this period's base pay less what was paid and deducted in it, never below zero.
+  assert.equal(staffOwedFigure({ dentist: false, basePay: 1000, settlement: s, earnedFallback: 0 }), 450);
+  assert.equal(staffOwedFigure({ dentist: false, basePay: 300, settlement: s, earnedFallback: 0 }), 0, "never negative");
+  assert.equal(staffOwedFigure({ dentist: false, basePay: 300, settlement: null, earnedFallback: 0 }), 300);
+
+  // One source of truth: the Team page's profile uses it instead of its own sum.
+  const profile = readFileSync(new URL("../src/app/(dashboard)/team/StaffProfile.tsx", import.meta.url), "utf8");
+  assert.ok(profile.includes("staffOwedFigure({ dentist, basePay, settlement, earnedFallback: commission.total + insurance.total })"), "StaffProfile uses staffOwedFigure");
+  assert.ok(!profile.includes("Math.max(0, basePay - (settlement?.paidInPeriod"), "StaffProfile no longer adds it up itself");
+  const earnings = readFileSync(new URL("../src/lib/server/myEarnings.ts", import.meta.url), "utf8");
+  assert.ok(earnings.includes("staffOwedFigure("), "My month uses staffOwedFigure");
 }
 
 console.log("staff settlement: all checks passed");
