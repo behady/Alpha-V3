@@ -21,6 +21,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { previewAppointmentDelete, type VisitService } from "@/lib/moneyApi";
 import { teethLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 type Props = {
   appointmentId: string;
@@ -144,7 +145,7 @@ export default function DeleteAppointmentDialog({ appointmentId, patientName, on
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-slate-800">{s.name}</p>
                       {s.tooth && s.tooth !== "Gen" && (
-                        <p className="text-[11px] font-medium text-ink-muted">{ar ? "أسنان" : "Teeth"}: <bdi dir="ltr">{teethLabel(s.tooth, numbering)}</bdi></p>
+                        <p className="text-[11px] font-medium text-ink-muted">{ar ? "أسنان" : "Teeth"}: <ToothText text={teethLabel(s.tooth, numbering)} system={numbering} /></p>
                       )}
                     </div>
                     <div className="shrink-0 text-right">

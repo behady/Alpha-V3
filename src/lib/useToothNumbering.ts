@@ -54,8 +54,12 @@ function subscribe(clinicId: string, onChange: () => void): () => void {
         entry.value = next;
         for (const listener of entry.listeners) listener();
       },
-      // A member who cannot read the document simply keeps International.
-      () => undefined
+      // A member who cannot read the document keeps International. The listener is dead after an
+      // error (permission-denied while the sign-in token is not ready, or a sign-out and back in
+      // within the minute), so forget it: the next component that asks opens a fresh one.
+      () => {
+        entry.stop = null;
+      }
     );
   }
   return () => {

@@ -9,6 +9,7 @@ import { NotePhotoButton, NotePhotoStrip } from "./NotePhotos";
 import { STATUS_OPTIONS } from "@/components/chair/ChairNoteCard";
 import { teethLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 interface Props {
   note: Note;
@@ -133,7 +134,7 @@ export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue
 
         {note.tooth && note.tooth !== "Gen" && (
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface-subtle text-ink-body border border-line shrink-0">
-            <bdi dir="ltr">{teethLabel(note.tooth, numbering)}</bdi>
+            <ToothText text={teethLabel(note.tooth, numbering)} system={numbering} />
           </span>
         )}
 
@@ -210,7 +211,11 @@ export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue
           </span>
           {note.tooth && note.tooth !== "Gen" && (
             <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-surface-subtle text-ink border border-line">
-              {language === 'ar' ? 'سن ' : 'Tooth '}<bdi dir="ltr">{teethLabel(note.tooth, numbering)}</bdi>
+              {numbering === "palmer" ? (
+                <>{language === 'ar' ? 'سن ' : 'Tooth '}<ToothText text={teethLabel(note.tooth, numbering)} system={numbering} /></>
+              ) : (
+                <bdi dir="ltr">{language === 'ar' ? `سن ${note.tooth}` : `Tooth ${note.tooth}`}</bdi>
+              )}
             </span>
           )}
           {note.isContinued && (

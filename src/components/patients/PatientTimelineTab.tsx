@@ -13,6 +13,7 @@ import { getAppointmentStageLabel } from "@/lib/appointmentStages";
 import { STATUS_OPTIONS as NOTE_STATUS_OPTIONS } from "@/components/chair/ChairNoteCard";
 import { teethLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 interface StatusHistoryEntry {
   status: string;
@@ -352,7 +353,7 @@ export default function PatientTimelineTab({ patientId, hideMoney = false }: { p
                         {visit.tooth && visit.tooth !== "Gen" && (
                           <div>
                             <p className="text-slate-400 text-xs font-bold uppercase mb-0.5">{language === "ar" ? "السن" : "Tooth"}</p>
-                            <p className="text-slate-700 font-medium"><bdi dir="ltr">{teethLabel(visit.tooth, numbering)}</bdi></p>
+                            <p className="text-slate-700 font-medium"><ToothText text={teethLabel(visit.tooth, numbering)} system={numbering} /></p>
                           </div>
                         )}
                         {!hideMoney && visit.cost !== undefined && (

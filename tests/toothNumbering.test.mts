@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { readToothNumbering, teethLabel, toothLabel, toPalmer } from "../src/lib/toothNumbering";
+import { isolateTeeth, readToothNumbering, teethLabel, toothLabel, toPalmer } from "../src/lib/toothNumbering";
 import * as labCases from "../src/lib/labCases";
 
 let checks = 0;
@@ -74,8 +74,39 @@ eq(teethLabel("", "palmer"), "");
 eq(teethLabel("16, Gen", "palmer"), "UR6, Gen", "a word in a list passes through in place");
 eq(teethLabel("Full mouth", "palmer"), "Full mouth", "free text is not chopped into a list");
 eq(teethLabel("الفك العلوي", "palmer"), "الفك العلوي");
-eq(teethLabel("upper 16-17", "palmer"), "upper UR6-UR7", "free text keeps its words, numbers swapped in place");
-eq(teethLabel("19, 16", "palmer"), "19, UR6", "a number that is no tooth stays as it is");
+// Free text is shown exactly as stored: relabelling happens only when EVERY token is a real tooth
+// (or "Gen"). A stored tooth can be free text (api/clinical/procedures, old and imported notes), and
+// a number in it is not necessarily a tooth.
+for (const raw of [
+  "upper 16-17",
+  "13-23",
+  "16 years",
+  "Full mouth 28 teeth",
+  "12/2026",
+  "25.5 mm",
+  "16,19",
+  "19, 16",
+  "16;17",
+  "Gen Gen",
+]) {
+  eq(teethLabel(raw, "palmer"), raw, `"${raw}" is not a plain list of teeth, so it stays as written`);
+  eq(teethLabel(raw, "fdi"), raw);
+}
+eq(teethLabel("16, 51, 85", "palmer"), "UR6, URA, LRE", "adult and baby teeth together are still a list");
+
+// --- 3b. Old browsers --------------------------------------------------------------------------------
+//
+// This module ships in almost every dashboard chunk. A regex lookbehind (or named group) is a parse
+// error in Safari/iOS before 16.4, which would blank every page for those phones.
+for (const rel of ["src/lib/toothNumbering.ts", "src/lib/useToothNumbering.ts"]) {
+  const source = fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
+  ok(!source.includes("(?<"), `${rel} uses no lookbehind or named group`);
+}
+
+// --- 3c. Bidi marks only where Palmer needs them --------------------------------------------------------
+
+eq(isolateTeeth("16, 17", "fdi"), "16, 17", "FDI output is exactly as before: no marks");
+eq(isolateTeeth("UR6, UR7", "palmer"), "⁦UR6, UR7⁩", "Palmer is LTR-isolated inside Arabic");
 
 // --- 4. The stored choice ---------------------------------------------------------------------------
 
@@ -188,6 +219,29 @@ ok(/FDI \{activeTooth\}/.test(chart), "the diagnosis pop-up still names the FDI 
 // The diagnosis page: a search for "UR6" finds tooth 16 when the clinic reads Palmer, and the PDF
 // report it prints stays FDI (diagnosisReportPdf is on the never list above).
 const diagnosis = code("src/app/(dashboard)/patients/[id]/diagnosis/page.tsx");
-ok(/toothLabel\(row\.id, numbering\)\.toLowerCase\(\)\.includes\(term\)/.test(diagnosis), "search matches the label as well as the FDI number");
+ok(
+  /numbering === "palmer"\s*\?\s*toothLabel\(row\.id, numbering\)\.toLowerCase\(\)\.includes\(term\)\s*:\s*row\.id\.includes\(term\)/.test(diagnosis),
+  "Palmer search matches the label only; FDI search is unchanged"
+);
+
+// International (every live clinic today) renders exactly as before: no bidi marks and no new
+// <bdi> wrappers. Those are added for Palmer only, through isolateTeeth / <ToothText>.
+for (const rel of DISPLAY_SITES) {
+  const text = code(rel);
+  ok(!/\\u2066|⁦/.test(text), `${rel} adds bidi marks only through isolateTeeth (Palmer only)`);
+  ok(
+    !/<bdi dir="ltr">\{(teethLabel|toothListLabel|toothLabel)\(/.test(text),
+    `${rel} wraps a tooth label in <bdi> unconditionally; use <ToothText> so FDI is unchanged`
+  );
+}
+// ServiceItem's full card: FDI keeps the old Arabic layout, "سن 16" whole inside one LTR bdi.
+ok(
+  /<bdi dir="ltr">\{language === 'ar' \? `سن \$\{note\.tooth\}` : `Tooth \$\{note\.tooth\}`\}<\/bdi>/.test(code("src/components/clinical-notes/ServiceItem.tsx")),
+  "ServiceItem keeps the old FDI layout"
+);
+
+// The listener reopens after an error (permission-denied while the token is not ready, or a sign-out
+// and back in within the minute): the error handler forgets the dead listener.
+ok(/\(\)\s*=>\s*\{\s*entry\.stop = null;/.test(hookCode), "the snapshot error handler clears entry.stop");
 
 console.log(`toothNumbering: ${checks} checks passed`);

@@ -176,7 +176,8 @@ export default function DiagnosisPage() {
         if (!inCat) return false;
       }
       if (term) {
-        const matchesId = row.id.includes(term) || toothLabel(row.id, numbering).toLowerCase().includes(term);
+        // Palmer clinics search by what they see ("ur6"); International search is unchanged.
+        const matchesId = numbering === "palmer" ? toothLabel(row.id, numbering).toLowerCase().includes(term) : row.id.includes(term);
         const matchesNotes = (row.notes || "").toLowerCase().includes(term);
         const matchesStatus = row.statuses.some(s => {
           const opt = findOption(s);
@@ -499,7 +500,7 @@ function DiagnosisRow({
 
   return (
     <div className="group relative bg-surface rounded-xl border border-slate-100 hover:border-accent-soft hover:shadow-sm transition-all p-3 flex gap-3">
-      <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-slate-50 to-slate-100 border border-line flex items-center justify-center font-bold text-slate-700 shrink-0 tabular-nums shadow-inner" dir="ltr">
+      <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-slate-50 to-slate-100 border border-line flex items-center justify-center font-bold text-slate-700 shrink-0 tabular-nums shadow-inner" dir={numbering === "palmer" ? "ltr" : undefined}>
         {toothLabel(row.id, numbering)}
       </div>
 

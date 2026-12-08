@@ -13,6 +13,7 @@ import DentitionSwitch from "@/components/teeth/DentitionSwitch";
 import type { LabCaseSeed } from "@/lib/labCases";
 import { teethLabel, toothLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 /**
  * The desktop way of recording work: the chart is the input, not a field buried in a pop-up.
@@ -249,7 +250,7 @@ export default function ChartWorkspace({
                 <span className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white shadow-sm" style={{ backgroundColor: t.color }} />
                 {t.label}
                 <span className="text-slate-400 font-semibold tabular-nums">
-                  {isAr ? "أسنان" : "teeth"} <bdi dir="ltr">{teethLabel(t.teeth, numbering)}</bdi>
+                  {isAr ? "أسنان" : "teeth"} <ToothText text={teethLabel(t.teeth, numbering)} system={numbering} />
                 </span>
               </span>
             ))}
@@ -269,7 +270,7 @@ export default function ChartWorkspace({
                 <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
                 {cat.label}
                 <span className="text-slate-400 font-semibold tabular-nums">
-                  {isAr ? "أسنان" : "teeth"} <bdi dir="ltr">{teethLabel(cat.teeth, numbering)}</bdi>
+                  {isAr ? "أسنان" : "teeth"} <ToothText text={teethLabel(cat.teeth, numbering)} system={numbering} />
                 </span>
               </span>
             ))}
@@ -294,7 +295,7 @@ export default function ChartWorkspace({
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-black tabular-nums hover:bg-blue-700 transition-colors"
                 title={isAr ? "إزالة" : "Remove"}
               >
-                <bdi dir="ltr">{toothLabel(t, numbering)}</bdi>
+                <ToothText text={toothLabel(t, numbering)} system={numbering} />
                 <X size={11} />
               </button>
             ))}

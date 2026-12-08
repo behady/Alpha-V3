@@ -129,23 +129,37 @@ export function toothLabel(tooth: number | string, system: ToothNumbering): stri
  *
  * Takes an array (lab cases, a picked selection) or a clinical note's stored string ("16,17",
  * "16, 17", "Gen"). In FDI a string comes back exactly as stored, so a clinic that never touches
- * the setting sees what it saw before; in Palmer it is split the way parseTeethString splits it
- * and each tooth relabelled in place, words left where they were.
+ * the setting sees what it saw before.
+ *
+ * In Palmer a string is relabelled ONLY when it is a plain list: split on commas and spaces, every
+ * token a real FDI tooth (adult or baby) or "Gen", and at least one tooth. Anything else is shown
+ * exactly as stored. A stored tooth can be free text (the procedures route, old and imported notes),
+ * and a number in free text is not necessarily a tooth: "13-23", "16 years", "12/2026", "25.5 mm",
+ * "16,19" all stay as written.
+ *
+ * No regex lookbehind or named groups here: this module is in nearly every dashboard chunk, and
+ * Safari/iOS before 16.4 cannot parse them — the page would not load at all.
  */
 export function teethLabel(teeth: ReadonlyArray<number | string> | string, system: ToothNumbering): string {
   if (typeof teeth === "string") {
     if (system !== "palmer") return teeth;
     const tokens = teeth
-      .split(/[\s,;/-]+/)
+      .split(/[\s,]+/)
       .map((t) => t.trim())
       .filter(Boolean);
-    if (tokens.length === 0) return teeth;
-    // A plain list ("16,17", "16 17", "16, Gen") is rebuilt as "UR6, UR7". Free text ("Full mouth",
-    // "upper 16-17") is left as written and only its tooth numbers are swapped in place.
-    if (tokens.every((t) => /^\d{2}$/.test(t) || /^gen$/i.test(t))) {
-      return tokens.map((t) => toothLabel(t, system)).join(", ");
-    }
-    return teeth.replace(/(?<!\d)\d{2}(?!\d)/g, (m) => toothLabel(m, system));
+    const isTooth = (t: string) => /^\d{2}$/.test(t) && toPalmer(Number(t)) !== null;
+    const isGen = (t: string) => t.toLowerCase() === "gen";
+    if (!tokens.some(isTooth) || !tokens.every((t) => isTooth(t) || isGen(t))) return teeth;
+    return tokens.map((t) => toothLabel(t, system)).join(", ");
   }
   return teeth.map((t) => toothLabel(t, system)).join(", ");
+}
+
+/**
+ * Wraps Palmer text in Unicode LTR isolates (U+2066 … U+2069) so "UR6, UR7" keeps its order inside
+ * an Arabic sentence. International text comes back untouched, so a clinic on the default sees
+ * exactly the characters it saw before. For JSX use <ToothText>, which does the same with <bdi>.
+ */
+export function isolateTeeth(text: string, system: ToothNumbering): string {
+  return system === "palmer" && text ? `⁦${text}⁩` : text;
 }

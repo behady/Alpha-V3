@@ -9,6 +9,7 @@ import StarRating from "@/components/StarRating";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { teethLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 interface PatientHistoryDrawerProps {
   isOpen: boolean;
@@ -244,7 +245,7 @@ export default function PatientHistoryDrawer({
                                {(visit.type === "appointment" ? visit.noteDetails?.tooth : visit.tooth) && (
                                  <div className="flex items-center gap-1.5 mt-0.5 mb-1">
                                    <span className="text-[10px] font-bold text-primary-600 bg-primary-50 px-2 py-0.5 rounded border border-primary-100">
-                                     {language === 'ar' ? 'السن:' : 'Tooth:'} <bdi dir="ltr">{teethLabel(String((visit.type === "appointment" ? visit.noteDetails?.tooth : visit.tooth) ?? ""), numbering)}</bdi>
+                                     {language === 'ar' ? 'السن:' : 'Tooth:'} <ToothText text={teethLabel(String((visit.type === "appointment" ? visit.noteDetails?.tooth : visit.tooth) ?? ""), numbering)} system={numbering} />
                                    </span>
                                  </div>
                                )}

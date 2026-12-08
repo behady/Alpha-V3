@@ -38,6 +38,7 @@ import { serviceDisplayName, serviceMatchesName } from "@/lib/serviceName";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { teethLabel, toothLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 interface Props {
   isOpen: boolean;
@@ -343,7 +344,7 @@ export const TeethChartSelector = memo(function TeethChartSelector({
                 ? isAr ? "مختار كمان من أسنان البالغ:" : "Also picked on the adult chart:"
                 : isAr ? "مختار كمان من أسنان الأطفال:" : "Also picked on the child chart:"}
             </span>{" "}
-            <bdi dir="ltr">{teethLabel(offChart, numbering)}</bdi>
+            <ToothText text={teethLabel(offChart, numbering)} system={numbering} />
           </p>
         )}
 
