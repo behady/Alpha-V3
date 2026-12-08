@@ -208,9 +208,15 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   home and chair pop-up are untouched for every role.
 - `GET /api/me/attendance-month` now fills `pay` = { earned, paid, deducted, owed } for someone holding
   the switch at that clinic (or Owner/Admin) and leaves it null otherwise, or when the caller has no staff
-  row. Earned = commission on payments dated in the month + insurance shares for work in the month (the
-  Team page's month figure); paid/deducted = settlements dated in the month; owed = all history, the
-  Team page's "still owed" (`loadMyEarnings`, `src/lib/server/myEarnings.ts`, via `buildSettlement`).
+  row. Earned = commission on the month's payments (old name-only rows matched by name, as on the Team
+  page) + insurance shares for work in the month; 0 for a non-dentist, as on the Team page. Paid/deducted
+  = settlements dated in the month. Owed = the Team page's "still owed" (`staffOwedFigure`, shared with
+  the Team profile): a dentist's month base pay + all-history unpaid; anyone else's month base pay less
+  the month's payouts and deductions, never below zero. Base pay = `buildHrSection` estimated pay, as the
+  Team page (`loadMyEarnings`, `src/lib/server/myEarnings.ts`).
+- The website's money decision reads THIS clinic's list (`permissionsInClinic(user, clinicId)`), never
+  the user doc's top-level role/permissions (those belong to whichever clinic was edited last).
+- Both routes are reads and pass `allowInactive`: a lapsed clinic keeps reading them.
 - `GET /api/patients/money?clinicId&patientId` (new): `{ totals, rows }` newest first, read only. 403
   `noMoneyPermission` without the switch (receptionists included: the route is for the app), 404 for a
   patient not in the clinic. Totals from `patientMoneyTotals` (`src/lib/patientMoneyTotals.ts`), which
