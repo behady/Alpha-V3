@@ -52,7 +52,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, error: "month must be YYYY-MM" }, { status: 400 });
     }
 
-    const staff = await requireStaffUser(request, clinicId);
+    // A read: a lapsed clinic keeps reading its own records (permissions.test ALLOWED_INACTIVE).
+    const staff = await requireStaffUser(request, clinicId, { allowInactive: true });
     if (!staff.ok) return staff.response;
 
     // Their own staff row (for the roster) and their own punches, nobody else's.

@@ -265,6 +265,14 @@ await check("a receptionist with the switch: base pay less the month's payouts, 
   assert.deepEqual(a.pay, { earned: 0, paid: 500, deducted: 0, owed: 0 });
 });
 
+await check("a lapsed clinic still reads My month", async () => {
+  await db.doc("clinics/C1").set({ status: "Expired" }, { merge: true });
+  const res = await call(SOHILA, "clinicId=C1&month=2026-11");
+  await db.doc("clinics/C1").set({ status: "Active" }, { merge: true });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).daysWorked, 3);
+});
+
 await check("the owner sees their own pay without the switch", async () => {
   const a = await (await call(OWNER, "clinicId=C1&month=2026-11")).json();
   assert.equal(a.ok, true, JSON.stringify(a));

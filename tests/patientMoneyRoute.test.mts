@@ -164,6 +164,14 @@ await check("bad input is refused", async () => {
   assert.equal((await call(RANIA, "clinicId=C1&patientId=a/b")).status, 400);
 });
 
+await check("a lapsed clinic still reads its own records", async () => {
+  await db.doc("clinics/C1").set({ status: "Expired" }, { merge: true });
+  const res = await call(RANIA, "clinicId=C1&patientId=p1");
+  await db.doc("clinics/C1").set({ status: "Active" }, { merge: true });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).totals.balance, 500);
+});
+
 await check("nothing was written", async () => {
   const snap = await db.collection("clinics/C1/ledger").get();
   assert.equal(snap.size, Object.keys(rows).length);

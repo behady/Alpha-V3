@@ -680,6 +680,10 @@ const ALLOWED_INACTIVE = [
                                    // (marketing/analysis/refresh) writes and calls the AI: gated.
   "marketing/analysis/patient/route.ts", // GET: one patient's treatments under an ad, read
   "payroll/route.ts",              // GET: what staff are owed, read
+  "me/attendance-month/route.ts",  // GET: the caller's own month (hours, and pay with See patient
+                                   // money), read. The only write is myStaffRow's best-effort `uid`
+                                   // link on the caller's own staff row, as on the clock-in page.
+  "patients/money/route.ts",       // GET: one patient's money for the dentist app, read only
   "reports/route.ts",              // GET only: the phone's reports, computed from the clinic's own
                                    // records. Writes nothing. A lapsed clinic keeps reading its own
                                    // history, the same as the website's reports page does.

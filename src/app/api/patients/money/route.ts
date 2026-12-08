@@ -42,7 +42,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, error: "clinicId and patientId are required" }, { status: 400 });
     }
 
-    const staff = await requireStaffUser(request, clinicId);
+    // A read: a lapsed clinic keeps reading its own records (permissions.test ALLOWED_INACTIVE).
+    const staff = await requireStaffUser(request, clinicId, { allowInactive: true });
     if (!staff.ok) return staff.response;
     if (!seesPatientMoney(staff.role, staff.permissions)) {
       return NextResponse.json({ ok: false, reason: "noMoneyPermission" }, { status: 403 });
