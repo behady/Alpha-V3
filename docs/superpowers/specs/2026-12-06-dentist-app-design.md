@@ -192,7 +192,7 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   the existing money route; both answers alert the dentist.
 
 ### W8. Money permission for dentists
-- New permission "See patient money" (off by default, per dentist). On: the patient Money tab (read-only)
+- New permission "See patient money" (ON by default since the owner's 2026-12-09 call; switched off per dentist). On: the patient Money tab (read-only)
   on website and app, lab prices, and earnings in My month.
 
 ### W8 — as built (part 4, 2026-12-09)

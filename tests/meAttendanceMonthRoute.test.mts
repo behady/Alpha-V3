@@ -82,7 +82,8 @@ await db.doc("clinics/C1/settings/clinic_info").set({});
 await db.doc("clinics/C1/staff/st-sohila").set({ name: "sohila ahmed", uid: SOHILA, role: "Dentist", attendanceSchedule: everyDay, baseSalary: 9000 });
 await db.doc("clinics/C1/staff/st-faten").set({ name: "faten", uid: FATEN, role: "Receptionist", attendanceSchedule: everyDay });
 await db.doc("clinics/C2").set({ status: "Active", ownerId: "owner-2", name: "C2" });
-await db.doc(`users/${SOHILA}`).set({ clinicRoles: { C1: "Dentist" } });
+// "See patient money" is on by default; Sohila's clinic switched it off for her.
+await db.doc(`users/${SOHILA}`).set({ clinicRoles: { C1: "Dentist" }, clinicPermissions: { C1: ["no:finance.see"] } });
 await db.doc(`users/${FATEN}`).set({ clinicRoles: { C1: "Receptionist" } });
 
 const at = (iso: string) => Timestamp.fromDate(new Date(iso));
@@ -234,8 +235,8 @@ await check("another person's month cannot be asked for", async () => {
   assert.equal(a.lateMinutes, 20);
 });
 
-await check("a dentist without See patient money gets no pay", async () => {
-  await raniaPermissions({ C1: ["clinical.edit"] });
+await check("a dentist with See patient money switched off gets no pay", async () => {
+  await raniaPermissions({ C1: ["clinical.edit", "no:finance.see"] });
   const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.equal(a.pay, null);
@@ -252,11 +253,18 @@ await check("a dentist with See patient money in this clinic gets her month's pa
   assert.deepEqual(oct.pay, { earned: 100, paid: 0, deducted: 0, owed: 350 }, "October: its own earnings, no shift so no base pay, the same all-history unpaid");
 });
 
-await check("the switch in another clinic's map does not count here", async () => {
-  await raniaPermissions({ C1: ["clinical.edit"], C2: ["finance.see"] });
+await check("switched off here: no pay, even though another clinic's map says nothing", async () => {
+  await raniaPermissions({ C1: ["clinical.edit", "no:finance.see"], C2: [] });
   const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.equal(a.pay, null);
+});
+
+await check("on by default: nothing stored for the switch = pay shown", async () => {
+  await raniaPermissions({ C1: ["clinical.edit"], C2: ["no:finance.see"] });
+  const a = await (await call(RANIA, "clinicId=C1&month=2026-11")).json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(a.pay, { earned: 550, paid: 250, deducted: 0, owed: 650 }, "switched off at C2 does not leak into C1");
 });
 
 await check("a receptionist with the switch: base pay less the month's payouts, never negative", async () => {

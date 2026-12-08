@@ -840,7 +840,7 @@ for (const file of walkRoutes(apiDir)) {
   assert.deepEqual(withPermission(["appointments.add"], id, false), ["appointments.add", denyMarker(id)]);
 }
 
-// --- finance.see: "See patient money". Off by default, per person, per clinic. ---
+// --- finance.see: "See patient money". On by default, off per person, per clinic. ---
 {
   const id = "finance.see";
   const group = PERMISSIONS_CATALOG.find((g) => g.items.some((i) => i.id === id));
@@ -848,34 +848,32 @@ for (const file of walkRoutes(apiDir)) {
   const item = group!.items.find((i) => i.id === id)!;
   assert.equal(item.labelEn, "See patient money");
   assert.equal(item.labelAr, "يشوف حسابات المرضى");
-  assert.equal(item.hintEn, "Patient Money tab (read only), lab prices and own earnings on the phone app.");
-  assert.equal(item.hintAr, "تبويب الحسابات للمريض (قراءة فقط)، أسعار المعمل، ومستحقاته على تطبيق الموبايل.");
-  assert.ok(item.defaultOn !== true, "off by default");
-  assert.ok(!getDefaultOnPermissionIds().includes(id), "off by default");
-  for (const role of ["Dentist", "Assistant", "Receptionist"]) {
-    assert.ok(!(ROLE_BASELINE[role] || []).includes(id), `${role} does not arrive with ${id}`);
-    assert.ok(!rolePreset(role).includes(id), `${role} preset does not include ${id}`);
-  }
+  assert.equal(item.hintEn, "On for everyone unless you switch it off. Patient Money tab (read only), lab prices and own earnings on the phone app.");
+  assert.equal(item.hintAr, "شغّالة للكل إلا لو قفلتها. تبويب الحسابات للمريض (قراءة فقط)، أسعار المعمل، ومستحقاته على تطبيق الموبايل.");
+  // On by default (owner, 2026-12-09): every dentist sees money until switched off for them.
+  assert.equal(item.defaultOn, true, "on by default");
+  assert.ok(getDefaultOnPermissionIds().includes(id), "on by default");
   assert.ok(rolePreset("Owner").includes(id));
-  assert.equal(seesPatientMoney("Dentist", []), false);
-  assert.equal(seesPatientMoney("Dentist", undefined), false);
+  assert.equal(seesPatientMoney("Dentist", []), true, "nothing stored = on");
+  assert.equal(seesPatientMoney("Dentist", undefined), true, "nothing stored = on");
   assert.equal(seesPatientMoney("Dentist", ["finance.see"]), true);
+  assert.deepEqual(withPermission(["clinical.edit"], id, false), ["clinical.edit", denyMarker(id)], "switching off stores the marker");
   assert.equal(seesPatientMoney("Owner", []), true);
   assert.equal(seesPatientMoney("Admin", []), true);
   assert.equal(seesPatientMoney("Dentist", ["no:finance.see"]), false);
-  assert.equal(seesPatientMoney(undefined, []), false);
+  assert.equal(seesPatientMoney(undefined, []), true, "default-on holds for anyone with nothing stored");
   assert.deepEqual(sanitizePermissionList(["finance.see"]), ["finance.see"], "update-user stores it");
 
   // The browser's list for THIS clinic: the per-clinic map first, the flat legacy list only when
   // the map has no entry (the same order requireStaffUser uses on the server).
-  const doc = { permissions: ["finance.see"], clinicPermissions: { A: ["finance.see"], B: ["clinical.edit"] } };
+  const doc = { permissions: ["no:finance.see"], clinicPermissions: { A: ["no:finance.see"], B: ["clinical.edit"] } };
   assert.deepEqual(permissionsInClinic(doc, "B"), ["clinical.edit"], "clinic B's own list, not the flat copy");
-  assert.equal(listHoldsPermission(permissionsInClinic(doc, "B"), id), false, "switch ON at A does not leak into B");
-  assert.equal(listHoldsPermission(permissionsInClinic(doc, "A"), id), true);
+  assert.equal(listHoldsPermission(permissionsInClinic(doc, "B"), id), true, "switch OFF at A does not leak into B");
+  assert.equal(listHoldsPermission(permissionsInClinic(doc, "A"), id), false);
   assert.deepEqual(permissionsInClinic({ permissions: ["x.y"] }, "A"), ["x.y"], "no map: the flat list");
   assert.deepEqual(permissionsInClinic({ permissions: ["x.y"], clinicPermissions: { A: "junk" } }, "A"), ["x.y"]);
   assert.equal(permissionsInClinic(null, "A"), undefined);
-  assert.deepEqual(permissionsInClinic(doc, null), ["finance.see"], "no clinic yet: the flat list");
+  assert.deepEqual(permissionsInClinic(doc, null), ["no:finance.see"], "no clinic yet: the flat list");
 }
 
 console.log(

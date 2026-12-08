@@ -267,7 +267,7 @@ export function permissionsInClinic(
 /**
  * May this person see patient money ("See patient money", `finance.see`)?
  *
- * Owner/Admin always may. Anyone else needs the switch, which is off by default. Used to ADD money
+ * Owner/Admin always may. Anyone else needs the switch, which is on by default and can be switched off per person. Used to ADD money
  * to dentist screens (chair mode, the phone app); it never hides anything a role already sees.
  */
 export function seesPatientMoney(

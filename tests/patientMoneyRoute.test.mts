@@ -19,6 +19,7 @@ const RANIA = "rania-uid";
 const SOHILA = "sohila-uid";
 const FATEN = "faten-uid";
 const OWNER = "owner-uid";
+const HAZEM = "hazem-uid";
 
 const { privateKey: PEM } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -75,8 +76,10 @@ const db = adminDb();
 await db.doc("clinics/C1").set({ status: "Active", ownerId: OWNER, name: "C1" });
 await db.doc("clinics/C2").set({ status: "Active", ownerId: "owner-2", name: "C2" });
 await db.doc(`users/${RANIA}`).set({ clinicRoles: { C1: "Dentist" }, clinicPermissions: { C1: ["clinical.edit", "finance.see"] } });
-await db.doc(`users/${SOHILA}`).set({ clinicRoles: { C1: "Dentist" }, clinicPermissions: { C1: ["clinical.edit"], C2: ["finance.see"] } });
-await db.doc(`users/${FATEN}`).set({ clinicRoles: { C1: "Receptionist" }, clinicPermissions: { C1: ["finance.add", "finance.edit", "access.finance"] } });
+// "See patient money" is on by default: Sohila and Faten had it switched off at C1.
+await db.doc(`users/${SOHILA}`).set({ clinicRoles: { C1: "Dentist" }, clinicPermissions: { C1: ["clinical.edit", "no:finance.see"], C2: [] } });
+await db.doc(`users/${FATEN}`).set({ clinicRoles: { C1: "Receptionist" }, clinicPermissions: { C1: ["finance.add", "finance.edit", "access.finance", "no:finance.see"] } });
+await db.doc(`users/${HAZEM}`).set({ clinicRoles: { C1: "Dentist" }, clinicPermissions: { C1: ["clinical.edit"] } });
 await db.doc(`users/${OWNER}`).set({ clinicRoles: { C1: "Owner" } });
 
 await db.doc("clinics/C1/patients/p1").set({ name: "patient one" });
@@ -117,6 +120,14 @@ await check("a receptionist without the switch is refused too", async () => {
   const res = await call(FATEN, "clinicId=C1&patientId=p1");
   assert.equal(res.status, 403);
   assert.equal((await res.json()).reason, "noMoneyPermission");
+});
+
+await check("on by default: a dentist with nothing stored for the switch gets the totals", async () => {
+  const res = await call(HAZEM, "clinicId=C1&patientId=p1");
+  assert.equal(res.status, 200);
+  const a = await res.json();
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(a.totals, { cost: 1500, paid: 700, awaitingInsurer: 300, balance: 500 });
 });
 
 await check("a dentist with See patient money gets the Money tab's totals and rows", async () => {
