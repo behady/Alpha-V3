@@ -190,7 +190,11 @@ function insurerOf(row: { payerId?: string | null; payerName?: string | null }):
   return row.payerId && row.payerId !== PRIVATE_PAYER_ID && row.payerName ? row.payerName : null;
 }
 
-export default function PatientFinance({ patientId }: { patientId: string }) {
+/**
+ * The patient's Money tab. `readOnly` (a dentist in chair mode holding "See patient money") shows
+ * the totals, the statement and the rows, and nothing that writes, sends or changes them.
+ */
+export default function PatientFinance({ patientId, readOnly = false }: { patientId: string; readOnly?: boolean }) {
   const { showToast, confirm } = useUI();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
   // The file shows the whole account; with two or more branches each row says which one took it.
@@ -230,8 +234,8 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
     return String(u).replace(/^Dr\.\s*/i, '');
   };
 
-  const hasEditAccess = isAdmin || user?.permissions?.includes("finance.edit");
-  const hasDeleteAccess = isAdmin || user?.permissions?.includes("finance.delete");
+  const hasEditAccess = !readOnly && (isAdmin || user?.permissions?.includes("finance.edit"));
+  const hasDeleteAccess = !readOnly && (isAdmin || user?.permissions?.includes("finance.delete"));
   
   const [transactions, setTransactions] = useState<LedgerItem[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]); // NEW: Store doctors for commissions
@@ -967,7 +971,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
             >
               {printingPaymentId === payment.id ? <Loader2 size={18} className="animate-spin" /> : <Printer size={18} />}
             </button>
-            {standalone && (
+            {!readOnly && standalone && (
               <button
                 type="button"
                 title={txt.sendWhatsapp}
@@ -998,7 +1002,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
           written through /api/clinical/procedures and appears here through the ledger listener.
           Mounted only while open: outside `inline` mode the drawer ignores isOpen and always
           portals its full-screen backdrop, which would cover this tab for good. */}
-      {addingTreatment && (
+      {!readOnly && addingTreatment && (
         <ServiceEditorDrawer
           isOpen
           onClose={() => setAddingTreatment(false)}
@@ -1085,6 +1089,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
               <Printer size={16} className="shrink-0"/>
               <span className="min-w-0 break-words">{txt.print}</span>
             </button>
+            {!readOnly && (<>
             <button
               type="button"
               onClick={() => void handleSendReceiptWhatsApp()}
@@ -1112,10 +1117,11 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
               }} className="min-w-0 col-span-2 sm:col-span-1 justify-center bg-green-600 text-white px-3 py-2.5 rounded-xl font-black text-xs uppercase shadow-md shadow-green-100 hover:bg-green-700 transition-all flex items-center gap-2 leading-tight whitespace-normal text-center">
                 <Plus size={16} className="shrink-0"/> <span className="min-w-0 break-words">{txt.addPayment}</span>
             </button>
+            </>)}
             </div>
         </div>
 
-        {isAddingPayment && (
+        {!readOnly && isAddingPayment && (
             <form ref={payFormRef} onSubmit={handleAddPayment} className="scroll-mt-28 bg-green-50/50 p-6 rounded-2xl border border-green-100 animate-in slide-in-from-top-2">
             <h4 className="font-black text-green-800 mb-4 flex items-center gap-2 text-sm uppercase"><CreditCard size={16}/> {txt.receivePayment}</h4>
             
@@ -1210,7 +1216,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
             </form>
         )}
 
-        {editingItem && (
+        {!readOnly && editingItem && (
             <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
                 <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 max-h-[92dvh] flex flex-col">
                     <div className="shrink-0 px-6 py-4 bg-gray-50 border-b border-gray-100 flex justify-between items-center">
@@ -1457,7 +1463,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                           )
                         ) : (
                           <>
-                            {parts.insurer > 0 && (
+                            {!readOnly && parts.insurer > 0 && (
                               <button
                                 type="button"
                                 disabled={!!insurerPayingId}
@@ -1468,7 +1474,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                 {txt.insurerPaidBtn} <span className="font-figure tabular-nums">{parts.insurer.toLocaleString()}</span>
                               </button>
                             )}
-                            {parts.patient > 0 && (
+                            {!readOnly && parts.patient > 0 && (
                               <button
                                 type="button"
                                 onClick={() => openQuickPay(item.id)}
@@ -1480,6 +1486,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                           </>
                         )}
                         <div className="ms-auto flex items-center gap-1">
+                          {!readOnly && (
                           <button
                             type="button"
                             title={txt.sendWhatsapp}
@@ -1490,6 +1497,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                           >
                             {whatsappSendingId === item.id ? <Loader2 size={18} className="animate-spin" /> : <MessageCircle size={18} />}
                           </button>
+                          )}
                           {canEdit && (
                             <button type="button" title={txt.editRow} aria-label={txt.editRow} onClick={() => setEditingItem(withDiscountBoxes(item))} className="h-10 w-10 inline-flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl"><Edit2 size={18}/></button>
                           )}
@@ -1649,7 +1657,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                                         }
                                                         return (
                                                             <div className="flex flex-col items-center gap-1.5">
-                                                                {parts.insurer > 0 && (
+                                                                {!readOnly && parts.insurer > 0 && (
                                                                     <button
                                                                       type="button"
                                                                       disabled={!!insurerPayingId}
@@ -1660,7 +1668,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                                                       {txt.insurerPaidBtn} <span className="font-figure tabular-nums">{parts.insurer.toLocaleString()}</span>
                                                                     </button>
                                                                 )}
-                                                                {parts.patient > 0 && (
+                                                                {!readOnly && parts.patient > 0 && (
                                                                     <button
                                                                       type="button"
                                                                       onClick={(e) => { e.stopPropagation(); openQuickPay(item.id); }}
@@ -1678,6 +1686,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                                 <td className="p-4 text-end font-bold text-green-600">{item.paidForThis > 0 ? item.paidForThis.toLocaleString() : "-"}</td>
                                                 <td className="p-4 text-center no-print">
                                                     <div className="flex items-center justify-center gap-2 transition-opacity">
+                                                        {!readOnly && (
                                                         <button
                                                           type="button"
                                                           title={txt.sendWhatsapp}
@@ -1687,6 +1696,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                                         >
                                                           {whatsappSendingId === item.id ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />}
                                                         </button>
+                                                        )}
                                                         {hasEditAccess && rowIsMine(item.branchId) && (
                                                             <button onClick={(e) => { e.stopPropagation(); setEditingItem(withDiscountBoxes(item)); }} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"><Edit2 size={16}/></button>
                                                         )}
@@ -1812,6 +1822,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                                     >
                                                       {printingPaymentId === payment.id ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />}
                                                     </button>
+                                                    {!readOnly && (
                                                     <button
                                                       type="button"
                                                       title={txt.sendWhatsapp}
@@ -1821,6 +1832,7 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
                                                     >
                                                       {whatsappSendingId === payment.id ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />}
                                                     </button>
+                                                    )}
                                                     {hasEditAccess && rowIsMine(payment.branchId) && (
                                                         <button onClick={() => setEditingItem(payment)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"><Edit2 size={16}/></button>
                                                     )}
