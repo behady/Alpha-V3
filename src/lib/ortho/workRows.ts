@@ -6,7 +6,7 @@
 // carry it into the daily sheet and the report totals. They are computed each time and NEVER
 // stored. A stop adjustment can make a row negative; readers just add it.
 import { orthoState } from "./schedule";
-import type { OrthoCase, OrthoPayment } from "./types";
+import type { OrthoCase, OrthoPayment, OrthoState } from "./types";
 
 export type OrthoWorkRow = { id: string; type: "orthoWork"; orthoCaseId: string; patientId: string; patientName: string; doctorId: string; date: string; amount: number; branchId?: string };
 
@@ -26,6 +26,27 @@ function doctorOn(c: OrthoCase, date: string): string {
   return id || c.doctorId;
 }
 
+/** Cases already reported as unreadable, so a live screen does not log them on every redraw. */
+const loggedBad = new Set<string>();
+
+/**
+ * `orthoState`, or null for a case document the engine cannot read (logged once per case), so one
+ * bad document cannot take a whole screen down.
+ */
+export function safeOrthoState(c: OrthoCase, payments: readonly OrthoPayment[], refunds: readonly OrthoPayment[], today: string): OrthoState | null {
+  try {
+    const s = orthoState(c, payments, refunds, today);
+    if (!Number.isFinite(s.remaining) || !Number.isFinite(s.lateAmount)) throw new Error("figures are not numbers");
+    return s;
+  } catch (err) {
+    if (!loggedBad.has(c.id)) {
+      loggedBad.add(c.id);
+      console.error(`Ortho case ${c.id} could not be read; left out`, err);
+    }
+    return null;
+  }
+}
+
 /** One row per case per day of work done, for the days inside `range` (and never after `today`). */
 export function orthoWorkRows(
   cases: readonly OrthoCase[],
@@ -36,7 +57,9 @@ export function orthoWorkRows(
 ): OrthoWorkRow[] {
   const out: OrthoWorkRow[] = [];
   for (const c of cases) {
-    const { workByDay } = orthoState(c, paymentsByCase[c.id] || [], refundsByCase[c.id] || [], today);
+    const s = safeOrthoState(c, paymentsByCase[c.id] || [], refundsByCase[c.id] || [], today);
+    if (!s) continue;
+    const { workByDay } = s;
     for (const [date, amount] of Object.entries(workByDay)) {
       if (date < range.start || date > range.end || !amount) continue;
       const row: OrthoWorkRow = {

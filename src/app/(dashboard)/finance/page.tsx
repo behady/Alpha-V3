@@ -45,6 +45,9 @@ import { isUnlocked } from "@/lib/featureCatalog";
 import { hasFeature } from "@/lib/subscriptions";
 import { groupOrthoPayments, orthoWorkRows, ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
 import type { OrthoCase } from "@/lib/ortho/types";
+import { orthoFinanceSummary } from "@/lib/ortho/financeSummary";
+import { currencyUnit } from "@/lib/currencyUnit";
+import OrthoFinanceTab from "@/components/finance/OrthoFinanceTab";
 import ReceiptScanDialog from "@/components/finance/ReceiptScanDialog";
 import ReceiptPhotoLink from "@/components/finance/ReceiptPhotoLink";
 
@@ -168,8 +171,7 @@ export default function FinancePage() {
   const activeInsurer = insurers.find((p) => p.id === moneyTab) ?? null;
   /** The desk's daily sheet (one line per patient per day, exported to Excel). */
   const sheetTab = !activeInsurer && moneyTab === "sheet";
-  /** A tab other than the Clinic's own: the toolbar keeps only the period for it. */
-  const otherTab = Boolean(activeInsurer) || sheetTab;
+  // The Ortho tab and `otherTab` are below, next to the ortho switch they depend on.
 
   /** Every cash row of the period as loaded; `allTransactions` below is the branch on screen. */
   const [loadedTransactions, setAllTransactions] = useState<Transaction[]>([]);
@@ -392,7 +394,10 @@ export default function FinancePage() {
   const orthoOn = hasFeature(clinic, "orthoPlans");
   const [orthoCases, setOrthoCases] = useState<OrthoCase[]>([]);
   const [orthoMoneyRows, setOrthoMoneyRows] = useState<Record<string, unknown>[]>([]);
+  /** Which of the two ortho reads have answered (or failed), for the Ortho tab's loading state. */
+  const [orthoRead, setOrthoRead] = useState({ plans: false, money: false });
   useEffect(() => {
+    setOrthoRead({ plans: false, money: false });
     if (!orthoOn) {
       setOrthoCases([]);
       setOrthoMoneyRows([]);
@@ -400,19 +405,69 @@ export default function FinancePage() {
     }
     const unsubPlans = onSnapshot(
       getClinicCollection("ortho_plans"),
-      (snap) => setOrthoCases(snap.docs.map((d) => ({ ...(d.data() as Omit<OrthoCase, "id">), id: d.id }))),
-      (error) => console.error("Finance ortho plans snapshot failed", error),
+      (snap) => {
+        setOrthoCases(snap.docs.map((d) => ({ ...(d.data() as Omit<OrthoCase, "id">), id: d.id })));
+        setOrthoRead((r) => ({ ...r, plans: true }));
+      },
+      (error) => {
+        console.error("Finance ortho plans snapshot failed", error);
+        setOrthoRead((r) => ({ ...r, plans: true }));
+      },
     );
     const unsubMoney = onSnapshot(
       query(getClinicCollection("ledger"), where("category", "in", [ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY])),
-      (snap) => setOrthoMoneyRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (error) => console.error("Finance ortho payments snapshot failed", error),
+      (snap) => {
+        setOrthoMoneyRows(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setOrthoRead((r) => ({ ...r, money: true }));
+      },
+      (error) => {
+        console.error("Finance ortho payments snapshot failed", error);
+        setOrthoRead((r) => ({ ...r, money: true }));
+      },
     );
     return () => {
       unsubPlans();
       unsubMoney();
     };
   }, [orthoOn]);
+  /** The owner's ortho view (?tab=ortho); with ortho plans off, the address falls back to the Clinic tab. */
+  const orthoTab = orthoOn && !activeInsurer && moneyTab === "ortho";
+  /** A tab other than the Clinic's own: the toolbar keeps only the period for it. */
+  const otherTab = Boolean(activeInsurer) || sheetTab || orthoTab;
+  /**
+   * The clinic's today, as a value the ortho figures depend on: re-read every minute, so a page left
+   * open overnight moves to the new day (and month) without a reload. Same string, no re-render.
+   */
+  const [today, setToday] = useState(localYmd());
+  useEffect(() => {
+    const tick = () => setToday(localYmd());
+    const id = window.setInterval(tick, 60_000);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
+  /** Ortho payments and refunds by case, for the daily sheet's work rows and the Ortho tab. */
+  const orthoMoney = useMemo(() => groupOrthoPayments(orthoMoneyRows), [orthoMoneyRows]);
+  /** The calendar month `today` falls in: what the Ortho tab and its late line are about. */
+  const orthoMonth = useMemo(() => {
+    const [y, m] = today.split("-").map(Number);
+    const last = new Date(y, m, 0).getDate();
+    return { start: `${today.slice(0, 7)}-01`, end: `${today.slice(0, 7)}-${String(last).padStart(2, "0")}` };
+  }, [today]);
+  /** The month's ortho figures and late list, for the cases on the branch on screen. */
+  const orthoSummary = useMemo(
+    () =>
+      orthoFinanceSummary(
+        orthoCases.filter((c) => rowInScope(c, scopeBranchId)),
+        orthoMoney.paymentsByCase,
+        orthoMoney.refundsByCase,
+        orthoMonth,
+        today,
+      ),
+    [orthoCases, orthoMoney, orthoMonth, today, scopeBranchId],
+  );
 
   /**
    * The dentists' share still unpaid on the insurance services done in the period. It is stamped
@@ -558,10 +613,9 @@ export default function FinancePage() {
   /** The daily sheet's rows: the same, plus each ortho case's work done per day in the period (computed, never stored). */
   const sheetRows = useMemo(() => {
     if (orthoCases.length === 0) return insurerTabRows;
-    const { paymentsByCase, refundsByCase } = groupOrthoPayments(orthoMoneyRows);
-    const work = orthoWorkRows(orthoCases, paymentsByCase, refundsByCase, periodBounds, localYmd()).filter((r) => rowInScope(r, scopeBranchId));
+    const work = orthoWorkRows(orthoCases, orthoMoney.paymentsByCase, orthoMoney.refundsByCase, periodBounds, today).filter((r) => rowInScope(r, scopeBranchId));
     return [...insurerTabRows, ...work];
-  }, [insurerTabRows, orthoCases, orthoMoneyRows, periodBounds, scopeBranchId]);
+  }, [insurerTabRows, orthoCases, orthoMoney, periodBounds, today, scopeBranchId]);
   /** The one door insurer money goes through; the tab asks and reports, the route decides the amounts. */
   const collectForInsurer = (payerId: string, chargeIds: string[]) => collectFromInsurer({ payerId, chargeIds });
   /** An approval's insurer money goes through the claims route, which pays every treatment on it. */
@@ -1124,6 +1178,15 @@ export default function FinancePage() {
   };
 
   const formatCurrency = (val: number) => val.toLocaleString(language === 'ar' ? 'ar-EG' : 'en-US');
+  /**
+   * Where a row's patient name leads: the payment on the patient's Finance tab, or for an ortho
+   * payment/refund the patient's Ortho tab, whose card reprints it with its instalment lines (the
+   * Finance tab would print it as a plain "Payment on account").
+   */
+  const patientRowHref = (tx: Transaction) =>
+    tx.category === ORTHO_PAYMENT_CATEGORY || tx.category === ORTHO_REFUND_CATEGORY
+      ? `/patients/${tx.patientId}?tab=ortho`
+      : `/patients/${tx.patientId}?tab=finance&tx=${tx.id}`;
   
   const generatePageNumbers = () => { const pages = []; const maxVisiblePages = 5; let startPage = Math.max(1, currentPage - Math.floor(maxVisiblePages / 2)); let endPage = startPage + maxVisiblePages - 1; if (endPage > totalPages) { endPage = totalPages; startPage = Math.max(1, endPage - maxVisiblePages + 1); } for (let i = startPage; i <= endPage; i++) { pages.push(i); } return pages; };
 
@@ -1214,9 +1277,10 @@ export default function FinancePage() {
               {[
                 { id: "clinic", name: language === "ar" ? "العيادة" : "Clinic", insurer: false },
                 { id: "sheet", name: language === "ar" ? "اليومية" : "Daily sheet", insurer: false },
+                ...(orthoOn ? [{ id: "ortho", name: language === "ar" ? "تقويم" : "Ortho", insurer: false }] : []),
                 ...insurers.map((p) => ({ id: p.id, name: payerDisplayName(p), insurer: true })),
               ].map((tab) => {
-                const active = tab.id === (activeInsurer ? activeInsurer.id : sheetTab ? "sheet" : "clinic");
+                const active = tab.id === (activeInsurer ? activeInsurer.id : sheetTab ? "sheet" : orthoTab ? "ortho" : "clinic");
                 return (
                   <button
                     key={tab.id}
@@ -1227,7 +1291,7 @@ export default function FinancePage() {
                       active ? "bg-ink-slab text-white" : "text-ink-muted hover:text-ink"
                     }`}
                   >
-                    {tab.insurer ? <InsurerBadge name={tab.name} size={16} /> : tab.id === "sheet" ? <FileSpreadsheet size={14} /> : <Wallet size={14} />}
+                    {tab.insurer ? <InsurerBadge name={tab.name} size={16} /> : tab.id === "sheet" ? <FileSpreadsheet size={14} /> : tab.id === "ortho" ? <CalendarClock size={14} /> : <Wallet size={14} />}
                     {tab.name}
                   </button>
                 );
@@ -1243,6 +1307,23 @@ export default function FinancePage() {
           <div className="lg:hidden flex flex-col gap-2 shrink-0">{renderPeriodControls(true)}</div>
 
           {!otherTab && (<>
+
+          {/* One line when ortho instalments due this month are late; a tap opens the Ortho tab's list. */}
+          {orthoOn && orthoSummary.lateThisMonth.amount > 0 && (
+            <button
+              type="button"
+              onClick={() => chooseMoneyTab("ortho")}
+              className="w-fit max-w-full inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 min-h-10 text-start text-sm font-bold text-amber-800 hover:bg-amber-100 transition-colors shrink-0"
+            >
+              <CalendarClock size={16} className="shrink-0" />
+              <span>
+                {language === "ar"
+                  ? `متأخر تقويم الشهر ده: ${formatCurrency(orthoSummary.lateThisMonth.amount)} ${currencyUnit("EGP", true)} (${formatCurrency(orthoSummary.lateThisMonth.patients)} ${orthoSummary.lateThisMonth.patients === 1 ? "مريض" : "مرضى"})`
+                  : `Ortho late this month: ${formatCurrency(orthoSummary.lateThisMonth.amount)} EGP (${orthoSummary.lateThisMonth.patients} patient${orthoSummary.lateThisMonth.patients === 1 ? "" : "s"})`}
+              </span>
+              <ChevronRight size={16} className="shrink-0 rtl:rotate-180" />
+            </button>
+          )}
 
           {/* Hero + metric tiles */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 xl:gap-6 shrink-0">
@@ -1540,6 +1621,8 @@ export default function FinancePage() {
               statementPeriod={activeInsurer.format ? undefined : periodBounds}
               period={periodBounds}
             />
+          ) : orthoTab ? (
+            <OrthoFinanceTab summary={orthoSummary} monthStart={orthoMonth.start} isLoading={!orthoRead.plans || !orthoRead.money} />
           ) : sheetTab ? (
             <DailySheetTab
               rows={sheetRows}
@@ -1663,7 +1746,7 @@ export default function FinancePage() {
                             <td className="py-4 px-4 align-top">
                               {tx.patientId ? (
                                 <button
-                                  onClick={() => router.push(`/patients/${tx.patientId}?tab=finance&tx=${tx.id}`)}
+                                  onClick={() => router.push(patientRowHref(tx))}
                                   className="text-slate-700 font-semibold text-sm hover:text-accent-soft hover:underline transition-colors text-start"
                                 >
                                   {tx.patientName?.trim() ? tx.patientName.trim().split(" ")[0] : "—"}
@@ -1779,7 +1862,7 @@ export default function FinancePage() {
                               <h4 className="font-bold text-ink text-sm leading-snug line-clamp-2" title={rowTitle(tx)}>{rowTitle(tx)}<ReceiptPhotoLink url={tx.receiptImageUrl} ar={language === "ar"} /></h4>
                               {tx.patientId ? (
                                 <button
-                                  onClick={() => router.push(`/patients/${tx.patientId}?tab=finance&tx=${tx.id}`)}
+                                  onClick={() => router.push(patientRowHref(tx))}
                                   className="block max-w-full text-xs font-bold text-accent mt-0.5 truncate hover:underline text-start"
                                 >
                                   <bdi>{tx.patientName?.trim() ? tx.patientName.trim() : "—"}</bdi>
