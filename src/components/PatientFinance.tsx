@@ -741,10 +741,11 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
               ...(editingItem.type === "payment" ? { procedureId: editingItem.procedureId || null } : {}),
             };
 
-      await updateLedgerRow(editingItem.id, patch, clinic?.id);
+      const saved = await updateLedgerRow(editingItem.id, patch, clinic?.id);
 
       setEditingItem(null);
-      showToast(txt.updateSuccess, "success");
+      // A discount sent to the owner already said so (lib/moneyApi); no "Updated" beside it.
+      if (!saved.discountRequested) showToast(txt.updateSuccess, "success");
     } catch (error) {
       showToast(error instanceof MoneyApiError ? error.message : txt.updateError, "error");
     }

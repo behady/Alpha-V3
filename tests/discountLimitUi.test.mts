@@ -63,6 +63,18 @@ function ok(condition: unknown, message: string) {
   }
 }
 
+// --- one toast, not two (review C) -------------------------------------------------------------
+{
+  const tab = read("src/components/appointments/AppointmentMoneyTab.tsx");
+  ok(/updateLedgerRow\(charge\.id, patch, undefined, \{ quiet: true \}\)/.test(tab), "the visit discount loop saves each charge quietly");
+  ok(/if \(requested\) tellDiscountRequested\(\);\s*else showToast\(isAr \? "تم الخصم"/.test(tab), "the loop says 'sent to the owner' once, never beside 'Discount applied'");
+  ok(/if \(!added\.discountRequested\) showToast/.test(tab), "quick add skips 'Service added' when the discount went to the owner");
+  ok(/if \(!saved\.discountRequested\) showToast\(txt\.updateSuccess/.test(read("src/components/PatientFinance.tsx")), "PatientFinance skips 'Updated'");
+  ok(/if \(!saved\.discountRequested\) showToast/.test(read("src/app/(dashboard)/finance/page.tsx")), "the finance page skips 'Updated'");
+  ok(/if \(!discountRequested\) showToast/.test(read("src/components/clinical-notes/ServiceEditorDrawer.tsx")), "the treatment editor skips its saved toast");
+  ok(/payload\.discountRequested === true && !options\.quiet/.test(read("src/lib/moneyApi.ts")), "moneyApi's own toast can be silenced by a loop");
+}
+
 // --- the editor's hint uses the person's own limit ---------------------------------------------
 {
   const hook = read("src/lib/usePricingPolicy.ts");

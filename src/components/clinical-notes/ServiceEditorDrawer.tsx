@@ -731,11 +731,14 @@ export default function ServiceEditorDrawer({
       };
 
       let labSeed: LabCaseSeed | undefined;
+      // A discount sent to the owner already said so (lib/moneyApi); no "saved" toast beside it.
+      let discountRequested = false;
 
       if (initialNote) {
-        await updateProcedure(initialNote.id, payload);
+        discountRequested = !!(await updateProcedure(initialNote.id, payload)).discountRequested;
       } else {
         const result = await createProcedure(payload);
+        discountRequested = !!result.discountRequested;
 
         /**
          * Offer to raise a lab order for work that needs one.
@@ -772,7 +775,7 @@ export default function ServiceEditorDrawer({
         }
       }
 
-      showToast(language === "ar" ? "اتحفظ" : initialNote ? "Procedure Updated" : "Procedure Logged", "success");
+      if (!discountRequested) showToast(language === "ar" ? "اتحفظ" : initialNote ? "Procedure Updated" : "Procedure Logged", "success");
       onSaved(labSeed);
       onClose();
     } catch (err) {

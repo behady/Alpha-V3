@@ -16,7 +16,7 @@ import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { checkAllocation, allocationMessage, allocationMessageAr } from "@/lib/paymentAllocation";
 import {
-  MoneyApiError, createPayment, createProcedure, deleteProcedure, updateLedgerRow,
+  MoneyApiError, createPayment, createProcedure, deleteProcedure, tellDiscountRequested, updateLedgerRow,
 } from "@/lib/moneyApi";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
@@ -806,10 +806,15 @@ export default function AppointmentMoneyTab({
 
     setDiscounting(true);
     try {
+      // Above the limit, each charge saves without the extra discount and is sent to the owner:
+      // said once for the whole visit, and never next to "Discount applied".
+      let requested = false;
       for (const { charge, patch } of patches) {
-        await updateLedgerRow(charge.id, patch);
+        const res = await updateLedgerRow(charge.id, patch, undefined, { quiet: true });
+        if (res.discountRequested) requested = true;
       }
-      showToast(isAr ? "تم الخصم" : "Discount applied", "success");
+      if (requested) tellDiscountRequested();
+      else showToast(isAr ? "تم الخصم" : "Discount applied", "success");
       setDiscountTarget(null);
       setDiscountValue("");
       setDiscountReason("");
@@ -842,7 +847,7 @@ export default function AppointmentMoneyTab({
       // Attribution follows the appointment's dentist, never whoever is clicking — a receptionist
       // recording a treatment must not become the person it pays out to. A visit with no dentist
       // is charged all the same and simply earns nobody a commission.
-      await createProcedure({
+      const added = await createProcedure({
         patientId: appointment.patientId,
         appointmentId: appointment.id,
         procedures: [name],
@@ -861,7 +866,8 @@ export default function AppointmentMoneyTab({
         addToLedger: true,
         ...(branchId ? { branchId } : {}),
       });
-      showToast(isAr ? "اتضافت الخدمة" : "Service added", "success");
+      // A discount sent to the owner already said so (lib/moneyApi); no second, contradicting toast.
+      if (!added.discountRequested) showToast(isAr ? "اتضافت الخدمة" : "Service added", "success");
       setProcName("");
       setProcCost("");
       setProcTeeth([]);
