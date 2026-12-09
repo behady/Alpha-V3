@@ -219,6 +219,12 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   only, hidden when nothing waits; Approve / Decline via `decideDiscount` (lib/moneyApi).
 - `discount_requests` is server-write-only (firestore.rules, excluded from `memberMayWrite`).
   **This part needs a rules deploy** (`--only firestore:default`) with the push, after the owner's yes.
+- Review fixes: "grows" also counts the PERCENT (the saved discount's own share of its own list
+  price), so a fixed discount left on a cheaper service is checked; on a request the row keeps its
+  own discount only if that is no bigger a share than before (or within the limit), else it saves at
+  full price. A request stores the charge's list price/discount/cost (`rowAtRequest`); Approve on a
+  charge that moved since is `stale`, 409 `rowChanged` ("This charge changed after the request — ask
+  again."). A failed request write never fails the save (`discountRequestFailed`). One toast only.
 
 ### W8. Money permission for dentists
 - New permission "See patient money" (ON by default since the owner's 2026-12-09 call; switched off per dentist). On: the patient Money tab (read-only)
