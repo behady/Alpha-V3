@@ -310,3 +310,68 @@ Run 2026-12-09, branch HEAD 98ee8dcd (contains origin/main 6f989dd2) against a t
 - Result: the two outputs are **identical** (byte for byte). The only key dropped before comparing is the branch's new `orthoWork: 0` on ledger totals (a new zero field, not a changed figure).
 - Live ortho rows: **0** rows carry `orthoCaseId`, category `Ortho Payment`, or type `orthoWork`.
 - Checks: `npx tsc --noEmit`, every unit suite CI runs, the lint baseline (24 errors = baseline 24, none in files this branch changed), functions parse check, `test:rules` and all eight emulator route suites: all pass. Plain `npm run lint` exits non-zero on the same 24 pre-existing errors, which is why CI uses the baseline check.
+
+## Rulings made during the build
+
+- Ruling R1: T1 lifetime identity = sum(workByDay) + unpaid parts of instalments due AFTER today (not dropped) = total − openingPaid (before any stop adjustment). Late unpaid amounts are already in workByDay — "remaining future dues" must not re-add them — cost if wrong: one test rewritten.
+- Ruling R2: orthoState.workByDay holds only dates <= today (work is "done" when its day arrives; reports never show projected work) — owner said work = what falls due; cost if wrong: future-month reports would need a projection added later.
+- Ruling R3: T8 implementer renders sampleReceiptPayload("payment") with the CURRENT code first and commits it as tests/fixtures/receipt-payment-before.html, then asserts equality after the change — cost if wrong: none.
+- Ruling R4: Payments on stopped keepOwed/finalAmount cases are allowed (to collect what's owed); OVERPAY still applies against remaining — spec says due-but-unpaid stays owed — cost if wrong: route refuses a legit payment.
+- Ruling R5: openingPaid pays oldest instalments first (brief's own test requires it) — cost if wrong: opening figure shortens plan instead.
+- Ruling R6: keepOwed lifetime target = payments + still-owed (money clinic keeps or is owed), not literal "work so far"; stop adjustment may be negative — matches spec §6 "lifetime work equals money the clinic keeps" — cost if wrong: one month's work shifts by the ahead amount.
+- Ruling R7: money beyond the plan total is unallocated; Task 6 route blocks it via OVERPAY — cost if wrong: none while OVERPAY holds.
+- Ruling R8: Step 1 of allocation covers everything due on/before the payment date AND THEN the next upcoming instalment (the soonest unpaid one due after the payment date); only money beyond that comes off the last instalments as "ahead". The next-instalment part is NOT "ahead": its work counts on its own due date. — paying a few days early is normal at a desk; owner's "extra" means beyond this month's instalment — cost if wrong: one month paid ahead covers next month instead of shortening the plan's end.
+- Ruling R8a: R8 applies only when NO instalment falls due exactly on the payment date (implementer's refinement; literal R8 broke the owner's example) — cost if wrong: a payment on a due date that is meant for next month shortens the plan end instead.
+- Ruling R9: fixed-pay dentist on a finalAmount closing payment earns perInstalment × (amount ÷ regular instalment) — consistent "matching part" rule the owner chose — cost if wrong: owner may prefer % of final; changes one branch in share.ts.
+- Ruling R10: Patient Finance screen hides ortho rows entirely; ortho payments are seen/edited only on the Ortho card (Task 8) — keeps the two money stories apart — cost if wrong: owner wants one combined statement; add a section later.
+- Ruling R11: WhatsApp bot dossier + Sara patient file omit ortho payments from "last payment" for now — part 3 (alerts/WhatsApp) can add an ortho line — cost if wrong: an ortho patient asking the bot gets an incomplete answer.
+- Ruling R12: Task 6 must refuse linking an ortho row to a procedure (ledger route) — carried into Task 6 dispatch.
+- Ruling R13: receipts — statement and normal-payment "balance after" exclude ortho rows; the ortho payment row must still be findable by id so Task 8 can print its own receipt — cost if wrong: Task 8 needs to re-wire the lookup.
+- Ruling R14: Reports loader (loadBaseReportData) and ClinicReport stay UNTOUCHED in Part 1. Checked: no Reports screen displays summarizeLedger.charged (they show income/expenses/lab/commission/net — cash), and several builders count any non-procedure/expense row as income, so injecting orthoWork rows there would inflate income. Ortho work on Reports moves to Part 4 (ortho reports). Daily sheet (done) is where "Work" shows in Part 1. summarizeLedger.orthoWork field stays (tested, harmless) — cost if wrong: owner sees no ortho work line in monthly Reports until Part 4; cash figures there are already correct.
+- Ruling R15: edit-payment lab deduction counts lab already carried by ALL other payments (not only earlier ones) — avoids charging a lab bill twice — cost if wrong: lab attribution between payments shifts; total lab never exceeds bills.
+- Ruling R16: edit-payment recomputes only the edited row's share; later rows keep their saved shares (same as ledger route today) — cost if wrong: small share drift on fixed-pay after edits.
+- Ruling R17: an edit that leaves a "finished" case with remaining > 0 sets it back to "active" — a finished case must never owe money — to be added in fix loop.
+- Ruling R18: fold minors 1 (touch case doc in take/edit-payment so parallel payments conflict for certain), 2 (NaN refused), 3 (no lab bill on finished case), 4 (payment date ≥ startDate and ≤ clinic today) into fix round 1 — all money-safety, cheap — cost if wrong: none.
+- Ruling R19: skip per-patient ACTIVE_EXISTS marker (in-transaction query already gives 200+409 under test; marker needs new rules) — cost if wrong: rare duplicate active case under cross-instance race.
+- Ruling R20: reopening a finished case on edit/delete is never refused even if a newer active case exists — money owed must show somewhere; rare — cost if wrong: two active cases for one patient until admin finishes/stops one.
+- Ruling R21: start-case refuses a startDate after clinic today (a future case could take no down payment) — staff open the case the day the patient starts — cost if wrong: can't pre-register a case; folded into Task 7 dispatch.
+- Ruling R22: refund cap excludes openingPaid (money taken before the app carries no recorded share) — cost if wrong: a refund covering pre-app money must be entered as a normal expense.
+- Ruling R23 (overrides plan text "paid: refundAmount"): refund expense row stores paid 0, cost = amount = refundAmount, per buildManualEntryRow convention — cost if wrong: none (orthoPaymentFromLedger falls back to amount).
+- Ruling R24: a case stopped with ending "refund" locks its money: ledger delete of the "Ortho Refund" row → 409 ORTHO_ROW; edit-payment and ledger delete of that case's payments → 409 CASE_CLOSED — cost if wrong: a mistaken refund needs a manual correction (owner/admin).
+- Ruling R25: stopped keepOwed/finalAmount cases keep Take payment while money is owed (consistent with R4) — cost if wrong: one condition.
+- Ruling R26: ortho receipt shows "Remaining on the ortho case" instead of the account balance row; voucher template prints ortho lines too — cost if wrong: receipt wording tweak.
+- Ruling R27: Edit button per non-refund payment on the Ortho card (finance.edit; hidden on refund-stopped cases) — R10 sends staff there.
+- Ruling R28: ortho pay is Admin-only in practice (staff docs are Admin-write in rules); ortho.manage is an extra gate, no rules loosening — same as commission rates today — cost if wrong: a non-admin manager can't set ortho pay.
+- Ruling R29: no "clear" for ortho pay; 0% stops it — cost if wrong: cosmetic.
+- Ruling R30: Ortho tab figures are for the calendar month of today (period picker ignored there); collected doesn't net refunds (caption says so); branch filter by case's branch — cost if wrong: owner wants past-month ortho view → Part 4 reports.
+- Ruling R31: bring origin/main (6f989dd2+) in by MERGE (not rebase — 40+ reviewed commits keep their SHAs, ledger stays valid), local only, before Task 11; ortho exclusion added to src/lib/patientMoneyTotals.ts; new main features (finance.see/seesPatientMoney) gate the Ortho tab like Finance — cost if wrong: a messier history; squash at ship if the owner prefers.
+- Ruling R32: Ortho tab hidden in chair mode even with finance.see (no read-only ortho card yet) — cost if wrong: dentist can't see ortho money in chair mode until Part 2/3.
+- Ruling R33: Finance page stays ungated by finance.see (main's choice); only the Ortho tab/late line/reads need seesPatientMoney — cost if wrong: consistency with main.
+- Ruling R34: one fix wave = I-1, I-2, M-2, M-3, M-4, M-7, M-8, M-10 + 10b comment. Deferred & told to owner: M-5 (nightly Excel/Reports no ortho Work → Part 4), M-6 (plan change rewrites past Work, spec), M-9 (catalogue entry + permission visible to all).
+
+## Deferred minors (known, not fixed in Part 1)
+
+- Task 1: minor (deferred): opening > kept rows / finalAmount < openingPaid → Task 6 route validation (also months<=0, total<down)
+- Task 1: minor (deferred): plan change rewrites past ortho workByDay — note for report tasks
+- Task 1: minor (deferred): allocateNext is display/share-only; Task 6 must not store allocations as truth
+- Task 1: minor (deferred): status finished treated as active — confirm in Task 6
+- Task 1: minor (deferred): second early payment in same period goes ahead (arguably correct)
+- Task 2: minor (deferred): fixed share divides by regular instalment → full plan can be piastres off fromDown+months×perInstalment
+- Task 2: minor (deferred): clinicProfit can be negative in fixed mode (lab + large fromDown) — reports must tolerate
+- Task 2: minor (deferred): readOrthoPay accepts "1e2"/"0x10"
+- Task 2: minor (deferred): no fixed-mode tests for stopped case / openingPaid
+- Task 3: minor (deferred): rules read test on unseeded doc (matches ledger_audit tests)
+- Task 4: minor (deferred): "identical without ortho rows" tests compare new-vs-new; old-vs-new proof is Task 11
+- Task 4: minor (deferred): AppointmentMoneyTab receipts list shows ortho receipts not in its paid figure — note for Task 8
+- Task 5: minor (deferred): finance page sheetRows memo reads localYmd() without dep (past-midnight staleness)
+- Task 5: minor (deferred): no guard if orthoState throws on a malformed plan → Finance page crash for ortho clinic (consider per-case try/catch in final fix wave)
+- Task 5: minor (deferred): commit title overstates ("and reports"); "ortho_plans" literal; duplicated num/millis helpers
+- Task 6: minor (deferred): /api/records/restore can restore a deleted ortho payment without OVERPAY check — final review
+- Task 6: minor (deferred): readDoctor accepts any staff role; method no length cap; day-default differs from ledger route (intentional)
+- Task 7: minor (deferred): deduction branchId = refund's branch; refundMethod free text; no non-round share test; Finance refund row links to finance tab where ortho rows are hidden
+- Task 8: minor (deferred): receipt "next due" ignores late instalments (late only inside Remaining)
+- Task 8: minor (deferred): Finance-page reprint of an ortho row prints "Payment on account" → Task 10 should route/handle; ortho tab must follow finance.see after rebase; extra EN/voucher fixtures; device vs clinic date near midnight
+- Task 8: minor (deferred): EditPaymentPanel sends method "Cash" when stored row had none; panel stays open after a live refund-stop (server refuses)
+- Task 9: minor (deferred): AR "مش متحدد" flagged as typo — it's valid Egyptian colloquial, kept; Number() accepts 1e3/0x10 (harmless)
+- FOLLOW-UP (main, not ours): discount_requests + call_reminders missing from MCP_SERVER_ONLY_COLLECTIONS — tell parent session.
+- Task 10b: minor (deferred): finance/page.tsx:395 comment claims patient-page gate parity (it differs, per R33) — fix comment in final wave
