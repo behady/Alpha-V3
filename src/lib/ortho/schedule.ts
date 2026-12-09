@@ -58,7 +58,8 @@ function applyOpening(rows: Row[], openingPaid: number) {
   }
 }
 
-/** One payment: (a) what is due on its date, oldest first; (b) the rest off the last rows. */
+/** One payment: (a) what is due on its date, oldest first, then its own instalment if paid early;
+ *  (b) the rest off the last rows. */
 function applyPayment(rows: Row[], p: OrthoPayment): Allocation {
   const out: Allocation = { toDown: 0, toInstalments: 0, ahead: 0 };
   let left = r2(p.amount);
@@ -78,6 +79,11 @@ function applyPayment(rows: Row[], p: OrthoPayment): Allocation {
     if (left <= 0) break;
     if (row.due <= p.date) put(row, false);
   }
+  // Ruling R8: paying a few days early pays this period's own instalment (the first one falling due
+  // on or after the payment date), not the end of the plan. It is not "ahead": its work counts on
+  // its own due date. When an instalment is due on the payment date itself, (a) already covered it.
+  const own = rows.find((row) => row.due >= p.date);
+  if (own && own.due > p.date && left > 0) put(own, false);
   for (let i = rows.length - 1; i >= 0 && left > 0; i--) put(rows[i], true);
   // Anything still left (the case is over-paid) is not applied to any row and counts as no work.
   return out;

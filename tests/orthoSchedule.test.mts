@@ -99,7 +99,28 @@ const owner = () => [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(6000,
   eq(lifetime(part, "2026-02-11"), 30000, "lifetime work = total");
 }
 
-// --- 4. Opening "already paid before" ------------------------------------------------------------
+// --- 3b. Paying a few days early (ruling R8) ------------------------------------------------------
+{
+  const early = [pay(6000, "2026-01-05"), pay(2000, "2026-02-03")];
+  const s = orthoState(base, early, [], "2026-02-06");
+  eq(s.instalments[1].status, "paid", "early money pays this month's instalment...");
+  eq(s.instalments[12].status, "future", "...not the end of the plan");
+  eq(s.lateCount, 0, "paying two days early is not late");
+  eq(s.flagged, false, "not flagged");
+  eq(s.workByDay["2026-02-03"], undefined, "no work on the payment day");
+  eq(s.workByDay["2026-02-05"], 2000, "the work counts on its own due date, once");
+  eq(lifetime(s, "2026-02-06"), 30000, "lifetime work = total");
+
+  // More than this month's instalment, early: the rest comes off the end.
+  const more = orthoState(base, [pay(6000, "2026-01-05"), pay(4000, "2026-02-03")], [], "2026-02-06");
+  eq(more.instalments[1].status, "paid", "this month's instalment paid");
+  eq(more.instalments[12].status, "paid", "the extra 2000 pays the last instalment");
+  eq(more.workByDay["2026-02-03"], 2000, "only the extra is work on the payment day");
+  eq(more.workByDay["2026-02-05"], 2000, "this month's instalment is work on its date");
+  eq(lifetime(more, "2026-02-06"), 30000, "lifetime work = total");
+}
+
+// --- 4. Opening "already paid before"------------------------------------------------------------
 {
   const c = { ...base, openingPaid: 8000 };
   const s = orthoState(c, [], [], "2026-03-01");
@@ -126,6 +147,16 @@ const owner = () => [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(6000,
   eq(s.totalPaid, 14000, "totalPaid unchanged by a plan change");
   eq(s.remaining, 16000, "remaining unchanged by a plan change");
   eq(lifetime(s, "2026-03-05"), 30000, "lifetime work = total after the redraw");
+
+  // Opening figure + plan change: the identity still holds.
+  const o = { ...base, openingPaid: 8000, months: 6 };
+  const os = orthoState(o, [pay(2000, "2026-02-05"), pay(4000, "2026-03-05")], [], "2026-03-05");
+  eq(os.instalments.every((i) => i.paid <= i.amount), true, "opening + plan change: nothing over-paid");
+  eq(os.instalments.slice(0, 3).map((i) => i.status), ["paid", "paid", "paid"], "opening + plan change: down, 1, 2 paid");
+  eq(os.workByDay["2026-01-05"] ?? 0, 0, "opening + plan change: no work from the opening figure");
+  eq(os.workByDay["2026-02-05"], 2000, "opening + plan change: only the part the opening did not pay");
+  eq(os.totalPaid, 14000, "opening + plan change: totalPaid");
+  eq(lifetime(os, "2026-03-05"), 22000, "opening + plan change: lifetime work = total - openingPaid");
 }
 
 // --- 6. Payment order: date, then createdAtMs, then id ---------------------------------------------
@@ -157,6 +188,13 @@ const owner = () => [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(6000,
   eq(Object.keys(k.workByDay).every((d) => d <= "2026-04-10"), true, "keepOwed: no work after the stop date");
   eq(k.nextDue, null, "keepOwed: nothing still to fall due");
 
+  // keepOwed, then the patient pays some of what is owed after the stop.
+  const kp = orthoState(stop("keepOwed"), [...pays, pay(2000, "2026-05-01")], [], today);
+  eq(kp.workByDay, k.workByDay, "keepOwed: a payment after the stop changes no work day");
+  eq(kp.remaining, 2000, "keepOwed: remaining goes down by the payment");
+  eq(kp.lateAmount, 2000, "keepOwed: one instalment still late");
+  eq(kp.instalments[2].status, "paid", "keepOwed: the oldest owed instalment is paid first");
+
   // keepOwed after paying ahead: the ahead money covers what was owed, and work is cut back so it
   // never counts months that will not happen.
   const ka = orthoState(stop("keepOwed"), owner(), [], today);
@@ -183,6 +221,16 @@ const owner = () => [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(6000,
   eq(f2.instalments[f2.instalments.length - 1].status, "paid", "finalAmount: closing instalment paid");
   eq(sumWork(f2), 20000, "finalAmount: paying it adds no extra work");
 
+  // A kept instalment part-paid at the stop: its debt moves into the closing instalment.
+  const fp = orthoState(stop("finalAmount", { finalAmount: 15000 }), [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(1000, "2026-03-05")], [], today);
+  eq({ status: fp.instalments[2].status, paid: fp.instalments[2].paid }, { status: "dropped", paid: 1000 }, "finalAmount: the part-paid instalment is dropped, keeping what was paid");
+  eq(fp.instalments[3].status, "dropped", "finalAmount: the unpaid kept instalment is dropped too");
+  eq(fp.instalments[fp.instalments.length - 1].amount, 6000, "finalAmount: closing instalment = 15000 - 9000");
+  eq(fp.remaining, 6000, "finalAmount: remaining = 15000 - 9000");
+  eq(fp.lateAmount, 6000, "finalAmount: late counts the debt once");
+  eq(fp.lateCount, 1, "finalAmount: only the closing instalment is late");
+  eq(sumWork(fp), 15000, "finalAmount: lifetime work = finalAmount");
+
   const fo = orthoState({ ...stop("finalAmount", { finalAmount: 20000 }), openingPaid: 8000 }, [pay(2000, "2026-03-05")], [], today);
   eq(sumWork(fo), 12000, "finalAmount with an opening figure: 20000 - 8000");
   eq(fo.remaining, 10000, "finalAmount with an opening figure: 20000 - 10000");
@@ -201,6 +249,7 @@ const owner = () => [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(6000,
 {
   eq(allocateNext(base, [], 10000, "2026-02-05"), { toDown: 6000, toInstalments: 4000, ahead: 2000 }, "down + instalment 1 + 2000 ahead");
   eq(allocateNext(base, [pay(6000, "2026-01-05"), pay(2000, "2026-02-05")], 6000, "2026-03-05"), { toDown: 0, toInstalments: 6000, ahead: 4000 }, "the owner's third payment");
+  eq(allocateNext(base, [pay(6000, "2026-01-05")], 4000, "2026-02-03"), { toDown: 0, toInstalments: 4000, ahead: 2000 }, "paid early: this month's 2000 is not ahead, the rest is");
   eq(allocateNext(base, [], 3000, "2026-01-05"), { toDown: 3000, toInstalments: 0, ahead: 0 }, "a part down payment");
 }
 
