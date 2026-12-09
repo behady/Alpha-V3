@@ -15,6 +15,7 @@ import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import { logActivity } from "@/lib/logger";
 import { patientMatchesSearch } from "@/lib/flexibleSearch";
+import { patientCostPaid } from "@/lib/patientLedgerBalance";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { allocationMessage, allocationMessageAr, checkAllocation } from "@/lib/paymentAllocation";
@@ -134,10 +135,8 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
             setUnpaidProcedures(procedures);
 
             // Calculate global stats
-            const totalOwed = all.filter((row) => row.type === "procedure").reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
-            const totalPaid = all.filter((row) => row.type === "payment").reduce((sum, row) => sum + (Number(row.paid) || 0), 0);
-            const balance = totalOwed - totalPaid;
-            setPatientStats({ totalOwed, totalPaid, balance });
+            // Ortho rows are left out: an ortho payment is not money paid on this account.
+            setPatientStats(patientCostPaid(all));
 
             if (procedures.length === 0) setSelectedProcedure(GENERAL_PAYMENT);
             

@@ -1,6 +1,6 @@
 "use client";
 import { patientAvatarPath, patientMediaPath } from "@/lib/storagePaths";
-import { insurerOutstanding } from "@/lib/ledgerInsurer";
+import { patientHeaderTotals } from "@/lib/patientLedgerBalance";
 
 import { deleteRecord, isOrphanWarning, RecycleBinError } from "@/lib/recycleBinApi";
 import { describeLinked } from "@/lib/recycleBin";
@@ -510,31 +510,18 @@ export default function PatientProfile() {
 
     const q = query(getClinicCollection("ledger"), where("patientId", "==", id));
     const unsubLedger = onSnapshot(q, (snap) => {
-        let tCost = 0;
-        let tPaid = 0;
-        let sDone = 0;
+        const allTrans: any[] = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         // What an insurer (or a company such as GASCO) still owes on its rows is the clinic's
         // receivable from them, not this patient's debt: the same rule as the Finance tab below.
-        let awaitingInsurer = 0;
-        const allTrans: any[] = [];
-
-        snap.docs.forEach(doc => {
-            const d = doc.data();
-            allTrans.push({ id: doc.id, ...d });
-            if (d.type === 'procedure') {
-                tCost += (Number(d.cost) || 0);
-                awaitingInsurer += insurerOutstanding(d);
-                sDone++;
-            }
-            if (d.type === 'payment') tPaid += (Number(d.paid) || 0);
-        });
+        // Ortho rows are left out of the figures: they belong to the ortho case.
+        const totals = patientHeaderTotals(allTrans);
 
         allTrans.sort((a: any, b: any) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
         
-        setTotalBilled(tCost);
-        setTotalPaid(tPaid);
-        setServicesDone(sDone);
-        setBalance(tCost - tPaid - awaitingInsurer);
+        setTotalBilled(totals.billed);
+        setTotalPaid(totals.paid);
+        setServicesDone(totals.servicesDone);
+        setBalance(totals.balance);
         setRecentTransactions(allTrans.slice(0, 5)); 
     });
 

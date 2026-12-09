@@ -28,7 +28,7 @@ import { planStats, type PlanStatus } from "@/lib/reports/plansStats";
 import { whatsappStats } from "@/lib/reports/whatsappStats";
 import { cashflow, compareExpenseCategories, expenseMatrix, incomeSources, INCOME_LABELS_AR, INCOME_LABELS_EN, type SourceGroup } from "@/lib/reports/financeStats";
 import { adStats } from "@/lib/reports/adStats";
-import { doctorLabel, partitionRows, rollupPatients, rowDate, type PatientRollup, type ReportLedgerRow, type ReportPatient } from "@/lib/reportPatients";
+import { doctorLabel, partitionRows, rollupOwed, rollupPatients, rowDate, type PatientRollup, type ReportLedgerRow, type ReportPatient } from "@/lib/reportPatients";
 import { attributeService, buildProcedureIndex, type AttributableRow } from "@/lib/serviceAttribution";
 import { buildPayerReport, type LedgerRowLite } from "@/lib/payerReport";
 import { PRIVATE_PAYER_ID, isInsurerFormat, type Payer } from "@/lib/payers";
@@ -145,7 +145,8 @@ function patientTable(title: string, rows: PatientRollup[], isAr: boolean, note?
       services: r.services.join(" + ") || "—",
       doctors: r.doctors.join(", ") || "—",
       paid: r.paid,
-      owed: r.charged > r.paid ? r.charged - r.paid : 0,
+      // Ortho money is cash (it stays in Paid) but settles no treatment, so it never lowers Owed.
+      owed: rollupOwed(r),
     })),
     total: { name: `${rows.length}`, paid: rows.reduce((s, r) => s + r.paid, 0) },
   };

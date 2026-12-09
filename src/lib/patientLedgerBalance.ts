@@ -1,4 +1,4 @@
-import { patientPortion } from "@/lib/ledgerInsurer";
+import { insurerOutstanding, patientPortion } from "@/lib/ledgerInsurer";
 import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 /**
@@ -78,4 +78,47 @@ export function patientLedgerSummary(rows: readonly Record<string, unknown>[]): 
     balance: billed - paid,
     recentRows: out.slice(0, 8),
   };
+}
+
+/**
+ * The patient file header: billed, paid, treatments done, what insurers still owe, and the
+ * balance (billed − paid − awaiting insurer). The page's own arithmetic, moved here so it can be
+ * tested. Ortho rows are left out: they belong to the ortho case.
+ */
+export function patientHeaderTotals(rows: readonly Record<string, unknown>[]): {
+  billed: number;
+  paid: number;
+  servicesDone: number;
+  awaitingInsurer: number;
+  balance: number;
+} {
+  let billed = 0;
+  let paid = 0;
+  let servicesDone = 0;
+  let awaitingInsurer = 0;
+  for (const d of rows) {
+    if (isOrthoRow(d)) continue;
+    if (d.type === "procedure") {
+      billed += Number(d.cost) || 0;
+      awaitingInsurer += insurerOutstanding(d);
+      servicesDone++;
+    }
+    if (d.type === "payment") paid += Number(d.paid) || 0;
+  }
+  return { billed, paid, servicesDone, awaitingInsurer, balance: billed - paid - awaitingInsurer };
+}
+
+/**
+ * Plain billed − paid over the patient's rows (procedure `cost`, payment `paid`), as the payment
+ * pop-up and the WhatsApp chat side panel show it. Ortho rows are left out.
+ */
+export function patientCostPaid(rows: readonly Record<string, unknown>[]): { totalOwed: number; totalPaid: number; balance: number } {
+  let totalOwed = 0;
+  let totalPaid = 0;
+  for (const d of rows) {
+    if (isOrthoRow(d)) continue;
+    if (d.type === "procedure") totalOwed += Number(d.cost) || 0;
+    if (d.type === "payment") totalPaid += Number(d.paid) || 0;
+  }
+  return { totalOwed, totalPaid, balance: totalOwed - totalPaid };
 }

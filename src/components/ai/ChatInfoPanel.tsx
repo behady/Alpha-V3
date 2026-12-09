@@ -7,6 +7,7 @@ import { CalendarPlus, Loader2, Plus, StickyNote, Tag, UserRound, Wallet, X } fr
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
+import { patientCostPaid } from "@/lib/patientLedgerBalance";
 
 /**
  * The patient, beside the conversation.
@@ -121,16 +122,8 @@ export default function ChatInfoPanel({ chat, isAr, onClose }: { chat: InfoChat;
     // Same arithmetic as the patient page: procedures billed minus payments taken.
     const unsubL = onSnapshot(
       query(getClinicCollection("ledger"), where("patientId", "==", chat.patientId)),
-      (snap) => {
-        let cost = 0;
-        let paid = 0;
-        for (const d of snap.docs) {
-          const r = d.data() as Record<string, unknown>;
-          if (r.type === "procedure") cost += Number(r.cost) || 0;
-          if (r.type === "payment") paid += Number(r.paid) || 0;
-        }
-        setBalance(cost - paid);
-      },
+      // Ortho rows are left out: an ortho payment is not money paid on this balance.
+      (snap) => setBalance(patientCostPaid(snap.docs.map((d) => d.data() as Record<string, unknown>)).balance),
       () => setBalance(0)
     );
     return () => {

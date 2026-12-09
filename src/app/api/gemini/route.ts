@@ -1,6 +1,7 @@
 import { reportServerError } from "@/lib/server/reportError";
 // src/app/api/gemini/route.ts
 import { NextResponse } from "next/server";
+import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
 import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
@@ -2288,7 +2289,8 @@ export async function POST(req: Request) {
                    adminClinicCollection(clinicId, "ledger").where("patientId", "==", auditPatientId).get(),
                    adminClinicCollection(clinicId, "clinical_notes").where("patientId", "==", auditPatientId).get(),
                 ]);
-                const rows = ledgerSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+                // Ortho rows belong to the ortho case, as on the Finance tab: neither listed nor counted.
+                const rows = withoutOrthoRows(ledgerSnap.docs.map((d: any) => ({ id: d.id, ...d.data() })));
                 const notes = notesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
                 const num = (v: any) => Number(v ?? 0) || 0;
 

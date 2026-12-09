@@ -23,6 +23,9 @@ import type { LedgerRow } from "../src/lib/automation/briefing/data";
 import { dossierMoney } from "../src/lib/bot/patientDossier";
 import { buildPatientFile } from "../src/lib/sara/patientFile";
 import { creditSuggestions } from "../src/lib/creditSuggestions";
+import { patientCostPaid, patientHeaderTotals } from "../src/lib/patientLedgerBalance";
+import { buildPaymentReceiptPayload, statementRowsAndTotals, type ReceiptLedgerTransaction } from "../src/lib/receiptRender";
+import { rollupOwed, rollupPatients } from "../src/lib/reportPatients";
 
 let checks = 0;
 function eq<T>(actual: T, expected: T, message: string) {
@@ -176,6 +179,55 @@ const P1_NORMAL = NORMAL.filter((r) => r.patientId === "P1");
   // Both screens drop ortho rows as they load, with this filter; everything they show is worked out
   // from what is left.
   eq(withoutOrthoRows(P1_ROWS), P1_NORMAL, "the screens' filter leaves exactly the normal rows");
+}
+
+// --- Fix round 1: the patient file header, the payment pop-up, the chat side panel ---------------
+{
+  const h = patientHeaderTotals(P1_ROWS);
+  eq([h.billed, h.paid, h.servicesDone, h.balance], [1000, 400, 1, 600], "patient file header: billed 1000, paid 400, 1 treatment, balance 600");
+  eq(h, patientHeaderTotals(P1_NORMAL), "patient file header: identical without ortho rows");
+  // The pop-up (QuickPaymentModal) and the WhatsApp chat side panel (ChatInfoPanel) share this sum.
+  eq(patientCostPaid(P1_ROWS), { totalOwed: 1000, totalPaid: 400, balance: 600 }, "payment pop-up / chat panel: 1000 − 400 = 600");
+  eq(patientCostPaid(P1_ROWS), patientCostPaid(P1_NORMAL), "payment pop-up / chat panel: identical without ortho rows");
+}
+
+// --- Fix round 1: receipts (ruling R13) ---------------------------------------------------------
+{
+  const asReceipt = (r: Record<string, unknown>): ReceiptLedgerTransaction => ({
+    id: String(r.id), date: String(r.date), description: String(r.description || ""), type: String(r.type),
+    cost: Number(r.cost) || 0, paid: Number(r.paid) || 0, method: typeof r.method === "string" ? r.method : undefined,
+    procedureId: typeof r.procedureId === "string" ? r.procedureId : null,
+    orthoCaseId: typeof r.orthoCaseId === "string" ? r.orthoCaseId : null,
+  });
+  // The ortho payment dated BEFORE the crown payment, so the crown receipt's balance-after would see it.
+  const early = P1_ROWS.map((r) => (r.id === "op1" ? { ...r, date: "2026-05-20" } : r)).map(asReceipt);
+  const normal = P1_NORMAL.map(asReceipt);
+
+  const st = statementRowsAndTotals(early);
+  eq(st.totals, { totalTreatment: 1000, totalPaid: 400, balance: 600 }, "statement: 1000 − 400 = 600");
+  eq(st.rows.map((r) => r.id), ["pr1", "pay1"], "statement: ortho rows are not listed");
+  eq(st, statementRowsAndTotals(normal), "statement: identical without ortho rows");
+
+  const base = { clinicName: "C", clinicPhone: "", clinicAddress: "", patientName: "Ali", patientPhone: "", patientId: "P1" };
+  const strip = (p: ReturnType<typeof buildPaymentReceiptPayload>) => (p ? { ...p, printedAtIso: "" } : p);
+  const rc = buildPaymentReceiptPayload({ ...base, paymentId: "pay1", transactions: early });
+  eq([rc?.totalTreatment, rc?.totalPaid, rc?.balance], [1000, 400, 600], "payment receipt: balance after the crown payment is 600");
+  eq(strip(rc), strip(buildPaymentReceiptPayload({ ...base, paymentId: "pay1", transactions: normal })), "payment receipt: identical without ortho rows");
+  eq(buildPaymentReceiptPayload({ ...base, paymentId: "op1", transactions: early })?.payment?.ledgerId, "op1", "an ortho payment is still found by id (Task 8 prints its receipt)");
+}
+
+// --- Fix round 1: the reports' patients-seen table (Owed column) --------------------------------
+{
+  const procs = WITH.filter((r) => r.type === "procedure") as never[];
+  const others = WITH.filter((r) => r.type !== "procedure") as never[];
+  const withRoll = rollupPatients(procs, others).find((r) => r.patientId === "P1")!;
+  eq(withRoll.paid, 6400, "patients-seen Paid stays cash: the ortho payment counts (the ortho work row does not)");
+  eq(withRoll.orthoPaid, 6000, "the ortho part of Paid is carried");
+  eq(rollupOwed(withRoll), 600, "patients-seen Owed: 600, not 0");
+  const normalRolls = rollupPatients(NORMAL.filter((r) => r.type === "procedure") as never[], NORMAL.filter((r) => r.type !== "procedure") as never[]);
+  const normalRoll = normalRolls.find((r) => r.patientId === "P1")!;
+  eq("orthoPaid" in normalRoll, false, "a patient with no ortho money gets the same rollup shape as before");
+  eq(rollupOwed(normalRoll), rollupOwed(withRoll), "patients-seen Owed: identical without ortho rows");
 }
 
 console.log(`orthoDebtReaders: ${checks} checks passed`);

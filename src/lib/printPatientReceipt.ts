@@ -4,11 +4,11 @@ import {
   buildDentalReceiptPayloadFromLedger,
   buildPaymentReceiptPayload,
   downloadDentalReceiptPdf,
+  statementRowsAndTotals,
   type ReceiptLedgerTransaction,
 } from "@/lib/receiptPdfHtml";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import { LOCATIONS_DOC, parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
-import { patientPortion } from "@/lib/ledgerInsurer";
 
 function patientAgeSex(
   dateOfBirth?: string,
@@ -109,6 +109,8 @@ async function loadReceiptContext(
         receiptNumber: typeof data.receiptNumber === "string" ? data.receiptNumber : null,
         insurerCovered: typeof data.insurerCovered === "number" ? data.insurerCovered : null,
         insurerPaidAt: typeof data.insurerPaidAt === "string" ? data.insurerPaidAt : null,
+        // Carried so the balances can leave ortho rows out (an ortho payment is still found by id).
+        orthoCaseId: typeof data.orthoCaseId === "string" && data.orthoCaseId.trim() ? data.orthoCaseId : null,
         addedBy:
           typeof data.receivedBy === "string"
             ? data.receivedBy
@@ -176,7 +178,10 @@ export async function printPatientReceipt(
 
   if (!ctx.patientExists) return notFound(language);
 
-  if (ctx.rows.length === 0) {
+  // Ortho rows belong to the ortho case: they are neither listed nor counted on this statement.
+  const statement = statementRowsAndTotals(ctx.rows);
+
+  if (statement.rows.length === 0) {
     return {
       ok: false,
       reason: "no_records",
@@ -187,16 +192,12 @@ export async function printPatientReceipt(
     };
   }
 
-  // The patient's part: an insurance approval's unpaid insurer part is not the patient's balance.
-  const totalTreatment = ctx.rows.reduce((s, t) => s + (t.type === "procedure" ? patientPortion(t) : 0), 0);
-  const totalPaid = ctx.rows.reduce((s, t) => s + (t.type === "payment" ? t.paid : 0), 0);
-
   const payload = buildDentalReceiptPayloadFromLedger({
     ...ctx.clinic,
     ...ctx.patient,
     patientId,
-    transactions: ctx.rows,
-    totals: { totalTreatment, totalPaid, balance: totalTreatment - totalPaid },
+    transactions: statement.rows,
+    totals: statement.totals,
   });
 
   await downloadDentalReceiptPdf(payload, settings);

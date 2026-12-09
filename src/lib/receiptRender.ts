@@ -2,6 +2,7 @@ import { parseLedgerProcedureDescription } from "@/lib/ledgerProcedureParse";
 import type { ClinicLogoAsset } from "@/lib/clinicLogo";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import { patientPortion } from "@/lib/ledgerInsurer";
+import { isOrthoRow, withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
 import {
   DEFAULT_RECEIPT_SETTINGS,
   etaBlockReady,
@@ -828,7 +829,24 @@ export type ReceiptLedgerTransaction = {
   /** On a treatment from an insurance approval: the insurer's approved part, and when it paid. */
   insurerCovered?: number | null;
   insurerPaidAt?: string | null;
+  /** Set on ortho rows only. They stay findable by id, but never count in this account's balance. */
+  orthoCaseId?: string | null;
 };
+
+/**
+ * The whole-account statement's rows and figures. Ortho rows are left out of both: they belong
+ * to the ortho case, and an ortho payment would otherwise read as money paid on this account.
+ */
+export function statementRowsAndTotals(rows: readonly ReceiptLedgerTransaction[]): {
+  rows: ReceiptLedgerTransaction[];
+  totals: { totalTreatment: number; totalPaid: number; balance: number };
+} {
+  const kept = withoutOrthoRows(rows);
+  // The patient's part: an insurance approval's unpaid insurer part is not the patient's balance.
+  const totalTreatment = kept.reduce((s, t) => s + (t.type === "procedure" ? patientPortion(t) : 0), 0);
+  const totalPaid = kept.reduce((s, t) => s + (t.type === "payment" ? t.paid : 0), 0);
+  return { rows: kept, totals: { totalTreatment, totalPaid, balance: totalTreatment - totalPaid } };
+}
 
 export function buildDentalReceiptPayloadFromLedger(options: {
   clinicName: string;
@@ -972,11 +990,13 @@ export function buildPaymentReceiptPayload(options: {
 
   // The account balance AFTER this payment: every charge, minus every payment up to and
   // including this one. Later payments do not belong on a receipt dated before them.
+  // Ortho rows are left out: they belong to the ortho case, not this account's balance.
   const upToHere = active.filter(
     (t) =>
-      t.type === "procedure" ||
+      !isOrthoRow(t) &&
+      (t.type === "procedure" ||
       (t.type === "payment" &&
-        ((t.date || "") < (payment.date || "") || ((t.date || "") === (payment.date || "") && t.id <= payment.id)))
+        ((t.date || "") < (payment.date || "") || ((t.date || "") === (payment.date || "") && t.id <= payment.id))))
   );
   // The patient's part of each treatment: the insurer's unpaid part of an approval's treatment is
   // the insurer's to pay, not a balance on the patient's receipt.

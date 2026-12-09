@@ -22,6 +22,7 @@
 
 import { ledgerCashValue } from "@/lib/reportHelpers";
 import { serviceLabel } from "@/lib/caseSheet";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 export type ReportLedgerRow = Record<string, unknown>;
 
@@ -46,6 +47,9 @@ export type PatientRollup = {
   charged: number;
   /** Cash received, off payment and income rows. */
   paid: number;
+  /** The part of `paid` that is ortho money (present only when there is some). It settles no
+   * treatment, so it never lowers what the patient owes on them. */
+  orthoPaid?: number;
 };
 
 function text(raw: unknown): string {
@@ -97,6 +101,12 @@ export interface RollupOptions {
  * ledger still appears — without a link, because there is no file to link to. Sorted by money,
  * then by how much was done, then by name: the people the figure is mostly made of come first.
  */
+/** What a rolled-up patient still owes on treatments: charged less paid, ortho money left out. */
+export function rollupOwed(r: Pick<PatientRollup, "charged" | "paid" | "orthoPaid">): number {
+  const paidOnTreatments = r.paid - (r.orthoPaid || 0);
+  return r.charged > paidOnTreatments ? r.charged - paidOnTreatments : 0;
+}
+
 export function rollupPatients(
   procedures: readonly ReportLedgerRow[],
   payments: readonly ReportLedgerRow[],
@@ -128,6 +138,7 @@ export function rollupPatients(
         doctors: [],
         charged: 0,
         paid: 0,
+        orthoPaid: 0,
         days: new Set(),
         serviceSet: new Set(),
         doctorSet: new Set(),
@@ -166,8 +177,12 @@ export function rollupPatients(
   for (const row of payments) {
     const type = text(row.type);
     if (type === "expense") continue;
+    // Never-stored ortho work is work done, not cash.
+    if (type === "orthoWork") continue;
     const line = bucket(row);
-    line.paid += ledgerCashValue(row);
+    const cash = ledgerCashValue(row);
+    line.paid += cash;
+    if (isOrthoRow(row)) line.orthoPaid = (line.orthoPaid || 0) + cash;
   }
 
   return Array.from(acc.values())
@@ -185,6 +200,7 @@ export function rollupPatients(
         doctors: line.doctors,
         charged: Number(line.charged.toFixed(2)),
         paid: Number(line.paid.toFixed(2)),
+        ...(line.orthoPaid ? { orthoPaid: Number(line.orthoPaid.toFixed(2)) } : {}),
       };
     })
     .sort(
