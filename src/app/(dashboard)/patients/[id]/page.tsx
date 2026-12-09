@@ -250,13 +250,14 @@ export default function PatientProfile() {
   // A hidden tab stays hidden: the overview's "full ledger" button and a ?tab=finance link used
   // to land on it anyway. Adjusted during render, not in an effect.
   if ((!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance")) setActiveTab(canViewClinical ? "clinical" : "overview");
-  if ((!moneyOk || chair) && activeTab === "ortho") setActiveTab(canViewClinical ? "clinical" : "overview");
+  if (!moneyOk && activeTab === "ortho") setActiveTab(canViewClinical ? "clinical" : "overview");
   /**
    * Ortho instalment cases (money): the clinic's switch is on and this person may see patient money
-   * (moneyOk, the same check as the Finance tab). Never in chair mode even with "See patient money":
-   * the case card has money actions and no read-only view, so it stays a desk tab.
+   * (moneyOk, the same check as the Finance tab). Chair mode too, for a dentist with "See patient
+   * money" (owner, 2026-12-09, overturning R32): the case card's buttons keep their own permission
+   * checks, so a dentist without finance.add / ortho.manage sees the case and no money buttons.
    */
-  const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && moneyOk && !chair;
+  const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && moneyOk;
   // ?tab=ortho on a clinic without the switch lands on the default tab, not an empty page. Waits
   // for the clinic, so a deep link is not thrown away before the switch is known.
   if (activeTab === "ortho" && clinic && !canViewOrthoMoney) setActiveTab(canViewClinical ? "clinical" : "overview");
@@ -1956,7 +1957,12 @@ export default function PatientProfile() {
           {/* --- FINANCE TAB --- */}
           {activeTab === "finance" && (
             <div className="animate-in fade-in duration-300 mt-6">
-                <PatientFinance patientId={id} readOnly={chair} />
+                <PatientFinance
+                  patientId={id}
+                  readOnly={chair}
+                  showOrtho={canViewOrthoMoney}
+                  onOpenOrtho={canViewOrthoMoney ? () => selectTab("ortho") : undefined}
+                />
             </div>
           )}
 

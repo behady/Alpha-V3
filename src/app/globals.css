@@ -68,6 +68,14 @@
   --info:             #1D4FD8;
   --info-tint:        #EFF6FF;
 
+  /* Ortho (braces instalments). A quiet cool surface with a firmer edge of the
+     same hue, so a patient's ortho case reads as its own account wherever it
+     sits beside the normal one (Money tab, Ortho tab, printed statement).
+     A surface colour, not a text colour: type on it stays --ink. */
+  --ortho:            #2C5F8F;
+  --ortho-tint:       #EFF4FA;
+  --ortho-line:       #BFD0E6;
+
   /* The four settings groups. A solid tile under a white glyph, and nothing else —
      chrome stays achromatic, so colour only ever names a destination. */
   --tone-personal:      #6B4FBB;
@@ -112,6 +120,9 @@
   --color-danger-tint:    var(--danger-tint);
   --color-info:           var(--info);
   --color-info-tint:      var(--info-tint);
+  --color-ortho:          var(--ortho);
+  --color-ortho-tint:     var(--ortho-tint);
+  --color-ortho-line:     var(--ortho-line);
 
   --color-tone-personal:      var(--tone-personal);
   --color-tone-clinic:        var(--tone-clinic);

@@ -34,7 +34,7 @@ import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import OrthoStartForm, { NoOrthoPayNote, type OrthoDoctor } from "./OrthoStartForm";
 import OrthoStopDialog, { stopEndingTitle } from "./OrthoStopDialog";
 import { ChangePlanPanel, EditPaymentPanel, LabBillPanel, MoveDoctorPanel, TakePaymentPanel } from "./OrthoActionPanels";
-import { InstalmentTable, errorText, fmtDay, fmtMoney } from "./orthoUi";
+import { InstalmentTable, ORTHO_SURFACE, errorText, fmtDay, fmtMoney } from "./orthoUi";
 
 type CaseRow = OrthoCase & { finishedAt?: string; createdMs: number };
 type Open = "start" | "pay" | "lab" | "plan" | "move" | "stop" | null;
@@ -258,6 +258,8 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
   }
 
   const active = c.status === "active";
+  // A case may start on a later day (owner, 2026-12-09): it shows "Starts on" until then.
+  const notStarted = c.startDate > today;
   // A stopped case that still owes money (kept owed, or a final amount) can still take it.
   const canPay = canAdd && state.remaining > 0.005 && (active || (c.status === "stopped" && c.stop?.ending !== "refund"));
   const doctor = doctorOf(c.doctorId);
@@ -279,7 +281,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
   return (
     <div className="space-y-6">
       {/* --- the case ------------------------------------------------------------------------- */}
-      <section className="rounded-[1.5rem] border border-line bg-surface p-5 md:p-6">
+      <section className={`rounded-[1.5rem] p-5 md:p-6 ${ORTHO_SURFACE}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -287,7 +289,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
               <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusPill.cls}`}>{statusPill.text}</span>
             </div>
             <p className="mt-1 text-sm text-ink-body">
-              {c.doctorName || "—"} · {ar ? "بدأت" : "started"} {fmtDay(c.startDate, ar)} · {c.months} {ar ? "شهر" : "months"}
+              {c.doctorName || "—"} · {notStarted ? (ar ? "هتبدأ" : "starts on") : ar ? "بدأت" : "started"} {fmtDay(c.startDate, ar)} · {c.months} {ar ? "شهر" : "months"}
             </p>
           </div>
           {startButton}
@@ -303,6 +305,13 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
             sub={state.nextDue ? fmtDay(state.nextDue.date, ar) : undefined}
           />
         </dl>
+
+        {notStarted && active && (
+          <p className="mt-4 flex items-center gap-2 rounded-xl border border-ortho-line bg-surface px-4 py-3 text-[15px] font-bold text-ink">
+            <CalendarClock size={18} className="shrink-0 text-ortho" />
+            {ar ? `الحالة هتبدأ يوم ${fmtDay(c.startDate, ar)}` : `Starts on ${fmtDay(c.startDate, ar)}`}
+          </p>
+        )}
 
         {state.lateCount > 0 && (
           <div className="mt-4 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger-tint px-4 py-3 text-[15px] font-bold text-danger">
@@ -484,7 +493,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
 
 function Tile({ label, value, sub, strong }: { label: string; value: string; sub?: string; strong?: boolean }) {
   return (
-    <div className={`rounded-2xl border px-4 py-3 ${strong ? "border-ink-slab/15 bg-surface-accent" : "border-line bg-surface-subtle"}`}>
+    <div className={`rounded-2xl border px-4 py-3 ${strong ? "border-ink-slab/15 bg-surface-accent" : "border-ortho-line/70 bg-surface"}`}>
       <dt className="text-xs font-bold text-ink-muted">{label}</dt>
       <dd className="mt-1 font-figure text-lg font-black text-ink">{value}</dd>
       {sub && <dd className="text-sm text-ink-body">{sub}</dd>}

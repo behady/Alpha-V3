@@ -59,6 +59,12 @@ import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { creditSuggestions, type CreditRow } from "@/lib/creditSuggestions";
 import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
+import { hasFeature } from "@/lib/subscriptions";
+import { localYmd } from "@/lib/clinicDate";
+import { mainOrthoSummary, patientOrthoSummaries, type PatientOrthoSummary } from "@/lib/ortho/patientSummary";
+import { orthoStatementBlock } from "@/lib/ortho/receiptLines";
+import OrthoMoneyCard from "@/components/ortho/OrthoMoneyCard";
+import { usePatientOrthoCases } from "@/components/ortho/usePatientOrthoCases";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
 import StatementFilterBar from "@/components/finance/StatementFilterBar";
 import { NO_FILTER, applyStatementFilter, isFilterActive, servicesInRange, togglePicked, type StatementFilter } from "@/lib/statementFilter";
@@ -68,7 +74,9 @@ function formatWhatsAppLedgerMessage(
   totalTreatment: number,
   totalPaid: number,
   balance: number,
-  ledgerItems: LedgerItem[]
+  ledgerItems: LedgerItem[],
+  /** The patient's ortho case, sent as its own short part (never added into the figures above). */
+  ortho?: PatientOrthoSummary | null
 ): string {
   const toArDigits = (val: string | number): string => {
     const arabicNumbers = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
@@ -85,6 +93,17 @@ function formatWhatsAppLedgerMessage(
   message += `💰 إجمالي العلاج: ${toArDigits(totalTreatment.toLocaleString("en-US"))} ج.م\n`;
   message += `💵 إجمالي المدفوع: ${toArDigits(totalPaid.toLocaleString("en-US"))} ج.م\n`;
   message += `❗ المتبقي المطلوب: ${toArDigits(balance.toLocaleString("en-US"))} ج.م\n\n`;
+
+  if (ortho) {
+    const egp = (n: number) => `${toArDigits(n.toLocaleString("en-US"))} ج.م`;
+    message += `🦷 التقويم (حساب لوحده):\n`;
+    message += `إجمالي الحالة: ${egp(ortho.total)}\n`;
+    message += `اتدفع: ${egp(ortho.totalPaid)}\n`;
+    message += `الباقي: ${ortho.remaining > 0.005 ? egp(ortho.remaining) : "خالص"}\n`;
+    if (ortho.nextDue) message += `القسط الجاي: ${toArDigits(ortho.nextDue.date)} - ${egp(ortho.nextDue.amount)}\n`;
+    if (ortho.lateAmount > 0.005) message += `متأخر: ${egp(ortho.lateAmount)}\n`;
+    message += `\n`;
+  }
 
   message += `آخر التفاصيل 📋:\n`;
 
@@ -196,7 +215,17 @@ function insurerOf(row: { payerId?: string | null; payerName?: string | null }):
  * The patient's Money tab. `readOnly` (a dentist in chair mode holding "See patient money") shows
  * the totals, the statement and the rows, and nothing that writes, sends or changes them.
  */
-export default function PatientFinance({ patientId, readOnly = false }: { patientId: string; readOnly?: boolean }) {
+export default function PatientFinance({ patientId, readOnly = false, showOrtho = false, onOpenOrtho }: {
+  patientId: string;
+  readOnly?: boolean;
+  /**
+   * The patient page says this person may see the ortho case (the clinic's ortho add-on is on and
+   * they may see patient money). Then the case shows as its own card above the account.
+   */
+  showOrtho?: boolean;
+  /** Opens the patient page's Ortho tab. */
+  onOpenOrtho?: () => void;
+}) {
   const { showToast, confirm } = useUI();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
   // The file shows the whole account; with two or more branches each row says which one took it.
@@ -240,6 +269,8 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
   const hasDeleteAccess = !readOnly && (isAdmin || user?.permissions?.includes("finance.delete"));
   
   const [transactions, setTransactions] = useState<LedgerItem[]>([]);
+  /** The patient's ortho rows as stored, for the ortho card only (never the account's figures). */
+  const [orthoRows, setOrthoRows] = useState<Record<string, unknown>[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]); // NEW: Store doctors for commissions
   const [servicesList, setServicesList] = useState<EditorService[]>([]);
   const [addingTreatment, setAddingTreatment] = useState(false);
@@ -421,7 +452,9 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
     const unsub = onSnapshot(q, (snap) => {
       // Ortho rows belong to the ortho case (its own card), never to this account: an ortho payment
       // here would read as money paid in advance and cancel the patient's debts on normal treatments.
-      const data = withoutOrthoRows(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as LedgerItem)));
+      const all = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as LedgerItem));
+      setOrthoRows(all.filter((r) => typeof (r as unknown as Record<string, unknown>).orthoCaseId === "string") as unknown as Record<string, unknown>[]);
+      const data = withoutOrthoRows(all);
       data.sort((a, b) => {
           const dA = a.date || "";
           const dB = b.date || "";
@@ -498,6 +531,18 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
   const shown = filterOn
     ? { cost: filtered.totals.cost, paid: filtered.totals.paid, balance: filtered.totals.balance, awaiting: filtered.totals.awaitingInsurer }
     : { cost: totalCost, paid: totalPaid, balance, awaiting: awaitingInsurer };
+
+  // The ortho case (owner, 2026-12-09): its own card above the account, never in the boxes above.
+  // Read only with the clinic's ortho add-on on; the statement filter never applies to it.
+  const orthoOn = showOrtho && hasFeature(clinic, "orthoPlans");
+  const orthoCases = usePatientOrthoCases(patientId, orthoOn);
+  const orthoToday = localYmd();
+  const orthoSummaries = useMemo(
+    () => (orthoOn && orthoCases.length ? patientOrthoSummaries(orthoCases, orthoRows, orthoToday) : []),
+    [orthoOn, orthoCases, orthoRows, orthoToday],
+  );
+  /** The case the statement and the WhatsApp statement carry: the main one, else the newest. */
+  const orthoForStatement = orthoSummaries.length ? mainOrthoSummary(orthoSummaries) ?? orthoSummaries[0] : null;
 
   // The history list, grouped: each treatment with the payments that settle it, then payments that
   // settle nothing. The table (wide screens) and the cards (phones) both draw from this.
@@ -809,6 +854,9 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
         totalPaid: totalPaidPdf,
         balance: filterOn ? filtered.totals.balance : totalTreatmentPdf - totalPaidPdf,
       },
+      // The whole-account statement carries the ortho case as its own block; a filtered one (some
+      // services or dates) is about those only.
+      ...(!filterOn && orthoForStatement ? { ortho: orthoStatementBlock(orthoForStatement) } : {}),
     });
   };
 
@@ -822,7 +870,7 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
   const handlePrintPaymentReceipt = async (paymentId: string) => {
     setPrintingPaymentId(paymentId);
     try {
-      const result = await printPaymentReceipt(patientId, paymentId, { fallbackName: patientName, language });
+      const result = await printPaymentReceipt(patientId, paymentId, { fallbackName: patientName, language, orthoOn });
       if (!result.ok) showToast(result.message, "error");
     } finally {
       setPrintingPaymentId(null);
@@ -884,7 +932,8 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
         shown.cost,
         shown.paid,
         shown.balance,
-        shownTransactions
+        shownTransactions,
+        filterOn ? null : orthoForStatement
       );
       const res = await fetch("/api/whatsapp/send-patient-message", {
         method: "POST",
@@ -1022,6 +1071,18 @@ export default function PatientFinance({ patientId, readOnly = false }: { patien
       
       {/* 💻 SCREEN UI */}
       <div className="print:hidden space-y-6">
+        {orthoOn && orthoSummaries.length > 0 && (
+          <OrthoMoneyCard
+            patientId={patientId}
+            today={orthoToday}
+            cases={orthoCases}
+            summaries={orthoSummaries}
+            orthoRows={orthoRows}
+            staff={doctors}
+            readOnly={readOnly}
+            onOpenOrtho={onOpenOrtho}
+          />
+        )}
         <StatementFilterBar
           services={transactions}
           filter={statementFilter}

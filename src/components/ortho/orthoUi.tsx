@@ -10,6 +10,15 @@ import { X } from "lucide-react";
 import type { Instalment } from "@/lib/ortho/types";
 import { MoneyApiError } from "@/lib/moneyApi";
 
+/**
+ * The ortho surface: "this colour = ortho" wherever an ortho case shows (the Ortho tab's case card,
+ * the case card on the Money tab). Defined once; the colours are the --ortho tokens in globals.css.
+ */
+export const ORTHO_SURFACE = "border border-ortho-line bg-ortho-tint";
+
+/** The small "Ortho" label that heads an ortho surface (cool ink on the cool tint, never yellow). */
+export const ORTHO_LABEL = "inline-flex items-center rounded-full border border-ortho-line bg-surface px-3 py-1 text-xs font-black text-ortho";
+
 /** "6,000 EGP" / "6,000 ج.م" — whole pounds read best; pennies only when there are any. */
 export function fmtMoney(n: number, ar: boolean): string {
   const v = Math.round((Number(n) || 0) * 100) / 100;
