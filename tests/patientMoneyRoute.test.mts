@@ -93,6 +93,9 @@ const rows: Record<string, Record<string, unknown>> = {
   pay1: { type: "payment", patientId: "p1", date: "2026-11-10", description: "Payment", paid: 600, method: "Cash", createdAt: ts("2026-11-10T10:00:00Z") },
   pay0: { type: "payment", patientId: "p1", date: "2026-10-20", description: "Old payment", paid: 100, createdAt: ts("2026-10-20T10:00:00Z") },
   other: { type: "procedure", patientId: "p-else", date: "2026-11-11", description: "Someone else", cost: 9999 },
+  // An ortho case payment (Ortho module): not this account's money. Without the filter it reads as
+  // 3000 paid and turns the 500 owed into 2500 credit.
+  ortho1: { type: "payment", patientId: "p1", date: "2026-11-12", description: "Ortho payment", paid: 3000, method: "Cash", category: "Ortho Payment", orthoCaseId: "oc1", createdAt: ts("2026-11-12T10:00:00Z") },
 };
 for (const [id, r] of Object.entries(rows)) await db.doc(`clinics/C1/ledger/${id}`).set(r);
 // Same patient id in C2: must never be read for C1.
@@ -147,6 +150,13 @@ await check("a dentist with See patient money gets the Money tab's totals and ro
   assert.deepEqual(crown, { id: "t2", type: "procedure", date: "2026-11-10", description: "Crown", cost: 500, doctorName: "Dr. Rania", payerName: "MetLife" });
   const payment = a.rows.find((r: { id: string }) => r.id === "pay1");
   assert.deepEqual(payment, { id: "pay1", type: "payment", date: "2026-11-10", description: "Payment", paid: 600 });
+});
+
+await check("an ortho case payment is in neither the totals nor the rows", async () => {
+  const a = await (await call(RANIA, "clinicId=C1&patientId=p1")).json();
+  assert.equal(a.totals.paid, 700);
+  assert.equal(a.totals.balance, 500);
+  assert.equal(a.rows.some((r: { id: string }) => r.id === "ortho1"), false);
 });
 
 await check("an empty account is all zeros", async () => {

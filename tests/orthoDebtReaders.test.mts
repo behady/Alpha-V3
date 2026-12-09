@@ -26,6 +26,7 @@ import { creditSuggestions } from "../src/lib/creditSuggestions";
 import { patientCostPaid, patientHeaderTotals } from "../src/lib/patientLedgerBalance";
 import { buildPaymentReceiptPayload, statementRowsAndTotals, type ReceiptLedgerTransaction } from "../src/lib/receiptRender";
 import { rollupOwed, rollupPatients } from "../src/lib/reportPatients";
+import { patientMoneyTotals } from "../src/lib/patientMoneyTotals";
 
 let checks = 0;
 function eq<T>(actual: T, expected: T, message: string) {
@@ -234,6 +235,14 @@ const P1_NORMAL = NORMAL.filter((r) => r.patientId === "P1");
   eq(rollupOwed({ charged: 500, paid: 700 }), 0, "an overpaid patient owes nothing, never a negative Owed");
   // PatientDrilldown.tsx shows −rollupOwed(r) under Paid whenever it is above zero (both the phone
   // card and the table row): the same function the PDF table uses, covered by the checks above.
+}
+
+// --- Merge of main: the Money tab / dentist app totals (lib/patientMoneyTotals) ------------------
+{
+  const t = patientMoneyTotals(P1_ROWS as never);
+  eq(t, { cost: 1000, paid: 400, awaitingInsurer: 0, balance: 600 }, "patientMoneyTotals: P1 owes 600, the ortho payment is not credit");
+  eq(t, patientMoneyTotals(P1_NORMAL as never), "patientMoneyTotals: identical without ortho rows");
+  eq(patientMoneyTotals(ORTHO as never), { cost: 0, paid: 0, awaitingInsurer: 0, balance: 0 }, "patientMoneyTotals: ortho rows alone are no money at all");
 }
 
 console.log(`orthoDebtReaders: ${checks} checks passed`);

@@ -4,6 +4,7 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { seesPatientMoney } from "@/lib/permissions";
 import { patientMoneyTotals, type LedgerRowLike } from "@/lib/patientMoneyTotals";
+import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
 
 /**
  * One patient's money for the dentist phone app (W8, "See patient money"): the Money tab's three
@@ -55,7 +56,9 @@ export async function GET(request: Request) {
     }
 
     const snap = await adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).get();
-    const data: Row[] = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+    // Ortho case payments are not part of the patient's normal account: the Money tab leaves them
+    // out (they live on the Ortho tab), so the app's rows and totals leave them out too.
+    const data: Row[] = withoutOrthoRows(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as Row));
     data.sort((a, b) => {
       const dA = str(a.date);
       const dB = str(b.date);

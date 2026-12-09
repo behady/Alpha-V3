@@ -12,12 +12,16 @@
  */
 
 import { insurerOutstanding, type InsurerRowLite } from "@/lib/ledgerInsurer";
+import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
 
 export type LedgerRowLike = InsurerRowLite;
 
 export type PatientMoneyTotals = { cost: number; paid: number; awaitingInsurer: number; balance: number };
 
-export function patientMoneyTotals(rows: readonly LedgerRowLike[]): PatientMoneyTotals {
+export function patientMoneyTotals(allRows: readonly LedgerRowLike[]): PatientMoneyTotals {
+  // Ortho case rows are not this account's money (lib/ortho/isOrthoRow): an ortho payment read here
+  // would look like credit and cancel the patient's real debts. Skipped here as well as by callers.
+  const rows = withoutOrthoRows(allRows);
   const cost = rows.reduce((sum, item) => sum + (item.type === "procedure" ? (Number(item.cost) || 0) : 0), 0);
   const paid = rows.reduce((sum, item) => sum + (item.type === "payment" ? (Number(item.paid) || 0) : 0), 0);
   const awaitingInsurer = rows.reduce((sum, item) => sum + insurerOutstanding(item), 0);

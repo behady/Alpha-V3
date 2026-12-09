@@ -134,6 +134,18 @@ jobs:
         run: npm run --silent test:homeview
       - name: Finance daily sheet and its Excel file
         run: npm run --silent test:daily-sheet
+      - name: Ortho instalment schedule
+        run: npm run --silent test:ortho-schedule
+      - name: Ortho share
+        run: npm run --silent test:ortho-share
+      - name: Ortho rows kept out of every patient-owes reader
+        run: npm run --silent test:ortho-debts
+      - name: Ortho work done per day
+        run: npm run --silent test:ortho-work
+      - name: Ortho finance tab figures
+        run: npm run --silent test:ortho-finance
+      - name: Ortho payment receipts
+        run: npm run --silent test:ortho-receipt
       - name: Nightly money report (account balances, payments recorded for other days)
         run: npm run --silent test:daily-finance-report
       - name: Past-day payment lock
@@ -179,6 +191,8 @@ jobs:
         run: npm run --silent test:rules
       - name: Branch money routes (ledger, settlements, insurance claims and the daily briefing, real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:branch-money-routes"
+      - name: Ortho case routes (real handlers on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-route"
       - name: Teeth on an insurance approval's treatment reach the approval and the monthly sheet
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:approval-teeth-route"
       - name: Per-service done dates on an insurance approval (finish month, sent lock, delete a service)

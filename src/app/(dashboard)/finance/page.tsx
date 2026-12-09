@@ -43,6 +43,7 @@ import { monthsBetween } from "@/lib/insurance/billingMonth";
 import { useClinic } from "@/context/ClinicContext";
 import { isUnlocked } from "@/lib/featureCatalog";
 import { hasFeature } from "@/lib/subscriptions";
+import { permissionsInClinic, seesPatientMoney } from "@/lib/permissions";
 import { groupOrthoPayments, orthoWorkRows, ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
 import type { OrthoCase } from "@/lib/ortho/types";
 import { orthoFinanceSummary } from "@/lib/ortho/financeSummary";
@@ -235,7 +236,7 @@ export default function FinancePage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isScanOpen, setIsScanOpen] = useState(false);
-  const { clinic } = useClinic();
+  const { clinic, clinicId: contextClinicId, role: clinicRole } = useClinic();
   const canScanReceipts = isUnlocked(clinic, "aiReceipts");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -391,7 +392,10 @@ export default function FinancePage() {
    * A case's work done on a day depends on its whole payment history, so these are not bounded by
    * the period; the period is applied when the work rows are drawn below.
    */
-  const orthoOn = hasFeature(clinic, "orthoPlans");
+  // Ortho money follows "See patient money" (finance.see), the check the patient Money tab uses:
+  // someone the clinic switched it off for sees no Ortho tab, no late line and reads no ortho rows.
+  const orthoMoneyOk = seesPatientMoney(clinicRole, permissionsInClinic(user, contextClinicId));
+  const orthoOn = hasFeature(clinic, "orthoPlans") && orthoMoneyOk;
   const [orthoCases, setOrthoCases] = useState<OrthoCase[]>([]);
   const [orthoMoneyRows, setOrthoMoneyRows] = useState<Record<string, unknown>[]>([]);
   /** Which of the two ortho reads have answered (or failed), for the Ortho tab's loading state. */

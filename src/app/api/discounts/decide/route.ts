@@ -5,6 +5,7 @@ import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { isFullAccessRole } from "@/lib/permissions";
 import { isApprovalRow } from "@/lib/ledgerInsurer";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { DiscountRefusedError, procedureDiscountEdit } from "@/lib/procedureDiscountEdit";
 import { discountRequestRef, rowChangedSince, tellTheAsker } from "@/lib/server/discountRequests";
@@ -95,7 +96,8 @@ export async function POST(request: Request) {
       const rowRef = ledgerId ? adminClinicDoc(clinicId, "ledger", ledgerId) : null;
       const row = rowRef ? await tx.get(rowRef) : null;
       const before = row?.exists ? row.data() || {} : null;
-      if (!rowRef || !before || String(before.type || "") !== "procedure" || isApprovalRow(before)) {
+      // An ortho case row is never a discountable charge (lib/ortho/isOrthoRow): closed, nothing written.
+      if (!rowRef || !before || String(before.type || "") !== "procedure" || isApprovalRow(before) || isOrthoRow(before)) {
         tx.update(reqRef, { status: "stale", staleAt: FieldValue.serverTimestamp() });
         return { gone: true as const };
       }
