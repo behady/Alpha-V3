@@ -298,6 +298,38 @@ console.log("records imported with a number for the patient id");
   check("are found and go with the patient", json.results?.[0]?.status === "deleted" && json.results?.[0]?.linked === 1 && !(await exists("ledger", "L51")), json);
 }
 
+console.log("a patient with an ortho instalment case");
+{
+  await col("patients").doc("P6").set({ name: "Ortho Patient", phone: "+201000000006" });
+  await col("ortho_plans").doc("OC6").set({
+    patientId: "P6", patientName: "Ortho Patient", doctorId: "D1", doctorName: "Dr One", total: 12000,
+    downPayment: 2000, months: 10, dueDay: 5, startDate: "2026-11-01", openingPaid: 0, labBills: [], status: "active",
+  });
+  await col("ledger").doc("L61").set({ patientId: "P6", type: "payment", description: "Ortho down payment", paid: 2000, orthoCaseId: "OC6", payerId: null, payerName: null });
+  await col("ledger").doc("L62").set({ patientId: "P6", type: "payment", description: "Ortho instalment", paid: 1000, orthoCaseId: "OC6", payerId: null, payerName: null });
+  await col("ledger").doc("L63").set({ patientId: "P6", type: "refund", description: "Ortho refund", amount: 200, orthoCaseId: "OC6", payerId: null, payerName: null });
+
+  const first = await deletePatient("P6");
+  check("the case is counted with the patient's file", first.status === 409 && first.json.counts?.ortho_plans === 1 && first.json.counts?.ledger === 3, first.json.counts);
+
+  as = idToken(ASSISTANT);
+  const denied = await deletePatient("P6", true);
+  as = TOKEN;
+  check("moving the case takes finance.delete", denied.status === 403 && /finance\.delete/.test(denied.json.error ?? ""), denied.json);
+
+  const { json } = await deletePatient("P6", true);
+  check("the patient is deleted with the case and its money", json.results?.[0]?.status === "deleted" && json.results?.[0]?.linked === 4, json);
+  check("the case is gone from the live clinic", !(await exists("ortho_plans", "OC6")));
+  const children = await bin.where("cascadeOf", "==", entryOf("patients", "P6")).get();
+  check("the case is in the bin as the patient's child", children.docs.some((d) => d.data().collection === "ortho_plans" && d.data().documentId === "OC6"));
+
+  const back = await restore(entryOf("patients", "P6"));
+  check("restoring the patient succeeds", back.status === 200 && back.json.ok === true, back.json);
+  const oc = (await col("ortho_plans").doc("OC6").get()).data();
+  check("the case comes back exactly as it was", oc?.total === 12000 && oc?.status === "active" && oc?.patientId === "P6", oc);
+  check("with its payment and refund rows", (await exists("ledger", "L61")) && (await exists("ledger", "L62")) && (await exists("ledger", "L63")));
+}
+
 console.log("a patient with nothing linked");
 {
   const { status, json } = await deletePatient("P3");

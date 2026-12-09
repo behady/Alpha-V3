@@ -112,6 +112,10 @@ export const PATIENT_CASCADE_COLLECTIONS = [
   "ortho_ai_reports",
   "ortho_cases",
   "ortho_sessions",
+  // Ortho instalment cases (part 1 money). The case is what its payment and refund rows are
+  // split against, so it goes and comes back with them. Staff deductions it raised
+  // (staff_settlements) stay: they are the staff member's money, not the patient's file.
+  "ortho_plans",
   // Calls the desk planned to make: nothing should be sent about a patient in the bin.
   "call_reminders",
 ] as const;
@@ -132,6 +136,8 @@ const CASCADE_DELETE_PERMISSION: Record<string, string> = {
   ortho_ai_reports: "clinical.delete",
   ortho_cases: "clinical.delete",
   ortho_sessions: "clinical.delete",
+  // Money: the case decides what the patient owes, like the ledger rows it splits.
+  ortho_plans: "finance.delete",
   patient_media: "patients.edit",
   insurance_claims: "patients.edit",
   call_reminders: "patients.delete",
@@ -216,6 +222,7 @@ const LINKED_NAMES: Record<string, [string, string]> = {
   ortho_ai_reports: ["ortho AI reports", "تقارير تقويم"],
   ortho_cases: ["ortho case", "ملف تقويم"],
   ortho_sessions: ["ortho visits", "زيارات تقويم"],
+  ortho_plans: ["ortho instalment case", "خطة أقساط تقويم"],
   call_reminders: ["planned calls", "مكالمات"],
 };
 
