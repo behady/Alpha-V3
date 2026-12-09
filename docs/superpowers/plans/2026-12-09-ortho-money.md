@@ -349,6 +349,11 @@ Run 2026-12-09, branch HEAD 98ee8dcd (contains origin/main 6f989dd2) against a t
 - Ruling R33: Finance page stays ungated by finance.see (main's choice); only the Ortho tab/late line/reads need seesPatientMoney — cost if wrong: consistency with main.
 - Ruling R34: one fix wave = I-1, I-2, M-2, M-3, M-4, M-7, M-8, M-10 + 10b comment. Deferred & told to owner: M-5 (nightly Excel/Reports no ortho Work → Part 4), M-6 (plan change rewrites past Work, spec), M-9 (catalogue entry + permission visible to all).
 
+- Owner 2026-12-09 (overturns R21): a case MAY start on a future date; a payment may be dated from the earlier of the start and the day the case was opened; money paid ahead before the start counts as work on the start date; a move before the start replaces the first orthodontist.
+- Owner 2026-12-09 (overturns R10, R11, R13 in part): ortho IS shown on the patient Money tab (its own tinted card), the statement and receipts, the WhatsApp bot, Sara, the AI assistant and the dentist app's money data. It stays a separate block: never added into the account's charged/paid/owes, and clinic-wide "owes us" lists stay ortho-free. Only late instalments are overdue. The automatic WhatsApp balance messages (patientNotifications / send-patient-message summary) still leave ortho out, awaiting the owner's yes.
+- Owner 2026-12-09 (overturns R32): the Ortho tab and the Money-tab ortho card show in chair mode for anyone with "See patient money"; the Money tab stays read-only in chair mode.
+- Round 2 polish: receipts print a late line only when something is late; the Finance Clinic line is now "Ortho late" with the full late amount (was this month's only); ortho screens use 0-9 digits in Arabic; the phone instalment list is stacked. No-change proof re-run on f026a8a4 over 8 clinics / 5,839 rows / 3,931 patients incl. bot dossier and Sara patient file: identical; 0 live ortho data.
+
 ## Deferred minors (known, not fixed in Part 1)
 
 - Task 1: minor (deferred): opening > kept rows / finalAmount < openingPaid → Task 6 route validation (also months<=0, total<down)
