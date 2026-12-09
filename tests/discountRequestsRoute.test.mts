@@ -307,6 +307,18 @@ console.log("review D: a request that fails to write never fails the save");
   check("ledger: the row keeps its 10%, no request written", (await row("D1")).cost === 900 && (await requests()).length === before);
 }
 
+console.log("review E: a request from a clinical edit carries the charge's branch");
+{
+  await seedOldTreatment("BR1", { percent: 10, reason: "Promotion" }, { row: { branchId: "b1" } });
+  const edit = await post(clinical, DESK, {
+    action: "update", noteId: "N-BR1", procedures: ["Crown"], selectedTeeth: ["11"], doctorId: "st-dr",
+    status: "Completed", date: "2026-10-01", discountMode: "percent", discountValue: 50, discountReason: "Promotion",
+  });
+  const q = (await pendingFor("BR1"))[0] ?? {};
+  check("the request names the charge's own branch", edit.json.discountRequested === true && q.branchId === "b1", q);
+  check("(the charge's branch is unchanged)", (await row("BR1")).branchId === "b1");
+}
+
 console.log("insurance approval rows stay locked");
 {
   await seedOldTreatment("INS1", { percent: 0, reason: "" }, { row: { claimId: "CL1", payerId: "axa" } });

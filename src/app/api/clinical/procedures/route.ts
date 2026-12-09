@@ -1084,9 +1084,16 @@ async function updateProcedure(args: { clinicId: string; actor: Actor; body: Rec
     details: `${priced.displayProcedure} (${priced.pricing.cost} EGP) for ${result.patientName || result.patientId}`,
   });
 
+  // The request carries the charge's own branch (the one it was stamped with, or this save's for a
+  // charge this edit created), the same as the create path and the ledger door. Read only when asked.
+  const chargeBranch =
+    priced.asked && result.ledgerId
+      ? (await adminClinicDoc(clinicId, "ledger", result.ledgerId).get()).data()?.branchId
+      : null;
   const asked = await requestAskedDiscount({
     clinicId, actor, p: priced, ledgerId: result.ledgerId, noteId,
     patientId: result.patientId, patientName: result.patientName,
+    branchId: typeof chargeBranch === "string" ? chargeBranch : null,
   });
   return NextResponse.json({ ok: true, noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost, ...asked });
 }
