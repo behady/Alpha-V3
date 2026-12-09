@@ -11,7 +11,18 @@ import { useUI } from "@/context/UIContext";
 import { settingsText } from "@/config/settingsText";
 import { askConfirm } from "@/lib/confirmBridge";
 import type { ClinicBranch } from "@/lib/clinicLocations";
+import OrthoPaySection from "./OrthoPaySection";
+import type { OrthoPay } from "@/lib/ortho/share";
 import { btnGhost, btnDark, DAYS_AR, DAYS_EN, fieldInput, fieldLabel, money, Section, Stat, type PayDraft, type ProfileStaff, type RateRow } from "./profileKit";
+
+/** A dentist's ortho pay as the Settings tab shows and saves it. */
+export type OrthoPaySetting = {
+  current: OrthoPay | null;
+  /** Owners/admins holding ortho.manage. */
+  canEdit: boolean;
+  /** Write the whole setting to staff.orthoPay. Resolves true when it was saved. */
+  onSave: (pay: OrthoPay) => Promise<boolean>;
+};
 
 /** The settings that produce every figure on the other tabs: shifts, pay, the linked phone, access. */
 export default function SettingsTab({
@@ -29,6 +40,7 @@ export default function SettingsTab({
   branches,
   onSaveBranchIds,
   onSetPaidDaily,
+  orthoPay,
 }: {
   staff: ProfileStaff;
   dentist: boolean;
@@ -49,6 +61,8 @@ export default function SettingsTab({
   onSaveBranchIds: (ids: string[] | null) => void | Promise<void>;
   /** Turn "Paid daily" on or off. */
   onSetPaidDaily: (on: boolean) => Promise<void>;
+  /** Ortho pay (staff.orthoPay); null when the clinic does not have Ortho instalment plans. */
+  orthoPay: OrthoPaySetting | null;
 }) {
   const { showToast } = useUI();
   const [payOpen, setPayOpen] = useState(false);
@@ -380,6 +394,11 @@ export default function SettingsTab({
             ))}
           </ul>
         </Section>
+      )}
+
+      {/* --- what this dentist earns from ortho payments (only with Ortho instalment plans on) - */}
+      {dentist && orthoPay && (
+        <OrthoPaySection current={orthoPay.current} canEdit={orthoPay.canEdit} isAr={isAr} onSave={orthoPay.onSave} />
       )}
 
       {/* --- which branches they may work in --------------------------------------------------- */}

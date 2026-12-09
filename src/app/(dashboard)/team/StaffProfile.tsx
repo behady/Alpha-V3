@@ -16,7 +16,7 @@ import type { AttendanceSheet } from "@/lib/attendanceSheet";
 import { shortName } from "./TeamList";
 import AttendanceTab from "./AttendanceTab";
 import MoneyTab from "./MoneyTab";
-import SettingsTab from "./SettingsTab";
+import SettingsTab, { type OrthoPaySetting } from "./SettingsTab";
 import {
   CLINIC_TZ, daysWords, hoursWords, money, Section, timesWords,
   type PayDraft, type ProfileStaff, type ProfileTab, type RateRow, type SettlementView,
@@ -68,6 +68,7 @@ export default function StaffProfile({
   onSetPaidDaily,
   attendanceSheet,
   onExportAttendance,
+  orthoPay,
 }: {
   staff: ProfileStaff;
   row: HrStaffRow | null;
@@ -110,6 +111,8 @@ export default function StaffProfile({
   attendanceSheet: AttendanceSheet;
   /** Download the clock-in sheet as Excel: this person, or the whole team. */
   onExportAttendance: (team: boolean) => Promise<void>;
+  /** Ortho pay on the Settings tab; null when the clinic does not have Ortho instalment plans. */
+  orthoPay: OrthoPaySetting | null;
 }) {
   // Between sm and lg the tab bar is a sideways strip; keep the open tab (e.g. from `?tab=`) in view.
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -410,6 +413,7 @@ export default function StaffProfile({
             branches={branches}
             onSaveBranchIds={onSaveBranchIds}
             onSetPaidDaily={onSetPaidDaily}
+            orthoPay={orthoPay}
           />
         )}
       </div>

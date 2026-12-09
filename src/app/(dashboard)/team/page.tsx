@@ -65,6 +65,10 @@ import { parseTab, type EarlierWork, type ProfileTab } from "./profileKit";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { STANDARD_LIST_ID } from "@/lib/priceLists";
+import { hasFeature } from "@/lib/subscriptions";
+import { listHoldsPermission } from "@/config/permissionsCatalog";
+import { readOrthoPay, type OrthoPay } from "@/lib/ortho/share";
+import type { OrthoPaySetting } from "./SettingsTab";
 
 type StaffDoc = { id: string } & Record<string, unknown>;
 
@@ -439,6 +443,41 @@ function TeamPage() {
       }
     },
     [selectedDoc, canEdit, user, showToast, isAr],
+  );
+
+  // --- what this dentist earns from ortho payments (staff.orthoPay) ---------------------------
+  // Saved the same way as the rates above (updateDoc on the staff row, Activity log), and only the
+  // `orthoPay` field: the commission fields are never part of this write. Staff rows are Admin-only
+  // in the Firestore rules, so `canEdit` (Admin) is required on top of ortho.manage.
+  const orthoOn = hasFeature(clinic, "orthoPlans");
+  const canSetOrthoPay = canEdit && (isAdmin || listHoldsPermission(user?.permissions, "ortho.manage"));
+  const saveOrthoPay = useCallback(
+    async (pay: OrthoPay): Promise<boolean> => {
+      if (!selectedDoc || !canSetOrthoPay) return false;
+      try {
+        await updateDoc(getClinicDoc("staff", selectedDoc.id), { orthoPay: pay });
+        await logActivity(
+          { uid: user?.uid, name: user?.name, role: user?.role },
+          "Staff Updated",
+          `${String(selectedDoc.name ?? "")}: ortho pay set to ${
+            pay.mode === "percent" ? `${pay.pct}% of each payment` : `${pay.fromDown} from the down payment, ${pay.perInstalment} from each instalment`
+          }`,
+        );
+        showToast(isAr ? "أجر التقويم اتحفظ" : "Ortho pay saved", "success");
+        return true;
+      } catch {
+        showToast(isAr ? "مقدرناش نحفظ أجر التقويم" : "Could not save ortho pay", "error");
+        return false;
+      }
+    },
+    [selectedDoc, canSetOrthoPay, user, showToast, isAr],
+  );
+  const orthoPaySetting: OrthoPaySetting | null = useMemo(
+    () =>
+      orthoOn && selectedDoc
+        ? { current: readOrthoPay(selectedDoc as Record<string, unknown>), canEdit: canSetOrthoPay, onSave: saveOrthoPay }
+        : null,
+    [orthoOn, selectedDoc, canSetOrthoPay, saveOrthoPay],
   );
 
   const saveBranchIds = useCallback(
@@ -900,6 +939,7 @@ function TeamPage() {
                   onSetPaidDaily={savePaidDaily}
                   attendanceSheet={selectedSheet ?? sheetFor(selectedDoc as StaffDoc).sheet}
                   onExportAttendance={exportAttendance}
+                  orthoPay={orthoPaySetting}
                 />
               </div>
             )}

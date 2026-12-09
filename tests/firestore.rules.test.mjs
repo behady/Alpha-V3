@@ -502,6 +502,25 @@ async function main() {
     "allow"
   );
 
+  // Ortho pay (Team page → Settings) is written like the commission rates: Admin only, and the
+  // write names `orthoPay` alone, so the commission fields stay as they were.
+  await check(
+    "clinic Admin can set a dentist's ortho pay",
+    updateDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"), { orthoPay: { mode: "percent", pct: 30 } }),
+    "allow"
+  );
+  {
+    const after = await getDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"));
+    const ok = after.data()?.commissionPercentage === 46 && after.data()?.orthoPay?.pct === 30;
+    if (ok) { passed++; console.log("  ✓ saving ortho pay leaves commissionPercentage as it was"); }
+    else { failed++; console.error("  ✗ saving ortho pay leaves commissionPercentage as it was", after.data()); }
+  }
+  await check(
+    "a non-Admin clinic member cannot set ortho pay (not even on their own row)",
+    updateDoc(doc(assistant1, "clinics/clinicA/staff/staffAssistant1"), { orthoPay: { mode: "percent", pct: 100 } }),
+    "deny"
+  );
+
   // The first clock-in registers the phone in the person's hand as their attendance device. With
   // staff rows Admin-only, that write was refused for everyone below Admin, and the punch failed
   // with "could not save" before the attendance row was ever attempted.

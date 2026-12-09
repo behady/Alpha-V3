@@ -7,6 +7,7 @@
 // Run with tsx: npm run test:ortho-share
 import assert from "node:assert/strict";
 import { orthoShare, readOrthoPay } from "../src/lib/ortho/share";
+import { orthoPayFormFrom, orthoPayLine, toOrthoPay } from "../src/lib/ortho/orthoPayForm";
 import type { OrthoCase, OrthoPayment } from "../src/lib/ortho/types";
 
 let checks = 0;
@@ -120,6 +121,72 @@ const pay = (amount: number, date: string): OrthoPayment => ({ id: `pay${++seq}`
   eq(readOrthoPay({ orthoPay: { mode: "percent", pct: -5 } }), null, "negative percent");
   eq(readOrthoPay({ orthoPay: { mode: "fixed", fromDown: 1000 } }), null, "fixed missing perInstalment");
   eq(readOrthoPay({ orthoPay: { mode: "fixed", fromDown: -1, perInstalment: 300 } }), null, "negative fixed");
+}
+
+// --- 5. The Team page form: what it saves is exactly what readOrthoPay reads back ---------------
+{
+  const form = (mode: "percent" | "fixed", pct: string, fromDown = "", perInstalment = "") =>
+    ({ mode, pct, fromDown, perInstalment });
+  const roundTrip = (f: ReturnType<typeof form>) => {
+    const saved = toOrthoPay(f);
+    eq(saved !== null, true, `the form accepts ${JSON.stringify(f)}`);
+    eq(readOrthoPay({ orthoPay: saved }), saved, `readOrthoPay reads back ${JSON.stringify(saved)}`);
+    return saved;
+  };
+
+  eq(roundTrip(form("percent", "40")), { mode: "percent", pct: 40 }, "percent saves a number");
+  eq(roundTrip(form("percent", " 33.5 ")), { mode: "percent", pct: 33.5 }, "spaces and decimals");
+  eq(roundTrip(form("percent", "0")), { mode: "percent", pct: 0 }, "zero percent is allowed");
+  eq(roundTrip(form("percent", "100")), { mode: "percent", pct: 100 }, "100 percent is allowed");
+  eq(
+    roundTrip(form("fixed", "", "1000", "300")),
+    { mode: "fixed", fromDown: 1000, perInstalment: 300 },
+    "fixed saves both amounts, and ignores the percent box",
+  );
+  eq(roundTrip(form("fixed", "50", "0", "250")), { mode: "fixed", fromDown: 0, perInstalment: 250 }, "nothing from the down payment");
+  eq(
+    Object.keys(toOrthoPay(form("percent", "40", "1000", "300")) ?? {}).sort(),
+    ["mode", "pct"],
+    "percent does not carry the fixed amounts along",
+  );
+
+  // Refused: the form shows an error instead of saving.
+  eq(toOrthoPay(form("percent", "")), null, "empty percent");
+  eq(toOrthoPay(form("percent", "   ")), null, "blank percent");
+  eq(toOrthoPay(form("percent", "-5")), null, "negative percent");
+  eq(toOrthoPay(form("percent", "140")), null, "over 100%");
+  eq(toOrthoPay(form("percent", "abc")), null, "not a number");
+  eq(toOrthoPay(form("percent", "Infinity")), null, "infinity");
+  eq(toOrthoPay(form("fixed", "", "", "300")), null, "fixed: empty down-payment amount");
+  eq(toOrthoPay(form("fixed", "", "1000", "")), null, "fixed: empty instalment amount");
+  eq(toOrthoPay(form("fixed", "", "-1", "300")), null, "fixed: negative amount");
+  eq(toOrthoPay(form("fixed", "", "1000", "x")), null, "fixed: not a number");
+  eq(toOrthoPay({ mode: "bonus" as "percent", pct: "40", fromDown: "", perInstalment: "" }), null, "unknown mode");
+
+  // Opening the form shows what is saved; saving it untouched saves the same thing.
+  for (const saved of [
+    { mode: "percent" as const, pct: 40 },
+    { mode: "fixed" as const, fromDown: 1000, perInstalment: 300 },
+  ]) {
+    eq(toOrthoPay(orthoPayFormFrom(saved)), saved, `the form opens on ${JSON.stringify(saved)} and saves it back`);
+  }
+  eq(orthoPayFormFrom(null), { mode: "percent", pct: "", fromDown: "", perInstalment: "" }, "nothing saved: an empty percent form");
+
+  // The one line shown when not editing.
+  eq(orthoPayLine(null, false), "Not set", "EN: not set");
+  eq(orthoPayLine(null, true), "مش متحدد", "AR: not set");
+  eq(orthoPayLine({ mode: "percent", pct: 40 }, false), "40% of each payment", "EN: percent");
+  eq(orthoPayLine({ mode: "percent", pct: 40 }, true), "40% من كل دفعة", "AR: percent");
+  eq(
+    orthoPayLine({ mode: "fixed", fromDown: 1000, perInstalment: 300 }, false),
+    "1,000 from the down payment · 300 from each instalment",
+    "EN: fixed",
+  );
+  eq(
+    orthoPayLine({ mode: "fixed", fromDown: 1000, perInstalment: 300 }, true),
+    "1,000 من المقدم · 300 من كل قسط",
+    "AR: fixed",
+  );
 }
 
 console.log(`orthoShare: ${checks} checks passed`);
