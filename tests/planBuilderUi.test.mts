@@ -1,0 +1,286 @@
+/**
+ * The Treatment Plan tab's new plan builder (dentist web part 7, tasks 3-4).
+ *
+ * 1. OLD PLANS ARE NOT AFFECTED: the code that opens, edits, saves, prints, sends, changes the status
+ *    of and deletes an old plan is pinned, byte for byte, to what it was on main before this part
+ *    (sha256 of each block). Any edit to it fails here.
+ * 2. The tap/pick/close flow of the owner-approved prototype (rounds 3-5), run on the pure state
+ *    functions the screen uses.
+ * 3. Source pins: v2 docs go to the builder, old docs to the old list; the save writes planVersion 2
+ *    plus the legacy copy; no money buttons; the chart shows planned work dashed.
+ *
+ *   npm run test:plan-builder-ui
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import {
+  addRow,
+  chooseOption,
+  closeDropdown,
+  currentOption,
+  deleteTicked,
+  initState,
+  moveTickedToVisit,
+  moveUpDown,
+  pickService,
+  showAll,
+  tapTooth,
+  toggleTick,
+  visibleLines,
+  type BuilderCtx,
+  type BuilderState,
+  type ServiceLike,
+} from "../src/components/patients/plan-v2/builderState";
+import { blankLine, buildSchedule, filterChipText, lineVisitIndexes, splitPlanDocs, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
+import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments } from "../src/lib/toothTreatments";
+import { toothLabel } from "../src/lib/toothNumbering";
+
+const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+let passed = 0;
+const check = (name: string, fn: () => void) => {
+  fn();
+  passed += 1;
+  console.log(`  ok  ${name}`);
+};
+
+/* ------------------------------------------------------------------ 1. old plans pinned */
+
+const TAB = "src/components/patients/PatientTreatmentPlanTab.tsx";
+const tab = src(TAB);
+const block = (a: string, b: string | null) => {
+  const i = tab.indexOf(a);
+  assert.ok(i >= 0, `marker missing: ${a}`);
+  const j = b ? tab.indexOf(b, i + 1) : tab.length;
+  assert.ok(j >= 0, `end marker missing: ${b}`);
+  return tab.slice(i, j);
+};
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+check("old plans: types + normalizers are byte-identical to main", () => {
+  assert.equal(sha(block("type PlanStep = {", "function money(n: number)")), "d9734510f224060759f79a5c5709d0efa3a01f91dcdba28b23eff5d5cfe22641");
+});
+check("old plans: reading a stored plan is byte-identical to main", () => {
+  assert.equal(sha(block("        const visits = normalizeVisits(data);", "      rows.sort((a, b) =>")), "7c86522ffa7e81fc69aeab7aefbb8e2d01c785ff6a3e50557be8fce38e60b3e0");
+});
+check("old plans: PDF payload, editor, SAVE, delete, status, print, PDF, WhatsApp, AI save are byte-identical to main", () => {
+  assert.equal(sha(block("const calculateAge = ", "// ---------- Diagnosis discussion ----------")), "ed82057c5f4a4873e2a44b592997a753c685c742bdf0b52ea931f9614ed82614");
+});
+check("old plans: the old card and the old editor modal are byte-identical to main", () => {
+  assert.equal(sha(block("            const busy = busyPlanId === plan.id;", null)), "9f4fa4c312f607cbe823d28133483ef83fc998bff2e47ac9ad272c637ec35bf8");
+});
+
+check("routing: an old doc (no planVersion) goes to the old list, a v2 doc to the builder", () => {
+  const docs = [
+    { id: "old1", data: { title: "Old", status: "accepted", steps: [], visits: [] } },
+    { id: "new1", data: { planVersion: 2, title: "New", options: [] } },
+    { id: "old2", data: { planVersion: "2", title: "Odd" } },
+  ];
+  const { v2, oldIds } = splitPlanDocs(docs);
+  assert.deepEqual(v2.map((d) => d.id), ["new1"]);
+  assert.deepEqual([...oldIds], ["old1", "old2"]);
+  assert.ok(tab.includes("splitPlanDocs("), "the tab splits the snapshot");
+  assert.ok(tab.includes("oldPlans.map((plan) => {"), "the old list shows old plans only");
+  assert.ok(tab.includes("<PlanBuilder"), "v2 plans open in the builder");
+  assert.ok(/onClick=\{\(\) => setNewPlanSignal\(/.test(tab), "'New plan' starts a v2 plan");
+});
+
+/* ------------------------------------------------------------------ 2. the tap flow */
+
+const services: ServiceLike[] = [
+  { id: "scale", name: "Scaling and polishing", price: 600, pricingMode: "flat", category: "prevention" },
+  { id: "comp", name: "Composite filling", price: 900, pricingMode: "per_tooth", category: "restorative" },
+  { id: "rct", name: "Root canal", price: 2400, pricingMode: "per_tooth", visits: 3, waitDays: 7, durationMinutes: 45, category: "endo" },
+  { id: "crown", name: "Zirconia crown", price: 4500, pricingMode: "per_tooth", visits: 2, category: "crowns" },
+  { id: "imp", name: "Implant placement", price: 12000, pricingMode: "per_tooth", waitDays: 90, category: "implants" },
+  { id: "icr", name: "Implant crown", price: 6000, pricingMode: "per_tooth", visits: 2, category: "crowns" },
+];
+const ctx = (lang: "en" | "ar" = "en"): BuilderCtx => ({
+  lang,
+  services,
+  listForPayer: () => "",
+  toothLabel: (n) => toothLabel(n, "palmer"),
+});
+const L = (id: string, svc: string, teeth: number[], o: Partial<PlanLine> = {}): PlanLine => {
+  const s = services.find((x) => x.id === svc)!;
+  return blankLine({ id, serviceId: s.id, serviceName: s.name, teeth, pricingMode: (s.pricingMode as PlanLine["pricingMode"]) || "per_tooth", unitPrice: s.price || 0, ...o });
+};
+const demoPlan = (): PlanV2 => ({
+  planVersion: 2,
+  title: "Implant for the missing tooth",
+  planStatus: "draft",
+  options: [
+    {
+      id: "A",
+      letter: "A",
+      name: "Implant",
+      lines: [
+        L("scaling", "scale", []),
+        L("rct", "rct", [16], { visits: 3, waitDays: 7 }),
+        L("crown", "crown", [16], { visits: 2 }),
+        L("implant", "imp", [46], { waitDays: 90 }),
+        L("icrown", "icr", [46], { visits: 2 }),
+        L("fill", "comp", [36, 37], { perVisit: 2 }),
+      ],
+    },
+  ],
+  chosenOptionId: "",
+  dentistId: "ali",
+  dentistName: "Ali",
+  planDiscount: { value: 0, mode: "pct" },
+});
+const names = (s: BuilderState) => {
+  const v = visibleLines(s);
+  return [...(v.draft ? [v.draft] : []), ...v.lines].map((l) => `${l.serviceName || "(new)"} ${l.teeth.join(" ")}`.trim());
+};
+const svc = (id: string) => services.find((x) => x.id === id)!;
+
+check("tap UR6: only UR6 lines + a new line on top with the list open; chip 'Only UR6 · 2 lines' (t5)", () => {
+  let s = initState(demoPlan());
+  s = tapTooth(s, 16, ctx());
+  const v = visibleLines(s);
+  assert.ok(v.draft && v.draft.teeth.join() === "16");
+  assert.deepEqual(v.lines.map((l) => l.id), ["rct", "crown"]);
+  assert.deepEqual(s.dd, { lineId: v.draft!.id, col: "tx" });
+  assert.equal(filterChipText(s.ft.map((t) => toothLabel(t, "palmer")), v.lines.length, "en"), "Only UR6 · 2 lines");
+  assert.equal(filterChipText(s.ft.map((t) => toothLabel(t, "palmer")), v.lines.length, "ar"), "UR6 بس · سطرين");
+});
+
+check("add UR7, pick a filling: the line drops to the END with 'treatment 7 of 7' (t5)", () => {
+  let s = tapTooth(initState(demoPlan()), 16, ctx());
+  s = tapTooth(s, 17, ctx());
+  assert.deepEqual(visibleLines(s).draft!.teeth, [17, 16], "chart order");
+  const draftId = s.draftId!;
+  s = pickService(s, draftId, svc("comp"), ctx());
+  assert.equal(s.draftId, null);
+  const lines = currentOption(s).lines;
+  assert.equal(lines[lines.length - 1].id, draftId, "at the end of the plan");
+  assert.equal(lines[lines.length - 1].visits, 2, "two teeth, one a visit");
+  assert.equal(lines[lines.length - 1].unitPrice, 900, "price from the list");
+  assert.equal(s.toast, "Composite filling UR7 UR6 added as treatment 7 of 7");
+  assert.deepEqual(s.ft, [17, 16], "the filter stays");
+  s = showAll(s);
+  assert.deepEqual(s.ft, []);
+  assert.equal(names(s)[names(s).length - 1], "Composite filling 17 16");
+});
+
+check("tap a tooth and close without picking: a view only; tap again clears (t5)", () => {
+  let s = tapTooth(initState(demoPlan()), 46, ctx());
+  s = closeDropdown(s, ctx());
+  assert.equal(s.draftId, null);
+  assert.deepEqual(visibleLines(s).lines.map((l) => l.id), ["implant", "icrown"]);
+  assert.equal(currentOption(s).lines.length, 6, "the empty line is gone");
+  s = tapTooth(s, 46, ctx());
+  assert.deepEqual(s.ft, []);
+  assert.equal(visibleLines(s).lines.length, 6);
+});
+
+check("a whole-mouth treatment picked from a tooth clears the filter so the line stays in sight (t5)", () => {
+  let s = tapTooth(initState(demoPlan()), 21, ctx());
+  s = pickService(s, s.draftId!, svc("scale"), ctx());
+  assert.deepEqual(s.ft, []);
+  const last = currentOption(s).lines[currentOption(s).lines.length - 1];
+  assert.equal(last.serviceName, "Scaling and polishing");
+  assert.deepEqual(last.teeth, []);
+});
+
+check("a line that needs teeth waits on top until a tooth is tapped, then goes down (t5)", () => {
+  let s = addRow(initState(demoPlan()));
+  const id = s.draftId!;
+  s = pickService(s, id, svc("rct"), ctx());
+  assert.equal(s.draftId, id, "still waiting");
+  assert.deepEqual(s.dd, { lineId: id, col: "th" });
+  assert.equal(visibleLines(s).draft!.visits, 3, "visits from the price list");
+  assert.equal(visibleLines(s).draft!.waitDays, 7);
+  assert.equal(visibleLines(s).draft!.minutes, 45);
+  s = tapTooth(s, 25, ctx());
+  assert.deepEqual(visibleLines(s).draft!.teeth, [25]);
+  s = closeDropdown(s, ctx());
+  const lines = currentOption(s).lines;
+  assert.equal(lines[lines.length - 1].id, id);
+  assert.match(String(s.toast), /Root canal UL5 added as treatment 7 of 7/);
+});
+
+check("with the teeth list open on a plan line, a tap edits that line (t2)", () => {
+  let s = initState(demoPlan());
+  s = { ...s, dd: { lineId: "fill", col: "th" } };
+  s = tapTooth(s, 35, ctx());
+  const fill = currentOption(s).lines.find((l) => l.id === "fill")!;
+  assert.deepEqual(fill.teeth, [35, 36, 37].sort((a, b) => a - b));
+  assert.equal(fill.visits, 2, "three fillings two a visit = 2 visits");
+  assert.deepEqual(s.ft, [], "no filter");
+});
+
+check("ticks: delete, move to visit; arrows move over what is on screen; choose → Active", () => {
+  let s = initState(demoPlan());
+  s = toggleTick(s, "fill");
+  s = moveTickedToVisit(s, 0);
+  assert.deepEqual(lineVisitIndexes(buildSchedule(currentOption(s))).get("fill"), [0]);
+  s = toggleTick(s, "scaling");
+  s = deleteTicked(s);
+  assert.equal(currentOption(s).lines.some((l) => l.id === "scaling"), false);
+  s = tapTooth(s, 16, ctx());
+  s = closeDropdown(s, ctx());
+  s = moveUpDown(s, "crown", -1);
+  assert.deepEqual(visibleLines(s).lines.map((l) => l.id), ["crown", "rct"]);
+  s = chooseOption(s, "A");
+  assert.equal(s.plan.planStatus, "active");
+  assert.equal(s.plan.chosenOptionId, "A");
+  assert.equal(s.dirty, true);
+});
+
+/* ------------------------------------------------------------------ 3. chart + source pins */
+
+check("chart: the open plan's lines are planned (dashed) work and never repaint a tooth", () => {
+  const lines = demoPlan().options[0].lines;
+  const planned = plannedFromPlanLines(lines, (id) => services.find((x) => x.id === id)?.category, () => undefined);
+  assert.equal(planned["16"].length, 2);
+  assert.ok(planned["16"].every((t) => t.status === "Planned" && t.source === "plan"));
+  assert.equal(planned["36"][0].state, "filled");
+  assert.equal(resolveTreatments(planned["16"]).form, null, "planned work never repaints");
+  const done = { "16": [{ state: "root_canal" as const, noteId: "n1", procedure: "RCT", status: "Completed" as const, date: "2026-01-01" }] };
+  const both = mergeTreatments(done, planned);
+  assert.equal(both["16"].length, 3);
+  assert.equal(resolveTreatments(both["16"]).mark?.noteId, "n1");
+  assert.equal(pendingTreatments(both["16"]).length, 2);
+  assert.equal(done["16"].length, 1, "inputs are not changed");
+  const chart = src("src/components/TeethChart.tsx");
+  assert.ok(chart.includes("hasPlannedWork={pending.some((t) => t.source === \"plan\")}"));
+  assert.ok(chart.includes("hasPendingTreatment={pending.some((t) => t.source !== \"plan\")}"), "other charts are unchanged");
+  assert.ok(src("src/components/teeth/ToothSVG.tsx").includes("border-dashed"));
+});
+
+const dir = "src/components/patients/plan-v2";
+const files = readdirSync(new URL(`../${dir}`, import.meta.url)).filter((f) => f.endsWith(".tsx") || f.endsWith(".ts"));
+const all = files.map((f) => src(`${dir}/${f}`)).join("\n");
+
+check("the builder's files exist", () => {
+  for (const f of ["PlanBuilder.tsx", "PlansRow.tsx", "OptionsRow.tsx", "PlanSheet.tsx", "PlanChart.tsx", "PlanSummary.tsx", "LinePicker.tsx", "builderState.ts"]) {
+    assert.ok(files.includes(f), f);
+  }
+});
+
+check("save: v2 payload with the legacy copy, on the plans collection, never undefined", () => {
+  const b = src(`${dir}/PlanBuilder.tsx`);
+  assert.ok(b.includes("planWritePayload("), "uses the payload builder (planVersion 2 + legacy copy)");
+  assert.ok(b.includes('getClinicCollection("treatment_plans")') && b.includes('getClinicDoc("treatment_plans"'));
+  assert.ok(b.includes("hasUndefined("), "refuses to send undefined");
+  assert.ok(!/:\s*undefined[,\s}]/.test(b), "no undefined literal in a write");
+  assert.ok(b.includes("onDelete("), "delete goes through the tab's recycle-bin delete");
+});
+
+check("no money in this part: no Start / Charge / Complete / Bill, no ledger, no procedures route, no notes written", () => {
+  for (const word of ['"Start"', '"Charge"', '"Complete"', '"Bill"', "/api/clinical/procedures", '"ledger"', "payments"]) {
+    assert.ok(!all.includes(word), `plan-v2 must not contain ${word}`);
+  }
+  assert.ok(!/addDoc\(getClinicCollection\("clinical_notes"\)/.test(all), "no clinical note is created");
+});
+
+check("look: yellow is a fill only; the filter chip is the yellow pill", () => {
+  assert.ok(!/text-accent(?![-\w])/.test(all), "never yellow text");
+  const sheet = src(`${dir}/PlanSheet.tsx`);
+  assert.ok(sheet.includes("filterChipText("));
+  assert.ok(/bg-accent[^"]*text-ink-on-accent|text-ink-on-accent[^"]*bg-accent/.test(sheet), "yellow pill with dark ink");
+});
+
+console.log(`plan builder ui: ${passed} passed`);

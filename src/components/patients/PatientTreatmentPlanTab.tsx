@@ -33,6 +33,8 @@ import {
   printTreatmentPlan,
   type TreatmentPlanPdfPayload,
 } from "@/lib/treatmentPlanPdfHtml";
+import { splitPlanDocs } from "@/lib/plansV2";
+import PlanBuilder, { type V2Doc } from "@/components/patients/plan-v2/PlanBuilder";
 
 type PlanStep = {
   id: string;
@@ -336,6 +338,15 @@ export default function PatientTreatmentPlanTab({
 
   const [plans, setPlans] = useState<TreatmentPlan[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
+  /**
+   * Plans saved by the new builder (`planVersion: 2`, part 7). They open in <PlanBuilder>; every
+   * other plan is an OLD plan and stays in the old list below, shown and edited exactly as before.
+   */
+  const [v2Docs, setV2Docs] = useState<V2Doc[]>([]);
+  const v2Ids = useMemo(() => new Set(v2Docs.map((d) => d.id)), [v2Docs]);
+  const oldPlans = useMemo(() => plans.filter((p) => !v2Ids.has(p.id)), [plans, v2Ids]);
+  /** "New plan" starts a plan in the builder. */
+  const [newPlanSignal, setNewPlanSignal] = useState(0);
   const [services, setServices] = useState<ComboboxService[]>([]);
 
   // Editor modal (create or edit)
@@ -571,6 +582,7 @@ export default function PatientTreatmentPlanTab({
         } as TreatmentPlan;
       });
       rows.sort((a, b) => (b.createdAt?.toDate?.()?.getTime() || 0) - (a.createdAt?.toDate?.()?.getTime() || 0));
+      setV2Docs(splitPlanDocs(snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }))).v2);
       setPlans(rows);
       setPlansLoading(false);
     });
@@ -1607,7 +1619,7 @@ export default function PatientTreatmentPlanTab({
             <Sparkles size={16} /> {txt.aiSuggest}
           </button>
           <button
-            onClick={openNewEditor}
+            onClick={() => setNewPlanSignal((n) => n + 1)}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent text-ink text-sm font-bold hover:bg-accent-strong transition-colors shadow-sm"
           >
             <Plus size={16} /> {txt.newPlan}
@@ -1615,17 +1627,44 @@ export default function PatientTreatmentPlanTab({
         </div>
       </div>
 
-      {/* Plans list */}
+      {/* The new plan builder: plans saved with planVersion 2, and "New plan". */}
+      {!plansLoading && (v2Docs.length > 0 || newPlanSignal > 0) && (
+        <PlanBuilder
+          patientId={patientId}
+          patient={patient}
+          currency={currency}
+          services={services}
+          docs={v2Docs}
+          newPlanSignal={newPlanSignal}
+          lang={ar ? "ar" : "en"}
+          isRTL={isRTL}
+          canSendPdf={canSendPdf}
+          busyPlanId={busyPlanId}
+          busyAction={busyAction}
+          pdfLangToggle={pdfLangToggle}
+          onPrint={(id) => { const p = plans.find((x) => x.id === id); if (p) handlePrint(p); }}
+          onPdf={(id) => { const p = plans.find((x) => x.id === id); if (p) handleDownloadPdf(p); }}
+          onWhatsApp={(id) => { const p = plans.find((x) => x.id === id); if (p) handleSendWhatsApp(p); }}
+          onDelete={(id) => { const p = plans.find((x) => x.id === id); return p ? handleDeletePlan(p) : undefined; }}
+        />
+      )}
+
+      {/* Plans list — the OLD plans, shown exactly as before. */}
       {plansLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-accent" size={28} /></div>
-      ) : plans.length === 0 ? (
+      ) : oldPlans.length === 0 ? (
+        plans.length === 0 && newPlanSignal === 0 ? (
         <div className="bg-surface rounded-2xl border border-dashed border-line p-12 text-center">
           <ClipboardList size={36} className="mx-auto text-slate-300 mb-3" />
           <p className="text-sm font-semibold text-ink-muted max-w-md mx-auto leading-relaxed">{txt.empty}</p>
         </div>
+        ) : null
       ) : (
         <div className="space-y-5">
-          {plans.map((plan) => {
+          {v2Docs.length > 0 && (
+            <p className="pt-2 text-[11px] font-bold uppercase tracking-widest text-ink-muted">{ar ? "خطط قديمة" : "Earlier plans"}</p>
+          )}
+          {oldPlans.map((plan) => {
             const busy = busyPlanId === plan.id;
             return (
               <div key={plan.id} className="bg-surface rounded-2xl border border-slate-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] p-5">

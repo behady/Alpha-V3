@@ -212,6 +212,20 @@ export function toPlanV2(doc: unknown): PlanV2 {
   };
 }
 
+/**
+ * The tab's snapshot split in two: v2 documents for the builder, the ids of everything else for the
+ * old list, which keeps showing old plans exactly as before.
+ */
+export function splitPlanDocs<T extends { id: string; data: unknown }>(docs: readonly T[]): { v2: T[]; oldIds: Set<string> } {
+  const v2: T[] = [];
+  const oldIds = new Set<string>();
+  for (const d of docs) {
+    if (isPlanV2(d.data)) v2.push(d);
+    else oldIds.add(d.id);
+  }
+  return { v2, oldIds };
+}
+
 /** The option the patient chose, else the first one. */
 export function shownOption(plan: PlanV2): PlanOption {
   return plan.options.find((o) => o.id === plan.chosenOptionId) || plan.options[0];

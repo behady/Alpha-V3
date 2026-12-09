@@ -314,6 +314,7 @@
     "test:lab-ui": "npx tsx tests/labDeskUi.test.mts",
     "test:service-visits": "npx tsx tests/serviceVisitsFields.test.mts",
     "test:plans-v2": "npx tsx tests/plansV2.test.mts",
+    "test:plan-builder-ui": "npx tsx tests/planBuilderUi.test.mts",
     "test:receipt": "npx tsx tests/receipt.test.mts",
     "test:receipt-numbers": "npx tsx tests/receiptNumbers.test.mts",
     "test:receipt-voucher": "npx tsx tests/receiptVoucher.test.mts",
