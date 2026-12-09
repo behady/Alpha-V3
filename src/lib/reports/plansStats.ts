@@ -13,6 +13,7 @@
 import { rowDate, type ReportLedgerRow } from "@/lib/reportPatients";
 import { monthKeyOf, type MonthKey } from "@/lib/reports/periods";
 import { toYmd } from "@/lib/reports/patientStats";
+import { isFinishedV2Plan } from "@/lib/planFinished";
 
 export type PlanDoc = Record<string, unknown>;
 
@@ -72,6 +73,9 @@ export function planStats(plans: readonly PlanDoc[], ledger: readonly ReportLedg
     byPatient.set(pid, list);
   }
 
+  // A FINISHED new plan still reads "accepted" (conversion counts it) but has nothing left in it:
+  // it is kept out of "Still in the plans" and the call list. Old plans are never finished here.
+  let finishedLeft = 0;
   const lines: PlanLine[] = plans.map((p) => {
     const status = statusOf(p);
     const steps = Array.isArray(p.steps) ? (p.steps as { serviceId?: unknown }[]) : [];
@@ -87,6 +91,8 @@ export function planStats(plans: readonly PlanDoc[], ledger: readonly ReportLedg
       }
       realized = Math.min(realized, total);
     }
+    const finished = isFinishedV2Plan(p);
+    if (finished && status === "accepted") finishedLeft += Math.max(0, total - realized);
     return {
       id: String(p.id || ""),
       patientId: pid,
@@ -100,7 +106,7 @@ export function planStats(plans: readonly PlanDoc[], ledger: readonly ReportLedg
       steps: steps.length,
       realized: money(realized),
       realizedPct: status === "accepted" && total > 0 ? Number(((realized / total) * 100).toFixed(0)) : null,
-      remaining: status === "accepted" ? money(Math.max(0, total - realized)) : 0,
+      remaining: status === "accepted" && !finished ? money(Math.max(0, total - realized)) : 0,
     };
   });
 
@@ -145,7 +151,7 @@ export function planStats(plans: readonly PlanDoc[], ledger: readonly ReportLedg
     acceptancePct: shown.length ? Number(((accepted.length / shown.length) * 100).toFixed(1)) : null,
     acceptedValue,
     realizedValue,
-    remainingValue: money(acceptedValue - realizedValue),
+    remainingValue: finishedLeft ? money(acceptedValue - realizedValue - finishedLeft) : money(acceptedValue - realizedValue),
     realizedPct: acceptedValue > 0 ? Number(((realizedValue / acceptedValue) * 100).toFixed(1)) : null,
     byDoctor: [...doctors.values()]
       .map(({ shown: s, ...d }) => ({ ...d, value: money(d.value), realized: money(d.realized), acceptancePct: s ? Number(((d.accepted / s) * 100).toFixed(1)) : null }))

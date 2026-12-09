@@ -124,6 +124,8 @@ jobs:
         run: npm run --silent test:plans-v2
       - name: Plan builder UI (plan builder part 7; old plans byte-identical, no money moves)
         run: npm run --silent test:plan-builder-ui
+      - name: Finished new plans leave the come-back lists (old plans counted exactly as before)
+        run: npm run --silent test:plan-come-back
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
