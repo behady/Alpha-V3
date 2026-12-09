@@ -49,7 +49,7 @@ import { recordLedgerAudit, recordLedgerAuditBatch, recordMoneyChange } from "@/
 import { recalcCommissionFromPayment } from "@/lib/ledgerCommission";
 import { allowedDiscount } from "@/lib/discountMath";
 import { DiscountRefusedError, differsFromStored, procedureDiscountEdit, type AskedDiscount } from "@/lib/procedureDiscountEdit";
-import { actorDiscountLimit, openDiscountRequest } from "@/lib/server/discountRequests";
+import { actorDiscountLimit, openDiscountRequest, rowFigures } from "@/lib/server/discountRequests";
 import { afterLedgerCreate, afterLedgerDelete, afterLedgerUpdate } from "@/lib/alerts/moneyAlerts";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { PAST_DAY_LOCKED, PAST_DAY_LOCKED_MESSAGE, refusesPastPayment, refusesPastPaymentEdit } from "@/lib/pastDayLock";
@@ -1046,6 +1046,7 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
         requestedByName: actor.name,
         requestedByRole: actor.role,
         branchId: typeof result.before.branchId === "string" ? result.before.branchId : null,
+        rowAtRequest: rowFigures({ ...result.before, ...result.update }),
       })
     : null;
   const asked = discountRequestId ? { discountRequested: true as const, discountRequestId } : {};

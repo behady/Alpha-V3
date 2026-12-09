@@ -203,14 +203,28 @@ console.log("the charge changed in between");
   check("the charge was deleted: 409 rowGone, the request is stale", gone.status === 409 && gone.json.reason === "rowGone" && (await request(q3)).status === "stale", gone.json);
   check("no charge was recreated", !(await clinic.collection("ledger").doc("G1").get()).exists);
 
-  await seedCharge("P2", 10);
-  const q4 = await ask("P2", 40);
-  // The owner re-prices the treatment to 2,000 before answering.
-  const reprice = await post(ledgerRoute, ADMIN, { action: "update", id: "P2", patch: { listPrice: 2000, discountMode: "percent", discountPercent: 10, discountReason: "Promotion" } });
-  check("(re-priced to 2,000 at 10%)", reprice.status === 200 && (await row("P2")).cost === 1800, reprice.json);
-  const ok = await decide(OWNER, q4, "approve");
-  const r = await row("P2");
-  check("approve applies the 40% to the CURRENT list price", ok.status === 200 && r.listPrice === 2000 && r.discountAmount === 800 && r.cost === 1200 && r.doctorCommissionAmount === 360, r);
+  // Review A, scenario 1: an Admin sets 50% on the charge directly after reception asked for 30%.
+  await seedCharge("P1X", 10);
+  const q4 = await ask("P1X", 30);
+  check("(the request remembers the charge as it was)", (await request(q4)).rowAtRequest?.listPrice === 1000 && (await request(q4)).rowAtRequest?.discountAmount === 100, await request(q4));
+  const direct = await post(ledgerRoute, ADMIN, { action: "update", id: "P1X", patch: { listPrice: 1000, discountMode: "percent", discountPercent: 50, discountReason: "Promotion" } });
+  check("(an Admin set 50% directly)", direct.status === 200 && (await row("P1X")).cost === 500, direct.json);
+  const afterDirect = JSON.stringify(await row("P1X"));
+  const changed = await decide(OWNER, q4, "approve");
+  check("approve after a direct edit: 409 rowChanged, the request is stale", changed.status === 409 && changed.json.reason === "rowChanged" && (await request(q4)).status === "stale", changed.json);
+  check("the charge keeps the Admin's 50% (not lowered back to 30%)", JSON.stringify(await row("P1X")) === afterDirect);
+
+  // Review A, scenario 2: a fixed 500 off a 1,000 crown, then the treatment becomes a 300 service.
+  await seedCharge("P2", 0);
+  const fixed = await post(ledgerRoute, DESK, { action: "update", id: "P2", patch: { listPrice: 1000, discountMode: "fixed", discountFixed: 500, discountReason: "Promotion" } });
+  const q5 = String(fixed.json.discountRequestId || "");
+  check("(a fixed 500 off 1,000 by reception is a request)", fixed.json.discountRequested === true && !!q5, fixed.json);
+  const reprice = await post(ledgerRoute, ADMIN, { action: "update", id: "P2", patch: { listPrice: 300 } });
+  check("(re-priced to 300)", reprice.status === 200 && (await row("P2")).cost === 300, reprice.json);
+  const afterPrice = JSON.stringify(await row("P2"));
+  const priceChanged = await decide(OWNER, q5, "approve");
+  check("approve after the price changed: 409 rowChanged, stale", priceChanged.status === 409 && priceChanged.json.reason === "rowChanged" && (await request(q5)).status === "stale", priceChanged.json);
+  check("the charge is not made free", JSON.stringify(await row("P2")) === afterPrice && (await row("P2")).cost === 300);
 
   await seedCharge("S1", 10);
   const old = await ask("S1", 40);

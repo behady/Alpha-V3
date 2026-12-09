@@ -7,7 +7,7 @@ import { isFullAccessRole } from "@/lib/permissions";
 import { isApprovalRow } from "@/lib/ledgerInsurer";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { DiscountRefusedError, procedureDiscountEdit } from "@/lib/procedureDiscountEdit";
-import { discountRequestRef, tellTheAsker } from "@/lib/server/discountRequests";
+import { discountRequestRef, rowChangedSince, tellTheAsker } from "@/lib/server/discountRequests";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
 import { sentSheetGate } from "@/lib/server/companySheetLock";
 import { reportServerError } from "@/lib/server/reportError";
@@ -19,10 +19,11 @@ import { reportServerError } from "@/lib/server/reportError";
  *
  * - Owner / Admin of THIS clinic only (403 otherwise; membership is proved for the clinic named).
  * - A request already answered, or superseded by a newer one on the same charge: 409 `notPending`.
- * - Approve: the asked discount is applied to the charge's CURRENT list price through the very
- *   logic a desk edit uses (lib/procedureDiscountEdit): commission recomputed, the linked clinical
- *   note kept in step. Nothing else is written — no payment, no other row. A charge that is gone
- *   (deleted) marks the request `stale`: 409 `rowGone`, no write.
+ * - Approve: the asked discount is applied through the very logic a desk edit uses
+ *   (lib/procedureDiscountEdit): commission recomputed, the linked clinical note kept in step.
+ *   Nothing else is written — no payment, no other row. A charge that is gone (deleted) marks the
+ *   request `stale`: 409 `rowGone`. A charge whose list price or discount moved since the request
+ *   (a direct edit, another service) is also `stale`: 409 `rowChanged`. Neither writes the charge.
  * - Decline: the request is marked declined; the charge is not touched.
  * - Both tell the person who asked. An approval does NOT raise "discount above the line": the
  *   owner has just approved it.
@@ -30,6 +31,7 @@ import { reportServerError } from "@/lib/server/reportError";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const DECISIONS = new Set(["approve", "decline"]);
+const ROW_CHANGED_EN = "This charge changed after the request — ask again.";
 
 class Refusal extends Error {
   constructor(readonly status: number, readonly reason: string, message: string) {
@@ -97,6 +99,12 @@ export async function POST(request: Request) {
         tx.update(reqRef, { status: "stale", staleAt: FieldValue.serverTimestamp() });
         return { gone: true as const };
       }
+      // Changed since the request (a direct discount, another price or service): approving would
+      // undo that edit. Closed, nothing written; the asker can ask again on the charge as it is.
+      if (rowChangedSince(snap.data()?.rowAtRequest, before)) {
+        tx.update(reqRef, { status: "stale", staleAt: FieldValue.serverTimestamp(), staleReason: "rowChanged" });
+        return { gone: false as const, changed: true as const };
+      }
 
       const update: Record<string, unknown> = {
         discountMode: discount.mode === "fixed" ? "fixed" : "percent",
@@ -110,11 +118,14 @@ export async function POST(request: Request) {
         tx.update(rowRef, { ...update, updatedAt: FieldValue.serverTimestamp(), updatedByUid: actor.uid, updatedByName: actor.name });
       }
       tx.update(reqRef, { status: "approved", ...decided });
-      return { gone: false as const, before, update };
+      return { gone: false as const, changed: false as const, before, update };
     });
 
     if (outcome.gone) {
       return NextResponse.json({ ok: false, reason: "rowGone", error: "That charge no longer exists; the request was closed." }, { status: 409 });
+    }
+    if (outcome.changed) {
+      return NextResponse.json({ ok: false, reason: "rowChanged", error: ROW_CHANGED_EN }, { status: 409 });
     }
     if (Object.keys(outcome.update).length > 0) {
       await recordMoneyChange({

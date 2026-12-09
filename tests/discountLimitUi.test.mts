@@ -48,6 +48,10 @@ function ok(condition: unknown, message: string) {
   ok(/discount_requests/.test(card), "the card reads discount_requests");
   ok(/length === 0[\s\S]{0,40}return null/.test(card), "no pending requests: the card is not shown at all");
   ok(card.includes("Discounts waiting") && card.includes("Approve") && card.includes("Decline"), "the card's words");
+  ok(
+    card.includes("This charge changed after the request — ask again.") && card.includes("الحساب اتغير بعد الطلب — اطلب تاني.") && /reason === "rowChanged"/.test(card),
+    "a charge that moved after the request says so, in both languages"
+  );
 
   const api = read("src/lib/moneyApi.ts");
   ok(/export function decideDiscount\(/.test(api) && /\/api\/discounts\/decide/.test(api), "decideDiscount posts to /api/discounts/decide");

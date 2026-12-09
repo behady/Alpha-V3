@@ -7,7 +7,7 @@ import { getClinicCollection } from "@/lib/db-utils";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
-import { decideDiscount } from "@/lib/moneyApi";
+import { MoneyApiError, decideDiscount } from "@/lib/moneyApi";
 
 type Pending = {
   id: string;
@@ -73,7 +73,11 @@ export default function DiscountsWaitingCard() {
         "success",
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : "";
+      // The charge moved after the request (a direct edit, another service): the server closed it.
+      const message =
+        err instanceof MoneyApiError && err.reason === "rowChanged"
+          ? isAr ? "الحساب اتغير بعد الطلب — اطلب تاني." : "This charge changed after the request — ask again."
+          : err instanceof Error ? err.message : "";
       showToast(message || (isAr ? "مقدرناش نحفظ الرد" : "Could not save the answer"), "error");
     } finally {
       setBusy(null);

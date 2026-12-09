@@ -25,7 +25,7 @@ import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/li
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { computeProcedurePricing, type PricedService } from "@/lib/procedurePricing";
 import { allowedDiscount, discountDecision, effectiveDiscountPercent } from "@/lib/discountMath";
-import { actorDiscountLimit, openDiscountRequest } from "@/lib/server/discountRequests";
+import { actorDiscountLimit, openDiscountRequest, rowFigures } from "@/lib/server/discountRequests";
 import {
   DISCOUNTS_DOC,
   PRICE_LISTS_DOC,
@@ -324,6 +324,7 @@ async function requestAskedDiscount(args: {
     requestedByName: args.actor.name,
     requestedByRole: args.actor.role,
     branchId: args.branchId ?? null,
+    rowAtRequest: rowFigures({ listPrice: p.pricing.listPrice, discountAmount: p.pricing.discountAmount, cost: p.pricing.cost }),
   });
   return { discountRequested: true, discountRequestId: id };
 }

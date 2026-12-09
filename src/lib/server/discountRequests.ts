@@ -42,7 +42,34 @@ export type DiscountRequestFields = {
   requestedByName: string;
   requestedByRole: string;
   branchId?: string | null;
+  /** The charge as it stood once the save landed. Approve refuses if it has moved since (review A). */
+  rowAtRequest: RowFigures;
 };
+
+export type RowFigures = { listPrice: number; discountAmount: number; cost: number };
+
+const money2 = (v: unknown) => Number((Number(v) || 0).toFixed(2));
+
+/** The three figures a discount is judged on, read the way the ledger stores them. */
+export function rowFigures(row: Record<string, unknown>): RowFigures {
+  return {
+    listPrice: money2(row.listPrice ?? row.cost ?? 0),
+    discountAmount: money2(row.discountAmount),
+    cost: money2(row.cost),
+  };
+}
+
+/**
+ * Has the charge moved since the request was made? A direct edit (another discount, another price,
+ * another service) means the request was asked about a charge that no longer exists in that form:
+ * approving it would undo that edit. A request without the snapshot is treated as moved.
+ */
+export function rowChangedSince(snapshot: unknown, row: Record<string, unknown>): boolean {
+  const s = snapshot as Partial<RowFigures> | null | undefined;
+  if (!s || typeof s.listPrice !== "number" || typeof s.discountAmount !== "number") return true;
+  const now = rowFigures(row);
+  return Math.abs(now.listPrice - s.listPrice) > 0.005 || Math.abs(now.discountAmount - s.discountAmount) > 0.005;
+}
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
