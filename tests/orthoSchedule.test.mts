@@ -253,4 +253,48 @@ const owner = () => [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(6000,
   eq(allocateNext(base, [], 3000, "2026-01-05"), { toDown: 3000, toInstalments: 0, ahead: 0 }, "a part down payment");
 }
 
+// --- 9. A case that starts on a later day (owner 2026-12-09, overturning R21) ---------------------
+{
+  // Opened on 2026-12-09, starts 2026-12-16; instalments on the 5th from January.
+  const fut: OrthoCase = { ...base, startDate: "2026-12-16", doctorHistory: [{ doctorId: "d1", doctorName: "Dr Ali", from: "2026-12-16" }] };
+  const today = "2026-12-09";
+
+  const u = orthoState(fut, [], [], today);
+  eq(u.instalments[0].status, "future", "unpaid, not started: the down payment is not late before its day");
+  eq(u.lateCount, 0, "unpaid, not started: nothing late");
+  eq(u.lateAmount, 0, "unpaid, not started: no late amount");
+  eq(u.nextDue, { date: "2026-12-16", amount: 6000 }, "unpaid, not started: next is the down payment on the start date");
+  eq(u.workByDay, {}, "unpaid, not started: no work yet");
+  eq(u.remaining, 30000, "unpaid, not started: the whole total is left");
+  const uLate = orthoState(fut, [], [], "2026-12-17");
+  eq(uLate.instalments[0].status, "late", "unpaid, a day after the start: the down payment is late");
+  eq(uLate.workByDay, { "2026-12-16": 6000 }, "unpaid, after the start: the down payment's work is on the start date");
+
+  const downFirst = [pay(6000, "2026-12-09")];
+  eq(allocateNext(fut, [], 6000, "2026-12-09"), { toDown: 6000, toInstalments: 0, ahead: 0 }, "paid before the start: it goes to the down payment");
+  const d = orthoState(fut, downFirst, [], today);
+  eq(d.instalments[0].status, "paid", "down paid in advance: the down payment is paid");
+  eq(d.lateCount, 0, "down paid in advance: nothing late");
+  eq(d.nextDue, { date: "2027-01-05", amount: 2000 }, "down paid in advance: next is instalment 1");
+  eq(d.workByDay, {}, "down paid in advance: no work before the start");
+  eq(d.totalPaid, 6000, "down paid in advance: 6000 in");
+  eq(d.remaining, 24000, "down paid in advance: 24000 left");
+  eq(orthoState(fut, downFirst, [], "2026-12-16").workByDay, { "2026-12-16": 6000 }, "down paid in advance: its work arrives on the start date");
+  eq(lifetime(orthoState(fut, downFirst, [], "2028-01-01"), "2028-01-01"), 30000, "down paid in advance: R1 once every date has passed");
+
+  const extra = [pay(8000, "2026-12-09")];
+  eq(allocateNext(fut, [], 8000, "2026-12-09"), { toDown: 6000, toInstalments: 2000, ahead: 2000 }, "down + extra before the start: down first, the rest off the end");
+  const e = orthoState(fut, extra, [], today);
+  eq(e.instalments[0].status, "paid", "down + extra: the down payment is paid");
+  eq(e.instalments[12].status, "paid", "down + extra: the extra paid the last instalment");
+  eq(e.instalments[1].status, "future", "down + extra: instalment 1 is still to come");
+  eq(e.lateCount, 0, "down + extra: nothing late");
+  eq(e.workByDay, {}, "down + extra: no work before the start, not even the money paid ahead");
+  eq(orthoState(fut, extra, [], "2026-12-16").workByDay, { "2026-12-16": 8000 }, "down + extra: the down payment and the money ahead are work on the start date");
+  eq(e.remaining, 22000, "down + extra: 22000 left");
+  const eAll = orthoState(fut, extra, [], "2028-01-01");
+  eq(lifetime(eAll, "2028-01-01"), 30000, "down + extra: R1 once every date has passed");
+  eq(Object.keys(eAll.workByDay).every((k) => k >= "2026-12-16"), true, "down + extra: no work dated before the start");
+}
+
 console.log(`orthoSchedule: ${checks} checks passed`);

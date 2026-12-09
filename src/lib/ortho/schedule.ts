@@ -93,13 +93,14 @@ function applyPayment(rows: Row[], p: OrthoPayment): Allocation {
 }
 
 /** Work done per day as the case stood without a stop, for dates up to `until`. */
-function plainWork(rows: Row[], sorted: readonly OrthoPayment[], allocs: Allocation[], until: string) {
+function plainWork(rows: Row[], sorted: readonly OrthoPayment[], allocs: Allocation[], until: string, startDate: string) {
   const work: Record<string, number> = {};
   const add = (d: string, x: number) => { if (d <= until && x !== 0) work[d] = r2((work[d] ?? 0) + x); };
   // An instalment's work arrives on its due date, less what was already paid ahead (or by the opening figure).
   for (const row of rows) add(row.due, row.amount - row.opening - row.ahead);
-  // Money paid ahead is work on the day it is paid.
-  sorted.forEach((p, i) => add(p.date, allocs[i].ahead));
+  // Money paid ahead is work on the day it is paid, but never before the case starts: a case may
+  // start on a later day and take money before it (owner, 2026-12-09), and no work is done until then.
+  sorted.forEach((p, i) => add(p.date < startDate ? startDate : p.date, allocs[i].ahead));
   return work;
 }
 
@@ -171,7 +172,7 @@ export function orthoState(
   let work: Record<string, number>;
   if (!stop) {
     remaining = Math.max(0, r2(c.total - totalPaid));
-    work = plainWork(rows, sorted, allocs, today);
+    work = plainWork(rows, sorted, allocs, today, c.startDate);
   } else {
     const S = stop.date;
     if (stop.ending === "keepOwed") remaining = r2(rows.reduce((a, r) => a + (r.amount - r.paid), 0));
@@ -183,7 +184,7 @@ export function orthoState(
     const plain = freshRows(orthoTable(c));
     applyOpening(plain, c.openingPaid);
     const upToStop = sorted.filter((p) => p.date <= S);
-    work = plainWork(plain, upToStop, upToStop.map((p) => applyPayment(plain, p)), S);
+    work = plainWork(plain, upToStop, upToStop.map((p) => applyPayment(plain, p)), S, c.startDate);
     const refundAmount = stop.refundAmount ?? sum(refunds);
     const target =
       stop.ending === "keepOwed" ? r2(paymentsSum + remaining)       // money kept + still owed

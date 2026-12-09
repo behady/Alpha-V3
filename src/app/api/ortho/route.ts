@@ -34,7 +34,7 @@ import { orthoPaymentOrder, orthoState } from "@/lib/ortho/schedule";
 import { orthoShare, readOrthoPay } from "@/lib/ortho/share";
 import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
 import { finishedCaseNowOwes, orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
-import type { OrthoPayment, OrthoStopEnding } from "@/lib/ortho/types";
+import type { OrthoCase, OrthoPayment, OrthoStopEnding } from "@/lib/ortho/types";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { SETTLEMENTS_COLLECTION } from "@/lib/staffSettlement";
 import { setNewSettlement } from "@/lib/server/staffSettlementWrite";
@@ -142,10 +142,23 @@ function labTakenBy(rows: readonly Record<string, unknown>[], payments: readonly
   return money(rows.reduce((a, r) => a + (ids.has(String(r.id)) && r.category === ORTHO_PAYMENT_CATEGORY ? Number(r.labFee) || 0 : 0), 0));
 }
 
-/** A payment's day: not before the case starts, not after today (R18). */
-function paymentDateError(date: string, startDate: string, today: string): OrthoRefusal | null {
+/** The clinic day the case document was created on ("" when it has no readable `createdAt`). */
+function createdYmd(d: Record<string, unknown>): string {
+  const raw = d.createdAt as { toDate?: () => Date } | null | undefined;
+  if (!raw || typeof raw.toDate !== "function") return "";
+  const at = raw.toDate();
+  return Number.isNaN(at.getTime()) ? "" : ymdInTimeZone(clinicTimeZone(), at);
+}
+
+/**
+ * A payment's day: not after today (R18), and not before the case exists. A case may start on a
+ * later day (owner, 2026-12-09, overturning R21), and the patient often pays the down payment the
+ * day the case is opened, so the earliest day is the EARLIER of the start and the day it was created.
+ */
+function paymentDateError(date: string, startDate: string, createdOn: string, today: string): OrthoRefusal | null {
   if (date > today) return badInput("A payment can't be dated after today. / مينفعش الدفعة تتسجّل بتاريخ بعد النهارده.");
-  if (startDate && date < startDate) return badInput("A payment can't be dated before the case started. / مينفعش الدفعة تتسجّل بتاريخ قبل بداية الحالة.");
+  const earliest = createdOn && (!startDate || createdOn < startDate) ? createdOn : startDate;
+  if (earliest && date < earliest) return badInput("A payment can't be dated before the case was opened. / مينفعش الدفعة تتسجّل بتاريخ قبل فتح الحالة.");
   return null;
 }
 
@@ -183,9 +196,9 @@ async function startCase(clinicId: string, actor: Actor, body: Body) {
   };
   const wrong = planError(plan);
   if (wrong) throw badInput(wrong);
+  // A case may start on a later day (owner, 2026-12-09, overturning R21): the down payment can be
+  // taken today, before the start (see paymentDateError).
   const startDate = plan.startDate as string;
-  // R21: a case starts today or earlier; a later start would put money before the case exists.
-  if (startDate > clinicToday()) throw badInput("A case can't start after today. / مينفعش الحالة تبدأ بتاريخ بعد النهارده.");
 
   const patientSnap = await adminClinicDoc(clinicId, "patients", patientId).get();
   if (!patientSnap.exists) throw refuse(404, "NO_PATIENT", "That patient no longer exists. / المريض ده مش موجود.");
@@ -290,7 +303,7 @@ async function moveDoctor(clinicId: string, actor: Actor, body: Body) {
   if (!gate.ok) return gate.response;
   const doctor = await readDoctor(clinicId, body.doctorId);
   if (body.date !== undefined && !isYmd(body.date)) throw badInput("Enter a valid date. / اكتب تاريخ صحيح.");
-  const from = isYmd(body.date) ? body.date : clinicToday();
+  let from = isYmd(body.date) ? body.date : clinicToday();
 
   const result = await adminDb().runTransaction(async (txn) => {
     const ref = adminClinicDoc(clinicId, PLANS, caseId);
@@ -300,17 +313,22 @@ async function moveDoctor(clinicId: string, actor: Actor, body: Body) {
     const c = orthoCaseFromDoc(caseId, before);
     if (c.status === "finished") throw refuse(409, "CASE_CLOSED", "This case is finished. / الحالة دي خلصت.");
     if (c.doctorId === doctor.id) throw badInput("This orthodontist already has the case. / الحالة مع أخصائي التقويم ده بالفعل.");
-    // A move lands on the case's timeline: not before the start or the last move, not in the future.
-    const earliest = c.doctorHistory.reduce((a, h) => (typeof h.from === "string" && h.from > a ? h.from : a), c.startDate);
-    if (from < earliest) {
-      throw badInput(`The move can't be dated before ${earliest} (the start or the last move). / مينفعش النقل يبقى قبل ${earliest} (البداية أو آخر نقل).`);
+    let doctorHistory: OrthoCase["doctorHistory"];
+    if (c.startDate > clinicToday()) {
+      // The case has not started yet, so the first orthodontist never treated it: the new one
+      // takes it from the start, in place of the first, and no move is added.
+      from = c.startDate;
+      doctorHistory = [{ doctorId: doctor.id, doctorName: doctor.name, from }, ...c.doctorHistory.slice(1)];
+    } else {
+      // A move lands on the case's timeline: not before the start or the last move, not in the future.
+      const earliest = c.doctorHistory.reduce((a, h) => (typeof h.from === "string" && h.from > a ? h.from : a), c.startDate);
+      if (from < earliest) {
+        throw badInput(`The move can't be dated before ${earliest} (the start or the last move). / مينفعش النقل يبقى قبل ${earliest} (البداية أو آخر نقل).`);
+      }
+      if (from > clinicToday()) throw badInput("The move can't be dated after today. / مينفعش النقل يبقى بتاريخ بعد النهارده.");
+      doctorHistory = [...c.doctorHistory, { doctorId: doctor.id, doctorName: doctor.name, from }];
     }
-    if (from > clinicToday()) throw badInput("The move can't be dated after today. / مينفعش النقل يبقى بتاريخ بعد النهارده.");
-    const after = {
-      doctorId: doctor.id,
-      doctorName: doctor.name,
-      doctorHistory: [...c.doctorHistory, { doctorId: doctor.id, doctorName: doctor.name, from }],
-    };
+    const after = { doctorId: doctor.id, doctorName: doctor.name, doctorHistory };
     txn.update(ref, { ...after, ...stamp(actor) });
     return { before, after, c };
   });
@@ -409,9 +427,10 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
     const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
     const snap = await txn.get(caseRef);
     if (!snap.exists) throw NOT_FOUND();
-    const c = orthoCaseFromDoc(caseId, snap.data() || {});
+    const caseDoc = snap.data() || {};
+    const c = orthoCaseFromDoc(caseId, caseDoc);
     if (c.status === "finished") throw refuse(409, "CASE_FINISHED", "This case is finished and takes no more payments. / الحالة دي خلصت ومبتاخدش دفعات تاني.");
-    const dateWrong = paymentDateError(date, c.startDate, today);
+    const dateWrong = paymentDateError(date, c.startDate, createdYmd(caseDoc), today);
     if (dateWrong) throw dateWrong;
 
     // The case's payments as they stand in the database, not as a screen last saw them: two people
@@ -520,7 +539,8 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
     const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
     const caseSnap = await txn.get(caseRef);
     if (!caseSnap.exists) throw NOT_FOUND();
-    const c = orthoCaseFromDoc(caseId, caseSnap.data() || {});
+    const caseDoc = caseSnap.data() || {};
+    const c = orthoCaseFromDoc(caseId, caseDoc);
     // R24: a case stopped with a refund is settled; its payments are what the refund was measured against.
     if (c.status === "stopped" && c.stop?.ending === "refund") {
       throw refuse(409, "CASE_CLOSED", "This case was stopped with a refund, so its payments can't change. / الحالة دي اتوقّفت بمرتجع، فدفعاتها مينفعش تتغيّر.");
@@ -535,7 +555,7 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
       amount: amountSent ? amount : money(stored.amount),
     };
     if (edited.date !== stored.date) {
-      const dateWrong = paymentDateError(edited.date, c.startDate, today);
+      const dateWrong = paymentDateError(edited.date, c.startDate, createdYmd(caseDoc), today);
       if (dateWrong) throw dateWrong;
     }
     const others = caseMoney.payments.filter((p) => p.id !== id);

@@ -49,7 +49,8 @@ export default function OrthoStartForm({ patientId, doctors, ar, onDone, onCance
     if (!Number.isFinite(plan.down) || plan.down < 0 || plan.down > plan.total) return ar ? "المقدم لازم يكون بين صفر والإجمالي." : "The down payment must be between 0 and the total.";
     if (!Number.isInteger(plan.months) || plan.months < 1 || plan.months > 60) return ar ? "عدد الشهور لازم يكون رقم صحيح من ١ لـ ٦٠." : "Months must be a whole number from 1 to 60.";
     if (!Number.isFinite(plan.opening) || plan.opening < 0 || plan.opening > plan.total) return ar ? "المدفوع قبل كده لازم يكون بين صفر والإجمالي." : "Already paid must be between 0 and the total.";
-    if (!startDate || startDate > today) return ar ? "مينفعش الحالة تبدأ بتاريخ بعد النهارده." : "A case can't start after today.";
+    // A case may start on a later day (owner, 2026-12-09); the down payment can still be taken today.
+    if (!startDate) return ar ? "اكتب تاريخ البداية." : "Enter the start date.";
     return null;
   })();
 
@@ -103,7 +104,7 @@ export default function OrthoStartForm({ patientId, doctors, ar, onDone, onCance
             </select>
           </Field>
           <Field label={ar ? "تاريخ البداية" : "Start date"} hint={ar ? "النهارده أو قبل كده" : "Today or earlier"}>
-            <input type="date" max={today} value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
           </Field>
           <Field label={ar ? "أخصائي التقويم" : "Orthodontist"}>
             <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} className={inputCls}>

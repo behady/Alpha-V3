@@ -167,7 +167,6 @@ let caseId = "";
   await bad("due day 0", { dueDay: 0 });
   await bad("an opening figure above the total", { openingPaid: 30001 });
   await bad("a start date that is not a date", { startDate: "2026-02-30" });
-  await bad("a start date after today (R21)", { startDate: "2099-01-01" });
   await bad("a doctor not on the staff", { doctorId: "nobody" });
   await bad("a total typed as text", { total: "abc" });
   await bad("a down payment typed as text", { downPayment: "abc" });
@@ -380,9 +379,6 @@ async function caseWith(patientId: string, extra: Json, payments: [string, numbe
   return { id: s.json.id as string, paymentIds: ids };
 }
 {
-  const r21 = await ortho(DESK, "start-case", { ...START, patientId: "P3", startDate: "2099-01-01" });
-  check("R21: a case starting after today is a 400 with an English / Arabic sentence", r21.status === 400 && /after today/.test(r21.json.error) && /[؀-ۿ]/.test(r21.json.error), r21);
-
   const finished = await ortho(MANAGER, "stop-case", { caseId, ending: "writeOff", note: "x" });
   check("stopping a finished case is a 409 CASE_CLOSED", finished.status === 409 && finished.json.reason === "CASE_CLOSED", finished);
   check("the finished case is untouched", (await plan(caseId))?.status === "finished" && !(await plan(caseId))?.stop);
@@ -549,6 +545,53 @@ console.log("a fixed-sum orthodontist, edits on a stopped case, and long method 
   const editLong = await ortho(DESK, "edit-payment", { id: take40.json.id, method: long });
   check("a 41-character method on edit-payment is a 400 in English and Arabic", editLong.status === 400 && /40/.test(editLong.json.error) && /[؀-ۿ]/.test(editLong.json.error), editLong);
   check("and the method is unchanged", (await row(take40.json.id))?.method === "y".repeat(40));
+}
+
+console.log("a case that starts on a later day (owner 2026-12-09, overturning R21)");
+{
+  const later = (days: number) => {
+    const [y, m, d] = TODAY.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+  };
+  const START_ON = later(7);
+  for (const p of ["P20", "P21"]) await clinic.collection("patients").doc(p).set({ name: `Patient ${p}` });
+  const s = await ortho(DESK, "start-case", { ...START, patientId: "P20", startDate: START_ON });
+  check("a case starting next week is a 200", s.status === 200 && typeof s.json.id === "string", s);
+  const id = s.json.id as string;
+  check("it is stored with that start date", (await plan(id))?.startDate === START_ON, await plan(id));
+
+  const down = await ortho(DESK, "take-payment", { caseId: id, amount: 6000, date: TODAY, branchId: "hel" });
+  check("the down payment taken today, before the start, is a 200", down.status === 200, down);
+  const dated = await ortho(DESK, "take-payment", { caseId: id, amount: 100, branchId: "hel" });
+  check("a payment with no date (today) before the start is a 200", dated.status === 200 && (await row(dated.json.id))?.date === TODAY, dated);
+  const future = await ortho(DESK, "take-payment", { caseId: id, amount: 100, date: later(1), branchId: "hel" });
+  check("a payment dated after today is still a 400", future.status === 400, future);
+  const onStart = await ortho(DESK, "take-payment", { caseId: id, amount: 100, date: START_ON, branchId: "hel" });
+  check("a payment dated on the (future) start day is a 400, it is after today", onStart.status === 400, onStart);
+  const beforeOpen = await ortho(DESK, "take-payment", { caseId: id, amount: 100, date: later(-1), branchId: "hel" });
+  check("a payment dated before the day the case was opened is a 400", beforeOpen.status === 400, beforeOpen);
+  const editEarly = await ortho(DESK, "edit-payment", { id: down.json.id, date: later(-1) });
+  check("moving the down payment before the day the case was opened is a 400", editEarly.status === 400 && (await row(down.json.id))?.date === TODAY, editEarly);
+  const editFuture = await ortho(DESK, "edit-payment", { id: down.json.id, date: later(2) });
+  check("moving it after today is a 400", editFuture.status === 400, editFuture);
+  const st = await stateOf(id);
+  check("the case shows 6100 paid and 23900 left", st.totalPaid === 6100 && st.remaining === 23900, st);
+
+  // Moving the orthodontist before the start: the new one takes the case from the start, in place of the first.
+  const move = await ortho(MANAGER, "move-doctor", { caseId: id, doctorId: "ortho2" });
+  const moved = await plan(id);
+  check("move-doctor before the start is a 200", move.status === 200, move);
+  check("the history is ONE entry: ortho2 from the start date", moved?.doctorId === "ortho2" && moved?.doctorHistory?.length === 1 && moved.doctorHistory[0].doctorId === "ortho2" && moved.doctorHistory[0].from === START_ON, moved);
+  const dated2 = await ortho(MANAGER, "move-doctor", { caseId: id, doctorId: "ortho1", date: TODAY });
+  const back = await plan(id);
+  check("a dated move before the start still lands on the start date and replaces the first", dated2.status === 200 && back?.doctorHistory?.length === 1 && back.doctorHistory[0].doctorId === "ortho1" && back.doctorHistory[0].from === START_ON, back);
+
+  // A case whose start is earlier than the day it was opened keeps its start as the earliest payment day.
+  const old = await ortho(DESK, "start-case", { ...START, patientId: "P21", startDate: "2026-10-01" });
+  const oldPay = await ortho(DESK, "take-payment", { caseId: old.json.id, amount: 100, date: "2026-10-01", branchId: "hel" });
+  check("a back-dated case still takes a payment on its own start day", oldPay.status === 200, oldPay);
+  const tooOld = await ortho(DESK, "take-payment", { caseId: old.json.id, amount: 100, date: "2026-09-30", branchId: "hel" });
+  check("and refuses one the day before its start", tooOld.status === 400, tooOld);
 }
 
 console.log("the activity log");
