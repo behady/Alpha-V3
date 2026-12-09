@@ -1,0 +1,619 @@
+"use client";
+
+/**
+ * The plan sheet: one row per treatment, in order, Excel-like — every column a dropdown with search
+ * (treatment → price, visits and minutes fill themselves in). Under each row its visits, as
+ * sub-lines ("Visit 1 of 3 · Cleaning", which plan visit it falls on, "+ Same visit" to join the
+ * one above). Up/down arrows and drag to reorder; tick boxes for "Move to visit" and "Delete".
+ *
+ * Money is SHOWN only (price, discount, total). Nothing is charged here — that is part 8.
+ */
+
+import { useState } from "react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2, X } from "lucide-react";
+import LinePicker, { type PickOption } from "./LinePicker";
+import {
+  addRow,
+  closeDropdown,
+  deleteTicked,
+  dragTo,
+  moveTickedToVisit,
+  moveUpDown,
+  parseNumberInput,
+  pickService,
+  serviceOf,
+  showAll,
+  toggleLineTooth,
+  toggleTick,
+  updateLine,
+  visibleLines,
+  type BuilderCtx,
+  type BuilderState,
+  type Col,
+  type ServiceLike,
+} from "./builderState";
+import {
+  autoVisits,
+  filterChipText,
+  hasPerVisit,
+  isLiveLine,
+  lineDefaults,
+  lineGross,
+  lineNet,
+  lineVisitIndexes,
+  optionTotals,
+  type PlanLine,
+  type PlanOption,
+  type ScheduledVisit,
+} from "@/lib/plansV2";
+import { resolveListPrice } from "@/lib/discountMath";
+
+const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
+const LOWER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+const WAITS = [0, 7, 14, 30, 60, 90, 180];
+
+export type Person = { id: string; name: string };
+export type PayerChoice = { id: string; name: string; priceListId: string; allowed: boolean };
+
+const fmt = (n: number) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/**
+ * A number box (price, discount, minutes). While it is being typed in, the raw text is kept, so a
+ * point ("12.") or Arabic digits ("١٢٫٥") are not wiped mid-number; it is read when the box is left
+ * (or Enter). Blank or nonsense = 0. Never below 0.
+ */
+function NumberCell({
+  value,
+  onCommit,
+  ariaLabel,
+  className,
+  blankZero = false,
+  numeric = false,
+}: {
+  value: number;
+  onCommit: (n: number) => void;
+  ariaLabel: string;
+  className: string;
+  /** Show an empty box (placeholder 0) for 0. */
+  blankZero?: boolean;
+  /** Whole numbers only (minutes). */
+  numeric?: boolean;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const idle = blankZero && !value ? "" : String(value);
+  return (
+    <input
+      inputMode={numeric ? "numeric" : "decimal"}
+      aria-label={ariaLabel}
+      placeholder="0"
+      value={text ?? idle}
+      onFocus={() => setText(idle)}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        if (text !== null) {
+          const n = parseNumberInput(text);
+          onCommit(Math.max(0, n === null ? 0 : n));
+        }
+        setText(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+      className={className}
+    />
+  );
+}
+
+export default function PlanSheet({
+  state,
+  act,
+  ctx,
+  option,
+  schedule,
+  services,
+  dentists,
+  payers,
+  planDentistName,
+  currencyLabel,
+  onPlanDiscount,
+}: {
+  state: BuilderState;
+  act: (fn: (s: BuilderState) => BuilderState) => void;
+  ctx: BuilderCtx;
+  option: PlanOption;
+  schedule: ScheduledVisit[];
+  services: ServiceLike[];
+  dentists: Person[];
+  payers: PayerChoice[];
+  planDentistName: string;
+  currencyLabel: string;
+  onPlanDiscount: (value: number, mode: "pct" | "amount") => void;
+}) {
+  const ar = ctx.lang === "ar";
+  const [drag, setDrag] = useState<{ id: string; over: string | null } | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const { draft, lines } = visibleLines(state);
+  const rows = draft ? [draft, ...lines] : lines;
+  const live = option.lines.filter(isLiveLine);
+  const totals = optionTotals(option, state.plan.planDiscount);
+  const visitOf = lineVisitIndexes(schedule);
+  const label = ctx.toothLabel;
+  const teethText = (t: number[]) => t.map(label).join(" ");
+  const isOpen = (id: string, col: Col) => !!state.dd && state.dd.lineId === id && state.dd.col === col;
+  const toggle = (id: string, col: Col) => act((s) => (isOpen(id, col) ? closeDropdown(s, ctx) : { ...s, dd: { lineId: id, col }, sel: id }));
+  const close = () => act((s) => closeDropdown(s, ctx));
+  const upd = (id: string, patch: Partial<PlanLine>) => act((s) => updateLine(s, id, patch, ctx));
+  const payerName = (id: string) => payers.find((p) => p.id === (id || "private"))?.name || (ar ? "خاص" : "Private");
+  const dentistName = (id: string) => (id ? dentists.find((d) => d.id === id)?.name || planDentistName : planDentistName);
+  const waitWord = (d: number) =>
+    d === 0
+      ? ar ? "مفيش" : "None"
+      : d === 7 ? (ar ? "أسبوع" : "1 week")
+      : d === 14 ? (ar ? "أسبوعين" : "2 weeks")
+      : d === 30 ? (ar ? "شهر" : "1 month")
+      : d === 60 ? (ar ? "شهرين" : "2 months")
+      : d === 90 ? (ar ? "3 شهور" : "3 months")
+      : d === 180 ? (ar ? "6 شهور" : "6 months")
+      : ar ? `${d} يوم` : `${d} days`;
+  const svcName = (s: ServiceLike) => (ar && s.nameAr) || s.name;
+  const ticked = state.ticked.filter((id) => option.lines.some((l) => l.id === id));
+  const chip = state.ft.length ? filterChipText(state.ft.map(label), lines.filter(isLiveLine).length, ctx.lang) : "";
+  const grid = "grid grid-cols-[28px_58px_28px_minmax(190px,1fr)_120px_96px_100px_72px_128px_112px_96px_118px_96px_32px] items-center gap-x-2";
+
+  return (
+    <div className="rounded-2xl border border-line bg-surface" data-tour="plan-v2-sheet">
+      {/* Toolbar: ticks, the filter chip, "+ Add a treatment". */}
+      <div className="flex min-h-[56px] flex-wrap items-center gap-2.5 border-b border-line px-4 py-2.5">
+        <span className="text-[15px] font-black text-ink">{ar ? "العلاجات" : "Treatments"}</span>
+        {ticked.length > 0 ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="flex h-7 items-center rounded-full bg-ink-slab px-2.5 text-[12px] font-bold text-white">
+              {ar ? `${ticked.length} متعلّم` : `${ticked.length} ticked`}
+            </span>
+            <span className="relative">
+              <button
+                type="button"
+                onClick={() => setMoveOpen((v) => !v)}
+                disabled={!schedule.length}
+                className="h-9 rounded-xl border border-line-strong bg-surface px-3 text-[13px] font-bold text-ink hover:bg-surface-subtle disabled:opacity-40"
+              >
+                {ar ? "انقل لزيارة…" : "Move to visit…"}
+              </button>
+              {moveOpen && (
+                <span className="absolute start-0 top-full z-[60] mt-1 flex max-h-64 w-44 flex-col overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-xl">
+                  {schedule.map((v) => (
+                    <button
+                      key={v.index}
+                      type="button"
+                      onClick={() => {
+                        setMoveOpen(false);
+                        act((s) => moveTickedToVisit(s, v.index));
+                      }}
+                      className="px-3 py-2 text-start text-[13px] font-semibold text-ink hover:bg-surface-subtle"
+                    >
+                      {ar ? `زيارة ${v.index + 1}` : `Visit ${v.index + 1}`}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => act(deleteTicked)}
+              className="flex h-9 items-center gap-1.5 rounded-xl border border-danger/30 bg-danger-tint px-3 text-[13px] font-bold text-danger hover:border-danger/50"
+            >
+              <Trash2 size={14} aria-hidden /> {ar ? "شيل من الخطة" : "Remove from plan"}
+            </button>
+            <button type="button" onClick={() => act((s) => ({ ...s, ticked: [] }))} className="h-9 px-2 text-[13px] font-semibold text-ink-body underline">
+              {ar ? "إلغاء التعليم" : "Clear"}
+            </button>
+          </span>
+        ) : (
+          <span className="text-[12.5px] font-medium text-ink-muted">
+            {ar ? "علّم سطور عشان تنقلها لزيارة أو تشيلها مرة واحدة" : "Tick lines to move them to a visit or remove several at once"}
+          </span>
+        )}
+        {chip && (
+          <span className="flex h-8 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-[13px] font-bold text-ink-on-accent">
+            {chip}
+            <button
+              type="button"
+              onClick={() => act(showAll)}
+              className="h-6 rounded-full bg-ink-slab px-2.5 text-[12px] font-bold text-white"
+            >
+              {ar ? "اعرض الكل" : "Show all"}
+            </button>
+          </span>
+        )}
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={() => act(addRow)}
+          data-tour="plan-v2-add"
+          className="flex h-10 items-center gap-2 rounded-xl bg-ink-slab px-4 text-[14px] font-bold text-white transition-colors hover:bg-ink-strong"
+        >
+          <Plus size={16} aria-hidden />
+          {state.ft.length
+            ? ar ? `ضيف علاج لـ ${teethText(state.ft)}` : `Add a treatment for ${teethText(state.ft)}`
+            : ar ? "ضيف علاج" : "Add a treatment"}
+        </button>
+      </div>
+
+      <div className="overflow-x-auto">
+        <div className="min-w-[1250px]">
+          <div className={`${grid} border-b border-line bg-surface-subtle px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-ink-muted`}>
+            <input
+              type="checkbox"
+              aria-label={ar ? "علّم الكل" : "Tick all"}
+              checked={live.length > 0 && live.every((l) => state.ticked.includes(l.id))}
+              onChange={(e) => act((s) => ({ ...s, ticked: e.target.checked ? lines.filter(isLiveLine).map((l) => l.id) : [] }))}
+              className="h-4 w-4 cursor-pointer rounded border-line-strong"
+            />
+            <span />
+            <span>#</span>
+            <span>{ar ? "العلاج" : "Treatment"}</span>
+            <span>{ar ? "الأسنان" : "Teeth"}</span>
+            <span>{ar ? "الزيارات" : "Visits"}</span>
+            <span>{ar ? "استنى بعدها" : "Wait after"}</span>
+            <span>{ar ? "دقايق" : "Min"}</span>
+            <span>{ar ? "الدكتور" : "Dentist"}</span>
+            <span>{ar ? "مين يدفع" : "Who pays"}</span>
+            <span className="text-end">{ar ? "السعر" : "Price"}</span>
+            <span>{ar ? "خصم" : "Discount"}</span>
+            <span className="text-end">{ar ? "الإجمالي" : "Total"}</span>
+            <span />
+          </div>
+
+          {rows.length === 0 && (
+            <p className="px-4 py-8 text-center text-[13.5px] font-medium text-ink-muted">
+              {state.ft.length
+                ? ar ? `مفيش حاجة في الخطة على ${teethText(state.ft)} لسه.` : `Nothing planned on ${teethText(state.ft)} yet.`
+                : ar ? "الاختيار ده فاضي. دوس على سنة في الرسمة، أو «ضيف علاج» فوق." : "This option is empty. Tap a tooth on the chart, or press Add a treatment above."}
+            </p>
+          )}
+
+          {rows.map((line, idx) => {
+            const isDraft = line.id === state.draftId;
+            const svc = line.serviceId ? serviceOf(ctx, line.serviceId) : null;
+            const base = lineDefaults(svc).visits;
+            const pos = live.findIndex((l) => l.id === line.id);
+            const firstVisible = isDraft ? false : idx === (draft ? 1 : 0);
+            const lastVisible = isDraft ? true : idx === rows.length - 1;
+            const per = hasPerVisit(line, base);
+            const gross = lineGross(line);
+            const net = lineNet(line);
+            const weeks = visitOf.get(line.id) || [];
+            const sel = state.sel === line.id;
+
+            const txOpts: PickOption[] = services.map((s) => ({
+              key: String(s.id),
+              label: svcName(s),
+              sub: `${fmt(resolveListPrice(s, ctx.listForPayer(line.payerId)))} ${currencyLabel} · ${
+                lineDefaults(s).visits > 1 ? (ar ? `${lineDefaults(s).visits} زيارات` : `${lineDefaults(s).visits} visits`) : ar ? "زيارة" : "1 visit"
+              }${lineDefaults(s).waitDays ? (ar ? ` · استنى ${waitWord(lineDefaults(s).waitDays)}` : ` · then wait ${waitWord(lineDefaults(s).waitDays)}`) : ""}`,
+              on: String(s.id) === line.serviceId,
+              find: `${s.name} ${s.nameAr || ""}`,
+            }));
+            const thOpts: PickOption[] = [
+              { key: "mouth", label: ar ? "الفم كله" : "Full mouth", sub: ar ? "مش على سنة معينة" : "Not one tooth", on: line.teeth.length === 0 },
+              ...[...UPPER, ...LOWER].map((t) => ({ key: String(t), label: label(t), sub: `FDI ${t}`, on: line.teeth.includes(t), find: String(t) })),
+            ];
+            const viOpts: PickOption[] = [1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({
+              key: String(n),
+              label: ar ? (n === 1 ? "زيارة" : `${n} زيارات`) : n === 1 ? "1 visit" : `${n} visits`,
+              sub: n === autoVisits(base, line.pricingMode, line.teeth.length, line.perVisit) ? (ar ? "من قايمة الأسعار" : "From the price list") : "",
+              on: line.visits === n,
+            }));
+            const waOpts: PickOption[] = Array.from(new Set([...WAITS, line.waitDays])).sort((a, b) => a - b).map((d) => ({
+              key: String(d),
+              label: waitWord(d),
+              sub: d === lineDefaults(svc).waitDays ? (ar ? "من قايمة الأسعار" : "From the price list") : d === 0 ? (ar ? "اللي بعده يتعمل على طول" : "The next one can follow straight away") : ar ? "قبل العلاج اللي بعده على نفس السنة" : "Before the next treatment on the same tooth",
+              on: line.waitDays === d,
+            }));
+            const drOpts: PickOption[] = [
+              { key: "", label: planDentistName || (ar ? "دكتور الخطة" : "Plan's dentist"), sub: ar ? "دكتور الخطة" : "The plan's dentist", on: !line.dentistId },
+              ...dentists.map((d) => ({ key: d.id, label: d.name, on: line.dentistId === d.id })),
+            ];
+            const paOpts: PickOption[] = payers.map((p) => ({
+              key: p.id,
+              label: p.name,
+              sub: p.allowed
+                ? p.priceListId ? (ar ? "بأسعار قايمته" : "On its own price list") : ar ? "المريض بيدفع" : "The patient pays"
+                : ar ? "محتاجة موافقة · مش مسموحة في الخطط" : "Needs approval · not allowed in plans",
+              disabled: !p.allowed,
+              on: (line.payerId || "private") === p.id,
+            }));
+
+            return (
+              <div
+                key={line.id}
+                onDragOver={(e) => {
+                  if (!drag || isDraft) return;
+                  e.preventDefault();
+                  if (drag.over !== line.id) setDrag({ ...drag, over: line.id });
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (drag && drag.over && drag.id !== drag.over) act((s) => dragTo(s, drag.id, drag.over as string));
+                  setDrag(null);
+                }}
+                className={`border-b border-line transition-colors ${isDraft ? "bg-accent-tint" : sel ? "bg-surface-subtle" : "bg-surface"} ${
+                  drag?.id === line.id ? "opacity-45" : ""
+                } ${drag && drag.over === line.id && drag.id !== line.id ? "shadow-[inset_0_3px_0_var(--color-ink-slab)]" : ""}`}
+                onClick={() => {
+                  if (!sel) act((s) => ({ ...s, sel: line.id }));
+                }}
+              >
+                <div className={`${grid} px-3 pt-2.5 pb-1.5`}>
+                  {isLiveLine(line) ? (
+                    <input
+                      type="checkbox"
+                      aria-label={ar ? "علّم السطر" : "Tick this line"}
+                      checked={state.ticked.includes(line.id)}
+                      onChange={() => act((s) => toggleTick(s, line.id))}
+                      className="h-4 w-4 cursor-pointer rounded border-line-strong"
+                    />
+                  ) : (
+                    <span />
+                  )}
+                  <span className="flex items-center gap-0.5">
+                    <span
+                      draggable={!isDraft}
+                      onDragStart={() => setDrag({ id: line.id, over: line.id })}
+                      onDragEnd={() => setDrag(null)}
+                      className={`flex h-7 w-5 items-center justify-center text-ink-faint ${isDraft ? "opacity-30" : "cursor-grab"}`}
+                      aria-label={ar ? "اسحب عشان تغيّر الترتيب" : "Drag to reorder"}
+                    >
+                      <GripVertical size={14} aria-hidden />
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={ar ? "لفوق" : "Move up"}
+                      disabled={isDraft || firstVisible}
+                      onClick={() => act((s) => moveUpDown(s, line.id, -1))}
+                      className="flex h-7 w-6 items-center justify-center rounded-md text-ink-body hover:bg-surface-muted disabled:opacity-30"
+                    >
+                      <ArrowUp size={13} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={ar ? "لتحت" : "Move down"}
+                      disabled={isDraft || lastVisible}
+                      onClick={() => act((s) => moveUpDown(s, line.id, 1))}
+                      className="flex h-7 w-6 items-center justify-center rounded-md text-ink-body hover:bg-surface-muted disabled:opacity-30"
+                    >
+                      <ArrowDown size={13} aria-hidden />
+                    </button>
+                  </span>
+                  <span className="text-[12px] font-bold tabular-nums text-ink-muted">{pos >= 0 ? pos + 1 : "·"}</span>
+
+                  <LinePicker
+                    value={line.serviceName ? (ar && svc?.nameAr) || line.serviceName : ""}
+                    empty={ar ? "اختار علاج…" : "Choose a treatment…"}
+                    open={isOpen(line.id, "tx")}
+                    onToggle={() => toggle(line.id, "tx")}
+                    options={txOpts}
+                    onPick={(key) => {
+                      const s2 = services.find((s) => String(s.id) === key);
+                      if (s2) act((s) => pickService(s, line.id, s2, ctx));
+                    }}
+                    searchPlaceholder={ar ? "دوّر على علاج" : "Search treatments"}
+                    ariaLabel={ar ? "العلاج" : "Treatment"}
+                    noMatch={ar ? "مفيش علاج بالاسم ده" : "No treatment by that name"}
+                    wide
+                  />
+                  <span className="min-w-0">
+                    <LinePicker
+                      value={line.teeth.length ? teethText(line.teeth) : line.serviceId ? (ar ? "الفم كله" : "Full mouth") : ""}
+                      empty={ar ? "اختار أسنان" : "Pick teeth"}
+                      open={isOpen(line.id, "th")}
+                      onToggle={() => toggle(line.id, "th")}
+                      options={thOpts}
+                      keepOpen
+                      onPick={(key) => act((s) => toggleLineTooth(s, line.id, key === "mouth" ? "mouth" : Number(key), ctx))}
+                      searchPlaceholder={ar ? "مثلاً UR6 أو 16" : "Search: UR6 or 16"}
+                      ariaLabel={ar ? "الأسنان" : "Teeth"}
+                      noMatch={ar ? "مفيش سنة كده" : "No such tooth"}
+                      footer={
+                        <button type="button" onClick={close} className="h-8 w-full rounded-lg bg-ink-slab text-[12.5px] font-bold text-white">
+                          {ar ? "تمام" : "Done"}
+                        </button>
+                      }
+                    />
+                    {per && (
+                      <span className="mt-1 flex items-center gap-1" title={ar ? "كام سنة في الزيارة" : "Teeth per visit"}>
+                        {[1, 2, 3, 4].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => upd(line.id, { perVisit: n })}
+                            className={`h-6 w-6 rounded-md border text-[11px] font-bold ${
+                              line.perVisit === n ? "border-ink-slab bg-ink-slab text-white" : "border-line bg-surface text-ink"
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                        <span className="text-[10.5px] font-medium text-ink-muted">{ar ? "/زيارة" : "/visit"}</span>
+                      </span>
+                    )}
+                  </span>
+                  <LinePicker
+                    value={ar ? (line.visits === 1 ? "زيارة" : `${line.visits} زيارات`) : line.visits === 1 ? "1 visit" : `${line.visits} visits`}
+                    open={isOpen(line.id, "vi")}
+                    onToggle={() => toggle(line.id, "vi")}
+                    options={viOpts}
+                    onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { visits: Number(key) }, ctx), ctx))}
+                    searchPlaceholder={ar ? "دوّر" : "Search"}
+                    ariaLabel={ar ? "الزيارات" : "Visits"}
+                    noMatch="—"
+                  />
+                  <LinePicker
+                    value={line.waitDays ? waitWord(line.waitDays) : "—"}
+                    open={isOpen(line.id, "wa")}
+                    onToggle={() => toggle(line.id, "wa")}
+                    options={waOpts}
+                    onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { waitDays: Number(key) }, ctx), ctx))}
+                    searchPlaceholder={ar ? "دوّر" : "Search"}
+                    ariaLabel={ar ? "استنى بعدها" : "Wait after"}
+                    noMatch="—"
+                  />
+                  <NumberCell
+                    numeric
+                    ariaLabel={ar ? "دقايق الزيارة" : "Minutes per visit"}
+                    value={line.minutes}
+                    onCommit={(n) => upd(line.id, { minutes: Math.min(600, Math.round(n)) })}
+                    className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+                  />
+                  <LinePicker
+                    value={dentistName(line.dentistId)}
+                    open={isOpen(line.id, "dr")}
+                    onToggle={() => toggle(line.id, "dr")}
+                    options={drOpts}
+                    onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { dentistId: key }, ctx), ctx))}
+                    searchPlaceholder={ar ? "دوّر على دكتور" : "Search dentists"}
+                    ariaLabel={ar ? "الدكتور" : "Dentist"}
+                    noMatch={ar ? "مفيش دكتور بالاسم ده" : "No dentist by that name"}
+                  />
+                  <LinePicker
+                    value={payerName(line.payerId)}
+                    open={isOpen(line.id, "pa")}
+                    onToggle={() => toggle(line.id, "pa")}
+                    options={paOpts}
+                    onPick={(key) =>
+                      act((s) => {
+                        const payerId = key === "private" ? "" : key;
+                        const priceNow = svc ? resolveListPrice(svc, ctx.listForPayer(payerId)) : line.unitPrice;
+                        return closeDropdown(updateLine(s, line.id, { payerId, unitPrice: priceNow }, ctx), ctx);
+                      })
+                    }
+                    searchPlaceholder={ar ? "دوّر" : "Search"}
+                    ariaLabel={ar ? "مين يدفع" : "Who pays"}
+                    noMatch="—"
+                    align="end"
+                  />
+                  <NumberCell
+                    ariaLabel={ar ? "السعر" : "Price"}
+                    value={line.unitPrice}
+                    onCommit={(n) => upd(line.id, { unitPrice: n })}
+                    className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+                  />
+                  <span className="flex items-center gap-1">
+                    <NumberCell
+                      blankZero
+                      ariaLabel={ar ? "خصم" : "Discount"}
+                      value={line.discount.value}
+                      onCommit={(n) => upd(line.id, { discount: { value: n, mode: line.discount.mode } })}
+                      className="h-9 w-full min-w-0 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+                    />
+                    <span className="flex overflow-hidden rounded-lg border border-line">
+                      {(["pct", "amount"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => upd(line.id, { discount: { value: line.discount.value, mode: m } })}
+                          className={`h-9 px-1.5 text-[11px] font-bold ${line.discount.mode === m ? "bg-ink-slab text-white" : "bg-surface text-ink-body"}`}
+                        >
+                          {m === "pct" ? "%" : currencyLabel}
+                        </button>
+                      ))}
+                    </span>
+                  </span>
+                  <span className="text-end tabular-nums">
+                    <span className="block text-[13.5px] font-black text-ink">{fmt(net)}</span>
+                    {net !== gross && <span className="block text-[11px] font-medium text-ink-faint line-through">{fmt(gross)}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={ar ? "شيل السطر" : "Remove this line"}
+                    onClick={() => act((s) => ({ ...deleteTicked({ ...s, ticked: [line.id] }), ticked: s.ticked.filter((x) => x !== line.id) }))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger"
+                  >
+                    <X size={15} aria-hidden />
+                  </button>
+                </div>
+
+                {/* The visits of this treatment. */}
+                {isLiveLine(line) && (
+                  <div className="ps-[150px] pe-4 pb-2.5">
+                    {Array.from({ length: Math.max(1, line.visits) }, (_, i) => (
+                      <div key={i} className="flex flex-wrap items-center gap-2 border-s-2 border-line ps-3 py-1 text-[12.5px]">
+                        <span className="w-[92px] shrink-0 font-semibold text-ink-body">
+                          {line.visits > 1 ? (ar ? `زيارة ${i + 1} من ${line.visits}` : `Visit ${i + 1} of ${line.visits}`) : ar ? "الزيارة" : "Visit"}
+                        </span>
+                        <input
+                          value={line.stepNames[i] || ""}
+                          onChange={(e) => {
+                            const names = Array.from({ length: Math.max(line.visits, line.stepNames.length) }, (_, k) => line.stepNames[k] || "");
+                            names[i] = e.target.value;
+                            upd(line.id, { stepNames: names });
+                          }}
+                          placeholder={ar ? "اسم الخطوة (اختياري)" : "Step name (optional)"}
+                          className="h-7 w-[200px] rounded-md border border-transparent bg-transparent px-1.5 text-[12.5px] font-medium text-ink outline-none placeholder:text-ink-faint hover:border-line focus:border-line-strong focus:bg-surface"
+                        />
+                        {weeks[i] !== undefined && (
+                          <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11.5px] font-bold text-ink-body">
+                            {ar ? `زيارة الخطة ${weeks[i] + 1}` : `Plan visit ${weeks[i] + 1}`}
+                          </span>
+                        )}
+                        <span className="text-[11.5px] font-medium text-ink-muted">~{line.minutes} {ar ? "دقيقة" : "min"}</span>
+                        {i === 0 && pos > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => upd(line.id, { joinPrev: !line.joinPrev, joinStep: -1 })}
+                            aria-pressed={line.joinPrev}
+                            className={`h-7 rounded-full border px-2.5 text-[11.5px] font-bold transition-colors ${
+                              line.joinPrev ? "border-accent bg-accent-tint text-accent-ink" : "border-line bg-surface text-ink-body hover:border-line-strong"
+                            }`}
+                          >
+                            {line.joinPrev ? (ar ? "✓ نفس الزيارة اللي فوق" : "✓ Same visit as above") : ar ? "+ نفس الزيارة اللي فوق" : "+ Same visit as above"}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Money is shown only. Limits on discounts are checked when charging arrives (part 8). */}
+      <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2 px-4 py-3">
+        <span className="text-[12.5px] font-medium text-ink-muted">
+          {ar ? "قبل خصم الخطة" : "Before plan discount"} <b className="ms-1 font-black tabular-nums text-ink">{fmt(totals.sub)}</b>
+        </span>
+        <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-muted">
+          {ar ? "خصم على الخطة كلها" : "Discount on the whole plan"}
+          <NumberCell
+            blankZero
+            ariaLabel={ar ? "خصم على الخطة كلها" : "Discount on the whole plan"}
+            value={state.plan.planDiscount.value}
+            onCommit={(n) => onPlanDiscount(n, state.plan.planDiscount.mode)}
+            className="h-8 w-20 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+          />
+          <span className="flex overflow-hidden rounded-lg border border-line">
+            {(["pct", "amount"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onPlanDiscount(state.plan.planDiscount.value, m)}
+                className={`h-8 px-2 text-[11px] font-bold ${state.plan.planDiscount.mode === m ? "bg-ink-slab text-white" : "bg-surface text-ink-body"}`}
+              >
+                {m === "pct" ? "%" : currencyLabel}
+              </button>
+            ))}
+          </span>
+          {totals.planOff > 0 && <b className="font-black tabular-nums text-ink">− {fmt(totals.planOff)}</b>}
+        </span>
+        <span className="rounded-xl bg-ink-slab px-4 py-2 text-white">
+          <span className="text-[10.5px] font-bold uppercase tracking-widest text-white/60">{ar ? "إجمالي الخطة" : "Plan total"}</span>
+          <span className="ms-3 text-[16px] font-black tabular-nums">
+            {fmt(totals.total)} {currencyLabel}
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}

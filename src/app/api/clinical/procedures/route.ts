@@ -55,6 +55,8 @@ import { MAX_NOTE_PHOTOS, acceptNotePhoto, parseNotePhotos } from "@/lib/notePho
 import { assertBranchAllowed, assertRowBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
 import { sentSheetGate } from "@/lib/server/companySheetLock";
 import { isFullAccessRole } from "@/lib/permissions";
+import { parseTeeth } from "@/lib/labCases";
+import { fitLabCasesSafely } from "@/lib/server/labAutoFit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -633,6 +635,10 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
     clinicId, actor, p: priced, ledgerId: result.ledgerId, noteId: result.noteId,
     patientId, patientName: result.patientName, branchId: branch.branchId,
   });
+  // W9: a ticked fit/cement treatment saved Completed marks the patient's case Fitted. Never fails the save.
+  if (priced.status === "Completed") {
+    await fitLabCasesSafely(clinicId, { patientId, teeth: parseTeeth(priced.toothText), serviceIds: priced.pricing.serviceIds, status: priced.status, date: priced.date }, actor);
+  }
   return NextResponse.json({ ok: true, noteId: result.noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost, ...asked });
 }
 
@@ -1095,6 +1101,10 @@ async function updateProcedure(args: { clinicId: string; actor: Actor; body: Rec
     patientId: result.patientId, patientName: result.patientName,
     branchId: typeof chargeBranch === "string" ? chargeBranch : null,
   });
+  // W9: only when this edit is what completes it; re-saving a Completed treatment fits nothing.
+  if (priced.status === "Completed" && String(result.before.status || "") !== "Completed") {
+    await fitLabCasesSafely(clinicId, { patientId: result.patientId, teeth: parseTeeth(priced.toothText), serviceIds: priced.pricing.serviceIds, status: priced.status, date: priced.date }, actor);
+  }
   return NextResponse.json({ ok: true, noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost, ...asked });
 }
 
@@ -1425,6 +1435,21 @@ async function setProcedureStatus(args: { clinicId: string; actor: Actor; body: 
       action: "Procedure Updated",
       details: `state ${status} on ${String(result.before.procedure || "treatment")}`,
     });
+    if (status === "Completed") {
+      const before = result.before;
+      const serviceIds = asStringArray(before.serviceIds);
+      await fitLabCasesSafely(
+        clinicId,
+        {
+          patientId: String(before.patientId || ""),
+          teeth: parseTeeth(before.tooth),
+          serviceIds: serviceIds.length ? serviceIds : typeof before.serviceId === "string" ? [before.serviceId] : [],
+          status,
+          date: typeof before.date === "string" ? before.date : undefined,
+        },
+        actor,
+      );
+    }
   }
   return NextResponse.json({ ok: true, noteId, status });
 }

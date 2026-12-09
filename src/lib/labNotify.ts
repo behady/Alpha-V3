@@ -79,3 +79,42 @@ export async function notifyLabCaseReady(
     console.error("Lab arrival notification failed", error);
   }
 }
+
+// ---------------------------------------------------------------------------
+// W9: the lab desk
+// ---------------------------------------------------------------------------
+
+/**
+ * Ask the server to raise one of the lab desk alerts for a case. The server reads the case, sends
+ * only when it is really in that state, writes the words itself and sends once. Best-effort: the
+ * write that earned the alert has already happened and never depends on this.
+ */
+async function raiseLabDesk(clinicId: string | null | undefined, event: string, data: Record<string, string>): Promise<void> {
+  if (!clinicId) return;
+  try {
+    const idToken = await auth.currentUser?.getIdToken();
+    if (!idToken) return;
+    await fetch("/api/notifications/raise", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ clinicId, event, actionUrl: "/lab", data: { screen: "lab", ...data } }),
+    });
+  } catch (error) {
+    console.error("Lab desk notification failed", error);
+  }
+}
+
+/** A dentist's order is waiting for the desk (status `requested`). */
+export function notifyLabCaseRequested(clinicId: string | null | undefined, labCaseId: string): Promise<void> {
+  return raiseLabDesk(clinicId, "labCaseRequested", { labCaseId });
+}
+
+/** A change was asked while the case is at the lab. */
+export function notifyLabChangeRequested(clinicId: string | null | undefined, labCaseId: string, requestId: string): Promise<void> {
+  return raiseLabDesk(clinicId, "labChangeRequested", { labCaseId, requestId });
+}
+
+/** The desk answered a change request: the dentist who asked is told. */
+export function notifyLabChangeAnswered(clinicId: string | null | undefined, labCaseId: string, requestId: string): Promise<void> {
+  return raiseLabDesk(clinicId, "dentistLabChangeAnswered", { labCaseId, requestId });
+}

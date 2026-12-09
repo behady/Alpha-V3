@@ -2,11 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getDoc, getDocs, limit, orderBy, query } from "firebase/firestore";
-import { Loader2, Search, X, FlaskConical, Info, Trash2, ChevronDown } from "lucide-react";
+import { Loader2, Search, X, FlaskConical, Info, Trash2, ChevronDown, Camera, Send, Check } from "lucide-react";
 import SuggestInput from "@/components/shared/SuggestInput";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
+import { useAuth } from "@/context/AuthContext";
 import Protect from "@/components/Protect";
+import { compressImage } from "@/components/clinical-notes/utils";
+import { notifyLabCaseRequested, notifyLabChangeAnswered, notifyLabChangeRequested } from "@/lib/labNotify";
 import LabTeethPicker from "@/components/lab/LabTeethPicker";
 import LabBridgeField from "@/components/lab/LabBridgeField";
 import LabOrderCreated from "@/components/lab/LabOrderCreated";
@@ -37,10 +40,26 @@ import {
   treatmentLinkFromSeed,
   workTypeFor,
   workTypeLabel,
+  BRIDGE_KINDS,
+  canAskLabChange,
+  shadePhotoAllowed,
+  shadePhotoUploadType,
   type LabCase,
+  type LabBridgeKind,
   type LabCaseSeed,
+  type LabChangeRequest,
+  type LabShadePhoto,
 } from "@/lib/labCases";
-import { addLabToDirectory, createLabCase, deleteLabCase, updateLabCase } from "@/lib/labCaseWrite";
+import {
+  addLabToDirectory,
+  advanceLabCase,
+  askLabChange,
+  createLabCase,
+  decideLabChange,
+  deleteLabCase,
+  updateLabCase,
+  uploadLabShadePhoto,
+} from "@/lib/labCaseWrite";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import { branchCodeFor } from "@/lib/labCases";
 
@@ -80,6 +99,9 @@ const LABEL = "block text-[11px] font-black uppercase tracking-wider text-ink-mu
 
 
 /** The part of a name that goes on paper. Handles "Dr. " prefixes and extra whitespace. */
+/** A shade photo ready to upload: shrunk to JPEG, or the original under its real image type. */
+type PreparedPhoto = { name: string; blob: Blob; contentType: string; ext: string };
+
 function firstNameOf(full: string): string {
   const cleaned = String(full || "").replace(/^(dr\.?|د\.?|الدكتور)\s+/i, "").trim();
   return cleaned.split(/\s+/)[0] || cleaned;
@@ -102,9 +124,12 @@ export default function LabCaseModal({
 }: Props) {
   const { language } = useLanguage();
   const { showToast, confirm } = useUI();
-  const { isAdmin } = useClinic();
+  const { isAdmin, clinicId } = useClinic();
+  const { user } = useAuth();
   const isAr = language === "ar";
   const isEdit = Boolean(existing);
+  /** A dentist's clinical-only order (W9): the desk adds the lab, price and due date, then sends it. */
+  const isRequested = existing?.status === "requested";
 
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -139,6 +164,15 @@ export default function LabCaseModal({
   const [guideType, setGuideType] = useState("");
   const [sleeveSystem, setSleeveSystem] = useState("");
   const [notes, setNotes] = useState("");
+  // --- W9: bridge kind, shade photo, change requests ------------------------
+  const [bridgeKind, setBridgeKind] = useState<LabBridgeKind | "">("");
+  const [shadePhoto, setShadePhoto] = useState<LabShadePhoto | null>(null);
+  /** A photo picked for an order not saved yet: it goes up once the case has an id. */
+  const [pendingPhoto, setPendingPhoto] = useState<PreparedPhoto | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [changeList, setChangeList] = useState<LabChangeRequest[]>([]);
+  const [changeText, setChangeText] = useState("");
+  const [changeBusy, setChangeBusy] = useState("");
   const [agreedPrice, setAgreedPrice] = useState("");
   const [sentVia, setSentVia] = useState<"driver" | "digital">("driver");
   const [needsTryIn, setNeedsTryIn] = useState(false);
@@ -343,6 +377,11 @@ export default function LabCaseModal({
     setRetention(src?.retention || "");
     setGuideType(src?.guideType || "");
     setSleeveSystem(src?.sleeveSystem || "");
+    setBridgeKind(src?.bridgeKind || "");
+    setShadePhoto(src?.shadePhoto || null);
+    setPendingPhoto(null);
+    setChangeList(src?.changeRequests || []);
+    setChangeText("");
     setNotes(src?.notes || "");
     const seededAgreed = src
       ? src.agreedPrice
@@ -583,7 +622,103 @@ export default function LabCaseModal({
   const branchIndex = branch ? branches.indexOf(branch) : 0;
   const previewCode = `${branchCodeFor(branch, branchIndex)}-####`;
 
-  const canSave = Boolean(labText.trim()) && Boolean(workType) && !saving;
+  // A desk order may be saved without a lab; sending it needs one, as every order always has.
+  const canSave = (isRequested || Boolean(labText.trim())) && Boolean(workType) && !saving;
+  /** "Send to the desk": the dentist's part only. The desk adds the lab, price and due date. */
+  const canSendToDesk = Boolean(workType) && !saving;
+
+  /** Shrunk in the browser first (a phone photo is 4-8 MB), then uploaded under the clinic's lab folder. */
+  /**
+   * Shrunk in the browser (a phone photo is 4-8 MB). One the browser cannot read goes up as it is
+   * under its real type, if that is a JPEG/PNG/WebP; anything else is refused (null).
+   */
+  const preparePhoto = async (file: File): Promise<PreparedPhoto | null> => {
+    try {
+      const blob = await compressImage(file, 1600, 0.85);
+      return { name: file.name, blob, ...(shadePhotoUploadType(true, file.type) as { contentType: string; ext: string }) };
+    } catch {
+      const kind = shadePhotoUploadType(false, file.type);
+      return kind ? { name: file.name, blob: file, ...kind } : null;
+    }
+  };
+
+  const putShadePhoto = (caseId: string, photo: PreparedPhoto): Promise<LabShadePhoto> =>
+    uploadLabShadePhoto(clinicId, caseId, photo.blob, { contentType: photo.contentType, ext: photo.ext }, currentUserName || user?.name || "");
+
+  const pickShadePhoto = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      showToast(isAr ? "اختار صورة" : "Pick a photo", "error");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      showToast(isAr ? "الصورة أكبر من 20 ميجا" : "The photo is larger than 20 MB", "error");
+      return;
+    }
+    setPhotoBusy(true);
+    const prepared = await preparePhoto(file);
+    if (!prepared) {
+      setPhotoBusy(false);
+      showToast(isAr ? "نوع الصورة ده مينفعش — صوّرها JPG أو PNG." : "This photo type can't be used — take a JPG/PNG.", "error");
+      return;
+    }
+    if (!existing) {
+      setPendingPhoto(prepared);
+      setPhotoBusy(false);
+      return;
+    }
+    try {
+      setShadePhoto(await putShadePhoto(existing.id, prepared));
+      showToast(isAr ? "اتحفظت صورة اللون" : "Shade photo saved", "success");
+    } catch (err) {
+      console.error("Shade photo upload failed", err);
+      showToast(isAr ? "فشل رفع الصورة" : "Photo upload failed", "error");
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const askChange = async () => {
+    if (!existing || !changeText.trim()) return;
+    setChangeBusy("ask");
+    try {
+      const made = await askLabChange(existing.id, changeText, { uid: user?.uid || "", name: currentUserName || user?.name || "" });
+      setChangeList((list) => [...list, made]);
+      setChangeText("");
+      void notifyLabChangeRequested(clinicId, existing.id, made.id);
+      showToast(isAr ? "اتبعت طلب التعديل للاستقبال" : "Change request sent to the desk", "success");
+    } catch (err) {
+      console.error("Change request failed", err);
+      showToast(
+        err instanceof Error && err.message === "NOT_AT_LAB"
+          ? isAr ? "الحالة مش في المعمل دلوقتي" : "The case is not at the lab any more"
+          : isAr ? "فشل الطلب — راجع صلاحياتك" : "Could not send it — check your permissions",
+        "error"
+      );
+    } finally {
+      setChangeBusy("");
+    }
+  };
+
+  const answerChange = async (request: LabChangeRequest, decision: "done" | "declined") => {
+    if (!existing) return;
+    setChangeBusy(request.id);
+    try {
+      const answered = await decideLabChange(existing.id, request.id, decision, currentUserName || user?.name || "");
+      setChangeList((list) => list.map((r) => (r.id === answered.id ? answered : r)));
+      void notifyLabChangeAnswered(clinicId, existing.id, answered.id);
+    } catch (err) {
+      console.error("Change answer failed", err);
+      showToast(
+        err instanceof Error && err.message === "NOT_PENDING"
+          ? isAr ? "الطلب ده اتردّ عليه خلاص" : "This request was already answered"
+          : isAr ? "فشل الحفظ — راجع صلاحياتك" : "Save failed — check your permissions",
+        "error"
+      );
+    } finally {
+      setChangeBusy("");
+    }
+  };
 
   /**
    * How many folded fields somebody actually typed into, so an edited order never hides detail
@@ -626,8 +761,13 @@ export default function LabCaseModal({
     return { id: makeLabId(), name };
   };
 
-  const handleSave = async () => {
-    if (!labText.trim()) {
+  /**
+   * `requested`: a new order sent to the desk without a lab (W9). `send`: a desk order completed
+   * and sent to the lab. Plain: as always (an existing desk order may be saved without a lab).
+   */
+  const handleSave = async (mode?: "requested" | "send") => {
+    const labOptional = mode === "requested" || (isRequested && mode !== "send");
+    if (!labText.trim() && !labOptional) {
       showToast(isAr ? "اكتب اسم المعمل" : "Type the lab's name", "error");
       return;
     }
@@ -637,7 +777,7 @@ export default function LabCaseModal({
     }
     setSaving(true);
     try {
-      const lab = await resolveLab();
+      const lab = labText.trim() ? await resolveLab() : { id: "", name: "" };
       const common = {
         labId: lab.id,
         labName: lab.name,
@@ -651,6 +791,8 @@ export default function LabCaseModal({
         teeth,
         // Only when it is, or was, a bridge: an old order of separate crowns is saved as it was.
         ...(bridgeOn || existing?.bridge ? { bridge: bridgeOn, pontics } : {}),
+        // W9: only when somebody picked a kind on a bridge; an order without one stays without.
+        ...(bridgeOn && bridgeKind ? { bridgeKind } : {}),
         // Cleared per work type rather than kept: a case switched from a crown to a surgical guide
         // must not carry a shade the printed order would then hide but the record still claims.
         bodyShade: wt.bodyShade ? bodyShade : "",
@@ -688,10 +830,19 @@ export default function LabCaseModal({
           "dueDate", "patientPhone", "doctorName", "patientName", "patientFirstName",
           "patientId", "doctorId",
         ].filter((k) => !String((common as Record<string, unknown>)[k] ?? "").trim());
+        // A kind that was there and is no longer picked is cleared, never left behind.
+        if (existing.bridgeKind && !(bridgeOn && bridgeKind)) clearable.push("bridgeKind");
 
         await updateLabCase(existing.id, common as Partial<LabCase>, clearable);
+        if (mode === "send" && isRequested) {
+          // The desk completed the dentist's order: the same send every draft takes.
+          const sending: LabCase = { ...existing, ...common };
+          await advanceLabCase(sending, "at_lab", { by: currentUserName });
+          showToast(isAr ? `${existing.code} اتبعتت للمعمل` : `${existing.code} sent to the lab`, "success");
+        } else {
+          showToast(isAr ? "تم حفظ الحالة" : "Case saved", "success");
+        }
         onSaved({ id: existing.id, code: existing.code, isNew: false });
-        showToast(isAr ? "تم حفظ الحالة" : "Case saved", "success");
       } else {
         const made = await createLabCase({
           ...common,
@@ -700,10 +851,26 @@ export default function LabCaseModal({
           branchId: branch?.id || "",
           branchName: branch?.name || "",
           branchCode: branchCodeFor(branch, branchIndex),
-          status: sendNow ? "at_lab" : "draft",
-          sentAt: sendNow ? localYmd() : undefined,
+          status: mode === "requested" ? "requested" : sendNow ? "at_lab" : "draft",
+          sentAt: mode !== "requested" && sendNow ? localYmd() : undefined,
           createdBy: currentUserName,
         });
+        if (pendingPhoto) {
+          // The order is saved either way; a photo that did not go up can be added again.
+          try {
+            await putShadePhoto(made.id, pendingPhoto);
+          } catch (err) {
+            console.error("Shade photo upload failed", err);
+            showToast(isAr ? "الأمر اتحفظ، بس صورة اللون مارفعتش" : "Order saved, but the shade photo did not upload", "error");
+          }
+        }
+        if (mode === "requested") {
+          void notifyLabCaseRequested(clinicId, made.id);
+          showToast(isAr ? `${made.code} اتبعتت للاستقبال` : `${made.code} sent to the desk`, "success");
+          onSaved({ id: made.id, code: made.code, isNew: true });
+          onClose();
+          return;
+        }
         // Stay open on the code: it is about to be written on a bag. `onSaved` waits for "Done",
         // because every screen that opens this form closes it the moment it hears of a save.
         setCreated(
@@ -825,6 +992,72 @@ export default function LabCaseModal({
         <>
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 space-y-5 custom-scrollbar">
+          {/* W9: changes asked for while the case is at the lab. The desk tells the lab, then answers. */}
+          {changeList.length > 0 && (
+            <div data-w9="change-requests" className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+              <p className={LABEL}>{isAr ? "طلبات التعديل" : "Change requests"}</p>
+              {changeList.map((r) => (
+                <div key={r.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl bg-surface border border-line p-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-ink-body whitespace-pre-wrap"><bdi>{r.text}</bdi></p>
+                    <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
+                      <bdi>{r.byName}</bdi>
+                      {r.decidedByName ? <> · <bdi>{r.decidedByName}</bdi></> : null}
+                    </p>
+                  </div>
+                  {r.status === "pending" ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void answerChange(r, "done")}
+                        disabled={changeBusy !== ""}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-black disabled:opacity-40"
+                      >
+                        {changeBusy === r.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                        {isAr ? "اتعمل" : "Done"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void answerChange(r, "declined")}
+                        disabled={changeBusy !== ""}
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-black text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                      >
+                        {isAr ? "ارفض" : "Decline"}
+                      </button>
+                    </div>
+                  ) : (
+                    <span className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-black ${r.status === "done" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                      {r.status === "done" ? (isAr ? "اتعمل" : "Done") : isAr ? "مرفوض" : "Declined"}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {existing && canAskLabChange(existing.status) && (
+            <div data-w9="ask-change" className="space-y-2">
+              <label className={LABEL}>{isAr ? "اطلب تعديل" : "Ask for a change"}</label>
+              <textarea
+                value={changeText}
+                onChange={(e) => setChangeText(e.target.value)}
+                rows={2}
+                maxLength={1000}
+                placeholder={isAr ? "مثال: اللون A3 بدل A2" : "e.g. Shade A3 instead of A2"}
+                className={INPUT}
+              />
+              <button
+                type="button"
+                onClick={() => void askChange()}
+                disabled={!changeText.trim() || changeBusy !== ""}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-black disabled:opacity-40"
+              >
+                {changeBusy === "ask" ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                {isAr ? "اطلب تعديل" : "Ask for a change"}
+              </button>
+            </div>
+          )}
+
           {/* The order, as most people fill it in: who, which lab, what, which teeth, the shade,
               when it is due, what it costs, and a note. Everything else is folded under "More
               details" — it still prints when filled, and most of it fills itself in (branch,
@@ -948,10 +1181,61 @@ export default function LabCaseModal({
             />
           )}
 
+          {bridgeOn && (
+            <div data-w9="bridge-kind">
+              <label className={LABEL}>{isAr ? "نوع الكوبري" : "Bridge kind"}</label>
+              <select value={bridgeKind} onChange={(e) => setBridgeKind(e.target.value as LabBridgeKind | "")} className={INPUT}>
+                <option value="">{isAr ? "— مش محدد —" : "— Not set —"}</option>
+                {BRIDGE_KINDS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {isAr ? k.ar : k.en}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {wt.bodyShade && (
             <div>
               <label className={LABEL}>{isAr ? "لون الجسم" : "Body shade"}</label>
               <ShadeButtons value={bodyShade} onChange={setBodyShade} label={isAr ? "لون الجسم" : "Body shade"} />
+            </div>
+          )}
+
+          {shadePhoto && (
+            <div data-w9="shade-photo">
+              <label className={LABEL}>{isAr ? "صورة اللون" : "Shade photo"}</label>
+              <a href={shadePhoto.url} target="_blank" rel="noreferrer" className="inline-block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={shadePhoto.url} alt={isAr ? "صورة اللون" : "Shade photo"} className="h-28 w-auto rounded-xl border border-line object-cover" />
+              </a>
+              {shadePhoto.byName && <p className="text-[10px] font-semibold text-slate-400 mt-1">{shadePhoto.byName}</p>}
+            </div>
+          )}
+
+          {shadePhotoAllowed(existing ? existing.status : null) && (
+            <div>
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-line bg-surface text-xs font-black text-ink-body cursor-pointer hover:bg-surface-subtle transition-colors">
+                {photoBusy ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
+                {shadePhoto || pendingPhoto
+                  ? isAr ? "غيّر صورة اللون" : "Replace the shade photo"
+                  : isAr ? "ضيف صورة اللون" : "Add a shade photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={photoBusy}
+                  onChange={(e) => {
+                    void pickShadePhoto(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {pendingPhoto && (
+                <p className="text-[10px] font-semibold text-slate-400 mt-1">
+                  <bdi>{pendingPhoto.name}</bdi> — {isAr ? "هترفع مع الأمر" : "uploads with the order"}
+                </p>
+              )}
             </div>
           )}
 
@@ -1411,6 +1695,27 @@ export default function LabCaseModal({
           >
             {isAr ? "إلغاء" : "Cancel"}
           </button>
+          {!isEdit && (
+            <button
+              type="button"
+              onClick={() => void handleSave("requested")}
+              disabled={!canSendToDesk}
+              className="px-4 py-2.5 rounded-xl border border-line text-xs font-black uppercase tracking-wide text-ink-body hover:bg-surface-subtle disabled:opacity-40 transition-colors"
+            >
+              {isAr ? "ابعت للاستقبال" : "Send to the desk"}
+            </button>
+          )}
+          {isRequested && (
+            <button
+              type="button"
+              onClick={() => void handleSave("send")}
+              disabled={!labText.trim() || !workType || saving}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 text-white text-xs font-black uppercase tracking-wide hover:bg-sky-700 disabled:opacity-40 transition-colors"
+            >
+              <Send size={14} />
+              {isAr ? "ابعت للمعمل" : "Send to lab"}
+            </button>
+          )}
           <button
             data-tour="lab-case-save"
             onClick={() => void handleSave()}

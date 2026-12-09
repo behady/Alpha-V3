@@ -25,6 +25,7 @@
  * The national ID number printed on the paper is never asked for and never stored.
  */
 import { parseMoney, type Check, type MetlifeExtraction, type MetlifeHeader, type MetlifeLine } from "./metlife";
+import { liftModelAnswer } from "./modelAnswer";
 
 export const NEXTCARE_FORMAT = "nextcare";
 
@@ -137,12 +138,12 @@ export function buildNextcarePrompt(): string {
     "The page may be skewed, rotated, folded, photographed at an angle or faint. Read it carefully anyway.",
     "",
     "Return the header fields and the service table as JSON in the schema you were given.",
-    "- approvalNumber: the number after موافقة رقم at the top, for example C0013224779/1 (a letter, digits, a slash and a digit). Read it character by character, twice; if any character is not crisp, lower its confidence well below 0.7.",
+    "- approvalNumber: the number after موافقة رقم at the top, for example C0013224779/1 (a letter, digits, a slash and a digit). Read it character by character, twice; if any character is genuinely unclear, lower its confidence.",
     "- approvalDate: the date beside التاريخ. validUntil: the date beside هذه الموافقة صالحة للاستخدام حتى تاريخ. policyEndDate: تاريخ انتهاء الوثيقة. Dates are printed like 04-Jul-2026; copy them as printed.",
     "- insurerName: the company NextCare acts for, from the line 'NEXtCARE بالنيابة عن شركة …' (for example Misr Insurance). providerName: the line beside مقدم الخدمة.",
     "- paperPatientName: the insured's name (إسم المؤمن) as printed in Latin letters. paperPatientNameAr: the same name written in Arabic the way an Egyptian dental clinic writes patient names, common spellings, no diacritics.",
     "- policyNumber: رقم الوثيقة. contractName: اسم العقد. productName: إسم المنتج. beneficiaryCode: رمز المستفيد.",
-    "- cardNumber: رقم البطاقة, four groups of four characters joined by dashes, each character a digit 0-9 or a letter A-F only (hexadecimal), for example 3C40-FD1B-02E6-412C. It is what finds this patient again, so read it character by character, twice. D and 0, B and 8, 6 and 8, E and F, C and 0 are easily confused on a photo: look at each one; if any character is not crisp, lower its confidence well below 0.7.",
+    "- cardNumber: رقم البطاقة, four groups of four characters joined by dashes, each character a digit 0-9 or a letter A-F only (hexadecimal), for example 3C40-FD1B-02E6-412C. It is what finds this patient again, so read it character by character, twice. D and 0, B and 8, 6 and 8, E and F, C and 0 are easily confused on a photo: look at each one; if any character is genuinely unclear, lower its confidence.",
     "- Read every digit of policyNumber the same way (6 and 8, 1 and 7, 3 and 8 are easily confused).",
     "- Do NOT return the national ID number (رقم الهوية) or the date of birth anywhere.",
     "- diagnosis: the medical diagnosis line (التشخيص الطبي), code and words, for example K02.9 Dental caries, unspecified.",
@@ -151,7 +152,7 @@ export function buildNextcarePrompt(): string {
     "- The total row (المجموع) is not a service line: never return it as a row; its three figures go in approvedPriceTotal, patientShareTotal and insuranceShareTotal.",
     "- Do not do arithmetic and do not merge, skip or reorder rows: copy the printed numbers. A dash or a blank means empty: an empty string for text, null for a number or date.",
     "- If you cannot read something, return null (or an empty string) rather than guessing. A wrong number is worse than a missing one.",
-    "- confidence: a number from 0 to 1 for each header field you were asked to rate, and for every table row. Use a low number for anything faint, cut off, smudged or ambiguous.",
+    "- confidence: an honest number from 0 to 1 for each header field you were asked to rate, and for every table row: high when the characters are crisp, low only for anything genuinely faint, cut off, partly hidden, handwritten, smudged or ambiguous.",
   ].join("\n");
 }
 
@@ -387,7 +388,7 @@ function repairSwappedLine(
  * and the server, which post and re-read the shared shape, never go through this mapping twice.
  */
 export function fromNextcareModel(raw: unknown): Record<string, unknown> {
-  const root = isRecord(raw) ? raw : {};
+  const root = liftModelAnswer(raw);
   const h = isRecord(root.header) ? root.header : {};
   const rawLines = Array.isArray(root.lines) ? root.lines : [];
   const lines = rawLines.map((r) => {

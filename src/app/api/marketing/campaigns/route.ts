@@ -12,6 +12,7 @@ import { mergeWhatsAppTemplate } from "@/lib/whatsappTemplateMerge";
 import { getClinicProfileAdmin } from "@/lib/clinicProfileServer";
 import type { Clinic } from "@/types/saas";
 import type { CampaignRecipient, CampaignSegment } from "@/types/marketing";
+import { isFinishedV2Plan } from "@/lib/planFinished";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,6 +112,7 @@ async function scanSegment(clinicId: string, segment: CampaignSegment): Promise<
     const byPatient = new Map<string, { total: number; status: string }>();
     plansSnap.forEach((doc) => {
       const d = doc.data() || {};
+      if (isFinishedV2Plan(d)) return;
       const status = String(d.status || "");
       if (status !== "presented" && status !== "accepted") return;
       const patientId = typeof d.patientId === "string" ? d.patientId : "";

@@ -223,7 +223,10 @@ export default function PatientLabTab({
               const status = statusFor(c.status);
               const due = dueStateFor(c, today);
               const late = due === "overdue";
-              const moves = nextStatuses(c.status, c.needsTryIn).filter((s) => s !== "cancelled" && s !== "draft").slice(0, 2);
+              // A desk order (W9) shows its label only: the desk completes it on the Lab page.
+              const moves = c.status === "requested"
+                ? []
+                : nextStatuses(c.status, c.needsTryIn).filter((s) => s !== "cancelled" && s !== "draft").slice(0, 2);
               // Each part is isolated: an English description beside Arabic text and Palmer brackets reorders itself otherwise.
               const workParts = [workTypeLabel(c.workType, language), c.workDescription].filter(Boolean) as string[];
               const teeth = c.teeth?.length ? formatPalmer(c.teeth) : "";

@@ -20,6 +20,7 @@ import { DEFAULT_PRICING_MODE, isPricingMode, type PricingMode } from "@/compone
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { STANDARD_LIST_ID, type PriceList } from "@/lib/priceLists";
 import { DENTAL_CATEGORIES, DENTAL_ICONS, DentalIcon, categoryOf, iconForService, suggestCategory, suggestIcon } from "@/lib/dentalIcons";
+import { parseVisits, parseWaitDays, visitFieldsForSave } from "@/lib/serviceVisits";
 
 export interface ServiceRow {
   id: string;
@@ -29,8 +30,16 @@ export interface ServiceRow {
   category?: string;
   icon?: string;
   requiresLab?: boolean;
+  /** W9: saving this treatment Completed marks the patient's lab case on that tooth Fitted. */
+  fitsLab?: boolean;
   estimatedLabFee?: number;
   durationMinutes?: number | null;
+  /**
+   * Plan builder defaults (part 7). Absent = never filled in = 1 visit, no wait. Written only
+   * when somebody fills the box, so an old treatment saves without them (lib/serviceVisits.ts).
+   */
+  visits?: number | null;
+  waitDays?: number | null;
   /** Whether the price multiplies by the teeth treated. Absent = never set, treated as per tooth. */
   pricingMode?: PricingMode;
   /** Per-list overrides, keyed by list id. Absent entry = charge `price`. */
@@ -50,14 +59,17 @@ type FormState = {
   category: string;
   icon: string;
   requiresLab: boolean;
+  fitsLab: boolean;
   estimatedLabFee: string;
   durationMinutes: string;
+  visits: string;
+  waitDays: string;
   pricingMode: PricingMode;
 };
 
 function formFor(s: ServiceRow | null): FormState {
   if (!s) {
-    return { name: "", nameAr: "", price: "", category: "other", icon: "tooth", requiresLab: false, estimatedLabFee: "", durationMinutes: "", pricingMode: DEFAULT_PRICING_MODE };
+    return { name: "", nameAr: "", price: "", category: "other", icon: "tooth", requiresLab: false, fitsLab: false, estimatedLabFee: "", durationMinutes: "", visits: "", waitDays: "", pricingMode: DEFAULT_PRICING_MODE };
   }
   return {
     name: s.name,
@@ -66,8 +78,11 @@ function formFor(s: ServiceRow | null): FormState {
     category: s.category || suggestCategory(s.name),
     icon: iconForService(s),
     requiresLab: s.requiresLab || false,
+    fitsLab: s.fitsLab === true,
     estimatedLabFee: s.estimatedLabFee ? s.estimatedLabFee.toString() : "",
     durationMinutes: s.durationMinutes ? s.durationMinutes.toString() : "",
+    visits: String(parseVisits(s.visits) ?? ""),
+    waitDays: String(parseWaitDays(s.waitDays) ?? ""),
     pricingMode: isPricingMode(s.pricingMode) ? s.pricingMode : DEFAULT_PRICING_MODE,
   };
 }
@@ -146,12 +161,17 @@ export default function ServiceFormDialog({
       category: form.category,
       icon: form.icon,
       requiresLab: form.requiresLab,
+      // Only once somebody ticks it: an old treatment saves without the field, as before.
+      ...(form.fitsLab || service?.fitsLab !== undefined ? { fitsLab: form.fitsLab } : {}),
       estimatedLabFee: Number(form.estimatedLabFee) || 0,
       // The Arabic name beside the English one; blank means "show the English".
       nameAr: form.nameAr.trim(),
       // Optional. Left null rather than defaulted, so slot suggestions can tell "this takes 60
       // minutes" from "nobody said how long this takes" instead of assuming one standard slot.
       durationMinutes: Number(form.durationMinutes) > 0 ? Number(form.durationMinutes) : null,
+      // Visits and wait for the plan builder: only a filled box is written (or a cleared one that
+      // was set before), so saving an old treatment adds no keys to it.
+      ...visitFieldsForSave({ visits: form.visits, waitDays: form.waitDays }, service),
       // Written explicitly on every save, so "never set" and "deliberately per tooth" stay
       // distinguishable — that difference is what the sheet's billing column warns about.
       pricingMode: form.pricingMode,
@@ -333,6 +353,39 @@ export default function ServiceFormDialog({
             <p className="text-[11px] font-medium text-ink-muted">{txt.durationHint}</p>
           </div>
 
+          {/* How the plan builder spreads this treatment over visits. Blank = 1 visit, no wait. */}
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1.5">
+                <span className="block text-[11px] font-bold text-ink-muted uppercase tracking-wider">{ar ? "عدد الزيارات" : "Visits"}</span>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  inputMode="numeric"
+                  value={form.visits}
+                  onChange={(e) => setForm({ ...form, visits: e.target.value })}
+                  placeholder="1"
+                  className="w-full py-3 px-4 bg-surface-subtle rounded-xl border border-line font-semibold text-ink text-sm tabular-nums outline-none focus:bg-surface focus:border-accent transition-all"
+                />
+              </label>
+              <label className="space-y-1.5">
+                <span className="block text-[11px] font-bold text-ink-muted uppercase tracking-wider">{ar ? "استنى بعدها (أيام)" : "Wait after (days)"}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  value={form.waitDays}
+                  onChange={(e) => setForm({ ...form, waitDays: e.target.value })}
+                  placeholder="0"
+                  className="w-full py-3 px-4 bg-surface-subtle rounded-xl border border-line font-semibold text-ink text-sm tabular-nums outline-none focus:bg-surface focus:border-accent transition-all"
+                />
+              </label>
+            </div>
+            <p className="text-[11px] font-medium text-ink-muted">{ar ? "فاضي = زيارة واحدة من غير انتظار." : "Blank = 1 visit, no wait."}</p>
+          </div>
+
           {/*
             The rule that stops a full-arch selection turning a 200 EGP check-up into 6,400.
             Sits next to the price because it is part of what the price means.
@@ -365,6 +418,24 @@ export default function ServiceFormDialog({
               className="w-5 h-5 rounded text-accent focus:ring-accent cursor-pointer"
             />
             <label htmlFor="service-requires-lab" className="text-sm font-bold text-ink-body">{txt.lab}</label>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <input
+              id="service-fits-lab"
+              type="checkbox"
+              checked={form.fitsLab}
+              onChange={(e) => setForm({ ...form, fitsLab: e.target.checked })}
+              className="mt-0.5 w-5 h-5 rounded text-accent focus:ring-accent cursor-pointer"
+            />
+            <label htmlFor="service-fits-lab" className="text-sm font-bold text-ink-body">
+              {ar ? "تركيب شغل معمل (تثبيت / لصق)" : "Fits a lab case (cementation / fit)"}
+              <span className="block text-[11px] font-medium text-ink-muted mt-0.5">
+                {ar
+                  ? "لما يتسجل العلاج ده «تم»، حالة المعمل اللي رجعت على نفس السن بتتعلّم «تم التركيب» لوحدها."
+                  : "When this treatment is saved Completed, the patient's lab case that is back for that tooth is marked Fitted by itself."}
+              </span>
+            </label>
           </div>
 
           {form.requiresLab && (

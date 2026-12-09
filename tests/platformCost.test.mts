@@ -86,6 +86,8 @@ run("the marketing advice is priced as Claude Opus, not as Flash", () => {
   assert.deepEqual(ratesFor("claude-opus-5", AFTER), ratesFor("claude-opus-5", BEFORE), "Google's January rise is not Anthropic's");
   assert.deepEqual(ratesFor("claude-opus-4-8", BEFORE), ratesFor("claude-opus-5", BEFORE), "any Claude Opus id (a server-side fallback) at the same rate");
   assert.deepEqual(ratesFor("Claude-Opus-5", BEFORE), ratesFor("claude-opus-5", BEFORE), "the name is read in any case");
+  // The insurance reader: Sonnet 5.5 at $2 in, $10 out, not priced as Flash.
+  assert.equal(costOfTokens("claude-sonnet-5-5", { input: 1_000_000, output: 1_000_000, thoughts: 0, cached: 0 }, BEFORE), 12);
 });
 
 const row = (over: Partial<ClinicCostRow> = {}): ClinicCostRow => ({

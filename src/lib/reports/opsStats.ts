@@ -184,7 +184,10 @@ export type LabStats = {
   overdueCases: { code: string; labName: string; patientName: string; dueDate: string; daysLate: number; workType: string }[];
 };
 
-export function labStats(cases: readonly LabCaseDoc[], payments: readonly LabCaseDoc[], today: string): LabStats {
+export function labStats(allCases: readonly LabCaseDoc[], payments: readonly LabCaseDoc[], today: string): LabStats {
+  // A dentist's order waiting for the desk (W9 `requested`) has no lab yet and has gone nowhere:
+  // it is not lab work in this report, so it adds no "—" lab row, no status line and no count.
+  const cases = allCases.filter((c) => String(c.status || "") !== "requested");
   const byStatus = new Map<string, number>();
   const byLab = new Map<string, LabLine & { turnarounds: number[] }>();
   const byWork = new Map<string, { workType: string; count: number; cost: number; remakes: number }>();

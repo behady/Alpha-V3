@@ -18,8 +18,10 @@
 
 import { runTransaction, addDoc, getDoc, getDocs, query, where, updateDoc, deleteDoc, deleteField, serverTimestamp } from "firebase/firestore";
 import { labCaseFateOnTreatmentDelete, toLabCase as readLabCase, type LabDeleteOutcome } from "@/lib/labCases";
-import { db } from "@/lib/firebase";
+import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
+import { db, storage } from "@/lib/firebase";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
+import { labShadePhotoPath } from "@/lib/storagePaths";
 import { localYmd } from "@/lib/clinicDate";
 import {
   LAB_PAYMENTS_COLLECTION,
@@ -42,11 +44,16 @@ import {
   LAB_CASES_COLLECTION,
   LAB_COUNTERS_COLLECTION,
   LAB_COUNTERS_DOC,
+  canAskLabChange,
+  decideChangeRequest,
   formatLabCode,
   statusFor,
+  withChangeRequest,
   type LabCase,
   type LabCaseEvent,
   type LabCaseStatus,
+  type LabChangeRequest,
+  type LabShadePhoto,
 } from "@/lib/labCases";
 
 /** Numbering starts here so the first printed code is a four-digit `-0001`, not `-0000`. */
@@ -352,6 +359,9 @@ export type CreatedLabCase = { id: string; code: string; codeNumber: number };
 /**
  * Create a case and give it its code.
  *
+ * `status` may be `requested` (W9): a dentist's clinical-only order with no lab, price or due date
+ * yet. The lab fields are then simply absent; the desk fills them in and sends it.
+ *
  * The number is minted BEFORE the document is written, so a failed write leaves a gap in the
  * sequence rather than a case with no code. A missing number in a printed series is a curiosity;
  * an unlabelled bag is the exact problem this feature exists to prevent.
@@ -407,6 +417,8 @@ export async function createLabCase(input: NewLabCaseInput): Promise<CreatedLabC
       remakeFault: input.remakeFault,
       remakeRound: input.remakeRound,
       createdBy: input.createdBy,
+      // W9: only on a bridge, and only when somebody picked a kind.
+      bridgeKind: input.bridge === true ? input.bridgeKind : undefined,
     }),
     // Written unconditionally: these are never absent, and `agreedPrice: 0` is a real answer
     // (a remake the lab is redoing at its own cost) that compact() would have dropped.
@@ -490,6 +502,84 @@ export async function advanceLabCase(
   await updateDoc(getClinicDoc(LAB_CASES_COLLECTION, labCase.id), body);
 }
 
+// ---------------------------------------------------------------------------
+// W9: change requests and the shade photo
+// ---------------------------------------------------------------------------
+
+/**
+ * Ask for a change while the case is at the lab. Read and appended in one transaction, so two
+ * people asking at once both land. Refused (`NOT_AT_LAB`) once the case is no longer at the lab.
+ */
+export async function askLabChange(caseId: string, text: string, by: { uid: string; name: string }): Promise<LabChangeRequest> {
+  const clean = String(text || "").trim().slice(0, 1000);
+  if (!clean) throw new Error("EMPTY");
+  const ref = getClinicDoc(LAB_CASES_COLLECTION, caseId);
+  return runTransaction(db, async (txn) => {
+    const snap = await txn.get(ref);
+    if (!snap.exists()) throw new Error("NOT_FOUND");
+    const current = readLabCase(snap.id, snap.data() as Record<string, unknown>);
+    if (!canAskLabChange(current.status)) throw new Error("NOT_AT_LAB");
+    const at = Date.now();
+    const request: LabChangeRequest = {
+      id: `cr${at.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      text: clean,
+      byUid: by.uid || "",
+      byName: by.name || "",
+      at,
+      status: "pending",
+    };
+    txn.update(ref, { changeRequests: withChangeRequest(current.changeRequests, request), updatedAt: new Date(at).toISOString() });
+    return request;
+  });
+}
+
+/**
+ * The desk's answer to a change request: Done (the lab was told) or Declined. Once only: a request
+ * already answered, or gone, is refused with `NOT_PENDING`, so a second tap changes nothing.
+ */
+export async function decideLabChange(
+  caseId: string,
+  requestId: string,
+  decision: "done" | "declined",
+  byName: string
+): Promise<LabChangeRequest> {
+  const ref = getClinicDoc(LAB_CASES_COLLECTION, caseId);
+  return runTransaction(db, async (txn) => {
+    const snap = await txn.get(ref);
+    if (!snap.exists()) throw new Error("NOT_FOUND");
+    const current = readLabCase(snap.id, snap.data() as Record<string, unknown>);
+    const at = Date.now();
+    const next = decideChangeRequest(current.changeRequests, requestId, decision, byName || "", at);
+    if (!next) throw new Error("NOT_PENDING");
+    txn.update(ref, { changeRequests: next, updatedAt: new Date(at).toISOString() });
+    return next.find((r) => r.id === requestId) as LabChangeRequest;
+  });
+}
+
+/**
+ * Put a shade photo under the clinic's lab folder and on the case. The clinic is the one on the
+ * screen (passed in), never the global pointer, which can lag a clinic switch.
+ */
+export async function uploadLabShadePhoto(
+  clinicId: string | null | undefined,
+  caseId: string,
+  image: Blob,
+  kind: { contentType: string; ext: string },
+  byName: string
+): Promise<LabShadePhoto> {
+  const at = Date.now();
+  const path = labShadePhotoPath(clinicId, caseId, at, kind.ext);
+  const target = storageRef(storage, path);
+  await uploadBytes(target, image, { contentType: kind.contentType });
+  const photo: LabShadePhoto = { path, url: await getDownloadURL(target), at: new Date(at).toISOString(), byName: byName || "" };
+  await setLabShadePhoto(caseId, photo);
+  return photo;
+}
+
+export async function setLabShadePhoto(caseId: string, photo: LabShadePhoto): Promise<void> {
+  await updateDoc(getClinicDoc(LAB_CASES_COLLECTION, caseId), { shadePhoto: photo, updatedAt: nowIso() });
+}
+
 /**
  * A treatment was deleted: settle the lab orders raised from it.
  *
@@ -563,6 +653,7 @@ export async function createRemake(
     // A remade bridge is still a bridge.
     bridge: original.bridge,
     pontics: original.pontics,
+    bridgeKind: original.bridgeKind,
     bodyShade: original.bodyShade,
     cervicalShade: original.cervicalShade,
     gumShade: original.gumShade,

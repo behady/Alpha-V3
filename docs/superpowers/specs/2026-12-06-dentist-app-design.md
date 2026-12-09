@@ -80,10 +80,13 @@ Bottom bar: **Today · Patients · Me**.
    per-dentist permission.
 4. Discount: the owner sets a maximum % per dentist. Above it, the treatment saves at full price and a
    discount request goes to the owner; when approved, the discount is applied and the dentist is told.
-5. Plans: several options (A/B/C). The patient picks one; choosing locks it and its jobs become Planned
-   treatments right away, tagged "From plan A · Visit N".
-6. **Plan money (owner, 2026-12-07): agreed plan jobs are charged to the patient's balance straight away,
-   the same as Planned treatments today.** Price = the agreed price; the team can change it any time.
+5. Plans: several options (A/B/C). The patient picks one. (2026-12-09: choosing no longer creates
+   treatments; a job becomes a treatment when it is started or booked — decision 6.)
+6. **Plan money (owner, 2026-12-09 — replaces the 7 Dec "charged straight away" rule): agreed plan jobs
+   are NOT charged.** (Final ruling, owner 2026-12-09 evening.) A job is charged ONCE, at full price, ONLY
+   when someone presses Start on it, or ticks jobs and presses Charge. Booking a job into an appointment
+   never charges it, and cancelling the appointment or a no-show never removes money: the job just waits
+   to be booked again. A multi-visit job is charged once; later visits carry no charge. Never twice.
 7. Payer per plan job. Insurers that need approval (AXA, NextCare…) are not allowed in plans; only
    direct insurers such as GASCO, or Private.
 8. Patient changes plan: the old plan's unfinished jobs become a new 4th status **Cancelled** (reason
@@ -166,16 +169,63 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   Lab screens and printouts keep their own Palmer brackets as before. The phone app follows the same
   field when it is built.
 
-### W4. Treatment plans
-- Plans move to a server route. Options are grouped (`planGroupId`, letter A/B/C, status Draft / Shown /
-  Chosen / Not chosen); choosing one marks the others Not chosen.
-- Each visit stores its wait ("2 weeks after Visit 1") and an optional reason; each job stores its payer.
-- Choosing (or "Patient agreed · start this plan") creates Planned treatments with `planId`, `planStepId`
-  and `planVisit`, charged at the agreed price (decision 6).
-- Switching plans turns the old plan's unfinished treatments into Cancelled and removes their charges
-  (decision 8). New status "Cancelled" in the procedures route, reports and charts.
-- Marking a plan job done (phone or website) is a status change on that same treatment, so it can never be
-  counted twice.
+### W4. Treatment plans (rulings of 2026-12-09)
+- The owner's builder (web prototype rounds 3-5): a patient has as many plans as the dentist wants, any
+  size, several Active at once (Draft / Active / Finished). Options A/B/C live INSIDE a plan; the patient
+  chooses one. Each option is a list of treatments in order (arrows and drag); each treatment carries its
+  teeth (several, "N per visit"), visits, optional step names, wait after it, visit minutes, dentist
+  (defaults to the plan's), payer (direct insurers only, decision 7), price and discount; a whole-plan
+  discount on top. Visits, wait and minutes default from the price list (blank = 1 visit, no wait, 30 min).
+- Visits work themselves out: a wait holds back only the same tooth, later treatments fill the gap;
+  "Same visit as above" joins a treatment to the one above; "Move to visit" moves ticked lines.
+- Money follows decision 6 (charged once, only by Start or by Charge on ticked jobs; booking never charges). Choosing an
+  option charges nothing.
+
+### W4 — as built (part 7, 2026-12-09)
+- Nothing is charged, started, completed or billed in this part: no Start / Charge / Complete / Bill
+  buttons, no clinical notes created, no ledger or procedures-route writes. Money is shown only.
+- Price list: optional `visits` (1-20) and `waitDays` (0-730) per service on the service form
+  (`src/lib/serviceVisits.ts`). A key is written only when filled (blank on an old service that had one →
+  null). The Excel importer and the price-list workspace write neither. Minutes default to 30 (no new field).
+- Plans: same collection `treatment_plans`. A new plan carries `planVersion: 2`, `title`, `planStatus`,
+  `options[]` (id, letter, name, `lines[]`), `chosenOptionId`, `dentistId`, `dentistName`,
+  `planDiscount`. Every save ALSO writes the old shape (`steps`, `visits`, `total`, `status`) from the
+  chosen option (if it is empty, the first option with treatments), so Reports, the marketing audience,
+  print / PDF / WhatsApp and AI translation read a new plan as any plan (`src/lib/plansV2.ts`
+  `legacyCopy` / `planWritePayload`). Each treatment is listed once, in the visit where it starts, at its
+  full price; no 0-price rows, no empty visits, blank visit labels and no English notes (the PDF names
+  visits in its own language). The rounding remainder goes to the last row: legacy total = builder total.
+  Print / PDF / WhatsApp use the option ON SCREEN (built when pressed, with price-list translations).
+  A plan cannot turn Active while the option to be used has no treatments.
+  A Finished new plan keeps status "accepted" (conversion counts it) but leaves the marketing
+  "unfinished treatment" audience and Reports "Still in the plans" / the call list (`src/lib/planFinished.ts`).
+  Save is explicit ("Save plan"), never autosave; `undefined` is refused before the write.
+- Old records: a plan with no `planVersion` is an OLD plan. It stays in the old list under the builder
+  ("Other plans") and opens, saves, prints, sends, changes status and deletes exactly as before — those
+  functions are pinned byte-for-byte to main by hash in `tests/planBuilderUi.test.mts` (remove the pins
+  after part 8 ships). Old plans count in Reports exactly as before (`tests/planComeBack.test.mts`
+  compares with a frozen copy of main's planStats). No migration, no backfill.
+  "New plan" now opens the builder; the AI suggestion still saves an old-shape plan as today.
+- Plan tab (`src/components/patients/plan-v2/`): Plans row → plan header (name, status, Print / PDF /
+  WhatsApp — after a save — Delete to Recently Deleted, Save) → Options row (rename, "Patient agreed ·
+  choose this option" makes a Draft Active) → tooth chart (done work from the notes solid, the open plan's
+  planned work dashed; tapping teeth filters the sheet with the yellow "Only UR6 · 2 lines" chip and starts
+  a line on top) + summary ("about 9 visits · 4 months", gaps held by waits) → the sheet (every column a
+  dropdown with search; visit sub-lines with step names, "Plan visit N", "+ Same visit as above"; ticks →
+  Move to visit / Remove; per-line and whole-plan discount; totals).
+- Diagnosis page chart: done work (notes) + planned work from Active new plans (dashed), with a
+  "Diagnosis only" switch. Its teethData writes are pinned to main.
+- Scope choices: adult chart only in the builder; one dentist per treatment (no per-visit dentist yet);
+  Western digits in Arabic (section 9); discount limits are checked when charging arrives (part 8).
+
+### W4 — part 8 (next)
+- Start / Charge / Complete / Bill on plan lines (charge once, decision 6), with the dentist's discount
+  limit (W7) checked on charge.
+- Booking pop-up "Agreed work" ticks (W5) put jobs into the appointment without charging twice; cancel /
+  no-show takes the charge off.
+- Clinical-notes tab grouping by visit + filters (W6).
+- Adding a treatment by hand that is already in a plan: "It's in Plan X — mark it done there?".
+- "x of y done" on plan cards counts real progress; per-visit dentist.
 
 ### W5. Booking pop-up: agreed work
 - New "Agreed work" box with tick boxes (next plan visit pre-ticked). Ticked jobs get the booking's
@@ -270,6 +320,39 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - Remake keeps the website's numbering (MAD-1042-R2); the app shows it as "Remake 2".
 - Saving a fit / cement treatment on the case's teeth sets the case Fitted automatically.
 - Lab price hidden from dentists unless they have the money permission.
+
+### W9 — as built (part 6, 2026-12-09)
+- Old records: no migration, no backfill. Every new field is optional and read only when valid
+  (`toLabCase` of an old document deep-equals the pre-W9 parse; junk values are dropped). A missing or
+  unknown status is still **Draft** (`statusFor` falls back to `draft` by name, not to the first status).
+- Status `requested` ("Waiting for the desk" / "مستنية الاستقبال") is first in `LAB_CASE_STATUSES`; moves
+  `requested → at_lab | draft | cancelled`; not at the lab (never overdue); no quick-move buttons (Lab page,
+  patient file, treatment card). Sara's lab answers skip it like a draft.
+- Fields: `bridgeKind` (normal / cantilever / implant / maryland; select shown only on a bridge; written only
+  when picked), `shadePhoto {path,url,at,byName}` at `clinics/{c}/lab/{caseId}/shade-{ts}.jpg`
+  (`labShadePhotoPath`; image only, ≤ 20 MB, shrunk first; upload offered on a new order, a desk order or a
+  draft, the photo shown whenever present), `changeRequests[] {id,text,byUid,byName,at,status,decidedByName?,
+  decidedAt?}`. Helpers: `pendingChangeRequests`, `remakeLabel` ("Remake 2" / "إعادة 2"; codes unchanged).
+- Case window: "Send to the desk" (new order; only the work type is needed); a desk order saves without a lab
+  and "Send to lab" uses the existing send (`advanceLabCase → at_lab`, needs a lab). "Ask for a change" while
+  the case is at the lab; Done / Decline once only (client transactions, `NOT_PENDING` on a second answer).
+  Lab page: desk orders pinned on top with "Complete and send"; "Change asked" badge. Lab prices unchanged.
+- Alerts: `labCaseRequested`, `labChangeRequested` (Reception + Admin; the delivery gate counts the Owner as an
+  Admin, so the owner gets them too and may mute them), `dentistLabChangeAnswered` (the asker only, phone group
+  `lab`). Raised through `/api/notifications/raise`, which reads the case, answers 409 unless it is in that
+  state, writes the words itself and sends once (`alert_marks`).
+- Fitted by itself: service tick `fitsLab` ("Fits a lab case (cementation / fit)"), nothing ticked, an old
+  service gains no field unless ticked. A newly Completed treatment (create, completing edit, status action)
+  with a ticked service fits the same patient's `back` cases on a shared tooth: per tooth only the case
+  received most recently, never an original that was remade (another case's `remakeOfId`), and only one
+  received within 90 days before the treatment's date (`autoFitPicks`); older ones are left for a person.
+  One event `{status: fitted, auto: true, service}` (no stored sentence; `labEventNote` says "Fitted
+  automatically — <service>" / "اتركّبت تلقائياً — <service>", old events unchanged; no website screen lists
+  events today, the app does), `fittedAt` = the treatment's date if missing, re-checked in a transaction
+  (`src/lib/server/labAutoFit.ts`). Best-effort: never fails or changes the save's answer.
+- AI connector: `discount_requests` and `call_reminders` are server-only (`MCP_SERVER_ONLY_COLLECTIONS`).
+- No rules change. CI now runs `test:lab`. New suites: `test:lab-ui`, `test:raise-lab-desk-route`,
+  `test:lab-autofit-route` (emulator).
 
 ### W10. Patient notebook
 - New `patient_notebook` collection: signed entries {patientId, text, uid, name, at}, written through a
