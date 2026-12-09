@@ -601,6 +601,45 @@ exports.NOTIFY_EVENTS = [
         push: true,
         timings: [{ key: "percent", kind: "percent", en: "Above", ar: "أكتر من", fallback: 20, min: 1, max: 100 }],
     },
+    // W7 discount approvals. Raised by lib/server/discountRequests (the two save doors and
+    // /api/discounts/decide). Ids are permanent: the phone's Discount group stores them.
+    {
+        id: "discountRequested",
+        group: "money",
+        waReady: true,
+        en: "A discount is waiting for approval",
+        ar: "خصم مستني موافقة",
+        whenEn: "Someone saved a discount above their limit. The treatment saved without it; approve or decline on the dashboard.",
+        whenAr: "حد حفظ خصم أكبر من الحد بتاعه. العلاج اتحفظ من غيره؛ وافق أو ارفض من الرئيسية.",
+        roles: ["Owner", "Admin"],
+        rolesMax: ["Owner", "Admin"],
+        bell: true,
+        push: true,
+    },
+    {
+        id: "discountApproved",
+        group: "money",
+        en: "My discount was approved (to the person who asked)",
+        ar: "الخصم اللي طلبته اتوافق عليه (للي طلبه)",
+        whenEn: "Goes only to the person who asked, when the owner or an admin approves their discount.",
+        whenAr: "بتوصل للي طلب الخصم بس، لما المالك أو المدير يوافق عليه.",
+        roles: ["Dentist", "Receptionist", "Assistant"],
+        rolesFixed: true,
+        bell: true,
+        push: true,
+    },
+    {
+        id: "discountDeclined",
+        group: "money",
+        en: "My discount was declined (to the person who asked)",
+        ar: "الخصم اللي طلبته اترفض (للي طلبه)",
+        whenEn: "Goes only to the person who asked, when the owner or an admin declines their discount.",
+        whenAr: "بتوصل للي طلب الخصم بس، لما المالك أو المدير يرفضه.",
+        roles: ["Dentist", "Receptionist", "Assistant"],
+        rolesFixed: true,
+        bell: true,
+        push: true,
+    },
     {
         id: "expenseAbove",
         group: "money",
@@ -1174,7 +1213,7 @@ exports.PHONE_ALERT_GROUPS = [
     { id: "lab", events: ["dentistLabCaseBack", "dentistLabCaseLate"] },
     { id: "notes", events: ["callReminderDue", "noteLineAdded"] },
     { id: "clock", events: ["shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut"] },
-    { id: "discount", events: [] },
+    { id: "discount", events: ["discountApproved", "discountDeclined"] },
 ];
 /** The mute list after switching one phone group off (`off: true`) or back on. Sorted, like withMute. */
 function withPhoneGroupMute(current, group, off) {

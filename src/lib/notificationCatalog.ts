@@ -669,6 +669,45 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     push: true,
     timings: [{ key: "percent", kind: "percent", en: "Above", ar: "أكتر من", fallback: 20, min: 1, max: 100 }],
   },
+  // W7 discount approvals. Raised by lib/server/discountRequests (the two save doors and
+  // /api/discounts/decide). Ids are permanent: the phone's Discount group stores them.
+  {
+    id: "discountRequested",
+    group: "money",
+    waReady: true,
+    en: "A discount is waiting for approval",
+    ar: "خصم مستني موافقة",
+    whenEn: "Someone saved a discount above their limit. The treatment saved without it; approve or decline on the dashboard.",
+    whenAr: "حد حفظ خصم أكبر من الحد بتاعه. العلاج اتحفظ من غيره؛ وافق أو ارفض من الرئيسية.",
+    roles: ["Owner", "Admin"],
+    rolesMax: ["Owner", "Admin"],
+    bell: true,
+    push: true,
+  },
+  {
+    id: "discountApproved",
+    group: "money",
+    en: "My discount was approved (to the person who asked)",
+    ar: "الخصم اللي طلبته اتوافق عليه (للي طلبه)",
+    whenEn: "Goes only to the person who asked, when the owner or an admin approves their discount.",
+    whenAr: "بتوصل للي طلب الخصم بس، لما المالك أو المدير يوافق عليه.",
+    roles: ["Dentist", "Receptionist", "Assistant"],
+    rolesFixed: true,
+    bell: true,
+    push: true,
+  },
+  {
+    id: "discountDeclined",
+    group: "money",
+    en: "My discount was declined (to the person who asked)",
+    ar: "الخصم اللي طلبته اترفض (للي طلبه)",
+    whenEn: "Goes only to the person who asked, when the owner or an admin declines their discount.",
+    whenAr: "بتوصل للي طلب الخصم بس، لما المالك أو المدير يرفضه.",
+    roles: ["Dentist", "Receptionist", "Assistant"],
+    rolesFixed: true,
+    bell: true,
+    push: true,
+  },
   {
     id: "expenseAbove",
     group: "money",
@@ -1399,7 +1438,7 @@ export function withMute(
  * "Clock", ...). A group is only a name for several catalogue ids: switching it off writes those
  * ids to the same `notificationMutes[clinicId]` list the website's personal mutes use, so the
  * website and the phone always agree, and the clinic's setting stays the ceiling.
- * `discount` is empty until the discount approvals part (W7) adds its event.
+ * `discount` is the two answers to a discount request (W7); the request itself is the owner's.
  */
 export type PhoneAlertGroupId = "patient" | "booking" | "lab" | "notes" | "clock" | "discount";
 
@@ -1409,7 +1448,7 @@ export const PHONE_ALERT_GROUPS: readonly { id: PhoneAlertGroupId; events: reado
   { id: "lab", events: ["dentistLabCaseBack", "dentistLabCaseLate"] },
   { id: "notes", events: ["callReminderDue", "noteLineAdded"] },
   { id: "clock", events: ["shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut"] },
-  { id: "discount", events: [] },
+  { id: "discount", events: ["discountApproved", "discountDeclined"] },
 ];
 
 /** The mute list after switching one phone group off (`off: true`) or back on. Sorted, like withMute. */

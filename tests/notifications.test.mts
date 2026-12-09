@@ -119,6 +119,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "src/app/api/notifications/raise/route.ts",
     "functions/dentistBookingPush.js",
     "src/app/api/appointments/note-lines/route.ts",
+    "src/lib/server/discountRequests.ts",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {
@@ -438,7 +439,24 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
   ok(PHONE_ALERT_GROUPS.find((g) => g.id === "notes")!.events.includes("noteLineAdded"), "a new line on my booking belongs to the phone's Notes group");
   const noteRoute = read("src/app/api/appointments/note-lines/route.ts");
   ok(/dentistUidFor\(/.test(noteRoute), "the note-line route must find the booking's dentist itself");
-  eq(withPhoneGroupMute(["b", "a"], "discount", true), ["a", "b"], "an empty group changes nothing, and the list stays sorted");
+  eq(
+    PHONE_ALERT_GROUPS.find((g) => g.id === "discount")!.events,
+    ["discountApproved", "discountDeclined"],
+    "the phone's Discount group is the two answers to the asker (W7); the request itself goes to the owner"
+  );
+  eq(
+    withPhoneGroupMute(["b", "a"], "discount", true),
+    ["a", "b", "discountApproved", "discountDeclined"],
+    "muting the Discount group adds both answers, and the list stays sorted"
+  );
+  for (const id of ["discountApproved", "discountDeclined"]) {
+    const e = notifyEvent(id)!;
+    ok(e?.rolesFixed === true && e.bell && e.push, `${id} goes to the asker only, bell and push on by default`);
+  }
+  {
+    const e = notifyEvent("discountRequested")!;
+    ok(e && e.bell && e.push && e.roles.includes("Owner") && e.roles.includes("Admin"), "discountRequested goes to the Owner and Admins, bell and push on");
+  }
 }
 
 // --- 10. The bell is a per-person feed --------------------------------------------------------
