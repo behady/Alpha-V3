@@ -19,6 +19,7 @@ import { rowDate, type ReportLedgerRow, type ReportPatient } from "@/lib/reportP
 import { daysBetween } from "@/lib/reports/periods";
 import { payerOf, PRIVATE_PAYER_ID } from "@/lib/payers";
 import { insurerOutstanding } from "@/lib/ledgerInsurer";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 export type AgeBucket = "0-30" | "31-60" | "61-90" | "90+";
 export const AGE_BUCKETS: AgeBucket[] = ["0-30", "31-60", "61-90", "90+"];
@@ -102,6 +103,8 @@ export function receivables(
   };
 
   for (const row of ledger) {
+    // Ortho money belongs to the ortho case: never a payment in advance on normal treatments.
+    if (isOrthoRow(row)) continue;
     const type = String(row.type || "");
     if (type === "expense" || type === "income") continue;
     const pid = String(row.patientId || "").trim();

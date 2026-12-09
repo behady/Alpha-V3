@@ -11,6 +11,7 @@
 import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { commissionPctForPayment, recalcCommissionFromPayment } from "@/lib/ledgerCommission";
 import { dueStateFor, statusFor } from "@/lib/labCases";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 export type Row = Record<string, unknown>;
 
@@ -138,6 +139,8 @@ export function shareOf(payment: Row, me: DentistIdentity): number {
 export function owedByMyPatients(ledger: Row[], me: DentistIdentity): number {
   const paidByProcedure = new Map<string, number>();
   for (const row of ledger) {
+    // Ortho money belongs to the ortho case: it settles none of the dentist's charges.
+    if (isOrthoRow(row)) continue;
     if (String(row.type) !== "payment") continue;
     const pid = String(row.procedureId || "").trim();
     if (!pid) continue;
@@ -145,6 +148,7 @@ export function owedByMyPatients(ledger: Row[], me: DentistIdentity): number {
   }
   let owed = 0;
   for (const row of ledger) {
+    if (isOrthoRow(row)) continue;
     if (String(row.type) !== "procedure") continue;
     if (!isMine(row, me)) continue;
     const charged = rowMoney(row);

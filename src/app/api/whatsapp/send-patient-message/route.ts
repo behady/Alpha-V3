@@ -9,8 +9,8 @@ import { patientSendablePhone } from "@/lib/patientPhone";
 import { resolveWhatsappTemplateForPatient } from "@/lib/whatsappDefaultBodies";
 import type { WhatsAppTemplateType } from "@/types/whatsapp";
 import { parseLedgerProcedureDescription } from "@/lib/ledgerProcedureParse";
-import { patientPortion } from "@/lib/ledgerInsurer";
 import { sendClinicPush } from "@/lib/push";
+import { patientLedgerSummary, type LedgerSummaryRow } from "@/lib/patientLedgerBalance";
 import {
   type AppointmentPatientTemplate,
   type PatientMessageOutcome,
@@ -48,14 +48,6 @@ function outcomeResponse(outcome: PatientMessageOutcome): NextResponse {
   return NextResponse.json({ ok: true });
 }
 
-type LedgerSummaryRow = {
-  date: string;
-  description: string;
-  type: string;
-  amount: number;
-  method: string;
-};
-
 /** Left-to-right isolate for digits/dates in Arabic WhatsApp bubbles (reduces bidi “jumping”). */
 const LRM = "\u200E";
 
@@ -92,48 +84,9 @@ function formatReceiptLedgerRow(row: LedgerSummaryRow, amountFmt: (n: number) =>
   return lines.join("\n");
 }
 
-async function computeLedgerSummary(clinicId: string, patientId: string): Promise<{
-  billed: number;
-  paid: number;
-  balance: number;
-  recentRows: LedgerSummaryRow[];
-}> {
+async function computeLedgerSummary(clinicId: string, patientId: string): Promise<ReturnType<typeof patientLedgerSummary>> {
   const snap = await adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).get();
-  let billed = 0;
-  let paid = 0;
-  const rows: LedgerSummaryRow[] = [];
-
-  snap.forEach((doc) => {
-    const d = doc.data() as Record<string, unknown>;
-    if (isDeletedLedger(d)) return;
-
-    const typ = String(d.type || "");
-    const date = String(d.date || "");
-    const description = String(d.description || d.category || "—");
-    const method = String(d.method || "—");
-
-    let amount = 0;
-    if (typ === "payment") {
-      amount = Number(d.paid) || 0;
-      paid += amount;
-    } else if (typ === "procedure") {
-      amount = Number(d.cost) || 0;
-      // The patient's part: an insurance approval's unpaid insurer part is not the patient's debt.
-      billed += patientPortion({ ...d, cost: amount, amount: 0 });
-    } else {
-      amount = Number(d.paid || d.amount || d.cost) || 0;
-    }
-
-    rows.push({ date, description, type: typ, amount, method });
-  });
-
-  rows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
-  return {
-    billed,
-    paid,
-    balance: billed - paid,
-    recentRows: rows.slice(0, 8),
-  };
+  return patientLedgerSummary(snap.docs.map((doc) => doc.data() as Record<string, unknown>));
 }
 
 export async function POST(request: Request) {

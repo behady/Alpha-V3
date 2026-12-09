@@ -1,5 +1,6 @@
 import { adminClinicCollection } from "@/lib/adminClinicDb";
 import { patientPortion } from "@/lib/ledgerInsurer";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 /**
  * Revenue Recovery Engine — finds money a clinic has earned but not collected.
@@ -151,6 +152,8 @@ function findOutstandingBalances(ledger: Record<string, unknown>[]): RecoveryFin
   >();
 
   for (const row of ledger) {
+    // Ortho money belongs to the ortho case: never a payment in advance on normal treatments.
+    if (isOrthoRow(row)) continue;
     const patientId = String(row.patientId || "");
     if (!patientId) continue;
 

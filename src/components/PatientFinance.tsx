@@ -57,6 +57,7 @@ import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { creditSuggestions, type CreditRow } from "@/lib/creditSuggestions";
+import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
 import StatementFilterBar from "@/components/finance/StatementFilterBar";
 import { NO_FILTER, applyStatementFilter, isFilterActive, servicesInRange, togglePicked, type StatementFilter } from "@/lib/statementFilter";
@@ -413,7 +414,9 @@ export default function PatientFinance({ patientId }: { patientId: string }) {
     const q = query(getClinicCollection("ledger"), where("patientId", "==", patientId));
 
     const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as LedgerItem));
+      // Ortho rows belong to the ortho case (its own card), never to this account: an ortho payment
+      // here would read as money paid in advance and cancel the patient's debts on normal treatments.
+      const data = withoutOrthoRows(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as LedgerItem)));
       data.sort((a, b) => {
           const dA = a.date || "";
           const dB = b.date || "";

@@ -1,4 +1,5 @@
 import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 import type { InventoryRecord, LeadRecord, LedgerRow } from "./data";
 import type {
   ActionItem,
@@ -52,6 +53,8 @@ export function buildStaleBalances(
 
   for (const row of ledgerAll) {
     if (!row.patientId) continue;
+    // Ortho money belongs to the ortho case: never a payment in advance on normal treatments.
+    if (isOrthoRow(row)) continue;
 
     if (row.type === "payment") paid.set(row.patientId, (paid.get(row.patientId) || 0) + (row.paid || row.amount));
     else if (row.type === "procedure")

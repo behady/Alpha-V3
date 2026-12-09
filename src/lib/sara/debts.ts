@@ -1,6 +1,7 @@
 import { insurerOutstanding } from "@/lib/ledgerInsurer";
 import { ledgerCashValue } from "@/lib/reportHelpers";
 import { receivables, type AgingTotal, type ReceivableLine } from "@/lib/reports/receivables";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 import type { PdfSection } from "./reportDigest";
 
 /**
@@ -46,6 +47,8 @@ export function creditLines(ledger: readonly Row[], patients: readonly PatientLi
   const files = new Map(patients.map((p) => [p.id, p]));
   const acc = new Map<string, { name: string; charged: number; paid: number; last: string }>();
   for (const row of ledger) {
+    // Ortho money belongs to the ortho case: never a payment in advance on normal treatments.
+    if (isOrthoRow(row)) continue;
     const type = String(row.type || "");
     if (type !== "procedure" && type !== "payment") continue;
     const pid = String(row.patientId || "").trim();

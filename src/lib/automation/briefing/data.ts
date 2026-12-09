@@ -45,6 +45,8 @@ export interface LedgerRow {
   labFee: number;
   doctorCommissionAmount: number;
   clinicProfit: number;
+  /** Set on ortho rows only: debt readers skip them (lib/ortho/isOrthoRow). */
+  orthoCaseId?: string;
 }
 
 export interface StaffRecord {
@@ -184,6 +186,7 @@ function mapLedger(id: string, d: Record<string, unknown>): LedgerRow {
     labFee: num(d.labFee),
     doctorCommissionAmount: num(d.doctorCommissionAmount),
     clinicProfit: num(d.clinicProfit),
+    ...(str(d.orthoCaseId) ? { orthoCaseId: str(d.orthoCaseId) } : {}),
   };
 }
 

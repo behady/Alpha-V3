@@ -21,6 +21,7 @@
  */
 
 import { INSURER_PAYMENT_METHOD, isCompanyRow, patientPortion } from "@/lib/ledgerInsurer";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 export type CreditRow = {
   id: string;
@@ -40,6 +41,7 @@ export type CreditRow = {
   insurerPaidAt?: unknown;
   branchId?: unknown;
   createdAt?: unknown;
+  orthoCaseId?: unknown;
 };
 
 export type CreditTarget = { procedureId: string; name: string; date: string; remaining: number };
@@ -78,7 +80,8 @@ function treatmentName(row: CreditRow): string {
 }
 
 export function creditSuggestions(rows: readonly CreditRow[]): CreditSuggestion[] {
-  const live = rows.filter(isLive);
+  // Ortho money belongs to the ortho case: it is never offered to a normal treatment.
+  const live = rows.filter((r) => isLive(r) && !isOrthoRow(r));
   const payments = live.filter((r) => String(r.type || "") === "payment");
 
   const targets = live

@@ -3,6 +3,7 @@ import { pickPatientPhone } from "@/lib/patientPhone";
 import { chargeAmount, overAllocation } from "@/lib/paymentAllocation";
 import { rowAmount } from "@/lib/revenueRecovery";
 import { patientPortion } from "@/lib/ledgerInsurer";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 /**
  * The collection list for the Recover Payments screen: who owes the clinic money, and how to
@@ -165,6 +166,8 @@ export function buildRecoveryList(
   };
 
   for (const row of ledger) {
+    // Ortho money belongs to the ortho case: never a payment in advance on normal treatments.
+    if (isOrthoRow(row)) continue;
     const patientId = String(row.patientId || "");
     if (!patientId) continue;
 

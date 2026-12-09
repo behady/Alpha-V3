@@ -21,6 +21,7 @@ import { toSpeechText, pickVoice, trimForSpeech } from "@/lib/speechText";
 import { RECEPTIONIST_NAME, findWakeCommand, isUsableCommand } from "@/lib/receptionist";
 import AvatarFace, { type AvatarState } from "./AvatarFace";
 import PendingActionCard, { type PendingAction } from "./PendingActionCard";
+import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
 import AssistantMarkdown from "@/components/ai/AssistantMarkdown";/**
  * The AI receptionist — the alternative to AppointmentSidePanel.
  *
@@ -548,7 +549,8 @@ export default function AppointmentAvatarPanel({
     );
     const unsub = onSnapshot(
       q,
-      (snap) => setPatientLedger(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      // Ortho rows belong to the ortho case: an ortho payment is not money paid on this balance.
+      (snap) => setPatientLedger(withoutOrthoRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>))),
       (error) => console.error("Ledger query error:", error)
     );
     return () => unsub();

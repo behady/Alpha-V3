@@ -3,6 +3,7 @@ import { insurerOutstanding } from "@/lib/ledgerInsurer";
 import { ledgerCashValue } from "@/lib/reportHelpers";
 import { normalizeMethod } from "@/lib/reports/ledgerStats";
 import { buildDebts } from "./debts";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 import type { PdfSection } from "./reportDigest";
 
 /**
@@ -254,6 +255,8 @@ export function buildPatientFile(args: {
   const payments: PaymentLine[] = [];
   for (const row of args.ledger) {
     if (GONE.has(lower(row.status))) continue;
+    // Ortho money belongs to the ortho case, so charged, paid and owes stay one sum.
+    if (isOrthoRow(row)) continue;
     const type = text(row.type);
     if (type === "procedure") charged += (num(row.cost) || num(row.amount)) - insurerOutstanding(row);
     if (type !== "payment") continue;

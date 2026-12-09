@@ -14,7 +14,7 @@ import { applyPatientOptOutFooter, deliverWhatsAppMessage } from "@/lib/whatsapp
 import { mergeWhatsAppTemplate } from "@/lib/whatsappTemplateMerge";
 import type { WhatsAppTemplateType } from "@/types/whatsapp";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
-import { patientPortion } from "@/lib/ledgerInsurer";
+import { isDeletedLedger, patientBalanceFromRows } from "@/lib/patientLedgerBalance";
 
 /**
  * Telling the patient what just happened to them — booked, moved, cancelled, paid.
@@ -56,9 +56,8 @@ export function outboxKey(...parts: string[]): string {
     .join("_");
 }
 
-export function isDeletedLedger(d: Record<string, unknown>) {
-  return d.status === "deleted" || d.status === "cancelled";
-}
+// Kept importable from here: the routes have always taken it from this file.
+export { isDeletedLedger };
 
 /** Which built-in wording answers for a template the clinic never edited. Bilingual when unset. */
 function pickTemplatePack(settings: Record<string, unknown> | undefined): WhatsAppTemplatePack {
@@ -82,16 +81,7 @@ export async function getLedgerDocWithRetry(clinicId: string, ledgerId: string, 
 
 export async function computePatientBalance(clinicId: string, patientId: string): Promise<number> {
   const snap = await adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).get();
-  let billed = 0;
-  let paid = 0;
-  snap.forEach((doc) => {
-    const d = doc.data();
-    if (isDeletedLedger(d)) return;
-    // The patient's part: an insurance approval's unpaid insurer part is not the patient's debt.
-    if (d.type === "procedure") billed += patientPortion({ ...d, cost: Number(d.cost) || 0, amount: 0 });
-    if (d.type === "payment") paid += Number(d.paid) || 0;
-  });
-  return billed - paid;
+  return patientBalanceFromRows(snap.docs.map((doc) => doc.data()));
 }
 
 /**

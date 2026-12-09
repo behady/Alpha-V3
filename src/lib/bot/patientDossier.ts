@@ -1,6 +1,7 @@
 import { adminClinicCollection } from "@/lib/adminClinicDb";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { patientPortion } from "@/lib/ledgerInsurer";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 /**
  * What the clinic already knows about the person who just wrote, gathered for the assistant.
@@ -38,23 +39,23 @@ export interface PatientDossier {
 
 const MONEY_TYPES = new Set(["payment", "procedure"]);
 
-export async function loadPatientDossier(clinicId: string, patientId: string): Promise<PatientDossier> {
-  const empty: PatientDossier = { treatments: [], prescriptions: [], visits: 0 };
-  if (!patientId) return empty;
-
-  const [ledgerSnap, rxSnap, apptSnap] = await Promise.all([
-    adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).limit(200).get().catch(() => null),
-    adminClinicCollection(clinicId, "prescriptions").where("patientId", "==", patientId).limit(20).get().catch(() => null),
-    adminClinicCollection(clinicId, "appointments").where("patientId", "==", patientId).limit(100).get().catch(() => null),
-  ]);
-
-  // --- money ---------------------------------------------------------------------------------
+/**
+ * The money half of the dossier, from the patient's ledger rows. Pure, so it can be tested without
+ * Firestore. Ortho rows are left out: ortho money belongs to the ortho case, and counting its
+ * payments here would tell the patient they paid in advance on their normal treatments.
+ */
+export function dossierMoney(rows: readonly Record<string, unknown>[]): {
+  charged: number;
+  paid: number;
+  lastPayment: { date: string; amount: number; method: string } | undefined;
+  treatments: PatientDossier["treatments"];
+} {
   let charged = 0;
   let paid = 0;
   let lastPayment: { date: string; amount: number; method: string } | undefined;
   const treatments: PatientDossier["treatments"] = [];
-  for (const d of ledgerSnap?.docs ?? []) {
-    const r = (d.data() || {}) as Record<string, unknown>;
+  for (const r of rows) {
+    if (isOrthoRow(r)) continue;
     const type = String(r.type || "");
     if (!MONEY_TYPES.has(type)) continue;
     const date = String(r.date || "");
@@ -73,6 +74,21 @@ export async function loadPatientDossier(clinicId: string, patientId: string): P
     }
   }
   treatments.sort((a, b) => b.date.localeCompare(a.date));
+  return { charged, paid, lastPayment, treatments };
+}
+
+export async function loadPatientDossier(clinicId: string, patientId: string): Promise<PatientDossier> {
+  const empty: PatientDossier = { treatments: [], prescriptions: [], visits: 0 };
+  if (!patientId) return empty;
+
+  const [ledgerSnap, rxSnap, apptSnap] = await Promise.all([
+    adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).limit(200).get().catch(() => null),
+    adminClinicCollection(clinicId, "prescriptions").where("patientId", "==", patientId).limit(20).get().catch(() => null),
+    adminClinicCollection(clinicId, "appointments").where("patientId", "==", patientId).limit(100).get().catch(() => null),
+  ]);
+
+  // --- money ---------------------------------------------------------------------------------
+  const { charged, paid, lastPayment, treatments } = dossierMoney((ledgerSnap?.docs ?? []).map((d) => (d.data() || {}) as Record<string, unknown>));
 
   // --- what the dentist prescribed -----------------------------------------------------------
   const prescriptions: PatientDossier["prescriptions"] = [];

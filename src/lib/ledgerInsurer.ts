@@ -13,6 +13,8 @@
  * Pure, shared by the browser, the routes and the reports.
  */
 
+import { isOrthoRow } from "./ortho/isOrthoRow";
+
 export type InsurerRowLite = {
   type?: unknown;
   insurerCovered?: unknown;
@@ -135,6 +137,8 @@ export function patientAccount(rows: readonly AccountRowLite[]): {
   const insurerPaidOn = new Map<string, number>();
   let paid = 0;
   for (const r of rows) {
+    // Ortho money belongs to the ortho case: never a payment in advance on normal treatments.
+    if (isOrthoRow(r)) continue;
     if (String(r.type || "") !== "payment") continue;
     const amount = num(r.paid) || num(r.amount);
     const target = typeof r.procedureId === "string" ? r.procedureId : "";
@@ -149,6 +153,7 @@ export function patientAccount(rows: readonly AccountRowLite[]): {
   let cost = 0;
   let discount = 0;
   for (const r of rows) {
+    if (isOrthoRow(r)) continue;
     if (String(r.type || "") !== "procedure") continue;
     const rowCost = num(r.cost) || num(r.amount);
     const approval = approvalIds.has(r.id);
