@@ -167,6 +167,10 @@ const BRANCH_LOCKED_MESSAGE = "A row's branch can't be changed after it is saved
  * so only /api/ortho may write or change it (it may still be deleted here, like any payment).
  */
 const ORTHO_ROW_MESSAGE = "Edit this payment from the patient's Ortho card / عدّل الدفعة من كارت التقويم";
+/** R24: the refund written when a case was stopped; it stays with the stop. */
+const ORTHO_REFUND_ROW_MESSAGE = "This is an ortho refund from a stopped case and can't be deleted. / ده مرتجع تقويم من حالة متوقّفة ومينفعش يتمسح.";
+/** R24: the payments of a case stopped with a refund are settled. */
+const ORTHO_CASE_REFUNDED_MESSAGE = "This case was stopped with a refund, so its payments can't change. / الحالة دي اتوقّفت بمرتجع، فدفعاتها مينفعش تتغيّر.";
 
 /**
  * Does a posted value differ from the stored one? Screens re-send the price fields on every save,
@@ -1382,6 +1386,11 @@ async function deleteRow(args: { clinicId: string; actor: Actor; body: Record<st
     return bad("This treatment comes from an insurance approval; delete the approval instead.", 409);
   }
   if (typeof target.settlementId === "string" && target.settlementId) return bad(SETTLEMENT_ROW_MESSAGE, 409);
+  // R24: an ortho refund is the stop of its case; deleting it alone would leave the case saying
+  // money went back that never did.
+  if (isOrthoRow(target) && target.category === ORTHO_REFUND_CATEGORY) {
+    return NextResponse.json({ ok: false, reason: "ORTHO_ROW", error: ORTHO_REFUND_ROW_MESSAGE }, { status: 409 });
+  }
   {
     const locked = await sentChargeRefusal(clinicId, actor, id, body, target);
     if (locked) return locked;
@@ -1447,6 +1456,8 @@ async function deleteRow(args: { clinicId: string; actor: Actor; body: Record<st
           .map((d) => ({ id: d.id, ...d.data() }));
         const { paymentsByCase, refundsByCase } = groupOrthoPayments(rows);
         const c = orthoCaseFromDoc(orthoCaseId, caseSnap.data() || {});
+        // R24: a case stopped with a refund is settled; its payments are what the refund was measured against.
+        if (c.status === "stopped" && c.stop?.ending === "refund") throw new Error("ORTHO_CASE_REFUNDED");
         if (finishedCaseNowOwes(c, paymentsByCase[orthoCaseId] || [], refundsByCase[orthoCaseId] || [], clinicToday())) reopenCase = caseRef;
       }
     }
@@ -1638,6 +1649,8 @@ export async function POST(request: Request) {
         return bad(BRANCH_LOCKED_MESSAGE, 409);
       case "ORTHO_ROW":
         return NextResponse.json({ ok: false, reason: "ORTHO_ROW", error: ORTHO_ROW_MESSAGE }, { status: 409 });
+      case "ORTHO_CASE_REFUNDED":
+        return NextResponse.json({ ok: false, reason: "CASE_CLOSED", error: ORTHO_CASE_REFUNDED_MESSAGE }, { status: 409 });
       case PAST_DAY_LOCKED:
         return bad(PAST_DAY_LOCKED_MESSAGE, 403);
       default:

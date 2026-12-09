@@ -511,6 +511,10 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
     const caseSnap = await txn.get(caseRef);
     if (!caseSnap.exists) throw NOT_FOUND();
     const c = orthoCaseFromDoc(caseId, caseSnap.data() || {});
+    // R24: a case stopped with a refund is settled; its payments are what the refund was measured against.
+    if (c.status === "stopped" && c.stop?.ending === "refund") {
+      throw refuse(409, "CASE_CLOSED", "This case was stopped with a refund, so its payments can't change. / الحالة دي اتوقّفت بمرتجع، فدفعاتها مينفعش تتغيّر.");
+    }
     const caseMoney = await readCaseMoney(txn, clinicId, caseId);
 
     const stored = orthoPaymentFromLedger({ ...before, id });
@@ -723,7 +727,9 @@ async function stopCase(clinicId: string, actor: Actor, body: Body) {
         patientName,
         date: today,
         description: `Ortho refund – ${patientName || c.patientId} / مرتجع تقويم – ${patientName || c.patientId}`,
-        paid: refundAmount,
+        // The manual-expense convention (`buildManualEntryRow`): paid 0, cost = amount. The case
+        // engine reads the refund from `amount`.
+        paid: 0,
         amount: refundAmount,
         cost: refundAmount,
         method: refundMethod,
@@ -742,7 +748,7 @@ async function stopCase(clinicId: string, actor: Actor, body: Body) {
       const staffName = staffNames.get(staffId) || "Staff";
       setNewSettlement(txn, adminClinicCollection(clinicId, SETTLEMENTS_COLLECTION).doc(), {
         staffId, staffName, kind: "deduction", amount, date: today,
-        note: `Ortho refund – ${patientName || c.patientId}: share of ${refundAmount} EGP taken back / مرتجع تقويم: استرجاع النسبة`,
+        note: `Ortho refund – ${patientName || c.patientId}: share of ${refundAmount} EGP taken back / مرتجع تقويم – ${patientName || c.patientId}: استرجاع النسبة من ${refundAmount} جنيه`,
         method: null, ledgerId: null, branchId: branch.branchId, actor: { uid: actor.uid, name: actor.name },
       });
       deductions.push({ staffId, staffName, amount });
