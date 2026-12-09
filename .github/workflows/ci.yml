@@ -116,6 +116,8 @@ jobs:
         run: npm run --silent test:teeth
       - name: Lab cases (model, codes, paper, W9 statuses)
         run: npm run --silent test:lab
+      - name: Lab desk on the website (W9 change requests, shade photo, desk orders; source pins)
+        run: npm run --silent test:lab-ui
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
@@ -193,6 +195,10 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:phone-store"
       - name: WhatsApp staff line books through a yes/no card (nothing written or sent before yes)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:staffline-booking-route"
+      - name: A ticked fit/cement treatment marks only the right lab case Fitted (W9, real handler)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:lab-autofit-route"
+      - name: Lab desk alerts are sent once, only for a case in that state, only with access.lab (W9)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:raise-lab-desk-route"
 
   build:
     name: Production build

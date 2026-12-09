@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
 
-const PROJECT = process.env.GCLOUD_PROJECT || "demo-prepush";
+const PROJECT = "demo-raise-lab-desk";
 const DENTIST = "ali-uid";
 const DENTIST2 = "omar-uid";
 const DESK = "hagar-uid";

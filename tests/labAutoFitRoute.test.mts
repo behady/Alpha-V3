@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 
-const PROJECT = process.env.GCLOUD_PROJECT || "demo-prepush";
+const PROJECT = "demo-lab-autofit";
 const CLINIC = "AF1";
 const DESK = "af-desk";
 
