@@ -340,7 +340,7 @@ export default function OrthoAiPanel({ patientId, patientName, orthoCase }: { pa
               <button type="button" onClick={() => setExpanded((e) => ({ ...e, [r.id]: !open }))} className="w-full flex items-center gap-2 px-4 py-3 text-start">
                 {open ? <ChevronDown size={16} className="text-slate-400" /> : <ChevronRight size={16} className="text-slate-400" />}
                 <span className="font-black text-sm text-ink">{orthoLabel("kind", k, lang)}</span>
-                <span className="text-xs font-bold text-slate-400">{when ? when.toLocaleDateString() : ""}</span>
+                <span className="text-xs font-bold text-slate-400">{when ? when.toLocaleDateString(ar ? "ar-EG-u-nu-latn" : "en-GB") : ""}</span>
                 {r.signed ? <span className="ms-auto text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{ar ? "موقّع" : "signed"}</span> : <span className="ms-auto text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-amber-50 text-amber-700">{ar ? "في انتظار المراجعة" : "awaiting review"}</span>}
               </button>
               {open && (

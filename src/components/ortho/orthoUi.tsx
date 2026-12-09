@@ -19,17 +19,26 @@ export const ORTHO_SURFACE = "border border-ortho-line bg-ortho-tint";
 /** The small "Ortho" label that heads an ortho surface (cool ink on the cool tint, never yellow). */
 export const ORTHO_LABEL = "inline-flex items-center rounded-full border border-ortho-line bg-surface px-3 py-1 text-xs font-black text-ortho";
 
-/** "6,000 EGP" / "6,000 ج.م" — whole pounds read best; pennies only when there are any. */
+/** A no-break space: a number and its unit (or a day and its month) never split across lines. */
+export const NBSP = "\u00A0";
+
+/**
+ * "6,000 EGP" / "6,000 ج.م" — whole pounds read best; pennies only when there are any. Digits are
+ * 0-9 in Arabic too (every ortho screen does the same), and the unit stays on the number's line.
+ */
 export function fmtMoney(n: number, ar: boolean): string {
   const v = Math.round((Number(n) || 0) * 100) / 100;
-  return `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${ar ? "ج.م" : "EGP"}`;
+  return `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${NBSP}${ar ? "ج.م" : "EGP"}`;
 }
 
-/** "5 Jan 2027" / "٥ يناير ٢٠٢٧" from YYYY-MM-DD, read as a calendar day (no time zone shift). */
+/**
+ * "5 Jan 2027" / "5 يناير 2027" from YYYY-MM-DD, read as a calendar day (no time zone shift).
+ * Arabic month names with 0-9 digits, like the money beside it. Never breaks across lines.
+ */
 export function fmtDay(ymd: string, ar: boolean): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || "")) return ymd || "—";
   const d = new Date(`${ymd}T00:00:00Z`);
-  return d.toLocaleDateString(ar ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return d.toLocaleDateString(ar ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(/ /g, NBSP);
 }
 
 /**
@@ -66,14 +75,38 @@ export function StatusChip({ status, ar }: { status: Instalment["status"]; ar: b
   return <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${s.cls}`}>{ar ? s.ar : s.en}</span>;
 }
 
-/** The instalment table: the down payment, each month, and a stop's closing amount when there is one. */
+/**
+ * The instalment table: the down payment, each month, and a stop's closing amount when there is one.
+ * On a phone each instalment is a stacked row instead (name and status, then date, amount and paid),
+ * so nothing hides behind a sideways scroll; from `sm` up it is the table.
+ */
 export function InstalmentTable({ rows, months, ar }: { rows: Instalment[]; months: number; ar: boolean }) {
   const name = (n: number) =>
-    n === 0 ? (ar ? "المقدم" : "Down payment") : n > months ? (ar ? "المبلغ النهائي" : "Final amount") : ar ? `قسط ${n}` : `Month ${n}`;
+    n === 0 ? (ar ? "المقدم" : "Down payment") : n > months ? (ar ? "المبلغ النهائي" : "Final amount") : ar ? `قسط${NBSP}${n}` : `Month${NBSP}${n}`;
   return (
-    <div className="overflow-x-auto rounded-2xl border border-line">
+    <>
+    <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line sm:hidden">
+      {rows.map((r) => (
+        <li key={r.n} className={`px-4 py-3 ${r.status === "late" ? "bg-danger-tint/40" : ""}`}>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[16px] font-bold text-ink whitespace-nowrap">{name(r.n)}</span>
+            <StatusChip status={r.status} ar={ar} />
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[15px]">
+            <span className="text-ink-body">{fmtDay(r.due, ar)}</span>
+            <span className="font-figure font-bold text-ink whitespace-nowrap">{fmtMoney(r.amount, ar)}</span>
+          </div>
+          {r.paid > 0 && (
+            <p className="mt-1 text-[15px] text-ink-body">
+              {ar ? "اتدفع" : "Paid"}: <span className="font-figure whitespace-nowrap">{fmtMoney(r.paid, ar)}</span>
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+    <div className="hidden overflow-x-auto rounded-2xl border border-line sm:block">
       <table className="w-full text-start text-[15px]">
-        <thead className="bg-surface-subtle text-xs font-bold text-ink-muted">
+        <thead className="bg-surface-subtle text-sm font-bold text-ink-muted">
           <tr>
             <th className="px-4 py-3 text-start">{ar ? "القسط" : "Instalment"}</th>
             <th className="px-4 py-3 text-start">{ar ? "ميعاده" : "Due on"}</th>
@@ -85,7 +118,7 @@ export function InstalmentTable({ rows, months, ar }: { rows: Instalment[]; mont
         <tbody>
           {rows.map((r) => (
             <tr key={r.n} className={`border-t border-line ${r.status === "late" ? "bg-danger-tint/40" : ""}`}>
-              <td className="px-4 py-3 font-bold text-ink">{name(r.n)}</td>
+              <td className="px-4 py-3 font-bold text-ink whitespace-nowrap">{name(r.n)}</td>
               <td className="px-4 py-3 text-ink-body whitespace-nowrap">{fmtDay(r.due, ar)}</td>
               <td className="px-4 py-3 text-end font-figure font-bold text-ink whitespace-nowrap">{fmtMoney(r.amount, ar)}</td>
               <td className="px-4 py-3 text-end font-figure text-ink-body whitespace-nowrap">{r.paid > 0 ? fmtMoney(r.paid, ar) : "—"}</td>
@@ -95,6 +128,7 @@ export function InstalmentTable({ rows, months, ar }: { rows: Instalment[]; mont
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -104,7 +138,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
     <label className="block">
       <span className="mb-1.5 block text-sm font-bold text-ink-strong">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-ink-muted">{hint}</span>}
+      {hint && <span className="mt-1 block text-sm text-ink-muted">{hint}</span>}
     </label>
   );
 }

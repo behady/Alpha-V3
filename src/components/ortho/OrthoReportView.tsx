@@ -409,7 +409,7 @@ export default function OrthoReportView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-400">
-        <span>{when ? when.toLocaleString() : ""}</span>
+        <span>{when ? when.toLocaleString(ar ? "ar-EG-u-nu-latn" : "en-GB") : ""}</span>
         {saved.createdByName && <span>· {saved.createdByName}</span>}
         {saved.mode === "deep" && <span className="text-purple-600">· {ar ? "قراءة عميقة" : "deep"}</span>}
         {typeof saved.lessonsUsed === "number" && saved.lessonsUsed > 0 && (

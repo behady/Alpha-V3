@@ -249,7 +249,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
               {ar ? "ابدأ حالة: الإجمالي والمقدم وعدد الشهور، والجدول بيطلع لوحده." : "Start one: the total, the down payment and the months — the table works itself out."}
             </p>
             {startButton && <div className="mt-5">{startButton}</div>}
-            {!canAdd && <p className="mt-4 text-xs text-ink-muted">{ar ? "محتاج صلاحية إضافة مدفوعات." : "Needs permission to add payments."}</p>}
+            {!canAdd && <p className="mt-4 text-sm text-ink-muted">{ar ? "محتاج صلاحية إضافة مدفوعات." : "Needs permission to add payments."}</p>}
           </div>
         )}
         {startForm}
@@ -288,8 +288,13 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
               <h3 className="text-xl font-black text-ink">{ar ? "حالة التقويم" : "Ortho case"}</h3>
               <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusPill.cls}`}>{statusPill.text}</span>
             </div>
+            {/* Three parts, each kept whole: a narrow phone wraps between them, never inside one. */}
             <p className="mt-1 text-sm text-ink-body">
-              {c.doctorName || "—"} · {notStarted ? (ar ? "هتبدأ" : "starts on") : ar ? "بدأت" : "started"} {fmtDay(c.startDate, ar)} · {c.months} {ar ? "شهر" : "months"}
+              <span className="whitespace-nowrap">{c.doctorName || "—"}</span>
+              {" · "}
+              <span className="whitespace-nowrap">{notStarted ? (ar ? "هتبدأ" : "starts on") : ar ? "بدأت" : "started"} {fmtDay(c.startDate, ar)}</span>
+              {" · "}
+              <span className="whitespace-nowrap">{c.months} {ar ? "شهر" : "months"}</span>
             </p>
           </div>
           {startButton}
@@ -494,7 +499,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
 function Tile({ label, value, sub, strong }: { label: string; value: string; sub?: string; strong?: boolean }) {
   return (
     <div className={`rounded-2xl border px-4 py-3 ${strong ? "border-ink-slab/15 bg-surface-accent" : "border-ortho-line/70 bg-surface"}`}>
-      <dt className="text-xs font-bold text-ink-muted">{label}</dt>
+      <dt className="text-sm font-bold text-ink-muted">{label}</dt>
       <dd className="mt-1 font-figure text-lg font-black text-ink">{value}</dd>
       {sub && <dd className="text-sm text-ink-body">{sub}</dd>}
     </div>
