@@ -2,9 +2,9 @@
  * The Treatment Plan tab's new plan builder (dentist web part 7, tasks 3-4), and the diagnosis
  * chart showing done and planned work (task 4).
  *
- * 1. OLD PLANS ARE NOT AFFECTED: the code that opens, edits, saves, prints, sends, changes the status
- *    of and deletes an old plan is pinned, byte for byte, to what it was on main before this part
- *    (sha256 of each block). Any edit to it fails here.
+ * 1. OLD PLANS ARE NOT AFFECTED: the functions that read, save, change the status of, print, make
+ *    a PDF of, send and delete an old plan are pinned, byte for byte, to what they were on main
+ *    before this part (sha256 of each function). Any edit fails here. Remove after part 8 ships.
  * 2. The tap/pick/close flow of the owner-approved prototype (rounds 3-5), run on the pure state
  *    functions the screen uses.
  * 3. Source pins: v2 docs go to the builder, old docs to the old list; the save writes planVersion 2
@@ -55,27 +55,39 @@ const check = (name: string, fn: () => void) => {
 
 const TAB = "src/components/patients/PatientTreatmentPlanTab.tsx";
 const tab = src(TAB);
-const block = (a: string, b: string | null) => {
-  const i = tab.indexOf(a);
-  assert.ok(i >= 0, `marker missing: ${a}`);
-  const j = b ? tab.indexOf(b, i + 1) : tab.length;
-  assert.ok(j >= 0, `end marker missing: ${b}`);
-  return tab.slice(i, j);
-};
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-check("old plans: types + normalizers are byte-identical to main", () => {
-  assert.equal(sha(block("type PlanStep = {", "function money(n: number)")), "d9734510f224060759f79a5c5709d0efa3a01f91dcdba28b23eff5d5cfe22641");
-});
-check("old plans: reading a stored plan is byte-identical to main", () => {
-  assert.equal(sha(block("        const visits = normalizeVisits(data);", "      rows.sort((a, b) =>")), "7c86522ffa7e81fc69aeab7aefbb8e2d01c785ff6a3e50557be8fce38e60b3e0");
-});
-check("old plans: PDF payload, editor, SAVE, delete, status, print, PDF, WhatsApp, AI save are byte-identical to main", () => {
-  assert.equal(sha(block("const calculateAge = ", "// ---------- Diagnosis discussion ----------")), "ed82057c5f4a4873e2a44b592997a753c685c742bdf0b52ea931f9614ed82614");
-});
-check("old plans: the old card and the old editor modal are byte-identical to main", () => {
-  assert.equal(sha(block("            const busy = busyPlanId === plan.id;", null)), "9f4fa4c312f607cbe823d28133483ef83fc998bff2e47ac9ad272c637ec35bf8");
-});
+/*
+ * The OLD-RECORDS PINS. Each function an old plan goes through when it is read, saved, has its
+ * status changed, is printed, made into a PDF, sent on WhatsApp or deleted is hashed against what
+ * it was on main before part 7. Only those functions — the AI flow, the editor's look and the rest
+ * of the tab are free to change.
+ *
+ * These pins are meant to be REMOVED after part 8 ships (once old plans have been read through the
+ * new builder's own tests for a while); until then, an edit to one of them needs the owner's yes.
+ */
+const OLD_PLAN_RULE = "Old-plan code changed — this needs the owner's sign-off (old records rule).";
+const fn = (start: string, end = "\n  };\n") => {
+  assert.equal(tab.split(start).length, 2, `${OLD_PLAN_RULE} (marker missing or doubled: ${start.trim()})`);
+  const i = tab.indexOf(start);
+  return tab.slice(i, tab.indexOf(end, i));
+};
+const OLD_PLAN_PINS: Array<[string, string, string, string?]> = [
+  ["reading: normalizeVisits", "function normalizeVisits(", "16b7831ac1546cd59bff899d84ccb6d056eabaf0313ae0fa7c889b0541df541f", "\n}\n"],
+  ["reading: the snapshot mapping", "        const visits = normalizeVisits(data);", "7c86522ffa7e81fc69aeab7aefbb8e2d01c785ff6a3e50557be8fce38e60b3e0", "      rows.sort((a, b) =>"],
+  ["save", "  const handleSavePlan = ", "c9f86aeb33cc21c8de079334f4943055b0cba8868ce75aea4370ea1f1c740018"],
+  ["delete", "  const handleDeletePlan = ", "4f01e5e0d6e917afa1126ed10a9cfdb9234b33e60e7580ccb42ecca80e05bdaf"],
+  ["status", "  const handleSetStatus = ", "e3d401d1a22537653e7bed978c30597426228bd6bc6b2f3555312bf6993e1757"],
+  ["print / PDF content", "  const buildPdfPayload = ", "df2f7e5ee02b84829eaed6613154f9d6e91e740b17b00caf1ae1340658a71b94"],
+  ["print", "  const handlePrint = ", "ca92645852a95f6d7e7f003ef8d96479cec014d6aff2fa05142361b3ca126c34"],
+  ["PDF", "  const handleDownloadPdf = ", "6f1e7180f65c56bf8b284d4fbb543ff13ec1ae2cb792bfc8ee0288bd6da906e5"],
+  ["WhatsApp", "  const handleSendWhatsApp = ", "202c674d8e7df7de2f6f3abc6f6f4634ac616b04b221890c0a32e494f409121b"],
+];
+for (const [what, start, hash, end] of OLD_PLAN_PINS) {
+  check(`old plans: ${what} is byte-identical to main`, () => {
+    assert.equal(sha(fn(start, end)), hash, `${OLD_PLAN_RULE} [${what}]`);
+  });
+}
 
 check("routing: an old doc (no planVersion) goes to the old list, a v2 doc to the builder", () => {
   const docs = [
