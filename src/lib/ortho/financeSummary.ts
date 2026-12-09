@@ -4,10 +4,14 @@
 // - dueThisMonth: every instalment (down payment and a final-amount closing row included) whose due
 //   date falls in the month, its full amount, except rows a stop dropped.
 // - collectedThisMonth: ortho payments dated in the month. Refunds are NOT taken off.
-// - stillToCome: what patients still owe over their whole case. Finished cases count 0; stopped
-//   cases count what their ending leaves owed (keep-owed / final amount; write-off and refund are 0).
-// - late: one line per case with late money, any status, largest first.
+// - stillToCome: what patients still owe over their whole case. Stopped cases count what their
+//   ending leaves owed (keep-owed / final amount; write-off and refund are 0).
+// - late: one line per case with late money, largest first (same amount: by name).
 // - lateThisMonth: the late money on instalments due inside the month, and how many patients.
+// - Finished cases are left out of due, late and still to come (a finished case owes nothing);
+//   their payments still count in collected: cash taken is cash taken.
+// - skipped: case documents the engine could not read. Their payments still count in collected
+//   (that money is real ledger cash); they are left out of everything else.
 import { safeOrthoState } from "./workRows";
 import type { OrthoCase, OrthoPayment } from "./types";
 
@@ -17,6 +21,8 @@ export type OrthoFinanceSummary = {
   dueThisMonth: number; collectedThisMonth: number; stillToCome: number;
   late: OrthoLateLine[];
   lateThisMonth: { amount: number; patients: number };
+  /** Cases that could not be read: left out of due / late / still to come (their cash still counts). */
+  skipped: number;
 };
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -35,14 +41,20 @@ export function orthoFinanceSummary(
   let lateMonth = 0;
   const lateMonthPatients = new Set<string>();
   const late: OrthoLateLine[] = [];
+  let skipped = 0;
 
   for (const c of cases) {
     const payments = paymentsByCase[c.id] || [];
-    // One bad case document must not take the whole Finance page down: it is skipped.
-    const s = safeOrthoState(c, payments, refundsByCase[c.id] || [], today);
-    if (!s) continue;
-
+    // Cash first: a payment is ledger money whatever state its case document is in.
     for (const p of payments) if (inRange(p.date, month)) collected += p.amount;
+    // One bad case document must not take the whole Finance page down: it is skipped and counted.
+    const s = safeOrthoState(c, payments, refundsByCase[c.id] || [], today);
+    if (!s) {
+      skipped++;
+      continue;
+    }
+    if (c.status === "finished") continue;
+
     for (const i of s.instalments) {
       if (i.status === "dropped" || !inRange(i.due, month)) continue;
       due += i.amount;
@@ -51,7 +63,7 @@ export function orthoFinanceSummary(
         lateMonthPatients.add(c.patientId);
       }
     }
-    if (c.status !== "finished") toCome += s.remaining;
+    toCome += s.remaining;
     if (s.lateAmount > 0) {
       late.push({ caseId: c.id, patientId: c.patientId, patientName: c.patientName, doctorName: c.doctorName, amount: s.lateAmount, count: s.lateCount });
     }
@@ -64,5 +76,6 @@ export function orthoFinanceSummary(
     stillToCome: r2(toCome),
     late,
     lateThisMonth: { amount: r2(lateMonth), patients: lateMonthPatients.size },
+    skipped,
   };
 }

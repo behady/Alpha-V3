@@ -46,6 +46,7 @@ export default function OrthoFinanceTab({
   // Phones for the late patients, read in chunks of 30 (Firestore's "in" limit).
   const lateIds = Array.from(new Set(summary.late.map((l) => l.patientId))).sort().join(",");
   const [contacts, setContacts] = useState<Record<string, Contact>>({});
+  const [phonesFailed, setPhonesFailed] = useState(false);
   useEffect(() => {
     if (!lateIds) return;
     let cancelled = false;
@@ -59,8 +60,13 @@ export default function OrthoFinanceTab({
           found[d.id] = { phone: pickPatientPhone(data), whatsappOptOut: Boolean(data.whatsappOptOut) };
         }
       }
-      if (!cancelled) setContacts(found);
-    })().catch((err) => console.error("Ortho late list: phones could not be read", err));
+      if (cancelled) return;
+      setContacts(found);
+      setPhonesFailed(false);
+    })().catch((err) => {
+      console.error("Ortho late list: phones could not be read", err);
+      if (!cancelled) setPhonesFailed(true);
+    });
     return () => {
       cancelled = true;
     };
@@ -95,12 +101,24 @@ export default function OrthoFinanceTab({
             </div>
           ))}
         </dl>
+        {!isLoading && summary.skipped > 0 && (
+          <p className="mt-4 border-t border-white/10 pt-4 text-xs font-semibold text-amber-200">
+            {ar
+              ? `${fmt(summary.skipped)} ${summary.skipped === 1 ? "حالة تقويم مش مقروءة ومتسابة" : "حالات تقويم مش مقروءة ومتسابة"} برّه المستحق والمتأخر والباقي.`
+              : `${summary.skipped} ortho case${summary.skipped === 1 ? "" : "s"} could not be read and ${summary.skipped === 1 ? "is" : "are"} left out of due / late / still to come.`}
+          </p>
+        )}
       </div>
 
       <div className="bg-surface rounded-2xl xl:rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col flex-1 min-h-[240px] ring-1 ring-slate-100">
         <div className="px-5 py-4 border-b border-slate-100">
           <h2 className="font-black text-ink">{ar ? "متأخرين في الأقساط" : "Late on instalments"}</h2>
           <p className="text-xs font-semibold text-ink-muted mt-0.5">{ar ? "الأكبر مبلغاً أولاً." : "Largest amount first."}</p>
+          {phonesFailed && (
+            <p className="text-xs font-bold text-rose-600 mt-1">
+              {ar ? "مقدرناش نقرأ أرقام التليفونات. افتح ملف المريض للاتصال." : "Phone numbers could not be loaded. Open the patient's file to call."}
+            </p>
+          )}
         </div>
         {isLoading ? (
           <div className="flex-1 flex flex-col items-center justify-center text-slate-400 min-h-[200px]">

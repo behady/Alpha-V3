@@ -438,16 +438,18 @@ export default function FinancePage() {
    * The clinic's today, as a value the ortho figures depend on: re-read every minute, so a page left
    * open overnight moves to the new day (and month) without a reload. Same string, no re-render.
    */
-  const [today, setToday] = useState(localYmd());
+  const [today, setToday] = useState(() => localYmd());
   useEffect(() => {
+    if (!orthoOn) return;
     const tick = () => setToday(localYmd());
+    tick();
     const id = window.setInterval(tick, 60_000);
     window.addEventListener("focus", tick);
     return () => {
       window.clearInterval(id);
       window.removeEventListener("focus", tick);
     };
-  }, []);
+  }, [orthoOn]);
   /** Ortho payments and refunds by case, for the daily sheet's work rows and the Ortho tab. */
   const orthoMoney = useMemo(() => groupOrthoPayments(orthoMoneyRows), [orthoMoneyRows]);
   /** The calendar month `today` falls in: what the Ortho tab and its late line are about. */
