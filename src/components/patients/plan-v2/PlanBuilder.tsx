@@ -333,15 +333,10 @@ export default function PlanBuilder({
     const categoryById = new Map(services.map((s) => [String(s.id), s.category]));
     const cat = (id: string) => categoryById.get(id) || undefined;
     const done = treatmentsByTooth(notes, cat, (n) => suggestCategory(n));
-    // Planned: the open option, and what the patient chose in every other Active plan.
-    const otherActive = sorted
-      .filter((d) => d.id !== openId)
-      .map((d) => toPlanV2(d.data))
-      .filter((p) => p.planStatus === "active")
-      .flatMap((p) => shownOption(p).lines.filter(isLiveLine));
+    // Planned: the open plan's open option only (owner, round 5). Done work comes from every plan.
     const mine = (option?.lines || []).filter(isLiveLine);
-    return mergeTreatments(done, plannedFromPlanLines([...mine, ...otherActive], cat, (n) => suggestCategory(n)));
-  }, [notes, services, sorted, openId, option]);
+    return mergeTreatments(done, plannedFromPlanLines(mine, cat, (n) => suggestCategory(n)));
+  }, [notes, services, option]);
 
   const payerChoices: PayerChoice[] = useMemo(
     () =>
