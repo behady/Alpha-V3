@@ -295,6 +295,15 @@ const owner = () => [pay(6000, "2026-01-05"), pay(2000, "2026-02-05"), pay(6000,
   const eAll = orthoState(fut, extra, [], "2028-01-01");
   eq(lifetime(eAll, "2028-01-01"), 30000, "down + extra: R1 once every date has passed");
   eq(Object.keys(eAll.workByDay).every((k) => k >= "2026-12-16"), true, "down + extra: no work dated before the start");
+
+  // Stopped before it started (today, a week before the start): nothing falls due, no crash.
+  const stopNow = (ending: "keepOwed" | "writeOff", c = fut) => ({ ...c, status: "stopped" as const, stop: { date: today, ending, note: "", by: "Admin" } });
+  const kw = orthoState(stopNow("keepOwed"), downFirst, [], today);
+  eq(kw.remaining, 0, "stopped before the start, keep owed: nothing was due yet, nothing owed");
+  eq(kw.lateCount, 0, "stopped before the start: nothing late");
+  eq(kw.nextDue, null, "stopped before the start: nothing falls due");
+  const wo = orthoState(stopNow("writeOff"), downFirst, [], today);
+  eq(Object.values(wo.workByDay).reduce((a, b) => a + b, 0), 6000, "stopped before the start, written off: lifetime work = the money kept");
 }
 
 console.log(`orthoSchedule: ${checks} checks passed`);

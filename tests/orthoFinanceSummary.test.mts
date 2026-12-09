@@ -123,6 +123,19 @@ const payments: Record<string, OrthoPayment[]> = {
   eq(logged, 2, "each bad case is logged once, not on every redraw");
 }
 
+// --- 4b. A case that starts on a later day (owner 2026-12-09) ------------------------------------
+{
+  const later = kase({ id: "F", total: 12000, downPayment: 3000, months: 3, dueDay: 20, startDate: "2026-04-20" });
+  const s = orthoFinanceSummary([later], { F: [pay(3000, "2026-04-15")] }, {}, APRIL, TODAY);
+  eq(s.dueThisMonth, 3000, "not started yet: its down payment falls due in April");
+  eq(s.collectedThisMonth, 3000, "the down payment taken before the start is April's cash");
+  eq(s.stillToCome, 9000, "still to come: the rest of the plan");
+  eq(s.late, [], "nothing late before the start");
+  const unpaid = orthoFinanceSummary([later], {}, {}, APRIL, TODAY);
+  eq(unpaid.late, [], "unpaid and not started: not late");
+  eq(unpaid.lateThisMonth, { amount: 0, patients: 0 }, "unpaid and not started: no late money this month");
+}
+
 // --- 5. Nothing at all ---------------------------------------------------------------------------
 eq(orthoFinanceSummary([], {}, {}, APRIL, TODAY), { dueThisMonth: 0, collectedThisMonth: 0, stillToCome: 0, late: [], lateThisMonth: { amount: 0, patients: 0 }, skipped: 0 }, "no cases: all zeros");
 
