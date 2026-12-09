@@ -27,7 +27,7 @@ import {
   resolvePaymentLabFee,
   procedureServiceLabel,
   recalcCommissionFromPayment,
-  commissionPctForPayment,
+  paymentCommissionSplit,
   type ProcedureLedgerInfo,
   type PaymentLedgerRow,
 } from "@/lib/ledgerCommission";
@@ -82,6 +82,7 @@ type CommissionLedgerRow = {
     doctorCommissionAmount?: number;
     clinicProfit?: number;
     doctorCommissionPercentage?: number | null;
+    orthoCaseId?: string | null;
 };
 
 function cleanProcedureServiceLabel(raw: unknown): string {
@@ -352,6 +353,8 @@ export default function AttendancePage() {
                   doctorCommissionAmount: comm,
                   clinicProfit: Number(data.clinicProfit) || 0,
                   doctorCommissionPercentage: paymentRow.doctorCommissionPercentage,
+                  // Only ortho payments carry it; a fixed ortho share is read as stored.
+                  ...(typeof data.orthoCaseId === "string" && data.orthoCaseId ? { orthoCaseId: data.orthoCaseId } : {}),
               });
           });
           setLedgerCommissionPaymentRows(rows);
@@ -472,10 +475,10 @@ export default function AttendancePage() {
               doctorCommissionAmount: data.doctorCommissionAmount,
               clinicProfit: data.clinicProfit,
               doctorCommissionPercentage: data.doctorCommissionPercentage,
+              orthoCaseId: data.orthoCaseId,
           };
           const labFee = resolvePaymentLabFee(paymentRow, procedureLedgerMap, firstPaymentByProcedure);
-          const pct = commissionPctForPayment(paymentRow, paidAmount, labFee);
-          const { doctorCommissionAmount } = recalcCommissionFromPayment(paidAmount, labFee, pct);
+          const { doctorCommissionAmount } = paymentCommissionSplit(paymentRow, paidAmount, labFee);
           if (doctorCommissionAmount <= 0) return;
           const staffId = ledgerPaymentCommissionStaffId(allStaff, data as { doctorId?: string | null; doctorName?: string | null; doctor?: string | null });
           if (!staffId) return;
@@ -511,15 +514,15 @@ export default function AttendancePage() {
                   doctorCommissionAmount: row.doctorCommissionAmount,
                   clinicProfit: row.clinicProfit,
                   doctorCommissionPercentage: row.doctorCommissionPercentage,
+                  orthoCaseId: row.orthoCaseId,
               };
               const labFee = resolvePaymentLabFee(
                   paymentRow,
                   procedureLedgerMap,
                   firstPaymentByProcedure
               );
-              const commissionPct = commissionPctForPayment(paymentRow, paidAmount, labFee);
-              const { netAmount, doctorCommissionAmount, clinicProfit } =
-                  recalcCommissionFromPayment(paidAmount, labFee, commissionPct);
+              const { pct: commissionPct, netAmount, doctorCommissionAmount, clinicProfit } =
+                  paymentCommissionSplit(paymentRow, paidAmount, labFee);
               const proc = row.procedureId ? procedureLedgerMap.get(row.procedureId) : undefined;
               const serviceSource = procedureServiceLabel(
                   proc,

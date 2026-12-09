@@ -509,6 +509,48 @@ async function caseWith(patientId: string, extra: Json, payments: [string, numbe
   check("its note names the patient and the amount in English and Arabic", /Patient P9.*1000 EGP.*Patient P9.*1000 جنيه/.test(String(oddDed[0]?.note)), oddDed[0]?.note);
 }
 
+console.log("a fixed-sum orthodontist, edits on a stopped case, and long method names");
+{
+  await clinic.collection("staff").doc("ortho4").set({ name: "Dr Ortho Four", role: "Dentist", orthoPay: { mode: "fixed", fromDown: 1000, perInstalment: 300 } });
+  for (const p of ["P10", "P11"]) await clinic.collection("patients").doc(p).set({ name: `Patient ${p}` });
+
+  // I-2: a fixed share is not a percent of anything, so the row says null, not 0.
+  const fx = await caseWith("P10", { doctorId: "ortho4" }, [["2026-11-01", 6000]]);
+  const fp = await row(fx.paymentIds[0]);
+  check("a fixed-sum share saves the amount with no percent (null)", fp?.doctorCommissionAmount === 1000 && fp?.doctorCommissionPercentage === null && fp?.clinicProfit === 5000, fp);
+  const fe = await ortho(DESK, "edit-payment", { id: fx.paymentIds[0], method: "Card" });
+  const fep = await row(fx.paymentIds[0]);
+  check("editing it keeps the percent null", fe.status === 200 && fep?.doctorCommissionPercentage === null && fep?.doctorCommissionAmount === 1000, [fe, fep]);
+
+  // M-3: a written-off case owes nothing, but its payments can still be corrected downwards.
+  const wo = await caseWith("P11", {}, [["2026-11-01", 1000]]);
+  const stop = await ortho(MANAGER, "stop-case", { caseId: wo.id, ending: "writeOff", note: "" });
+  check("the case is written off", stop.status === 200 && (await plan(wo.id))?.status === "stopped", stop);
+  const methodOnly = await ortho(DESK, "edit-payment", { id: wo.paymentIds[0], method: "InstaPay" });
+  check("changing only the method on a written-off case is a 200", methodOnly.status === 200 && (await row(wo.paymentIds[0]))?.method === "InstaPay", methodOnly);
+  const dateOnly = await ortho(DESK, "edit-payment", { id: wo.paymentIds[0], date: "2026-11-02" });
+  check("changing only the date on a written-off case is a 200", dateOnly.status === 200 && (await row(wo.paymentIds[0]))?.date === "2026-11-02", dateOnly);
+  const same = await ortho(DESK, "edit-payment", { id: wo.paymentIds[0], amount: 1000 });
+  check("re-saving the same amount on a written-off case is a 200", same.status === 200, same);
+  const lower = await ortho(DESK, "edit-payment", { id: wo.paymentIds[0], amount: 800 });
+  check("lowering the amount on a written-off case is a 200", lower.status === 200 && (await row(wo.paymentIds[0]))?.paid === 800, lower);
+  const higher = await ortho(DESK, "edit-payment", { id: wo.paymentIds[0], amount: 900 });
+  check("raising it beyond what is owed (nothing) is a 409 OVERPAY", higher.status === 409 && higher.json.reason === "OVERPAY", higher);
+  check("and the amount stays 800", (await row(wo.paymentIds[0]))?.paid === 800);
+
+  // M-8: the method is a short label, like the refund method.
+  const long = "x".repeat(41);
+  const before = (await ledger.where("orthoCaseId", "==", fx.id).get()).size;
+  const takeLong = await ortho(DESK, "take-payment", { caseId: fx.id, amount: 100, date: "2026-12-01", method: long, branchId: "hel" });
+  check("a 41-character method on take-payment is a 400 in English and Arabic", takeLong.status === 400 && /40/.test(takeLong.json.error) && /[؀-ۿ]/.test(takeLong.json.error), takeLong);
+  check("and wrote nothing", (await ledger.where("orthoCaseId", "==", fx.id).get()).size === before);
+  const take40 = await ortho(DESK, "take-payment", { caseId: fx.id, amount: 100, date: "2026-12-01", method: "y".repeat(40), branchId: "hel" });
+  check("a 40-character method is accepted", take40.status === 200 && (await row(take40.json.id))?.method === "y".repeat(40), take40);
+  const editLong = await ortho(DESK, "edit-payment", { id: take40.json.id, method: long });
+  check("a 41-character method on edit-payment is a 400 in English and Arabic", editLong.status === 400 && /40/.test(editLong.json.error) && /[؀-ۿ]/.test(editLong.json.error), editLong);
+  check("and the method is unchanged", (await row(take40.json.id))?.method === "y".repeat(40));
+}
+
 console.log("the activity log");
 {
   const logs = (await clinic.collection("system_logs").get()).docs.map((d) => String(d.data().action));

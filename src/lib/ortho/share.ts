@@ -46,18 +46,21 @@ export function readOrthoPay(staffDoc: Record<string, unknown> | null | undefine
 export function orthoShare(args: {
   c: OrthoCase; prior: readonly OrthoPayment[]; priorLabTaken: number;
   amount: number; date: string; pay: OrthoPay | null;
-}): { doctorCommissionAmount: number; doctorCommissionPercentage: number; labFee: number; clinicProfit: number } {
+}): { doctorCommissionAmount: number; doctorCommissionPercentage: number | null; labFee: number; clinicProfit: number } {
   const { c, prior, priorLabTaken, amount, date, pay } = args;
   // Lab bills come off the first money in, until they are all covered (for the clinic's books either way).
   const labTotal = c.labBills.reduce((a, b) => a + b.amount, 0);
   const labFee = r2(Math.max(0, Math.min(amount, labTotal - priorLabTaken)));
 
   let share = 0;
-  let pct = 0;
+  // Fixed mode is not a percent of anything: null, so no screen shows "0 %" beside a real share
+  // (the payroll screens read the stored amount for these rows; see paymentCommissionSplit).
+  let pct: number | null = 0;
   if (pay?.mode === "percent") {
     pct = pay.pct;
     share = r2(((amount - labFee) * pay.pct) / 100);
   } else if (pay?.mode === "fixed") {
+    pct = null;
     const a = allocateNext(c, prior, amount, date);
     const instalment = orthoTable(c)[1]?.amount ?? 0;   // the regular instalment
     const fromDown = c.downPayment > 0 ? (pay.fromDown * a.toDown) / c.downPayment : 0;

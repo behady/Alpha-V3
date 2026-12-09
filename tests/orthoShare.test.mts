@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { orthoShare, readOrthoPay } from "../src/lib/ortho/share";
 import { orthoPayFormFrom, orthoPayLine, toOrthoPay } from "../src/lib/ortho/orthoPayForm";
 import type { OrthoCase, OrthoPayment } from "../src/lib/ortho/types";
+import { commissionPctForPayment, paymentCommissionSplit, recalcCommissionFromPayment } from "../src/lib/ledgerCommission";
 
 let checks = 0;
 function eq<T>(actual: T, expected: T, message: string) {
@@ -61,7 +62,7 @@ const pay = (amount: number, date: string): OrthoPayment => ({ id: `pay${++seq}`
   const p = { mode: "fixed" as const, fromDown: 1000, perInstalment: 300 };
   eq(
     orthoShare({ c: base, prior: [], priorLabTaken: 0, amount: 6000, date: "2026-01-05", pay: p }),
-    { doctorCommissionAmount: 1000, doctorCommissionPercentage: 0, labFee: 0, clinicProfit: 5000 },
+    { doctorCommissionAmount: 1000, doctorCommissionPercentage: null, labFee: 0, clinicProfit: 5000 },
     "the whole down payment earns the down-payment share",
   );
   eq(
@@ -82,7 +83,7 @@ const pay = (amount: number, date: string): OrthoPayment => ({ id: `pay${++seq}`
   const lab: OrthoCase = { ...base, labBills: [{ id: "l1", amount: 3000, date: "2026-01-05", note: "" }] };
   eq(
     orthoShare({ c: lab, prior: [], priorLabTaken: 0, amount: 6000, date: "2026-01-05", pay: p }),
-    { doctorCommissionAmount: 1000, doctorCommissionPercentage: 0, labFee: 3000, clinicProfit: 2000 },
+    { doctorCommissionAmount: 1000, doctorCommissionPercentage: null, labFee: 3000, clinicProfit: 2000 },
     "fixed: the lab bill is still taken for the clinic's books, the share does not change",
   );
   eq(
@@ -187,6 +188,32 @@ const pay = (amount: number, date: string): OrthoPayment => ({ id: `pay${++seq}`
     "1,000 من المقدم · 300 من كل قسط",
     "AR: fixed",
   );
+}
+
+// --- 5. A fixed share read back by the payroll screens ------------------------------------------
+// Fixed mode has no percent: the row saves null, and the attendance commission table must show the
+// stored amount, not 0 % of the payment (and not a percent recomputed from lab-eaten money).
+{
+  const fixedRow = { id: "o1", orthoCaseId: "case1", paid: 6000, labFee: 3000, doctorCommissionAmount: 1000, clinicProfit: 2000, doctorCommissionPercentage: null };
+  const s = paymentCommissionSplit(fixedRow, 6000, 3000);
+  eq(s.doctorCommissionAmount, 1000, "fixed ortho row: the stored share is the share");
+  eq(s.clinicProfit, 2000, "fixed ortho row: the stored clinic profit stands");
+  eq(s.netAmount, 3000, "fixed ortho row: net is still paid minus lab");
+  eq(Math.round(s.pct * 100) / 100, 33.33, "fixed ortho row: the rate shown is what the share works out to");
+  const allLab = paymentCommissionSplit({ ...fixedRow, labFee: 6000, clinicProfit: -1000 }, 6000, 6000);
+  eq(allLab.doctorCommissionAmount, 1000, "fixed ortho row whose money all went to lab still pays the fixed share");
+  eq(allLab.pct, 0, "and shows no rate rather than dividing by zero");
+  const pctRow = { id: "o2", orthoCaseId: "case1", paid: 6000, labFee: 3000, doctorCommissionAmount: 1200, clinicProfit: 1800, doctorCommissionPercentage: 40 };
+  eq(paymentCommissionSplit(pctRow, 6000, 3000), { pct: 40, netAmount: 3000, doctorCommissionAmount: 1200, clinicProfit: 1800 }, "percent ortho row: worked from its rate as before");
+  // Rows without orthoCaseId read exactly as before, null percent included.
+  for (const row of [
+    { id: "n1", paid: 1000, labFee: 0, doctorCommissionAmount: 250, doctorCommissionPercentage: null },
+    { id: "n2", paid: 1000, labFee: 1000, doctorCommissionAmount: 250, doctorCommissionPercentage: null },
+    { id: "n3", paid: 1000, labFee: 200, doctorCommissionAmount: 999, doctorCommissionPercentage: 30 },
+  ]) {
+    const pct = commissionPctForPayment(row, 1000, row.labFee);
+    eq(paymentCommissionSplit(row, 1000, row.labFee), { pct, ...recalcCommissionFromPayment(1000, row.labFee, pct) }, `non-ortho row ${row.id} unchanged`);
+  }
 }
 
 console.log(`orthoShare: ${checks} checks passed`);

@@ -362,6 +362,16 @@ async function addLabBill(clinicId: string, actor: Actor, body: Body) {
 // take-payment
 // ---------------------------------------------------------------------------------------------
 
+/** A payment method is a short label ("Cash", "InstaPay"), capped like stop-case's refund method. */
+const METHOD_MAX = 40;
+function methodFrom(raw: unknown): string | null {
+  const method = typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  if (method && method.length > METHOD_MAX) {
+    throw badInput(`Keep the payment method to ${METHOD_MAX} characters. / طريقة الدفع لازم تكون ${METHOD_MAX} حرف أو أقل.`);
+  }
+  return method;
+}
+
 const OVERPAY_TEXT = (remaining: number) =>
   `This is more than the ${remaining} EGP left on the case. / المبلغ ده أكتر من ${remaining} جنيه الباقيين على الحالة.`;
 
@@ -372,7 +382,7 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
   if (body.date !== undefined && !isYmd(body.date)) throw badInput("Enter a valid date. / اكتب تاريخ صحيح.");
   const today = clinicToday();
   const date = isYmd(body.date) ? body.date : today;
-  const method = typeof body.method === "string" && body.method.trim() ? body.method.trim() : "Cash";
+  const method = methodFrom(body.method) ?? "Cash";
 
   if (date < today) {
     const locked = await pastDayLockOn(clinicId, actor);
@@ -481,7 +491,7 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
   const amount = amountSent ? money(num(body.amount)) : NaN;
   if (amountSent && (!Number.isFinite(amount) || amount < 0.01)) throw badInput("Enter an amount greater than zero. / اكتب مبلغ أكبر من صفر.");
   if (body.date !== undefined && !isYmd(body.date)) throw badInput("Enter a valid date. / اكتب تاريخ صحيح.");
-  const method = typeof body.method === "string" && body.method.trim() ? body.method.trim() : null;
+  const method = methodFrom(body.method);
 
   const notOrtho = () => badInput("This is not an ortho payment. / دي مش دفعة تقويم.");
   const firstSnap = await adminClinicDoc(clinicId, "ledger", id).get();
@@ -530,9 +540,12 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
     }
     const others = caseMoney.payments.filter((p) => p.id !== id);
 
-    // What the case still owes without this payment is the most it may now be.
+    // What the case still owes without this payment is the most it may now be — but only an edit
+    // that RAISES the amount is held to that. A stopped or paid-up case owes nothing, and a method,
+    // a date or a lower amount must still be correctable there.
     const { remaining } = orthoState(c, others, caseMoney.refunds, today);
-    if (edited.amount > remaining + EPS) throw refuse(409, "OVERPAY", OVERPAY_TEXT(remaining), { remaining });
+    const raised = edited.amount > money(stored.amount) + EPS;
+    if (raised && edited.amount > remaining + EPS) throw refuse(409, "OVERPAY", OVERPAY_TEXT(remaining), { remaining });
 
     // The share again, as if the payment had been taken this way: applied after the payments before
     // it. The lab bills it may carry are what every OTHER payment has not already carried: the
