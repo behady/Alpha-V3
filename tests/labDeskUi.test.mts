@@ -10,6 +10,7 @@ import {
   canAskLabChange,
   decideChangeRequest,
   shadePhotoAllowed,
+  shadePhotoUploadType,
   withChangeRequest,
   type LabChangeRequest,
 } from "../src/lib/labCases";
@@ -55,6 +56,17 @@ check("the shade photo goes under the clinic's lab folder, named by time", () =>
   assert.throws(() => labShadePhotoPath("null", "c1", 1));
   assert.throws(() => labShadePhotoPath("K1", "a/b", 1));
   assert.throws(() => labShadePhotoPath("K1", "", 1));
+  assert.equal(labShadePhotoPath("K1", "c1", 5, "png"), "clinics/K1/lab/c1/shade-5.png", "an uncompressed PNG keeps its own kind");
+  assert.equal(labShadePhotoPath("K1", "c1", 5, "exe"), "clinics/K1/lab/c1/shade-5.jpg", "anything else is named .jpg");
+});
+
+check("what a shade photo is uploaded as: shrunk JPEG, else its own image type, else refused", () => {
+  assert.deepEqual(shadePhotoUploadType(true, "image/heic"), { contentType: "image/jpeg", ext: "jpg" });
+  assert.deepEqual(shadePhotoUploadType(false, "image/png"), { contentType: "image/png", ext: "png" });
+  assert.deepEqual(shadePhotoUploadType(false, "image/jpeg"), { contentType: "image/jpeg", ext: "jpg" });
+  assert.deepEqual(shadePhotoUploadType(false, "image/webp"), { contentType: "image/webp", ext: "webp" });
+  assert.equal(shadePhotoUploadType(false, "image/heic"), null, "a phone photo the browser cannot read is refused, not mislabelled");
+  assert.equal(shadePhotoUploadType(false, ""), null);
 });
 
 check("a shade photo is offered before the order leaves; an old case at the lab gets no new upload", () => {
@@ -98,7 +110,12 @@ check("case window: bridge kind only on a bridge; shade photo via the helper, im
   assert.ok(modal.includes('"Bridge kind"') && modal.includes('"نوع الكوبري"'));
   assert.match(modal, /\.\.\.\(bridgeOn && bridgeKind \? \{ bridgeKind \} : \{\}\)/, "no bridgeKind key unless picked on a bridge");
   assert.match(modal, /uploadLabShadePhoto\(/);
-  assert.match(src("src/lib/labCaseWrite.ts"), /labShadePhotoPath\(currentClinicId\(\), caseId, at\)/);
+  const write = src("src/lib/labCaseWrite.ts");
+  assert.match(write, /uploadLabShadePhoto\(\s*clinicId: string/, "the clinic comes from the screen, not the global pointer");
+  assert.match(write, /labShadePhotoPath\(clinicId, caseId, at, kind\.ext\)/);
+  assert.doesNotMatch(write, /currentClinicId/);
+  assert.match(modal, /uploadLabShadePhoto\(clinicId, /);
+  assert.ok(modal.includes("This photo type can't be used — take a JPG/PNG.") && modal.includes("نوع الصورة ده مينفعش — صوّرها JPG أو PNG."));
   assert.match(modal, /accept="image\/\*"/);
   assert.match(modal, /20 \* 1024 \* 1024/);
   assert.match(modal, /shadePhotoAllowed\(existing \? existing\.status : null\) && \(/);

@@ -43,6 +43,7 @@ import {
   BRIDGE_KINDS,
   canAskLabChange,
   shadePhotoAllowed,
+  shadePhotoUploadType,
   type LabCase,
   type LabBridgeKind,
   type LabCaseSeed,
@@ -98,6 +99,9 @@ const LABEL = "block text-[11px] font-black uppercase tracking-wider text-ink-mu
 
 
 /** The part of a name that goes on paper. Handles "Dr. " prefixes and extra whitespace. */
+/** A shade photo ready to upload: shrunk to JPEG, or the original under its real image type. */
+type PreparedPhoto = { name: string; blob: Blob; contentType: string; ext: string };
+
 function firstNameOf(full: string): string {
   const cleaned = String(full || "").replace(/^(dr\.?|د\.?|الدكتور)\s+/i, "").trim();
   return cleaned.split(/\s+/)[0] || cleaned;
@@ -164,7 +168,7 @@ export default function LabCaseModal({
   const [bridgeKind, setBridgeKind] = useState<LabBridgeKind | "">("");
   const [shadePhoto, setShadePhoto] = useState<LabShadePhoto | null>(null);
   /** A photo picked for an order not saved yet: it goes up once the case has an id. */
-  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<PreparedPhoto | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [changeList, setChangeList] = useState<LabChangeRequest[]>([]);
   const [changeText, setChangeText] = useState("");
@@ -624,15 +628,22 @@ export default function LabCaseModal({
   const canSendToDesk = Boolean(workType) && !saving;
 
   /** Shrunk in the browser first (a phone photo is 4-8 MB), then uploaded under the clinic's lab folder. */
-  const putShadePhoto = async (caseId: string, file: File): Promise<LabShadePhoto> => {
-    let image: Blob = file;
+  /**
+   * Shrunk in the browser (a phone photo is 4-8 MB). One the browser cannot read goes up as it is
+   * under its real type, if that is a JPEG/PNG/WebP; anything else is refused (null).
+   */
+  const preparePhoto = async (file: File): Promise<PreparedPhoto | null> => {
     try {
-      image = await compressImage(file, 1600, 0.85);
+      const blob = await compressImage(file, 1600, 0.85);
+      return { name: file.name, blob, ...(shadePhotoUploadType(true, file.type) as { contentType: string; ext: string }) };
     } catch {
-      /* a format the browser cannot draw goes up as it is */
+      const kind = shadePhotoUploadType(false, file.type);
+      return kind ? { name: file.name, blob: file, ...kind } : null;
     }
-    return uploadLabShadePhoto(caseId, image, currentUserName || user?.name || "");
   };
+
+  const putShadePhoto = (caseId: string, photo: PreparedPhoto): Promise<LabShadePhoto> =>
+    uploadLabShadePhoto(clinicId, caseId, photo.blob, { contentType: photo.contentType, ext: photo.ext }, currentUserName || user?.name || "");
 
   const pickShadePhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -644,13 +655,20 @@ export default function LabCaseModal({
       showToast(isAr ? "الصورة أكبر من 20 ميجا" : "The photo is larger than 20 MB", "error");
       return;
     }
-    if (!existing) {
-      setPendingPhoto(file);
+    setPhotoBusy(true);
+    const prepared = await preparePhoto(file);
+    if (!prepared) {
+      setPhotoBusy(false);
+      showToast(isAr ? "نوع الصورة ده مينفعش — صوّرها JPG أو PNG." : "This photo type can't be used — take a JPG/PNG.", "error");
       return;
     }
-    setPhotoBusy(true);
+    if (!existing) {
+      setPendingPhoto(prepared);
+      setPhotoBusy(false);
+      return;
+    }
     try {
-      setShadePhoto(await putShadePhoto(existing.id, file));
+      setShadePhoto(await putShadePhoto(existing.id, prepared));
       showToast(isAr ? "اتحفظت صورة اللون" : "Shade photo saved", "success");
     } catch (err) {
       console.error("Shade photo upload failed", err);

@@ -541,6 +541,20 @@ export function shadePhotoAllowed(status: string | null | undefined): boolean {
   return status == null || status === "requested" || status === "draft";
 }
 
+/**
+ * What a shade photo is uploaded as. A photo the browser shrank is a JPEG; one it could not read
+ * goes up as it is only when it is a JPEG, PNG or WebP, under its real type. Anything else (an
+ * iPhone HEIC on a desktop browser) is refused rather than stored mislabelled.
+ */
+export function shadePhotoUploadType(compressed: boolean, fileType: string): { contentType: string; ext: string } | null {
+  if (compressed) return { contentType: "image/jpeg", ext: "jpg" };
+  const type = String(fileType || "").toLowerCase();
+  if (type === "image/jpeg" || type === "image/jpg") return { contentType: "image/jpeg", ext: "jpg" };
+  if (type === "image/png") return { contentType: "image/png", ext: "png" };
+  if (type === "image/webp") return { contentType: "image/webp", ext: "webp" };
+  return null;
+}
+
 /** The list with one more request at the end. Never changes the list it was given. */
 export function withChangeRequest(list: LabChangeRequest[] | undefined, request: LabChangeRequest): LabChangeRequest[] {
   return [...(list || []), request];

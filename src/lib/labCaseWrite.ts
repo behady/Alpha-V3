@@ -20,7 +20,7 @@ import { runTransaction, addDoc, getDoc, getDocs, query, where, updateDoc, delet
 import { labCaseFateOnTreatmentDelete, toLabCase as readLabCase, type LabDeleteOutcome } from "@/lib/labCases";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "@/lib/firebase";
-import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-utils";
+import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { labShadePhotoPath } from "@/lib/storagePaths";
 import { localYmd } from "@/lib/clinicDate";
 import {
@@ -556,12 +556,21 @@ export async function decideLabChange(
   });
 }
 
-/** Put a (already shrunk) shade photo under the clinic's lab folder and on the case. */
-export async function uploadLabShadePhoto(caseId: string, image: Blob, byName: string): Promise<LabShadePhoto> {
+/**
+ * Put a shade photo under the clinic's lab folder and on the case. The clinic is the one on the
+ * screen (passed in), never the global pointer, which can lag a clinic switch.
+ */
+export async function uploadLabShadePhoto(
+  clinicId: string | null | undefined,
+  caseId: string,
+  image: Blob,
+  kind: { contentType: string; ext: string },
+  byName: string
+): Promise<LabShadePhoto> {
   const at = Date.now();
-  const path = labShadePhotoPath(currentClinicId(), caseId, at);
+  const path = labShadePhotoPath(clinicId, caseId, at, kind.ext);
   const target = storageRef(storage, path);
-  await uploadBytes(target, image, { contentType: "image/jpeg" });
+  await uploadBytes(target, image, { contentType: kind.contentType });
   const photo: LabShadePhoto = { path, url: await getDownloadURL(target), at: new Date(at).toISOString(), byName: byName || "" };
   await setLabShadePhoto(caseId, photo);
   return photo;

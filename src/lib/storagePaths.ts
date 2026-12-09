@@ -212,11 +212,12 @@ export function stockPhotoPath(
 
 /**
  * A photo of a lab case's shade (W9): `clinics/{clinicId}/lab/{caseId}/shade-{timestamp}.jpg`.
- * Always a JPEG: the browser shrinks it first.
+ * A JPEG as a rule (the browser shrinks it first); a PNG or WebP it could not shrink keeps its kind.
  */
-export function labShadePhotoPath(clinicId: string | null | undefined, caseId: string, at: number = Date.now()): string {
+export function labShadePhotoPath(clinicId: string | null | undefined, caseId: string, at: number = Date.now(), ext = "jpg"): string {
   const stamp = Math.floor(Number(at)) || Date.now();
-  return `clinics/${requireClinic(clinicId)}/lab/${requireSegment(caseId, "lab case id")}/shade-${stamp}.jpg`;
+  const kind = ext === "png" || ext === "webp" ? ext : "jpg";
+  return `clinics/${requireClinic(clinicId)}/lab/${requireSegment(caseId, "lab case id")}/shade-${stamp}.${kind}`;
 }
 
 function sanitizeExt(ext: string): string {
