@@ -1,5 +1,6 @@
 /**
- * The Treatment Plan tab's new plan builder (dentist web part 7, tasks 3-4).
+ * The Treatment Plan tab's new plan builder (dentist web part 7, tasks 3-4), and the diagnosis
+ * chart showing done and planned work (task 4).
  *
  * 1. OLD PLANS ARE NOT AFFECTED: the code that opens, edits, saves, prints, sends, changes the status
  *    of and deletes an old plan is pinned, byte for byte, to what it was on main before this part
@@ -32,7 +33,7 @@ import {
   type BuilderState,
   type ServiceLike,
 } from "../src/components/patients/plan-v2/builderState";
-import { blankLine, buildSchedule, filterChipText, lineVisitIndexes, splitPlanDocs, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
+import { blankLine, buildSchedule, filterChipText, lineVisitIndexes, plannedLinesForChart, splitPlanDocs, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
 import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments } from "../src/lib/toothTreatments";
 import { toothLabel } from "../src/lib/toothNumbering";
 
@@ -281,6 +282,45 @@ check("look: yellow is a fill only; the filter chip is the yellow pill", () => {
   const sheet = src(`${dir}/PlanSheet.tsx`);
   assert.ok(sheet.includes("filterChipText("));
   assert.ok(/bg-accent[^"]*text-ink-on-accent|text-ink-on-accent[^"]*bg-accent/.test(sheet), "yellow pill with dark ink");
+});
+
+/* ------------------------------------------------------------------ 4. diagnosis chart */
+
+check("diagnosis chart: planned work comes only from Active new plans (old plans, drafts, finished stay off)", () => {
+  const line = (id: string, teeth: number[]) => blankLine({ id, serviceId: "rct", serviceName: "Root canal", teeth, visits: 1 });
+  const v2 = (status: string, teeth: number[]) => ({
+    planVersion: 2,
+    title: "P",
+    planStatus: status,
+    chosenOptionId: "",
+    options: [{ id: "o1", letter: "A", name: "A", lines: [line(`l${teeth[0]}`, teeth)] }],
+  });
+  const lines = plannedLinesForChart([
+    { id: "a", data: v2("active", [16]) },
+    { id: "b", data: v2("draft", [26]) },
+    { id: "c", data: v2("finished", [36]) },
+    { id: "d", data: { title: "old plan", steps: [{ tooth: "46", procedure: "Crown" }] } },
+  ]);
+  assert.deepEqual(lines.map((l) => l.teeth[0]), [16]);
+  assert.deepEqual(plannedLinesForChart([]), []);
+});
+
+check("diagnosis chart: shows done and planned work, a 'Diagnosis only' switch hides it, writes untouched", () => {
+  const page = src("src/app/(dashboard)/patients/[id]/diagnosis/page.tsx");
+  // The diagnosis writes (teethData on the patient) are byte-identical to main.
+  const i = page.indexOf("  const teethData: Record<string, ToothData> = useMemo(() => {");
+  const j = page.indexOf("  const handleExportPdf = async () => {", i);
+  assert.ok(i >= 0 && j > i, "write-path markers");
+  assert.equal(sha(page.slice(i, j)), "740fff97930d1b645d858063ef302d754e073b72e59cce1f8a2ad2fcd475dd1a");
+  assert.ok(page.includes("treatmentsByTooth("), "done work from the clinical notes");
+  assert.ok(page.includes("plannedLinesForChart("), "planned work from Active new plans");
+  assert.ok(page.includes('getClinicCollection("treatment_plans")'));
+  assert.ok(page.includes("treatments={diagnosisOnly ? NO_TREATMENTS : chartTreatments}"));
+  assert.ok(page.includes('"Diagnosis only"') && page.includes('"التشخيص بس"'));
+  assert.ok(page.includes("useState(false)"), "the switch starts off: everything is shown");
+  // Read only: the page adds no writes of its own.
+  assert.equal((page.match(/updateDoc\(/g) || []).length, 1);
+  assert.ok(!/addDoc|setDoc|deleteDoc/.test(page));
 });
 
 console.log(`plan builder ui: ${passed} passed`);

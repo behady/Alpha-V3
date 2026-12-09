@@ -231,6 +231,18 @@ export function shownOption(plan: PlanV2): PlanOption {
   return plan.options.find((o) => o.id === plan.chosenOptionId) || plan.options[0];
 }
 
+/**
+ * The planned work a chart outside the builder shows (the diagnosis page): the chosen option of
+ * every ACTIVE new plan. Drafts are still being discussed, finished plans are history, and old
+ * plans (no planVersion) are left exactly as they were — off the chart.
+ */
+export function plannedLinesForChart(docs: ReadonlyArray<{ id: string; data: Record<string, unknown> }>): PlanLine[] {
+  return splitPlanDocs(docs.slice())
+    .v2.map((d) => toPlanV2(d.data))
+    .filter((p) => p.planStatus === "active")
+    .flatMap((p) => shownOption(p).lines.filter(isLiveLine));
+}
+
 /* ---------------------------------------------------------------- line defaults */
 
 /** What a new line takes from the price list: visits, wait and minutes (blank = 1, 0, 30). */
