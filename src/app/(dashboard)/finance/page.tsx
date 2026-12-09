@@ -392,8 +392,8 @@ export default function FinancePage() {
    * A case's work done on a day depends on its whole payment history, so these are not bounded by
    * the period; the period is applied when the work rows are drawn below.
    */
-  // Ortho money follows "See patient money" (finance.see), the check the patient Money tab uses:
-  // someone the clinic switched it off for sees no Ortho tab, no late line and reads no ortho rows.
+  // The Finance Ortho tab is gated on seesPatientMoney ("See patient money", finance.see): someone
+  // the clinic switched it off for sees no Ortho tab, no late line and reads no ortho rows.
   const orthoMoneyOk = seesPatientMoney(clinicRole, permissionsInClinic(user, contextClinicId));
   const orthoOn = hasFeature(clinic, "orthoPlans") && orthoMoneyOk;
   const [orthoCases, setOrthoCases] = useState<OrthoCase[]>([]);

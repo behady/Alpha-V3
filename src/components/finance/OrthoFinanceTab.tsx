@@ -75,7 +75,7 @@ export default function OrthoFinanceTab({
   const clinicName = clinic?.name || (ar ? "العيادة" : "our clinic");
   const reminder = (l: OrthoLateLine) =>
     ar
-      ? `مرحباً ${l.patientName}، نود تذكيركم بأن عليكم ${Math.round(l.amount)} جنيه من أقساط التقويم لدى ${clinicName}. برجاء التواصل معنا لترتيب السداد. شكراً لكم.`
+      ? `أهلاً ${l.patientName}، حابين نفكّر حضرتك إن فيه ${Math.round(l.amount)} جنيه من أقساط التقويم مستحقين في ${clinicName}. ياريت تكلّمنا عشان نرتّب الدفع. شكراً لحضرتك.`
       : `Hello ${l.patientName}, a friendly reminder that ${Math.round(l.amount)} EGP of your orthodontic instalments is due at ${clinicName}. Please get in touch to arrange payment. Thank you.`;
 
   const figures = [
@@ -94,7 +94,7 @@ export default function OrthoFinanceTab({
         <dl className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
           {figures.map((f) => (
             <div key={f.label} className="min-w-0">
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-white/50">{f.label}</dt>
+              <dt className="text-sm font-bold text-white/60">{f.label}</dt>
               <dd className={`mt-1 font-figure text-2xl xl:text-3xl font-black ${f.tone}`}>
                 {isLoading ? "—" : fmt(f.value)} <span className="text-sm font-bold text-white/50">{unit}</span>
               </dd>
@@ -138,13 +138,13 @@ export default function OrthoFinanceTab({
                 <li key={l.caseId} className="p-4 md:p-5 flex flex-wrap items-center gap-4">
                   <div className="min-w-0 flex-1">
                     <p className="font-black text-ink truncate"><bdi>{l.patientName}</bdi></p>
-                    <p className="text-xs font-semibold text-ink-muted mt-1">
+                    <p className="text-sm font-semibold text-ink-muted mt-1">
                       {l.doctorName ? <><bdi>{l.doctorName}</bdi> · </> : null}
                       {ar ? `${fmt(l.count)} ${l.count === 1 ? "قسط" : "أقساط"} متأخرة` : `${l.count} instalment${l.count === 1 ? "" : "s"} late`}
                     </p>
                     {c && !phone ? (
-                      <p className="text-xs font-bold text-rose-500 inline-flex items-center gap-1.5 mt-1">
-                        <PhoneOff size={13} /> {ar ? "لا يوجد رقم هاتف في الملف" : "No phone number on file"}
+                      <p className="text-sm font-bold text-rose-500 inline-flex items-center gap-1.5 mt-1">
+                        <PhoneOff size={16} /> {ar ? "لا يوجد رقم هاتف في الملف" : "No phone number on file"}
                       </p>
                     ) : null}
                   </div>
@@ -153,26 +153,26 @@ export default function OrthoFinanceTab({
                     <a
                       href={phone ? `tel:${phone}` : undefined}
                       aria-disabled={!phone}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-10 rounded-xl text-xs font-black border transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border transition-colors ${
                         phone ? "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100" : "bg-surface-subtle text-slate-300 border-line cursor-not-allowed pointer-events-none"
                       }`}
                     >
-                      <Phone size={13} /> {ar ? "اتصال" : "Call"}
+                      <Phone size={16} /> {ar ? "اتصال" : "Call"}
                     </a>
                     <button
                       type="button"
                       onClick={() => phone && openWhatsAppWithText(phone, reminder(l))}
                       disabled={!phone || c?.whatsappOptOut}
                       title={c?.whatsappOptOut ? (ar ? "طلب عدم المراسلة" : "Opted out of messages") : "WhatsApp"}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-10 rounded-xl text-xs font-black border bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 disabled:bg-surface-subtle disabled:text-slate-300 disabled:border-line disabled:cursor-not-allowed transition-colors"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 disabled:bg-surface-subtle disabled:text-slate-300 disabled:border-line disabled:cursor-not-allowed transition-colors"
                     >
-                      <MessageCircle size={13} /> {ar ? "واتساب" : "WhatsApp"}
+                      <MessageCircle size={16} /> {ar ? "واتساب" : "WhatsApp"}
                     </button>
                     <Link
                       href={`/patients/${l.patientId}?tab=ortho`}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-10 rounded-xl text-xs font-black border bg-surface-subtle text-ink-body border-line hover:bg-surface-muted transition-colors"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border bg-surface-subtle text-ink-body border-line hover:bg-surface-muted transition-colors"
                     >
-                      {ar ? "الملف" : "File"} <ArrowUpRight size={13} />
+                      {ar ? "الملف" : "File"} <ArrowUpRight size={16} />
                     </Link>
                   </div>
                 </li>
