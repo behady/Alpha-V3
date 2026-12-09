@@ -98,7 +98,7 @@ for (const tool of mcpToolCatalogue("full")) {
 // The whole point of a key naming a person: connecting an assistant must not become a way around
 // a permission checkbox. A receptionist's key answers a receptionist's questions.
 const receptionist = ctx({ role: "Receptionist", permissions: [] });
-for (const money of ["ledger", "lab_payments"]) {
+for (const money of ["ledger", "lab_payments", "ortho_plans"]) {
   const res = await runMcpTool("query_collection", { collection: money }, receptionist);
   check(!res.ok && /finance/.test(res.error), `"${money}" must be refused without finance access`);
 }

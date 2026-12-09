@@ -95,7 +95,8 @@ const COLLECTION_NOTES: Record<string, string> = {
  * Anything absent is ordinary clinic working data, readable by any member — the same position
  * firestore.rules takes inside `clinics/{id}/`.
  */
-const MONEY_COLLECTIONS = new Set(["ledger", "lab_payments"]);
+// ortho_plans: an ortho case is what a patient owes over months — money, like the ledger rows it splits.
+const MONEY_COLLECTIONS = new Set(["ledger", "lab_payments", "ortho_plans"]);
 const HR_COLLECTIONS = new Set(["attendance", "staff"]);
 
 function readDenial(collection: string, ctx: McpToolContext): string | null {
