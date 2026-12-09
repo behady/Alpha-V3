@@ -352,6 +352,9 @@ export type CreatedLabCase = { id: string; code: string; codeNumber: number };
 /**
  * Create a case and give it its code.
  *
+ * `status` may be `requested` (W9): a dentist's clinical-only order with no lab, price or due date
+ * yet. The lab fields are then simply absent; the desk fills them in and sends it.
+ *
  * The number is minted BEFORE the document is written, so a failed write leaves a gap in the
  * sequence rather than a case with no code. A missing number in a printed series is a curiosity;
  * an unlabelled bag is the exact problem this feature exists to prevent.
@@ -407,6 +410,8 @@ export async function createLabCase(input: NewLabCaseInput): Promise<CreatedLabC
       remakeFault: input.remakeFault,
       remakeRound: input.remakeRound,
       createdBy: input.createdBy,
+      // W9: only on a bridge, and only when somebody picked a kind.
+      bridgeKind: input.bridge === true ? input.bridgeKind : undefined,
     }),
     // Written unconditionally: these are never absent, and `agreedPrice: 0` is a real answer
     // (a remake the lab is redoing at its own cost) that compact() would have dropped.
@@ -563,6 +568,7 @@ export async function createRemake(
     // A remade bridge is still a bridge.
     bridge: original.bridge,
     pontics: original.pontics,
+    bridgeKind: original.bridgeKind,
     bodyShade: original.bodyShade,
     cervicalShade: original.cervicalShade,
     gumShade: original.gumShade,

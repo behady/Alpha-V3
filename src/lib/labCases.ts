@@ -304,6 +304,8 @@ export function optionLabel(
 // ---------------------------------------------------------------------------
 
 export type LabCaseStatus =
+  /** A dentist's clinical-only order (W9): the desk adds the lab, the price and the due date. */
+  | "requested"
   | "draft"
   | "at_lab"
   | "tryin_back"
@@ -326,6 +328,7 @@ export type LabCaseStatusMeta = {
 };
 
 export const LAB_CASE_STATUSES: LabCaseStatusMeta[] = [
+  { id: "requested",       en: "Waiting for the desk", ar: "مستنية الاستقبال", atLab: false, closed: false, pill: "bg-amber-50 text-amber-800",      dot: "bg-amber-500" },
   { id: "draft",           en: "Draft",             ar: "مسودة",             atLab: false, closed: false, pill: "bg-surface-muted text-ink-body",     dot: "bg-slate-400" },
   { id: "at_lab",          en: "At lab",            ar: "في المعمل",         atLab: true,  closed: false, pill: "bg-sky-50 text-sky-700",          dot: "bg-sky-500" },
   { id: "tryin_back",      en: "Try-in back",       ar: "بروفة وصلت",        atLab: false, closed: false, pill: "bg-violet-50 text-violet-700",    dot: "bg-violet-500" },
@@ -337,8 +340,14 @@ export const LAB_CASE_STATUSES: LabCaseStatusMeta[] = [
 
 const STATUS_BY_ID = new Map(LAB_CASE_STATUSES.map((s) => [s.id, s]));
 
+/**
+ * A missing or unknown status reads as Draft, by name. It used to be "the first in the list", and
+ * the first is now "Waiting for the desk" (W9): an old case must never change what it shows.
+ */
+const DRAFT_STATUS = STATUS_BY_ID.get("draft") as LabCaseStatusMeta;
+
 export function statusFor(id: string | null | undefined): LabCaseStatusMeta {
-  return STATUS_BY_ID.get(String(id || "") as LabCaseStatus) || LAB_CASE_STATUSES[0];
+  return STATUS_BY_ID.get(String(id || "") as LabCaseStatus) || DRAFT_STATUS;
 }
 
 export function statusLabel(id: string | null | undefined, language: "en" | "ar"): string {
@@ -356,6 +365,9 @@ export function statusLabel(id: string | null | undefined, language: "en" | "ar"
  */
 export function nextStatuses(current: LabCaseStatus, needsTryIn: boolean): LabCaseStatus[] {
   switch (current) {
+    // Sending still needs a lab name, which the case window asks for (W9).
+    case "requested":
+      return ["at_lab", "draft", "cancelled"];
     case "draft":
       return ["at_lab", "cancelled"];
     case "at_lab":
@@ -461,6 +473,55 @@ export type LabCaseEvent = {
   note?: string;
 };
 
+/** A bridge's kind (W9). Shown only on a bridge; an order without one shows nothing. */
+export type LabBridgeKind = "normal" | "cantilever" | "implant" | "maryland";
+
+export const BRIDGE_KINDS: readonly { id: LabBridgeKind; en: string; ar: string }[] = [
+  { id: "normal", en: "Normal", ar: "عادي" },
+  { id: "cantilever", en: "Cantilever", ar: "كانتيليفر" },
+  { id: "implant", en: "On implants", ar: "على زرعات" },
+  { id: "maryland", en: "Maryland", ar: "ماريلاند" },
+];
+
+/** "" for a missing or unknown kind. */
+export function bridgeKindLabel(kind: string | null | undefined, language: "en" | "ar"): string {
+  const hit = BRIDGE_KINDS.find((k) => k.id === kind);
+  return hit ? (language === "ar" ? hit.ar : hit.en) : "";
+}
+
+/** A photo of the shade, under the clinic's lab folder (storagePaths.labShadePhotoPath). */
+export type LabShadePhoto = { path: string; url: string; at: string; byName: string };
+
+/**
+ * A change asked for while the case is at the lab (W9). The desk tells the lab and answers it:
+ * Done or Declined. `at` / `decidedAt` are epoch milliseconds.
+ */
+export type LabChangeRequest = {
+  id: string;
+  text: string;
+  byUid: string;
+  byName: string;
+  at: number;
+  status: "pending" | "done" | "declined";
+  decidedByName?: string;
+  decidedAt?: number;
+};
+
+/** The requests still waiting for the desk, oldest first. */
+export function pendingChangeRequests(c: { changeRequests?: LabChangeRequest[] }): LabChangeRequest[] {
+  return (c.changeRequests || []).filter((r) => r.status === "pending").sort((a, b) => a.at - b.at);
+}
+
+/**
+ * The app's words for a remake: "Remake 2" / "إعادة 2". The website keeps its `-R2` code; this
+ * is only wording. "" for the original order.
+ */
+export function remakeLabel(round: number | null | undefined, language: "en" | "ar"): string {
+  const n = Math.floor(Number(round) || 0);
+  if (n <= 1) return "";
+  return language === "ar" ? `إعادة ${n}` : `Remake ${n}`;
+}
+
 export type LabCase = {
   id: string;
 
@@ -501,6 +562,12 @@ export type LabCase = {
   bridge?: boolean;
   /** The teeth a bridge replaces rather than sits on. Always some of `teeth`. See labBridge.ts. */
   pontics?: number[];
+  /** W9. Absent on every order from before it: nothing is shown. */
+  bridgeKind?: LabBridgeKind;
+  /** W9. A photo of the shade. */
+  shadePhoto?: LabShadePhoto;
+  /** W9. Changes asked for while the case is at the lab. */
+  changeRequests?: LabChangeRequest[];
 
   /** The VITA shade for most of the crown. Read with a `toothShade` fallback for early records. */
   bodyShade?: string;
@@ -773,7 +840,8 @@ export function patientLabView<T extends Pick<LabCase, "status" | "dueDate" | "c
  */
 export function quickLabStep(current: LabCaseStatus, needsTryIn: boolean): LabCaseStatus | null {
   if (current === "back") return "fitted";
-  if (current === "fitted") return null;
+  // A desk order has no lab yet: it is completed and sent from the case window.
+  if (current === "fitted" || current === "requested") return null;
   return nextStatuses(current, needsTryIn).find((s) => s !== "cancelled" && s !== "draft") ?? null;
 }
 
@@ -1007,6 +1075,51 @@ function num(v: unknown): number {
  * SDK reports it as an error that reads exactly like a rules denial, so optional fields are
  * omitted with a conditional spread instead of being set empty.
  */
+const CHANGE_STATUSES = new Set(["pending", "done", "declined"]);
+
+/** W9 fields, each read only when it is there and makes sense, so an old case gains no keys. */
+function w9Fields(data: Record<string, unknown>): Pick<LabCase, "bridgeKind" | "shadePhoto" | "changeRequests"> {
+  const out: Pick<LabCase, "bridgeKind" | "shadePhoto" | "changeRequests"> = {};
+  if (typeof data.bridgeKind === "string" && BRIDGE_KINDS.some((k) => k.id === data.bridgeKind)) {
+    out.bridgeKind = data.bridgeKind as LabBridgeKind;
+  }
+  const photo = data.shadePhoto;
+  if (photo && typeof photo === "object") {
+    const p = photo as Record<string, unknown>;
+    if (typeof p.path === "string" && p.path && typeof p.url === "string" && p.url) {
+      out.shadePhoto = {
+        path: p.path,
+        url: p.url,
+        at: typeof p.at === "string" ? p.at : "",
+        byName: typeof p.byName === "string" ? p.byName : "",
+      };
+    }
+  }
+  if (Array.isArray(data.changeRequests)) {
+    const rows: LabChangeRequest[] = [];
+    for (const raw of data.changeRequests as unknown[]) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+      const id = str(r.id).trim();
+      const text = str(r.text).trim();
+      const status = str(r.status);
+      if (!id || !text || !CHANGE_STATUSES.has(status)) continue;
+      rows.push({
+        id,
+        text,
+        byUid: str(r.byUid),
+        byName: str(r.byName),
+        at: num(r.at),
+        status: status as LabChangeRequest["status"],
+        ...(str(r.decidedByName) ? { decidedByName: str(r.decidedByName) } : {}),
+        ...(r.decidedAt != null && Number.isFinite(Number(r.decidedAt)) ? { decidedAt: Number(r.decidedAt) } : {}),
+      });
+    }
+    if (rows.length) out.changeRequests = rows;
+  }
+  return out;
+}
+
 export function toLabCase(id: string, data: Record<string, unknown>): LabCase {
   const teeth = Array.isArray(data.teeth)
     ? (data.teeth as unknown[]).map((t) => Number(t)).filter((n) => Number.isFinite(n))
@@ -1077,5 +1190,6 @@ export function toLabCase(id: string, data: Record<string, unknown>): LabCase {
     createdAt: str(data.createdAt) || undefined,
     createdBy: str(data.createdBy) || undefined,
     updatedAt: str(data.updatedAt) || undefined,
+    ...w9Fields(data),
   };
 }

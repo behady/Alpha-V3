@@ -114,6 +114,8 @@ jobs:
         run: npm run --silent test:restore
       - name: Odontogram treatment derivation
         run: npm run --silent test:teeth
+      - name: Lab cases (model, codes, paper, W9 statuses)
+        run: npm run --silent test:lab
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection

@@ -81,7 +81,8 @@ export function buildLabAnswer(args: {
   const { today, filter } = args;
   const labAsked = text(args.lab).toLowerCase();
   const ofLab = (name: unknown) => !labAsked || text(name).toLowerCase().includes(labAsked);
-  const live = args.cases.filter((c) => c.status !== "cancelled" && c.status !== "draft");
+  // A desk order ("requested", W9) has not gone anywhere yet, like a draft.
+  const live = args.cases.filter((c) => c.status !== "cancelled" && c.status !== "draft" && c.status !== "requested");
   const open = live.filter((c) => !statusFor(c.status).closed);
 
   const board = {

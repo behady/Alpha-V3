@@ -1392,3 +1392,130 @@ import { SHADE_ROWS } from "../src/lib/labCases.ts";
   assert.ok(SHADE_ROWS.every((row) => row.length <= 5), "a row fits a phone");
 }
 console.log("✓ the driver's round: what leaves, what comes back together, the paper, and the visit at risk");
+
+// ── W9: Waiting for the desk, bridge kind, change requests, shade photo ────────────────────
+// The owner's top rule: an old case reads, shows and saves exactly as before. The new status is
+// first in the list, so the fallback for a missing or unknown status must still be Draft.
+import {
+  LAB_CASE_STATUSES as W9_STATUSES,
+  BRIDGE_KINDS,
+  bridgeKindLabel,
+  pendingChangeRequests,
+  remakeLabel,
+  statusLabel as w9StatusLabel,
+  quickLabStep as w9QuickStep,
+  dueStateFor as w9DueState,
+} from "../src/lib/labCases.ts";
+{
+  // The new status, first, in both languages.
+  assert.equal(W9_STATUSES[0].id, "requested");
+  assert.equal(W9_STATUSES[0].en, "Waiting for the desk");
+  assert.equal(W9_STATUSES[0].ar, "مستنية الاستقبال");
+  assert.equal(W9_STATUSES[0].atLab, false, "not at the lab yet: never overdue");
+  assert.equal(W9_STATUSES[0].closed, false);
+  assert.deepEqual(
+    W9_STATUSES.map((s) => s.id),
+    ["requested", "draft", "at_lab", "tryin_back", "returned_to_lab", "back", "fitted", "cancelled"],
+    "the old order is kept after the new first status"
+  );
+
+  // An old case with no status, an empty one or a status nobody knows is still a Draft.
+  for (const odd of [undefined, null, "", "weird", "REQUESTED "]) {
+    assert.equal(statusFor(odd).id, "draft", `statusFor(${JSON.stringify(odd)}) falls back to draft`);
+  }
+  assert.equal(w9StatusLabel(undefined, "en"), "Draft");
+  assert.equal(w9StatusLabel("weird", "ar"), "مسودة");
+  assert.equal(statusFor("requested").id, "requested");
+
+  // Moves.
+  assert.deepEqual(nextStatuses("requested", false), ["at_lab", "draft", "cancelled"]);
+  assert.deepEqual(nextStatuses("requested", true), ["at_lab", "draft", "cancelled"]);
+  assert.deepEqual(nextStatuses("draft", false), ["at_lab", "cancelled"], "draft moves unchanged");
+  assert.equal(w9QuickStep("requested", false), null, "a desk order is completed in the case window, not by a quick button");
+  assert.equal(w9DueState({ status: "requested", dueDate: "2026-01-01" }, "2026-12-09"), "none");
+
+  // An old document parses exactly as it did before W9 (this literal is today's parse).
+  const oldDoc = {
+    code: "MAD-0142", codeNumber: 142, branchCode: "MAD", branchId: "b1", branchName: "Maadi",
+    patientId: "p1", patientName: "Mona Adel", patientFirstName: "Mona",
+    labId: "L1", labName: "Cairo Lab", workType: "zirconia", teeth: [16, "15"],
+    agreedPrice: 450, sentVia: "driver", status: "at_lab", needsTryIn: false,
+    sentAt: "2026-11-01", dueDate: "2026-11-08",
+    events: [{ status: "at_lab", at: "2026-11-01T10:00:00.000Z", by: "Hagar" }],
+    createdAt: "2026-11-01T10:00:00.000Z", updatedAt: "2026-11-01T10:00:00.000Z",
+    createdAtServer: { seconds: 1, nanoseconds: 0 },
+  };
+  const todaysParse = {
+    id: "c1", code: "MAD-0142", codeNumber: 142, branchCode: "MAD", branchId: "b1", branchName: "Maadi",
+    patientId: "p1", patientName: "Mona Adel", patientFirstName: "Mona", patientPhone: undefined,
+    doctorId: undefined, doctorName: undefined, clinicalNoteId: undefined, ledgerId: undefined,
+    labId: "L1", labName: "Cairo Lab", workType: "zirconia", workDescription: undefined, units: undefined,
+    teeth: [16, 15], bridge: false, pontics: [],
+    bodyShade: undefined, cervicalShade: undefined, gumShade: undefined, material: undefined,
+    implantSystem: undefined, implantPlatform: undefined, abutmentType: undefined, retention: undefined,
+    guideType: undefined, sleeveSystem: undefined, notes: undefined,
+    agreedPrice: 450, sentVia: "driver", status: "at_lab", needsTryIn: false,
+    sentAt: "2026-11-01", dueDate: "2026-11-08", receivedAt: undefined, fittedAt: undefined,
+    events: [{ status: "at_lab", at: "2026-11-01T10:00:00.000Z", by: "Hagar" }],
+    remakeOfId: undefined, remakeOfCode: undefined, remakeReason: undefined, remakeFault: undefined, remakeRound: undefined,
+    createdAt: "2026-11-01T10:00:00.000Z", createdBy: undefined, updatedAt: "2026-11-01T10:00:00.000Z",
+  };
+  assert.deepStrictEqual(toLabCase("c1", oldDoc), todaysParse, "an old case parses exactly as before");
+  const bareOld = toLabCase("c2", {});
+  assert.equal(bareOld.status, "draft", "a case with no status at all is a Draft");
+  assert.ok(!("bridgeKind" in bareOld) && !("shadePhoto" in bareOld) && !("changeRequests" in bareOld), "no new keys on an old case");
+  assert.equal(toLabCase("c3", { status: "weird" }).status, "weird", "an unknown stored status is kept as stored");
+
+  // Bridge kind: four kinds, labels in both languages, junk dropped.
+  assert.deepEqual(BRIDGE_KINDS.map((k) => k.id), ["normal", "cantilever", "implant", "maryland"]);
+  assert.deepEqual(BRIDGE_KINDS.map((k) => k.en), ["Normal", "Cantilever", "On implants", "Maryland"]);
+  assert.deepEqual(BRIDGE_KINDS.map((k) => k.ar), ["عادي", "كانتيليفر", "على زرعات", "ماريلاند"]);
+  assert.equal(bridgeKindLabel("implant", "en"), "On implants");
+  assert.equal(bridgeKindLabel("maryland", "ar"), "ماريلاند");
+  assert.equal(bridgeKindLabel(undefined, "en"), "");
+  assert.equal(bridgeKindLabel("junk", "en"), "");
+  assert.equal(toLabCase("b", { bridge: true, bridgeKind: "cantilever" }).bridgeKind, "cantilever");
+  assert.ok(!("bridgeKind" in toLabCase("b", { bridge: true, bridgeKind: "spaceship" })), "an unknown kind is dropped");
+  assert.ok(!("bridgeKind" in toLabCase("b", { bridge: true, bridgeKind: 4 })));
+
+  // Shade photo: kept whole, or not at all.
+  const photo = { path: "clinics/K/lab/c1/shade-1.jpg", url: "https://x/y.jpg", at: "2026-12-09T10:00:00.000Z", byName: "Dr Ali" };
+  assert.deepEqual(toLabCase("s", { shadePhoto: photo }).shadePhoto, photo);
+  assert.deepEqual(
+    toLabCase("s", { shadePhoto: { path: "p", url: "u", at: 5 } }).shadePhoto,
+    { path: "p", url: "u", at: "", byName: "" },
+    "a missing name or odd time reads as empty, the photo still shows"
+  );
+  assert.ok(!("shadePhoto" in toLabCase("s", { shadePhoto: { url: "u" } })), "no path: dropped");
+  assert.ok(!("shadePhoto" in toLabCase("s", { shadePhoto: "u" })));
+
+  // Change requests: good rows kept, junk dropped; pending ones listed oldest first.
+  const reqs = [
+    { id: "r1", text: "Shade A3 not A2", byUid: "u1", byName: "Dr Ali", at: 100, status: "pending" },
+    { id: "r2", text: "Shorter margin", byUid: "u1", byName: "Dr Ali", at: 50, status: "done", decidedByName: "Hagar", decidedAt: 60 },
+    { id: "r3", text: "Add a stain", byUid: "u1", byName: "Dr Ali", at: 70, status: "pending" },
+    { id: "r4", text: "x", byUid: "u1", byName: "Dr Ali", at: 80, status: "maybe" },
+    { text: "no id", byUid: "u1", at: 1, status: "pending" },
+    { id: "r5", text: "  ", byUid: "u1", at: 1, status: "pending" },
+    null,
+    "junk",
+  ];
+  const parsed = toLabCase("r", { changeRequests: reqs }).changeRequests;
+  assert.deepEqual(parsed.map((r) => r.id), ["r1", "r2", "r3"]);
+  assert.deepEqual(parsed[1], reqs[1]);
+  assert.deepEqual(parsed[0], reqs[0], "no undefined keys on a pending request");
+  assert.deepEqual(pendingChangeRequests({ changeRequests: parsed }).map((r) => r.id), ["r3", "r1"]);
+  assert.deepEqual(pendingChangeRequests({}), []);
+  assert.ok(!("changeRequests" in toLabCase("r", { changeRequests: "junk" })));
+  assert.ok(!("changeRequests" in toLabCase("r", { changeRequests: [] })), "an empty list adds no key");
+
+  // Remake numbering stays as it is on the website; the app's wording is a helper.
+  assert.equal(formatLabCode("MAD", 144, 2), "MAD-0144-R2");
+  assert.equal(formatLabCode("MAD", 142), "MAD-0142");
+  assert.equal(formatLabCode("MAD", 142, 1), "MAD-0142");
+  assert.equal(remakeLabel(undefined, "en"), "");
+  assert.equal(remakeLabel(1, "en"), "");
+  assert.equal(remakeLabel(2, "en"), "Remake 2");
+  assert.equal(remakeLabel(3, "ar"), "إعادة 3");
+}
+console.log("✓ W9 model: Waiting for the desk, an old case is still a Draft, bridge kind, change requests, shade photo, remake wording");
