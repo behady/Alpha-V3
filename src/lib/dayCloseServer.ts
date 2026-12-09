@@ -9,15 +9,22 @@
  * A missing settings doc is "off": every clinic that never turns it on behaves exactly as before.
  */
 
+import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
-import { clinicTimeZone } from "@/lib/clinicDate";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
 import { logActivityServer } from "@/lib/server/systemLog";
 import {
   cashSummary,
   checkClose,
   closureId,
+  dateForNewRow,
+  DAY_CLOSED,
+  DAY_CLOSED_MESSAGE,
+  moneyDay,
+  newRowDay,
+  refusesClosedDayEdit,
   validClosingTime,
   type DayClosure,
   type LedgerRowLite,
@@ -86,11 +93,100 @@ export async function readClosure(clinicId: string, date: string, branchId: stri
   return snap.exists ? (snap.data() as DayClosure) : null;
 }
 
-/** Locked for the ledger: the switch is on and the closure is "closed" (a reopened day is open). */
+/** Locked for the ledger: the switch is on and the day is closed for that branch (see closureLocksDay). */
 export async function isDayClosed(clinicId: string, date: string, branchId: string | null): Promise<boolean> {
   if (!(await readCloseDaySettings(clinicId)).enabled) return false;
-  const closure = await readClosure(clinicId, date, branchId);
-  return closure?.status === "closed";
+  return closureLocksDay(clinicId, date, branchId);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The rules every server writer of a dated ledger row shares while the switch is on: the ledger
+// route, staff payouts, stock deliveries, the assistant's payments, the insurance patient share.
+// Each caller reads the switch ONCE (readCloseDaySettings) and calls these only when it is on, so
+// a clinic that never turned it on does no closure reads, moves no date and adds no field.
+// ---------------------------------------------------------------------------------------------
+
+export type CloseDaySettings = Awaited<ReturnType<typeof readCloseDaySettings>>;
+
+/** A `yyyy-mm-dd` the caller sent, or "" when it sent none (or anything else). */
+export function sentDateOf(value: unknown): string {
+  const s = String(value || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+}
+
+/** A row's branch for its closure: its own, or none ("main") for a row written without one. */
+export function rowBranchOf(row: Record<string, unknown>): string | null {
+  return typeof row.branchId === "string" && row.branchId ? row.branchId : null;
+}
+
+/**
+ * Is this day closed for this branch? Its own closure, or a whole-clinic ("main") one, which was
+ * counted over every row of that date. A reopened day is open. Does NOT read the switch: callers
+ * have read it already. `txn` reads inside a transaction (reads come before writes).
+ */
+export async function closureLocksDay(
+  clinicId: string,
+  date: string,
+  branchId: string | null,
+  txn?: FirebaseFirestore.Transaction,
+): Promise<boolean> {
+  const refs = [adminClinicDoc(clinicId, DAY_CLOSURES, closureId(date, branchId))];
+  if (branchId) refs.push(adminClinicDoc(clinicId, DAY_CLOSURES, closureId(date, null)));
+  const snaps = txn ? await txn.getAll(...refs) : await adminDb().getAll(...refs);
+  return snaps.some((s) => s.exists && s.data()?.status === "closed");
+}
+
+/**
+ * Where a NEW row lands while the switch is on. No date, or today's calendar date, means the money
+ * day (the closing time only moves "today"); then a closed day sends it on to the next open one,
+ * and the row says where it came from. Days after the money day cannot be closed, so this ends.
+ */
+export async function placeNewRow(
+  clinicId: string,
+  settings: CloseDaySettings,
+  sentDate: string,
+  branchId: string | null,
+): Promise<{ date: string; movedFromClosedDay?: string }> {
+  const tz = clinicTimeZone();
+  const start = newRowDay({ sentDate, calendarToday: ymdInTimeZone(tz), moneyToday: moneyDay(new Date(), tz, settings.closingTime) });
+  let date = start;
+  for (let i = 0; i < 400; i++) {
+    const next = dateForNewRow(date, await closureLocksDay(clinicId, date, branchId));
+    if (!next.movedFrom) break;
+    date = next.date;
+  }
+  // Omitted, never undefined, when it did not move: Firestore refuses an undefined field.
+  return date === start ? { date } : { date, movedFromClosedDay: start };
+}
+
+/**
+ * Editing, moving or deleting a row on a closed day: only the Owner. Both the day the row sits on
+ * and, for a move, the day it would go to, each with the row's own branch.
+ */
+export async function sitsOnClosedDay(args: {
+  clinicId: string;
+  actor: { role: string };
+  row: Record<string, unknown>;
+  newDate?: unknown;
+  txn?: FirebaseFirestore.Transaction;
+}): Promise<boolean> {
+  // The Owner is never refused, so the Owner's edits do not pay for the closure reads.
+  if (!refusesClosedDayEdit({ closed: true, role: args.actor.role })) return false;
+  const dates = new Set<string>();
+  for (const d of [args.row.date, args.newDate]) {
+    const date = sentDateOf(d);
+    if (date) dates.add(date);
+  }
+  for (const date of dates) {
+    const closed = await closureLocksDay(args.clinicId, date, rowBranchOf(args.row), args.txn);
+    if (refusesClosedDayEdit({ closed, role: args.actor.role })) return true;
+  }
+  return false;
+}
+
+/** The 403 every writer answers with for a closed day. */
+export function dayClosedRefusal() {
+  return NextResponse.json({ ok: false, error: DAY_CLOSED_MESSAGE, reason: DAY_CLOSED }, { status: 403 });
 }
 
 /** The optional note counts from the counter screen: whole numbers of zero or more, known notes only. */

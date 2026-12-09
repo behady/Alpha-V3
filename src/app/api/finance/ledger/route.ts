@@ -53,8 +53,8 @@ import { actorDiscountLimit, openDiscountRequestSafely, rowFigures } from "@/lib
 import { afterLedgerCreate, afterLedgerDelete, afterLedgerUpdate } from "@/lib/alerts/moneyAlerts";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { PAST_DAY_LOCKED, PAST_DAY_LOCKED_MESSAGE, refusesPastPayment, refusesPastPaymentEdit } from "@/lib/pastDayLock";
-import { closureId, dateForNewRow, DAY_CLOSED, DAY_CLOSED_MESSAGE, moneyDay, newRowDay, refusesClosedDayEdit } from "@/lib/dayClose";
-import { DAY_CLOSURES, readCloseDaySettings } from "@/lib/dayCloseServer";
+import { DAY_CLOSED } from "@/lib/dayClose";
+import { dayClosedRefusal, placeNewRow, readCloseDaySettings, sentDateOf, sitsOnClosedDay } from "@/lib/dayCloseServer";
 import { isFullAccessRole } from "@/lib/permissions";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { INSURER_PAYMENT_METHOD, isApprovalRow, isCompanyRow } from "@/lib/ledgerInsurer";
@@ -125,82 +125,8 @@ const clinicToday = () => ymdInTimeZone(clinicTimeZone());
 // ---------------------------------------------------------------------------------------------
 //
 // Each handler that writes or changes a dated row reads the switch once. Off — every clinic that
-// never turned it on — skips everything below: no closure is looked up, no date moves, nothing is
-// refused, and the answer is the one it always was.
-
-type CloseDaySettings = Awaited<ReturnType<typeof readCloseDaySettings>>;
-
-/** A row's branch for its closure: its own, or none ("main") for a row written without one. */
-function rowBranchOf(row: Record<string, unknown>): string | null {
-  return typeof row.branchId === "string" && row.branchId ? row.branchId : null;
-}
-
-/**
- * Is this day closed for this branch? Its own closure, or a whole-clinic ("main") one, which was
- * counted over every row of that date. `txn` reads inside a transaction (reads come before writes).
- */
-async function dayIsClosed(
-  clinicId: string,
-  date: string,
-  branchId: string | null,
-  txn?: FirebaseFirestore.Transaction,
-): Promise<boolean> {
-  const refs = [adminClinicDoc(clinicId, DAY_CLOSURES, closureId(date, branchId))];
-  if (branchId) refs.push(adminClinicDoc(clinicId, DAY_CLOSURES, closureId(date, null)));
-  const snaps = txn ? await txn.getAll(...refs) : await adminDb().getAll(...refs);
-  return snaps.some((s) => s.exists && s.data()?.status === "closed");
-}
-
-/**
- * Where a NEW row lands while the switch is on. No date, or today's calendar date, means the money
- * day (the closing time only moves "today"); then a closed day sends it on to the next open one,
- * and the row says where it came from. Days after the money day cannot be closed, so this ends.
- */
-async function placeNewRow(
-  clinicId: string,
-  settings: CloseDaySettings,
-  sentDate: string,
-  branchId: string | null,
-): Promise<{ date: string; movedFromClosedDay?: string }> {
-  const tz = clinicTimeZone();
-  const start = newRowDay({ sentDate, calendarToday: ymdInTimeZone(tz), moneyToday: moneyDay(new Date(), tz, settings.closingTime) });
-  let date = start;
-  for (let i = 0; i < 400; i++) {
-    const next = dateForNewRow(date, await dayIsClosed(clinicId, date, branchId));
-    if (!next.movedFrom) break;
-    date = next.date;
-  }
-  // Omitted, never undefined, when it did not move: Firestore refuses an undefined field.
-  return date === start ? { date } : { date, movedFromClosedDay: start };
-}
-
-/**
- * Editing, moving or deleting a row on a closed day: only the Owner. Both the day the row sits on
- * and, for a move, the day it would go to, each with the row's own branch.
- */
-async function sitsOnClosedDay(args: {
-  clinicId: string;
-  actor: Actor;
-  row: Record<string, unknown>;
-  newDate?: unknown;
-  txn?: FirebaseFirestore.Transaction;
-}): Promise<boolean> {
-  // The Owner is never refused, so the Owner's edits do not pay for the closure reads.
-  if (!refusesClosedDayEdit({ closed: true, role: args.actor.role })) return false;
-  const dates = new Set<string>();
-  for (const d of [args.row.date, args.newDate]) {
-    if (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) dates.add(d);
-  }
-  for (const date of dates) {
-    const closed = await dayIsClosed(args.clinicId, date, rowBranchOf(args.row), args.txn);
-    if (refusesClosedDayEdit({ closed, role: args.actor.role })) return true;
-  }
-  return false;
-}
-
-function dayClosedRefusal() {
-  return NextResponse.json({ ok: false, error: DAY_CLOSED_MESSAGE, reason: DAY_CLOSED }, { status: 403 });
-}
+// never turned it on — skips the shared helpers (lib/dayCloseServer.ts): no closure is looked up,
+// no date moves, nothing is refused, and the answer is the one it always was.
 
 /** Rounded the way the row will store it (ledgerWrite's rule), so a figure is judged as saved. */
 function money(value: number): number {
@@ -264,6 +190,7 @@ async function createPayment(args: {
 
   // Only a date the screen chose: the default above is the server's own (UTC) day, which just
   // after midnight in Cairo is yesterday, and a payment taken then is not being backdated.
+  // Kept inline (same rule as sentDateOf): tests/pastDayLock.test.mts reads this line.
   const sentDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : "";
   if (sentDate && sentDate < clinicToday()) {
     const locked = await pastDayLockOn(clinicId, actor);
@@ -547,7 +474,7 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
   const placed = new Map<string, { date: string; movedFromClosedDay?: string }>();
   const closeDay = await readCloseDaySettings(clinicId);
   if (closeDay.enabled) {
-    const sentDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : "";
+    const sentDate = sentDateOf(body.date);
     for (const branchId of new Set(branchOf.values())) {
       placed.set(branchId ?? "", await placeNewRow(clinicId, closeDay, sentDate, branchId));
     }
@@ -702,7 +629,7 @@ async function createEntry(args: { clinicId: string; actor: Actor; body: Record<
   if (!branch.ok) return branch.response;
 
   // Close the day: off, the date is the one sent or todayKey(), as always; on, placeNewRow's.
-  const sentDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : "";
+  const sentDate = sentDateOf(body.date);
   let date = sentDate || todayKey();
   let movedFromClosedDay: string | undefined;
   const closeDay = await readCloseDaySettings(clinicId);
@@ -776,7 +703,7 @@ async function createReceiptEntries(args: { clinicId: string; actor: Actor; body
   let movedFromClosedDay: string | undefined;
   const closeDay = await readCloseDaySettings(clinicId);
   if (closeDay.enabled) {
-    const sentDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : "";
+    const sentDate = sentDateOf(body.date);
     ({ date, movedFromClosedDay } = await placeNewRow(clinicId, closeDay, sentDate, branch.branchId));
   }
   const method = typeof body.method === "string" ? body.method : null;

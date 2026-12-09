@@ -2,6 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { buildPaymentRow } from "@/lib/ledgerWrite";
+import { placeNewRow, readCloseDaySettings, sentDateOf } from "@/lib/dayCloseServer";
 import { logAiAction } from "@/lib/serverLogger";
 import { syncDailyPayFor, touchedByRows } from "@/lib/server/dailyPaySync";
 import { sendWhatsApp } from "@/lib/whatsapp";
@@ -817,17 +818,30 @@ export async function resolvePendingAiAction(args: {
     // The assistant only ever records payments on account (procedureId stays null), so there is no
     // procedure to attribute to and the commission fields are explicit zeroes. Allocating one to a
     // treatment is a decision for a person looking at the patient's ledger.
+    //
+    // Close the day (only while the clinic's switch is on): no date means the clinic's money day,
+    // not the UTC one, and a closed day for the payment's branch sends it on to the next open day.
+    // Off, the date is the one staged, else UTC today, exactly as before.
+    let date = String(payload.date || new Date().toISOString().split("T")[0]);
+    let moved: { movedFromClosedDay?: string } = {};
+    const closeDay = await readCloseDaySettings(clinicId);
+    if (closeDay.enabled) {
+      const placed = await placeNewRow(clinicId, closeDay, sentDateOf(payload.date), payload.branchId ? String(payload.branchId) : null);
+      date = placed.date;
+      if (placed.movedFromClosedDay) moved = { movedFromClosedDay: placed.movedFromClosedDay };
+    }
     const record = {
       ...buildPaymentRow({
         patientId: String(payload.patientId || ""),
         patientName: typeof payload.patientName === "string" ? payload.patientName : null,
         amount: Number(payload.amount) || 0,
-        date: String(payload.date || new Date().toISOString().split("T")[0]),
+        date,
         description: String(payload.description || "Payment"),
         procedure: null,
         actor: { uid: userId, name: `${userName || "Alpha AI"} (via assistant)` },
       }),
       ...(payload.branchId ? { branchId: String(payload.branchId) } : {}),
+      ...moved,
       id: ref.id,
       receivedBy: userName || "Alpha AI",
       createdAt: FieldValue.serverTimestamp(),

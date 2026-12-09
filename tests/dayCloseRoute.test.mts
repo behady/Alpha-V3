@@ -22,6 +22,8 @@ const VIEWER = "viewer-1";
 const DESK_B1 = "desk-b1";
 const OTHER_CLINIC = "DC2";
 const OTHER_OWNER = "other-owner";
+const FLAT_CLINIC = "DC3";
+const FLAT_OWNER = "flat-owner";
 const DAY = "2026-12-09";
 const RACE_DAY = "2026-12-08";
 
@@ -53,6 +55,9 @@ process.env.FIREBASE_CLIENT_EMAIL = `sa@${PROJECT}.iam.gserviceaccount.com`;
 process.env.FIREBASE_PRIVATE_KEY = PEM;
 process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8085";
 process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${authPort}`;
+// The assistant's module reaches the browser SDK's config through a shared import; never used here.
+process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||= "test-key";
+process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||= PROJECT;
 
 function idToken(uid: string): string {
   const now = Math.floor(Date.now() / 1000);
@@ -78,6 +83,11 @@ const ledgerRoute = await import("../src/app/api/finance/ledger/route");
 const { isDayClosed } = await import("../src/lib/dayCloseServer");
 const { DAY_CLOSED_MESSAGE } = await import("../src/lib/dayClose");
 const { RECEIPT_CATEGORY_IDS } = await import("../src/lib/receiptScan");
+const claimsRoute = await import("../src/app/api/insurance/claims/route");
+const stockRoute = await import("../src/app/api/stock/route");
+const settlementsRoute = await import("../src/app/api/staff/settlements/route");
+const { createPendingPayment, resolvePendingAiAction } = await import("../src/lib/aiPendingActions");
+const { SAMPLE_RAW } = await import("./fixtures/insuranceMetlife.fixture");
 
 const db = adminDb();
 const clinic = db.collection("clinics").doc(CLINIC);
@@ -112,6 +122,10 @@ type Reply = {
   ids?: string[];
   closure?: Partial<DayClosure> | null;
   summary?: Partial<Record<"cashIn" | "cashOut" | "cardIn" | "instapayIn" | "expectedCash", number>>;
+  movedFromClosedDay?: string;
+  ledgerId?: string | null;
+  claimId?: string;
+  payments?: string[];
 };
 type Row = Record<string, unknown>;
 async function post(handler: (req: Request) => Promise<Response>, path: string, uid: string, body: Body) {
@@ -132,6 +146,7 @@ const rowOf = async (id: string | undefined): Promise<Row | undefined> => (id ? 
 
 await db.recursiveDelete(clinic);
 await db.recursiveDelete(otherClinic);
+await db.recursiveDelete(db.collection("clinics").doc(FLAT_CLINIC));
 await clinic.set({ name: "Day Close Test", status: "Active", subscriptionTier: "Premium", ownerId: OWNER });
 await db.collection("users").doc(OWNER).set({ name: "Owner Tester", clinicRoles: { [CLINIC]: "Owner" } });
 await db.collection("users").doc(ADMIN).set({ name: "Admin Tester", clinicRoles: { [CLINIC]: "Admin" } });
@@ -451,8 +466,200 @@ console.log("switching off lifts every lock");
   check("and an Admin may delete one (200)", del.status === 200, del);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Every other server writer of a cash row: staff payouts, stock deliveries, the assistant's
+// payments, the insurance patient share. Same rules as the ledger route.
+// ---------------------------------------------------------------------------------------------
+
+async function send(handler: (req: Request) => Promise<Response>, method: string, path: string, uid: string, body: Body) {
+  const res = await handler(
+    new Request(`http://localhost${path}`, {
+      method,
+      headers: { authorization: `Bearer ${idToken(uid)}`, "content-type": "application/json" },
+      body: JSON.stringify({ clinicId: CLINIC, ...body }),
+    }),
+  );
+  return { status: res.status, json: (await res.json()) as Reply };
+}
+const settle = (uid: string, body: Body) => send(settlementsRoute.POST, "POST", "/api/staff/settlements", uid, body);
+const stock = (uid: string, body: Body) => send(stockRoute.POST, "POST", "/api/stock", uid, { clinicId: FLAT_CLINIC, ...body });
+const saveClaim = (uid: string, body: Body) => send(claimsRoute.POST, "POST", "/api/insurance/claims", uid, body);
+const patchClaim = (uid: string, claimId: string, patch: Body) =>
+  send(claimsRoute.PATCH, "PATCH", "/api/insurance/claims", uid, { claimId, patch, branchId: "b1" });
+const flatLedger = db.collection("clinics").doc(FLAT_CLINIC).collection("ledger");
+const settlementOf = async (id: string | undefined): Promise<Row | undefined> =>
+  id ? (await clinic.collection("staff_settlements").doc(id).get()).data() : undefined;
+const nextDay = (ymd: string) => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1, 12)).toISOString().slice(0, 10);
+};
+/** A MetLife paper with one crown: the insurer approves 800, the patient pays 200 at the desk. */
+function crownPaper(approvalNumber: string) {
+  const [y, m, d] = today.split("-");
+  return {
+    header: {
+      ...SAMPLE_RAW.header,
+      approvalNumber,
+      approvalDate: `${d}/${m}/${y}`,
+      paperPatientName: "INSURED PATIENT",
+      estimatedCost: 1000,
+      requestedTotal: 1000,
+      approvedTotal: 800,
+      patientShareTotal: 200,
+      collectNote: 200,
+    },
+    lines: [
+      { code: "D2740", description: "CROWN - PORCELAIN", unitsRequested: 1, grossPerUnit: 1000, grossTotal: 1000, unitsApproved: 1, patientShare: 200, approvedAmount: 800, comment: "", confidence: 0.95 },
+    ],
+  };
+}
+/** A treated crown approval for the b1 patient, Dr Ins on it, ready for its share to be taken. */
+async function treatedCrown(approvalNumber: string): Promise<string> {
+  const saved = await saveClaim(ADMIN, { payerId: "metlife", docId: `doc-${approvalNumber}`, extraction: crownPaper(approvalNumber), patient: { id: "pat-ins" }, dentistId: "dr-ins", branchId: "b1" });
+  check(`the approval ${approvalNumber} is saved treated (201)`, saved.status === 201 && typeof saved.json.claimId === "string", saved);
+  return saved.json.claimId ?? "";
+}
+
+await clinic.collection("staff").doc("st-nurse").set({ name: "Nurse Pay", role: "Assistant" });
+await clinic.collection("staff").doc("dr-ins").set({ name: "Dr Ins", role: "Dentist", commissionPercentage: 30 });
+await clinic.collection("patients").doc("pat-ins").set({ name: "Insured Patient", branchId: "b1" });
+await clinic.update({ features: { insurance: true } });
+await clinic.collection("settings").doc("payers").set({
+  payers: [
+    { id: "private", name: "Private", active: true, isDefault: true },
+    { id: "metlife", name: "MetLife", format: "metlife", providerCode: "DNC0001", active: true, isDefault: false },
+  ],
+});
+// A payout already on b1's closed day: its settlement and the Salary row it wrote.
+await clinic.collection("staff_settlements").doc("set-closed").set({ staffId: "st-nurse", staffName: "Nurse Pay", kind: "payout", amount: 250, date: DAY, note: "", method: "Cash", ledgerId: "led-set-closed", branchId: "b1" });
+await ledger.doc("led-set-closed").set({ type: "expense", amount: 250, cost: 250, category: "Salary", method: "Cash", date: DAY, branchId: "b1", staffId: "st-nurse", settlementId: "set-closed" });
+await ledger.doc("e-owner").set({ type: "expense", amount: 60, method: "Cash", category: "Supplies", description: "Tea", date: DAY, branchId: "b1" });
+
+// A clinic with no branches: its closures are "<date>_main".
+const flatClinic = db.collection("clinics").doc(FLAT_CLINIC);
+await flatClinic.set({ name: "One-room Clinic", status: "Active", subscriptionTier: "Premium", ownerId: FLAT_OWNER });
+await db.collection("users").doc(FLAT_OWNER).set({ name: "Flat Owner", clinicRoles: { [FLAT_CLINIC]: "Owner" } });
+await flatClinic.collection("stock_drawers").doc("dr1").set({ code: "A1", name: "Drawer A1" });
+await flatClinic.collection("stock_items").doc("it1").set({ nameEn: "Gloves", shape: "box", unit: "box" });
+await flatClinic.collection("stock_variants").doc("v1").set({ itemId: "it1", brand: "Glove Co", product: "Gloves M", spec: "", isGeneric: false });
+const delivery = (date: string) =>
+  stock(FLAT_OWNER, { action: "receive-delivery", date, supplier: "Supplier", lines: [{ variantId: "v1", drawerId: "dr1", qty: 2, price: 50 }] });
+
+/** The assistant's payment, staged and approved by the Owner in-process (there is no route to call). */
+async function assistantPayment(date: string): Promise<Row | undefined> {
+  const staged = await createPendingPayment({ clinicId: CLINIC, patientId: "pat-b1", amount: 120, description: "Paid via assistant", date, branchId: "b1", userId: OWNER, userName: "Owner Tester", userRole: "Owner" });
+  if (!staged.ok) return { stageError: staged.error };
+  const done = await resolvePendingAiAction({ clinicId: CLINIC, actionId: staged.preview.id, decision: "approve", userId: OWNER, userName: "Owner Tester", userRole: "Owner" });
+  if (!done.ok || done.status !== "approved") return { resolveError: done };
+  return rowOf(done.documentId);
+}
+
+console.log("every other cash writer on a closed day");
+{
+  const on = await call(OWNER, { action: "save-settings", enabled: true, closingTime: "00:00" });
+  check("the Owner turns the switch on, closing at 00:00", on.status === 200 && on.json.enabled === true && on.json.closingTime === "00:00", on);
+  check("b1 is closed on 2026-12-09", (await isDayClosed(CLINIC, DAY, "b1")) === true);
+
+  // Staff payouts
+  const created = await settle(ADMIN, { action: "create", staffId: "st-nurse", kind: "payout", amount: 300, date: DAY, branchId: "b1" });
+  const createdRow = await rowOf(created.json.ledgerId ?? undefined);
+  check("a cash staff payout dated b1 2026-12-09 is a 200", created.status === 200 && created.json.ok === true, created);
+  check("its Salary row is stored on 2026-12-10, from 2026-12-09", createdRow?.date === "2026-12-10" && createdRow?.movedFromClosedDay === DAY, createdRow);
+  const createdSettlement = await settlementOf(created.json.id);
+  check("and the payout itself is dated 2026-12-10 too", createdSettlement?.date === "2026-12-10" && createdSettlement?.movedFromClosedDay === DAY, createdSettlement);
+  check("the answer tells the screen where it went", created.json.date === "2026-12-10" && created.json.movedFromClosedDay === DAY, created.json);
+  const deduction = await settle(ADMIN, { action: "create", staffId: "st-nurse", kind: "deduction", amount: 40, date: DAY, branchId: "b1" });
+  const deductionDoc = await settlementOf(deduction.json.id);
+  check("a deduction (no cash, no ledger row) keeps 2026-12-09", deduction.status === 200 && deductionDoc?.date === DAY && !("movedFromClosedDay" in (deductionDoc ?? {})), deductionDoc);
+
+  const adminEdit = await settle(ADMIN, { action: "update", id: "set-closed", amount: 350 });
+  check("an Admin editing a payout on b1 2026-12-09 is a 403", adminEdit.status === 403 && adminEdit.json.error === DAY_CLOSED_MESSAGE && adminEdit.json.reason === "DAY_CLOSED", adminEdit);
+  check("its Salary row is unchanged", (await rowOf("led-set-closed"))?.amount === 250 && (await settlementOf("set-closed"))?.amount === 250, await rowOf("led-set-closed"));
+  const adminOnto = await settle(ADMIN, { action: "update", id: created.json.id, date: DAY });
+  check("an Admin moving a payout onto b1 2026-12-09 is a 403", adminOnto.status === 403 && adminOnto.json.error === DAY_CLOSED_MESSAGE, adminOnto);
+  check("that payout stays on 2026-12-10", (await rowOf(created.json.ledgerId ?? undefined))?.date === "2026-12-10");
+  const adminDelete = await settle(ADMIN, { action: "delete", id: "set-closed" });
+  check("an Admin deleting a payout on b1 2026-12-09 is a 403", adminDelete.status === 403 && adminDelete.json.error === DAY_CLOSED_MESSAGE, adminDelete);
+  check("the payout and its row are still there", (await ledger.doc("led-set-closed").get()).exists && (await settlementOf("set-closed")) !== undefined);
+  const ownerEdit = await settle(OWNER, { action: "update", id: "set-closed", amount: 350 });
+  check("the Owner editing it is a 200", ownerEdit.status === 200, ownerEdit);
+  check("its row now says 350", (await rowOf("led-set-closed"))?.amount === 350, await rowOf("led-set-closed"));
+  const deductionEdit = await settle(ADMIN, { action: "update", id: deduction.json.id, amount: 45 });
+  check("a deduction on the closed day (no cash row) is still editable by an Admin", deductionEdit.status === 200, deductionEdit);
+
+  // The ledger's own delete, by the Owner
+  const ownerLedgerDelete = await money(OWNER, { action: "delete", id: "e-owner" });
+  check("the Owner deleting a b1 2026-12-09 ledger row is a 200", ownerLedgerDelete.status === 200, ownerLedgerDelete);
+  check("and it is gone", !(await ledger.doc("e-owner").get()).exists);
+
+  // The assistant's payment
+  const ai = await assistantPayment(DAY);
+  check("an assistant payment approved with date 2026-12-09 on b1 lands on 2026-12-10", ai?.date === "2026-12-10" && ai?.movedFromClosedDay === DAY, ai);
+  check("as Cash", ai?.method === "Cash", ai);
+
+  // Stock deliveries, in a clinic with no branches
+  const flatOn = await call(FLAT_OWNER, { clinicId: FLAT_CLINIC, action: "save-settings", enabled: true, closingTime: "00:00" });
+  check("the one-room clinic's Owner turns the switch on", flatOn.status === 200 && flatOn.json.enabled === true, flatOn);
+  const flatClose = await call(FLAT_OWNER, { clinicId: FLAT_CLINIC, action: "close", date: DAY, countedCash: 0 });
+  check("and closes 2026-12-09 (main)", flatClose.status === 200 && (await flatClinic.collection("day_closures").doc(`${DAY}_main`).get()).data()?.status === "closed", flatClose);
+  const got = await delivery(DAY);
+  const gotRow = got.json.ledgerId ? (await flatLedger.doc(got.json.ledgerId).get()).data() : undefined;
+  check("a delivery dated 2026-12-09 is a 200", got.status === 200, got);
+  check("its cash Supplies expense is stored on 2026-12-10, from 2026-12-09", gotRow?.date === "2026-12-10" && gotRow?.movedFromClosedDay === DAY && gotRow?.method === "Cash", gotRow);
+
+  // The insurance patient share, taken today at b1 once b1's today is closed
+  const claimId = await treatedCrown("D9100001");
+  const todayClosure = (await clinic.collection("day_closures").doc(`${today}_b1`).get()).data();
+  if (todayClosure?.status !== "closed") {
+    const c = await close(OWNER, { branchId: "b1", date: today, countedCash: 0, reason: "Closed for the test" });
+    check(`b1 is closed today (${today})`, c.status === 200, c);
+  }
+  const share = await patchClaim(ADMIN, claimId, { collectShare: true });
+  const shareRow = await rowOf(share.json.payments?.[0]);
+  check("collecting the patient's share on b1 is a 200", share.status === 200 && share.json.payments?.length === 1, share);
+  check(`its cash payment is stored on ${nextDay(today)}, from ${today}`, shareRow?.date === nextDay(today) && shareRow?.movedFromClosedDay === today && shareRow?.method === "Cash", shareRow);
+  check("the answer tells the screen where it went", share.json.date === nextDay(today) && share.json.movedFromClosedDay === today, share.json);
+  const claim = (await clinic.collection("insurance_claims").doc(claimId).get()).data();
+  check("the claim's shareCollected names the same day", claim?.shareCollected?.date === nextDay(today), claim?.shareCollected);
+}
+
+console.log("with the switch off, every other cash writer behaves as before");
+{
+  const off = await call(OWNER, { action: "save-settings", enabled: false });
+  check("the Owner switches it off", off.status === 200 && off.json.enabled === false, off);
+  const flatOff = await call(FLAT_OWNER, { clinicId: FLAT_CLINIC, action: "save-settings", enabled: false });
+  check("so does the one-room clinic's Owner", flatOff.status === 200 && flatOff.json.enabled === false, flatOff);
+
+  const created = await settle(ADMIN, { action: "create", staffId: "st-nurse", kind: "payout", amount: 300, date: DAY, branchId: "b1" });
+  const createdRow = await rowOf(created.json.ledgerId ?? undefined);
+  check("a staff payout dated b1 2026-12-09 stays on 2026-12-09", created.status === 200 && createdRow?.date === DAY, createdRow);
+  check("with no movedFromClosedDay on the row or the payout", createdRow !== undefined && !("movedFromClosedDay" in createdRow) && !("movedFromClosedDay" in ((await settlementOf(created.json.id)) ?? {})), createdRow);
+  check("and the answer is the old shape", created.json.date === undefined && created.json.movedFromClosedDay === undefined, created.json);
+  const adminEdit = await settle(ADMIN, { action: "update", id: "set-closed", amount: 360 });
+  check("an Admin may edit the closed-day payout (200)", adminEdit.status === 200 && (await rowOf("led-set-closed"))?.amount === 360, adminEdit);
+  const adminDelete = await settle(ADMIN, { action: "delete", id: "set-closed" });
+  check("and delete it (200)", adminDelete.status === 200 && !(await ledger.doc("led-set-closed").get()).exists, adminDelete);
+
+  const ai = await assistantPayment(DAY);
+  check("an assistant payment dated 2026-12-09 stays on 2026-12-09", ai?.date === DAY, ai);
+  check("with no movedFromClosedDay field", ai !== undefined && !("movedFromClosedDay" in ai), ai);
+
+  const got = await delivery(DAY);
+  const gotRow = got.json.ledgerId ? (await flatLedger.doc(got.json.ledgerId).get()).data() : undefined;
+  check("a delivery dated 2026-12-09 keeps its expense on 2026-12-09", got.status === 200 && gotRow?.date === DAY, gotRow);
+  check("with no movedFromClosedDay field", gotRow !== undefined && !("movedFromClosedDay" in gotRow), gotRow);
+
+  const claimId = await treatedCrown("D9100002");
+  const share = await patchClaim(ADMIN, claimId, { collectShare: true });
+  const shareRow = await rowOf(share.json.payments?.[0]);
+  check(`the patient's share is stored today (${today}) on closed b1`, share.status === 200 && shareRow?.date === today, [share, shareRow]);
+  check("with no movedFromClosedDay field", shareRow !== undefined && !("movedFromClosedDay" in shareRow), shareRow);
+  check("and the answer is the old shape", share.json.date === undefined && share.json.movedFromClosedDay === undefined, share.json);
+}
+
 await db.recursiveDelete(clinic);
 await db.recursiveDelete(otherClinic);
+await db.recursiveDelete(flatClinic);
 authServer.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
