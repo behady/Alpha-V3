@@ -147,12 +147,12 @@ export function buildAxaPrompt(): string {
     "The page may be skewed, rotated, folded, photographed at an angle, faint or partly covered. Read it carefully anyway.",
     "",
     "Return the header fields and the service table as JSON in the schema you were given.",
-    "- approvalNumber: the digits beside 'Approval Number' in the top-right box. requestNumber: beside 'Request Number'. dispenseNumber: beside 'Dispense Number'. claimNumber: beside 'Claim Number' in the left box. Read each number digit by digit, twice; 6 and 8, 1 and 7, 3 and 8, 0 and 9 are easily confused on a photo. If any digit is not crisp, lower its confidence well below 0.7.",
+    "- approvalNumber: the digits beside 'Approval Number' in the top-right box. requestNumber: beside 'Request Number'. dispenseNumber: beside 'Dispense Number'. claimNumber: beside 'Claim Number' in the left box. Read each number digit by digit, twice; 6 and 8, 1 and 7, 3 and 8, 0 and 9 are easily confused on a photo. If any digit is genuinely unclear, lower its confidence.",
     "- serviceDate: the text beside 'Service Time/Date', copied as printed (for example 17/08/2026 09:43:50 PM). The year has four digits: read them one by one, twice (2024 and 2026 are easily confused on a photo), and lower the confidence if the last digit is not crisp.",
     "- statusText: the status line under the title (for example 'Status completed'). payerName: the text beside 'Payer' (for example axa).",
     "- paperPatientName: the patient's name printed in Latin capitals near the top-left. paperPatientNameAr: the same name written in Arabic the way an Egyptian dental clinic writes patient names, common spellings, no diacritics.",
     "- policyNumber: beside 'Policy Number', with its slashes (for example 2025/12995001/01). Read every digit the same careful way.",
-    "- cardNumber: beside 'Card Number': twelve characters, each a digit 0-9 or a letter A-F. It is what finds this patient again, so read it character by character, twice. D and 0, B and 8, 6 and 8, E and F, C and 0 are easily confused: look at each one; if any character is not crisp, lower its confidence well below 0.7.",
+    "- cardNumber: beside 'Card Number': twelve characters, each a digit 0-9 or a letter A-F. It is what finds this patient again, so read it character by character, twice. D and 0, B and 8, 6 and 8, E and F, C and 0 are easily confused: look at each one; if any character is genuinely unclear, lower its confidence.",
     "- employeeCode: beside 'Employee Code' (a dash means empty). copayPercent: beside 'Dental Cop%' as printed (for example 0% or 20%).",
     "- providerName: beside 'Provider Name'. decisionBy: beside 'Decision By'. diagnosis: beside 'Diagnosis', code and words (for example K02 - dental caries).",
     "- payerNote and providerNote: the text beside 'Payer Note' and 'Provider Note' (empty when blank).",
@@ -161,7 +161,7 @@ export function buildAxaPrompt(): string {
     "- Do not do arithmetic and do not merge, skip or reorder rows: copy the printed numbers. A dash or a blank means empty: an empty string for text, null for a number or date.",
     "- Do NOT return any national ID number or date of birth anywhere.",
     "- If you cannot read something, return null (or an empty string) rather than guessing. A wrong number is worse than a missing one.",
-    "- confidence: a number from 0 to 1 for each header field you were asked to rate, and for every table row. Use a low number for anything faint, cut off, smudged or ambiguous.",
+    "- confidence: an honest number from 0 to 1 for each header field you were asked to rate, and for every table row: high when the characters are crisp, low only for anything genuinely faint, cut off, partly hidden, handwritten, smudged or ambiguous.",
   ].join("\n");
 }
 
