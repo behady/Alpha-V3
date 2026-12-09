@@ -271,6 +271,35 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - Saving a fit / cement treatment on the case's teeth sets the case Fitted automatically.
 - Lab price hidden from dentists unless they have the money permission.
 
+### W9 — as built (part 6, 2026-12-09)
+- Old records: no migration, no backfill. Every new field is optional and read only when valid
+  (`toLabCase` of an old document deep-equals the pre-W9 parse; junk values are dropped). A missing or
+  unknown status is still **Draft** (`statusFor` falls back to `draft` by name, not to the first status).
+- Status `requested` ("Waiting for the desk" / "مستنية الاستقبال") is first in `LAB_CASE_STATUSES`; moves
+  `requested → at_lab | draft | cancelled`; not at the lab (never overdue); no quick-move buttons (Lab page,
+  patient file, treatment card). Sara's lab answers skip it like a draft.
+- Fields: `bridgeKind` (normal / cantilever / implant / maryland; select shown only on a bridge; written only
+  when picked), `shadePhoto {path,url,at,byName}` at `clinics/{c}/lab/{caseId}/shade-{ts}.jpg`
+  (`labShadePhotoPath`; image only, ≤ 20 MB, shrunk first; upload offered on a new order, a desk order or a
+  draft, the photo shown whenever present), `changeRequests[] {id,text,byUid,byName,at,status,decidedByName?,
+  decidedAt?}`. Helpers: `pendingChangeRequests`, `remakeLabel` ("Remake 2" / "إعادة 2"; codes unchanged).
+- Case window: "Send to the desk" (new order; only the work type is needed); a desk order saves without a lab
+  and "Send to lab" uses the existing send (`advanceLabCase → at_lab`, needs a lab). "Ask for a change" while
+  the case is at the lab; Done / Decline once only (client transactions, `NOT_PENDING` on a second answer).
+  Lab page: desk orders pinned on top with "Complete and send"; "Change asked" badge. Lab prices unchanged.
+- Alerts: `labCaseRequested`, `labChangeRequested` (Reception + Admin; the delivery gate counts the Owner as an
+  Admin, so the owner gets them too and may mute them), `dentistLabChangeAnswered` (the asker only, phone group
+  `lab`). Raised through `/api/notifications/raise`, which reads the case, answers 409 unless it is in that
+  state, writes the words itself and sends once (`alert_marks`).
+- Fitted by itself: service tick `fitsLab` ("Fits a lab case (cementation / fit)"), nothing ticked, an old
+  service gains no field unless ticked. A newly Completed treatment (create, completing edit, status action)
+  with a ticked service fits the same patient's `back` cases on a shared tooth: one event
+  `Fitted with <service>`, `fittedAt` if missing, re-checked in a transaction (`src/lib/server/labAutoFit.ts`).
+  Best-effort: never fails or changes the save's answer.
+- AI connector: `discount_requests` and `call_reminders` are server-only (`MCP_SERVER_ONLY_COLLECTIONS`).
+- No rules change. CI now runs `test:lab`. New suites: `test:lab-ui`, `test:raise-lab-desk-route`,
+  `test:lab-autofit-route` (emulator).
+
 ### W10. Patient notebook
 - New `patient_notebook` collection: signed entries {patientId, text, uid, name, at}, written through a
   server route. Shown in the app's Notebook tab and in the website patient file's Notes tab.
