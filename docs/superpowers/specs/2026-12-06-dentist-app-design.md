@@ -218,14 +218,49 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - Scope choices: adult chart only in the builder; one dentist per treatment (no per-visit dentist yet);
   Western digits in Arabic (section 9); discount limits are checked when charging arrives (part 8).
 
-### W4 — part 8 (next)
-- Start / Charge / Complete / Bill on plan lines (charge once, decision 6), with the dentist's discount
-  limit (W7) checked on charge.
-- Booking pop-up "Agreed work" ticks (W5) put jobs into the appointment without charging twice; cancel /
-  no-show takes the charge off.
+### W4 — as built (part 8, 2026-12-10)
+- Money rule (final): a plan job is charged ONLY by Start or by Charge on ticked lines, and never twice.
+  Booking never charges. Nothing cancels money except the Cancel button on a charged, unpaid,
+  not-completed job, which takes the charge off through the existing delete path.
+- Route (`/api/clinical/procedures`, `src/lib/server/planLink.ts`): `create` accepts a `plan` ref
+  (planId, optionId, lineId, visit 1). The price, teeth, dentist, payer, discount and price list come from
+  the STORED plan line, not the browser; the line's share of the whole-plan discount goes on the first
+  visit (`planDiscountShare`, capped so the shares never exceed the plan discount). Charge-once: the
+  request key is forced to `pl_{planId}_{lineId}` (a repeat returns the same note) and, inside the
+  transaction, any other note holding that line's visit 1 refuses with 409 `alreadyCharged`. Refusals:
+  plan gone, old plan, another patient's plan, line gone / cancelled, service changed. The dentist's
+  discount limit (W7) applies as on any charge. `continue` carries a plan job to visit N (no charge,
+  `pv_` request key, no appointment needed). `update` with `linkPlan` links an unlinked note to a line
+  (never charges; refused when the line is already held). New note fields: `planId`, `planOptionId`,
+  `planLineId`, `planVisit`, `planDiscountShare` (first visit only); the charge row carries the first four.
+  Notes without them behave exactly as before; no backfill.
+- Progress is READ from the notes (`src/lib/planProgress.ts`): Planned / Charged / Started (visit N of M)
+  / Done, never written onto the plan. "x of y done" on plan cards counts real progress. The only plan
+  write a job button makes is `cancelled: true` on a line (cancelled lines leave the totals, the chart
+  and the old-shape copy).
+- Plan tab: each job row reads Cancel · Start · treatment, and a Bill column turns "Paid". Ticked jobs get
+  quick buttons Charge / Start / Complete / Bill / Cancel (with counts). Start on a Planned job charges it
+  and opens visit 1; on a Charged job it starts the charged note; after a done visit it opens the next.
+  Bill takes one payment over the ticked jobs' charges, oldest charge first (Cash / Card / Instapay, part
+  payments allowed, branch asked as on the money tab, receipt WhatsApp/print as there). Cancel asks first;
+  refused with "This treatment has a payment. Refund it from the Money tab first." or "Done treatments
+  can't be cancelled." Started rows are blue, done green, cancelled greyed. A charged job's treatment,
+  teeth, dentist, payer, price and discount are locked and it cannot be removed from the plan. An unsaved
+  plan, a Draft, or an option the patient did not choose: buttons off, "Save the plan first." Buttons are
+  hidden without the route's permission (clinical.edit; Cancel of a charged job also clinical.delete;
+  Bill finance.add). Charged work whose line left the plan is listed and never charged again.
+- Link-ask (`src/lib/planLinkAsk.ts`): a treatment saved by hand (clinical editor — also inside the chart
+  workspace —, the visit's money tab, the booking popup) that waits in an Active plan asks once "It's in
+  Plan "X" — mark it done there?". Yes links (no charge); no, no match, an old plan or any failure leaves
+  the save as it was. Repeats and edits are never asked.
+- Tests: `test:plan-charge-route` (emulator), `test:plan-progress`, `test:plan-actions-ui`; every
+  existing route suite passes unchanged. The part 7 "no money" pin in planBuilderUi now pins money to
+  lib/moneyApi; the old-plan hash pins are untouched.
+
+### W4 — still next
+- Booking pop-up "Agreed work" ticks (W5) put jobs into the appointment without charging.
 - Clinical-notes tab grouping by visit + filters (W6).
-- Adding a treatment by hand that is already in a plan: "It's in Plan X — mark it done there?".
-- "x of y done" on plan cards counts real progress; per-visit dentist.
+- Per-visit dentist; a Restore for a cancelled line.
 
 ### W5. Booking pop-up: agreed work
 - New "Agreed work" box with tick boxes (next plan visit pre-ticked). Ticked jobs get the booking's
