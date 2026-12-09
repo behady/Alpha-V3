@@ -4,6 +4,8 @@ import { ledgerCashValue } from "@/lib/reportHelpers";
 import { normalizeMethod } from "@/lib/reports/ledgerStats";
 import { buildDebts } from "./debts";
 import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
+import { orthoAnswer, orthoAnswerBlock, patientOrthoSummaries, type OrthoAnswer } from "@/lib/ortho/patientSummary";
+import type { OrthoCase } from "@/lib/ortho/types";
 import type { PdfSection } from "./reportDigest";
 
 /**
@@ -49,6 +51,11 @@ export type PatientFile = {
   /** Set when a tooth was asked about. */
   tooth: { number: string; chart: string; treatments: TreatmentLine[] } | null;
   money: { charged: number; paid: number; owes: number; credit: number; payments: PaymentLine[] };
+  /**
+   * The patient's ortho (braces) cases, active first; set only when the clinic has the ortho add-on
+   * on and the patient has a case. Never part of `money`: the rest of an ortho plan is not a debt.
+   */
+  ortho?: OrthoAnswer[];
   missing: string[];
   /** Set only when the caller looked for them. */
   lookalikes: Lookalike[] | null;
@@ -202,6 +209,8 @@ export function buildPatientFile(args: {
   tooth?: string;
   /** Other patients' name, phone and file number, when the question is "registered twice?". */
   otherPatients?: readonly (Row & { id: string })[];
+  /** The patient's ortho cases; passed only when the clinic has the ortho add-on on. */
+  orthoCases?: readonly OrthoCase[];
 }): PatientFile {
   const { patient, today, sees } = args;
   const leftOut: string[] = [];
@@ -266,6 +275,8 @@ export function buildPatientFile(args: {
     payments.push({ date: ymd(row.date), amount: round(amount), method: normalizeMethod(row.method), by: text(row.addedBy) || text(row.receivedBy), what: text(row.serviceName) || text(row.description) });
   }
   payments.sort((a, b) => b.date.localeCompare(a.date));
+  // Ortho: its own block beside the account, from the same ledger rows the account left out.
+  const ortho = args.orthoCases && args.orthoCases.length > 0 ? patientOrthoSummaries(args.orthoCases, args.ledger, today).map(orthoAnswer) : [];
 
   // --- Insurance --------------------------------------------------------------------------------
   const payerNames = new Map<string, string>();
@@ -308,6 +319,7 @@ export function buildPatientFile(args: {
     treatmentDone,
     tooth,
     money: { charged: round(charged), paid: round(paid), owes: debts.total, credit: credit ? credit.amount : 0, payments },
+    ...(ortho.length > 0 ? { ortho } : {}),
     missing,
     lookalikes: args.otherPatients ? findLookalikes(patient, args.otherPatients) : null,
     leftOut,
@@ -344,6 +356,7 @@ export function patientFileDigest(f: PatientFile, maxLines = 8) {
       payments: list(f.money.payments),
       note: "chargedToPatient leaves out the part an insurer still has to pay. owes = chargedToPatient minus paid.",
     },
+    ...(f.ortho ? { ortho: orthoAnswerBlock(f.ortho) } : {}),
     missingFromFile: f.missing.length > 0 ? f.missing : "Nothing missing",
     ...(f.lookalikes ? { possibleDuplicates: f.lookalikes.length > 0 ? f.lookalikes : "No other file has this name or phone" } : {}),
     ...(f.leftOut.length > 0 ? { notShownToThisPerson: f.leftOut, notShownRule: "Say plainly that this part is not on their screens. Do not try to read it another way." } : {}),
@@ -381,6 +394,23 @@ export function patientFilePdfSections(f: PatientFile, isAr: boolean, maxRows = 
       ],
     },
   ];
+  for (const o of f.ortho || []) {
+    const status = o.status === "active" ? t("Active", "شغالة") : o.status === "finished" ? t("Finished", "خلصت") : t("Stopped", "اتوقفت");
+    sections.push({
+      heading: t("Ortho plan (monthly instalments, apart from the account)", "خطة التقويم (أقساط شهرية، منفصلة عن الحساب)"),
+      columns: ["", t("EGP", "ج.م")],
+      rows: [
+        [t("Orthodontist", "دكتور التقويم"), o.doctorName || "—"],
+        [t("Status", "الحالة"), status],
+        [t("Case total", "إجمالي الحالة"), money(o.total)],
+        [t("Paid so far", "اتدفع لحد دلوقتي"), money(o.paid)],
+        [t("Left on the plan", "الباقي على الخطة"), money(o.remaining)],
+        ...(o.nextDue ? [[t("Next instalment", "القسط الجاي"), `${money(o.nextDue.amount)} — ${o.nextDue.date}`]] : []),
+        ...(o.late ? [[t(`Late (${o.late.count} instalments)`, `متأخر (${o.late.count} قسط)`), money(o.late.amount)]] : []),
+        ...(o.lastPayment ? [[t("Last ortho payment", "آخر دفعة تقويم"), `${money(o.lastPayment.amount)} — ${o.lastPayment.date}`]] : []),
+      ],
+    });
+  }
   const treatmentRows = (lines: TreatmentLine[]) => lines.slice(0, maxRows).map((l) => [l.date, l.procedure, l.tooth, l.dentist, l.status, money(l.cost)]);
   const treatmentColumns = [t("Date", "التاريخ"), t("Treatment", "العلاج"), t("Tooth", "السن"), t("Dentist", "الطبيب"), t("Status", "الحالة"), t("EGP", "ج.م")];
   if (f.treatmentLeft.length > 0) sections.push({ heading: t("Treatment still left", "العلاج المتبقي"), columns: treatmentColumns, rows: treatmentRows(f.treatmentLeft) });

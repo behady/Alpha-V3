@@ -17,6 +17,7 @@ import { buildMoneyDay, type MoneyDay } from "./cashAnswer";
 import { buildDebts, type DebtFilter, type Debts } from "./debts";
 import { paymentChanges, type PaymentChange } from "./paymentChanges";
 import { buildPatientFile, matchPatients, type FileAccess, type PatientFile } from "./patientFile";
+import { patientOrthoCases } from "@/lib/ortho/patientOrthoServer";
 import { buildSchedule, type Schedule, type ScheduleFilter } from "./schedule";
 import { parseDentalLabs, LABS_SETTINGS_DOC } from "@/lib/dentalLabs";
 import { LAB_PAYMENTS_COLLECTION, type LabPayment } from "@/lib/labAccounts";
@@ -201,17 +202,27 @@ export async function findPatients(clinicId: string, query: string): Promise<Pat
  * One patient's file. Reads only that patient's own records; the whole patient list is read (three
  * fields each) only for "is this patient registered twice".
  */
-export async function answerPatientFile(args: { clinicId: string; patientId: string; today: string; sees: FileAccess; tooth?: string; duplicates?: boolean }): Promise<PatientFile | null> {
+export async function answerPatientFile(args: {
+  clinicId: string;
+  patientId: string;
+  today: string;
+  sees: FileAccess;
+  tooth?: string;
+  duplicates?: boolean;
+  /** The clinic's `orthoPlans` switch, already known to the caller. Off: `ortho_plans` is never read. */
+  orthoOn?: boolean;
+}): Promise<PatientFile | null> {
   const { clinicId, patientId, sees } = args;
   const col = (name: string) => adminClinicCollection(clinicId, name);
   const none = Promise.resolve({ docs: [] } as Snap);
 
-  const [patientSnap, apptSnap, notesSnap, ledgerSnap, othersSnap] = await Promise.all([
+  const [patientSnap, apptSnap, notesSnap, ledgerSnap, othersSnap, orthoCases] = await Promise.all([
     col("patients").doc(patientId).get(),
     sees.appointments ? col("appointments").where("patientId", "==", patientId).get() : none,
     sees.clinical ? col("clinical_notes").where("patientId", "==", patientId).get() : none,
     col("ledger").where("patientId", "==", patientId).get(),
     args.duplicates ? col("patients").select("name", "phone", "fileId").get() : none,
+    patientOrthoCases(clinicId, patientId, args.orthoOn === true),
   ]);
   if (!patientSnap.exists) return null;
 
@@ -224,6 +235,7 @@ export async function answerPatientFile(args: { clinicId: string; patientId: str
     sees,
     tooth: args.tooth,
     ...(args.duplicates ? { otherPatients: rows(othersSnap as Snap) } : {}),
+    ...(orthoCases.length > 0 ? { orthoCases } : {}),
   });
 }
 

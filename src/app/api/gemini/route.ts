@@ -2,6 +2,8 @@ import { reportServerError } from "@/lib/server/reportError";
 // src/app/api/gemini/route.ts
 import { NextResponse } from "next/server";
 import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
+import { orthoAnswer, orthoAnswerBlock, patientOrthoSummaries } from "@/lib/ortho/patientSummary";
+import { patientOrthoCases } from "@/lib/ortho/patientOrthoServer";
 import { SchemaType } from "@google/generative-ai";
 import { saraGenAI, saraModelMode } from "@/lib/sara/saraModel";
 import { FieldValue } from "firebase-admin/firestore";
@@ -2383,13 +2385,20 @@ ${replyLanguage}`;
                      : "patientId is required — locate the patient with find_patient first.",
                 };
              } else {
-                const [patientSnap, ledgerSnap, notesSnap] = await Promise.all([
+                const [patientSnap, ledgerSnap, notesSnap, orthoCases] = await Promise.all([
                    adminClinicDoc(clinicId, "patients", auditPatientId).get(),
                    adminClinicCollection(clinicId, "ledger").where("patientId", "==", auditPatientId).get(),
                    adminClinicCollection(clinicId, "clinical_notes").where("patientId", "==", auditPatientId).get(),
+                   // Only with the ortho add-on on; off, ortho_plans is never read.
+                   patientOrthoCases(clinicId, auditPatientId, hasFeature(clinicRecord, "orthoPlans")),
                 ]);
+                const allRows = ledgerSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
                 // Ortho rows belong to the ortho case, as on the Finance tab: neither listed nor counted.
-                const rows = withoutOrthoRows(ledgerSnap.docs.map((d: any) => ({ id: d.id, ...d.data() })));
+                const rows = withoutOrthoRows(allRows);
+                // The ortho case, as its own block beside the account (never inside screenMath).
+                const orthoCasesAnswer = orthoCases.length > 0
+                   ? patientOrthoSummaries(orthoCases, allRows, ymdInTimeZone(clinicTimeZone())).map(orthoAnswer)
+                   : [];
                 const notes = notesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
                 const num = (v: any) => Number(v ?? 0) || 0;
 
@@ -2503,6 +2512,7 @@ ${replyLanguage}`;
                    counts: { ledgerRows: rows.length, procedures: procedures.length, payments: payments.length, clinicalNotes: notes.length },
                    findings: findings.slice(0, 40),
                    findingsTruncated: findings.length > 40 ? findings.length - 40 : 0,
+                   ...(orthoCasesAnswer.length > 0 ? { ortho: orthoAnswerBlock(orthoCasesAnswer) } : {}),
                    note: "Explain these findings in plain language, quoting the screenMath totals as-is. Do not recompute or estimate anything yourself. If findings is empty, the records are internally consistent — explain the formula instead.",
                 };
              }
@@ -2710,6 +2720,7 @@ ${replyLanguage}`;
                    sees: { appointments: mayAppointments, clinical: mayClinical },
                    tooth: String((call.args as any).tooth || "").trim() || undefined,
                    duplicates: (call.args as any).duplicates === true,
+                   orthoOn: hasFeature(clinicRecord, "orthoPlans"),
                 });
                 if (!file) {
                    toolResult = { success: false, error: "No patient with that id exists in this clinic. Use find_patient." };
