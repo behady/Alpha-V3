@@ -71,7 +71,8 @@ export function TakePaymentPanel({ c, remaining, suggested, doctor, ar, onPaid, 
             <input type="number" inputMode="decimal" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} autoFocus />
           </Field>
           <Field label={ar ? "التاريخ" : "Date"}>
-            <input type="date" min={c.startDate} max={today} value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} />
+            {/* A case may start on a later day and take money before it (owner, 2026-12-09); the server holds the exact earliest day. */}
+            <input type="date" min={c.startDate <= today ? c.startDate : undefined} max={today} value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} />
           </Field>
         </div>
         <div>
@@ -245,13 +246,15 @@ export function MoveDoctorPanel({ c, doctors, ar, onDone, onCancel }: { c: Ortho
   const [date, setDate] = useState(today);
   const [busy, setBusy] = useState(false);
   const chosen = doctors.find((d) => d.id === doctorId);
+  // Not started yet: the new orthodontist takes the case from its start, in place of the first one.
+  const notStarted = c.startDate > today;
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!doctorId) return showToast(ar ? "اختار أخصائي التقويم." : "Choose the orthodontist.", "error");
     setBusy(true);
     try {
-      await moveOrthoDoctor(c.id, doctorId, date);
+      await moveOrthoDoctor(c.id, doctorId, notStarted ? undefined : date);
       showToast(ar ? "الحالة اتنقلت" : "Case moved", "success");
       onDone();
     } catch (err) {
@@ -276,9 +279,15 @@ export function MoveDoctorPanel({ c, doctors, ar, onDone, onCancel }: { c: Ortho
               {others.map((d) => <option key={d.id} value={d.id}>{d.name || d.id}</option>)}
             </select>
           </Field>
-          <Field label={ar ? "من تاريخ" : "From"} hint={ar ? `من ${fmtDay(earliest, ar)} لحد النهارده` : `${fmtDay(earliest, ar)} to today`}>
-            <input type="date" min={earliest} max={today} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
-          </Field>
+          {notStarted ? (
+            <p className="self-end rounded-xl border border-line bg-surface px-4 py-3 text-[15px] font-bold text-ink">
+              {ar ? `الحالة لسه مبدأتش: الأخصائي الجديد هياخدها من البداية (${fmtDay(c.startDate, ar)}).` : `The case has not started: the new orthodontist takes it from the start (${fmtDay(c.startDate, ar)}).`}
+            </p>
+          ) : (
+            <Field label={ar ? "من تاريخ" : "From"} hint={ar ? `من ${fmtDay(earliest, ar)} لحد النهارده` : `${fmtDay(earliest, ar)} to today`}>
+              <input type="date" min={earliest} max={today} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+            </Field>
+          )}
         </div>
         {chosen && !chosen.hasOrthoPay && <NoOrthoPayNote name={chosen.name} ar={ar} />}
         <div className="flex flex-wrap items-center gap-3">
@@ -340,7 +349,8 @@ export function EditPaymentPanel({ c, payment, method: oldMethod, maxAmount, ar,
             <input type="number" inputMode="decimal" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} autoFocus />
           </Field>
           <Field label={ar ? "التاريخ" : "Date"}>
-            <input type="date" min={c.startDate} max={today} value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} />
+            {/* A payment taken before a later start keeps its own day as a valid choice; the server holds the exact earliest day. */}
+            <input type="date" min={c.startDate <= today ? (payment.date < c.startDate ? payment.date : c.startDate) : undefined} max={today} value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} />
           </Field>
         </div>
         <div>
