@@ -471,7 +471,23 @@ export type LabCaseEvent = {
   at: string;
   by?: string;
   note?: string;
+  /** W9: set by a fit treatment, not by a person's click. Stored without words (see labEventNote). */
+  auto?: true;
+  /** W9: the treatment's service that fitted it, on an automatic event. */
+  service?: string;
 };
+
+/**
+ * What an event says, in the reader's language. An automatic Fitted event (W9) is stored without
+ * words; every older event shows its own `note` exactly as before ("" when it has none).
+ */
+export function labEventNote(e: Pick<LabCaseEvent, "note" | "auto" | "service">, language: "en" | "ar"): string {
+  if (e.auto === true) {
+    const head = language === "ar" ? "اتركّبت تلقائياً" : "Fitted automatically";
+    return e.service ? `${head} — ${e.service}` : head;
+  }
+  return e.note || "";
+}
 
 /** A bridge's kind (W9). Shown only on a bridge; an order without one shows nothing. */
 export type LabBridgeKind = "normal" | "cantilever" | "implant" | "maryland";
@@ -1217,6 +1233,8 @@ export function toLabCase(id: string, data: Record<string, unknown>): LabCase {
           at: str(e.at),
           ...(str(e.by) ? { by: str(e.by) } : {}),
           ...(str(e.note) ? { note: str(e.note) } : {}),
+          ...(e.auto === true ? { auto: true as const } : {}),
+          ...(str(e.service) ? { service: str(e.service) } : {}),
         }))
     : [];
 

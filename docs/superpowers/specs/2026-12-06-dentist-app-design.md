@@ -293,9 +293,13 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   state, writes the words itself and sends once (`alert_marks`).
 - Fitted by itself: service tick `fitsLab` ("Fits a lab case (cementation / fit)"), nothing ticked, an old
   service gains no field unless ticked. A newly Completed treatment (create, completing edit, status action)
-  with a ticked service fits the same patient's `back` cases on a shared tooth: one event
-  `Fitted with <service>`, `fittedAt` if missing, re-checked in a transaction (`src/lib/server/labAutoFit.ts`).
-  Best-effort: never fails or changes the save's answer.
+  with a ticked service fits the same patient's `back` cases on a shared tooth: per tooth only the case
+  received most recently, never an original that was remade (another case's `remakeOfId`), and only one
+  received within 90 days before the treatment's date (`autoFitPicks`); older ones are left for a person.
+  One event `{status: fitted, auto: true, service}` (no stored sentence; `labEventNote` says "Fitted
+  automatically — <service>" / "اتركّبت تلقائياً — <service>", old events unchanged; no website screen lists
+  events today, the app does), `fittedAt` = the treatment's date if missing, re-checked in a transaction
+  (`src/lib/server/labAutoFit.ts`). Best-effort: never fails or changes the save's answer.
 - AI connector: `discount_requests` and `call_reminders` are server-only (`MCP_SERVER_ONLY_COLLECTIONS`).
 - No rules change. CI now runs `test:lab`. New suites: `test:lab-ui`, `test:raise-lab-desk-route`,
   `test:lab-autofit-route` (emulator).

@@ -1539,3 +1539,19 @@ import { autoFitPicks, receivedDayOf } from "../src/lib/labCases.ts";
   assert.deepEqual(ids(autoFitPicks([c("x", [16], "2026-12-20")], new Set(), [16], day)), [], "came back after the treatment's day");
 }
 console.log("✓ W9 review: a fitting fits only the newest case back on that tooth, never a remade original, within 90 days");
+
+// ── W9 review: an automatic Fitted event is stored without words, and said in the reader's language ──
+import { labEventNote } from "../src/lib/labCases.ts";
+{
+  const auto = toLabCase("e", { events: [{ status: "fitted", at: "2026-12-09T10:00:00.000Z", by: "Hagar", auto: true, service: "Crown cementation" }] }).events[0];
+  assert.deepEqual(auto, { status: "fitted", at: "2026-12-09T10:00:00.000Z", by: "Hagar", auto: true, service: "Crown cementation" });
+  assert.equal(labEventNote(auto, "en"), "Fitted automatically — Crown cementation");
+  assert.equal(labEventNote(auto, "ar"), "اتركّبت تلقائياً — Crown cementation");
+  // Old events read and render exactly as before.
+  const old = toLabCase("e", { events: [{ status: "cancelled", at: "x", by: "Hagar", note: "Treatment deleted" }, { status: "back", at: "y" }] }).events;
+  assert.deepEqual(old, [{ status: "cancelled", at: "x", by: "Hagar", note: "Treatment deleted" }, { status: "back", at: "y" }]);
+  assert.equal(labEventNote(old[0], "ar"), "Treatment deleted");
+  assert.equal(labEventNote(old[1], "en"), "");
+  assert.ok(!("auto" in toLabCase("e", { events: [{ status: "fitted", at: "z", auto: "yes" }] }).events[0]), "only a real true");
+}
+console.log("✓ W9 review: automatic Fitted events, old events unchanged");

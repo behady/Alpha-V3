@@ -4,7 +4,8 @@
  * When a treatment is newly Completed and one of its services carries the owner's tick `fitsLab`
  * ("Fits a lab case (cementation / fit)"), the patient's lab cases that are back at the clinic and
  * share a tooth with that treatment are marked Fitted, exactly as the Lab page's button would:
- * one appended event and `fittedAt` if it was never set. Nothing else on the case is written.
+ * one appended event (`auto: true` + the service) and `fittedAt` (the treatment's own day) if it
+ * was never set. Nothing else on the case is written.
  *
  * Narrow on purpose: no service is ticked by default, only the same patient, only status `back`
  * (re-checked inside each case's own transaction, so a second save finds it already fitted and
@@ -79,8 +80,10 @@ export async function fitLabCasesForNote(clinicId: string, note: AutoFitNote, by
       const events = Array.isArray(data.events) ? data.events : [];
       txn.update(doc.ref, {
         status: "fitted",
-        events: [...events, { status: "fitted", at, ...(by.name ? { by: by.name } : {}), note: `Fitted with ${serviceName}` }],
-        ...(data.fittedAt ? {} : { fittedAt: ymdInTimeZone(clinicTimeZone()) }),
+        // No English sentence: `auto` + the service, said in the reader's language (labEventNote).
+        events: [...events, { status: "fitted", at, ...(by.name ? { by: by.name } : {}), auto: true, service: serviceName }],
+        // The day the treatment was done, not the day it was typed up.
+        ...(data.fittedAt ? {} : { fittedAt: day }),
         updatedAt: at,
       });
       return true;
