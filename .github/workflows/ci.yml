@@ -118,6 +118,8 @@ jobs:
         run: npm run --silent test:lab
       - name: Lab desk on the website (W9 change requests, shade photo, desk orders; source pins)
         run: npm run --silent test:lab-ui
+      - name: Price list visits and wait per treatment (plan builder part 7; old services get no new keys)
+        run: npm run --silent test:service-visits
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection

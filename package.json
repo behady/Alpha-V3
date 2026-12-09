@@ -312,6 +312,7 @@
     "test:leadinterest": "node tests/leadInterest.test.mjs",
     "test:lab": "npx tsx tests/labCases.test.mjs",
     "test:lab-ui": "npx tsx tests/labDeskUi.test.mts",
+    "test:service-visits": "npx tsx tests/serviceVisitsFields.test.mts",
     "test:receipt": "npx tsx tests/receipt.test.mts",
     "test:receipt-numbers": "npx tsx tests/receiptNumbers.test.mts",
     "test:receipt-voucher": "npx tsx tests/receiptVoucher.test.mts",
