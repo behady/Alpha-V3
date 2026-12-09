@@ -32,9 +32,13 @@ import { isFullAccessRole } from "@/lib/permissions";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { orthoPaymentOrder, orthoState } from "@/lib/ortho/schedule";
 import { orthoShare, readOrthoPay } from "@/lib/ortho/share";
-import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_PAYMENT_CATEGORY } from "@/lib/ortho/workRows";
+import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
 import { finishedCaseNowOwes, orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
-import type { OrthoPayment } from "@/lib/ortho/types";
+import type { OrthoPayment, OrthoStopEnding } from "@/lib/ortho/types";
+import { logActivityServer } from "@/lib/server/systemLog";
+import { SETTLEMENTS_COLLECTION } from "@/lib/staffSettlement";
+import { setNewSettlement } from "@/lib/server/staffSettlementWrite";
+import { restampStaffSettlementsFor } from "@/lib/server/staffSettlementSync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -180,6 +184,8 @@ async function startCase(clinicId: string, actor: Actor, body: Body) {
   const wrong = planError(plan);
   if (wrong) throw badInput(wrong);
   const startDate = plan.startDate as string;
+  // R21: a case starts today or earlier; a later start would put money before the case exists.
+  if (startDate > clinicToday()) throw badInput("A case can't start after today. / مينفعش الحالة تبدأ بتاريخ بعد النهارده.");
 
   const patientSnap = await adminClinicDoc(clinicId, "patients", patientId).get();
   if (!patientSnap.exists) throw refuse(404, "NO_PATIENT", "That patient no longer exists. / المريض ده مش موجود.");
@@ -606,6 +612,165 @@ async function finishCase(clinicId: string, actor: Actor, body: Body) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// stop-case
+// ---------------------------------------------------------------------------------------------
+
+const STOP_ENDINGS: readonly OrthoStopEnding[] = ["keepOwed", "writeOff", "finalAmount", "refund"];
+
+/**
+ * The orthodontist's share to take back on a refund, per orthodontist: the refund comes off the
+ * latest payments first (the last one it reaches only in part), and on each it takes back the share
+ * that payment paid in the same proportion. A moved case can split it between orthodontists.
+ */
+function shareToTakeBack(rows: readonly Record<string, unknown>[], payments: readonly OrthoPayment[], refundAmount: number): Map<string, number> {
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  const out = new Map<string, number>();
+  let left = refundAmount;
+  for (const p of [...payments].sort(orthoPaymentOrder).reverse()) {
+    if (left <= EPS) break;
+    const r = byId.get(p.id);
+    const paid = p.amount;
+    if (!r || paid <= 0) continue;
+    const part = Math.min(left, paid);
+    left = money(left - part);
+    const doctorId = typeof r.doctorId === "string" ? r.doctorId : "";
+    const share = Number(r.doctorCommissionAmount) || 0;
+    if (!doctorId || share <= 0) continue;
+    out.set(doctorId, (out.get(doctorId) || 0) + (share * part) / paid);
+  }
+  for (const [id, v] of out) out.set(id, money(v));
+  return out;
+}
+
+async function stopCase(clinicId: string, actor: Actor, body: Body) {
+  const caseId = String(body.caseId || "").trim();
+  const ending = body.ending as OrthoStopEnding;
+  if (!STOP_ENDINGS.includes(ending)) throw badInput("Choose how the case ends. / اختار الحالة هتتقفل إزاي.");
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+  const finalAmount = ending === "finalAmount" ? money(num(body.finalAmount)) : NaN;
+  if (ending === "finalAmount" && (!Number.isFinite(finalAmount) || finalAmount < 0)) {
+    throw badInput("Enter the final amount, zero or more. / اكتب المبلغ النهائي، صفر أو أكتر.");
+  }
+  const refundAmount = ending === "refund" ? money(num(body.refundAmount)) : NaN;
+  if (ending === "refund" && (!Number.isFinite(refundAmount) || refundAmount < 0.01)) {
+    throw badInput("Enter a refund greater than zero. / اكتب مبلغ مرتجع أكبر من صفر.");
+  }
+  const refundMethod = typeof body.refundMethod === "string" && body.refundMethod.trim() ? body.refundMethod.trim().slice(0, 40) : "Cash";
+  const takeBackShare = ending === "refund" && body.takeBackShare === true;
+  const today = clinicToday();
+
+  const { data: caseData, gate } = await caseForGate(clinicId, actor, caseId);
+  if (!gate.ok) return gate.response;
+  // A refund is cash leaving a branch: the branch on screen, else the case's own, as with a payment.
+  const branch = await assertBranchAllowed({
+    clinicId, uid: actor.uid, role: actor.role, branchId: body.branchId,
+    fallback: async (branches) =>
+      typeof caseData.branchId === "string" && branches.some((b) => b.id === caseData.branchId)
+        ? caseData.branchId
+        : automaticBranch(clinicId, branches, { patientId: typeof caseData.patientId === "string" ? caseData.patientId : null }),
+  });
+  if (!branch.ok) return branch.response;
+  const actorName = actor.name.trim() || "Staff";
+
+  const result = await adminDb().runTransaction(async (txn) => {
+    // ---- reads ----
+    const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
+    const snap = await txn.get(caseRef);
+    if (!snap.exists) throw NOT_FOUND();
+    const before = snap.data() || {};
+    const c = orthoCaseFromDoc(caseId, before);
+    if (c.status !== "active") throw refuse(409, "CASE_CLOSED", "Only an active case can be stopped. / الحالة الشغّالة بس هي اللي تتوقّف.");
+    if (ending === "finalAmount" && finalAmount < c.openingPaid - EPS) {
+      throw badInput(`The final amount can't be less than the ${c.openingPaid} EGP paid before. / المبلغ النهائي مينفعش يبقى أقل من ${c.openingPaid} جنيه اتدفعوا قبل كده.`);
+    }
+    const caseMoney = await readCaseMoney(txn, clinicId, caseId);
+    let takeBack = new Map<string, number>();
+    const staffNames = new Map<string, string>();
+    if (ending === "refund") {
+      // Only money taken through the app can go back through it: the opening figure is not refundable.
+      const refundable = money(caseMoney.payments.reduce((a, p) => a + p.amount, 0) - caseMoney.refunds.reduce((a, p) => a + p.amount, 0));
+      if (refundAmount > refundable + EPS) {
+        throw refuse(409, "REFUND_TOO_BIG", `The refund can't be more than the ${refundable} EGP paid on this case. / المرتجع مينفعش يبقى أكتر من ${refundable} جنيه اتدفعوا على الحالة.`, { refundable });
+      }
+      if (takeBackShare) {
+        takeBack = shareToTakeBack(caseMoney.rows, caseMoney.payments, refundAmount);
+        for (const [id, amount] of takeBack) if (amount < 0.01) takeBack.delete(id);
+        for (const id of takeBack.keys()) {
+          const s = await txn.get(adminClinicDoc(clinicId, "staff", id));
+          staffNames.set(id, String((s.exists && s.get("name")) || "").trim() || "Staff");
+        }
+      }
+    }
+    const patientName = c.patientName || null;
+
+    // ---- writes ----
+    const stop: Record<string, unknown> = {
+      date: today, ending, note, by: actorName,
+      ...(ending === "finalAmount" ? { finalAmount } : {}),
+      ...(ending === "refund" ? { refundAmount } : {}),
+    };
+    const after = { status: "stopped", stop };
+    txn.update(caseRef, { ...after, ...stamp(actor) });
+
+    let refund: { id: string; row: Record<string, unknown> } | null = null;
+    if (ending === "refund") {
+      const ref = adminClinicCollection(clinicId, "ledger").doc();
+      const row: Record<string, unknown> = {
+        type: "expense",
+        category: ORTHO_REFUND_CATEGORY,
+        orthoCaseId: caseId,
+        patientId: c.patientId,
+        patientName,
+        date: today,
+        description: `Ortho refund – ${patientName || c.patientId} / مرتجع تقويم – ${patientName || c.patientId}`,
+        paid: refundAmount,
+        amount: refundAmount,
+        cost: refundAmount,
+        method: refundMethod,
+        isRecurring: false,
+        payerId: null,
+        payerName: null,
+        addedBy: actorName,
+        createdBy: actor.uid,
+        ...(branch.branchId ? { branchId: branch.branchId } : {}),
+      };
+      txn.set(ref, { ...row, createdAt: FieldValue.serverTimestamp() });
+      refund = { id: ref.id, row };
+    }
+    const deductions: { staffId: string; staffName: string; amount: number }[] = [];
+    for (const [staffId, amount] of takeBack) {
+      const staffName = staffNames.get(staffId) || "Staff";
+      setNewSettlement(txn, adminClinicCollection(clinicId, SETTLEMENTS_COLLECTION).doc(), {
+        staffId, staffName, kind: "deduction", amount, date: today,
+        note: `Ortho refund – ${patientName || c.patientId}: share of ${refundAmount} EGP taken back / مرتجع تقويم: استرجاع النسبة`,
+        method: null, ledgerId: null, branchId: branch.branchId, actor: { uid: actor.uid, name: actor.name },
+      });
+      deductions.push({ staffId, staffName, amount });
+    }
+    return { before, after, c, refund, deductions };
+  });
+
+  await recordPlanChange({
+    clinicId, actor, caseId, action: "update", via: "stop-case", before: result.before, after: result.after,
+    activity: "Ortho Case Stopped",
+    details: `${result.c.patientName || result.c.patientId}: case ${caseId} stopped (${ending}${ending === "finalAmount" ? ` ${finalAmount} EGP` : ""}${ending === "refund" ? ` ${refundAmount} EGP` : ""})${note ? ` — ${note}` : ""}`,
+  });
+  if (result.refund) {
+    await recordMoneyChange({
+      entry: { clinicId, action: "create", collection: "ledger", documentId: result.refund.id, after: result.refund.row, actor, via: "ortho:stop-case" },
+      action: "Ortho Refund Paid",
+      details: `${refundAmount} EGP refunded to ${result.c.patientName || result.c.patientId} on ortho case ${caseId}`,
+    });
+    void afterLedgerCreate(clinicId, result.refund.row, actor);
+  }
+  for (const d of result.deductions) {
+    await logActivityServer({ clinicId, user: actor, action: "Staff Deduction Recorded", details: `${d.amount} EGP held from ${d.staffName} on ${today} — ortho refund on case ${caseId}`, severity: "MEDIUM", module: "finance" });
+  }
+  await restampStaffSettlementsFor(clinicId, result.deductions.map((d) => d.staffId));
+  return NextResponse.json({ ok: true, id: caseId, refundId: result.refund?.id ?? null });
+}
+
+// ---------------------------------------------------------------------------------------------
 
 const PERMISSION_BY_ACTION: Record<string, string> = {
   "start-case": "finance.add",
@@ -615,6 +780,7 @@ const PERMISSION_BY_ACTION: Record<string, string> = {
   "take-payment": "finance.add",
   "edit-payment": "finance.edit",
   "finish-case": "finance.add",
+  "stop-case": "ortho.manage",
 };
 
 export async function POST(request: Request) {
@@ -669,6 +835,8 @@ export async function POST(request: Request) {
         return await editPayment(clinicId, actor, body);
       case "finish-case":
         return await finishCase(clinicId, actor, body);
+      case "stop-case":
+        return await stopCase(clinicId, actor, body);
       default:
         return NextResponse.json({ ok: false, error: "Unknown action." }, { status: 400 });
     }

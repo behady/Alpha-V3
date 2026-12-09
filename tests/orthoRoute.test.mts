@@ -66,6 +66,7 @@ const orthoRoute = await import("../src/app/api/ortho/route");
 const ledgerRoute = await import("../src/app/api/finance/ledger/route");
 const { groupOrthoPayments } = await import("../src/lib/ortho/workRows");
 const { orthoState } = await import("../src/lib/ortho/schedule");
+const { clinicTimeZone, ymdInTimeZone } = await import("../src/lib/clinicDate");
 
 const db = adminDb();
 const clinic = db.collection("clinics").doc(CLINIC);
@@ -134,6 +135,8 @@ await clinic.collection("staff").doc("ortho1").set({ name: "Dr Ortho One", role:
 await clinic.collection("staff").doc("ortho2").set({ name: "Dr Ortho Two", role: "Dentist" });
 await clinic.collection("patients").doc("P1").set({ name: "Ortho Patient" });
 await clinic.collection("patients").doc("P2").set({ name: "Second Patient" });
+await clinic.collection("staff").doc("ortho3").set({ name: "Dr Ortho Three", role: "Dentist", orthoPay: { mode: "percent", pct: 50 } });
+for (const p of ["P3", "P4", "P5", "P6", "P7", "P8"]) await clinic.collection("patients").doc(p).set({ name: `Patient ${p}` });
 await offClinic.collection("patients").doc("P1").set({ name: "Off Patient" });
 await offClinic.collection("staff").doc("ortho1").set({ name: "Dr Off", role: "Dentist" });
 
@@ -164,6 +167,7 @@ let caseId = "";
   await bad("due day 0", { dueDay: 0 });
   await bad("an opening figure above the total", { openingPaid: 30001 });
   await bad("a start date that is not a date", { startDate: "2026-02-30" });
+  await bad("a start date after today (R21)", { startDate: "2099-01-01" });
   await bad("a doctor not on the staff", { doctorId: "nobody" });
   await bad("a total typed as text", { total: "abc" });
   await bad("a down payment typed as text", { downPayment: "abc" });
@@ -362,10 +366,127 @@ console.log("finishing a case");
   check("with the first case finished, the patient may start another", fresh.status === 200, fresh);
 }
 
+console.log("stopping a case");
+const settlements = clinic.collection("staff_settlements");
+const TODAY = ymdInTimeZone(clinicTimeZone());
+/** Starts a case for `patientId` and takes the payments given (date, amount), as the desk would. */
+async function caseWith(patientId: string, extra: Json, payments: [string, number][]) {
+  const s = await ortho(DESK, "start-case", { ...START, patientId, ...extra });
+  const ids: string[] = [];
+  for (const [date, amount] of payments) {
+    const p = await ortho(DESK, "take-payment", { caseId: s.json.id, amount, date, branchId: "hel" });
+    ids.push(p.json.id);
+  }
+  return { id: s.json.id as string, paymentIds: ids };
+}
+{
+  const r21 = await ortho(DESK, "start-case", { ...START, patientId: "P3", startDate: "2099-01-01" });
+  check("R21: a case starting after today is a 400 with an English / Arabic sentence", r21.status === 400 && /after today/.test(r21.json.error) && /[؀-ۿ]/.test(r21.json.error), r21);
+
+  const finished = await ortho(MANAGER, "stop-case", { caseId, ending: "writeOff", note: "x" });
+  check("stopping a finished case is a 409 CASE_CLOSED", finished.status === 409 && finished.json.reason === "CASE_CLOSED", finished);
+  check("the finished case is untouched", (await plan(caseId))?.status === "finished" && !(await plan(caseId))?.stop);
+
+  // keepOwed
+  const keep = await caseWith("P3", {}, [["2026-11-01", 1000]]);
+  const denied = await ortho(DESK, "stop-case", { caseId: keep.id, ending: "keepOwed", note: "moved away" });
+  check("a user without ortho.manage stopping a case is a 403", denied.status === 403, denied);
+  const badEnding = await ortho(MANAGER, "stop-case", { caseId: keep.id, ending: "vanish", note: "" });
+  check("an unknown ending is a 400", badEnding.status === 400, badEnding);
+  check("neither stopped it", (await plan(keep.id))?.status === "active");
+  const k = await ortho(MANAGER, "stop-case", { caseId: keep.id, ending: "keepOwed", note: "moved away", refundAmount: 500 });
+  check("keepOwed is a 200", k.status === 200 && k.json.ok === true, k);
+  const kd = await plan(keep.id);
+  check("the case is stopped with stop {date today, keepOwed, note, by}", kd?.status === "stopped" && kd?.stop?.date === TODAY && kd?.stop?.ending === "keepOwed" && kd?.stop?.note === "moved away" && kd?.stop?.by === "Manager Tester", kd);
+  check("keepOwed stores no final or refund amount", !("finalAmount" in (kd?.stop || {})) && !("refundAmount" in (kd?.stop || {})), kd?.stop);
+  check("keepOwed writes no ledger row", (await ledger.where("orthoCaseId", "==", keep.id).get()).size === 1);
+  const twice = await ortho(MANAGER, "stop-case", { caseId: keep.id, ending: "writeOff", note: "" });
+  check("stopping a stopped case is a 409 CASE_CLOSED", twice.status === 409 && twice.json.reason === "CASE_CLOSED", twice);
+  const keepAudit = await clinic.collection("ledger_audit").where("documentId", "==", keep.id).get();
+  check("the stop is in the audit", keepAudit.docs.some((d) => d.data().via === "ortho:stop-case"), keepAudit.docs.map((d) => d.data().via));
+
+  // writeOff
+  const off = await caseWith("P4", { startDate: "2026-08-01" }, []);
+  check("before the stop the case has late instalments", (await stateOf(off.id)).lateCount > 0);
+  const w = await ortho(MANAGER, "stop-case", { caseId: off.id, ending: "writeOff", note: "gave up" });
+  const wd = await plan(off.id);
+  check("writeOff is a 200 and sets the stop", w.status === 200 && wd?.status === "stopped" && wd?.stop?.ending === "writeOff" && wd?.stop?.date === TODAY, [w, wd]);
+  const ws = await stateOf(off.id);
+  check("after writeOff, lateCount is 0 and nothing is owed", ws.lateCount === 0 && ws.remaining === 0, ws);
+
+  // finalAmount
+  const fin = await caseWith("P5", { openingPaid: 2000 }, [["2026-11-01", 1000]]);
+  for (const [label, extra] of [
+    ["no final amount", {}],
+    ["a final amount typed as text", { finalAmount: "abc" }],
+    ["a negative final amount", { finalAmount: -1 }],
+    ["a final amount below the 2000 paid before the app", { finalAmount: 1999 }],
+  ] as [string, Json][]) {
+    const r = await ortho(MANAGER, "stop-case", { caseId: fin.id, ending: "finalAmount", note: "", ...extra });
+    check(`finalAmount with ${label} is a 400`, r.status === 400, r);
+  }
+  check("none of those stopped it", (await plan(fin.id))?.status === "active");
+  const f = await ortho(MANAGER, "stop-case", { caseId: fin.id, ending: "finalAmount", finalAmount: 5000, note: "agreed" });
+  const fd = await plan(fin.id);
+  check("finalAmount 5000 is a 200 and stores it on the stop", f.status === 200 && fd?.status === "stopped" && fd?.stop?.ending === "finalAmount" && fd?.stop?.finalAmount === 5000, [f, fd?.stop]);
+  check("the patient now owes 5000 − 3000 paid = 2000", (await stateOf(fin.id)).remaining === 2000);
+
+  // refund with the share taken back. ortho1 is 40%: 3000 → 1200, 2000 → 800.
+  const ref = await caseWith("P6", { openingPaid: 1000 }, [["2026-11-01", 3000], ["2026-12-01", 2000]]);
+  const settleBefore = (await settlements.get()).size;
+  const tooBig = await ortho(MANAGER, "stop-case", { caseId: ref.id, ending: "refund", refundAmount: 5500, takeBackShare: true, note: "" });
+  check("refunding more than the 5000 paid through the app is a 409 REFUND_TOO_BIG (the opening 1000 is not refundable)", tooBig.status === 409 && tooBig.json.reason === "REFUND_TOO_BIG", tooBig);
+  const zero = await ortho(MANAGER, "stop-case", { caseId: ref.id, ending: "refund", refundAmount: 0, note: "" });
+  check("a refund of 0 is a 400", zero.status === 400, zero);
+  const none = await ortho(MANAGER, "stop-case", { caseId: ref.id, ending: "refund", note: "" });
+  check("a refund with no amount is a 400", none.status === 400, none);
+  check("none of those wrote anything", (await plan(ref.id))?.status === "active" && (await ledger.where("orthoCaseId", "==", ref.id).get()).size === 2 && (await settlements.get()).size === settleBefore);
+
+  const rf = await ortho(MANAGER, "stop-case", { caseId: ref.id, ending: "refund", refundAmount: 2500, takeBackShare: true, note: "unhappy" });
+  check("a 2500 refund with the share taken back is a 200", rf.status === 200, rf);
+  const rd = await plan(ref.id);
+  check("the stop is a refund of 2500", rd?.status === "stopped" && rd?.stop?.ending === "refund" && rd?.stop?.refundAmount === 2500 && rd?.stop?.date === TODAY, rd?.stop);
+  const refundRows = (await ledger.where("orthoCaseId", "==", ref.id).where("category", "==", "Ortho Refund").get()).docs.map((d) => ({ id: d.id, ...d.data() })) as Json[];
+  const e = refundRows[0];
+  check("one refund row is written", refundRows.length === 1, refundRows);
+  check("it is an expense of 2500 (paid = amount = cost)", e?.type === "expense" && e?.paid === 2500 && e?.amount === 2500 && e?.cost === 2500, e);
+  check("it names the case, the patient, the method, today and the branch", e?.orthoCaseId === ref.id && e?.patientId === "P6" && e?.patientName === "Patient P6" && e?.method === "Cash" && e?.date === TODAY && e?.branchId === "hel", e);
+  check("it records who wrote it and when", e?.createdBy === MANAGER && e?.addedBy === "Manager Tester" && !!e?.createdAt && typeof e?.description === "string", e);
+  const refundAudit = await clinic.collection("ledger_audit").where("documentId", "==", e?.id).get();
+  check("the refund row is in the ledger audit", refundAudit.size === 1 && refundAudit.docs[0].data().via === "ortho:stop-case", refundAudit.docs.map((d) => d.data().via));
+  // Newest first: all of the 2000 (800) + 500 of the 3000 (1200 × 500/3000 = 200) = 1000.
+  const ded = (await settlements.where("staffId", "==", "ortho1").get()).docs.map((d) => d.data()) as Json[];
+  check("one deduction for ortho1 of 1000", ded.length === 1 && ded[0].kind === "deduction" && ded[0].amount === 1000, ded);
+  check("written as the settlements route writes one", ded[0]?.staffName === "Dr Ortho One" && ded[0]?.date === TODAY && ded[0]?.method === null && ded[0]?.ledgerId === null && ded[0]?.branchId === "hel" && ded[0]?.createdByUid === MANAGER && ded[0]?.createdByName === "Manager Tester" && !!ded[0]?.createdAt && typeof ded[0]?.note === "string", ded[0]);
+  const rs = await stateOf(ref.id);
+  check("after the refund nothing is owed", rs.remaining === 0 && rs.lateCount === 0, rs);
+
+  // refund without taking the share back
+  const plainRefund = await caseWith("P7", {}, [["2026-11-01", 1000]]);
+  const before7 = (await settlements.get()).size;
+  const pr = await ortho(MANAGER, "stop-case", { caseId: plainRefund.id, ending: "refund", refundAmount: 400, refundMethod: "InstaPay", note: "" });
+  const pe = (await ledger.where("orthoCaseId", "==", plainRefund.id).where("category", "==", "Ortho Refund").get()).docs.map((d) => d.data());
+  check("a refund without takeBackShare is a 200 with its expense row and method", pr.status === 200 && pe.length === 1 && pe[0].paid === 400 && pe[0].method === "InstaPay", [pr, pe]);
+  check("and writes no settlement", (await settlements.get()).size === before7);
+
+  // A moved case: each orthodontist gives back the share on their own payments.
+  const moved = await caseWith("P8", {}, [["2026-11-02", 1000]]); // ortho1, 40% → 400
+  await ortho(MANAGER, "move-doctor", { caseId: moved.id, doctorId: "ortho3", date: "2026-11-15" });
+  const p3 = await ortho(DESK, "take-payment", { caseId: moved.id, amount: 1000, date: "2026-11-20", branchId: "hel" }); // ortho3, 50% → 500
+  check("the payment after the move is ortho3's, 500 share", (await row(p3.json.id))?.doctorId === "ortho3" && (await row(p3.json.id))?.doctorCommissionAmount === 500);
+  const o1Before = (await settlements.where("staffId", "==", "ortho1").get()).size;
+  const mr = await ortho(MANAGER, "stop-case", { caseId: moved.id, ending: "refund", refundAmount: 1500, takeBackShare: true, note: "" });
+  check("refunding 1500 of a moved case is a 200", mr.status === 200, mr);
+  const o3 = (await settlements.where("staffId", "==", "ortho3").get()).docs.map((d) => d.data());
+  const o1 = (await settlements.where("staffId", "==", "ortho1").get()).docs.map((d) => d.data()).filter((s) => s.note?.includes("Patient P8"));
+  check("ortho3 gives back all of his 500", o3.length === 1 && o3[0].amount === 500 && o3[0].kind === "deduction", o3);
+  check("ortho1 gives back 40% of the other 500 = 200", o1.length === 1 && o1[0].amount === 200 && (await settlements.where("staffId", "==", "ortho1").get()).size === o1Before + 1, o1);
+}
+
 console.log("the activity log");
 {
   const logs = (await clinic.collection("system_logs").get()).docs.map((d) => String(d.data().action));
-  for (const action of ["Ortho Case Started", "Ortho Payment Received", "Ortho Lab Bill Added", "Ortho Payment Edited", "Ortho Plan Changed", "Ortho Doctor Moved", "Ortho Case Finished", "Ortho Case Reopened"]) {
+  for (const action of ["Ortho Case Started", "Ortho Payment Received", "Ortho Lab Bill Added", "Ortho Payment Edited", "Ortho Plan Changed", "Ortho Doctor Moved", "Ortho Case Finished", "Ortho Case Reopened", "Ortho Case Stopped", "Ortho Refund Paid", "Staff Deduction Recorded"]) {
     check(`"${action}" is logged`, logs.includes(action), logs);
   }
 }

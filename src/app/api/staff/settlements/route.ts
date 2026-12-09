@@ -27,6 +27,7 @@ import { recordMoneyChange } from "@/lib/server/ledgerAudit";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { isSettlementKind, SETTLEMENTS_COLLECTION } from "@/lib/staffSettlement";
 import { restampStaffSettlements } from "@/lib/server/staffSettlementSync";
+import { setNewSettlement } from "@/lib/server/staffSettlementWrite";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -149,7 +150,7 @@ async function create(args: { clinicId: string; actor: Actor; body: Record<strin
   const row = ledgerRef ? payoutRow({ staffId, staffName, settlementId: settlementRef.id, amount, date, note, method, actor, branchId: branch.branchId }) : null;
 
   await adminDb().runTransaction(async (tx) => {
-    tx.set(settlementRef, {
+    setNewSettlement(tx, settlementRef, {
       staffId,
       staffName,
       kind,
@@ -158,10 +159,8 @@ async function create(args: { clinicId: string; actor: Actor; body: Record<strin
       note,
       method: kind === "payout" ? method : null,
       ledgerId: ledgerRef?.id ?? null,
-      ...(branch.branchId ? { branchId: branch.branchId } : {}),
-      createdAt: FieldValue.serverTimestamp(),
-      createdByUid: actor.uid,
-      createdByName: actor.name,
+      branchId: branch.branchId,
+      actor,
     });
     if (ledgerRef && row) tx.set(ledgerRef, { ...row, createdAt: FieldValue.serverTimestamp() });
   });
