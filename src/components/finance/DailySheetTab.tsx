@@ -293,7 +293,8 @@ function FileCell({ names, ar }: { names: string[]; ar: boolean }) {
 
 // --- Close the day ------------------------------------------------------------------------------
 
-type CloseDaySettings = { enabled: boolean; closingTime: string };
+/** `changedAtMs`: when the switch was last saved (turned on), for dayToOffer. */
+type CloseDaySettings = { enabled: boolean; closingTime: string; changedAtMs?: number };
 
 function hhmm(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -368,7 +369,11 @@ function CloseDayPanel({
         getClinicDoc("settings", "dayClose"),
         (snap) => {
           const data = snap.exists() ? snap.data() : {};
-          setSettings({ enabled: data.enabled === true, closingTime: typeof data.closingTime === "string" ? data.closingTime : "00:00" });
+          setSettings({
+            enabled: data.enabled === true,
+            closingTime: typeof data.closingTime === "string" ? data.closingTime : "00:00",
+            ...(typeof data.changedAtMs === "number" ? { changedAtMs: data.changedAtMs } : {}),
+          });
         },
         () => setSettings({ enabled: false, closingTime: "00:00" }),
       );
@@ -397,7 +402,8 @@ function CloseDayPanel({
     setSaving(true);
     try {
       const saved = await saveDayCloseSettings(nextEnabled, nextTime);
-      setSettings(saved);
+      // The live listener brings changedAtMs; until it does, the switch was just saved now.
+      setSettings({ ...saved, changedAtMs: Date.now() });
       showToast(ar ? "اتحفظ" : "Saved", "success");
     } catch (e) {
       showToast(closeDayErrorWords(e, ar, TRY_AGAIN), "error");
@@ -407,7 +413,8 @@ function CloseDayPanel({
   };
 
   // The day on screen, and the clinic's money day now ("today" for closing).
-  const key = enabled && singleDay && !needsBranch ? `${singleDay}|${branchId}|${closingTime}` : "";
+  const switchedOnAtMs = settings?.changedAtMs ?? null;
+  const key = enabled && singleDay && !needsBranch ? `${singleDay}|${branchId}|${closingTime}|${switchedOnAtMs ?? ""}` : "";
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   /** `today` is the money day now; `offer` the day the Close button is for (dayToOffer). */
@@ -424,7 +431,13 @@ function CloseDayPanel({
         const prevAsked = dayCloseStatus(branchId, prev);
         const shownAsked = singleDay === now.date ? Promise.resolve(now) : singleDay === prev ? prevAsked : dayCloseStatus(branchId, singleDay);
         const [before, shown] = await Promise.all([prevAsked, shownAsked]);
-        const offer = dayToOffer({ moneyToday: now.date, previousClosed: before.closure?.status === "closed" });
+        const offer = dayToOffer({
+          moneyToday: now.date,
+          previousClosed: before.closure?.status === "closed",
+          switchedOnAtMs,
+          timeZone: clinicTimeZone(),
+          closingTime: now.closingTime,
+        });
         if (alive) setState({ key, today: now.date, offer, status: shown });
       } catch {
         if (alive) setFailedKey(key);
@@ -433,7 +446,7 @@ function CloseDayPanel({
     return () => {
       alive = false;
     };
-  }, [key, branchId, singleDay, tick]);
+  }, [key, branchId, singleDay, tick, switchedOnAtMs]);
   const current = state && state.key === key ? state : null;
 
   // The sheet opens on the day to close: the money day before today while it is still open (the

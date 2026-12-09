@@ -160,8 +160,21 @@ export function previousDay(date: string): string {
  * The day the Close button is for: the latest money day still open. When the money day before
  * today was never closed (the closing time passed, or the desk forgot), that day — the sheet stays
  * on it; once it is closed, today's money day.
+ *
+ * Only a day the switch was on for: `switchedOnAtMs` (settings `changedAtMs`) before the end of
+ * the previous money day, i.e. it falls on a money day before today's. Missing = just turned on,
+ * so the first day after the Owner turns it on opens on today, never on a day nobody meant to count.
  */
-export function dayToOffer(args: { moneyToday: string; previousClosed: boolean }): string {
+export function dayToOffer(args: {
+  moneyToday: string;
+  previousClosed: boolean;
+  switchedOnAtMs: number | null | undefined;
+  timeZone: string;
+  closingTime: string;
+}): string {
+  const on = args.switchedOnAtMs;
+  if (typeof on !== "number" || !Number.isFinite(on)) return args.moneyToday;
+  if (moneyDay(new Date(on), args.timeZone, args.closingTime) >= args.moneyToday) return args.moneyToday;
   return args.previousClosed ? args.moneyToday : previousDay(args.moneyToday);
 }
 

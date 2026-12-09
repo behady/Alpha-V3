@@ -112,10 +112,24 @@ function eq<T>(actual: T, expected: T, message: string) {
 // --- 3b. Which day the Close button is for ---------------------------------------------------------
 {
   eq(previousDay("2027-01-01"), "2026-12-31", "the day before, across the year");
-  eq(dayToOffer({ moneyToday: "2026-12-10", previousClosed: false }), "2026-12-09",
-    "closing time passed before anyone counted: the sheet stays on Wed 9 Dec and offers its Close");
-  eq(dayToOffer({ moneyToday: "2026-12-10", previousClosed: true }), "2026-12-10", "yesterday is closed: today's money day");
-  eq(dayToOffer({ moneyToday: "2027-01-01", previousClosed: false }), "2026-12-31", "New Year: the old year's last day first");
+  const tz = "Africa/Cairo";
+  // Cairo is UTC+2 in December.
+  const at = (y: number, mo: number, d: number, h: number, mi = 0) => Date.UTC(y, mo - 1, d, h - 2, mi);
+  const offer = (moneyToday: string, previousClosed: boolean, switchedOnAtMs: number | null | undefined, closingTime = "00:00") =>
+    dayToOffer({ moneyToday, previousClosed, switchedOnAtMs, timeZone: tz, closingTime });
+  eq(offer("2026-12-10", false, at(2026, 12, 9, 15)), "2026-12-09",
+    "on since yesterday afternoon, yesterday not closed: the sheet stays on Wed 9 Dec and offers its Close");
+  eq(offer("2026-12-10", true, at(2026, 12, 9, 15)), "2026-12-10", "yesterday is closed: today's money day");
+  eq(offer("2026-12-10", false, at(2026, 12, 10, 11)), "2026-12-10", "turned on mid-day today: today, never yesterday");
+  eq(offer("2026-12-10", false, null), "2026-12-10", "no changedAtMs: treated as just turned on");
+  eq(offer("2026-12-10", false, undefined), "2026-12-10", "missing: the same");
+  eq(offer("2027-01-01", false, at(2026, 12, 20, 9)), "2026-12-31", "New Year: the old year's last day first");
+  // Late-night clinic (closing 02:00): the previous money day 9 Dec ends at 02:00 on 10 Dec.
+  eq(offer("2026-12-10", false, at(2026, 12, 10, 1, 30), "02:00"), "2026-12-09", "closing 02:00, turned on at 01:30 on the 10th: still on during the 9th");
+  eq(offer("2026-12-10", false, at(2026, 12, 10, 2, 30), "02:00"), "2026-12-10", "closing 02:00, turned on at 02:30 on the 10th: after the 9th ended");
+  // Evening clinic (closing 23:00): the previous money day 9 Dec ends at 23:00 on 9 Dec.
+  eq(offer("2026-12-10", false, at(2026, 12, 9, 22, 30), "23:00"), "2026-12-09", "closing 23:00, turned on at 22:30 on the 9th: on during the 9th");
+  eq(offer("2026-12-10", false, at(2026, 12, 9, 23, 30), "23:00"), "2026-12-10", "closing 23:00, turned on at 23:30 on the 9th: already the 10th");
 }
 
 // --- 3c. The drawer's rows, and whose drawer a row is in ------------------------------------------
