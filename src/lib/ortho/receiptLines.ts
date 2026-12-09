@@ -1,4 +1,4 @@
-// Ortho money (part 1): the four ortho lines a payment's receipt prints (spec §3 "Receipt").
+// Ortho money (part 1): the ortho lines a payment's receipt prints (spec §3 "Receipt").
 // Pure, no Firebase, so the receipt test can check it.
 import { orthoPaymentOrder, orthoState } from "./schedule";
 import type { OrthoCase, OrthoPayment } from "./types";
@@ -32,7 +32,12 @@ export function orthoReceiptLines(
     asThen = { ...rest, status: "active" };
   }
   const s = orthoState(asThen, upTo, refundsUpTo, self.date);
-  return { totalPaid: s.totalPaid, remaining: s.remaining, nextDue: s.nextDue };
+  return { totalPaid: s.totalPaid, remaining: s.remaining, nextDue: s.nextDue, ...lateOf(s) };
+}
+
+/** The late money as the receipt prints it: only when some is late, so an on-time case prints as before. */
+function lateOf(s: { lateAmount: number; lateCount: number }): Pick<ReceiptOrthoLines, "lateAmount" | "lateCount"> {
+  return s.lateAmount > 0.005 ? { lateAmount: s.lateAmount, lateCount: s.lateCount } : {};
 }
 
 /** The statement's ortho block for the patient's main case (see `mainOrthoSummary`). */
@@ -55,5 +60,5 @@ export function orthoStatementBlock(s: PatientOrthoSummary): ReceiptOrthoStateme
  */
 export function orthoAsideLines(s: PatientOrthoSummary | null): ReceiptOrthoLines | null {
   if (!s || s.remaining <= 0.005) return null;
-  return { totalPaid: s.totalPaid, remaining: s.remaining, nextDue: s.nextDue };
+  return { totalPaid: s.totalPaid, remaining: s.remaining, nextDue: s.nextDue, ...lateOf(s) };
 }

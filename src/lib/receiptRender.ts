@@ -117,6 +117,9 @@ export type ReceiptOrthoLines = {
   totalPaid: number;
   remaining: number;
   nextDue: { date: string; amount: number } | null;
+  /** Late instalments as the receipt stands (money past due, not paid). Set only when some is late. */
+  lateAmount?: number;
+  lateCount?: number;
 };
 
 /**
@@ -243,6 +246,7 @@ const LABELS = {
   orthoHeading: { ar: "التقويم", en: "Ortho" },
   orthoCaseTotal: { ar: "إجمالي حالة التقويم", en: "Ortho case total" },
   orthoLate: { ar: "متأخر", en: "Late" },
+  orthoLateInstalments: { ar: "أقساط متأخرة", en: "Late instalments" },
   orthoPayments: { ar: "دفعات التقويم", en: "Ortho payments" },
 } as const;
 
@@ -287,6 +291,26 @@ function fmtDateTime(iso: string, language: ReceiptSettings["language"]): string
   } catch {
     return iso;
   }
+}
+
+/**
+ * A calendar day (YYYY-MM-DD) the way the sheet's own date line reads: same language and month
+ * words as `fmtDateTime`, without the time. Read as a calendar day, so no time zone shift.
+ */
+function fmtDay(ymd: string, language: ReceiptSettings["language"]): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || "")) return ymd || "—";
+  return new Date(`${ymd}T00:00:00Z`).toLocaleDateString(language === "en" ? "en-GB" : "ar-EG", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+}
+
+/** An ortho date on the sheet: the day in words, kept on one line. */
+function orthoDayHtml(ymd: string, language: ReceiptSettings["language"]): string {
+  return `<span style="white-space:nowrap;">${esc(fmtDay(ymd, language))}</span>`;
+}
+
+/** The late line of an ortho receipt: printed only when money is late. */
+function orthoLateRow(o: ReceiptOrthoLines, L: ReturnType<typeof makeLabel>, money: ReturnType<typeof makeMoney>): string {
+  if (!(Number(o.lateAmount) > 0.005)) return "";
+  return `<div class="row" style="color:#be123c;font-weight:800;"><span>${L("orthoLateInstalments")} (${Number(o.lateCount) || 0})</span><span>${money(Number(o.lateAmount))}</span></div>`;
 }
 
 function fmtUtc(iso: string): string {
@@ -774,8 +798,10 @@ export function buildDentalReceiptSrcDoc(
       detailRows.push(`<div class="row"><span class="muted">${L("orthoPaidToday")}</span><span>${money(pay.amount)}</span></div>`);
       detailRows.push(`<div class="row"><span class="muted">${L("orthoTotalPaid")}</span><span>${money(ortho.totalPaid)}</span></div>`);
       if (ortho.nextDue) {
-        detailRows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span><span class="ltr nw">${LRM}${esc(ortho.nextDue.date)}</span> · <b>${money(ortho.nextDue.amount)}</b></span></div>`);
+        detailRows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span>${orthoDayHtml(ortho.nextDue.date, s.language)} · <b>${money(ortho.nextDue.amount)}</b></span></div>`);
       }
+      const late = orthoLateRow(ortho, L, money);
+      if (late) detailRows.push(late);
       const owed = ortho.remaining > 0.005;
       detailRows.push(`<div class="row grand ${owed ? "due" : ""}"><span>${L("orthoRemaining")}</span><span>${owed ? money(ortho.remaining) : L("settled")}</span></div>`);
     } else if (show.accountBalance) {
@@ -789,8 +815,10 @@ export function buildDentalReceiptSrcDoc(
       // kept apart from the account balance above it (which never includes ortho).
       detailRows.push(`<div class="row"><span class="muted">${L("orthoRemaining")}</span><span class="strong">${money(aside.remaining)}</span></div>`);
       if (aside.nextDue) {
-        detailRows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span><span class="ltr nw">${LRM}${esc(aside.nextDue.date)}</span> · <b>${money(aside.nextDue.amount)}</b></span></div>`);
+        detailRows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span>${orthoDayHtml(aside.nextDue.date, s.language)} · <b>${money(aside.nextDue.amount)}</b></span></div>`);
       }
+      const late = orthoLateRow(aside, L, money);
+      if (late) detailRows.push(late);
     }
 
     itemsHtml = `${payHtml}
@@ -809,7 +837,7 @@ export function buildDentalReceiptSrcDoc(
       <div class="row"><span class="muted">${L("totalPaid")}</span><span class="strong">${money(p.totalPaid)}</span></div>
       <div class="row grand ${due ? "due" : ""}"><span>${due ? L("balanceDue") : credit ? L("credit") : L("status")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>
     </div></div>`;
-    if (p.ortho) totalsHtml += orthoStatementHtml(p.ortho, L, money);
+    if (p.ortho) totalsHtml += orthoStatementHtml(p.ortho, L, money, s.language);
   }
 
   // --- tax block -----------------------------------------------------------------------------
@@ -887,13 +915,14 @@ function orthoStatementHtml(
   o: ReceiptOrthoStatement,
   L: ReturnType<typeof makeLabel>,
   money: ReturnType<typeof makeMoney>,
+  language: ReceiptSettings["language"],
 ): string {
   const rows: string[] = [];
   rows.push(`<div class="row"><span class="muted">${L("orthoCaseTotal")}</span><span class="strong">${money(o.total)}</span></div>`);
   rows.push(`<div class="row"><span class="muted">${L("orthoTotalPaid")}</span><span class="strong">${money(o.totalPaid)}</span></div>`);
   rows.push(`<div class="row"><span class="muted">${L("orthoRemaining")}</span><span class="strong">${o.remaining > 0.005 ? money(o.remaining) : L("settled")}</span></div>`);
   if (o.nextDue) {
-    rows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span><span class="ltr nw">${LRM}${esc(o.nextDue.date)}</span> · <b>${money(o.nextDue.amount)}</b></span></div>`);
+    rows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span>${orthoDayHtml(o.nextDue.date, language)} · <b>${money(o.nextDue.amount)}</b></span></div>`);
   }
   if (o.lateAmount > 0.005) {
     rows.push(`<div class="row" style="color:#be123c;font-weight:800;"><span>${L("orthoLate")} (${o.lateCount})</span><span>${money(o.lateAmount)}</span></div>`);
@@ -901,7 +930,7 @@ function orthoStatementHtml(
   if (o.payments.length) {
     rows.push(`<div style="font-weight:800;font-size:11.5px;margin-top:8px;padding-top:6px;border-top:1px solid #7f9cc4;">${L("orthoPayments")}</div>`);
     for (const pay of o.payments) {
-      rows.push(`<div class="row"><span class="muted"><span class="ltr nw">${LRM}${esc(pay.date)}</span></span><span>${money(pay.amount)}</span></div>`);
+      rows.push(`<div class="row"><span class="muted">${orthoDayHtml(pay.date, language)}</span><span>${money(pay.amount)}</span></div>`);
     }
   }
   const head = `${L("orthoHeading")}${o.doctorName?.trim() ? ` · ${esc(o.doctorName.trim())}` : ""}`;

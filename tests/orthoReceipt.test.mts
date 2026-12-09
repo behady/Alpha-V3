@@ -77,11 +77,29 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   const en = buildDentalReceiptSrcDoc(p, normalizeReceiptSettings({ language: "en" }));
   for (const label of ["Paid today", "Total paid so far", "Remaining on the ortho case", "Next instalment"]) ok(en.includes(label), `EN: "${label}" printed`);
   ok(en.includes("Orthodontic treatment"), "EN: the payment is for the ortho treatment, not 'on account'");
-  ok(en.includes("EGP 12,000") && en.includes("EGP 18,000") && en.includes("2027-01-05") && en.includes("EGP 2,000"), "EN: the figures and the next date print");
+  ok(en.includes("EGP 12,000") && en.includes("EGP 18,000") && en.includes("5 January 2027") && en.includes("EGP 2,000"), "EN: the figures and the next date print");
+  ok(!en.includes("2027-01-05"), "EN: the next date prints in words, not as a raw 2027-01-05");
+  ok(!en.includes("Late instalments"), "EN: no late line when nothing is late");
   ok(!en.includes("Account balance after this payment"), "EN: the normal account balance is not mixed into an ortho receipt");
 
   const ar = buildDentalReceiptSrcDoc(p, DEFAULT_RECEIPT_SETTINGS);
   for (const label of ["المدفوع اليوم", "إجمالي المدفوع حتى الآن", "المتبقي على التقويم", "القسط القادم"]) ok(ar.includes(label), `AR: "${label}" printed`);
+  ok(ar.includes("يناير") && !ar.includes("2027-01-05"), "AR: the next date prints with the month's name");
+  ok(!ar.includes("أقساط متأخرة"), "AR: no late line when nothing is late");
+
+  // Money late as the receipt stands: one more line, in both languages and on the voucher.
+  const late = { ...p, payment: { ...p.payment!, ortho: { ...orthoLines, lateAmount: 4000, lateCount: 2 } } };
+  const enLate = buildDentalReceiptSrcDoc(late, normalizeReceiptSettings({ language: "en" }));
+  ok(enLate.includes("Late instalments (2)") && enLate.includes("EGP 4,000"), "EN: the late line prints with its count and amount");
+  const arLate = buildDentalReceiptSrcDoc(late, DEFAULT_RECEIPT_SETTINGS);
+  ok(arLate.includes("أقساط متأخرة (2)"), "AR: the late line prints");
+  const vLate = buildDentalReceiptSrcDoc(late, normalizeReceiptSettings({ language: "en", template: "voucher" }));
+  ok(vLate.includes("Late instalments (2)") && vLate.includes("4,000"), "voucher: the late line prints as a note");
+  const vOnTime = buildDentalReceiptSrcDoc(p, normalizeReceiptSettings({ language: "en", template: "voucher" }));
+  ok(!vOnTime.includes("Late instalments"), "voucher: no late note when nothing is late");
+  const zero = { ...p, payment: { ...p.payment!, ortho: { ...orthoLines, lateAmount: 0, lateCount: 0 } } };
+  assert.equal(buildDentalReceiptSrcDoc(zero, normalizeReceiptSettings({ language: "en" })), en, "a late amount of 0 prints exactly as no late figure at all");
+  passed++;
 
   // Paid up: no next instalment, the remaining reads "paid in full".
   const done = { ...p, payment: { ...p.payment!, ortho: { totalPaid: 30000, remaining: 0, nextDue: null } } };
@@ -130,6 +148,14 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   // Kept rows are those due by 1 Mar (down, Jan, Feb — all paid); everything later is dropped.
   ok(after.totalPaid === 13000, "a payment after the stop counts every payment up to it");
   ok(after.nextDue === null, "after a kept-owed stop nothing new falls due");
+
+  // Late money as the case stood on the payment's day. A payment on 10 Feb 2027 of 1000 after the
+  // first two: "b" paid January (and the last two months), February (due 5 Feb) gets 1000 of its 2000 — 1000 late.
+  const laterPays = [...pays, { id: "d", date: "2027-02-10", amount: 1000, createdAtMs: 4 }];
+  const onD = orthoReceiptLines(c, laterPays, [], "d")!;
+  ok(onD.lateAmount === 1000 && onD.lateCount === 1, "a payment that leaves an instalment part-paid past its day carries the late figure");
+  // The earlier receipt is unchanged by a later late instalment (state as of its own day).
+  ok(!("lateAmount" in orthoReceiptLines(c, laterPays, [], "b")!), "an earlier on-time payment has no late figure");
 }
 
 // --- 5. The statement: byte-identical with no ortho case; its own block with one ----------------
@@ -171,8 +197,9 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   const en = buildDentalReceiptSrcDoc(withOrtho, normalizeReceiptSettings({ language: "en" }));
   ok(en.includes(">Ortho · Dr Ortho<"), "EN: the block is headed 'Ortho · Dr Ortho'");
   for (const label of ["Ortho case total", "Total paid so far", "Remaining on the ortho case", "Next instalment", "Late (1)", "Ortho payments"]) ok(en.includes(label), `EN statement: "${label}" printed`);
-  ok(en.includes("EGP 30,000") && en.includes("EGP 12,000") && en.includes("EGP 18,000") && en.includes("2027-01-05") && en.includes("2026-11-05"), "EN statement: the ortho figures, the next date and the payments print");
-  ok(en.indexOf("2026-12-09</span></span><span>EGP 6,000") < en.indexOf("2026-11-05"), "EN statement: ortho payments newest first");
+  ok(en.includes("EGP 30,000") && en.includes("EGP 12,000") && en.includes("EGP 18,000") && en.includes("5 January 2027") && en.includes("5 November 2026"), "EN statement: the ortho figures, the next date and the payments print");
+  ok(!en.includes("2027-01-05") && !en.includes("2026-11-05"), "EN statement: ortho dates print in words, not raw");
+  ok(en.indexOf("9 December 2026</span></span><span>EGP 6,000") < en.indexOf("5 November 2026"), "EN statement: ortho payments newest first");
   const ar = buildDentalReceiptSrcDoc(withOrtho, DEFAULT_RECEIPT_SETTINGS);
   for (const label of ["التقويم", "إجمالي حالة التقويم", "إجمالي المدفوع حتى الآن", "المتبقي على التقويم", "القسط القادم", "متأخر", "دفعات التقويم"]) ok(ar.includes(label), `AR statement: "${label}" printed`);
 
@@ -202,7 +229,12 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   const en = buildDentalReceiptSrcDoc(printed, normalizeReceiptSettings({ language: "en" }));
   ok(en.includes("Account balance after this payment"), "EN: the account balance still prints");
   ok(en.includes("Remaining on the ortho case") && en.includes("EGP 18,000"), "EN: the ortho remaining prints beside it");
-  ok(en.includes("Next instalment") && en.includes("2027-01-05") && en.includes("EGP 2,000"), "EN: and the next instalment");
+  ok(en.includes("Next instalment") && en.includes("5 January 2027") && en.includes("EGP 2,000"), "EN: and the next instalment");
+  ok(!en.includes("Late instalments"), "EN: no late line when nothing is late");
+  const lateAside = buildDentalReceiptSrcDoc({ ...printed, payment: { ...printed.payment!, orthoAside: { ...aside, lateAmount: 2000, lateCount: 1 } } }, normalizeReceiptSettings({ language: "en" }));
+  ok(lateAside.includes("Late instalments (1)") && lateAside.indexOf("Remaining on the ortho case") < lateAside.indexOf("Late instalments (1)"), "EN: a late ortho case adds its late line after the ortho remaining");
+  const lateAsideV = buildDentalReceiptSrcDoc({ ...printed, payment: { ...printed.payment!, orthoAside: { ...aside, lateAmount: 2000, lateCount: 1 } } }, normalizeReceiptSettings({ language: "en", template: "voucher" }));
+  ok(lateAsideV.includes("Late instalments (1)"), "voucher: the aside's late line prints as a note");
   ok(en.indexOf("Account balance after this payment") < en.indexOf("Remaining on the ortho case"), "EN: the ortho line comes after the balance");
   ok(!en.includes("Orthodontic treatment") && !en.includes("Paid today"), "EN: it is still a normal receipt, not an ortho one");
   const ar = buildDentalReceiptSrcDoc(printed, DEFAULT_RECEIPT_SETTINGS);
@@ -234,6 +266,8 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   assert.deepEqual(orthoAsideLines(summary), { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-01-05", amount: 2000 } });
   passed++;
   ok(orthoAsideLines({ ...summary, remaining: 0 }) === null, "a paid-up case gives no aside line");
+  assert.deepEqual(orthoAsideLines({ ...summary, lateAmount: 2000, lateCount: 1 }), { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-01-05", amount: 2000 }, lateAmount: 2000, lateCount: 1 });
+  passed++;
   ok(orthoAsideLines(null) === null, "no case gives no aside line");
 }
 

@@ -58,6 +58,7 @@ const V = {
   orthoTotalPaid: { ar: "إجمالي المدفوع حتى الآن", en: "Total paid so far" },
   orthoRemaining: { ar: "المتبقي على التقويم", en: "Remaining on the ortho case" },
   orthoNextDue: { ar: "القسط القادم", en: "Next instalment" },
+  orthoLate: { ar: "أقساط متأخرة", en: "Late instalments" },
 } as const;
 
 type VKey = keyof typeof V;
@@ -186,6 +187,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
     notes.push(`${one("orthoTotalPaid")}: <b>${money(o.totalPaid)}</b>`);
     notes.push(`${one("orthoRemaining")}: <b>${o.remaining > 0.005 ? money(o.remaining) : one("settled")}</b>`);
     if (o.nextDue) notes.push(`${one("orthoNextDue")}: <b><span class="ltr">${esc(slipDate(o.nextDue.date))}</span> · ${money(o.nextDue.amount)}</b>`);
+    if (Number(o.lateAmount) > 0.005) notes.push(`${one("orthoLate")} (${Number(o.lateCount) || 0}): <b>${money(Number(o.lateAmount))}</b>`);
   } else if (show.accountBalance) {
     const due = p.balance > 0.005;
     const credit = p.balance < -0.005;
@@ -196,6 +198,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   if (aside && aside.remaining > 0.005) {
     notes.push(`${one("orthoRemaining")}: <b>${money(aside.remaining)}</b>`);
     if (aside.nextDue) notes.push(`${one("orthoNextDue")}: <b><span class="ltr">${esc(slipDate(aside.nextDue.date))}</span> · ${money(aside.nextDue.amount)}</b>`);
+    if (Number(aside.lateAmount) > 0.005) notes.push(`${one("orthoLate")} (${Number(aside.lateCount) || 0}): <b>${money(Number(aside.lateAmount))}</b>`);
   }
 
   const bodyHtml = `<div class="vbody">
