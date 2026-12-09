@@ -1,0 +1,335 @@
+/**
+ * The ortho route (`/api/ortho`): instalment cases and their payments, through the real route
+ * handlers, against the Firestore emulator. Also the ledger route's refusals on ortho rows.
+ *
+ *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npm run test:ortho-route
+ *
+ * Same harness as branchMoneyRoutes.test.mts: only the login check is stood in for.
+ */
+
+import { createServer } from "node:http";
+import { generateKeyPairSync } from "node:crypto";
+
+const PROJECT = "demo-ortho-route";
+const CLINIC = "OC1";
+const OFF_CLINIC = "OC2";
+const ADMIN = "ortho-admin";
+const DESK = "ortho-desk";
+const MANAGER = "ortho-manager";
+
+const { privateKey: PEM } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+});
+
+const authServer = createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    res.setHeader("content-type", "application/json");
+    if (!req.url?.includes("accounts:lookup")) {
+      res.statusCode = 404;
+      res.end("{}");
+      return;
+    }
+    const ids = (JSON.parse(body || "{}").localId as string[] | undefined) ?? [];
+    res.end(JSON.stringify({ users: ids.map((localId) => ({ localId, disabled: false, validSince: "0" })) }));
+  });
+});
+await new Promise<void>((resolve) => authServer.listen(0, "127.0.0.1", resolve));
+const authPort = (authServer.address() as { port: number }).port;
+
+process.env.FIREBASE_PROJECT_ID = PROJECT;
+process.env.FIREBASE_CLIENT_EMAIL = `sa@${PROJECT}.iam.gserviceaccount.com`;
+process.env.FIREBASE_PRIVATE_KEY = PEM;
+process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8085";
+process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${authPort}`;
+
+function idToken(uid: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${enc({ alg: "none", typ: "JWT" })}.${enc({
+    iss: `https://securetoken.google.com/${PROJECT}`,
+    aud: PROJECT,
+    sub: uid,
+    user_id: uid,
+    iat: now,
+    exp: now + 3600,
+    auth_time: now,
+    firebase: { sign_in_provider: "password", identities: {} },
+  })}.`;
+}
+
+const { adminDb } = await import("../src/lib/firebaseAdmin");
+const orthoRoute = await import("../src/app/api/ortho/route");
+const ledgerRoute = await import("../src/app/api/finance/ledger/route");
+const { groupOrthoPayments } = await import("../src/lib/ortho/workRows");
+const { orthoState } = await import("../src/lib/ortho/schedule");
+
+const db = adminDb();
+const clinic = db.collection("clinics").doc(CLINIC);
+const offClinic = db.collection("clinics").doc(OFF_CLINIC);
+const ledger = clinic.collection("ledger");
+const plans = clinic.collection("ortho_plans");
+
+let passed = 0;
+let failed = 0;
+function check(label: string, condition: boolean, detail: unknown = "") {
+  if (condition) {
+    console.log(`  ok    ${label}`);
+    passed += 1;
+  } else {
+    console.log(`  FAIL  ${label}${detail !== "" ? ` — ${JSON.stringify(detail)}` : ""}`);
+    failed += 1;
+  }
+}
+
+type Json = Record<string, any>;
+async function post(route: { POST: (r: Request) => Promise<Response> }, uid: string, body: Json) {
+  const res = await route.POST(
+    new Request("http://localhost/api/test", {
+      method: "POST",
+      headers: { authorization: `Bearer ${idToken(uid)}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+  return { status: res.status, json: (await res.json()) as Json };
+}
+const ortho = (uid: string, action: string, body: Json = {}, clinicId = CLINIC) => post(orthoRoute, uid, { clinicId, action, ...body });
+const money = (uid: string, body: Json) => post(ledgerRoute, uid, { clinicId: CLINIC, ...body });
+const row = async (id: string) => (await ledger.doc(id).get()).data() as Json | undefined;
+const plan = async (id: string) => (await plans.doc(id).get()).data() as Json | undefined;
+
+/** The case as the screens will see it: the stored plan plus its ortho ledger rows. */
+async function stateOf(caseId: string) {
+  const c = { ...(await plan(caseId)), id: caseId } as any;
+  const rows = (await ledger.where("orthoCaseId", "==", caseId).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const { paymentsByCase, refundsByCase } = groupOrthoPayments(rows);
+  return orthoState(c, paymentsByCase[caseId] || [], refundsByCase[caseId] || [], "2026-12-31");
+}
+
+for (const c of [clinic, offClinic]) await db.recursiveDelete(c);
+await clinic.set({ name: "Ortho Test", status: "Active", subscriptionTier: "Premium", features: { orthoPlans: true } });
+await offClinic.set({ name: "Ortho Off", status: "Active", subscriptionTier: "Premium" });
+await db.collection("users").doc(ADMIN).set({ name: "Owner Tester", clinicRoles: { [CLINIC]: "Owner", [OFF_CLINIC]: "Owner" } });
+await db.collection("users").doc(DESK).set({
+  name: "Desk Tester",
+  clinicRoles: { [CLINIC]: "Receptionist" },
+  clinicPermissions: { [CLINIC]: ["finance.add", "finance.edit", "finance.delete"] },
+});
+await db.collection("users").doc(MANAGER).set({
+  name: "Manager Tester",
+  clinicRoles: { [CLINIC]: "Receptionist" },
+  clinicPermissions: { [CLINIC]: ["finance.add", "finance.edit", "ortho.manage"] },
+});
+await clinic.collection("settings").doc("locations").set({
+  branches: [
+    { id: "hel", name: "Heliopolis", rooms: [], receiptPrefix: "HEL" },
+    { id: "tag", name: "Tagamoa", rooms: [], receiptPrefix: "TAG" },
+  ],
+});
+await clinic.collection("settings").doc("receipt").set({ numberIncludesYear: false });
+await clinic.collection("staff").doc("ortho1").set({ name: "Dr Ortho One", role: "Dentist", orthoPay: { mode: "percent", pct: 40 } });
+await clinic.collection("staff").doc("ortho2").set({ name: "Dr Ortho Two", role: "Dentist" });
+await clinic.collection("patients").doc("P1").set({ name: "Ortho Patient" });
+await clinic.collection("patients").doc("P2").set({ name: "Second Patient" });
+await offClinic.collection("patients").doc("P1").set({ name: "Off Patient" });
+await offClinic.collection("staff").doc("ortho1").set({ name: "Dr Off", role: "Dentist" });
+
+const START = { patientId: "P1", total: 30000, downPayment: 6000, months: 12, dueDay: 5, startDate: "2026-11-01", doctorId: "ortho1", branchId: "hel" };
+
+console.log("the switch is off");
+{
+  const r = await ortho(ADMIN, "start-case", { ...START, branchId: undefined }, OFF_CLINIC);
+  check("start-case in a clinic without orthoPlans is a 403 MODULE_OFF", r.status === 403 && r.json.reason === "MODULE_OFF", r);
+  check("nothing was written", (await offClinic.collection("ortho_plans").get()).empty);
+  const pay = await ortho(ADMIN, "take-payment", { caseId: "x", amount: 100 }, OFF_CLINIC);
+  check("take-payment there is a 403 MODULE_OFF too", pay.status === 403 && pay.json.reason === "MODULE_OFF", pay);
+}
+
+console.log("starting a case");
+let caseId = "";
+{
+  const bad = async (label: string, extra: Json) => {
+    const r = await ortho(DESK, "start-case", { ...START, ...extra });
+    check(`${label} is a 400`, r.status === 400, r);
+  };
+  await bad("a total of 0", { total: 0 });
+  await bad("a down payment above the total", { downPayment: 30001 });
+  await bad("a negative down payment", { downPayment: -1 });
+  await bad("61 months", { months: 61 });
+  await bad("1.5 months", { months: 1.5 });
+  await bad("due day 29", { dueDay: 29 });
+  await bad("due day 0", { dueDay: 0 });
+  await bad("an opening figure above the total", { openingPaid: 30001 });
+  await bad("a start date that is not a date", { startDate: "2026-02-30" });
+  await bad("a doctor not on the staff", { doctorId: "nobody" });
+  check("none of those wrote a case", (await plans.get()).empty);
+
+  const r = await ortho(DESK, "start-case", START);
+  check("desk (finance.add) starting a case is a 200 with an id", r.status === 200 && r.json.ok === true && typeof r.json.id === "string", r);
+  caseId = r.json.id;
+  const doc = await plan(caseId);
+  check("the case is written with its numbers", doc?.total === 30000 && doc?.downPayment === 6000 && doc?.months === 12 && doc?.dueDay === 5 && doc?.startDate === "2026-11-01" && doc?.openingPaid === 0, doc);
+  check("it is active, for the patient, with the doctor and no lab bills", doc?.status === "active" && doc?.patientId === "P1" && doc?.patientName === "Ortho Patient" && doc?.doctorId === "ortho1" && doc?.doctorName === "Dr Ortho One" && Array.isArray(doc?.labBills) && doc.labBills.length === 0, doc);
+  check("the doctor history starts with the first orthodontist from the start date", doc?.doctorHistory?.length === 1 && doc.doctorHistory[0].doctorId === "ortho1" && doc.doctorHistory[0].from === "2026-11-01", doc?.doctorHistory);
+  check("it carries the branch from the branch gate", doc?.branchId === "hel", doc?.branchId);
+  check("it records who made it", doc?.createdBy === DESK && !!doc?.createdAt, doc);
+
+  const again = await ortho(DESK, "start-case", START);
+  check("a second case for the same patient is a 409 ACTIVE_EXISTS", again.status === 409 && again.json.reason === "ACTIVE_EXISTS", again);
+  check("still one case", (await plans.get()).size === 1);
+}
+
+console.log("taking a payment");
+let firstPaymentId = "";
+{
+  const r = await ortho(DESK, "take-payment", { caseId, amount: 6000, date: "2026-11-01", method: "Cash", branchId: "hel" });
+  check("a 6000 payment is a 200 with a receipt number", r.status === 200 && r.json.ok === true && /^HEL-\d{4}$/.test(String(r.json.receiptNumber)), r);
+  firstPaymentId = r.json.id;
+  const p = await row(firstPaymentId);
+  check("the row is an ortho payment", p?.type === "payment" && p?.category === "Ortho Payment" && p?.orthoCaseId === caseId, p);
+  check("it settles no treatment and has no payer", p?.procedureId === null && p?.payerId === null && p?.payerName === null, p);
+  check("paid = amount = 6000, cost 0", p?.paid === 6000 && p?.amount === 6000 && p?.cost === 0, p);
+  check("it names the case's orthodontist", p?.doctorId === "ortho1" && p?.doctorName === "Dr Ortho One", p);
+  check("the share is 40% of 6000 = 2400 (no lab bills)", p?.doctorCommissionAmount === 2400 && p?.doctorCommissionPercentage === 40 && p?.labFee === 0 && p?.clinicProfit === 3600, p);
+  check("it stores the receipt number and sequence, the branch and the patient", p?.receiptNumber === r.json.receiptNumber && typeof p?.receiptSeq === "number" && p?.branchId === "hel" && p?.patientId === "P1" && p?.patientName === "Ortho Patient", p);
+  check("it records who took it", p?.createdBy === DESK && p?.receivedBy === "Desk Tester" && !!p?.createdAt, p);
+  check("no allocation is stored on the row", !("toDown" in (p || {})) && !("allocation" in (p || {})), p);
+  const audit = await clinic.collection("ledger_audit").where("documentId", "==", firstPaymentId).get();
+  check("the payment is in the ledger audit", audit.size === 1 && audit.docs[0].data().via === "ortho:take-payment", audit.docs.map((d) => d.data().via));
+
+  const over = await ortho(DESK, "take-payment", { caseId, amount: 24001, date: "2026-11-10", branchId: "hel" });
+  check("paying more than the 24000 left is a 409 OVERPAY", over.status === 409 && over.json.reason === "OVERPAY" && over.json.remaining === 24000, over);
+  check("nothing was written", (await ledger.where("orthoCaseId", "==", caseId).get()).size === 1);
+
+  const before = (await stateOf(caseId)).totalPaid;
+  const both = await Promise.all([
+    ortho(DESK, "take-payment", { caseId, amount: 2000, date: "2026-12-05", branchId: "hel" }),
+    ortho(DESK, "take-payment", { caseId, amount: 2000, date: "2026-12-05", branchId: "hel" }),
+  ]);
+  check("two 2000 payments at once are both a 200", both.every((b) => b.status === 200 && b.json.ok === true), both);
+  check("they took different receipt numbers", both[0].json.receiptNumber !== both[1].json.receiptNumber, both.map((b) => b.json.receiptNumber));
+  const after = await stateOf(caseId);
+  check("the case's totalPaid went up by exactly 4000", after.totalPaid === before + 4000, { before, after: after.totalPaid });
+}
+
+console.log("lab bills and the share");
+let labPaymentId = "";
+{
+  const lab = await ortho(DESK, "add-lab-bill", { caseId, amount: 1000, date: "2026-12-06", note: "Retainer" });
+  check("adding a 1000 lab bill is a 200", lab.status === 200, lab);
+  const doc = await plan(caseId);
+  check("the case lists the bill", doc?.labBills?.length === 1 && doc.labBills[0].amount === 1000 && doc.labBills[0].note === "Retainer" && typeof doc.labBills[0].id === "string", doc?.labBills);
+  const badLab = await ortho(DESK, "add-lab-bill", { caseId, amount: 0 });
+  check("a 0 lab bill is a 400", badLab.status === 400, badLab);
+
+  const r = await ortho(DESK, "take-payment", { caseId, amount: 1500, date: "2026-12-07", branchId: "hel" });
+  labPaymentId = r.json.id;
+  const p = await row(labPaymentId);
+  check("a 1500 payment carries the 1000 lab bill and 40% of the 500 left", p?.labFee === 1000 && p?.doctorCommissionAmount === 200 && p?.clinicProfit === 300, p);
+}
+
+console.log("the ledger route keeps its hands off ortho rows");
+{
+  const upd = await money(ADMIN, { action: "update", id: firstPaymentId, patch: { paid: 1000 } });
+  check("ledger update on an ortho row is a 409 ORTHO_ROW", upd.status === 409 && upd.json.reason === "ORTHO_ROW", upd);
+  const link = await money(ADMIN, { action: "update", id: firstPaymentId, patch: { procedureId: "anything" } });
+  check("linking an ortho row to a treatment is a 409 ORTHO_ROW", link.status === 409 && link.json.reason === "ORTHO_ROW", link);
+  const split = await money(ADMIN, { action: "set-commission", id: firstPaymentId, commissionPercentage: 10 });
+  check("set-commission on an ortho row is a 409 ORTHO_ROW", split.status === 409 && split.json.reason === "ORTHO_ROW", split);
+  const lab = await money(ADMIN, { action: "set-lab-fee", id: firstPaymentId, labFee: 10 });
+  check("set-lab-fee on an ortho row is a 409 ORTHO_ROW", lab.status === 409 && lab.json.reason === "ORTHO_ROW", lab);
+  const p = await row(firstPaymentId);
+  check("the row is unchanged", p?.paid === 6000 && p?.doctorCommissionAmount === 2400 && p?.procedureId === null, p);
+  const fake = await money(ADMIN, { action: "create-payment", patientId: "P1", amount: 100, date: "2026-12-07", category: "Ortho Payment", branchId: "hel" });
+  check("an 'Ortho Payment' through the ledger route is a 409 ORTHO_ROW", fake.status === 409 && fake.json.reason === "ORTHO_ROW", fake);
+}
+
+console.log("editing an ortho payment");
+{
+  const r = await ortho(DESK, "edit-payment", { id: firstPaymentId, amount: 5000 });
+  check("editing the 6000 to 5000 is a 200", r.status === 200, r);
+  const p = await row(firstPaymentId);
+  check("its share is recomputed: 40% of 5000 = 2000", p?.paid === 5000 && p?.amount === 5000 && p?.doctorCommissionAmount === 2000 && p?.clinicProfit === 3000, p);
+  check("it does not take the lab bill a later payment already carries (no lab counted twice)", p?.labFee === 0, p);
+
+  const lab = await ortho(DESK, "edit-payment", { id: labPaymentId, amount: 2500, method: "Card" });
+  const lp = await row(labPaymentId);
+  check("editing the lab payment to 2500 keeps the 1000 lab and pays 40% of 1500", lab.status === 200 && lp?.labFee === 1000 && lp?.doctorCommissionAmount === 600 && lp?.clinicProfit === 900 && lp?.method === "Card", [lab, lp]);
+
+  const over = await ortho(DESK, "edit-payment", { id: labPaymentId, amount: 50000 });
+  check("editing past what is owed is a 409 OVERPAY", over.status === 409 && over.json.reason === "OVERPAY", over);
+  const notOrtho = await money(ADMIN, { action: "create-payment", patientId: "P1", amount: 100, date: "2026-12-07", branchId: "hel" });
+  const plain = await ortho(DESK, "edit-payment", { id: notOrtho.json.id, amount: 50 });
+  check("edit-payment on a normal payment is refused", plain.status === 400 || plain.status === 409, plain);
+  check("and the normal payment is untouched", (await row(notOrtho.json.id))?.paid === 100);
+}
+
+console.log("changing the plan and moving the orthodontist");
+{
+  // Paid so far: 5000 + 2000 + 2000 + 2500 = 11500.
+  const denied = await ortho(DESK, "change-plan", { caseId, total: 28000 });
+  check("a user without ortho.manage changing the plan is a 403", denied.status === 403, denied);
+  const deniedMove = await ortho(DESK, "move-doctor", { caseId, doctorId: "ortho2" });
+  check("and moving the orthodontist is a 403", deniedMove.status === 403, deniedMove);
+
+  const below = await ortho(MANAGER, "change-plan", { caseId, total: 11000 });
+  check("a total below the 11500 already paid is a 409", below.status === 409 && below.json.reason === "BELOW_PAID", below);
+  const badMonths = await ortho(MANAGER, "change-plan", { caseId, months: 0 });
+  check("0 months is a 400", badMonths.status === 400, badMonths);
+  const ok = await ortho(MANAGER, "change-plan", { caseId, total: 28000, months: 10, dueDay: 10 });
+  check("ortho.manage changing the plan is a 200", ok.status === 200, ok);
+  const doc = await plan(caseId);
+  check("the new numbers are stored", doc?.total === 28000 && doc?.months === 10 && doc?.dueDay === 10 && doc?.downPayment === 6000, doc);
+  check("remaining is now 16500", (await stateOf(caseId)).remaining === 16500);
+
+  const move = await ortho(MANAGER, "move-doctor", { caseId, doctorId: "ortho2", date: "2026-12-08" });
+  check("moving to ortho2 is a 200", move.status === 200, move);
+  const moved = await plan(caseId);
+  check("the case's doctor is ortho2 and the history has the move", moved?.doctorId === "ortho2" && moved?.doctorName === "Dr Ortho Two" && moved?.doctorHistory?.length === 2 && moved.doctorHistory[1].doctorId === "ortho2" && moved.doctorHistory[1].from === "2026-12-08", moved);
+  check("past rows keep their saved share", (await row(firstPaymentId))?.doctorId === "ortho1" && (await row(firstPaymentId))?.doctorCommissionAmount === 2000);
+
+  const r = await ortho(DESK, "take-payment", { caseId, amount: 1000, date: "2026-12-08", branchId: "hel" });
+  const p = await row(r.json.id);
+  check("the next payment names ortho2, who has no ortho pay: share 0", r.status === 200 && p?.doctorId === "ortho2" && p?.doctorCommissionAmount === 0 && p?.clinicProfit === 1000, p);
+}
+
+console.log("finishing a case");
+{
+  const early = await ortho(DESK, "finish-case", { caseId });
+  check("finishing while 15500 remains is a 409", early.status === 409 && early.json.remaining === 15500, early);
+  check("the case is still active", (await plan(caseId))?.status === "active");
+
+  const rest = await ortho(DESK, "take-payment", { caseId, amount: 15500, date: "2026-12-09", branchId: "hel" });
+  check("paying the 15500 left is a 200", rest.status === 200, rest);
+  const done = await ortho(DESK, "finish-case", { caseId });
+  check("finishing with nothing left is a 200", done.status === 200, done);
+  check("the case is finished", (await plan(caseId))?.status === "finished");
+  const more = await ortho(DESK, "take-payment", { caseId, amount: 1, date: "2026-12-09", branchId: "hel" });
+  check("a finished case takes no more payments", more.status === 409 && more.json.reason === "CASE_FINISHED", more);
+
+  const fresh = await ortho(DESK, "start-case", START);
+  check("with the first case finished, the patient may start another", fresh.status === 200, fresh);
+}
+
+console.log("deleting an ortho payment through the ledger route still works");
+{
+  const del = await money(ADMIN, { action: "delete", id: labPaymentId });
+  check("ledger delete on an ortho row is a 200", del.status === 200, del);
+  check("the row is gone", !(await row(labPaymentId)));
+}
+
+console.log("the activity log");
+{
+  const logs = (await clinic.collection("system_logs").get()).docs.map((d) => String(d.data().action));
+  for (const action of ["Ortho Case Started", "Ortho Payment Received", "Ortho Lab Bill Added", "Ortho Payment Edited", "Ortho Plan Changed", "Ortho Doctor Moved", "Ortho Case Finished"]) {
+    check(`"${action}" is logged`, logs.includes(action), logs);
+  }
+}
+
+for (const c of [clinic, offClinic]) await db.recursiveDelete(c);
+authServer.close();
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

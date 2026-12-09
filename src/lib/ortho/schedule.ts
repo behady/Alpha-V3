@@ -43,6 +43,9 @@ const byOrder = (a: OrthoPayment, b: OrthoPayment) =>
     : a.createdAtMs !== b.createdAtMs ? a.createdAtMs - b.createdAtMs
       : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
+/** The order payments are applied in: date, then when they were taken, then id. */
+export const orthoPaymentOrder = byOrder;
+
 const sum = (xs: readonly { amount: number }[]) => r2(xs.reduce((a, x) => a + x.amount, 0));
 
 /** The opening "already paid before" figure pays the oldest rows first. It is never work. */

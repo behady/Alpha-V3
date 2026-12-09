@@ -16,7 +16,7 @@ export type LedgerAuditAction = "create" | "update" | "delete";
 export type LedgerAuditEntry = {
   clinicId: string;
   action: LedgerAuditAction;
-  collection: "ledger" | "clinical_notes" | "appointments";
+  collection: "ledger" | "clinical_notes" | "appointments" | "ortho_plans";
   documentId: string;
   /** The document as it stood before. Required for update and delete — that is the whole point. */
   before?: Record<string, unknown> | null;

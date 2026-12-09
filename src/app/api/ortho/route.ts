@@ -1,0 +1,665 @@
+import { reportServerError } from "@/lib/server/reportError";
+/**
+ * Every write to an ortho instalment case, and the only door ortho money comes in through.
+ *
+ * Spec: docs/superpowers/specs/2026-12-07-ortho-money-design.md §1, §3.
+ *
+ * An ortho case (`ortho_plans`) has no charge row: what the patient owes is worked out from the
+ * plan and the case's payments (`lib/ortho/schedule`). The payments are ordinary ledger `payment`
+ * rows marked `orthoCaseId`, so cash totals, the daily sheet and the dentist's earnings read them
+ * with no change. Their share (the orthodontist's, the lab's, the clinic's) is worked out here,
+ * once, when the money is taken, from the payments actually in the database, inside the same
+ * transaction as the write — the same rules `/api/finance/ledger` keeps for normal payments.
+ *
+ * Nothing about how a payment is applied to the instalments is stored: the table is redrawn from
+ * the plan and the payments every time it is read.
+ */
+
+import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
+import { adminDb } from "@/lib/firebaseAdmin";
+import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
+import { requireStaffPermission } from "@/lib/apiStaffAuth";
+import { hasFeature } from "@/lib/subscriptions";
+import type { Clinic } from "@/types/saas";
+import { recordMoneyChange } from "@/lib/server/ledgerAudit";
+import { afterLedgerCreate, afterLedgerUpdate } from "@/lib/alerts/moneyAlerts";
+import { assertBranchAllowed, assertRowBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
+import { mintReceiptNumber } from "@/lib/server/receiptCounter";
+import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
+import { PAST_DAY_LOCKED_MESSAGE, refusesPastPayment, refusesPastPaymentEdit } from "@/lib/pastDayLock";
+import { isFullAccessRole } from "@/lib/permissions";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
+import { orthoPaymentOrder, orthoState } from "@/lib/ortho/schedule";
+import { orthoShare, readOrthoPay } from "@/lib/ortho/share";
+import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_PAYMENT_CATEGORY } from "@/lib/ortho/workRows";
+import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const PLANS = "ortho_plans";
+
+type Actor = { uid: string; name: string; role: string };
+type Body = Record<string, unknown>;
+
+/**
+ * A refusal, thrown from anywhere (inside a transaction too) and answered by the dispatcher as
+ * `{ ok: false, reason, error, ...extra }`. `error` is the sentence a person reads, English / Arabic.
+ */
+class OrthoRefusal extends Error {
+  constructor(readonly status: number, readonly reason: string, readonly text: string, readonly extra: Record<string, unknown> = {}) {
+    super(reason);
+    this.name = "OrthoRefusal";
+  }
+}
+const refuse = (status: number, reason: string, text: string, extra?: Record<string, unknown>) => new OrthoRefusal(status, reason, text, extra);
+const badInput = (text: string) => refuse(400, "BAD_INPUT", text);
+
+const NOT_FOUND = () => refuse(404, "NOT_FOUND", "That ortho case no longer exists. Refresh and try again. / حالة التقويم دي مش موجودة. حدّث الصفحة وحاول تاني.");
+
+/** Rounded the way the row stores it, so a figure is judged as it will be saved. */
+const money = (value: number) => Number((Number(value) || 0).toFixed(2));
+const EPS = 0.005;
+
+/** A number from JSON, or NaN for anything that is not one (a blank or missing field included). */
+function num(v: unknown): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "string" && v.trim() !== "") return Number(v);
+  return NaN;
+}
+
+/** A real calendar day in YYYY-MM-DD form (2026-02-30 is not one). */
+function isYmd(v: unknown): v is string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/** Today in the clinic's zone. */
+const clinicToday = () => ymdInTimeZone(clinicTimeZone());
+
+/** Whether the past-day lock can refuse this person (read only when it could matter, as in the ledger route). */
+async function pastDayLockOn(clinicId: string, actor: Actor): Promise<boolean> {
+  if (isFullAccessRole(actor.role)) return false;
+  const snap = await adminClinicDoc(clinicId, "settings", DISCOUNTS_DOC).get();
+  return parseDiscountSettings(snap.data() ?? null).lockPastPaymentsNonAdmin;
+}
+
+/** The stored plan as the instalment engine reads it. */
+function asCase(id: string, d: Record<string, unknown>): OrthoCase {
+  const status = d.status === "finished" || d.status === "stopped" ? d.status : "active";
+  return {
+    id,
+    patientId: String(d.patientId || ""),
+    patientName: String(d.patientName || ""),
+    doctorId: String(d.doctorId || ""),
+    doctorName: String(d.doctorName || ""),
+    doctorHistory: Array.isArray(d.doctorHistory) ? (d.doctorHistory as OrthoCase["doctorHistory"]) : [],
+    total: Number(d.total) || 0,
+    downPayment: Number(d.downPayment) || 0,
+    months: Number(d.months) || 0,
+    dueDay: Number(d.dueDay) || 1,
+    startDate: String(d.startDate || ""),
+    openingPaid: Number(d.openingPaid) || 0,
+    labBills: Array.isArray(d.labBills) ? (d.labBills as OrthoCase["labBills"]) : [],
+    status,
+    ...(d.stop && typeof d.stop === "object" ? { stop: d.stop as OrthoCase["stop"] } : {}),
+    ...(typeof d.branchId === "string" && d.branchId ? { branchId: d.branchId } : {}),
+  };
+}
+
+/** The plan's numbers, checked together. Null when they hold; otherwise the sentence to show. */
+function planError(p: { total: number; downPayment: number; months: number; dueDay: number; openingPaid: number; startDate: unknown }): string | null {
+  if (!Number.isFinite(p.total) || p.total <= 0) return "Enter a total greater than zero. / اكتب إجمالي أكبر من صفر.";
+  if (!Number.isFinite(p.downPayment) || p.downPayment < 0 || p.downPayment > p.total) {
+    return "The down payment must be between 0 and the total. / المقدم لازم يكون بين صفر والإجمالي.";
+  }
+  if (!Number.isInteger(p.months) || p.months < 1 || p.months > 60) return "Months must be a whole number from 1 to 60. / عدد الشهور لازم يكون رقم صحيح من ١ لـ ٦٠.";
+  if (!Number.isInteger(p.dueDay) || p.dueDay < 1 || p.dueDay > 28) return "The due day must be a day from 1 to 28. / يوم القسط لازم يكون من ١ لـ ٢٨.";
+  if (!Number.isFinite(p.openingPaid) || p.openingPaid < 0 || p.openingPaid > p.total) {
+    return "Already paid must be between 0 and the total. / المدفوع قبل كده لازم يكون بين صفر والإجمالي.";
+  }
+  if (!isYmd(p.startDate)) return "Enter a valid start date. / اكتب تاريخ بداية صحيح.";
+  return null;
+}
+
+/** A staff member who can be the case's orthodontist, or a refusal. */
+async function readDoctor(clinicId: string, doctorId: unknown): Promise<{ id: string; name: string }> {
+  const id = typeof doctorId === "string" ? doctorId.trim() : "";
+  const snap = id ? await adminClinicDoc(clinicId, "staff", id).get() : null;
+  if (!snap?.exists) throw badInput("Choose the orthodontist from the staff list. / اختار أخصائي التقويم من قائمة الفريق.");
+  const name = snap.data()?.name;
+  return { id, name: typeof name === "string" ? name : "" };
+}
+
+/** The case, read outside a transaction, for the branch check. Every action re-reads it inside its transaction. */
+async function caseForGate(clinicId: string, actor: Actor, caseId: string) {
+  if (!caseId) throw badInput("Which ortho case? / أنهي حالة تقويم؟");
+  const snap = await adminClinicDoc(clinicId, PLANS, caseId).get();
+  if (!snap.exists) throw NOT_FOUND();
+  const data = snap.data() || {};
+  const gate = await assertRowBranchAllowed({ clinicId, uid: actor.uid, role: actor.role, rowBranchId: data.branchId });
+  return { data, gate };
+}
+
+/** The case's ortho money, read inside the transaction: its rows, and its payments and refunds as the engine reads them. */
+async function readCaseMoney(txn: FirebaseFirestore.Transaction, clinicId: string, caseId: string) {
+  const snap = await txn.get(adminClinicCollection(clinicId, "ledger").where("orthoCaseId", "==", caseId));
+  const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+  const { paymentsByCase, refundsByCase } = groupOrthoPayments(rows);
+  return { rows, payments: paymentsByCase[caseId] || [], refunds: refundsByCase[caseId] || [] };
+}
+
+/** What the lab bills already took from these payments (their saved `labFee`). */
+function labTakenBy(rows: readonly Record<string, unknown>[], payments: readonly OrthoPayment[]): number {
+  const ids = new Set(payments.map((p) => p.id));
+  return money(rows.reduce((a, r) => a + (ids.has(String(r.id)) && r.category === ORTHO_PAYMENT_CATEGORY ? Number(r.labFee) || 0 : 0), 0));
+}
+
+const stamp = (actor: Actor) => ({ updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid, updatedByName: actor.name });
+
+/** Audit + activity line for a change to the case document itself. */
+function recordPlanChange(args: {
+  clinicId: string; actor: Actor; caseId: string; action: "create" | "update"; via: string;
+  before?: Record<string, unknown>; after: Record<string, unknown>; activity: string; details: string;
+}) {
+  return recordMoneyChange({
+    entry: {
+      clinicId: args.clinicId, action: args.action, collection: "ortho_plans", documentId: args.caseId,
+      before: args.before ?? null, after: args.after, actor: args.actor, via: `ortho:${args.via}`,
+    },
+    action: args.activity,
+    details: args.details,
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// start-case
+// ---------------------------------------------------------------------------------------------
+
+async function startCase(clinicId: string, actor: Actor, body: Body) {
+  const patientId = typeof body.patientId === "string" ? body.patientId.trim() : "";
+  if (!patientId) throw badInput("Choose the patient. / اختار المريض.");
+  const plan = {
+    total: money(num(body.total)),
+    downPayment: money(num(body.downPayment ?? 0)),
+    months: num(body.months),
+    dueDay: num(body.dueDay),
+    openingPaid: money(num(body.openingPaid ?? 0)),
+    startDate: body.startDate,
+  };
+  const wrong = planError(plan);
+  if (wrong) throw badInput(wrong);
+  const startDate = plan.startDate as string;
+
+  const patientSnap = await adminClinicDoc(clinicId, "patients", patientId).get();
+  if (!patientSnap.exists) throw refuse(404, "NO_PATIENT", "That patient no longer exists. / المريض ده مش موجود.");
+  const patientName = typeof patientSnap.data()?.name === "string" ? (patientSnap.data()!.name as string) : "";
+  const doctor = await readDoctor(clinicId, body.doctorId);
+
+  const branch = await assertBranchAllowed({
+    clinicId, uid: actor.uid, role: actor.role, branchId: body.branchId,
+    fallback: (branches) => automaticBranch(clinicId, branches, { patientId }),
+  });
+  if (!branch.ok) return branch.response;
+
+  const ref = adminClinicCollection(clinicId, PLANS).doc();
+  const doc: Record<string, unknown> = {
+    patientId,
+    patientName,
+    doctorId: doctor.id,
+    doctorName: doctor.name,
+    // The first orthodontist from the start, so "who was it on this day" always has an answer.
+    doctorHistory: [{ doctorId: doctor.id, doctorName: doctor.name, from: startDate }],
+    total: plan.total,
+    downPayment: plan.downPayment,
+    months: plan.months,
+    dueDay: plan.dueDay,
+    startDate,
+    openingPaid: plan.openingPaid,
+    labBills: [],
+    status: "active",
+    ...(branch.branchId ? { branchId: branch.branchId } : {}),
+    createdBy: actor.uid,
+    createdByName: actor.name,
+  };
+
+  await adminDb().runTransaction(async (txn) => {
+    // One active case per patient. Read in the transaction, so two starts at once cannot both pass.
+    const existing = await txn.get(adminClinicCollection(clinicId, PLANS).where("patientId", "==", patientId));
+    if (existing.docs.some((d) => d.data().status === "active")) {
+      throw refuse(409, "ACTIVE_EXISTS", "This patient already has an active ortho case. / المريض ده عنده حالة تقويم شغّالة بالفعل.");
+    }
+    txn.set(ref, { ...doc, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid, updatedByName: actor.name });
+  });
+
+  await recordPlanChange({
+    clinicId, actor, caseId: ref.id, action: "create", via: "start-case", after: doc,
+    activity: "Ortho Case Started",
+    details: `${patientName || patientId}: ${plan.total} EGP, ${plan.downPayment} down, ${plan.months} months, with ${doctor.name || doctor.id}`,
+  });
+  return NextResponse.json({ ok: true, id: ref.id });
+}
+
+// ---------------------------------------------------------------------------------------------
+// change-plan
+// ---------------------------------------------------------------------------------------------
+
+async function changePlan(clinicId: string, actor: Actor, body: Body) {
+  const caseId = String(body.caseId || "").trim();
+  const { gate } = await caseForGate(clinicId, actor, caseId);
+  if (!gate.ok) return gate.response;
+
+  const result = await adminDb().runTransaction(async (txn) => {
+    const ref = adminClinicDoc(clinicId, PLANS, caseId);
+    const snap = await txn.get(ref);
+    if (!snap.exists) throw NOT_FOUND();
+    const before = snap.data() || {};
+    const c = asCase(caseId, before);
+    if (c.status !== "active") throw refuse(409, "CASE_CLOSED", "This case is no longer active, so its plan can't change. / الحالة دي مش شغّالة، فمينفعش تتغيّر خطتها.");
+
+    const next = {
+      total: body.total === undefined ? c.total : money(num(body.total)),
+      months: body.months === undefined ? c.months : num(body.months),
+      dueDay: body.dueDay === undefined ? c.dueDay : num(body.dueDay),
+    };
+    const wrong = planError({ ...next, downPayment: c.downPayment, openingPaid: c.openingPaid, startDate: c.startDate });
+    if (wrong) throw badInput(wrong);
+
+    const { payments } = await readCaseMoney(txn, clinicId, caseId);
+    const paid = money(c.openingPaid + payments.reduce((a, p) => a + p.amount, 0));
+    if (next.total < paid - EPS) {
+      throw refuse(409, "BELOW_PAID", `The total can't be less than the ${paid} EGP already paid. / الإجمالي مينفعش يبقى أقل من ${paid} جنيه اتدفعوا بالفعل.`, { paid });
+    }
+
+    const update = { ...next, ...stamp(actor) };
+    txn.update(ref, update);
+    return { before, after: next, c };
+  });
+
+  await recordPlanChange({
+    clinicId, actor, caseId, action: "update", via: "change-plan", before: result.before, after: result.after,
+    activity: "Ortho Plan Changed",
+    details: `${result.c.patientName || result.c.patientId}: ${result.c.total} → ${result.after.total} EGP, ${result.c.months} → ${result.after.months} months, day ${result.c.dueDay} → ${result.after.dueDay}`,
+  });
+  return NextResponse.json({ ok: true, id: caseId });
+}
+
+// ---------------------------------------------------------------------------------------------
+// move-doctor
+// ---------------------------------------------------------------------------------------------
+
+async function moveDoctor(clinicId: string, actor: Actor, body: Body) {
+  const caseId = String(body.caseId || "").trim();
+  const { gate } = await caseForGate(clinicId, actor, caseId);
+  if (!gate.ok) return gate.response;
+  const doctor = await readDoctor(clinicId, body.doctorId);
+  if (body.date !== undefined && !isYmd(body.date)) throw badInput("Enter a valid date. / اكتب تاريخ صحيح.");
+  const from = isYmd(body.date) ? body.date : clinicToday();
+
+  const result = await adminDb().runTransaction(async (txn) => {
+    const ref = adminClinicDoc(clinicId, PLANS, caseId);
+    const snap = await txn.get(ref);
+    if (!snap.exists) throw NOT_FOUND();
+    const before = snap.data() || {};
+    const c = asCase(caseId, before);
+    if (c.status === "finished") throw refuse(409, "CASE_CLOSED", "This case is finished. / الحالة دي خلصت.");
+    if (c.doctorId === doctor.id) throw badInput("This orthodontist already has the case. / الحالة مع أخصائي التقويم ده بالفعل.");
+    const after = {
+      doctorId: doctor.id,
+      doctorName: doctor.name,
+      doctorHistory: [...c.doctorHistory, { doctorId: doctor.id, doctorName: doctor.name, from }],
+    };
+    txn.update(ref, { ...after, ...stamp(actor) });
+    return { before, after, c };
+  });
+
+  await recordPlanChange({
+    clinicId, actor, caseId, action: "update", via: "move-doctor", before: result.before, after: result.after,
+    activity: "Ortho Doctor Moved",
+    details: `${result.c.patientName || result.c.patientId}: ${result.c.doctorName || result.c.doctorId} → ${doctor.name || doctor.id} from ${from}`,
+  });
+  return NextResponse.json({ ok: true, id: caseId });
+}
+
+// ---------------------------------------------------------------------------------------------
+// add-lab-bill
+// ---------------------------------------------------------------------------------------------
+
+async function addLabBill(clinicId: string, actor: Actor, body: Body) {
+  const caseId = String(body.caseId || "").trim();
+  const amount = money(num(body.amount));
+  if (!Number.isFinite(amount) || amount < 0.01) throw badInput("Enter an amount greater than zero. / اكتب مبلغ أكبر من صفر.");
+  if (body.date !== undefined && !isYmd(body.date)) throw badInput("Enter a valid date. / اكتب تاريخ صحيح.");
+  const date = isYmd(body.date) ? body.date : clinicToday();
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
+  const { gate } = await caseForGate(clinicId, actor, caseId);
+  if (!gate.ok) return gate.response;
+
+  const bill = { id: adminClinicCollection(clinicId, PLANS).doc().id, amount, date, note };
+  const result = await adminDb().runTransaction(async (txn) => {
+    const ref = adminClinicDoc(clinicId, PLANS, caseId);
+    const snap = await txn.get(ref);
+    if (!snap.exists) throw NOT_FOUND();
+    const before = snap.data() || {};
+    const c = asCase(caseId, before);
+    const after = { labBills: [...c.labBills, bill] };
+    txn.update(ref, { ...after, ...stamp(actor) });
+    return { before, after, c };
+  });
+
+  await recordPlanChange({
+    clinicId, actor, caseId, action: "update", via: "add-lab-bill", before: result.before, after: result.after,
+    activity: "Ortho Lab Bill Added",
+    details: `${result.c.patientName || result.c.patientId}: lab bill ${amount} EGP on ${date}${note ? ` (${note})` : ""}`,
+  });
+  return NextResponse.json({ ok: true, id: caseId, billId: bill.id });
+}
+
+// ---------------------------------------------------------------------------------------------
+// take-payment
+// ---------------------------------------------------------------------------------------------
+
+const OVERPAY_TEXT = (remaining: number) =>
+  `This is more than the ${remaining} EGP left on the case. / المبلغ ده أكتر من ${remaining} جنيه الباقيين على الحالة.`;
+
+async function takePayment(clinicId: string, actor: Actor, body: Body) {
+  const caseId = String(body.caseId || "").trim();
+  const amount = money(num(body.amount));
+  if (!Number.isFinite(amount) || amount < 0.01) throw badInput("Enter an amount greater than zero. / اكتب مبلغ أكبر من صفر.");
+  if (body.date !== undefined && !isYmd(body.date)) throw badInput("Enter a valid date. / اكتب تاريخ صحيح.");
+  const today = clinicToday();
+  const date = isYmd(body.date) ? body.date : today;
+  const method = typeof body.method === "string" && body.method.trim() ? body.method.trim() : "Cash";
+
+  if (date < today) {
+    const locked = await pastDayLockOn(clinicId, actor);
+    if (refusesPastPayment({ locked, role: actor.role, today, date })) throw refuse(403, "PAST_DAY_LOCKED", PAST_DAY_LOCKED_MESSAGE);
+  }
+
+  if (!caseId) throw badInput("Which ortho case? / أنهي حالة تقويم؟");
+  const caseSnap = await adminClinicDoc(clinicId, PLANS, caseId).get();
+  if (!caseSnap.exists) throw NOT_FOUND();
+  const caseData = caseSnap.data() || {};
+  // The money belongs to the branch on screen, as with any payment; the phone sends none, and then
+  // it is the case's own branch, else the patient's, else the first.
+  const branch = await assertBranchAllowed({
+    clinicId, uid: actor.uid, role: actor.role, branchId: body.branchId,
+    fallback: async (branches) =>
+      typeof caseData.branchId === "string" && branches.some((b) => b.id === caseData.branchId)
+        ? caseData.branchId
+        : automaticBranch(clinicId, branches, { patientId: typeof caseData.patientId === "string" ? caseData.patientId : null }),
+  });
+  if (!branch.ok) return branch.response;
+
+  const result = await adminDb().runTransaction(async (txn) => {
+    // ---- reads (a transaction takes all of them before its first write) ----
+    const snap = await txn.get(adminClinicDoc(clinicId, PLANS, caseId));
+    if (!snap.exists) throw NOT_FOUND();
+    const c = asCase(caseId, snap.data() || {});
+    if (c.status === "finished") throw refuse(409, "CASE_FINISHED", "This case is finished and takes no more payments. / الحالة دي خلصت ومبتاخدش دفعات تاني.");
+
+    // The case's payments as they stand in the database, not as a screen last saw them: two people
+    // taking money at once must not both fit into the same remaining amount.
+    const caseMoney = await readCaseMoney(txn, clinicId, caseId);
+    const { remaining } = orthoState(c, caseMoney.payments, caseMoney.refunds, today);
+    if (amount > remaining + EPS) throw refuse(409, "OVERPAY", OVERPAY_TEXT(remaining), { remaining });
+
+    const staffSnap = c.doctorId ? await txn.get(adminClinicDoc(clinicId, "staff", c.doctorId)) : null;
+    const pay = readOrthoPay(staffSnap?.exists ? staffSnap.data() : null);
+    const patientSnap = await txn.get(adminClinicDoc(clinicId, "patients", c.patientId));
+    const patientName = (patientSnap.exists && typeof patientSnap.data()?.name === "string" && (patientSnap.data()!.name as string)) || c.patientName || null;
+    const receipt = await mintReceiptNumber(txn, { clinicId, branchId: branch.branchId, branch: branch.branch, branches: branch.branches, date });
+
+    // Worked out once, here, and saved on the row. The new payment comes after every one already taken.
+    const share = orthoShare({
+      c, prior: caseMoney.payments, priorLabTaken: labTakenBy(caseMoney.rows, caseMoney.payments), amount, date, pay,
+    });
+
+    // ---- writes ----
+    const ref = adminClinicCollection(clinicId, "ledger").doc();
+    const actorName = actor.name.trim() || "Staff";
+    const row: Record<string, unknown> = {
+      patientId: c.patientId,
+      patientName,
+      type: "payment",
+      category: ORTHO_PAYMENT_CATEGORY,
+      orthoCaseId: caseId,
+      date,
+      description: typeof body.description === "string" && body.description.trim() ? body.description.trim().slice(0, 200) : "Ortho payment",
+      paid: amount,
+      amount,
+      cost: 0,
+      method,
+      // Ortho is the patient's own cash: it settles no treatment and has no payer.
+      procedureId: null,
+      payerId: null,
+      payerName: null,
+      doctorId: c.doctorId || null,
+      doctorName: c.doctorName || null,
+      doctorCommissionAmount: share.doctorCommissionAmount,
+      doctorCommissionPercentage: share.doctorCommissionPercentage,
+      labFee: share.labFee,
+      clinicProfit: share.clinicProfit,
+      addedBy: actorName,
+      receivedBy: actorName,
+      createdBy: actor.uid,
+      ...(branch.branchId ? { branchId: branch.branchId } : {}),
+      receiptNumber: receipt.receiptNumber,
+      receiptSeq: receipt.receiptSeq,
+    };
+    txn.set(ref, { ...row, createdAt: FieldValue.serverTimestamp() });
+    receipt.claim();
+    return { id: ref.id, row, patientName };
+  });
+
+  await recordMoneyChange({
+    entry: { clinicId, action: "create", collection: "ledger", documentId: result.id, after: result.row, actor, via: "ortho:take-payment" },
+    action: "Ortho Payment Received",
+    details: `${amount} EGP from ${result.patientName || caseId} toward ortho case ${caseId}`,
+  });
+  void afterLedgerCreate(clinicId, result.row, actor);
+  return NextResponse.json({ ok: true, id: result.id, receiptNumber: result.row.receiptNumber });
+}
+
+// ---------------------------------------------------------------------------------------------
+// edit-payment
+// ---------------------------------------------------------------------------------------------
+
+async function editPayment(clinicId: string, actor: Actor, body: Body) {
+  const id = String(body.id || "").trim();
+  if (!id) throw badInput("Which payment? / أنهي دفعة؟");
+  const amountSent = body.amount !== undefined;
+  const amount = amountSent ? money(num(body.amount)) : NaN;
+  if (amountSent && (!Number.isFinite(amount) || amount < 0.01)) throw badInput("Enter an amount greater than zero. / اكتب مبلغ أكبر من صفر.");
+  if (body.date !== undefined && !isYmd(body.date)) throw badInput("Enter a valid date. / اكتب تاريخ صحيح.");
+  const method = typeof body.method === "string" && body.method.trim() ? body.method.trim() : null;
+
+  const notOrtho = () => badInput("This is not an ortho payment. / دي مش دفعة تقويم.");
+  const firstSnap = await adminClinicDoc(clinicId, "ledger", id).get();
+  if (!firstSnap.exists) throw refuse(404, "NOT_FOUND", "That payment no longer exists. Refresh and try again. / الدفعة دي مش موجودة. حدّث الصفحة وحاول تاني.");
+  const first = firstSnap.data() || {};
+  if (typeof first.orthoCaseId !== "string" || !first.orthoCaseId || first.category !== ORTHO_PAYMENT_CATEGORY) throw notOrtho();
+  const gate = await assertRowBranchAllowed({ clinicId, uid: actor.uid, role: actor.role, rowBranchId: first.branchId });
+  if (!gate.ok) return gate.response;
+
+  const today = clinicToday();
+  const patchForLock = { ...(isYmd(body.date) ? { date: body.date } : {}), ...(amountSent ? { paid: amount } : {}) };
+  if (Object.keys(patchForLock).length > 0) {
+    const locked = await pastDayLockOn(clinicId, actor);
+    if (refusesPastPaymentEdit({ locked, role: actor.role, today, before: first, patch: patchForLock })) {
+      throw refuse(403, "PAST_DAY_LOCKED", PAST_DAY_LOCKED_MESSAGE);
+    }
+  }
+
+  const result = await adminDb().runTransaction(async (txn) => {
+    const ref = adminClinicDoc(clinicId, "ledger", id);
+    const snap = await txn.get(ref);
+    if (!snap.exists) throw refuse(404, "NOT_FOUND", "That payment no longer exists. Refresh and try again. / الدفعة دي مش موجودة. حدّث الصفحة وحاول تاني.");
+    const before = snap.data() || {};
+    const caseId = typeof before.orthoCaseId === "string" ? before.orthoCaseId : "";
+    if (!caseId || before.category !== ORTHO_PAYMENT_CATEGORY) throw notOrtho();
+    const caseSnap = await txn.get(adminClinicDoc(clinicId, PLANS, caseId));
+    if (!caseSnap.exists) throw NOT_FOUND();
+    const c = asCase(caseId, caseSnap.data() || {});
+    const caseMoney = await readCaseMoney(txn, clinicId, caseId);
+
+    const stored = orthoPaymentFromLedger({ ...before, id });
+    if (!stored) throw notOrtho();
+    const edited: OrthoPayment = {
+      ...stored,
+      date: isYmd(body.date) ? body.date : stored.date,
+      amount: amountSent ? amount : money(stored.amount),
+    };
+    const others = caseMoney.payments.filter((p) => p.id !== id);
+
+    // What the case still owes without this payment is the most it may now be.
+    const { remaining } = orthoState(c, others, caseMoney.refunds, today);
+    if (edited.amount > remaining + EPS) throw refuse(409, "OVERPAY", OVERPAY_TEXT(remaining), { remaining });
+
+    // The share again, as if the payment had been taken this way: applied after the payments before
+    // it. The lab bills it may carry are what every OTHER payment has not already carried: the
+    // other rows keep their saved lab fee, so counting only the earlier ones would take a lab bill
+    // added after this payment a second time (once on the later payment, once here).
+    const prior = others.filter((p) => orthoPaymentOrder(p, edited) < 0);
+    const doctorId = typeof before.doctorId === "string" ? before.doctorId : "";
+    const staffSnap = doctorId ? await txn.get(adminClinicDoc(clinicId, "staff", doctorId)) : null;
+    const pay = readOrthoPay(staffSnap?.exists ? staffSnap.data() : null);
+    const share = orthoShare({ c, prior, priorLabTaken: labTakenBy(caseMoney.rows, others), amount: edited.amount, date: edited.date, pay });
+
+    const update: Record<string, unknown> = {
+      paid: edited.amount,
+      amount: edited.amount,
+      date: edited.date,
+      ...(method ? { method } : {}),
+      doctorCommissionAmount: share.doctorCommissionAmount,
+      doctorCommissionPercentage: share.doctorCommissionPercentage,
+      labFee: share.labFee,
+      clinicProfit: share.clinicProfit,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    };
+    txn.update(ref, update);
+    return { before, update, caseId };
+  });
+
+  await recordMoneyChange({
+    entry: { clinicId, action: "update", collection: "ledger", documentId: id, before: result.before, after: result.update, actor, via: "ortho:edit-payment" },
+    action: "Ortho Payment Edited",
+    details: `Ortho payment ${id} on case ${result.caseId}: ${Number(result.before.paid ?? result.before.amount) || 0} → ${result.update.paid} EGP`,
+  });
+  void afterLedgerUpdate(clinicId, result.before, result.update, actor);
+  return NextResponse.json({ ok: true, id });
+}
+
+// ---------------------------------------------------------------------------------------------
+// finish-case
+// ---------------------------------------------------------------------------------------------
+
+async function finishCase(clinicId: string, actor: Actor, body: Body) {
+  const caseId = String(body.caseId || "").trim();
+  const { gate } = await caseForGate(clinicId, actor, caseId);
+  if (!gate.ok) return gate.response;
+
+  const result = await adminDb().runTransaction(async (txn) => {
+    const ref = adminClinicDoc(clinicId, PLANS, caseId);
+    const snap = await txn.get(ref);
+    if (!snap.exists) throw NOT_FOUND();
+    const before = snap.data() || {};
+    const c = asCase(caseId, before);
+    if (c.status !== "active") throw refuse(409, "CASE_CLOSED", "Only an active case can be finished. / الحالة الشغّالة بس هي اللي تتقفل.");
+    const caseMoney = await readCaseMoney(txn, clinicId, caseId);
+    const { remaining } = orthoState(c, caseMoney.payments, caseMoney.refunds, clinicToday());
+    if (remaining > EPS) {
+      throw refuse(409, "NOT_PAID_UP", `${remaining} EGP is still owed on this case. / لسه فيه ${remaining} جنيه على الحالة.`, { remaining });
+    }
+    const after = { status: "finished", finishedAt: clinicToday(), finishedBy: actor.uid };
+    txn.update(ref, { ...after, ...stamp(actor) });
+    return { before, after, c };
+  });
+
+  await recordPlanChange({
+    clinicId, actor, caseId, action: "update", via: "finish-case", before: result.before, after: result.after,
+    activity: "Ortho Case Finished",
+    details: `${result.c.patientName || result.c.patientId}: case ${caseId} finished`,
+  });
+  return NextResponse.json({ ok: true, id: caseId });
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const PERMISSION_BY_ACTION: Record<string, string> = {
+  "start-case": "finance.add",
+  "change-plan": "ortho.manage",
+  "move-doctor": "ortho.manage",
+  "add-lab-bill": "finance.add",
+  "take-payment": "finance.add",
+  "edit-payment": "finance.edit",
+  "finish-case": "finance.add",
+};
+
+export async function POST(request: Request) {
+  let body: Body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid request" }, { status: 400 });
+  }
+
+  const action = String(body.action || "");
+  const permission = PERMISSION_BY_ACTION[action];
+  if (!permission) return NextResponse.json({ ok: false, error: "Unknown action." }, { status: 400 });
+
+  const requestedClinicId = typeof body.clinicId === "string" ? body.clinicId : null;
+  // Membership is proved before the permission is checked, and the clinic is resolved from the
+  // authenticated user, exactly as in the ledger route.
+  const authz = await requireStaffPermission(request, requestedClinicId || undefined, permission);
+  if (!authz.ok) return authz.response;
+
+  let clinicId: string;
+  try {
+    clinicId = await resolveUserClinicId(authz.uid, requestedClinicId);
+  } catch (e) {
+    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "No clinic for this account." }, { status: 403 });
+  }
+
+  const clinicSnap = await adminDb().collection("clinics").doc(clinicId).get();
+  const clinic = clinicSnap.exists ? ({ id: clinicSnap.id, ...clinicSnap.data() } as Clinic) : null;
+  if (!hasFeature(clinic, "orthoPlans")) {
+    return NextResponse.json(
+      { ok: false, reason: "MODULE_OFF", error: "Ortho plans are not switched on for this clinic. / خطط التقويم مش متفعّلة للعيادة دي." },
+      { status: 403 },
+    );
+  }
+
+  const actor: Actor = { uid: authz.uid, name: authz.name, role: authz.role };
+
+  try {
+    switch (action) {
+      case "start-case":
+        return await startCase(clinicId, actor, body);
+      case "change-plan":
+        return await changePlan(clinicId, actor, body);
+      case "move-doctor":
+        return await moveDoctor(clinicId, actor, body);
+      case "add-lab-bill":
+        return await addLabBill(clinicId, actor, body);
+      case "take-payment":
+        return await takePayment(clinicId, actor, body);
+      case "edit-payment":
+        return await editPayment(clinicId, actor, body);
+      case "finish-case":
+        return await finishCase(clinicId, actor, body);
+      default:
+        return NextResponse.json({ ok: false, error: "Unknown action." }, { status: 400 });
+    }
+  } catch (e) {
+    if (e instanceof OrthoRefusal) {
+      return NextResponse.json({ ok: false, reason: e.reason, error: e.text, ...e.extra }, { status: e.status });
+    }
+    reportServerError("ortho route failed", e, { action });
+    return NextResponse.json({ ok: false, error: "Something went wrong saving that. Nothing was changed. / حصلت مشكلة ومفيش حاجة اتحفظت." }, { status: 500 });
+  }
+}

@@ -61,6 +61,9 @@ import { logActivityServer } from "@/lib/server/systemLog";
 import { isDownloadUrlFor, isOwnReceiptPath, RECEIPT_CATEGORY_IDS, RECEIPT_MAX_LINES } from "@/lib/receiptScan";
 import { assertBranchAllowed, assertRowBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
 import { sentSheetGate } from "@/lib/server/companySheetLock";
+import { mintReceiptNumber } from "@/lib/server/receiptCounter";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
+import { ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
 import {
   RECEIPT_SETTINGS_DOC,
   formatReceiptNumber,
@@ -158,6 +161,11 @@ const APPROVAL_ROW_MESSAGE = "This treatment comes from an insurance approval; c
 const SETTLEMENT_ROW_MESSAGE = "This is a staff payout; change or delete it on the Team page.";
 /** The branch a row was stamped with when it was written is permanent; money does not move between branches by edit. */
 const BRANCH_LOCKED_MESSAGE = "A row's branch can't be changed after it is saved.";
+/**
+ * An ortho payment belongs to its case: its share was worked out from the case's instalment table,
+ * so only /api/ortho may write or change it (it may still be deleted here, like any payment).
+ */
+const ORTHO_ROW_MESSAGE = "Edit this payment from the patient's Ortho card / عدّل الدفعة من كارت التقويم";
 
 /**
  * Does a posted value differ from the stored one? Screens re-send the price fields on every save,
@@ -237,6 +245,9 @@ async function createPayment(args: {
   // then landed as a numbered 0.00 receipt.
   const amount = money(Number(body.amount));
   if (!Number.isFinite(amount) || amount < 0.01) return bad("Enter an amount greater than zero.");
+
+  // Ortho money comes in only through /api/ortho, which ties it to its case.
+  if (body.category === ORTHO_PAYMENT_CATEGORY || body.category === ORTHO_REFUND_CATEGORY) throw new Error("ORTHO_ROW");
 
   const procedureId = body.procedureId ? String(body.procedureId).trim() : "";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey();
@@ -323,18 +334,10 @@ async function createPayment(args: {
       ? await readProcedureCommissionBasis(txn, clinicId, procedureData)
       : { labFee: 0, commissionPct: 0 };
 
-    // The receipt number, minted here so it can never be skipped or handed out twice: the counter
-    // and the payment land in the same transaction, and a retry replays both. Read before any
-    // write, as Firestore transactions require. A payment at a branch is numbered from that
-    // branch's own counter and prefix (HEL-0001), so two branches never share a sequence.
-    const counterRef = adminClinicDoc(clinicId, "settings", receiptCounterDocId(branch.branchId));
-    const [receiptSettingsSnap, counterSnap] = await Promise.all([
-      txn.get(adminClinicDoc(clinicId, "settings", RECEIPT_SETTINGS_DOC)),
-      txn.get(counterRef),
-    ]);
-    const receiptSettings = normalizeReceiptSettings(receiptSettingsSnap.exists ? receiptSettingsSnap.data() : null);
-    const receiptSeq = receiptCounterBase(counterSnap.exists ? counterSnap.data()?.last : 0, receiptSettings) + 1;
-    const receiptNumber = formatReceiptNumber(receiptSettings, receiptSeq, date, receiptPrefixOrClinic(branch.branch, branch.branches));
+    // The receipt number, minted in this transaction (see lib/server/receiptCounter). Read before
+    // any write, as Firestore transactions require; the counter is claimed with the writes below.
+    const receipt = await mintReceiptNumber(txn, { clinicId, branchId: branch.branchId, branch: branch.branch, branches: branch.branches, date });
+    const { receiptSeq, receiptNumber } = receipt;
 
     const newRef = adminClinicCollection(clinicId, "ledger").doc();
 
@@ -368,11 +371,7 @@ async function createPayment(args: {
       receiptSeq,
       createdAt: FieldValue.serverTimestamp(),
     });
-    txn.set(
-      counterRef,
-      { last: receiptSeq, lastReceiptNumber: receiptNumber, updatedAt: new Date().toISOString() },
-      { merge: true }
-    );
+    receipt.claim();
 
     if (procedureId) {
       applyProcedureSync(txn, {
@@ -834,6 +833,7 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
     if (!snap.exists) throw new Error("NOT_FOUND");
     const before = snap.data() || {};
     const type = String(before.type || "");
+    if (isOrthoRow(before)) throw new Error("ORTHO_ROW");
     if (typeof before.settlementId === "string" && before.settlementId) throw new Error("SETTLEMENT_ROW");
     // Every row type: the branch it was stamped with at creation stays.
     if (patch.branchId !== undefined && differsFromStored(patch.branchId, before.branchId)) {
@@ -1231,6 +1231,7 @@ async function setCommission(args: { clinicId: string; actor: Actor; body: Recor
     const snap = await txn.get(ref);
     if (!snap.exists) throw new Error("NOT_FOUND");
     const before = snap.data() || {};
+    if (isOrthoRow(before)) throw new Error("ORTHO_ROW");
     if (String(before.type || "") !== "payment") throw new Error("NOT_A_PAYMENT");
 
     const paid = Number(before.paid ?? before.amount ?? 0) || 0;
@@ -1301,6 +1302,7 @@ async function setLabFee(args: { clinicId: string; actor: Actor; body: Record<st
     const snap = await txn.get(ref);
     if (!snap.exists) throw new Error("NOT_FOUND");
     const before = snap.data() || {};
+    if (isOrthoRow(before)) throw new Error("ORTHO_ROW");
     if (String(before.type || "") !== "procedure") throw new Error("NOT_A_PROCEDURE");
 
     const previous = Number(before.labFee) || 0;
@@ -1602,6 +1604,8 @@ export async function POST(request: Request) {
         return bad(SETTLEMENT_ROW_MESSAGE, 409);
       case "BRANCH_LOCKED":
         return bad(BRANCH_LOCKED_MESSAGE, 409);
+      case "ORTHO_ROW":
+        return NextResponse.json({ ok: false, reason: "ORTHO_ROW", error: ORTHO_ROW_MESSAGE }, { status: 409 });
       case PAST_DAY_LOCKED:
         return bad(PAST_DAY_LOCKED_MESSAGE, 403);
       default:

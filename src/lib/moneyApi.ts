@@ -109,6 +109,11 @@ async function authHeaders(): Promise<Record<string, string>> {
   return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
 }
 
+/** The same call for the other money routes' client wrappers (lib/orthoApi): clinic, branch, auth and errors handled alike. */
+export async function postMoney<T = Record<string, unknown>>(path: string, body: Record<string, unknown>): Promise<T> {
+  return post<T>(path, body);
+}
+
 async function post<T = Record<string, unknown>>(path: string, body: Record<string, unknown>): Promise<T> {
   /**
    * Which clinic this write belongs to, attached here rather than at each call site.
