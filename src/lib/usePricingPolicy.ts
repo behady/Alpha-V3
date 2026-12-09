@@ -13,8 +13,8 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { onSnapshot } from "firebase/firestore";
-import { getClinicDoc } from "@/lib/db-utils";
+import { getDoc, getDocs, limit, onSnapshot, query, where } from "firebase/firestore";
+import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
 import {
   DISCOUNTS_DOC,
@@ -54,6 +54,44 @@ export function usePricingPolicy(): PricingPolicy {
   const [payers, setPayers] = useState<Payer[]>(() => parsePayers(null));
   const [discountSettings, setDiscountSettings] = useState<DiscountSettings>(() => parseDiscountSettings(null));
   const [loading, setLoading] = useState(true);
+  // W7: the signed-in person's own limit (Team page), so the hint matches what the server does.
+  const [ownLimit, setOwnLimit] = useState<number | null>(null);
+
+  // The same three steps as the server's actorDiscountLimit: the row whose uid is me, else the row
+  // whose id is my uid, else the row with my email (unless it is linked to somebody else).
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) return;
+    const email = typeof user?.email === "string" ? user.email.trim() : "";
+    let cancelled = false;
+    const take = (data: Record<string, unknown> | undefined) => {
+      const v = data?.discountLimitPercent;
+      if (!cancelled) setOwnLimit(typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null);
+    };
+    const fallback = async () => {
+      const byId = await getDoc(getClinicDoc("staff", uid));
+      if (byId.exists()) return take(byId.data());
+      if (email) {
+        const byEmail = await getDocs(query(getClinicCollection("staff"), where("email", "==", email), limit(1)));
+        const data = byEmail.docs[0]?.data();
+        const linked = data?.uid;
+        if (data && !(typeof linked === "string" && linked.trim() && linked !== uid)) return take(data);
+      }
+      take(undefined);
+    };
+    const unsub = onSnapshot(
+      query(getClinicCollection("staff"), where("uid", "==", uid), limit(1)),
+      (snap) => {
+        if (!snap.empty) take(snap.docs[0].data());
+        else void fallback().catch(() => take(undefined));
+      },
+      () => take(undefined)
+    );
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [user?.uid, user?.email]);
 
   useEffect(() => {
     if (!user) return;
@@ -97,8 +135,8 @@ export function usePricingPolicy(): PricingPolicy {
   }, [user]);
 
   const maxDiscountPercent = useMemo(
-    () => allowedDiscount(user?.role, user?.permissions, discountSettings).maxPercent,
-    [user?.role, user?.permissions, discountSettings]
+    () => allowedDiscount(user?.role, user?.permissions, discountSettings, ownLimit).maxPercent,
+    [user?.role, user?.permissions, discountSettings, ownLimit]
   );
 
   const canChangeList = holdsPermission(user?.role, user?.permissions, "finance.pricelist");

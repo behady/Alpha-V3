@@ -2,7 +2,8 @@ import { reportServerError } from "@/lib/server/reportError";
 // src/app/api/gemini/route.ts
 import { NextResponse } from "next/server";
 import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
+import { SchemaType } from "@google/generative-ai";
+import { saraGenAI, saraModelMode } from "@/lib/sara/saraModel";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { sendWhatsApp } from "@/lib/whatsapp";
@@ -54,20 +55,25 @@ import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
 import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/lib/sara/debts";
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
-import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { staffOwedDigest } from "@/lib/sara/staffOwedAnswer";
+import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerStaffOwed, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { LEAD_FILTERS, leadsDigest, leadsPdfSections, type LeadFilter } from "@/lib/sara/leadsAnswer";
 import { STOCK_FILTERS, stockDigest, stockPdfSections, type StockFilter } from "@/lib/sara/stockAnswer";
 import { priceDigest } from "@/lib/sara/priceAnswer";
-import { howToCard, howToIntro, howToText, howToTopicsFor, howToWithheldFor } from "@/lib/sara/howTo";
+import { howToCard, howToIntro, howToText, howToTopicsFor, howToWithheldFor, INSURER_CHOICE_ASK, INSURER_CHOICE_ID, insurerChoiceLabel, insurerChoiceQuestion, insurerChoiceText, insurerHowToChoices } from "@/lib/sara/howTo";
+import { isInsurerFormat, parsePayers } from "@/lib/payers";
 import { patientFileDigest, patientFilePdfSections } from "@/lib/sara/patientFile";
 import { SCHEDULE_FILTERS, scheduleDigest, schedulePdfSections, type ScheduleFilter } from "@/lib/sara/schedule";
 import { runSaraReport } from "@/lib/sara/reportRunner.server";
 import { stageBooking } from "@/lib/sara/bookingStage.server";
+import { dentistsToCheck, freeDentistsFrom, isAnyDentist, messageDoctor, minutesInTimeZone, rescheduleDentist, resolveStaffByName, slotsFromNow, withGeneralDentist } from "@/lib/sara/bookingDentist";
+import { replyLangFor, replyLanguageLine } from "@/lib/sara/replyLanguage";
 import { REPORT_CATALOG } from "@/lib/reports/catalog";
 import { logSaraQuestion } from "@/lib/sara/questionLog.server";
+import { cairoNowLine } from "@/lib/sara/cairoNow";
 import type { Clinic } from "@/types/saas";
 import {
   AI_WRITABLE_COLLECTIONS,
@@ -85,8 +91,9 @@ import {
  * at access time, so this list can only ever address the caller's own tenant.
  */
 /**
- * The model this route talks to, in one place so the usage log records the same name that was
- * actually called.
+ * The Google model this route talks to. Sara answers on Claude Haiku first (saraGenAI) and uses
+ * this model as the per-question backup, or alone when SARA_MODEL=gemini. The usage log records
+ * whichever model answered last (`model.lastServedModel`), not this name.
  *
  * `-latest` is a moving alias: Google reassigns it to each new Flash release, which changes both
  * behaviour and per-token price without anything being deployed here. Pin it to a dated version
@@ -339,12 +346,14 @@ export async function POST(req: Request) {
     const apiKey = process.env.GEMINI_API_KEY || "";
     if (!apiKey) throw new Error("GEMINI_API_KEY is missing.");
 
-    const genAI = new GoogleGenerativeAI(apiKey);
+    // Claude Haiku answers; Google (CHAT_MODEL) takes over for the rest of a question if Claude
+    // fails. SARA_MODEL=gemini puts Sara back on Google only.
+    const genAI = saraGenAI({ mode: saraModelMode(process.env.SARA_MODEL), geminiKey: apiKey, claudeKey: process.env.ANTHROPIC_KEY_SARA });
     const db = adminDb();
     const body = await req.json();
 
     const { prompt, image, history, userName, systemInstruction, clinicId } = body;
-    const currentDate = new Date().toLocaleString("en-US", { timeZone: "Africa/Cairo" });
+    const currentDate = cairoNowLine(new Date());
 
     // The appointment-panel receptionist. Same endpoint so the credit meter, plan gate and tool
     // execution stay in one place; a narrower persona, tool set and read allowlist.
@@ -446,9 +455,14 @@ export async function POST(req: Request) {
      * The main chat in the app can show a confirmation card, so there a booking, a move, a
      * cancellation, a status change and a payment are PREPARED and a person taps Confirm. They
      * used to be written the moment the model decided, and the patient messaged straight after.
-     * The WhatsApp staff line has no card and keeps its own way of working.
+     *
+     * The WhatsApp staff line prepares them the same way (owner's design (a), 2026-12-05): the
+     * staff line turns the same preview into one message ending "reply yes or no", and the yes
+     * goes to the same confirm route. Before this, a booking on WhatsApp was a db_write the model
+     * made after an "ok?" in words, and a move or a payment there was refused for want of an open
+     * appointment, so the model fell back to writing the appointment directly.
      */
-    const mainChatCards = client === "web-widget" && !isReception;
+    const stagedActions = (client === "web-widget" && !isReception) || clientIsWhatsappStaff;
     /** Set by the quota block below; the report tool needs the clinic's add-ons. */
     let clinicRecord: Clinic | null = null;
     /** This month's AI credits, for the prompt: the question "how many credits are left" needs no tool. */
@@ -641,7 +655,7 @@ export async function POST(req: Request) {
      * well as in the widget's menu means the model is never even told those lessons exist for
      * this person — it cannot offer one, and cannot pick one if the user asks in words.
      */
-    const availableTutorials = tutorialsFor(isFullAccessRole(authz.role), authz.permissions);
+    const availableTutorials = tutorialsFor(isFullAccessRole(authz.role), authz.permissions, (key) => hasFeature(clinicRecord, key));
     /**
      * "How do I…" topics this person can be shown: the lesson films, their website pages and
      * the guided lessons, each behind the same kind of gate as the screen it teaches. The card
@@ -663,6 +677,11 @@ export async function POST(req: Request) {
         ? ` These are not switched on for this clinic: ${withheldHowTo.off.join("; ")}. If asked, say so in one sentence and do not describe them.`
         : "");
     const clientCanShowHowTo = (client === "web-widget" && !isReception) || clientIsWhatsappStaff;
+    // "Add an insurance approval" with no company named: one more topic, answered with a question.
+    const howToToolTopics: { id: string; ask: string }[] = [
+      ...availableHowTo.map((t) => ({ id: t.id, ask: t.ask.en })),
+      ...(insurerHowToChoices(availableHowTo).length > 1 ? [{ id: INSURER_CHOICE_ID, ask: INSURER_CHOICE_ASK }] : []),
+    ];
 
     const functionDeclarations = [
       {
@@ -790,13 +809,13 @@ export async function POST(req: Request) {
         description:
           "Answers 'how do I…' and 'where do I find…' questions about using this app. It shows the person a ready card: the steps, a short lesson video, the full article and, where there is one, a button that walks them through it on the real screen. " +
           "ALWAYS use this when the person asks HOW to do one of the things below, instead of describing screens in words. It ends the turn: do not call anything else with it. Pick the closest topic: " +
-          availableHowTo.map((t) => `'${t.id}' (${t.ask.en})`).join("; ") + "." + withheldHowToNote,
+          howToToolTopics.map((t) => `'${t.id}' (${t.ask})`).join("; ") + "." + withheldHowToNote,
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
             topic: {
               type: SchemaType.STRING,
-              enum: availableHowTo.map((t) => t.id),
+              enum: howToToolTopics.map((t) => t.id),
               description: "The topic that answers the question.",
             },
           },
@@ -1089,6 +1108,17 @@ export async function POST(req: Request) {
         }
       },
       {
+        name: "dentist_owed",
+        description:
+          "What the clinic STILL OWES a dentist (or any team member) after payouts and deductions — the Team page's own figures: earned since the first day, paid, deducted, still owed, and the oldest unpaid item. ALWAYS use this for 'how much do we still owe Dr X', 'what is left for Dr X', 'كام فاضل للدكتور', and for a dentist asking 'how much do you still owe me'. Never work this out from dentist_shares. Leave `dentist` empty when the person asks about themselves.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            dentist: { type: SchemaType.STRING, description: "The team member's name as the person said it, without 'Dr'. Give an Arabic and a Latin spelling separated by '|' when sure of both. Empty when they ask about themselves." }
+          }
+        }
+      },
+      {
         name: "send_pdf_document",
         description:
           "Sends the person a PDF on WhatsApp, laid out from tables YOU fill with data your other tools just returned. USE THIS whenever they ask for details, a statement, a sheet, 'بالتفصيل', 'PDF', a list longer than about eight lines, or anything they would want to print or forward — attendance day by day, a dentist's share statement, payments in a period, a patient's account. Every row must come from a tool result in this conversation; never invent, round or fill in a value. After calling it, reply with one or two lines summarising what the PDF shows.",
@@ -1110,12 +1140,13 @@ export async function POST(req: Request) {
       {
         name: "suggest_appointment_slots",
         description:
-          "Finds free appointment times on a given date, taking the clinic's opening hours, the dentist's working hours, existing bookings and the treatment's duration into account. USE THIS instead of guessing availability. The result includes a 'basis' section and 'notes'; you MUST repeat any caveat there — especially when clinic hours were never configured, the dentist has no hours on file, or the treatment has no recorded duration — because each of those means the times are partly assumed.",
+          "Finds free appointment times on a given date, taking the clinic's opening hours, the dentist's working hours, existing bookings and the treatment's duration into account. USE THIS instead of guessing availability. The result includes a 'basis' section and 'notes'; you MUST repeat any caveat there — especially when clinic hours were never configured, the dentist has no hours on file, or the treatment has no recorded duration — because each of those means the times are partly assumed. WHO IS FREE: called WITHOUT doctorName, the result also has 'freeDentists' — each dentist who has free times that day, by name, with their first free times — and, when you pass 'time', 'freeAtThatTime' — the dentists free to start a visit then. Use these to answer 'who is free / which dentist is available / مين الدكتور المتاح / مين فاضي' with the dentists' names; never say you cannot see which dentist is free. An empty list means no dentist is free (then). Only dentists working in the branch on screen are listed, and for today only times still ahead. A dentist with hoursKnown false has no working hours on file: say their times are the clinic's hours, so they may not be in. \"General\" or any dentist as doctorName counts as no dentist.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
             date: { type: SchemaType.STRING, description: "The date to check (YYYY-MM-DD)" },
-            doctorName: { type: SchemaType.STRING, description: "Optional. Dentist's name; matched against the staff list." },
+            doctorName: { type: SchemaType.STRING, description: "Optional. Dentist's name; matched against the staff list. Leave it out to learn which dentists are free." },
+            time: { type: SchemaType.STRING, description: "Optional. HH:MM, 24-hour (e.g. 21:00 for 9 PM): the time they asked about, to learn which dentists are free then." },
             serviceName: { type: SchemaType.STRING, description: "Optional. Treatment name, used to look up how long it takes." },
             durationMinutes: { type: SchemaType.NUMBER, description: "Optional. Overrides the treatment's duration when the user states one." }
           },
@@ -1172,14 +1203,14 @@ export async function POST(req: Request) {
       {
         name: "book_appointment",
         description:
-          "Prepares a NEW appointment. This does NOT book anything — it shows the user a confirmation card with the patient, day, time and dentist as they will be stored, and a warning when that dentist is already busy. Only their tap books it, and the patient is then told by the clinic's own message. Ask for the dentist and the time if they were not given; never choose them yourself. After calling it, say what you PREPARED and that you need their confirmation. Never say it is booked.",
+          "Prepares a NEW appointment. This does NOT book anything — it shows the user a confirmation card with the patient, day, time and dentist as they will be stored, and a warning when that dentist is already busy. Only their tap books it, and the patient is then told by the clinic's own message. Ask for the time if it was not given; never choose it yourself. The dentist: the one they named. When they say any dentist / أي دكتور / مش فارق / whoever is free, pass doctorName \"General\" — the clinic's General option (no specific dentist), exactly as the booking screen offers it — and do NOT ask for a name again. If no dentist was mentioned at all, ask which dentist and say General (any dentist) is fine too. After calling it, say what you PREPARED and that you need their confirmation. Never say it is booked.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
             patient: { type: SchemaType.STRING, description: "The patient's name, phone number, file number or id. Up to four spellings separated by |." },
             date: { type: SchemaType.STRING, description: "YYYY-MM-DD." },
             time: { type: SchemaType.STRING, description: "hh:mm AM/PM, for example 05:30 PM." },
-            doctorName: { type: SchemaType.STRING, description: "The dentist's name." },
+            doctorName: { type: SchemaType.STRING, description: "The dentist's name, or \"General\" when they do not mind which dentist." },
             durationMinutes: { type: SchemaType.NUMBER, description: "Length in minutes. 30 when not said." },
             treatment: { type: SchemaType.STRING, description: "What the visit is for, e.g. Consultation, Scaling." },
             notes: { type: SchemaType.STRING, description: "Optional note for the desk." },
@@ -1213,7 +1244,7 @@ export async function POST(req: Request) {
             date: { type: SchemaType.STRING, description: "New date, YYYY-MM-DD. Omit to keep the current date." },
             time: { type: SchemaType.STRING, description: "New time, strictly hh:mm AM/PM with a leading zero. Omit to keep the current time." },
             durationMinutes: { type: SchemaType.NUMBER, description: "Optional new length in minutes." },
-            doctorName: { type: SchemaType.STRING, description: "Optional new dentist's display name." },
+            doctorName: { type: SchemaType.STRING, description: "Optional new dentist's display name, or \"General\" when they say any dentist / أي دكتور. Omit to keep the current dentist." },
             appointmentId: { type: SchemaType.STRING, description: "In the main chat only: the appointment's id, from `schedule` or `patient_file`. Not needed when an appointment is open on screen." },
           },
           required: [],
@@ -1287,6 +1318,13 @@ export async function POST(req: Request) {
 - Say numbers, dates and times the way a person would speak them.`
       : "";
 
+    // The question's language for PDFs and ready answers (unchanged rule).
+    const answerLang: "ar" | "en" = /[؀-ۿ]/.test(String(prompt || "")) ? "ar" : "en";
+    // The reply-language line, at the end of both personas: Haiku drifted to English after English
+    // tool results when the only rule sat deep in the prompt. Decided by the letters, majority wins;
+    // a "5" or "17:00" follows the person's last message with words; nothing decisive → no line.
+    const replyLanguage = replyLanguageLine(replyLangFor(prompt, history));
+
     const receptionInstruction = `${RECEPTION_PERSONA}${voiceInstruction}
 
       Current local time: ${currentDate}.
@@ -1296,7 +1334,8 @@ export async function POST(req: Request) {
       CLINIC RULES YOU HAVE BEEN TAUGHT:
       ${userPreferences}
 
-      ${ALPHA_DATABASE_SCHEMAS}`;
+      ${ALPHA_DATABASE_SCHEMAS}
+${replyLanguage}`;
 
     const generalInstruction = `You are Sara (in Arabic: سارة), the assistant built into the Alpha Dental System. You have native read/write/delete access to the entire platform.
       Current local time: ${currentDate}.
@@ -1317,14 +1356,15 @@ export async function POST(req: Request) {
       - The time format for appointments MUST strictly be 'hh:mm AM/PM' with a leading zero.
       - When adding a service/procedure, ALWAYS look up the price from the 'services' collection first. Never guess prices.
       
-      ${mainChatCards ? `CRITICAL WORKFLOW — APPOINTMENTS AND PAYMENTS (always by preparing, never by doing):
-      - To BOOK: ask for the dentist and the time if they were not given, then call 'book_appointment'. Never db_write an appointment.
+      ${stagedActions ? `CRITICAL WORKFLOW — APPOINTMENTS AND PAYMENTS (always by preparing, never by doing):
+      - To BOOK: ask for the time if it was not given. The dentist is the one they named; when they say any dentist / أي دكتور / مش فارق, use doctorName "General" (the clinic's General option) and never insist on a name. Then call 'book_appointment'. Never db_write an appointment.
+      - "Who is free?" / «مين الدكتور المتاح» / «مين فاضي»: call 'suggest_appointment_slots' WITHOUT doctorName (pass 'time' when they named one) and answer with the dentists' names from 'freeDentists' / 'freeAtThatTime'.
       - To MOVE, CANCEL, CONFIRM, mark ARRIVED or NO-SHOW: find the appointment with 'schedule' or 'patient_file' (they return its appointmentId), then call 'reschedule_appointment' or 'set_appointment_status' with that appointmentId. "Arrived" is the status Checked In. Never db_update an appointment.
       - To record a PAYMENT from a patient: call 'record_payment' with the patient and the amount. Never db_write a payment.
-      - Each of these shows the user a confirmation card and does NOTHING until they tap Confirm. Say what you PREPARED and that you need their confirmation. NEVER say it is booked, moved, cancelled, saved, sent or paid. The patient is messaged by the system after the tap; you do not send it.
+      - Each of these shows the user a confirmation (a card in the app; a yes/no question on WhatsApp) and does NOTHING until they confirm. Say what you PREPARED and that you need their confirmation. NEVER say it is booked, moved, cancelled, saved, sent or paid. The patient is messaged by the system after the tap; you do not send it.
       - If several appointments could be meant, list them (date, time, dentist) and ask which one.
       ` : `CRITICAL WORKFLOW — BOOKING AN APPOINTMENT:
-      1. You MUST ask the user for the preferred Doctor and the Duration of the appointment if they don't specify them. Do NOT assume a doctor or duration.
+      1. You MUST ask the user for the preferred Doctor and the Duration of the appointment if they don't specify them. Do NOT assume a doctor or duration. When they say any dentist / أي دكتور / مش فارق, that IS the answer: write doctor "General" (the system stores the clinic's General option) and do not ask for a name again.
       2. Use db_write to create the appointment in the 'appointments' collection.
       3. You MUST immediately use the 'trigger_whatsapp_appointment' tool to send the official automated confirmation message to the patient (type: 'new'). Do not use raw messages.
       `}
@@ -1334,9 +1374,10 @@ export async function POST(req: Request) {
       - **NEVER INVENT A MENU PATH**: when telling the user where something is, use only WHERE THINGS LIVE ON SCREEN above. If it is not listed, say you are not sure and offer to navigate or start a lesson instead.
       - **TRAINER & SUPPORT**: When the user reports that a number looks wrong ("the balance is wrong", "this doesn't add up", "the count is off"): (1) call 'audit_patient_records' for a patient figure or 'run_clinic_report' for a clinic-wide figure — NEVER recompute by hand; (2) explain what was found in plain, kind language, naming the exact records and dates; (3) say precisely how to fix each finding in the app; (4) if 'start_tutorial' is available and a lesson would stop the mistake recurring, offer it; (5) if the audit is clean, explain how that number is defined (see HOW THE MONEY SCREENS CALCULATE) and what they might have expected instead. Data-entry slips are normal — never blame.
       - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'how_to' with the closest topic if that tool is available — its card carries the steps, the lesson video, the article and the on-screen walkthrough, and beats any written description. Call 'start_tutorial' instead only when they ask to be shown on the screen right now. Describe in words only when no topic matches or the tools are absent.
-      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts is not in any tool: give the share earned from 'dentist_shares' and say the paid and still-owed figures are on the Team page, under that person's payouts. Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
+      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts and deductions → 'dentist_owed' alone (a dentist may ask about himself only). Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
       - **BE BRIEF**: Keep your chat responses extremely short, direct, and concise. Do not write long paragraphs.
-      - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}`;
+      - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}
+${replyLanguage}`;
 
     // Reception gets a strict subset. Filtering the declarations rather than hiding them in the
     // prompt matters: a tool the model cannot see is one it cannot call, whatever it is asked.
@@ -1357,9 +1398,11 @@ export async function POST(req: Request) {
       .filter((f) => f.name !== "who_owes" || mayMoney || mayPatients)
       .filter((f) => f.name !== "run_report" || mayReports)
       .filter((f) => f.name !== "payment_changes" || isFullAccessRole(authz.role))
-      .filter((f) => f.name !== "book_appointment" || mainChatCards)
+      // The Team page is the Owner's and Admins'; a dentist may hear only his own line.
+      .filter((f) => f.name !== "dentist_owed" || isFullAccessRole(authz.role) || authz.role === "Dentist")
+      .filter((f) => f.name !== "book_appointment" || stagedActions)
       // With cards, the confirmed action sends the clinic's own message through its own gates.
-      .filter((f) => f.name !== "trigger_whatsapp_appointment" || !mainChatCards)
+      .filter((f) => f.name !== "trigger_whatsapp_appointment" || !stagedActions)
       .filter((f) => f.name !== "patient_file" || mayPatients)
       .filter((f) => f.name !== "schedule" || mayAppointments)
       .filter((f) => f.name !== "lab_work" || mayLab)
@@ -1423,7 +1466,6 @@ export async function POST(req: Request) {
     let remindOffer: { date: string; count: number; appointmentIds: string[]; names: string[] } | null = null;
     /** One card never sends more than this many reminders. */
     const REMIND_MAX = 80;
-    const answerLang: "ar" | "en" = /[؀-ۿ]/.test(String(prompt || "")) ? "ar" : "en";
     /**
      * Hands a ready answer's full tables to whoever can show them: the web chat always gets
      * them behind a button; the WhatsApp staff line gets a PDF only when one was asked for,
@@ -1451,6 +1493,8 @@ export async function POST(req: Request) {
      * way. Every exit of this route goes through here so the log has no blind spots.
      */
     const finishTurn = async (opts: { noAnswer?: boolean; deepOffered?: boolean } = {}) => {
+      // Both logs below (credit usage, question log) record the model that answered last.
+      meter.model = model.lastServedModel;
       if (!opts.noAnswer) await chargeCredits?.();
       await logSaraQuestion({
         clinicId,
@@ -1532,10 +1576,14 @@ export async function POST(req: Request) {
              const col = (call.args as any).collection;
              assertCollectionAllowed(col, "write", readableCollections);
              assertWritePermission(col, "create", authz.role, authz.permissions);
-             const data = JSON.parse((call.args as any).dataJson);
+             // "Any dentist" on an appointment is the booking screen's General (doctor "", doctorId
+             // null), mapped here on the server. The WhatsApp staff line used to book through this
+             // write; it now stages through book_appointment (refused just below), so this mapping
+             // only matters for a client that still writes appointments directly. Kept on purpose.
+             const data = withGeneralDentist(String(col), JSON.parse((call.args as any).dataJson));
 
              // In the main chat these two are prepared on a card, never written from here.
-             if (mainChatCards && (col === "appointments" || (col === "ledger" && String(data?.type || "") === "payment"))) {
+             if (stagedActions && (col === "appointments" || (col === "ledger" && String(data?.type || "") === "payment"))) {
                functionResponses.push({
                  functionResponse: { name: call.name, response: { success: false, error: col === "appointments" ? "Appointments are not written with db_write. Use book_appointment: it shows the user a card to confirm." : "A patient payment is not written with db_write. Use record_payment: it shows the user a card to confirm." } },
                });
@@ -1591,13 +1639,14 @@ export async function POST(req: Request) {
              assertCollectionAllowed(col, "write", readableCollections);
              assertWritePermission(col, "update", authz.role, authz.permissions);
              const id = (call.args as any).documentId;
-             if (mainChatCards && col === "appointments") {
+             if (stagedActions && col === "appointments") {
                functionResponses.push({
                  functionResponse: { name: call.name, response: { success: false, error: "Appointments are not changed with db_update. Use set_appointment_status (confirm, arrived, cancel, no-show) or reschedule_appointment (new day, time or dentist) with the appointmentId: each shows the user a card to confirm." } },
                });
                continue;
              }
-             const data = JSON.parse((call.args as any).dataJson);
+             // Moving a visit to "any dentist" stores General, as on db_write above.
+             const data = withGeneralDentist(String(col), JSON.parse((call.args as any).dataJson));
 
              if (data.duration) data.duration = Number(data.duration);
              if (data.cost) data.cost = Number(data.cost);
@@ -1691,7 +1740,7 @@ export async function POST(req: Request) {
              }
 
           } else if (call.name === "book_appointment") {
-             if (!mainChatCards) {
+             if (!stagedActions) {
                 toolResult = { success: false, error: "Booking is not prepared from here." };
              } else if (!holdsPermission(authz.role, authz.permissions, "appointments.add")) {
                 toolResult = { success: false, error: "This person does not have permission to add appointments. Tell them so plainly; an admin can switch it on for them in Team." };
@@ -1700,6 +1749,8 @@ export async function POST(req: Request) {
                 const staged = await stageBooking({
                    clinicId, uid: userId, role: authz.role, userName, branchId: body.branchId,
                    today: ymdInTimeZone(clinicTimeZone()),
+                   // The WhatsApp staff line answers in the staff member's language; the app's card reads English.
+                   language: clientIsWhatsappStaff ? answerLang : "en",
                    ask: {
                       patient: String(a.patient || "").trim(),
                       date: String(a.date || "").trim(),
@@ -1714,7 +1765,11 @@ export async function POST(req: Request) {
                    toolResult = { success: false, error: staged.error, ...(staged.candidates ? { candidates: staged.candidates } : {}), ...(staged.dentists ? { dentists: staged.dentists } : {}) };
                 } else {
                    pendingAction = staged.preview;
-                   toolResult = { ...AWAITING_CONFIRMATION, ...(staged.warnings.length > 0 ? { warningsOnTheCard: staged.warnings } : {}) };
+                   toolResult = {
+                      ...AWAITING_CONFIRMATION,
+                      ...(staged.general ? { dentistOnTheCard: "General — no specific dentist, the booking screen's General option" } : {}),
+                      ...(staged.warnings.length > 0 ? { warningsOnTheCard: staged.warnings } : {}),
+                   };
                 }
              }
           } else if (
@@ -1741,7 +1796,7 @@ export async function POST(req: Request) {
                 return check.ok ? { ok: true as const, branchId: check.branchId } : { ok: false as const };
              };
              const NO_BRANCH = "This payment has no branch. Ask them to choose the branch at the top of the screen, then ask again.";
-             const fromMainChat = mainChatCards && call.name !== "send_patient_whatsapp";
+             const fromMainChat = stagedActions && call.name !== "send_patient_whatsapp";
              const targetAppointmentId = inPanel ? receptionAppointmentId : String((call.args as any).appointmentId || "").trim();
              if (!inPanel && !fromMainChat) {
                 toolResult = { success: false, error: "No appointment is open on screen, so there is nothing to act on." };
@@ -1794,7 +1849,8 @@ export async function POST(req: Request) {
                 // Stored the one way the calendar stores it, whatever the model wrote ("5 pm", "17:00").
                 if (time) updates.time = normalizeTimeKey(String(time));
                 if (Number(durationMinutes) > 0) updates.duration = Number(durationMinutes);
-                if (doctorName) updates.doctor = String(doctorName).trim();
+                // "Any dentist" stages the booking screen's General (doctor ""); no dentist asked = no change.
+                Object.assign(updates, rescheduleDentist(doctorName));
 
                 if (Object.keys(updates).length === 0) {
                    toolResult = { success: false, error: "Give at least a new date, time, duration or dentist." };
@@ -1892,7 +1948,8 @@ export async function POST(req: Request) {
                          const merged = mergeWhatsAppTemplate(tplText, {
                             patient_name: patient.name || "Patient",
                             clinic_name: String(clinicRecord?.name || "").trim() || "the clinic",
-                            doctor: doctor || "—",
+                            // "Any dentist" names nobody: — as for the booking screen's General.
+                            doctor: messageDoctor(doctor) || "—",
                             date: date || "—",
                             time: time || "—",
                             google_link: "—"
@@ -1936,15 +1993,13 @@ export async function POST(req: Request) {
 
              // The user says a name; the scheduler needs an id. Resolved here rather than making
              // the model chain a db_read and risk it inventing an id that looks plausible.
+             // "General" / any dentist names nobody: treated as no dentist, so the answer says who is free.
+             const namedDoctor = askedDoctor && String(askedDoctor).trim() && !isAnyDentist(String(askedDoctor)) ? String(askedDoctor).trim() : "";
              let resolvedDoctorId: string | null = null;
-             if (askedDoctor && String(askedDoctor).trim()) {
-                const needle = String(askedDoctor).trim().toLowerCase();
+             if (namedDoctor) {
                 const staffSnap = await adminClinicCollection(clinicId, "staff").limit(500).get();
-                const match = staffSnap.docs.find((d) => {
-                   const n = String((d.data() || {}).name || "").toLowerCase();
-                   return n === needle || n.includes(needle) || needle.includes(n);
-                });
-                resolvedDoctorId = match ? match.id : null;
+                // Blank staff names are skipped: "" is inside every name and used to match anyone.
+                resolvedDoctorId = resolveStaffByName(staffSnap.docs.map((d) => ({ id: d.id, name: (d.data() || {}).name })), namedDoctor);
              }
 
              let resolvedServiceId: string | null = null;
@@ -1969,9 +2024,39 @@ export async function POST(req: Request) {
                 suggestion,
                 // Said plainly so the model does not quietly present clinic-wide availability as
                 // that specific dentist's.
-                doctorResolved: askedDoctor ? Boolean(resolvedDoctorId) : null,
+                doctorResolved: namedDoctor ? Boolean(resolvedDoctorId) : null,
                 serviceResolved: askedService ? Boolean(resolvedServiceId) : null,
              };
+
+             // "Who is free?" The clinic-wide slots above cannot say which dentist, so each dentist's
+             // own free times are worked out with the same calculation, one dentist at a time — only
+             // dentists who work in the branch on screen, and today only times still ahead.
+             const askedTime = String((call.args as any).time || "").trim();
+             if (!namedDoctor) {
+                try {
+                   const timeZone = clinicTimeZone();
+                   const now = { date: String(date || ""), today: ymdInTimeZone(timeZone), nowMinutes: minutesInTimeZone(timeZone) };
+                   const staffSnap = await adminClinicCollection(clinicId, "staff").limit(500).get();
+                   const dentists = dentistsToCheck(
+                      staffSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as { id: string; name?: unknown; role?: string; isDentist?: boolean; branchIds?: string[] }),
+                      body.branchId,
+                   );
+                   const perDentist = await Promise.all(dentists.map(async (d) => {
+                      const s = await suggestSlots({
+                         clinicId,
+                         date,
+                         doctorId: d.id,
+                         serviceId: resolvedServiceId,
+                         durationMinutes: Number(durationMinutes) > 0 ? Number(durationMinutes) : null,
+                      });
+                      return { name: String(d.name || "").trim(), slots: slotsFromNow(s.slots, now), durationMinutes: s.durationMinutes, hoursKnown: s.basis.doctorHoursKnown };
+                   }));
+                   Object.assign(toolResult, freeDentistsFrom(perDentist, askedTime || undefined));
+                } catch (e) {
+                   console.error("[Sara] free dentists failed:", e);
+                   toolResult.freeDentistsError = "Could not work out which dentists are free. Give the clinic's free times above and say the per-dentist list is not available right now.";
+                }
+             }
 
           } else if (call.name === "run_clinic_report") {
              const { metric, groupBy, startDate, endDate } = call.args as any;
@@ -2104,6 +2189,20 @@ export async function POST(req: Request) {
                       report: { startDate, endDate, currency: "EGP", dentists, totals: { collected: sum("collected"), dentistShare: sum("dentistShare"), labFees: sum("labFees"), clinicShare: sum("clinicShare") }, notes },
                    };
                 }
+             }
+          } else if (call.name === "dentist_owed") {
+             // Reads only. The handler checks the asker again: the filter above only hides the tool.
+             if (!isFullAccessRole(authz.role) && authz.role !== "Dentist") {
+                toolResult = { success: false, error: "What the clinic owes a team member is on the Team page, which only the Owner and Admins open. Tell them so politely and give no figure." };
+             } else {
+                const owed = await answerStaffOwed({
+                   clinicId, uid: userId, role: authz.role, branchId: body.branchId,
+                   today: ymdInTimeZone(clinicTimeZone()),
+                   dentist: String((call.args as any).dentist || ""),
+                });
+                toolResult = owed.ok
+                   ? { success: true, ...staffOwedDigest(owed.answer, owed.self), ...(owed.branchLabel ? { branch: owed.branchLabel } : {}) }
+                   : { success: false, error: owed.error, ...(owed.candidates ? { candidates: owed.candidates } : {}) };
              }
           } else if (call.name === "send_pdf_document") {
              if (!clientIsWhatsappStaff) {
@@ -2410,11 +2509,34 @@ export async function POST(req: Request) {
           } else if (call.name === "how_to") {
              const wanted = String((call.args as any).topic || "").trim();
              // availableHowTo, not the whole list: a topic this person may not see is refused.
-             const topic = clientCanShowHowTo ? availableHowTo.find((t) => t.id === wanted) : undefined;
+             let topic = clientCanShowHowTo ? availableHowTo.find((t) => t.id === wanted) : undefined;
+             let choices: typeof availableHowTo = [];
+             if (clientCanShowHowTo && wanted === INSURER_CHOICE_ID) {
+                // Which company? Only the ones this person may see, narrowed to the companies the
+                // clinic has set up when it has. One left is simply the answer.
+                const payersSnap = await adminClinicDoc(clinicId, "settings", "payers").get().catch(() => null);
+                const inUse = parsePayers(payersSnap?.data()).filter((p) => p.active && isInsurerFormat(p.format)).map((p) => String(p.format));
+                choices = insurerHowToChoices(availableHowTo, inUse);
+                if (choices.length === 1) topic = choices[0];
+             }
+             if (!topic && choices.length > 1) {
+                await finishTurn();
+                // WhatsApp gets the numbered question and each answer's text, kept for the reply 1/2/3.
+                if (clientIsWhatsappStaff) {
+                   return NextResponse.json({
+                      reply: insurerChoiceText(choices, answerLang),
+                      howToChoice: choices.map((t) => howToText(howToCard(t, answerLang), answerLang)),
+                   });
+                }
+                return NextResponse.json({
+                   reply: insurerChoiceQuestion(answerLang),
+                   howToChoices: choices.map((t) => ({ id: t.id, label: insurerChoiceLabel(t, answerLang) })),
+                });
+             }
              if (!topic) {
                 toolResult = {
                    success: false,
-                   error: `No how-to named '${wanted}' is available to this person. Valid topics: ${availableHowTo.map((t) => t.id).join(", ")}. If none fits, explain the steps in words.`,
+                   error: `No how-to named '${wanted}' is available to this person. Valid topics: ${howToToolTopics.map((t) => t.id).join(", ")}. If none fits, explain the steps in words.`,
                 };
              } else {
                 const card = howToCard(topic, answerLang);

@@ -97,9 +97,10 @@ eq(canTouch({}, me), false, "a note with no dentist (the clinic's) is locked");
   ok(home.includes("void addService(a)") && home.includes("initialNote={null}"), "each booking's Service button opens the clinical-note pop-up on a blank treatment");
   ok(!/getClinicCollection\("ledger"\)/.test(home), "the dentist home reads no money");
   const page = read("src/app/(dashboard)/patients/[id]/page.tsx");
-  ok(page.includes('chair && (activeTab === "finance" || activeTab === "insurance")'), "a hidden money tab cannot be reached by deep link or the snapshot button in chair mode");
-  ok(page.includes("hideMoney={chair}"), "the timeline tab hides amounts in chair mode");
-  ok(/Financial Summary Snapshot[\s\S]{0,400}chair \? "hidden"/.test(page), "the overview's money snapshot is hidden in chair mode");
+  // W8: the Finance tab opens in chair mode only for a dentist with "See patient money" (moneyOk).
+  ok(page.includes('(!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance")'), "a hidden money tab cannot be reached by deep link or the snapshot button in chair mode");
+  ok(page.includes("hideMoney={!moneyOk}"), "the timeline tab hides amounts in chair mode (unless See patient money)");
+  ok(/Financial Summary Snapshot[\s\S]{0,400}moneyOk \? "" : "hidden"/.test(page), "the overview's money snapshot is hidden in chair mode (unless See patient money)");
 }
 
 console.log(`chair popup: ${checks} checks passed`);

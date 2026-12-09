@@ -809,7 +809,7 @@ export default function FinancePage() {
         await updateStaffSettlement(editingPayout, { amount: Number(amount), date, method: method || "Cash" });
         showToast(language === "ar" ? "اتعدّل" : "Updated", "success");
       } else if (editingId) {
-        await updateLedgerRow(editingId, {
+        const saved = await updateLedgerRow(editingId, {
           date,
           description: description || "No Description",
           amount: Number(amount),
@@ -817,7 +817,8 @@ export default function FinancePage() {
           method: method || "Cash",
           isRecurring: formType === 'expense' ? isRecurring : false,
         });
-        showToast(language === "ar" ? "اتعدّل" : "Updated", "success");
+        // A discount sent to the owner already said so (lib/moneyApi); no "Updated" beside it.
+        if (!saved.discountRequested) showToast(language === "ar" ? "اتعدّل" : "Updated", "success");
       } else {
         // Under "All branches" a new income or expense is told which branch it belongs to first.
         const branchId = await requireBranchForMoney();

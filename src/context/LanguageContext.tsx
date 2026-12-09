@@ -391,7 +391,8 @@ const translations = {
     rxNeedDrugPrint: "Add at least one drug before printing.",
     rxNeedDrugSave: "Add at least one drug before saving.",
     rxNeedDrugShare: "Add at least one drug before sending.",
-    rxSaved: "Prescription saved. You can print it later from the day's schedule.",
+    rxSaved: "Prescription saved. You can print it again later from the patient's Prescriptions tab.",
+    rxRemoveDrug: "Remove this drug",
     rxLoadError: "Could not load the patient's data",
     rxSaveError: "Could not save the prescription",
     rxPatientNotFound: "Patient not found.",
@@ -814,7 +815,8 @@ const translations = {
     rxNeedDrugPrint: "ضيف دوا واحد على الأقل قبل الطباعة.",
     rxNeedDrugSave: "ضيف دوا واحد على الأقل قبل الحفظ.",
     rxNeedDrugShare: "ضيف دوا واحد على الأقل قبل الإرسال.",
-    rxSaved: "اتحفظت الروشتة. تقدر تطبعها بعدين من جدول اليوم.",
+    rxSaved: "اتحفظت الروشتة. تقدر تطبعها تاني بعدين من تبويب «الروشتات والوصفات» في ملف المريض.",
+    rxRemoveDrug: "شيل الدوا ده",
     rxLoadError: "تعذر تحميل بيانات المريض",
     rxSaveError: "تعذر حفظ الروشتة",
     rxPatientNotFound: "المريض مش موجود.",
@@ -885,6 +887,21 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
+/**
+ * The choice is also kept on `users/{uid}.language`, so the dentist phone app opens in the same
+ * language. Best-effort: signed out, offline or refused, the switch still works from localStorage.
+ * Firebase is loaded only when the switch is used, so pages without a sign-in do not pull it in.
+ */
+async function saveLanguageOnUser(lang: Language) {
+  try {
+    const [{ auth, db }, { doc, updateDoc }] = await Promise.all([import("@/lib/firebase"), import("firebase/firestore")]);
+    const uid = auth.currentUser?.uid;
+    if (uid) await updateDoc(doc(db, "users", uid), { language: lang });
+  } catch {
+    /* the local choice already stands */
+  }
+}
+
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguage] = useState<Language>('en');
 
@@ -912,6 +929,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('alpha-lang', newLang);
       return newLang;
     });
+    void saveLanguageOnUser(language === 'en' ? 'ar' : 'en');
   };
 
   const t = (key: TranslationKeys | string) => {

@@ -308,8 +308,8 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     waReady: true,
     en: "Notes not done today",
     ar: "ملاحظات ما اتعملتش",
-    whenEn: "At the end of the day, when notes due today were not done.",
-    whenAr: "آخر اليوم، لو فيه ملاحظات النهارده ما اتعملتش.",
+    whenEn: "In the evening, the notes that were due today and are still not done.",
+    whenAr: "بالليل، الملاحظات اللي كان ميعادها النهارده ولسه ما اتعملتش.",
     roles: ["Owner", "Admin"],
     bell: true,
     push: false,
@@ -431,6 +431,33 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     bell: false,
     push: false,
   },
+  {
+    // Raised by the Cloud Function functions/dentistBookingPush.js on any booking write.
+    id: "dentistBookingChanged",
+    group: "frontdesk",
+    en: "My booking was added, moved or cancelled (to the dentist)",
+    ar: "حجز ليا اتضاف أو اتنقل أو اتلغى (للدكتور)",
+    whenEn: "Goes to the dentist of that booking only, for today and later. Not for a booking with no dentist.",
+    whenAr: "بتوصل لدكتور الحجز ده بس، للنهارده وبعد كده. مش للحجز اللي من غير دكتور.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
+  {
+    // Raised by POST /api/appointments/note-lines when someone other than the booking's dentist
+    // adds a signed line to its visit note. Never for text the system writes.
+    id: "noteLineAdded",
+    group: "frontdesk",
+    en: "Someone added a note to my booking (to the dentist)",
+    ar: "حد كتب ملاحظة على حجز ليا (للدكتور)",
+    whenEn: "Goes to the dentist of that booking only, when another person adds a line to its visit note.",
+    whenAr: "بتوصل لدكتور الحجز ده بس، لما حد تاني يضيف سطر في ملاحظة الزيارة.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
   // Patient flow: what the day actually did, as it happens.
   {
     id: "noShowMarked",
@@ -481,6 +508,20 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     push: true,
     ignoresQuietHours: true,
     timings: [{ key: "minutes", kind: "minutes", en: "Longer than", ar: "أكتر من", fallback: 20, min: 5, max: 180 }],
+  },
+  {
+    // The same wait as the row above (its minutes), told to the patient's own dentist instead.
+    id: "dentistPatientWaiting",
+    group: "frontdesk",
+    en: "My patient has waited too long (to the dentist)",
+    ar: "مريضي مستني كتير (للدكتور)",
+    whenEn: "Goes to the dentist of that booking only, after the same minutes as the alert above. Once per patient.",
+    whenAr: "بتوصل لدكتور الحجز ده بس، بعد نفس الدقايق بتاعة التنبيه اللي فوق. مرة لكل مريض.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+    ignoresQuietHours: true,
   },
 
   // --- Leads ---------------------------------------------------------------------------------
@@ -627,6 +668,45 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     bell: true,
     push: true,
     timings: [{ key: "percent", kind: "percent", en: "Above", ar: "أكتر من", fallback: 20, min: 1, max: 100 }],
+  },
+  // W7 discount approvals. Raised by lib/server/discountRequests (the two save doors and
+  // /api/discounts/decide). Ids are permanent: the phone's Discount group stores them.
+  {
+    id: "discountRequested",
+    group: "money",
+    waReady: true,
+    en: "A discount is waiting for approval",
+    ar: "خصم مستني موافقة",
+    whenEn: "Someone saved a discount above their limit. The treatment saved without it; approve or decline on the dashboard.",
+    whenAr: "حد حفظ خصم أكبر من الحد بتاعه. العلاج اتحفظ من غيره؛ وافق أو ارفض من الرئيسية.",
+    roles: ["Owner", "Admin"],
+    rolesMax: ["Owner", "Admin"],
+    bell: true,
+    push: true,
+  },
+  {
+    id: "discountApproved",
+    group: "money",
+    en: "My discount was approved (to the person who asked)",
+    ar: "الخصم اللي طلبته اتوافق عليه (للي طلبه)",
+    whenEn: "Goes only to the person who asked, when the owner or an admin approves their discount.",
+    whenAr: "بتوصل للي طلب الخصم بس، لما المالك أو المدير يوافق عليه.",
+    roles: ["Dentist", "Receptionist", "Assistant"],
+    rolesFixed: true,
+    bell: true,
+    push: true,
+  },
+  {
+    id: "discountDeclined",
+    group: "money",
+    en: "My discount was declined (to the person who asked)",
+    ar: "الخصم اللي طلبته اترفض (للي طلبه)",
+    whenEn: "Goes only to the person who asked, when the owner or an admin declines their discount.",
+    whenAr: "بتوصل للي طلب الخصم بس، لما المالك أو المدير يرفضه.",
+    roles: ["Dentist", "Receptionist", "Assistant"],
+    rolesFixed: true,
+    bell: true,
+    push: true,
   },
   {
     id: "expenseAbove",
@@ -818,6 +898,44 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     bell: false,
     push: false,
   },
+  // Reminders to the person on shift themselves (the dentist app's "clock" group). Each goes only
+  // to that person, once a day.
+  {
+    id: "shiftNotClockedIn",
+    group: "clinic",
+    en: "Your shift started — clock in (to the person)",
+    ar: "الشيفت بتاعك بدأ — سجّل حضور (للشخص نفسه)",
+    whenEn: "5 minutes after the person's own shift start, if they have not clocked in. Only to them.",
+    whenAr: "بعد بداية الشيفت بتاع الشخص بـ5 دقايق، لو مسجّلش حضور. ليه هو بس.",
+    roles: ["Owner", "Admin", "Dentist", "Receptionist", "Assistant"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
+  {
+    id: "shiftEndingSoon",
+    group: "clinic",
+    en: "Your shift ends in 10 minutes (to the person)",
+    ar: "الشيفت بتاعك هيخلص كمان 10 دقايق (للشخص نفسه)",
+    whenEn: "10 minutes before the person's own shift end, while they are clocked in. Only to them.",
+    whenAr: "قبل نهاية الشيفت بتاع الشخص بـ10 دقايق، وهو لسه مسجّل حضور. ليه هو بس.",
+    roles: ["Owner", "Admin", "Dentist", "Receptionist", "Assistant"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
+  {
+    id: "forgotClockOut",
+    group: "clinic",
+    en: "You forgot to clock out (to the person)",
+    ar: "نسيت تسجّل انصراف (للشخص نفسه)",
+    whenEn: "30 minutes after the person's own shift end, still clocked in. Only to them.",
+    whenAr: "بعد نهاية الشيفت بتاع الشخص بنص ساعة، ولسه مسجّل حضور. ليه هو بس.",
+    roles: ["Owner", "Admin", "Dentist", "Receptionist", "Assistant"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
   {
     id: "labCaseOverdue",
     group: "clinic",
@@ -845,6 +963,30 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     bell: false,
     push: false,
     legacyKey: "labReady",
+  },
+  {
+    id: "dentistLabCaseBack",
+    group: "clinic",
+    en: "My lab case is back (to the dentist)",
+    ar: "حالة المعمل بتاعتي وصلت (للدكتور)",
+    whenEn: "Goes to the dentist of that case only, when somebody marks it received.",
+    whenAr: "بتوصل لدكتور الحالة دي بس، لما حد يسجّل إنها وصلت.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
+  },
+  {
+    id: "dentistLabCaseLate",
+    group: "clinic",
+    en: "My lab case is late (to the dentist)",
+    ar: "حالة المعمل بتاعتي اتأخرت (للدكتور)",
+    whenEn: "Goes to the dentist of that case only, when it is past its due date by the days of the overdue alert. Once per case.",
+    whenAr: "بتوصل لدكتور الحالة دي بس، لما تعدّي ميعادها بأيام تنبيه التأخير. مرة لكل حالة.",
+    roles: ["Dentist"],
+    rolesFixed: true,
+    bell: false,
+    push: false,
   },
   {
     id: "reviewRequestsReady",
@@ -1287,4 +1429,32 @@ export function withMute(
   if (muted) set.add(eventId);
   else set.delete(eventId);
   return [...set].sort();
+}
+
+/* --- the dentist app's six alert groups ------------------------------------------------------- */
+
+/**
+ * The phone app lets each person switch off a whole group of alerts for their phone ("Lab",
+ * "Clock", ...). A group is only a name for several catalogue ids: switching it off writes those
+ * ids to the same `notificationMutes[clinicId]` list the website's personal mutes use, so the
+ * website and the phone always agree, and the clinic's setting stays the ceiling.
+ * `discount` is the two answers to a discount request (W7); the request itself is the owner's.
+ */
+export type PhoneAlertGroupId = "patient" | "booking" | "lab" | "notes" | "clock" | "discount";
+
+export const PHONE_ALERT_GROUPS: readonly { id: PhoneAlertGroupId; events: readonly string[] }[] = [
+  { id: "patient", events: ["patientArrived", "dentistPatientWaiting"] },
+  { id: "booking", events: ["dentistBookingChanged"] },
+  { id: "lab", events: ["dentistLabCaseBack", "dentistLabCaseLate"] },
+  { id: "notes", events: ["callReminderDue", "noteLineAdded"] },
+  { id: "clock", events: ["shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut"] },
+  { id: "discount", events: ["discountApproved", "discountDeclined"] },
+];
+
+/** The mute list after switching one phone group off (`off: true`) or back on. Sorted, like withMute. */
+export function withPhoneGroupMute(current: string[], group: PhoneAlertGroupId, off: boolean): string[] {
+  const events = PHONE_ALERT_GROUPS.find((g) => g.id === group)?.events ?? [];
+  let next = [...new Set(current)].sort();
+  for (const id of events) next = withMute(next, id, off);
+  return next;
 }

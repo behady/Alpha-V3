@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useClinic } from "@/context/ClinicContext";
+import { isUnlocked } from "@/lib/featureCatalog";
 import { useAuth } from "@/context/AuthContext";
 import { useTutorial } from "@/context/TutorialContext";
 import { useWelcome } from "@/context/WelcomeContext";
@@ -92,8 +93,8 @@ export default function WelcomePage() {
    */
   const extraLessons = useMemo(() => {
     const claimed = new Set(MISSIONS.map((m) => m.tutorialId).filter(Boolean));
-    return tutorialsFor(isAdmin, user?.permissions).filter((t) => !claimed.has(t.id));
-  }, [isAdmin, user?.permissions]);
+    return tutorialsFor(isAdmin, user?.permissions, (key) => isUnlocked(clinic, key)).filter((t) => !claimed.has(t.id));
+  }, [isAdmin, user?.permissions, clinic]);
 
   const openMission = (mission: Mission) => {
     if (mission.tutorialId && startTutorial(mission.tutorialId)) return;

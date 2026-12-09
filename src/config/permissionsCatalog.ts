@@ -170,6 +170,17 @@ export const PERMISSIONS_CATALOG: PermissionCatalogGroup[] = [
         defaultOn: true,
       },
       {
+        // "See patient money" for a dentist (W8). Adds only: the patient Money tab read-only in chair
+        // mode, lab prices, and the person's own earnings in the phone app's "My month". On for
+        // everyone unless switched off (owner, 2026-12-09); it never takes away what a role already sees.
+        id: "finance.see",
+        labelEn: "See patient money",
+        labelAr: "يشوف حسابات المرضى",
+        hintEn: "On for everyone unless you switch it off. Patient Money tab (read only), lab prices and own earnings on the phone app.",
+        hintAr: "شغّالة للكل إلا لو قفلتها. تبويب الحسابات للمريض (قراءة فقط)، أسعار المعمل، ومستحقاته على تطبيق الموبايل.",
+        defaultOn: true,
+      },
+      {
         // Guards the ortho instalment case actions that move money (Ortho module, part 1).
         // Not default-on: owner/admin already hold everything; others only when ticked.
         id: "ortho.manage",

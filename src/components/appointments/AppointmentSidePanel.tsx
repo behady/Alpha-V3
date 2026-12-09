@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
-  X, Trash2, Wallet, Clock, FileText, Loader2, Check,
+  X, Trash2, Wallet, Clock, Loader2, Check,
   Stethoscope, Calendar, Hourglass, ClipboardList, ChevronDown, Sparkles, CloudOff
 } from "lucide-react";
 import { getDoc, onSnapshot, query, where } from "firebase/firestore";
@@ -18,6 +18,8 @@ import { autosaveVerdict } from "@/lib/appointmentAutosave";
 import { generalDoctorLabel } from "@/lib/generalDentist";
 import AppointmentStagePicker from "@/components/appointments/AppointmentStagePicker";
 import AppointmentMoneyTab from "@/components/appointments/AppointmentMoneyTab";
+import VisitNoteLines, { type VisitNoteLinesHandle } from "@/components/appointments/VisitNoteLines";
+import { settleDraftBeforeLeaving } from "@/lib/noteLineDraft";
 
 /**
  * Exactly the fields this panel puts on screen — nothing more.
@@ -25,8 +27,11 @@ import AppointmentMoneyTab from "@/components/appointments/AppointmentMoneyTab";
  * Comparing anything else against the saved record is how autosave gets stuck in a loop: the form
  * only holds these keys, so a field it never shows (a room, a discount) reads as "" against a
  * stored value, counts as a change every render, and saves forever.
+ *
+ * Not `notes`: the visit note is signed lines (VisitNoteLines), each saved on its own through
+ * /api/appointments/note-lines. Sending `notes` here would wipe a line added from the phone.
  */
-const EDITED_FIELDS = ["date", "time", "doctor", "treatment", "duration", "notes", "status"] as const;
+const EDITED_FIELDS = ["date", "time", "doctor", "treatment", "duration", "status"] as const;
 
 /**
  * Two tabs: the booking, and the money.
@@ -80,6 +85,7 @@ export default function AppointmentSidePanel({
   const router = useRouter();
 
   const [inlineEdit, setInlineEdit] = useState<Record<string, any>>({});
+  const noteLinesRef = useRef<VisitNoteLinesHandle>(null);
   const [visitReasonsOptions, setVisitReasonsOptions] = useState<string[]>(["كشف"]);
 
   useEffect(() => {
@@ -126,7 +132,6 @@ export default function AppointmentSidePanel({
         time: selectedAppointment.time || '',
         duration: selectedAppointment.duration || 30,
         status: selectedAppointment.status || 'Scheduled',
-        notes: selectedAppointment.notes || '',
         discountAmount: selectedAppointment.discountAmount || 0,
         services: selectedAppointment.services ? JSON.parse(JSON.stringify(selectedAppointment.services)) : [],
       });
@@ -216,7 +221,6 @@ export default function AppointmentSidePanel({
         time: inlineEdit.time,
         duration: Number(inlineEdit.duration) || 30,
         type: selectedAppointment.type || 'consult',
-        notes: inlineEdit.notes,
         discountAmount: 0,
         discountMode: "none",
         cost: 0,
@@ -269,6 +273,18 @@ export default function AppointmentSidePanel({
    * because that one really would be lost.
    */
   const handleClose = async () => {
+    // A note line typed but not saved: ask before it is lost (lib/noteLineDraft).
+    const settled = await settleDraftBeforeLeaving(
+      !!noteLinesRef.current?.hasDraft(),
+      () =>
+        confirm(language === "ar" ? "كتبت سطر في ملاحظة الزيارة ولسه ما اتحفظش. تحفظه؟" : "You typed a note line that is not saved yet. Save it?", {
+          title: language === "ar" ? "تحفظ سطر الملاحظة؟" : "Save this note line?",
+          confirmLabel: language === "ar" ? "احفظه" : "Save it",
+          cancelLabel: language === "ar" ? "لأ، سيبه" : "Don't save",
+        }),
+      async () => (await noteLinesRef.current?.flush()) ?? "none"
+    );
+    if (!settled) return;
     const verdict = autosaveVerdict(selectedAppointment, inlineEdit, { fields: EDITED_FIELDS });
     if (verdict.save) {
       await runAutosave();
@@ -453,10 +469,8 @@ export default function AppointmentSidePanel({
                   {/* Notes */}
                   <div>
                       <label className="text-xs font-black text-ink-muted uppercase tracking-widest block mb-2">{language === 'ar' ? 'ملاحظات' : 'Notes'}</label>
-                      <div className="relative group">
-                        <FileText size={16} className="absolute left-3 top-3 text-slate-400 transition-colors group-focus-within:text-emerald-500 pointer-events-none" />
-                        <textarea value={inlineEdit.notes || ''} onChange={e => setInlineEdit(p => ({...p, notes: e.target.value}))} rows={2} className="w-full rounded-xl border border-line bg-slate-50/50 py-3 pl-9 pr-4 text-sm font-bold text-slate-700 outline-none transition-all focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/10 resize-none shadow-sm"/>
-                      </div>
+                      {/* Signed lines, each saved on its own — never part of this panel's autosave. */}
+                      <VisitNoteLines ref={noteLinesRef} appointmentId={String(selectedAppointment.id)} />
                   </div>
                   
                   {/* Quick Actions */}

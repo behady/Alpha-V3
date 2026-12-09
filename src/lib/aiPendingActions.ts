@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
+import { adminDb } from "@/lib/firebaseAdmin";
 import { buildPaymentRow } from "@/lib/ledgerWrite";
 import { logAiAction } from "@/lib/serverLogger";
 import { syncDailyPayFor, touchedByRows } from "@/lib/server/dailyPaySync";
@@ -7,6 +8,9 @@ import { sendWhatsApp } from "@/lib/whatsapp";
 import { applyPatientOptOutFooter, resolveWhatsappDeliveryMode } from "@/lib/whatsappDelivery";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { isFullAccessRole } from "@/lib/permissions";
+import { dentistDisplay, messageDoctor, rescheduledDentist } from "@/lib/sara/bookingDentist";
+import { pendingTtlMs } from "@/lib/aiPendingTtl";
+import { linesOf, noteFields, systemLine, systemNoteFields, withSystemLine } from "@/lib/noteLines";
 import {
   type PatientMessageOutcome,
   sendAppointmentPatientMessage,
@@ -60,6 +64,8 @@ export type PendingActionPreview = {
   amount?: number;
   /** Plain-language explainer shown under the summary, for actions with a non-obvious mechanic. */
   note?: string;
+  /** For `appointment_create`: each thing to read before confirming, one per line on WhatsApp. */
+  warnings?: string[];
 };
 
 /** Fields worth showing so a person can tell whether this is the record they meant. */
@@ -140,7 +146,7 @@ async function stagePendingAction(args: {
     requestedByName: args.userName || null,
     requestedByRole: args.userRole || null,
     requestedAt: FieldValue.serverTimestamp(),
-    expiresAt: Date.now() + PENDING_TTL_MS,
+    expiresAt: Date.now() + pendingTtlMs(args.kind),
   });
   return ref.id;
 }
@@ -154,6 +160,8 @@ const APPOINTMENT_FIELD_LABELS: Record<string, string> = {
 };
 
 function displayValue(field: string, value: unknown): string {
+  // An empty dentist is the booking screen's General option, not a missing value.
+  if (field === "doctor") return dentistDisplay(value);
   if (value === undefined || value === null || value === "") return "—";
   if (field === "duration") return `${value} min`;
   return String(value);
@@ -184,7 +192,8 @@ export async function createPendingAppointmentUpdate(args: {
   const changes: PendingChange[] = [];
   const effective: Record<string, string | number> = {};
   for (const [field, value] of Object.entries(updates)) {
-    if (value === undefined || value === null || value === "") continue;
+    // doctor "" is a real choice — General (no specific dentist) — not an empty field to skip.
+    if (value === undefined || value === null || (value === "" && field !== "doctor")) continue;
     if (String(data[field] ?? "") === String(value)) continue;
     changes.push({
       label: APPOINTMENT_FIELD_LABELS[field] || field,
@@ -282,7 +291,7 @@ export async function createPendingAppointment(args: {
         duration: `${args.duration} min`,
         ...(args.branchName ? { branch: args.branchName } : {}),
       },
-      ...(warnings.length > 0 ? { note: warnings.join(" ") } : {}),
+      ...(warnings.length > 0 ? { note: warnings.join(" "), warnings } : {}),
     },
   };
 }
@@ -524,7 +533,11 @@ export async function resolvePendingAiAction(args: {
       status: "Scheduled",
       statusHistory: [{ status: "Scheduled", timestamp: new Date(), modifiedBy: actor }],
       source: "assistant",
-      notes: String(payload.notes || ""),
+      // The note the assistant wrote is not on the card the person confirmed, so it is the system's
+      // sentence, not theirs: a locked "System" line, rebuilt into `notes`.
+      ...(String(payload.notes || "").trim()
+        ? systemNoteFields(String(payload.notes).trim().slice(0, 1000), Date.now())
+        : { notes: "" }),
       addedBy: actor,
       id: ref.id,
       createdAt: FieldValue.serverTimestamp(),
@@ -552,7 +565,8 @@ export async function resolvePendingAiAction(args: {
     return {
       ok: true, status: "approved", kind, collection: "appointments", documentId: ref.id,
       newAppointmentId: ref.id,
-      message: `Booked ${payload.date} ${payload.time} with ${payload.doctor}.${patientNote}`,
+      // No dentist = the booking screen's General option.
+      message: `Booked ${payload.date} ${payload.time} with ${payload.doctor || "General (no specific dentist)"}.${patientNote}`,
     };
   }
 
@@ -580,6 +594,9 @@ export async function resolvePendingAiAction(args: {
 
     const dateChanging = updates.date !== undefined && String(current.date ?? "") !== String(updates.date);
     const timeChanging = updates.time !== undefined && String(current.time ?? "") !== String(updates.time);
+    // Second safety layer: a staged dentist of "" or an any-dentist phrase is General (doctor "",
+    // doctorId null). No dentist in the move keeps the current one.
+    const toGeneral = updates.doctor !== undefined && rescheduledDentist(updates, current).doctor === "";
 
     /*
      * A date/time move keeps the OLD document exactly where it is — still on its original day,
@@ -605,20 +622,22 @@ export async function resolvePendingAiAction(args: {
       // waitingMood/statusHistory/clinicalNoteId, which belong to the old slot's own outcome, and
       // not doctorId when the dentist's display name changed, since the tool that stages a
       // reschedule only ever supplies a new `doctor` string, never a resolved staff id.
-      const carryFromOldNotes = String(current.notes || "").trim();
+      // The visit note's signed lines travel with the visit (an old unsigned note as its legacy line).
+      // They are read again inside the transaction below, so a line added meanwhile is not left behind.
       const forwardTraceLine = `Rescheduled from ${fromDate} ${fromTime} (via assistant).`;
 
       const newAppointment: Record<string, unknown> = {
         patientId: current.patientId ?? null,
         patientName: current.patientName ?? null,
         treatment: current.treatment ?? "",
-        doctor: updates.doctor ?? current.doctor ?? "",
-        doctorId: current.doctorId ?? null,
+        // A move to General (any dentist) stores no name and no id, so the old dentist is not paid
+        // for it; otherwise exactly as before.
+        doctor: toGeneral ? "" : updates.doctor ?? current.doctor ?? "",
+        doctorId: toGeneral ? null : current.doctorId ?? null,
         date: toDate,
         time: toTime,
         duration: updates.duration ?? current.duration ?? 30,
         type: current.type ?? "consult",
-        notes: carryFromOldNotes ? `${carryFromOldNotes}\n${forwardTraceLine}` : forwardTraceLine,
         cost: current.cost ?? 0,
         serviceId: current.serviceId ?? null,
         serviceName: current.serviceName ?? null,
@@ -643,19 +662,24 @@ export async function resolvePendingAiAction(args: {
         id: newRef.id,
         createdAt: FieldValue.serverTimestamp(),
       };
-      await newRef.set(newAppointment);
-
       const backTraceLine = `Rescheduled to ${toDate} ${toTime} (via assistant).`;
-      const oldNotes = carryFromOldNotes ? `${carryFromOldNotes}\n${backTraceLine}` : backTraceLine;
-      await ref.update({
-        status: "Rescheduled",
-        notes: oldNotes,
-        statusHistory: FieldValue.arrayUnion({ status: "Rescheduled", timestamp: now, modifiedBy: actor }),
-        rescheduledToId: newRef.id,
-        rescheduledToDate: toDate,
-        rescheduledToTime: toTime,
-        modifiedBy: actor,
-        updatedAt: FieldValue.serverTimestamp(),
+      // One transaction reads the old booking's lines as they are NOW and writes both bookings: the
+      // new one carries every line (a line added since `current` was read included) plus its trace
+      // line, and the old one gains its own trace line without losing any.
+      await adminDb().runTransaction(async (tx) => {
+        const fresh = (await tx.get(ref)).data() || current;
+        Object.assign(newAppointment, noteFields([...linesOf(fresh), systemLine(forwardTraceLine, now.getTime())]));
+        tx.set(newRef, newAppointment);
+        tx.update(ref, {
+          status: "Rescheduled",
+          ...withSystemLine(fresh, backTraceLine, now.getTime()),
+          statusHistory: FieldValue.arrayUnion({ status: "Rescheduled", timestamp: now, modifiedBy: actor }),
+          rescheduledToId: newRef.id,
+          rescheduledToDate: toDate,
+          rescheduledToTime: toTime,
+          modifiedBy: actor,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
       });
 
       await logAiAction({
@@ -679,7 +703,8 @@ export async function resolvePendingAiAction(args: {
           template: "edit",
           date: toDate,
           time: toTime,
-          doctor: String(updates.doctor ?? current.doctor ?? ""),
+          // General prints "—" in the template, as the booking screen's General does.
+          doctor: messageDoctor(String(newAppointment.doctor ?? "")),
         })
       );
 
@@ -696,6 +721,8 @@ export async function resolvePendingAiAction(args: {
 
     const updatePayload: Record<string, unknown> = {
       ...updates,
+      // Handed to General: no name and no id, so the old dentist is not paid for the visit.
+      ...(toGeneral ? { doctor: "", doctorId: null } : {}),
       modifiedBy: `${userName || "Alpha AI"} (via assistant)`,
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -759,7 +786,7 @@ export async function resolvePendingAiAction(args: {
           template: "cancel",
           date: String(current.date ?? ""),
           time: String(current.time ?? ""),
-          doctor: String(updates.doctor ?? current.doctor ?? ""),
+          doctor: messageDoctor(toGeneral ? "" : String(updates.doctor ?? current.doctor ?? "")),
         })
       );
     } else if (doctorChanged) {
@@ -770,7 +797,8 @@ export async function resolvePendingAiAction(args: {
           template: "edit",
           date: String(current.date ?? ""),
           time: String(current.time ?? ""),
-          doctor: String(updates.doctor),
+          // General prints "—" in the template, as the booking screen's General does.
+          doctor: messageDoctor(toGeneral ? "" : String(updates.doctor)),
         })
       );
     }

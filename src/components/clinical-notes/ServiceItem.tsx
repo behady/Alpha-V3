@@ -7,6 +7,9 @@ import InsurerBadge from "@/components/shared/InsurerBadge";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { NotePhotoButton, NotePhotoStrip } from "./NotePhotos";
 import { STATUS_OPTIONS } from "@/components/chair/ChairNoteCard";
+import { teethLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 interface Props {
   note: Note;
@@ -35,6 +38,7 @@ interface Props {
 
 export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue, onCallReminder, compact = false, reorder, hideMoney = false, locked = false, lab }: Props) {
   const { language } = useLanguage();
+  const numbering = useToothNumbering();
   const isAr = language === "ar";
   /** Stored status ids are English; the pill shows the app's own word for them. */
   const statusValue = note.status || "Planned";
@@ -130,7 +134,7 @@ export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue
 
         {note.tooth && note.tooth !== "Gen" && (
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface-subtle text-ink-body border border-line shrink-0">
-            {note.tooth}
+            <ToothText text={teethLabel(note.tooth, numbering)} system={numbering} />
           </span>
         )}
 
@@ -207,7 +211,11 @@ export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue
           </span>
           {note.tooth && note.tooth !== "Gen" && (
             <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-surface-subtle text-ink border border-line">
-              <bdi dir="ltr">{language === 'ar' ? `سن ${note.tooth}` : `Tooth ${note.tooth}`}</bdi>
+              {numbering === "palmer" ? (
+                <>{language === 'ar' ? 'سن ' : 'Tooth '}<ToothText text={teethLabel(note.tooth, numbering)} system={numbering} /></>
+              ) : (
+                <bdi dir="ltr">{language === 'ar' ? `سن ${note.tooth}` : `Tooth ${note.tooth}`}</bdi>
+              )}
             </span>
           )}
           {note.isContinued && (

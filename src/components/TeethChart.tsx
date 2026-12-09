@@ -32,6 +32,8 @@ import {
 } from "@/lib/diagnosisCatalog";
 import ToothSVG, { isUpperFDI, toothTypeFromFDI, toothTypeFromPrimaryFDI } from "@/components/teeth/ToothSVG";
 import { TREATMENT_STATES, pendingTreatments, resolveTreatments, type ToothTreatment } from "@/lib/toothTreatments";
+import { toothLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 import { type ToothSurface } from "./teeth/ToothSurfaces";
 import PerioOverlay from "./perio/PerioOverlay";
 
@@ -122,6 +124,9 @@ export default function TeethChart({
 }: TeethChartProps) {
   const { language, isRTL } = useLanguage();
   const { clinicId } = useClinic();
+  // How this clinic reads a tooth: "16" or "UR6". Labels only — ids, keys and saves stay FDI.
+  const numbering = useToothNumbering();
+  const label = (fdi: number) => toothLabel(fdi, numbering);
   const [activeTooth, setActiveTooth] = useState<number | null>(null);
   const [hoverTooth, setHoverTooth] = useState<number | null>(null);
 
@@ -489,7 +494,7 @@ export default function TeethChart({
         {/* Lower tooth: the number sits above it, toward the midline. */}
         {!isUpper && viewType === "buccal" && !perioMode && (
            <div className={`text-[10px] sm:text-xs font-bold tabular-nums tracking-tight transition-colors ${numberClass} ${dense ? "mt-0.5" : "mt-2"}`}>
-             {id}
+             {label(id)}
            </div>
         )}
         {isUpper && viewType === "buccal" && wordChip}
@@ -539,7 +544,7 @@ export default function TeethChart({
             hasNotes={hasNotes}
             viewType={viewType}
             ariaLabel={[
-              `Tooth ${id} ${viewType}`,
+              `Tooth ${label(id)} ${viewType}`,
               tooltipLines.length ? tooltipLines.join(", ") : "",
               treatmentLines.length ? treatmentLines.join(", ") : "",
             ].filter(Boolean).join(" — ")}
@@ -571,7 +576,7 @@ export default function TeethChart({
         {/* Upper tooth: the number sits below it, toward the midline. */}
         {isUpper && viewType === "buccal" && !perioMode && (
            <div className={`text-[10px] sm:text-xs font-bold tabular-nums tracking-tight transition-colors ${numberClass} ${dense ? "mb-0.5" : "mb-2"}`}>
-             {id}
+             {label(id)}
            </div>
         )}
         {!isUpper && viewType === "buccal" && wordChip}
@@ -581,7 +586,7 @@ export default function TeethChart({
           <div
             className={`absolute z-30 ${isUpper ? "top-full mt-2" : "bottom-full mb-2"} left-1/2 -translate-x-1/2 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold whitespace-nowrap shadow-lg pointer-events-none animate-in fade-in duration-100`}
           >
-            <div className="text-[10px] opacity-70 mb-0.5">FDI {id}</div>
+            <div className="text-[10px] opacity-70 mb-0.5">{numbering === "palmer" ? `${label(id)} · FDI ${id}` : `FDI ${id}`}</div>
             {tooltipLines.slice(0, 3).map((l, i) => (
               <div key={i} className="leading-snug">{l}</div>
             ))}
@@ -794,7 +799,7 @@ export default function TeethChart({
             <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3 sm:gap-4">
                 <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold text-lg sm:text-xl shadow-sm">
-                  {activeTooth}
+                  {label(activeTooth)}
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-bold text-slate-900 text-base sm:text-lg leading-tight">

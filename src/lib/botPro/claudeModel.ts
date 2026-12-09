@@ -26,8 +26,8 @@ import { PRO_TOOL_DECLARATIONS } from "./tools";
 
 type GeminiSchema = { type?: string; description?: string; enum?: string[]; properties?: Record<string, GeminiSchema>; required?: string[]; items?: GeminiSchema };
 
-/** Gemini's declaration schema as plain JSON Schema (drops Gemini's `format: "enum"`). */
-function toJsonSchema(s: GeminiSchema): Record<string, unknown> {
+/** Gemini's declaration schema as plain JSON Schema (drops Gemini's `format: "enum"`). Sara uses it too. */
+export function toJsonSchema(s: GeminiSchema): Record<string, unknown> {
   return {
     type: String(s.type || "object").toLowerCase(),
     ...(s.description ? { description: s.description } : {}),
@@ -44,7 +44,13 @@ export const CLAUDE_PRO_TOOLS: Anthropic.Tool[] = PRO_TOOL_DECLARATIONS.map((d) 
   input_schema: toJsonSchema(d.parameters as GeminiSchema) as Anthropic.Tool.InputSchema,
 }));
 
-type GeminiPart = { text?: string; functionCall?: { name: string; args?: Record<string, unknown> }; functionResponse?: { name: string; response?: unknown } };
+type GeminiPart = {
+  text?: string;
+  functionCall?: { name: string; args?: Record<string, unknown> };
+  functionResponse?: { name: string; response?: unknown };
+  /** An attached picture (Sara's chat). The bot never builds one. */
+  inlineData?: { data: string; mimeType: string };
+};
 type GeminiTurn = { role: string; parts?: GeminiPart[]; claude?: Anthropic.ContentBlockParam[] };
 
 /** The loop's Gemini-shaped conversation as Claude messages. Exported for the unit test. */
@@ -82,6 +88,9 @@ export function toClaudeMessages(contents: unknown[]): Anthropic.MessageParam[] 
         if (p.functionResponse) {
           const id = pending.shift();
           if (id) results.push({ type: "tool_result", tool_use_id: id, content: JSON.stringify(p.functionResponse.response ?? {}) });
+        } else if (p.inlineData) {
+          const media_type = p.inlineData.mimeType as Anthropic.Base64ImageSource["media_type"];
+          texts.push({ type: "image", source: { type: "base64", media_type, data: p.inlineData.data } });
         } else if (p.text?.trim()) texts.push({ type: "text", text: p.text });
       }
       // A tool result must come first in the turn that answers the call.

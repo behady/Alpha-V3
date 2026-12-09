@@ -54,7 +54,8 @@ import { parseClinicSchedule, dayBoundsCovering, visitStartInDay, type ClinicSch
 import { weekDaysFrom } from "@/lib/weekSchedule";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import type { ClaimLink } from "@/lib/insurance/appointments";
-import { holdsPermission } from "@/lib/permissions";
+import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
+import DiscountsWaitingCard from "@/components/dashboard/DiscountsWaitingCard";
 import { useClinic } from "@/context/ClinicContext";
 import { rowInScope } from "@/lib/branchAccess";
 import { useActiveBranch, ALL_BRANCHES } from "@/lib/useActiveBranch";
@@ -479,7 +480,6 @@ export default function DesktopDashboard() {
         time: selectedAppointment.time || '',
         duration: selectedAppointment.duration || 30,
         status: selectedAppointment.status || 'Scheduled',
-        notes: selectedAppointment.notes || '',
         cost: selectedAppointment.cost || 0,
         serviceId: selectedAppointment.serviceId || '',
         serviceName: selectedAppointment.serviceName || '',
@@ -489,7 +489,9 @@ export default function DesktopDashboard() {
 
   const hasUnsavedChanges = useMemo(() => {
     if (!selectedAppointment) return false;
-    const fields = ['patientName', 'treatment', 'doctor', 'date', 'time', 'duration', 'status', 'notes', 'cost', 'serviceId'];
+    // Not 'notes': the visit note is signed lines saved one at a time (VisitNoteLines). Comparing it
+    // here read a line added from the phone as an unsaved edit, and "Save" then wiped that line.
+    const fields = ['patientName', 'treatment', 'doctor', 'date', 'time', 'duration', 'status', 'cost', 'serviceId'];
     for (const key of fields) {
       let oldVal = (selectedAppointment as any)[key];
       let newVal = inlineEdit[key];
@@ -517,7 +519,6 @@ export default function DesktopDashboard() {
         time: inlineEdit.time,
         duration: Number(inlineEdit.duration) || 30,
         status: inlineEdit.status,
-        notes: inlineEdit.notes,
         cost: Number(inlineEdit.cost) || 0,
         serviceId: inlineEdit.serviceId || null,
         serviceName: inlineEdit.serviceName || null,
@@ -1190,7 +1191,9 @@ export default function DesktopDashboard() {
           </PageHeader>
         )}
 
-        
+        {/* Discounts above someone's limit, waiting for the Owner or an Admin (W7); nothing when none wait. */}
+        {!isFullScreen && isFullAccessRole(user?.role) && <DiscountsWaitingCard />}
+
         {/* === DESKTOP: Compact Command Bar (greeting + stats + actions in one strip) === */}
         {!isFullScreen && (
           <div className="hidden lg:flex items-center gap-3 shrink-0 py-1">
@@ -2132,7 +2135,6 @@ export default function DesktopDashboard() {
                       time: delayedAppointmentData.time,
                       duration: Number(delayedAppointmentData.duration) || 30,
                       status: "Delayed",
-                      notes: delayedAppointmentData.notes,
                       cost: Number(delayedAppointmentData.cost) || 0,
                       serviceId: delayedAppointmentData.serviceId || null,
                       serviceName: delayedAppointmentData.serviceName || null,
@@ -2175,7 +2177,6 @@ export default function DesktopDashboard() {
                       time: delayedAppointmentData.time,
                       duration: Number(delayedAppointmentData.duration) || 30,
                       status: "Delayed",
-                      notes: delayedAppointmentData.notes,
                       cost: Number(delayedAppointmentData.cost) || 0,
                       serviceId: delayedAppointmentData.serviceId || null,
                       serviceName: delayedAppointmentData.serviceName || null,

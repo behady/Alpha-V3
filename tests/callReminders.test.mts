@@ -242,7 +242,7 @@ eq(src("src/app/(dashboard)/patients/[id]/page.tsx").includes("<PatientCallsPane
   eq(src("src/components/dashboard/MobileDashboard.tsx").includes("<CallsTodayCard"), true, "phones in desk view see today's calls too");
 
   const modal = src("src/components/BookingModal.tsx");
-  eq(/if \(e\.key === "Escape" && !callReminderOpenRef\.current\) onClose\(\);/.test(modal), true, "Esc in the reminder window does not close the booking pop-up behind it");
+  eq(/if \(e\.key === "Escape" && !callReminderOpenRef\.current\) (?:onClose\(\)|void closeAskingRef\.current\(\));/.test(modal), true, "Esc in the reminder window does not close the booking pop-up behind it");
 
   const host = src("src/components/calls/CallBookingHost.tsx");
   eq(/String\(data\.patientId\) === reminder\.patientId/.test(host), true, "a call closes as booked only for its own patient");

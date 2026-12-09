@@ -1,6 +1,12 @@
 "use client";
 
 import { AlertTriangle, ArrowRight, CalendarClock, CalendarPlus, Loader2, MessageCircle, Wallet } from "lucide-react";
+import { generalDoctorLabel } from "@/lib/generalDentist";
+
+/** A change card's Dentist row says "General" for no dentist (server side); in Arabic that is «عام». */
+function dentistValue(label: string, value: string, isAr: boolean): string {
+  return label === "Dentist" && value === "General" ? generalDoctorLabel(isAr ? "ar" : "en") : value;
+}
 
 /**
  * The confirmation card for something the assistant has prepared but not done.
@@ -82,9 +88,9 @@ export default function PendingActionCard({
             {action.changes.map((c) => (
               <div key={c.label} className="flex items-center gap-2 text-[12px]">
                 <span className="text-slate-400 font-bold w-16 shrink-0">{c.label}</span>
-                <span className="text-ink-muted line-through">{c.from}</span>
+                <span className="text-ink-muted line-through">{dentistValue(c.label, c.from, isAr)}</span>
                 <ArrowRight size={12} className="text-slate-300 shrink-0" />
-                <span className="font-black text-slate-800">{c.to}</span>
+                <span className="font-black text-slate-800">{dentistValue(c.label, c.to, isAr)}</span>
               </div>
             ))}
           </div>
@@ -96,7 +102,8 @@ export default function PendingActionCard({
             {([
               [isAr ? "اليوم" : "Day", action.summary?.date],
               [isAr ? "الساعة" : "Time", action.summary?.time],
-              [isAr ? "الطبيب" : "Dentist", action.summary?.doctor],
+              // No dentist on the booking = the clinic's General option, named the way the booking screen names it.
+              [isAr ? "الطبيب" : "Dentist", action.summary?.doctor || generalDoctorLabel(isAr ? "ar" : "en")],
               [isAr ? "الزيارة" : "For", action.summary?.treatment],
               [isAr ? "المدة" : "Length", action.summary?.duration],
               [isAr ? "الفرع" : "Branch", action.summary?.branch],

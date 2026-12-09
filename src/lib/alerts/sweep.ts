@@ -8,7 +8,8 @@ import { clinicHourNow, deliverClinicNotification, readAlertPreferences } from "
 import { getAiCreditLimit } from "@/lib/subscriptions";
 import type { Clinic } from "@/types/saas";
 import { sendDueCallReminders, sendMissedCalls } from "@/lib/alerts/callReminderSweep";
-import { attendanceAlertsDue, type RosterRow } from "@/lib/alerts/attendanceAlerts";
+import { attendanceAlertsDue, shiftRemindersDue, type RosterRow } from "@/lib/alerts/attendanceAlerts";
+import { dentistUidFor, type StaffLite } from "@/lib/alerts/dentistOf";
 
 /**
  * The alerts that nobody's click raises: they are true for a while before anyone notices.
@@ -53,12 +54,19 @@ async function once(clinicId: string, key: string): Promise<boolean> {
   }
 }
 
-async function raise(clinicId: string, event: string, title: string, body: string, opts: { screen?: string; channel?: string; uids?: string[] } = {}) {
+async function raise(
+  clinicId: string,
+  event: string,
+  title: string,
+  body: string,
+  opts: { screen?: string; channel?: string; uids?: string[]; data?: Record<string, string | undefined> } = {},
+) {
   try {
     await deliverClinicNotification(
       clinicId,
       { title, body },
-      { event, channel: opts.channel || "alpha_bookings", data: { screen: opts.screen || "day" }, whatsappText: `*${title}*\n${body}`, ...(opts.uids ? { uids: opts.uids } : {}) },
+      // `data` carries the ids the dentist app opens on tap; `screen` stays first so it is never lost.
+      { event, channel: opts.channel || "alpha_bookings", data: { screen: opts.screen || "day", ...(opts.data || {}) }, whatsappText: `*${title}*\n${body}`, ...(opts.uids ? { uids: opts.uids } : {}) },
     );
   } catch (error) {
     console.warn(`${event} failed:`, error);
@@ -73,8 +81,32 @@ function isOn(eventId: string, prefs: AlertPreferences): boolean {
 
 /* --- the checks -------------------------------------------------------------------------------- */
 
-async function waitingPatients(clinicId: string, prefs: AlertPreferences, today: string, now: Date, out: string[]) {
-  if (!isOn("patientWaitingLong", prefs)) return;
+/** The clinic's staff rows, read at most once per sweep (see runAlertSweep). */
+type StaffLoader = () => Promise<StaffLite[]>;
+
+function staffLoader(clinicId: string): StaffLoader {
+  let rows: Promise<StaffLite[]> | null = null;
+  return () =>
+    (rows ??= adminClinicCollection(clinicId, "staff")
+      .get()
+      .then((snap) =>
+        snap.docs.map((d) => {
+          const x = d.data() || {};
+          return { id: d.id, uid: str(x.uid), name: str(x.name), role: str(x.role) };
+        }),
+      ));
+}
+
+/** "1:30 PM" on the clinic's clock. */
+function time12(ms: number): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ms));
+}
+
+async function waitingPatients(clinicId: string, prefs: AlertPreferences, today: string, now: Date, out: string[], staff: StaffLoader) {
+  const desk = isOn("patientWaitingLong", prefs);
+  const dentist = isOn("dentistPatientWaiting", prefs);
+  if (!desk && !dentist) return;
+  // The dentist's alert has no minutes of its own: it waits as long as the desk's does.
   const minutes = notifyTiming("patientWaitingLong", "minutes", prefs);
   const snap = await adminClinicCollection(clinicId, "appointments").where("date", "==", today).get();
   for (const doc of snap.docs) {
@@ -85,11 +117,28 @@ async function waitingPatients(clinicId: string, prefs: AlertPreferences, today:
     if (!since) continue;
     const waited = Math.round((now.getTime() - since) / 60_000);
     if (waited < minutes) continue;
-    if (!(await once(clinicId, `patientWaitingLong_${doc.id}`))) continue;
     const name = str(a.patientName) || "A patient";
-    const doctor = str(a.doctorName) || str(a.doctor);
-    await raise(clinicId, "patientWaitingLong", `⏳ ${name} has waited ${waited} min`, `${doctor ? `${doctor} · ` : ""}${str(a.time)}`, { screen: "day" });
-    out.push(`patientWaitingLong:${doc.id}`);
+    if (desk && (await once(clinicId, `patientWaitingLong_${doc.id}`))) {
+      const doctor = str(a.doctorName) || str(a.doctor);
+      await raise(clinicId, "patientWaitingLong", `⏳ ${name} has waited ${waited} min`, `${doctor ? `${doctor} · ` : ""}${str(a.time)}`, {
+        screen: "day",
+        data: { appointmentId: doc.id, patientId: str(a.patientId) || undefined },
+      });
+      out.push(`patientWaitingLong:${doc.id}`);
+    }
+    if (dentist) {
+      // Nobody to tell ("General", an unknown name) is a skip, never a broadcast.
+      const uid = dentistUidFor(a, await staff());
+      if (uid && (await once(clinicId, `dentistPatientWaiting_${doc.id}`))) {
+        await raise(clinicId, "dentistPatientWaiting", `${name} has waited ${waited} min`, `In the waiting room since ${time12(since)}`, {
+          screen: "day",
+          uids: [uid],
+          channel: "alpha_arrivals",
+          data: { appointmentId: doc.id, patientId: str(a.patientId) || undefined },
+        });
+        out.push(`dentistPatientWaiting:${doc.id}`);
+      }
+    }
   }
 }
 
@@ -101,21 +150,25 @@ async function rosteredToday(clinicId: string, today: string): Promise<RosterRow
     const d = doc.data() || {};
     const uid = str(d.uid);
     if (!uid) continue;
-    const cfg = (d.attendanceSchedule as Record<string, { active?: boolean; start?: string }> | undefined)?.[String(weekday)];
+    const cfg = (d.attendanceSchedule as Record<string, { active?: boolean; start?: string; end?: string }> | undefined)?.[String(weekday)];
     if (!cfg || !cfg.active) continue;
-    rows.push({ uid, name: str(d.name) || "Staff", start: str(cfg.start) || null });
+    rows.push({ uid, name: str(d.name) || "Staff", start: str(cfg.start) || null, end: str(cfg.end) || null });
   }
   return rows;
 }
 
-async function punchedToday(clinicId: string, today: string): Promise<Set<string>> {
+/** Who punched today at all, and who is still clocked in (an `active` row). */
+async function attendanceToday(clinicId: string, today: string): Promise<{ punched: Set<string>; open: Set<string> }> {
   const snap = await adminClinicCollection(clinicId, "attendance").where("date", "==", today).get();
-  const uids = new Set<string>();
+  const punched = new Set<string>();
+  const open = new Set<string>();
   for (const doc of snap.docs) {
     const uid = str(doc.data()?.userId);
-    if (uid) uids.add(uid);
+    if (!uid) continue;
+    punched.add(uid);
+    if (str(doc.data()?.status) === "active") open.add(uid);
   }
-  return uids;
+  return { punched, open };
 }
 
 async function staffAttendance(clinicId: string, prefs: AlertPreferences, today: string, now: Date, out: string[]) {
@@ -124,7 +177,7 @@ async function staffAttendance(clinicId: string, prefs: AlertPreferences, today:
   if (!late && !absent) return;
   const roster = await rosteredToday(clinicId, today);
   if (roster.length === 0) return;
-  const punched = await punchedToday(clinicId, today);
+  const { punched } = await attendanceToday(clinicId, today);
   // Each person measured from their own shift start — see attendanceAlerts.ts.
   const due = attendanceAlertsDue({
     roster,
@@ -140,8 +193,32 @@ async function staffAttendance(clinicId: string, prefs: AlertPreferences, today:
   }
 }
 
-async function overdueLabCases(clinicId: string, prefs: AlertPreferences, today: string, out: string[]) {
-  if (!isOn("labCaseOverdue", prefs)) return;
+/** Reminders to the person on shift themselves — see shiftRemindersDue. Every tick. */
+async function shiftReminders(clinicId: string, prefs: AlertPreferences, today: string, now: Date, out: string[]) {
+  const on = { notClockedIn: isOn("shiftNotClockedIn", prefs), endingSoon: isOn("shiftEndingSoon", prefs), forgot: isOn("forgotClockOut", prefs) };
+  if (!on.notClockedIn && !on.endingSoon && !on.forgot) return;
+  const roster = await rosteredToday(clinicId, today);
+  if (roster.length === 0) return;
+  const { punched, open } = await attendanceToday(clinicId, today);
+  const due = shiftRemindersDue({ roster, punched, open, minutesNow: clinicMinutesNow(now), on });
+  for (const r of due) {
+    if (!(await once(clinicId, `${r.event}_${r.uid}_${today}`))) continue;
+    await raise(clinicId, r.event, r.title, r.body, { screen: "me", uids: [r.uid] });
+    out.push(`${r.event}:${r.uid}`);
+  }
+}
+
+/** "9 Dec" for a YYYY-MM-DD day. */
+function shortDay(ymd: string): string {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" }).format(d) : ymd;
+}
+
+async function overdueLabCases(clinicId: string, prefs: AlertPreferences, today: string, out: string[], staff: StaffLoader) {
+  const desk = isOn("labCaseOverdue", prefs);
+  const dentist = isOn("dentistLabCaseLate", prefs);
+  if (!desk && !dentist) return;
+  // The dentist's alert uses the desk's "overdue by" days.
   const days = notifyTiming("labCaseOverdue", "days", prefs);
   // Only the cases still at the lab, by status — not the clinic's whole lab history every hour.
   const atLab = LAB_CASE_STATUSES.filter((m) => m.atLab).map((m) => m.id);
@@ -153,10 +230,25 @@ async function overdueLabCases(clinicId: string, prefs: AlertPreferences, today:
     if (!due) continue;
     const d = daysUntil(due, today);
     if (d === null || -d < days) continue;
-    if (!(await once(clinicId, `labCaseOverdue_${doc.id}_${due}`))) continue;
-    const label = str(c.code) || str(c.patientName) || doc.id;
-    await raise(clinicId, "labCaseOverdue", `🧪 Lab case ${label} is ${-d} day${-d === 1 ? "" : "s"} overdue`, `${str(c.patientName)}${str(c.labName) ? ` · ${str(c.labName)}` : ""} · due ${due}`, { screen: "lab" });
-    out.push(`labCaseOverdue:${doc.id}`);
+    if (desk && (await once(clinicId, `labCaseOverdue_${doc.id}_${due}`))) {
+      const label = str(c.code) || str(c.patientName) || doc.id;
+      await raise(clinicId, "labCaseOverdue", `🧪 Lab case ${label} is ${-d} day${-d === 1 ? "" : "s"} overdue`, `${str(c.patientName)}${str(c.labName) ? ` · ${str(c.labName)}` : ""} · due ${due}`, {
+        screen: "lab",
+        data: { labCaseId: doc.id, patientId: str(c.patientId) || undefined },
+      });
+      out.push(`labCaseOverdue:${doc.id}`);
+    }
+    if (dentist) {
+      const uid = dentistUidFor(c, await staff());
+      if (uid && (await once(clinicId, `dentistLabCaseLate_${doc.id}_${due}`))) {
+        await raise(clinicId, "dentistLabCaseLate", `Lab case late · ${str(c.patientName) || "A patient"}`, `${str(c.code) || "The case"} was due ${shortDay(due)}.`, {
+          screen: "lab",
+          uids: [uid],
+          data: { labCaseId: doc.id, patientId: str(c.patientId) || undefined },
+        });
+        out.push(`dentistLabCaseLate:${doc.id}`);
+      }
+    }
   }
 }
 
@@ -244,21 +336,23 @@ export async function runAlertSweep(clinicId: string, now = new Date()): Promise
   const prefs = await readAlertPreferences(clinicId);
   const today = ymdInTimeZone(TZ, now);
   const out: string[] = [];
+  const staff = staffLoader(clinicId);
 
   // Anything switched on that this sweep knows how to check.
   const wanted = new Set(NOTIFY_EVENTS.filter((e) => isOn(e.id, prefs)).map((e) => e.id));
   const any = (...ids: string[]) => ids.some((id) => wanted.has(id));
 
   // Every ten minutes: the two that are about people standing in the building.
-  if (any("patientWaitingLong")) await waitingPatients(clinicId, prefs, today, now, out).catch((e) => console.warn("waiting sweep:", e));
+  if (any("patientWaitingLong", "dentistPatientWaiting")) await waitingPatients(clinicId, prefs, today, now, out, staff).catch((e) => console.warn("waiting sweep:", e));
   if (any("staffLate", "staffAbsent")) await staffAttendance(clinicId, prefs, today, now, out).catch((e) => console.warn("attendance sweep:", e));
+  if (any("shiftNotClockedIn", "shiftEndingSoon", "forgotClockOut")) await shiftReminders(clinicId, prefs, today, now, out).catch((e) => console.warn("shift reminders sweep:", e));
   // Call reminders set for a day and time by the desk (lib/alerts/callReminderSweep.ts).
   if (any("callReminderDue")) await sendDueCallReminders(clinicId, now, out).catch((e) => console.warn("call reminders sweep:", e));
 
   // Once an hour, in the first tick: the slow-moving ones, and the batched digests.
   const minute = clinicMinutesNow(now) % 60;
   if (minute < 10) {
-    if (any("labCaseOverdue")) await overdueLabCases(clinicId, prefs, today, out).catch((e) => console.warn("lab sweep:", e));
+    if (any("labCaseOverdue", "dentistLabCaseLate")) await overdueLabCases(clinicId, prefs, today, out, staff).catch((e) => console.warn("lab sweep:", e));
     if (any("aiCreditsLow")) await aiCreditsLow(clinicId, prefs, out).catch((e) => console.warn("credits sweep:", e));
     if (any("callRemindersMissed")) await sendMissedCalls(clinicId, prefs, today, now, out).catch((e) => console.warn("missed calls sweep:", e));
     await flushQueue(clinicId, "hourly", prefs, today, out).catch((e) => console.warn("hourly flush:", e));

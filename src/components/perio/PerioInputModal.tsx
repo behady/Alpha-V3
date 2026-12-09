@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { X, Save } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { PerioMetrics, ToothData } from "@/lib/diagnosisCatalog";
+import { isolateTeeth, toothLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 interface PerioInputModalProps {
   isOpen: boolean;
@@ -13,6 +15,8 @@ interface PerioInputModalProps {
 
 export default function PerioInputModal({ isOpen, onClose, toothId, initialData, onSave }: PerioInputModalProps) {
   const { language, isRTL } = useLanguage();
+  const numbering = useToothNumbering();
+  const toothName = toothId == null ? "" : toothLabel(toothId, numbering);
   
   const [buccalPD, setBuccalPD] = useState<[string, string, string]>(["", "", ""]);
   const [buccalGM, setBuccalGM] = useState<[string, string, string]>(["", "", ""]);
@@ -80,7 +84,7 @@ export default function PerioInputModal({ isOpen, onClose, toothId, initialData,
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
           <h2 className="font-bold text-slate-800">
-            {language === "ar" ? `قياسات اللثة لسن ${toothId}` : `Perio Chart - Tooth ${toothId}`}
+            {language === "ar" ? `قياسات اللثة لسن ${isolateTeeth(toothName, numbering)}` : `Perio Chart - Tooth ${toothName}`}
           </h2>
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-ink-body hover:bg-surface-muted rounded-full transition-colors">
             <X size={18} />

@@ -156,9 +156,9 @@ export default function DiscountEditor({
     off: ar ? "الخصم" : "Discount",
     after: ar ? "بعد" : "After",
     blanket: (n: number) => (ar ? `القائمة دي عليها خصم ${n}%` : `This list runs at ${n}% off`),
-    ceiling: (n: number) => (ar ? `أقصى خصم مسموح ليك ${n}% — أكتر من كده محتاج مدير` : `You can discount up to ${n}%. More than that needs an Admin.`),
+    ceiling: (n: number) => (ar ? `أقصى خصم مسموح ليك ${n}% — الأكتر بيتبعت للمالك يوافق عليه` : `You can discount up to ${n}%. More than that goes to the owner for approval.`),
     overCeiling: (n: string) =>
-      ar ? `${n}% أكبر من المسموح ليك — المدير بس اللي يقدر` : `${n}% is above your limit. A Clinic Admin has to approve this.`,
+      ar ? `${n}% أكبر من المسموح ليك — هيتحفظ من غير الخصم الزيادة ويتبعت للمالك يوافق عليه` : `${n}% is above your limit. It saves without the extra discount and goes to the owner for approval.`,
     needsReason: ar ? "لازم تختار سبب للخصم" : "Choose a reason for this discount",
   };
 

@@ -1,0 +1,328 @@
+# Alpha Dental Dentist — phone app + the website changes it needs
+
+Date: 2026-12-06, rewritten 2026-12-07 after prototype rounds 2–17 · Status: waiting for the owner's review ·
+Nothing built.
+
+**The screens are defined by the clickable prototype** (Design canvas
+https://claude.ai/artifact/7MLVhfaZ2ZUNZwmG13P4Wh, version 1796636382-3d68). This document says what each
+screen must do with real data, and what the website must change so the app works fully on the day it is
+published. Where the prototype and this document disagree, this document wins and the prototype is fixed.
+
+## 1. What and why
+
+A real phone app for **dentists**, for iPhone and Android, on the same accounts and data as alphadental.app.
+It is the first of three separate staff apps; **Alpha Dental Desk** (reception) and **Alpha Dental
+Assistant** come later, each designed in its own round. Owners keep using the website.
+
+Why an app: reliable alerts, professional in the stores, faster, phone camera and tools, a better style.
+
+Success = a dentist opens the app, sees today and tomorrow at a glance, writes visit notes, procedure
+notes, lab orders and follow-up notes from the phone alone, is told when a patient arrives, and sees money
+only where the owner allows it.
+
+## 2. How it is built
+
+- **One React Native app (Expo) for iPhone and Android**, TypeScript like the website, so logic is shared.
+- **Same Firebase project, accounts and Firestore rules.** Reads use live Firestore listeners, as the
+  website's dentist home does.
+- **Every write from the phone goes through a website server route** (`/api/...`), never straight to
+  Firestore. Where the website still writes from the browser today (visit notes, plans, lab cases,
+  attendance), this project adds the server route and moves the website onto it too, so both follow the
+  same checks.
+- Procedure status changes from the phone use the existing status-only action (`action:"status"` on
+  `/api/clinical/procedures`), which does not re-price the treatment or change its dentist.
+- Push alerts use the existing notification centre and `users/{uid}.fcmTokens`.
+- The existing iOS shell app (website in a Capacitor frame) stays until the new app replaces it. The old
+  `android/` folder is not touched.
+
+## 3. Who can sign in
+
+| Role | Gets |
+|---|---|
+| Dentist | The app |
+| Owner / Admin marked as a dentist (`isDentist`) | The app |
+| Anyone else | "This app is for dentists" + "Open alphadental.app" + "Use another account" |
+
+Google or email + password, same accounts as the website. Wrong password → plain message; "Forgot
+password?" sends the website's reset email. A dentist at two or more clinics picks one after signing in
+("Last time" tag on the last one); Me → Clinic switches later (short loading screen).
+
+## 4. Screens (as in the prototype)
+
+Bottom bar: **Today · Patients · Me**.
+
+- **Today** — date, Today / Tomorrow switch, progress line ("0 of 4 done"); one small line
+  "My notes · 3 due · 1 late ⌄" that opens the due notes; clock-in reminder bar; the next patient card with
+  the status scene (waiting / in chair), tags, the signed visit note, Up next and treatment history, Start /
+  Done; later bookings folded to one line each. Phone alerts appear as banners; a tap opens the patient.
+- **Patients** — search by Arabic or English name or any part of a phone number; today, tomorrow, recent.
+- **Patient file** — red medical alert on top; tabs **History** (one Visits timeline, search, status
+  chips), **Clinical notes** (grouped by visit, plan visits on top, search, status and insurer chips),
+  **Photos & x-rays**, **Plan** (options A/B/C, agreed work), **Notebook** (one per patient, signed
+  entries), **Money** (read-only, only when the owner allows it). Footer: Lab order · Follow-up ·
+  Procedure note.
+- **Procedure note** — whole-mouth chart in the clinic's numbering, treatment, plan jobs as one-tap cards
+  ("From the plan · Visit N"), who pays, discount up to the dentist's limit, status, details with voice,
+  photo and x-ray, lab work card, Save in the thumb zone. Bridges: pick first and last tooth.
+- **Lab order and lab case** — the dentist fills the clinical part only; the desk adds lab, price and due
+  date.
+- **Follow-up notes** — the same notes as the website's /notes page (never a copy).
+- **Me** — clock in / out, my month, my lab cases, my notes, settings (phone alerts in 6 groups, language,
+  clinic, chart and file animations, sign out).
+
+## 5. Owner decisions this build must keep
+
+1. Signed note lines: each person adds their own line; only the writer can edit or delete it.
+2. Teeth numbering is a clinic setting: Palmer (UR6) or International (16). Default International.
+   Teeth are always saved as international numbers.
+3. Money: no clinic money for dentists, except the "Balance" tag on a booking, the prices on plan options
+   (so the dentist can explain them to the patient), and the patient Money tab, which needs the new
+   per-dentist permission.
+4. Discount: the owner sets a maximum % per dentist. Above it, the treatment saves at full price and a
+   discount request goes to the owner; when approved, the discount is applied and the dentist is told.
+5. Plans: several options (A/B/C). The patient picks one; choosing locks it and its jobs become Planned
+   treatments right away, tagged "From plan A · Visit N".
+6. **Plan money (owner, 2026-12-07): agreed plan jobs are charged to the patient's balance straight away,
+   the same as Planned treatments today.** Price = the agreed price; the team can change it any time.
+7. Payer per plan job. Insurers that need approval (AXA, NextCare…) are not allowed in plans; only
+   direct insurers such as GASCO, or Private.
+8. Patient changes plan: the old plan's unfinished jobs become a new 4th status **Cancelled** (reason
+   "patient changed plan"). Their charges come off the balance; they are left out of money and reports and
+   are shown only under a "Cancelled" filter.
+9. Agreed work in the booking pop-up: tick boxes, the next plan visit pre-ticked; ticked jobs link to the
+   booking and stay Planned until the dentist (or desk at checkout) marks them done.
+10. Lab: the dentist sends the clinical part; the desk completes it. Changes after the case is at the lab
+    are a request the desk confirms. Fitted is set automatically when a fit/cement treatment is saved on
+    that tooth. Bridges: Normal, Cantilever, On implants, Maryland.
+11. Follow-up after surgery: saving an extraction, implant, surgery or graft offers "Call X tomorrow?",
+    which makes a call note for Reception.
+
+## 6. Website changes, in parts
+
+Each part is built in its own worktree from main, tested on the test clinic first, and changes nothing
+for a live clinic until it is used or switched on. Nothing is pushed without the owner's yes.
+
+### W1. Alerts and settings (mostly invisible) — as built (part 1, 2026-12-07)
+- A push carries `patientId` / `appointmentId` / `labCaseId` / `noteId`, so a tap can open that exact
+  patient, case or note (arrival, still waiting, lab back, lab late, note due). Website tap targets unchanged.
+- The patient's own dentist is told through **their own events**, not a recipient choice on the desk's
+  alerts: `dentistPatientWaiting` (uses the desk's `patientWaitingLong` minutes), `dentistLabCaseBack`,
+  `dentistLabCaseLate` (uses `labCaseOverdue` days) and `dentistBookingChanged` (added / moved /
+  cancelled, Cloud Function `onDentistBookingChanged`). All OFF by default, audience fixed; a booking for
+  "General" or an unknown/shared name tells nobody (`dentistUidFor`, one rule in two copies).
+- Fix: the lab-back alert now reads the Alerts page's answer (`resolveNotify`), and the browser no longer
+  pre-checks it against the wrong document; the server decides.
+- New shift reminders to the person on shift (OFF by default): `shiftNotClockedIn` (start + 5 min, first
+  hour only), `shiftEndingSoon` (last 10 min), `forgotClockOut` (end + 30 min). Note-line and
+  discount-answered events come with W2 and W7.
+- Phone group mutes (patient, booking, lab, notes, clock, discount) are not a new field: a group is a list
+  of event ids (`PHONE_ALERT_GROUPS`) written to the existing `users/{uid}.notificationMutes[clinicId]`
+  with `withPhoneGroupMute`, so website and phone agree. The website's language switch is saved to
+  `users/{uid}.language`. `animationsOff[]` is left for the app part.
+- `GET /api/me/attendance-month`: the caller's own month (days, minutes worked, late minutes, open
+  shifts); `pay` is null until W8.
+- `POST /api/attendance/punch`: clock in/out with the distance, phone lock and location checked on the
+  server, same rows and refusal log as the website page. The website's own clock-in page is unchanged
+  for now (still saves from the browser).
+
+### W2. Signed visit-note lines — as built (part 2, 2026-12-07)
+- Appointments gain `noteLines[]` = {id, text, uid, name, role, at (ms), editedAt?, kind? "legacy"|"system"}
+  (`src/lib/noteLines.ts`). `POST /api/appointments/note-lines` {clinicId, appointmentId, action
+  add|edit|delete, lineId?, text?} adds (needs `access.appointments`), edits or deletes **own** lines only,
+  owner included; name and role come from the server (clinic staff row, clinic role). One transaction
+  writes the lines and the rebuilt `notes` (`Name: text` per person line; legacy and system lines bare).
+- Website editors for an EXISTING booking (booking pop-up both layouts, dentist home, side panel) show
+  `VisitNoteLines`: who/role/time, pencil and bin on own lines only, "Add a line". A NEW booking keeps one
+  text box; its text becomes the first line, signed by the creator in the browser (accepted for now).
+- No website update path sends `notes` any more (booking autosave, side panel, dashboard inline save and
+  both "Delayed" saves, `bookingService` edit), so a website save can never wipe a phone line.
+- Old notes show as one virtual line "written before signing"; the first line write stores it for real.
+  No bulk backfill. Online booking, WhatsApp bot booking and the assistant's booking/reschedule write
+  locked `kind:"system"` lines signed "System" (reschedule: lines travel to the new booking; the trace
+  line on the old one is appended in a transaction).
+- New alert `noteLineAdded` (off by default, phone group "notes"): to the booking's dentist when someone
+  else adds a line. MCP's generic `write_document` can still write any field (left alone).
+
+### W3. Teeth numbering setting — as built (part 3, 2026-12-08)
+- Settings → Clinic → "Teeth numbering" (`/settings/teeth`, AR "ترقيم الأسنان"): "International (16)" /
+  "Palmer (UR6)" (AR "دولي (16)" / "بالمر (UR6)"). Owner/Admin only. Stored as
+  `settings/clinic_info.toothNumbering` = `"fdi" | "palmer"`; missing (every clinic today) or any other
+  value = International. Display only: every tooth is still saved as FDI.
+- `src/lib/toothNumbering.ts`: `toothLabel` / `teethLabel` / `readToothNumbering`, plus the lab's Palmer
+  table and `toPalmer`, moved here; `labCases.ts` re-exports them, lab outputs unchanged. Palmer =
+  UR/UL/LL/LR + 1–8 from the midline, baby teeth A–E (55 → URE). "Gen", words and non-teeth pass through.
+- **Arabic shows the same Latin code (`UR6`)**, LTR-isolated, as decided in the prototype.
+- `useToothNumbering()` shares one Firestore listener per clinic between all components (closes a
+  minute after the last one unmounts).
+- Follows the setting: tooth chart numbers, tooltip, aria label and diagnosis pop-up badge ("FDI 16"
+  line kept); the picker ("already on these", missing-teeth question, off-chart list); chart workspace
+  lists and chips; clinical-note cards (both layouts); dentist home; booking pop-up picked teeth and
+  treatment chips; booking money tab rows; patient history drawer; delete-visit dialog; chair note card;
+  patient timeline; diagnosis page rows (search finds "UR6" or "16"); perio pop-up title.
+- Stays International on purpose: insurer statements / company sheets / Excel (`insurerToothLabel`),
+  claims and approval lines (claims table, line teeth field, chair approval lines, approval summary in
+  the treatment editor), AI x-ray reading, treatment-status report and its export, treatment-plan and
+  diagnosis PDFs, the follow-up booking reason (saved text), WhatsApp/patient messages, URL params.
+  Lab screens and printouts keep their own Palmer brackets as before. The phone app follows the same
+  field when it is built.
+
+### W4. Treatment plans
+- Plans move to a server route. Options are grouped (`planGroupId`, letter A/B/C, status Draft / Shown /
+  Chosen / Not chosen); choosing one marks the others Not chosen.
+- Each visit stores its wait ("2 weeks after Visit 1") and an optional reason; each job stores its payer.
+- Choosing (or "Patient agreed · start this plan") creates Planned treatments with `planId`, `planStepId`
+  and `planVisit`, charged at the agreed price (decision 6).
+- Switching plans turns the old plan's unfinished treatments into Cancelled and removes their charges
+  (decision 8). New status "Cancelled" in the procedures route, reports and charts.
+- Marking a plan job done (phone or website) is a status change on that same treatment, so it can never be
+  counted twice.
+
+### W5. Booking pop-up: agreed work
+- New "Agreed work" box with tick boxes (next plan visit pre-ticked). Ticked jobs get the booking's
+  `appointmentId` and stay Planned. Treatments the desk types by hand work exactly as today.
+
+### W6. Clinical-notes tab
+- Grouped by visit with upcoming plan visits on top ("Visit 2 · not booked yet" / booked date), then past
+  visits. Search box, status chips (with Cancelled), insurer chips, "Plan A · Visit 2" chip on each card.
+
+### W7. Discount limits and approvals
+- Team page → each dentist → "Discount limit" (%). Empty = the clinic's current rule.
+- Over the limit: the treatment saves at full price plus a discount request. Owner / Admin see
+  "Discounts waiting" (dashboard card + list) with Approve / Decline. Approve applies the discount through
+  the existing money route; both answers alert the dentist.
+
+### W7 — as built (part 5, 2026-12-09)
+- Owner's call: anything above the limit becomes a request for **every** non-admin (reception too),
+  not a refusal. Owner/Admin keep no limit and never make requests. "Above" is strictly above.
+- Limit: staff row `discountLimitPercent` (0–100, Team page → Shifts and pay → "Discount limit (%)",
+  shown for everyone but Owner/Admin; blank removes the field) beats the clinic rule
+  (`settings/discounts.maxDiscountPercentNonAdmin`). The saver's limit counts, not the dentist's.
+  `allowedDiscount(role, perms, settings, staffLimit)` + `discountDecision` (`src/lib/discountMath.ts`).
+- Old records: a discount is judged only when it GROWS past the row's own discount applied to the
+  price the save leaves. Editing a date/note/list price or lowering an old discount saves exactly as
+  before, even above today's limit (the clinical route used to refuse that edit; it now saves). No
+  migration, no backfill; a staff/ledger/note document changes only on a new save.
+- Above the limit: create → saved at full list price; edit → the row keeps its previous discount and
+  reason. Then a `clinics/{c}/discount_requests/{id}` doc (pending; an older pending one on the same
+  charge becomes `stale`), and `discountRequested` to Owner + Admins (bell + push on). Route answers
+  carry `discountRequested: true, discountRequestId`; the website shows "Saved without the extra
+  discount — sent to the owner for approval." for every screen (lib/moneyApi). Reason rules unchanged
+  (missing/unknown reason is still refused). A treatment not billed (no charge) keeps the refusal.
+  Insurance-approval rows stay locked as before.
+- `POST /api/discounts/decide { clinicId, requestId, decision }` — Owner/Admin of that clinic only.
+  Approve applies the asked discount to the charge's current list price through the ledger's own
+  discount logic (moved to `src/lib/procedureDiscountEdit.ts`, shared): commission recomputed, linked
+  note synced, nothing else written, no "discount above the line" alert. Decline touches nothing but
+  the request. Answered/stale → 409 `notPending`; charge gone → `stale`, 409 `rowGone`.
+  `discountApproved` / `discountDeclined` go to the asker only (phone group `discount`).
+- "Discounts waiting" card (`DiscountsWaitingCard`) on the owner home and both dashboards, Owner/Admin
+  only, hidden when nothing waits; Approve / Decline via `decideDiscount` (lib/moneyApi).
+- `discount_requests` is server-write-only (firestore.rules, excluded from `memberMayWrite`).
+  **This part needs a rules deploy** (`--only firestore:default`) with the push, after the owner's yes.
+- Review fixes: "grows" also counts the PERCENT (the saved discount's own share of its own list
+  price), so a fixed discount left on a cheaper service is checked; on a request the row keeps its
+  own discount only if that is no bigger a share than before (or within the limit), else it saves at
+  full price. A request stores the charge's list price/discount/cost (`rowAtRequest`); Approve on a
+  charge that moved since is `stale`, 409 `rowChanged` ("This charge changed after the request — ask
+  again."). A failed request write never fails the save (`discountRequestFailed`). One toast only.
+
+### W8. Money permission for dentists
+- New permission "See patient money" (ON by default since the owner's 2026-12-09 call; switched off per dentist). On: the patient Money tab (read-only)
+  on website and app, lab prices, and earnings in My month.
+
+### W8 — as built (part 4, 2026-12-09)
+- Permission id `finance.see` ("See patient money" / "يشوف حسابات المرضى"), finance group, no `defaultOn`,
+  in no role baseline. Stored per clinic (`clinicPermissions[clinicId]`) like every other switch;
+  Owner/Admin pass without it. One helper: `seesPatientMoney(role, permissions)` (`src/lib/permissions.ts`).
+- Website **only adds**. Chair mode with the switch OFF is unchanged. With it ON, the patient file shows
+  the Finance tab, the header/overview balance and money summary, and money on the Timeline and Lab tabs;
+  the Money tab is read only (`PatientFinance readOnly`): totals, statement filter, statement print and
+  per-payment receipt print stay; add treatment, add payment, pay / insurer-paid buttons, send receipt
+  and per-row WhatsApp, edit, delete, credit suggestions and the share discount are not rendered. The
+  Insurance tab stays hidden in chair mode. The booking pop-up, side panel Money tab, Lab page, dentist
+  home and chair pop-up are untouched for every role.
+- `GET /api/me/attendance-month` now fills `pay` = { earned, paid, deducted, owed } for someone holding
+  the switch at that clinic (or Owner/Admin) and leaves it null otherwise, or when the caller has no staff
+  row. Earned = commission on the month's payments (old name-only rows matched by name, as on the Team
+  page) + insurance shares for work in the month; 0 for a non-dentist, as on the Team page. Paid/deducted
+  = settlements dated in the month. Owed = the Team page's "still owed" (`staffOwedFigure`, shared with
+  the Team profile): a dentist's month base pay + all-history unpaid; anyone else's month base pay less
+  the month's payouts and deductions, never below zero. Base pay = `buildHrSection` estimated pay, as the
+  Team page (`loadMyEarnings`, `src/lib/server/myEarnings.ts`).
+- The website's money decision reads THIS clinic's list (`permissionsInClinic(user, clinicId)`), never
+  the user doc's top-level role/permissions (those belong to whichever clinic was edited last).
+- Both routes are reads and pass `allowInactive`: a lapsed clinic keeps reading them.
+- `GET /api/patients/money?clinicId&patientId` (new): `{ totals, rows }` newest first, read only. 403
+  `noMoneyPermission` without the switch (receptionists included: the route is for the app), 404 for a
+  patient not in the clinic. Totals from `patientMoneyTotals` (`src/lib/patientMoneyTotals.ts`), which
+  the website's Money tab now calls too: one source of truth.
+- Lab prices in the app come with W9 and read the same switch.
+- Open: firestore.rules still let a signed-in browser read `ledger` directly; closing that is on the
+  owner's Tasks list (task lilEkhsgfVGQD9BzsMg5). No rules change in this part.
+
+### W9. Lab cases
+- New first status "Waiting for the desk" (`requested`) for a dentist's clinical-only order; the desk adds
+  lab, price and due date, then sends it.
+- `changeRequest` {text, by, at, status pending / done / declined}: at-the-lab edits from the dentist; the
+  desk sees them on the lab page and confirms or declines.
+- `shadePhoto` (stored under the clinic's lab folder), `bridgeKind` (normal / cantilever / implant /
+  Maryland).
+- Remake keeps the website's numbering (MAD-1042-R2); the app shows it as "Remake 2".
+- Saving a fit / cement treatment on the case's teeth sets the case Fitted automatically.
+- Lab price hidden from dentists unless they have the money permission.
+
+### W10. Patient notebook
+- New `patient_notebook` collection: signed entries {patientId, text, uid, name, at}, written through a
+  server route. Shown in the app's Notebook tab and in the website patient file's Notes tab.
+
+### W11. "Moved from" on every reschedule
+- Manual edits and calendar drags record `previousDate` / `previousTime` like the bot already does, so the
+  app can show "Moved from 1:30 PM".
+
+### Already works — no change
+- Follow-up notes: the desk already sees notes sent to Reception, due alerts already exist
+  (`callReminderDue`), and writes already go through `/api/call-reminders`.
+- Photos on a procedure note (`clinical_notes.photos`).
+
+## 7. Alerts on the phone
+
+| Alert | Event |
+|---|---|
+| My patient arrived | `patientArrived` (exists, already to the treating dentist) |
+| Still waiting after 15 min | `patientWaitingLong` (W1: to the dentist too) |
+| Booking added / moved / cancelled for me | `appointmentAdded` / `Edited` / `Deleted` (W1) |
+| Lab case back / late / change agreed | `labCaseBack`, `labCaseOverdue` (W1) + change answered (W9) |
+| Follow-up note due | `callReminderDue` (exists) |
+| Shift reminders | new (W1) |
+| Discount answered | new (W1, W7) |
+
+Each dentist can turn each of the 6 groups off for their phone; the alert still shows inside the app.
+
+## 8. Bad internet
+
+The app keeps the last day list and opened patient files; with no signal a red bar says so. Writing needs
+internet: a failed save says "Not saved · no internet", keeps everything typed, and the button becomes
+"Try again". Nothing is queued silently.
+
+## 9. Look
+
+As agreed in the prototype: light page, white cards, dark ink, yellow as a fill only on the one main
+button, Montserrat + IBM Plex Sans + IBM Plex Sans Arabic, 12-hour clock, Western digits in Arabic, every
+animation can be switched off and follows the phone's reduce-motion setting. Light mode only in v1.
+
+## 10. Build order
+
+1. W1, W11 (invisible plumbing) → 2. W2 signed lines → 3. W3 numbering → 4. W8 money permission →
+5. W7 discounts → 6. W9 lab → 7. W4 + W5 + W6 plans (largest) → 8. W10 notebook → 9. the Expo app,
+screen by screen, against the finished website routes → 10. store release.
+
+## 11. Not in version 1 (later list — remind the owner)
+
+Alpha Dental Desk and Assistant apps · dark mode · AI x-ray reading in the app · prescriptions (print /
+WhatsApp) · "Call the desk" button · end-of-day unfinished-notes check · settings, reports, price lists,
+insurance sheets and money pages stay on the computer.
+
+## 12. Needed from the owner before release
+
+- An Apple Developer account and a Google Play developer account in Alpha Dental's name.
+- One real dentist's iPhone and one Android phone for the trial.

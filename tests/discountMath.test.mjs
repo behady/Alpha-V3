@@ -9,6 +9,7 @@ import {
   allowedDiscount,
   applyDiscount,
   checkDiscountAllowed,
+  discountDecision,
   effectiveDiscountPercent,
   resolveListPrice,
 } from "../src/lib/discountMath.ts";
@@ -141,8 +142,42 @@ assert.equal(
   true
 );
 
+// --- W7: a person's own limit, and "above the limit" becomes a request ---------------------------
+
+// The person's own limit (Team page) beats the clinic rule, in both directions.
+assert.equal(allowedDiscount("Receptionist", [], settings, 10).maxPercent, 10, "own limit 10 beats clinic 20");
+assert.equal(allowedDiscount("Receptionist", [], settings, 35).maxPercent, 35, "own limit 35 beats clinic 20");
+assert.equal(allowedDiscount("Receptionist", [], settings, 0).maxPercent, 0, "own limit 0 = every discount is a request");
+assert.equal(allowedDiscount("Receptionist", [], settings, undefined).maxPercent, 20, "no own limit → the clinic rule");
+assert.equal(allowedDiscount("Receptionist", [], settings, null).maxPercent, 20, "null own limit → the clinic rule");
+assert.equal(allowedDiscount("Receptionist", [], settings, Number.NaN).maxPercent, 20, "a broken own limit is ignored");
+assert.equal(allowedDiscount("Receptionist", [], settings, 140).maxPercent, 20, "an out-of-range own limit is ignored");
+assert.equal(
+  allowedDiscount("Receptionist", [], parseDiscountSettings({ maxDiscountPercentNonAdmin: null })).maxPercent,
+  null,
+  "clinic rule null = no limit"
+);
+assert.equal(allowedDiscount("Admin", [], settings, 5).maxPercent, null, "an Admin has no limit, whatever the field says");
+assert.equal(allowedDiscount("Owner", [], settings, 5).maxPercent, null, "the Owner has no limit either");
+
+const ownTen = allowedDiscount("Receptionist", [], settings, 10);
+const decide = (amount, reason = "Promotion", authority = ownTen) =>
+  discountDecision({ listPrice: 1000, discountAmount: amount, reason, authority, availableReasons: settings.reasons });
+
+assert.deepEqual(decide(0), { kind: "ok" }, "no discount is always fine");
+assert.deepEqual(decide(100), { kind: "ok" }, "exactly at the limit saves normally (strictly above only)");
+assert.deepEqual(decide(100.1), { kind: "request", max: 10 }, "10.01% over a 10% limit is a request");
+assert.deepEqual(decide(900, "Promotion", admin), { kind: "ok" }, "an Admin never makes a request");
+assert.deepEqual(decide(100, ""), { kind: "refused", error: "Choose a reason for this discount." }, "no reason: today's refusal");
+assert.deepEqual(
+  decide(500, "Made up"),
+  { kind: "refused", error: "That discount reason is not one this clinic offers." },
+  "unknown reason: today's refusal, even above the limit"
+);
+assert.deepEqual(decide(500, ""), { kind: "refused", error: "Choose a reason for this discount." }, "the reason rule comes first");
+
 // A reason is required for ANY discount — without it, "we gave away 8,000, on what?" has no answer.
-const noReason = checkDiscountAllowed({ listPrice: 1000, discountAmount: 100, reason: "", authority: admin, availableReasons: settings.reasons });
+const noReason =checkDiscountAllowed({ listPrice: 1000, discountAmount: 100, reason: "", authority: admin, availableReasons: settings.reasons });
 assert.equal(noReason.ok, false);
 assert.match(noReason.error, /reason/i);
 

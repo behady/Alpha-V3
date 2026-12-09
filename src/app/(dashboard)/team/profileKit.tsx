@@ -11,7 +11,7 @@
 import type { ReactNode } from "react";
 import type { Schedule } from "@/lib/hrClient";
 import { FAR_FROM_CLINIC_M } from "@/lib/attendanceSheet";
-import type { EarningSettled, StaffSettlement } from "@/lib/staffSettlement";
+import type { EarningSettled } from "@/lib/staffSettlement";
 
 export type ProfileTab = "summary" | "attendance" | "money" | "settings";
 export const PROFILE_TABS: readonly ProfileTab[] = ["summary", "attendance", "money", "settings"];
@@ -39,6 +39,8 @@ export type ProfileStaff = {
   /** Takes their share from each payment (lib/dailyPay.ts); the day it was switched on. */
   paidDaily?: boolean;
   paidDailyFrom?: string | null;
+  /** W7: this person's own maximum discount %; absent/null = the clinic's rule. */
+  discountLimitPercent?: number | null;
 };
 
 /**
@@ -65,37 +67,12 @@ export type PayDraft = {
   overtimeMultiplier: number;
   speciality: string;
   schedule: Schedule;
+  /** W7: the person's own maximum discount %; null = the clinic's rule (the field is removed). */
+  discountLimitPercent: number | null;
 };
 
-/**
- * What has been paid against this dentist's earnings, over their whole history, as the page shows
- * it: a figure per line (by the payment id or `${claimId}#${lineIndex}`), the one number still owed,
- * and the part of it that predates the period on screen.
- */
-/** One unpaid line dated before the period: a private payment's commission or an insurance share. */
-export type EarlierWork = {
-  key: string;
-  date: string;
-  patientName: string;
-  service: string;
-  /** The approval number for insurance work; null for a private payment. */
-  approvalNumber: string | null;
-  remaining: number;
-};
-
-export type SettlementView = {
-  byKey: Map<string, EarningSettled>;
-  /** Still owed over everything ever earned and settled. Negative: paid ahead of the work. */
-  owed: number;
-  /** Unpaid on work dated before the period: the debt the period inherits. */
-  owedBefore: number;
-  /** The work behind `owedBefore`, oldest first, so the carried figure is never a bare number. */
-  earlier: EarlierWork[];
-  paidInPeriod: number;
-  deductedInPeriod: number;
-  /** Every payout and deduction, newest first. */
-  items: StaffSettlement[];
-};
+/** The settlement types live with the shared builder the assistant also uses. */
+export type { EarlierWork, SettlementView } from "@/lib/staffSettlementView";
 
 /** The payout / deduction form while it is open: typed text, so a half-typed amount is not a number yet. */
 export type SettlementForm = { id: string | null; kind: "payout" | "deduction"; amount: string; date: string; note: string; method: string };

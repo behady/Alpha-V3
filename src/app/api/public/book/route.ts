@@ -12,6 +12,7 @@ import {
 import { normalizeDateKey, normalizeTimeKey } from "@/lib/appointmentTime";
 import { phoneIndexFields } from "@/lib/patientPhone";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
+import { systemNoteFields } from "@/lib/noteLines";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -222,7 +223,8 @@ export async function POST(request: Request) {
       status: "Scheduled",
       source: "online",
       sourceTag: sourceTag || null,
-      notes: "Online Booking Request",
+      // The sentence is the system's, not a person's: a locked "System" line, rebuilt into `notes`.
+      ...systemNoteFields("Online Booking Request", Date.now()),
       createdAt: FieldValue.serverTimestamp(),
     });
 

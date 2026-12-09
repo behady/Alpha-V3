@@ -39,6 +39,8 @@ import {
   presetDiff,
   rolePreset,
   sanitizePermissionList,
+  permissionsInClinic,
+  seesPatientMoney,
 } from "../src/lib/permissions";
 
 // fileURLToPath, not .pathname: on Windows the latter yields "/C:/Users/..." and every join()
@@ -691,6 +693,10 @@ const ALLOWED_INACTIVE = [
                                    // (marketing/analysis/refresh) writes and calls the AI: gated.
   "marketing/analysis/patient/route.ts", // GET: one patient's treatments under an ad, read
   "payroll/route.ts",              // GET: what staff are owed, read
+  "me/attendance-month/route.ts",  // GET: the caller's own month (hours, and pay with See patient
+                                   // money), read. The only write is myStaffRow's best-effort `uid`
+                                   // link on the caller's own staff row, as on the clock-in page.
+  "patients/money/route.ts",       // GET: one patient's money for the dentist app, read only
   "reports/route.ts",              // GET only: the phone's reports, computed from the clinic's own
                                    // records. Writes nothing. A lapsed clinic keeps reading its own
                                    // history, the same as the website's reports page does.
@@ -845,6 +851,42 @@ for (const file of walkRoutes(apiDir)) {
   assert.equal(listHoldsPermission(["appointments.add"], id), true, "nothing stored = allowed");
   assert.equal(listHoldsPermission(withPermission(["appointments.add"], id, false), id), false, "switched off for one person");
   assert.deepEqual(withPermission(["appointments.add"], id, false), ["appointments.add", denyMarker(id)]);
+}
+
+// --- finance.see: "See patient money". On by default, off per person, per clinic. ---
+{
+  const id = "finance.see";
+  const group = PERMISSIONS_CATALOG.find((g) => g.items.some((i) => i.id === id));
+  assert.equal(group?.id, "finance", "finance.see sits in the finance group");
+  const item = group!.items.find((i) => i.id === id)!;
+  assert.equal(item.labelEn, "See patient money");
+  assert.equal(item.labelAr, "يشوف حسابات المرضى");
+  assert.equal(item.hintEn, "On for everyone unless you switch it off. Patient Money tab (read only), lab prices and own earnings on the phone app.");
+  assert.equal(item.hintAr, "شغّالة للكل إلا لو قفلتها. تبويب الحسابات للمريض (قراءة فقط)، أسعار المعمل، ومستحقاته على تطبيق الموبايل.");
+  // On by default (owner, 2026-12-09): every dentist sees money until switched off for them.
+  assert.equal(item.defaultOn, true, "on by default");
+  assert.ok(getDefaultOnPermissionIds().includes(id), "on by default");
+  assert.ok(rolePreset("Owner").includes(id));
+  assert.equal(seesPatientMoney("Dentist", []), true, "nothing stored = on");
+  assert.equal(seesPatientMoney("Dentist", undefined), true, "nothing stored = on");
+  assert.equal(seesPatientMoney("Dentist", ["finance.see"]), true);
+  assert.deepEqual(withPermission(["clinical.edit"], id, false), ["clinical.edit", denyMarker(id)], "switching off stores the marker");
+  assert.equal(seesPatientMoney("Owner", []), true);
+  assert.equal(seesPatientMoney("Admin", []), true);
+  assert.equal(seesPatientMoney("Dentist", ["no:finance.see"]), false);
+  assert.equal(seesPatientMoney(undefined, []), true, "default-on holds for anyone with nothing stored");
+  assert.deepEqual(sanitizePermissionList(["finance.see"]), ["finance.see"], "update-user stores it");
+
+  // The browser's list for THIS clinic: the per-clinic map first, the flat legacy list only when
+  // the map has no entry (the same order requireStaffUser uses on the server).
+  const doc = { permissions: ["no:finance.see"], clinicPermissions: { A: ["no:finance.see"], B: ["clinical.edit"] } };
+  assert.deepEqual(permissionsInClinic(doc, "B"), ["clinical.edit"], "clinic B's own list, not the flat copy");
+  assert.equal(listHoldsPermission(permissionsInClinic(doc, "B"), id), true, "switch OFF at A does not leak into B");
+  assert.equal(listHoldsPermission(permissionsInClinic(doc, "A"), id), false);
+  assert.deepEqual(permissionsInClinic({ permissions: ["x.y"] }, "A"), ["x.y"], "no map: the flat list");
+  assert.deepEqual(permissionsInClinic({ permissions: ["x.y"], clinicPermissions: { A: "junk" } }, "A"), ["x.y"]);
+  assert.equal(permissionsInClinic(null, "A"), undefined);
+  assert.deepEqual(permissionsInClinic(doc, null), ["no:finance.see"], "no clinic yet: the flat list");
 }
 
 console.log(

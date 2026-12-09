@@ -16,7 +16,7 @@ import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { checkAllocation, allocationMessage, allocationMessageAr } from "@/lib/paymentAllocation";
 import {
-  MoneyApiError, createPayment, createProcedure, deleteProcedure, updateLedgerRow,
+  MoneyApiError, createPayment, createProcedure, deleteProcedure, tellDiscountRequested, updateLedgerRow,
 } from "@/lib/moneyApi";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
@@ -39,6 +39,8 @@ import { patientAccount } from "@/lib/ledgerInsurer";
 import Protect from "@/components/Protect";
 import { useClinic } from "@/context/ClinicContext";
 import { patchClaim, InsuranceCallError } from "@/components/insurance/api";
+import { isolateTeeth, teethLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 /**
  * The money and the treatments it is for, on one screen.
@@ -129,6 +131,8 @@ export default function AppointmentMoneyTab({
   scope?: "visit" | "patient";
 }) {
   const { language } = useLanguage();
+  // How this clinic reads a tooth ("16" or "UR6"). Labels only.
+  const numbering = useToothNumbering();
   const { showToast, confirm } = useUI();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
   const { branches, allowedBranches } = useActiveBranch();
@@ -802,10 +806,15 @@ export default function AppointmentMoneyTab({
 
     setDiscounting(true);
     try {
+      // Above the limit, each charge saves without the extra discount and is sent to the owner:
+      // said once for the whole visit, and never next to "Discount applied".
+      let requested = false;
       for (const { charge, patch } of patches) {
-        await updateLedgerRow(charge.id, patch);
+        const res = await updateLedgerRow(charge.id, patch, undefined, { quiet: true });
+        if (res.discountRequested) requested = true;
       }
-      showToast(isAr ? "تم الخصم" : "Discount applied", "success");
+      if (requested) tellDiscountRequested();
+      else showToast(isAr ? "تم الخصم" : "Discount applied", "success");
       setDiscountTarget(null);
       setDiscountValue("");
       setDiscountReason("");
@@ -838,7 +847,7 @@ export default function AppointmentMoneyTab({
       // Attribution follows the appointment's dentist, never whoever is clicking — a receptionist
       // recording a treatment must not become the person it pays out to. A visit with no dentist
       // is charged all the same and simply earns nobody a commission.
-      await createProcedure({
+      const added = await createProcedure({
         patientId: appointment.patientId,
         appointmentId: appointment.id,
         procedures: [name],
@@ -857,7 +866,8 @@ export default function AppointmentMoneyTab({
         addToLedger: true,
         ...(branchId ? { branchId } : {}),
       });
-      showToast(isAr ? "اتضافت الخدمة" : "Service added", "success");
+      // A discount sent to the owner already said so (lib/moneyApi); no second, contradicting toast.
+      if (!added.discountRequested) showToast(isAr ? "اتضافت الخدمة" : "Service added", "success");
       setProcName("");
       setProcCost("");
       setProcTeeth([]);
@@ -960,7 +970,7 @@ export default function AppointmentMoneyTab({
             <p className="text-sm font-bold text-slate-800 truncate">{charge.description}</p>
             <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
               {charge.date}
-              {note?.tooth && note.tooth !== "Gen" ? ` · ${note.tooth}` : ""}
+              {note?.tooth && note.tooth !== "Gen" ? ` · ${isolateTeeth(teethLabel(note.tooth, numbering), numbering)}` : ""}
               {charge.branchName && <span className="ms-1 text-slate-500">· {charge.branchName}</span>}
             </p>
             {!charge.dentistName && (!settled || companyLeft > 0.009) && (
@@ -1088,7 +1098,7 @@ export default function AppointmentMoneyTab({
             <p className="text-sm font-bold text-slate-800 truncate">{charge.description}</p>
             <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
               {charge.date}
-              {note?.tooth && note.tooth !== "Gen" ? ` · ${note.tooth}` : ""}
+              {note?.tooth && note.tooth !== "Gen" ? ` · ${isolateTeeth(teethLabel(note.tooth, numbering), numbering)}` : ""}
               {charge.branchName && <span className="ms-1 text-slate-500">· {charge.branchName}</span>}
             </p>
           </div>
@@ -1663,7 +1673,7 @@ export default function AppointmentMoneyTab({
               />
               <p className="mt-1.5 text-xs font-semibold text-ink-body">
                 {procTeeth.length
-                  ? `${isAr ? "الأسنان:" : "Teeth:"} ${toothListLabel(procTeeth)}`
+                  ? `${isAr ? "الأسنان:" : "Teeth:"} ${isolateTeeth(toothListLabel(procTeeth, numbering), numbering)}`
                   : isAr ? "من غير أسنان = علاج عام" : "No teeth picked = a general treatment"}
                 {procTeeth.length > 0 && (
                   <button type="button" onClick={() => setProcTeeth([])} className="ms-3 text-xs font-bold text-ink-muted underline hover:text-ink">

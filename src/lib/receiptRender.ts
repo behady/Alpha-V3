@@ -274,8 +274,9 @@ function translateAgeSexAr(s: string): string {
     .replace(/year/gi, "سنة")
     .replace(/yrs/gi, "سنة")
     .replace(/yr/gi, "سنة")
-    .replace(/Male/gi, "ذكر")
-    .replace(/Female/gi, "أنثى")
+    // Female first: "Male" sits inside "Female", which used to print as "Feذكر".
+    .replace(/\bFemale\b/gi, "أنثى")
+    .replace(/\bMale\b/gi, "ذكر")
     .replace(/Boy/gi, "ولد")
     .replace(/Girl/gi, "بنت");
 }

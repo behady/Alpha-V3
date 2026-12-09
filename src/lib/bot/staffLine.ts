@@ -13,6 +13,7 @@ import {
   confirmPrompt,
   decideStaffPending,
   loadStaffPending,
+  takeStaffHowToChoice,
   staffDecision,
 } from "@/lib/bot/staffAssistant";
 import { normalizeToE164AssumingCountry } from "@/lib/phoneNumber";
@@ -137,7 +138,7 @@ export function staffHelpText(sender: StaffSender, clinicName: string, language:
       "• *حضور* — ساعات الفريق وتأخيراته للشهر ده (للمدير)",
       "",
       "أو اسألني أي سؤال عن العيادة بكلامك — مين محجوز بكرة، كام اتحصّل الأسبوع ده، رصيد مريض معين.",
-      "وأقدر أنفّذ: احجز، انقل ميعاد، سجّل دفعة، ابعت رسالة لمريض — بأكّد معاك بـ نعم/لا قبل أي خطوة.",
+      "وأقدر أنفّذ: احجز، انقل أو الغي ميعاد، سجّل دفعة — بأكّد معاك بـ نعم/لا قبل أي خطوة، والمريض بتوصله رسالته المعتادة.",
     ].join("\n");
   }
   return [
@@ -152,7 +153,7 @@ export function staffHelpText(sender: StaffSender, clinicName: string, language:
     "• *attendance* — the team's hours and lates this month (admins)",
     "",
     "Or just ask me anything about the clinic in your own words — who is booked tomorrow, what came in this week, a patient's balance.",
-    "I can also act: book, move an appointment, record a payment, message a patient — I confirm with you (yes/no) before every step.",
+    "I can also act: book, move or cancel an appointment, record a payment — I confirm with you (yes/no) before every step, and the patient gets the usual message.",
   ].join("\n");
 }
 
@@ -223,6 +224,13 @@ export async function respondToStaffMessage(args: {
   const intent = staffIntent(text);
   const language = staffLanguage(text);
 
+  // "Which company? Reply 1, 2 or 3" — the number shows that card's text, with no AI call.
+  const picked = await takeStaffHowToChoice(clinicId, sender.uid, text);
+  if (picked) {
+    const sent = await sendStaffWhatsApp({ clinicId, to, text: picked });
+    return sent.sent ? { status: "replied", text: picked, handoff: false, reason: "staff_howto_choice" } : { status: "skipped", reason: "staff_send_failed" };
+  }
+
   // A staged action first: the person's next word decides it. Anything that is not a yes or a no
   // drops the staged action — a new question is a change of mind — and is answered on its own.
   const pending = await loadStaffPending(clinicId, sender.uid);
@@ -276,7 +284,7 @@ export async function respondToStaffMessage(args: {
     if (answer.ok) {
       // A staged action becomes the card, in words, with the question under it.
       const reply = echo + (answer.pending
-        ? [answer.reply, "", `📋 *${answer.pending.title}*`, ...answer.pending.lines, "", confirmPrompt(language)].filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").trim()
+        ? [answer.reply, "", `📋 *${answer.pending.title}*`, ...answer.pending.lines, "", confirmPrompt(language, answer.pending.kind)].filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").trim()
         : answer.reply);
       const sent = reply.trim() ? await sendStaffWhatsApp({ clinicId, to, text: reply }) : { sent: true as const, via: "meta" as const };
       if (answer.document) {

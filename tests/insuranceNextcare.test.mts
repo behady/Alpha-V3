@@ -240,4 +240,48 @@ const copay = { ...claim, lines: claim.lines.map((l, i) => (i === 2 ? { ...l, ap
 const st2 = buildNextcareStatement({ claims: [copay], payerId: "nextcare", payerName: "NextCare", from: "2026-07-01", to: "2026-07-31", wording: { "DEN-14": "حشو ضوئي" } });
 assert.deepEqual(st2.cases[0].lines[0], { text: "2حشو ضوئي رقم 4-6", amount: 1288, rowId: "nextcare_c00998877661#2" });
 
+// --- capped approval: the insurer stops at its limit and the rest is on the patient --------------
+// DENT INN 2026-12-07: the insurer paid 6,000 of 8,596.25; the composite line was 0 from the insurer and
+// 2,415 from the patient. The reader put 2,415 under the insurer and swapped the insurer's total with the
+// approved-price total, so the lines "added up to more than approved" and Save stayed grey.
+{
+  const row = (code: string, units: number, price: number, share: number, ins: number) => ({
+    code, description: code, unitsRequested: units, unitsApproved: units, unitPrice: price,
+    approvedPrice: Math.round(units * price * 100) / 100, patientShare: share, insuranceShare: ins, reason: "", confidence: 0.8,
+  });
+  const capped = clone(NEXTCARE_RAW) as Record<string, any>;
+  capped.header = { ...capped.header, approvedPriceTotal: 6000, patientShareTotal: 2596.25, insuranceShareTotal: 8596.25 };
+  capped.lines = [
+    { ...row("DE-1", 1, 34.5, 34.5, 0) },
+    row("Den-1", 7, 63.25, 0, 442.75),
+    row("Den-18", 1, 1552.5, 0, 1552.5),
+    row("Den-20", 2, 1265, 0, 2530),
+    row("Den-25", 3, 540.5, 146.75, 1474.75),
+    row("Den-14", 3, 805, 0, 2415), // misread: the paper says insurer 0, patient 2,415
+  ];
+  const x = read(capped);
+  assert.equal(x.header.approvedTotal, 6000, "the insurer's total and the approved-price total were swapped");
+  assert.equal(x.header.patientShareTotal, 2596.25);
+  const comp = x.lines[5];
+  assert.equal(comp.approvedAmount, 0, "the composite line moves to the patient");
+  assert.equal(comp.patientShare, 2415);
+  assert.ok(comp.confidence < 0.7, "the moved line is flagged for a look");
+  assert.deepEqual(ids(checkNextcare(x, { today: "2026-12-07" }), "hard"), [], "Save is no longer blocked");
+
+  // A clean read is never touched.
+  const clean = clone(capped);
+  clean.header = { ...clean.header, approvedPriceTotal: 8596.25, insuranceShareTotal: 6000 };
+  clean.lines[5] = row("Den-14", 3, 805, 2415, 0);
+  const y = read(clean);
+  assert.equal(y.header.approvedTotal, 6000);
+  assert.deepEqual(y.lines.map((l) => [l.approvedAmount, l.patientShare, l.confidence]), read(clean).lines.map((l) => [l.approvedAmount, l.patientShare, l.confidence]));
+  assert.equal(y.lines[5].confidence, 0.8, "no flag on a clean read");
+
+  // Two lines could explain the gap: nothing is guessed, the hard check stays.
+  const twin = clone(capped);
+  twin.lines[3] = row("Den-20", 1, 2415, 0, 2415);
+  twin.lines[1] = row("Den-1", 1, 557.75, 0, 557.75); // same sums, but now two lines of 2,415
+  assert.ok(hasHardFailure(checkNextcare(read(twin), { today: "2026-12-07" })), "an ambiguous gap is left to the desk");
+}
+
 console.log("insurance nextcare: all checks passed");

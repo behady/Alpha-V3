@@ -30,6 +30,8 @@ import { generalDoctorLabel } from "@/lib/generalDentist";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useChairMode } from "@/lib/useChairMode";
+import { permissionsInClinic } from "@/lib/permissions";
+import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { logActivity } from "@/lib/logger";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
@@ -61,6 +63,7 @@ import {
 } from "@/lib/phoneNumber";
 import PageHeader from "@/components/dashboard/PageHeader";
 import { isUnlocked } from "@/lib/featureCatalog";
+import { doctorWithTitle } from "@/lib/rxText";
 
 // Helper for the CRM Timeline Icons, Colors & Human Titles
 function formatWhatsAppLogType(type: string) {
@@ -194,6 +197,13 @@ export default function PatientProfile() {
   const { sources: sourceOptions, ads: adOptions } = usePatientSourceOptions();
   /** Chair mode: a dentist's file view has no money tabs and no balance (spec 2026-10-08). */
   const { chair } = useChairMode();
+  /**
+   * Money shows unless this is chair mode — and in chair mode it shows anyway for a dentist the
+   * clinic gave "See patient money" (finance.see). Then the Money tab is read only.
+   * Chair mode already means this clinic's role is Dentist, so only THIS clinic's list is read: the
+   * user doc's top-level role/permissions belong to whichever clinic was edited last.
+   */
+  const moneyOk = !chair || listHoldsPermission(permissionsInClinic(user, clinicId), "finance.see");
   // Sold as an add-on; the route refuses the send too, this only keeps a dead button off the screen.
   const canSendPdf = isUnlocked(clinic, "clinicalPdfs");
   
@@ -239,9 +249,14 @@ export default function PatientProfile() {
   const [activeTab, setActiveTab] = useState<"overview" | "clinical" | "plan" | "finance" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes" | "">("");
   // A hidden tab stays hidden: the overview's "full ledger" button and a ?tab=finance link used
   // to land on it anyway. Adjusted during render, not in an effect.
-  if (chair && (activeTab === "finance" || activeTab === "insurance" || activeTab === "ortho")) setActiveTab(canViewClinical ? "clinical" : "overview");
-  /** Ortho instalment cases (money): the clinic's switch is on, and never in chair mode, like Finance. */
-  const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && !chair;
+  if ((!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance")) setActiveTab(canViewClinical ? "clinical" : "overview");
+  if ((!moneyOk || chair) && activeTab === "ortho") setActiveTab(canViewClinical ? "clinical" : "overview");
+  /**
+   * Ortho instalment cases (money): the clinic's switch is on and this person may see patient money
+   * (moneyOk, the same check as the Finance tab). Never in chair mode even with "See patient money":
+   * the case card has money actions and no read-only view, so it stays a desk tab.
+   */
+  const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && moneyOk && !chair;
   // ?tab=ortho on a clinic without the switch lands on the default tab, not an empty page. Waits
   // for the clinic, so a deep link is not thrown away before the switch is known.
   if (activeTab === "ortho" && clinic && !canViewOrthoMoney) setActiveTab(canViewClinical ? "clinical" : "overview");
@@ -303,7 +318,7 @@ export default function PatientProfile() {
    */
   const visibleTabsKey = [
     canViewClinical ? "clinical,plan" : "",
-    chair ? "" : "finance",
+    moneyOk ? "finance" : "",
     canViewOrthoMoney ? "ortho" : "",
     clinic && isAnyUnlocked(clinic, "insurance") && !chair ? "insurance" : "",
     canViewLab ? "lab" : "",
@@ -827,7 +842,7 @@ export default function PatientProfile() {
     return {
       clinicName,
       rxHeader:
-        (typeof ci.rxHeader === "string" && ci.rxHeader.trim()) || (doctor ? `Dr. ${doctor}` : ""),
+        (typeof ci.rxHeader === "string" && ci.rxHeader.trim()) || doctorWithTitle(doctor),
       dateLabel,
       patientName: String(record?.patientName || patient.name || "Patient"),
       ageSex,
@@ -1049,7 +1064,7 @@ export default function PatientProfile() {
   const tabs: Array<{ id: "clinical" | "overview" | "plan" | "finance" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes"; label: string; icon: any; show: boolean }> = [
     { id: "clinical", label: language === "ar" ? "السجل السريري" : "Clinical", icon: Activity, show: !!canViewClinical },
     { id: "plan", label: language === "ar" ? "خطة العلاج" : "Treatment Plan", icon: ClipboardList, show: !!canViewClinical },
-    { id: "finance", label: language === "ar" ? "المالية" : "Finance", icon: Wallet, show: !chair },
+    { id: "finance", label: language === "ar" ? "المالية" : "Finance", icon: Wallet, show: moneyOk },
     { id: "ortho", label: language === "ar" ? "تقويم" : "Ortho", icon: CalendarClock, show: canViewOrthoMoney },
     // Only a clinic with the insurance add-on has approvals to show; others never see the tab.
     { id: "insurance", label: language === "ar" ? "التأمين" : "Insurance", icon: ShieldCheck, show: !!clinic && isAnyUnlocked(clinic, "insurance") && !chair },
@@ -1125,7 +1140,7 @@ export default function PatientProfile() {
                     </button>
                   </Protect>
                 )}
-                {!chair && (
+                {moneyOk && (
                   <p className="text-[13px] font-semibold text-ink-muted">
                     {language === 'ar' ? 'المستحق' : 'Balance'}{' '}
                     <span className={`font-figure font-bold ${balance > 0 ? "text-rose-700" : "text-ink"}`}>
@@ -1269,7 +1284,7 @@ export default function PatientProfile() {
                   true,
                 )}
                 {field(ar ? 'العنوان' : 'Address', patient.address ? <span className="block truncate">{patient.address}</span> : addButton)}
-                {!chair && field(
+                {moneyOk && field(
                   ar ? 'المستحق' : 'Balance',
                   <span className={`font-figure ${balance > 0 ? "text-rose-700" : ""}`}>
                     <bdi dir="ltr">{balance > 0 ? balance.toLocaleString() : '0'}</bdi> {ar ? 'ج.م' : 'EGP'}
@@ -1801,8 +1816,8 @@ export default function PatientProfile() {
                 )}
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                   {/* Integrated Financial Summary Snapshot — not for a dentist in chair mode. */}
-                   <div className={`bg-surface rounded-2xl p-5 md:p-6 border border-slate-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] flex flex-col h-[480px] ${chair ? "hidden" : ""}`}>
+                   {/* Integrated Financial Summary Snapshot — not for a dentist in chair mode without See patient money. */}
+                   <div className={`bg-surface rounded-2xl p-5 md:p-6 border border-slate-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] flex flex-col h-[480px] ${moneyOk ? "" : "hidden"}`}>
                        <div className="flex items-center justify-between mb-5 shrink-0">
                            <h3 className="text-[10px] font-bold text-ink-muted uppercase tracking-widest flex items-center gap-2"><Wallet size={14} className="text-emerald-500"/> {language === "ar" ? "ملخص الحساب" : "Financial Snapshot"}</h3>
                            <button onClick={() => selectTab('finance')} className="text-[10px] font-bold text-accent uppercase tracking-widest hover:underline">{language === "ar" ? "عرض الحساب كامل" : "View Full Ledger"}</button>
@@ -1934,14 +1949,14 @@ export default function PatientProfile() {
           {/* --- TIMELINE TAB --- */}
           {activeTab === "timeline" && (
              <div className="animate-in fade-in duration-300">
-                <PatientTimelineTab patientId={patient.id} hideMoney={chair} />
+                <PatientTimelineTab patientId={patient.id} hideMoney={!moneyOk} />
              </div>
           )}
           
           {/* --- FINANCE TAB --- */}
           {activeTab === "finance" && (
             <div className="animate-in fade-in duration-300 mt-6">
-                <PatientFinance patientId={id} />
+                <PatientFinance patientId={id} readOnly={chair} />
             </div>
           )}
 
@@ -1953,7 +1968,7 @@ export default function PatientProfile() {
 
           {activeTab === "lab" && canViewLab && (
             <div className="animate-in fade-in duration-300 mt-6">
-                <PatientLabTab patientId={id} patient={patient} hideMoney={chair} />
+                <PatientLabTab patientId={id} patient={patient} hideMoney={!moneyOk} />
             </div>
           )}
 

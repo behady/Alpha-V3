@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Calendar, Clock, Stethoscope, Hourglass, Building2, DoorOpen } from "lucide-react";
 import AppointmentStagePicker from "@/components/appointments/AppointmentStagePicker";
 import type { ClinicBranch } from "@/lib/clinicLocations";
@@ -29,6 +30,11 @@ interface Props {
   setAppointmentStatus: (v: string) => void;
   visitNotes: string;
   setVisitNotes: (v: string) => void;
+  /**
+   * Shown instead of the text box when set: an existing visit's note is signed lines
+   * (VisitNoteLines), saved one at a time and never part of this form's save.
+   */
+  notesEditor?: ReactNode;
   getLocalDate: () => string;
 }
 
@@ -56,6 +62,7 @@ export default function SlotPicker({
   setAppointmentStatus,
   visitNotes,
   setVisitNotes,
+  notesEditor,
   getLocalDate,
 }: Props) {
   const selectedBranch = branches.find((b) => b.id === branchId) || null;
@@ -199,13 +206,15 @@ export default function SlotPicker({
         <label className="mb-1.5 flex items-center gap-1 text-xs font-black uppercase tracking-wider text-slate-400">
           {txt.notesLabel}
         </label>
-        <textarea
-          value={visitNotes}
-          onChange={(e) => setVisitNotes(e.target.value)}
-          rows={2}
-          placeholder=""
-          className="w-full rounded-xl border-2 border-slate-100 px-3 py-3 text-sm font-medium text-slate-800 outline-none focus:border-primary-500 resize-none"
-        />
+        {notesEditor ?? (
+          <textarea
+            value={visitNotes}
+            onChange={(e) => setVisitNotes(e.target.value)}
+            rows={2}
+            placeholder=""
+            className="w-full rounded-xl border-2 border-slate-100 px-3 py-3 text-sm font-medium text-slate-800 outline-none focus:border-primary-500 resize-none"
+          />
+        )}
       </div>
     </>
   );

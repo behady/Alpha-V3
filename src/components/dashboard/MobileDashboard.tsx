@@ -10,7 +10,8 @@ import ApprovalReadSheet from "@/components/insurance/ApprovalReadSheet";
 import NoApprovalTag from "@/components/appointments/NoApprovalTag";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { useClinic } from "@/context/ClinicContext";
-import { holdsPermission } from "@/lib/permissions";
+import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
+import DiscountsWaitingCard from "@/components/dashboard/DiscountsWaitingCard";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
 import { db, auth } from "@/lib/firebase";
 import {
@@ -961,6 +962,9 @@ export default function MobileDashboard() {
             the two round shortcuts that sat here are gone — New patient and Read approval are the
             big buttons just below. Still mounted, so the layout does not draw its fallback title. */}
         <PageHeader hideOnPhone />
+
+        {/* Discounts above someone's limit, waiting for the Owner or an Admin (W7); nothing when none wait. */}
+        {isFullAccessRole(user?.role) && <DiscountsWaitingCard />}
 
         {/* === DESKTOP: Floating High-Contrast Stats === */}
         <div className="hidden lg:flex items-center gap-12 shrink-0 py-4 px-2">

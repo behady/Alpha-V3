@@ -55,7 +55,8 @@ export default function AddUserModal({
         `Created user ${form.name} (${form.email.toLowerCase()})`
       );
 
-      if (!result.isNewUser && result.message) showToast(result.message, "info");
+      // The server's sentence is English only: the screen says it in the reader's language.
+      if (!result.isNewUser) showToast(txt.existingAccount, "info");
       else showToast(txt.created, "success");
 
       onClose();
@@ -111,7 +112,7 @@ export default function AddUserModal({
               <Mail size={18} className={iconClass} />
               <input
                 required
-                type="email" data-tour="user-email" autoComplete="off"
+                type="email" dir="ltr" data-tour="user-email" autoComplete="off"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 className={fieldClass}

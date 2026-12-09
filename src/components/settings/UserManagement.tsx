@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSettingsText } from "@/lib/useSettingsText";
-import { Users, Shield, Trash2, AlertCircle, Plus, KeyRound, X, Save, Lock, Loader2, Copy, Stethoscope, Crown, Pencil } from "lucide-react";
+import { Users, Shield, Trash2, AlertCircle, Plus, KeyRound, X, Save, Lock, Loader2, Copy, Crown, Pencil } from "lucide-react";
 import { formatStaffRoleLabel, isDentistStaff } from "@/lib/staffRoles";
 import { isFullAccessRole, isOwnerRole, rolePreset } from "@/lib/permissions";
 import { useClinic } from "@/context/ClinicContext";
@@ -681,11 +681,6 @@ export default function UserManagement({ usersList, currentUser, openAddUser, cl
                     {isOwnerRole(u.role) && <Crown size={10} />}
                     {formatStaffRoleLabel(u, isAr)}
                   </span>
-                  {isDentistStaff(u) && isFullAccessRole(u.role) && (
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink-body">
-                      <Stethoscope size={10} /> {isAr ? "طبيب" : "Dentist"}
-                    </span>
-                  )}
                   {isOrphan && (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-danger px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
                       <AlertCircle size={10} /> {txt.broken}

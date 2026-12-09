@@ -17,6 +17,9 @@
  * `labCaseWrite.ts`, the same split `procedurePricing.ts` / `ledgerWrite.ts` already use.
  */
 
+import { resolveNotify, type AlertPreferences } from "@/lib/notificationCatalog";
+import { PALMER_PRIMARY_LETTERS as PRIMARY_LETTERS, toPalmer, type PalmerQuadrant } from "@/lib/toothNumbering";
+
 /** Subcollection under clinics/{clinicId}. Governed by the blanket grant in firestore.rules. */
 export const LAB_CASES_COLLECTION = "lab_cases";
 
@@ -805,11 +808,14 @@ export function labCasesByNote<T extends Pick<LabCase, "status" | "codeNumber"> 
  * because it is a policy, not I/O. Absent reads as OFF: a clinic that has never opened the Alerts
  * screen has not asked to be interrupted, and an alert nobody chose is the kind that teaches
  * people to ignore the bell.
+ *
+ * It used to read only the old `inApp.labReady` switch, so a clinic that turned "A lab case is
+ * back" on in Settings → Alerts never got it. It now asks the catalogue like every other alert;
+ * the old switch is still honoured there as the event's `legacyKey`.
  */
-export function wantsLabReadyAlert(
-  alertPreferences: { inApp?: { labReady?: boolean } } | null | undefined
-): boolean {
-  return alertPreferences?.inApp?.labReady === true;
+export function wantsLabReadyAlert(alertPreferences: AlertPreferences | null | undefined): boolean {
+  const resolved = resolveNotify("labCaseBack", alertPreferences);
+  return !!resolved && (resolved.bell || resolved.push || resolved.whatsapp);
 }
 
 // ---------------------------------------------------------------------------
@@ -859,88 +865,13 @@ export function hasPrimaryTeeth(teeth: number[] | undefined): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * Teeth are STORED as FDI and READ as Palmer.
+ * Teeth are STORED as FDI and READ as Palmer on every lab screen and printed order.
  *
- * FDI stays the storage because the rest of the app speaks it: the odontogram, the clinical note
- * a case is seeded from, the Android chart. Changing that would break the link between a lab case
- * and the treatment that raised it.
- *
- * But Palmer is what Egyptian dental schools teach and what this clinic works in, and a lab order
- * is read by a technician, not by a database. "15" and "5┘" are the same tooth; only one of them
- * is the one anybody here says out loud. So every screen and every printed page renders Palmer.
- *
- * The bracket is a quadrant, drawn as the corner of the chart's cross as seen facing the patient —
- * so the patient's upper right sits on the LEFT of the page and takes `┘`, the corner made by the
- * midline on its right and the occlusal line below it.
+ * The Palmer table and `toPalmer` live in `@/lib/toothNumbering` since the teeth-numbering setting
+ * (W3): the chart, the clinical notes and the booking pop-up use the same rule when a clinic picks
+ * Palmer, so there is one implementation. Re-exported here so every lab import keeps working.
  */
-export type PalmerQuadrant = "UR" | "UL" | "LL" | "LR";
-
-const PALMER_BY_FDI_QUADRANT: Record<number, { quadrant: PalmerQuadrant; symbol: string; symbolFirst: boolean; primary: boolean }> = {
-  1: { quadrant: "UR", symbol: "┘", symbolFirst: false, primary: false },
-  2: { quadrant: "UL", symbol: "└", symbolFirst: true, primary: false },
-  3: { quadrant: "LL", symbol: "┌", symbolFirst: true, primary: false },
-  4: { quadrant: "LR", symbol: "┐", symbolFirst: false, primary: false },
-  5: { quadrant: "UR", symbol: "┘", symbolFirst: false, primary: true },
-  6: { quadrant: "UL", symbol: "└", symbolFirst: true, primary: true },
-  7: { quadrant: "LL", symbol: "┌", symbolFirst: true, primary: true },
-  8: { quadrant: "LR", symbol: "┐", symbolFirst: false, primary: true },
-};
-
-const PRIMARY_LETTERS = ["A", "B", "C", "D", "E"];
-
-export type PalmerTooth = {
-  fdi: number;
-  quadrant: PalmerQuadrant;
-  /** `6` for a permanent tooth, `A`-`E` for a primary one. */
-  position: string;
-  symbol: string;
-  /** `6┘` — the plain-text form, for a search box or a log line. */
-  label: string;
-  /** `UR6` — typeable, unambiguous, and what goes in an input somebody edits by hand. */
-  shorthand: string;
-  /**
-   * Which sides of the number the bracket is drawn on.
-   *
-   * Palmer's bracket is not a character sitting beside the digit — it is the corner of the chart's
-   * cross, and the number belongs INSIDE it. Rendered as a box-drawing glyph it reads as two
-   * separate marks; rendered as borders on the number itself it reads as the notation. Both the
-   * screen and the printed order use these.
-   */
-  sides: { top: boolean; bottom: boolean; left: boolean; right: boolean };
-};
-
-export function toPalmer(fdi: number): PalmerTooth | null {
-  const n = Number(fdi);
-  if (!Number.isFinite(n)) return null;
-  const q = Math.floor(n / 10);
-  const idx = n % 10;
-  const meta = PALMER_BY_FDI_QUADRANT[q];
-  if (!meta || idx < 1) return null;
-  if (meta.primary && idx > 5) return null;
-  if (!meta.primary && idx > 8) return null;
-
-  const position = meta.primary ? PRIMARY_LETTERS[idx - 1] : String(idx);
-
-  // Drawn facing the patient: an upper-right tooth sits in the top-left of the cross, so its two
-  // lines are the midline on its RIGHT and the occlusal line BELOW it.
-  const upper = meta.quadrant === "UR" || meta.quadrant === "UL";
-  const patientRight = meta.quadrant === "UR" || meta.quadrant === "LR";
-
-  return {
-    fdi: n,
-    quadrant: meta.quadrant,
-    position,
-    symbol: meta.symbol,
-    label: meta.symbolFirst ? `${meta.symbol}${position}` : `${position}${meta.symbol}`,
-    shorthand: `${meta.quadrant}${position}`,
-    sides: {
-      top: !upper,
-      bottom: upper,
-      right: patientRight,
-      left: !patientRight,
-    },
-  };
-}
+export { toPalmer, PALMER_PRIMARY_LETTERS, type PalmerQuadrant, type PalmerTooth } from "@/lib/toothNumbering";
 
 /** `UR3, UL3` — the form that goes in a box somebody types into. */
 export function formatPalmerShorthand(teeth: number[] | undefined): string {

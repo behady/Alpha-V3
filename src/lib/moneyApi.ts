@@ -20,7 +20,7 @@ import { OVER_ALLOCATION_CODE } from "@/lib/paymentAllocation";
 import { currentClinicId } from "@/lib/db-utils";
 import type { ReceiptScan } from "@/lib/receiptScan";
 import { currentBranchId, withBranch } from "@/lib/branchScope";
-import { askConfirm, inLanguage } from "@/lib/confirmBridge";
+import { askConfirm, inLanguage, tellPerson } from "@/lib/confirmBridge";
 
 /**
  * The warning an Owner or Admin reads before changing a treatment that is on a company sheet
@@ -114,7 +114,10 @@ export async function postMoney<T = Record<string, unknown>>(path: string, body:
   return post<T>(path, body);
 }
 
-async function post<T = Record<string, unknown>>(path: string, body: Record<string, unknown>): Promise<T> {
+/** `quiet`: the caller says "sent to the owner" itself (a loop over several charges says it once). */
+type PostOptions = { quiet?: boolean };
+
+async function post<T = Record<string, unknown>>(path: string, body: Record<string, unknown>, options: PostOptions = {}): Promise<T> {
   /**
    * Which clinic this write belongs to, attached here rather than at each call site.
    *
@@ -150,13 +153,13 @@ async function post<T = Record<string, unknown>>(path: string, body: Record<stri
   // again with their yes. Staff never get here — the server answers them with a plain refusal.
   if (response.status === 409 && payload.reason === "sheet_sent_confirm" && body.confirmSentSheet !== true) {
     const yes = await askConfirm(sentSheetWarning(typeof payload.month === "string" ? payload.month : ""), SENT_SHEET_CONFIRM);
-    if (yes) return post<T>(path, { ...body, confirmSentSheet: true });
+    if (yes) return post<T>(path, { ...body, confirmSentSheet: true }, options);
     throw new MoneyApiError(inLanguage({ en: "Nothing was changed.", ar: "مفيش حاجة اتغيّرت." }), 409, "sheet_sent_cancelled");
   }
   // The teeth of an insurance approval already sent: the same question, the same second call.
   if (response.status === 409 && payload.reason === "approval_sent_confirm" && body.confirmSentApproval !== true) {
     const yes = await askConfirm(SENT_APPROVAL_TEETH_WARNING, SENT_SHEET_CONFIRM);
-    if (yes) return post<T>(path, { ...body, confirmSentApproval: true });
+    if (yes) return post<T>(path, { ...body, confirmSentApproval: true }, options);
     throw new MoneyApiError(inLanguage({ en: "Nothing was changed.", ar: "مفيش حاجة اتغيّرت." }), 409, "approval_sent_cancelled");
   }
 
@@ -181,8 +184,25 @@ async function post<T = Record<string, unknown>>(path: string, body: Record<stri
     throw error;
   }
 
+  // A discount above this person's limit (W7): the treatment saved without the extra discount and
+  // the owner was asked. Said here, once, for every screen that saves a treatment or a charge.
+  if (payload.discountRequested === true && !options.quiet) tellPerson(DISCOUNT_REQUESTED_TOAST, "info");
+
   return payload as T;
 }
+
+/**
+ * The Owner or an Admin answers a discount request (W7). Approve applies the asked discount to the
+ * charge's current list price on the server; decline leaves the charge as saved.
+ */
+export function decideDiscount(clinicId: string | null | undefined, requestId: string, decision: "approve" | "decline") {
+  return post<{ status: string }>("/api/discounts/decide", { requestId, decision, ...(clinicId ? { clinicId } : {}) });
+}
+
+export const DISCOUNT_REQUESTED_TOAST = {
+  en: "Saved without the extra discount — sent to the owner for approval.",
+  ar: "اتحفظ من غير الخصم الزيادة — اتبعت للمالك يوافق عليه.",
+};
 
 async function get<T = Record<string, unknown>>(path: string): Promise<T> {
   const response = await fetch(path, { headers: await authHeaders() });
@@ -275,8 +295,13 @@ export function createReceiptEntries(args: CreateReceiptEntriesArgs): Promise<{ 
  * so this is not the same as deleting the row and re-entering it: the payment keeps its date, its
  * method, who collected it, and its place in the audit trail.
  */
-export function updateLedgerRow(id: string, patch: Record<string, unknown>, clinicId?: string | null) {
-  return post("/api/finance/ledger", { action: "update", id, patch, clinicId });
+export function updateLedgerRow(id: string, patch: Record<string, unknown>, clinicId?: string | null, options: PostOptions = {}) {
+  return post<{ id: string; discountRequested?: true; discountRequestId?: string }>("/api/finance/ledger", { action: "update", id, patch, clinicId }, options);
+}
+
+/** "Sent to the owner" said once, after a loop of quiet saves (see post's `quiet`). */
+export function tellDiscountRequested(): void {
+  tellPerson(DISCOUNT_REQUESTED_TOAST, "info");
 }
 
 /** Throws MoneyApiError with reason "HAS_PAYMENTS" when money has been collected against it. */
@@ -396,7 +421,14 @@ export type ProcedureWriteArgs = {
   requestKey?: string;
 };
 
-export type ProcedureWriteResult = { noteId: string; ledgerId: string | null; cost: number };
+export type ProcedureWriteResult = {
+  noteId: string;
+  ledgerId: string | null;
+  cost: number;
+  /** W7: the discount was above this person's limit; the treatment saved without it and a request went to the owner. */
+  discountRequested?: true;
+  discountRequestId?: string;
+};
 
 export function createProcedure(args: ProcedureWriteArgs): Promise<ProcedureWriteResult> {
   return post("/api/clinical/procedures", { action: "create", ...args });

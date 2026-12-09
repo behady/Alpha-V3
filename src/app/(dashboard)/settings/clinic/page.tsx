@@ -371,7 +371,7 @@ export default function ClinicProfileSettingsPage() {
       <Group title={txt.groupContact}>
         <Field icon={Phone} label={txt.phone}>
           <input
-            type="tel"
+            type="tel" dir="ltr"
             disabled={readOnly}
             value={form.phone ?? ""}
             onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
@@ -392,7 +392,7 @@ export default function ClinicProfileSettingsPage() {
 
         <Field icon={Link2} label={txt.maps} hint={txt.mapsHint}>
           <input
-            type="url"
+            type="url" dir="ltr"
             disabled={readOnly}
             value={form.googleMapsUrl ?? ""}
             onChange={(e) => setForm((f) => ({ ...f, googleMapsUrl: e.target.value }))}
@@ -403,7 +403,7 @@ export default function ClinicProfileSettingsPage() {
 
         <Field icon={Star} label={txt.review} hint={txt.reviewHint}>
           <input
-            type="url"
+            type="url" dir="ltr"
             disabled={readOnly}
             value={form.googleReviewUrl ?? ""}
             onChange={(e) => setForm((f) => ({ ...f, googleReviewUrl: e.target.value }))}

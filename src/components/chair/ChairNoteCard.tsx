@@ -3,6 +3,8 @@
 import { Check, Lock, Pencil, Trash2 } from "lucide-react";
 import Protect from "@/components/Protect";
 import type { Note } from "@/components/clinical-notes/types";
+import { teethLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 export type NoteStatus = "Planned" | "Ongoing" | "Completed";
 
@@ -79,7 +81,8 @@ export default function ChairNoteCard({
 }) {
   const status = (note.status || "Planned") as NoteStatus;
   const statusLabel = STATUS_OPTIONS.find((o) => o.value === status);
-  const teeth = note.tooth && note.tooth !== "Gen" ? note.tooth : "";
+  const numbering = useToothNumbering();
+  const teeth = note.tooth && note.tooth !== "Gen" ? teethLabel(note.tooth, numbering) : "";
   const fromApproval = !!(note as { claimId?: string }).claimId;
   return (
     <article className={`rounded-2xl border p-4 ${mine ? "border-line bg-surface" : "border-line bg-surface-subtle"}`}>

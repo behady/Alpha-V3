@@ -124,14 +124,48 @@ export type DiscountAuthority = {
 export function allowedDiscount(
   role: string | null | undefined,
   permissions: string[] | null | undefined,
-  settings: DiscountSettings
+  settings: DiscountSettings,
+  /**
+   * This person's own limit (Team page → "Discount limit", staff row `discountLimitPercent`).
+   * A finite 0–100 wins over the clinic rule, in both directions; anything else means "the clinic's
+   * rule". It never applies to the Owner or an Admin, who keep no limit.
+   */
+  staffLimit?: number | null
 ): DiscountAuthority {
   // The owner too, not only "Admin": the clinic's owner was capped at the receptionist's ceiling on
   // discounts in their own clinic, while every other full-access check already let them through.
   const isAdmin = isFullAccessRole(role);
   if (isAdmin) return { maxPercent: null, isAdmin: true };
   void permissions; // reserved: a future "discount.override" grant would widen the ceiling here
-  return { maxPercent: settings.maxDiscountPercentNonAdmin, isAdmin: false };
+  const own = typeof staffLimit === "number" && Number.isFinite(staffLimit) && staffLimit >= 0 && staffLimit <= 100 ? staffLimit : null;
+  return { maxPercent: own ?? settings.maxDiscountPercentNonAdmin, isAdmin: false };
+}
+
+/**
+ * What happens to a discount on save (W7, owner 2026-12-09):
+ *  - `ok`: saved as typed;
+ *  - `refused`: no reason, or a reason the clinic does not offer — today's refusal, unchanged;
+ *  - `request`: strictly above the person's limit. The treatment saves WITHOUT the extra discount
+ *    and a discount request goes to the Owner and Admins. It no longer bounces.
+ */
+export type DiscountDecision = { kind: "ok" } | { kind: "refused"; error: string } | { kind: "request"; max: number };
+
+export function discountDecision(args: {
+  listPrice: number;
+  discountAmount: number;
+  reason: string | null | undefined;
+  authority: DiscountAuthority;
+  availableReasons: string[];
+}): DiscountDecision {
+  // The reason rules first, exactly as before, with no limit at all: a missing or unknown reason
+  // is refused whatever the size, and a request is never made for a discount nobody could explain.
+  const reasonCheck = checkDiscountAllowed({ ...args, authority: { maxPercent: null, isAdmin: args.authority.isAdmin } });
+  if (!reasonCheck.ok) return { kind: "refused", error: reasonCheck.error };
+  const amount = Number(args.discountAmount) || 0;
+  if (amount <= 0) return { kind: "ok" };
+  const max = args.authority.maxPercent;
+  if (max !== null && effectiveDiscountPercent(args.listPrice, amount) > max + 0.001) return { kind: "request", max };
+  return { kind: "ok" };
 }
 
 export type DiscountCheck = { ok: true } | { ok: false; error: string };

@@ -25,6 +25,8 @@ import {
   NOTIFY_EVENTS,
   NOTIFY_GROUPS,
   NOTIFY_ROLES,
+  PHONE_ALERT_GROUPS,
+  withPhoneGroupMute,
   inQuietHours,
   isMutedFor,
   mutedEventsFor,
@@ -114,6 +116,10 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "src/app/api/attendance/punch-alert/route.ts",
     "src/lib/alerts/complaint.ts",
     "src/lib/alerts/callReminderSweep.ts",
+    "src/app/api/notifications/raise/route.ts",
+    "functions/dentistBookingPush.js",
+    "src/app/api/appointments/note-lines/route.ts",
+    "src/lib/server/discountRequests.ts",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {
@@ -193,6 +199,47 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
       `${rel} reads alertPreferences off the clinic document again, which is the original bug`
     );
   }
+}
+
+// --- 4b. Pushes carry the ids the phone opens --------------------------------------------------
+//
+// A tap on the dentist app opens that exact patient, booking, case or note. Without the id in the
+// push's data the app can only open a list. The website's own tap target (`url`) is unchanged.
+{
+  const SENDS: [string, string, string[]][] = [
+    ["functions/pushPhase1.js", 'event: "patientArrived"', ["patientId", "appointmentId"]],
+    ["src/lib/alerts/sweep.ts", 'raise(clinicId, "patientWaitingLong"', ["patientId", "appointmentId"]],
+    ["src/lib/alerts/sweep.ts", 'raise(clinicId, "labCaseOverdue"', ["patientId", "labCaseId"]],
+    ["src/lib/alerts/callReminderSweep.ts", 'event: "callReminderDue"', ["patientId", "noteId"]],
+    ["src/lib/labNotify.ts", "event: LAB_READY_EVENT", ["patientId", "labCaseId"]],
+  ];
+  for (const [rel, marker, ids] of SENDS) {
+    const text = read(rel);
+    const at = text.indexOf(marker);
+    ok(at >= 0, `${rel} no longer sends ${marker}`);
+    const data = /data:\s*\{[^}]*\}/.exec(text.slice(at, at + 900))?.[0] || "";
+    for (const id of ids) {
+      ok(new RegExp(`\\b${id}\\b`).test(data), `${rel}: the ${marker} push carries no ${id}, so a tap cannot open it`);
+    }
+  }
+}
+
+// --- 4c. Alerts to the patient's own dentist ---------------------------------------------------
+//
+// New for the dentist app. Their audience is the booking's or case's own dentist (never a role
+// broadcast), and they stay OFF until the owner switches them on, so no live clinic changes.
+{
+  for (const id of ["dentistPatientWaiting", "dentistLabCaseBack", "dentistLabCaseLate", "noteLineAdded"]) {
+    const e = notifyEvent(id);
+    ok(e, `"${id}" is missing from the catalogue`);
+    ok(e?.rolesFixed === true, `"${id}" must have a fixed audience — it goes to one dentist`);
+    eq(e?.roles, ["Dentist"], `"${id}" is addressed to the patient's dentist only`);
+    ok(e?.bell === false && e?.push === false && !e?.whatsapp, `"${id}" must be off by default`);
+  }
+  ok(notifyEvent("dentistPatientWaiting")?.ignoresQuietHours === true, "a waiting patient is not a thing to hear about in the morning");
+  ok(!notifyEvent("dentistPatientWaiting")?.timings, "the dentist's waiting alert reuses the desk's minutes, it has no own timing");
+  const route = read("src/app/api/notifications/raise/route.ts");
+  ok(/dentistUidFor\(/.test(route), "the raise route must find the case's dentist itself — the browser cannot name the uid");
 }
 
 // --- 5. The owner bug: targeting can see somebody with no staff row ---------------------------
@@ -326,6 +373,8 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     // A patient physically in the waiting room past the clinic's own limit: by definition inside
     // opening hours, and the person to tell is standing thirty feet away.
     "patientWaitingLong",
+    // The same wait, told to that patient's own dentist.
+    "dentistPatientWaiting",
   ]);
   for (const e of NOTIFY_EVENTS) {
     if (e.ignoresQuietHours) {
@@ -363,6 +412,50 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
       /only ever subtract/.test(text),
       `${rel} lost the note saying mutes only subtract — this is the invariant that makes the clinic setting worth anything`
     );
+  }
+}
+
+// --- 9b. The phone's six alert groups sit on the same personal mute list ----------------------
+{
+  eq(
+    PHONE_ALERT_GROUPS.map((g) => g.id),
+    ["patient", "booking", "lab", "notes", "clock", "discount"],
+    "the dentist app shows six groups, in this order"
+  );
+  for (const g of PHONE_ALERT_GROUPS) {
+    for (const id of g.events) ok(notifyEvent(id), `phone group "${g.id}" names "${id}", which is not in the catalogue`);
+  }
+  const lab = PHONE_ALERT_GROUPS.find((g) => g.id === "lab")!.events;
+  eq(
+    withPhoneGroupMute(["eveningDigest"], "lab", true),
+    [...lab, "eveningDigest"].sort(),
+    "muting a group adds each of its alerts and keeps the person's other mutes"
+  );
+  eq(
+    withPhoneGroupMute([...lab, "eveningDigest", "patientArrived"].sort(), "lab", false),
+    ["eveningDigest", "patientArrived"],
+    "unmuting a group removes only that group's alerts"
+  );
+  ok(PHONE_ALERT_GROUPS.find((g) => g.id === "notes")!.events.includes("noteLineAdded"), "a new line on my booking belongs to the phone's Notes group");
+  const noteRoute = read("src/app/api/appointments/note-lines/route.ts");
+  ok(/dentistUidFor\(/.test(noteRoute), "the note-line route must find the booking's dentist itself");
+  eq(
+    PHONE_ALERT_GROUPS.find((g) => g.id === "discount")!.events,
+    ["discountApproved", "discountDeclined"],
+    "the phone's Discount group is the two answers to the asker (W7); the request itself goes to the owner"
+  );
+  eq(
+    withPhoneGroupMute(["b", "a"], "discount", true),
+    ["a", "b", "discountApproved", "discountDeclined"],
+    "muting the Discount group adds both answers, and the list stays sorted"
+  );
+  for (const id of ["discountApproved", "discountDeclined"]) {
+    const e = notifyEvent(id)!;
+    ok(e?.rolesFixed === true && e.bell && e.push, `${id} goes to the asker only, bell and push on by default`);
+  }
+  {
+    const e = notifyEvent("discountRequested")!;
+    ok(e && e.bell && e.push && e.roles.includes("Owner") && e.roles.includes("Admin"), "discountRequested goes to the Owner and Admins, bell and push on");
   }
 }
 

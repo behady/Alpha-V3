@@ -12,6 +12,7 @@ import {
   query,
   where,
   getDocs,
+  limit,
 } from "firebase/firestore";
 import { logActivity } from "@/lib/logger";
 import { phoneIndexFields } from "@/lib/patientPhone";
@@ -21,6 +22,8 @@ import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-uti
 import { syncClaimLineFromAppointment } from "@/lib/insurance/appointmentSync";
 import { appointmentLinkFields, type ClaimLink } from "@/lib/insurance/appointments";
 import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
+import { movedFromFields } from "@/lib/movedFrom";
+import { newBookingNoteFields } from "@/lib/noteLines";
 
 /**
  * The link fields to store, or null when the caller sent neither form (keep what is stored).
@@ -40,6 +43,21 @@ function linkFieldsFrom(data: { claimId?: string | null; claimLine?: number | nu
  * Re-marking simply moves the clock forward, which is exactly right — each new edit restarts the
  * few minutes of quiet the sender waits for.
  */
+/**
+ * The name a visit-note line is signed with: this person's row on the clinic's staff list (the name
+ * the note-lines route uses), else the profile name. No uid, nothing to look up.
+ */
+async function signerName(uid: string, fallback: string): Promise<string> {
+  if (!uid) return fallback;
+  try {
+    const found = await getDocs(query(getClinicCollection("staff"), where("uid", "==", uid), limit(1)));
+    const name = found.docs[0]?.data()?.name;
+    return typeof name === "string" && name.trim() ? name.trim() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 async function markAppointmentChangePending(appointmentId: string): Promise<void> {
   try {
     await updateDoc(getClinicDoc("appointments", appointmentId), {
@@ -294,6 +312,8 @@ export async function saveBooking(
       doctorId: data.doctorId !== undefined ? data.doctorId || null : (prev.doctorId as string | undefined) ?? null,
       date: normalizedDate || data.date,
       time: normalizedTime || data.time,
+      // "Moved from 1:30 PM" for the dentist app; nothing when the slot did not really change.
+      ...movedFromFields(prev, normalizedDate || data.date, normalizedTime || data.time, "desk"),
       duration: Number(data.duration) || 30,
       // undefined = caller didn't touch location (status-only edits) → keep what was there.
       // "" or null = caller cleared the picker → store null.
@@ -302,7 +322,9 @@ export async function saveBooking(
       roomId: data.roomId !== undefined ? data.roomId || null : (prev.roomId as string | undefined) ?? null,
       roomName: data.roomName !== undefined ? data.roomName || null : (prev.roomName as string | undefined) ?? null,
       type: data.type || "consult",
-      notes: data.notes || "",
+      // No `notes` here, ever. The visit note is signed lines (`noteLines`) written one at a time by
+      // /api/appointments/note-lines, which rebuilds `notes` itself. Sending the text this screen
+      // opened with would wipe any line added since — from the dentist's phone or another desk.
       // Only when the caller has the pickers: a status-only save must not wipe reception's answer.
       ...(data.patientKind !== undefined ? { patientKind: normalizePatientKind(data.patientKind) } : {}),
       ...(data.workKind !== undefined ? { workKind: normalizeWorkKind(data.workKind) } : {}),
@@ -436,6 +458,8 @@ export async function saveBooking(
 
   // New appointment flow
   const finalClinicalNoteId: string | null = data.clinicalNoteId || null;
+  // Signed the way /api/appointments/note-lines signs: the clinic's staff-row name for this person.
+  const noteSigner = String(data.notes || "").trim() ? await signerName(userCtx.uid, userCtx.name) : userCtx.name;
 
   const appRef = await addDoc(getClinicCollection("appointments"), {
     patientId: data.patientId,
@@ -451,7 +475,10 @@ export async function saveBooking(
     roomId: data.roomId || null,
     roomName: data.roomName || null,
     type: data.type || "consult",
-    notes: data.notes || "",
+    // The new booking's one text box becomes its first signed line, signed here by the person
+    // creating the booking from their own profile. Client-written on create is accepted for now
+    // (the creator is the writer); every later line goes through /api/appointments/note-lines.
+    ...newBookingNoteFields(data.notes, { uid: userCtx.uid, name: noteSigner, role: userCtx.role }, Date.now()),
     patientKind: normalizePatientKind(data.patientKind),
     workKind: normalizeWorkKind(data.workKind),
     cost: normalizedCost,
@@ -538,7 +565,7 @@ export async function updateBookingTime(id: string, newDate: string, droppedTime
   // time and must not text anybody.
   const prevSnap = await getDoc(ref);
   const prev = prevSnap.exists() ? (prevSnap.data() as Record<string, unknown>) : {};
-  await updateDoc(ref, { date: newDate, time: newTime });
+  await updateDoc(ref, { date: newDate, time: newTime, ...movedFromFields(prev, newDate, newTime, "drag") });
 
   const moved =
     normalizeDateKey(String(prev.date ?? "")) !== normalizeDateKey(newDate) ||

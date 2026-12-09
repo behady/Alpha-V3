@@ -39,6 +39,8 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
       - name: Permissions catalogue + rules drift checks
         run: npm run --silent test:permissions
+      - name: WhatsApp line watchdog
+        run: npm run --silent test:gateway-watch
       - name: Add-on catalogue vs tier presets
         run: npm run --silent test:features
       - name: AI x-ray report shape
@@ -51,6 +53,12 @@ jobs:
         run: npm run --silent test:ledger
       - name: Assistant ready answers (read policy, limits, money, debts, digest)
         run: npm run --silent test:sara
+      - name: Assistant on Claude Haiku (spelled-out date)
+        run: npm run --silent test:sara-haiku
+      - name: Assistant booking (any dentist = General, who is free, reply language)
+        run: npm run --silent test:sara-booking
+      - name: WhatsApp staff line booking card (wording, yes/no line, 15-minute life)
+        run: npm run --silent test:staffline-card
       - name: Delete policy
         run: npm run --silent test:delete
       - name: Payment repair classifier
@@ -181,6 +189,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:sent-sheet-lock"
       - name: Patient phone index on a real Firestore (array-contains, counts, the guarded repair write)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:phone-store"
+      - name: WhatsApp staff line books through a yes/no card (nothing written or sent before yes)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:staffline-booking-route"
 
   build:
     name: Production build

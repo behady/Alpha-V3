@@ -233,6 +233,9 @@ service cloud.firestore {
         // Call reminders are written only by /api/call-reminders (who may delete, handled once);
         // the 10-minute sweep messages staff from them.
         && sub != 'call_reminders'
+        // Discount requests (W7): written by the two save doors and /api/discounts/decide only. A
+        // client write here would approve its own discount, or erase the request the owner was asked.
+        && sub != 'discount_requests'
         && sub != 'ledger' && sub != 'ledger_audit'
         && sub != 'clinical_notes' && sub != 'services'
         // Everything the recycle bin covers. A client delete on these would destroy the record
@@ -696,6 +699,14 @@ service cloud.firestore {
       // here — and must not, since editing a staged action's target between being shown the
       // prompt and approving it would make the confirmation meaningless.
       match /ai_pending_actions/{actionId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+
+      // Discounts above a person's limit, waiting for the Owner or an Admin. Read by every member
+      // (the dashboard card, the asker's own list); written only on the Admin SDK, so approving is
+      // the decide route's job alone. Excluded from memberMayWrite above, or this deny does nothing.
+      match /discount_requests/{requestId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow write: if false;
       }

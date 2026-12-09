@@ -316,6 +316,51 @@ export function pickHistoryMessages(messages, { nowSec = Math.floor(Date.now() /
   return out.sort((a, b) => a.ts - b.ts);
 }
 
+/** Both ids WhatsApp may file one person's chat under: the lid and, when it says, the phone. */
+function chatsOf(key) {
+  return [key.remoteJid, key.remoteJidAlt, key.senderPn].filter(Boolean).map((j) => toChatId(String(j)));
+}
+
+/**
+ * Out of a batch that arrived late, the patient messages that still deserve a live answer.
+ *
+ * WhatsApp marks everything it held back while the line was down (or while it was waiting on
+ * us — see the 50-minute status-ack drops of Dec 2026) as "offline". Filing all of it as
+ * history meant a patient who wrote during a hiccup got no unread mark, no alert and no bot
+ * reply: the desk never saw the chat. A message counts as still waiting for an answer when it
+ * is from the patient, is at most `maxAgeSec` old, and nobody on the clinic's side (the phone
+ * or the system) wrote in that chat at or after it. Everything else stays history.
+ *
+ * Returns `{ live, history }`, both oldest first; every message lands in exactly one of them.
+ */
+export function splitLateMessages(messages, { nowSec = Math.floor(Date.now() / 1000), maxAgeSec = 6 * 3600 } = {}) {
+  const list = (messages || []).filter(Boolean);
+  const lastOurs = new Map();
+  for (const msg of list) {
+    const key = msg.key || {};
+    if (!key.fromMe) continue;
+    const ts = tsSeconds(msg.messageTimestamp);
+    for (const chat of chatsOf(key)) if (ts > (lastOurs.get(chat) || 0)) lastOurs.set(chat, ts);
+  }
+  const live = [];
+  const history = [];
+  for (const msg of list) {
+    const key = msg.key || {};
+    const jid = String(key.remoteJid || "");
+    const ts = tsSeconds(msg.messageTimestamp);
+    const waiting =
+      !key.fromMe &&
+      Boolean(key.id) &&
+      isPersonChat(jid) &&
+      Boolean(ts) &&
+      nowSec - ts <= maxAgeSec &&
+      !chatsOf(key).some((chat) => lastOurs.get(chat) >= ts);
+    (waiting ? live : history).push(msg);
+  }
+  const byTs = (a, b) => tsSeconds(a.messageTimestamp) - tsSeconds(b.messageTimestamp);
+  return { live: live.sort(byTs), history: history.sort(byTs) };
+}
+
 /**
  * One old (or offline-queued) message, in the same field names a live message event uses.
  *

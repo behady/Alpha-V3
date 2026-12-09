@@ -13,6 +13,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { prescriptionPayloadToPdfBlob } from "@/lib/prescriptionPdfHtml";
 import { isDentistStaff } from "@/lib/staffRoles";
+import { doctorWithTitle, splitNumberRuns } from "@/lib/rxText";
 import { DRUG_CATEGORIES } from "@/lib/drugCatalog";
 import { mergeDrugList, searchDrugEntries, type ClinicDrugDoc } from "@/lib/drugList";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
@@ -319,7 +320,7 @@ function PrescriptionStudio() {
 
       const blob: Blob = await prescriptionPayloadToPdfBlob({
         clinicName: clinicInfo?.name || t("rxClinicFallback"),
-        rxHeader: clinicInfo?.rxHeader || `Dr. ${selectedDoctor}`,
+        rxHeader: clinicInfo?.rxHeader || doctorWithTitle(selectedDoctor),
         dateLabel: new Date().toLocaleDateString("en-GB"),
         patientName: patient.name,
         ageSex: ageSexLabel,
@@ -582,7 +583,7 @@ function PrescriptionStudio() {
                     <div className="flex justify-between items-start">
                         <div className="w-2/3">
                             <h2 className="text-lg font-black text-ink mb-1 uppercase tracking-tight leading-tight">{clinicInfo?.name || t("rxClinicFallback")}</h2>
-                            <p className="text-[10px] font-bold text-ink-body whitespace-pre-wrap leading-snug">{clinicInfo?.rxHeader || `Dr. ${selectedDoctor}`}</p>
+                            <p dir="auto" className="text-[10px] font-bold text-ink-body whitespace-pre-wrap leading-snug">{splitNumberRuns(clinicInfo?.rxHeader || doctorWithTitle(selectedDoctor)).map((part, i) => (part.number ? <bdi key={i} dir="ltr">{part.text}</bdi> : <span key={i}>{part.text}</span>))}</p>
                         </div>
                         <div className="text-right w-1/3">
                             <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">{t("rxDate")}</p>
@@ -599,7 +600,7 @@ function PrescriptionStudio() {
                     </div>
                     <div className="text-right">
                        <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">{t("rxAgeSex")}</p>
-                       <p className="text-xs font-bold text-slate-700">{ageSexLabel}</p>
+                       <p dir="ltr" className="text-xs font-bold text-slate-700">{ageSexLabel}</p>
                     </div>
                     {diagnosis && (
                       <div className="w-full pt-2 border-t border-line">
@@ -625,9 +626,9 @@ function PrescriptionStudio() {
                     {rxItems.map((item, index) => (
                         <div key={item.id} className="group relative break-inside-avoid">
                             {/* Hover Delete Button (Hidden on Print) */}
-                            <button onClick={() => removeDrug(item.id)} className="absolute -left-6 top-1 text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity print:hidden"><Trash2 size={16}/></button>
+                            <button onClick={() => removeDrug(item.id)} aria-label={t("rxRemoveDrug")} className="absolute -left-1 -top-1 grid h-9 w-9 place-items-center text-red-400 hover:text-red-600 md:-left-6 md:top-1 md:h-auto md:w-auto md:opacity-0 md:group-hover:opacity-100 transition-opacity print:hidden"><Trash2 size={16}/></button>
 
-                            <div className="pl-2 border-l-2 border-line">
+                            <div className="pl-9 md:pl-2 border-l-2 border-line">
                                <p className="font-black text-ink text-sm leading-tight">
                                   <span className="text-slate-400 mr-2">{index + 1}.</span>{item.name}
                                </p>
@@ -659,7 +660,7 @@ function PrescriptionStudio() {
                     </div>
                     <div className="w-[38%] text-center">
                         <div className="border-b border-line-strong border-dashed h-5 mb-1.5"></div>
-                        <p className="text-xs font-black text-ink">Dr. {selectedDoctor}</p>
+                        <p className="text-xs font-black text-ink">{doctorWithTitle(selectedDoctor)}</p>
                     </div>
                 </div>
 

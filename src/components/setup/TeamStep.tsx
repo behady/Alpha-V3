@@ -93,7 +93,7 @@ export default function TeamStep({ team }: { team: TeamMember[] }) {
         "User Created",
         `Created user ${form.name.trim()} (${form.email.trim().toLowerCase()}) from clinic setup`
       );
-      if (!result.isNewUser && result.message) showToast(result.message, "info");
+      if (!result.isNewUser) showToast(ar ? "الإيميل ده عليه حساب قبل كده. اتضاف للعيادة وفضل بكلمة السر بتاعته." : "This email already has an account. They were added to the clinic and keep their own password.", "info");
       else showToast(t.added(form.name.trim()), "success");
       // The role stays: a clinic adding its dentists adds them one after another.
       setForm((f) => ({ ...f, name: "", email: "", password: "", isDentist: false }));

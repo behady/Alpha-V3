@@ -175,7 +175,13 @@ exports.onPatientCheckedIn = onDocumentUpdated(
           title: `${patient} has arrived`,
           body: detail ? `In the waiting room · ${detail}` : "In the waiting room",
         },
-        { event: "patientArrived", uids: [uid], channel: "alpha_arrivals", data: { screen: "day" } }
+        {
+          event: "patientArrived",
+          uids: [uid],
+          channel: "alpha_arrivals",
+          // The ids let the dentist app open this exact patient; empty ones are dropped by sendClinicPush.
+          data: { screen: "day", patientId: after.patientId || undefined, appointmentId: event.params.appointmentId },
+        }
       );
     } catch (e) {
       console.error("onPatientCheckedIn failed:", e);

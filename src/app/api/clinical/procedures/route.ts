@@ -24,7 +24,8 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { computeProcedurePricing, type PricedService } from "@/lib/procedurePricing";
-import { allowedDiscount, checkDiscountAllowed } from "@/lib/discountMath";
+import { allowedDiscount, discountDecision, effectiveDiscountPercent } from "@/lib/discountMath";
+import { actorDiscountLimit, openDiscountRequestSafely, rowFigures, type RequestOutcome } from "@/lib/server/discountRequests";
 import {
   DISCOUNTS_DOC,
   PRICE_LISTS_DOC,
@@ -126,7 +127,14 @@ async function loadPricingPolicy(clinicId: string) {
  * `fallbackPayerId` is the payer an EDITED treatment already carries. A request that names no
  * payer, or names that same one, keeps it (retired or not) instead of re-deriving one from the list.
  */
-async function priceRequest(clinicId: string, body: Record<string, unknown>, actor: Actor, fallbackPayerId: string | null = null) {
+async function priceRequest(
+  clinicId: string,
+  body: Record<string, unknown>,
+  actor: Actor,
+  fallbackPayerId: string | null = null,
+  /** The treatment as stored, on an edit: its own discount is what "grows" is judged against. */
+  stored: Record<string, unknown> | null = null,
+) {
   const services = await loadServices(clinicId);
   const { priceLists, discountSettings, payers } = await loadPricingPolicy(clinicId);
 
@@ -205,7 +213,7 @@ async function priceRequest(clinicId: string, body: Record<string, unknown>, act
 
   const priceList = findPriceList(priceLists, effectiveListId);
 
-  const pricing = computeProcedurePricing({
+  const pricingInput = {
     procedures,
     services,
     selectedTeeth,
@@ -216,6 +224,9 @@ async function priceRequest(clinicId: string, body: Record<string, unknown>, act
     commissionPct: commissionRateFor(staff, payerId, payers, effectiveListId),
     priceListId: effectiveListId,
     priceListName: priceList?.name || null,
+  };
+  const askedPricing = computeProcedurePricing({
+    ...pricingInput,
     discountMode: typeof body.discountMode === "string" ? body.discountMode : null,
     discountValue:
       body.discountValue === undefined || body.discountValue === null || body.discountValue === ""
@@ -223,17 +234,70 @@ async function priceRequest(clinicId: string, body: Record<string, unknown>, act
         : Number(body.discountValue),
     discountReason: typeof body.discountReason === "string" ? body.discountReason : null,
   });
+  /**
+   * The discount this treatment already carries, on the price this save leaves (none on a new one).
+   * A discount that does not grow beyond it — the same, lower, or an edit of the date, the note or
+   * the price list under the same discount — is not someone giving a discount: it saves as it
+   * always did, even when that old discount is above the person's limit today (owner, 2026-12-09:
+   * "the most important thing is to not affect the old records").
+   */
+  const storedValue = stored && stored.discountValue !== undefined && stored.discountValue !== null && stored.discountValue !== "" ? Number(stored.discountValue) : null;
+  const keptPricing = computeProcedurePricing({
+    ...pricingInput,
+    discountMode: stored && typeof stored.discountMode === "string" ? stored.discountMode : null,
+    discountValue: storedValue !== null && Number.isFinite(storedValue) ? storedValue : null,
+    discountReason: stored && typeof stored.discountReason === "string" ? stored.discountReason : null,
+  });
+  /**
+   * "Grows" in money OR in percent (review B). The limit is a percentage, so the same 200 off a
+   * crown moved onto a 250 filling (20% → 80%) is a bigger discount even though the money did not
+   * move. The percentage is judged against what the treatment carried as saved: its own discount
+   * over its own list price. A date, note or reason edit leaves both unchanged.
+   */
+  const storedList = stored ? Number(stored.listPrice) || (Number(stored.cost) || 0) + (Number(stored.discountAmount) || 0) : 0;
+  const keptRefPercent =
+    stored && storedList > 0 && typeof stored.discountAmount === "number"
+      ? effectiveDiscountPercent(storedList, stored.discountAmount)
+      : effectiveDiscountPercent(keptPricing.listPrice, keptPricing.discountAmount);
+  const askedPercent = effectiveDiscountPercent(askedPricing.listPrice, askedPricing.discountAmount);
+  const grows =
+    askedPricing.discountAmount > keptPricing.discountAmount + 0.001 ||
+    (askedPricing.discountAmount > 0 && askedPercent > keptRefPercent + PERCENT_SLACK);
+  const reasonChanged = String(askedPricing.discountReason || "").trim() !== String(keptPricing.discountReason || "").trim();
 
   // The ceiling and the reason are enforced here, which is the only place either means anything.
   // A cap checked in the browser decides whether a field is disabled; it does not stop a request.
-  const check = checkDiscountAllowed({
-    listPrice: pricing.listPrice,
-    discountAmount: pricing.discountAmount,
-    reason: pricing.discountReason,
-    authority: allowedDiscount(actor.role, actor.permissions, discountSettings),
-    availableReasons: discountSettings.reasons,
-  });
-  if (!check.ok) throw new DiscountRefused(check.error);
+  // Above the saving person's limit (their own, else the clinic's) the treatment saves WITHOUT the
+  // extra discount and the asked one goes to the Owner and Admins as a request (W7).
+  let pricing = askedPricing;
+  let asked: { pricing: typeof askedPricing; limit: number } | null = null;
+  if (grows || (askedPricing.discountAmount > 0 && reasonChanged)) {
+    const authority = allowedDiscount(
+      actor.role,
+      actor.permissions,
+      discountSettings,
+      isFullAccessRole(actor.role) ? null : await actorDiscountLimit(clinicId, actor.uid),
+    );
+    const verdict = discountDecision({
+      listPrice: askedPricing.listPrice,
+      discountAmount: askedPricing.discountAmount,
+      reason: askedPricing.discountReason,
+      // A reworded reason on a discount that did not grow is checked for its reason only.
+      authority: grows ? authority : { maxPercent: null, isAdmin: authority.isAdmin },
+      availableReasons: discountSettings.reasons,
+    });
+    if (verdict.kind === "refused") throw new DiscountRefused(verdict.error);
+    if (verdict.kind === "request") {
+      asked = { pricing: askedPricing, limit: verdict.max };
+      // Saved without the extra discount: the treatment keeps its own discount when that is no
+      // bigger a share than it was (or within the limit); otherwise it saves at full price.
+      const keptPercent = effectiveDiscountPercent(keptPricing.listPrice, keptPricing.discountAmount);
+      pricing =
+        keptPercent <= Math.max(keptRefPercent, verdict.max) + PERCENT_SLACK
+          ? keptPricing
+          : computeProcedurePricing({ ...pricingInput, discountMode: null, discountValue: null, discountReason: null });
+    }
+  }
 
   const toothText = selectedTeeth.length > 0 ? selectedTeeth.join(",") : String(body.tooth || "").trim() || "Gen";
   const displayProcedure = pricing.procedures.join(" + ");
@@ -242,10 +306,50 @@ async function priceRequest(clinicId: string, body: Record<string, unknown>, act
     : "Planned";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey();
 
-  return { pricing, doctorId, doctorName, selectedTeeth, toothText, displayProcedure, status, date, payer };
+  return { pricing, doctorId, doctorName, selectedTeeth, toothText, displayProcedure, status, date, payer, asked };
 }
 
 type Priced = Awaited<ReturnType<typeof priceRequest>>;
+
+/** Percentages compare with a little room: two-decimal money on a small price moves the percent. */
+const PERCENT_SLACK = 0.05;
+
+/**
+ * A discount request needs a charge to land on. A treatment that will not be billed (no ledger
+ * row) keeps today's refusal rather than a request nobody could ever apply.
+ */
+function refuseUnbillableRequest(p: Priced, addToLedger: boolean) {
+  if (!p.asked || (addToLedger && p.pricing.cost > 0)) return;
+  const percent = effectiveDiscountPercent(p.asked.pricing.listPrice, p.asked.pricing.discountAmount);
+  throw new DiscountRefused(`Discounts above ${p.asked.limit}% need a Clinic Admin. This one is ${percent.toFixed(1)}%.`);
+}
+
+/** Open the discount request for a treatment saved without the extra discount (W7). */
+async function requestAskedDiscount(args: {
+  clinicId: string; actor: Actor; p: Priced; ledgerId: string | null; noteId: string;
+  patientId: string; patientName: string | null; branchId?: string | null;
+}): Promise<RequestOutcome | Record<string, never>> {
+  const { p } = args;
+  if (!p.asked || !args.ledgerId) return {};
+  const a = p.asked.pricing;
+  const mode = a.discountMode === "fixed" ? "fixed" : "percent";
+  return openDiscountRequestSafely(args.clinicId, {
+    ledgerId: args.ledgerId,
+    clinicalNoteId: args.noteId,
+    patientId: args.patientId,
+    patientName: args.patientName,
+    description: p.displayProcedure,
+    listPrice: a.listPrice,
+    discount: { mode, value: Number(a.discountValue) || 0, reason: String(a.discountReason || "") },
+    percent: Math.round(effectiveDiscountPercent(a.listPrice, a.discountAmount) * 10) / 10,
+    limit: p.asked.limit,
+    requestedByUid: args.actor.uid,
+    requestedByName: args.actor.name,
+    requestedByRole: args.actor.role,
+    branchId: args.branchId ?? null,
+    rowAtRequest: rowFigures({ listPrice: p.pricing.listPrice, discountAmount: p.pricing.discountAmount, cost: p.pricing.cost }),
+  });
+}
 
 /**
  * The day a treatment was finished, kept apart from the day it was written.
@@ -428,6 +532,7 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
   const priced = await priceRequest(clinicId, body, actor);
   const appointmentId = body.appointmentId ? String(body.appointmentId).trim() : null;
   const addToLedger = body.addToLedger !== false;
+  refuseUnbillableRequest(priced, addToLedger);
 
   // The charge belongs to the branch on screen; the clinical note itself is not stamped.
   const branch = await assertBranchAllowed({
@@ -524,7 +629,11 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
       actor,
     );
   }
-  return NextResponse.json({ ok: true, noteId: result.noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost });
+  const asked = await requestAskedDiscount({
+    clinicId, actor, p: priced, ledgerId: result.ledgerId, noteId: result.noteId,
+    patientId, patientName: result.patientName, branchId: branch.branchId,
+  });
+  return NextResponse.json({ ok: true, noteId: result.noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost, ...asked });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -840,9 +949,11 @@ async function updateProcedure(args: { clinicId: string; actor: Actor; body: Rec
     clinicId,
     body,
     actor,
-    typeof storedPayerId === "string" && storedPayerId.trim() ? storedPayerId.trim() : null
+    typeof storedPayerId === "string" && storedPayerId.trim() ? storedPayerId.trim() : null,
+    current.exists ? current.data() || {} : null
   );
   const addToLedger = body.addToLedger !== false;
+  refuseUnbillableRequest(priced, addToLedger);
 
   // Resolved once. Used only if this edit has to create a charge the note never had; a charge that
   // already exists keeps the branch it was stamped with (ledgerFields carries no branchId).
@@ -973,7 +1084,18 @@ async function updateProcedure(args: { clinicId: string; actor: Actor; body: Rec
     details: `${priced.displayProcedure} (${priced.pricing.cost} EGP) for ${result.patientName || result.patientId}`,
   });
 
-  return NextResponse.json({ ok: true, noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost });
+  // The request carries the charge's own branch (the one it was stamped with, or this save's for a
+  // charge this edit created), the same as the create path and the ledger door. Read only when asked.
+  const chargeBranch =
+    priced.asked && result.ledgerId
+      ? (await adminClinicDoc(clinicId, "ledger", result.ledgerId).get()).data()?.branchId
+      : null;
+  const asked = await requestAskedDiscount({
+    clinicId, actor, p: priced, ledgerId: result.ledgerId, noteId,
+    patientId: result.patientId, patientName: result.patientName,
+    branchId: typeof chargeBranch === "string" ? chargeBranch : null,
+  });
+  return NextResponse.json({ ok: true, noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost, ...asked });
 }
 
 // ---------------------------------------------------------------------------------------------

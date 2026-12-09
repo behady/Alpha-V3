@@ -38,6 +38,8 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import HomeViewTabs from "@/components/dashboard/HomeViewTabs";
 import CallsTodayCard from "@/components/calls/CallsTodayCard";
 import TreatmentNumbersCard from "@/components/dashboard/TreatmentNumbersCard";
+import DiscountsWaitingCard from "@/components/dashboard/DiscountsWaitingCard";
+import { isFullAccessRole } from "@/lib/permissions";
 import Sparkline from "@/components/dashboard/Sparkline";
 
 /**
@@ -468,6 +470,9 @@ export default function OwnerHome() {
             </div>
           </div>
         </div>
+
+        {/* Discounts above someone's limit, waiting for an answer (W7); nothing when none wait. */}
+        {isFullAccessRole(user?.role) && <DiscountsWaitingCard />}
 
         {/* Today's calls the desk promised to make; renders nothing when there are none. */}
         <CallsTodayCard />

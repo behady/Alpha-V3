@@ -19,6 +19,9 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, Loader2, Trash2, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { previewAppointmentDelete, type VisitService } from "@/lib/moneyApi";
+import { teethLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
+import ToothText from "@/components/teeth/ToothText";
 
 type Props = {
   appointmentId: string;
@@ -34,6 +37,7 @@ type Props = {
 
 export default function DeleteAppointmentDialog({ appointmentId, patientName, onCancel, onConfirm, layerClass = "z-[100]" }: Props) {
   const { language } = useLanguage();
+  const numbering = useToothNumbering();
   const ar = language === "ar";
 
   const [loading, setLoading] = useState(true);
@@ -141,7 +145,7 @@ export default function DeleteAppointmentDialog({ appointmentId, patientName, on
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-slate-800">{s.name}</p>
                       {s.tooth && s.tooth !== "Gen" && (
-                        <p className="text-[11px] font-medium text-ink-muted">{ar ? "أسنان" : "Teeth"}: {s.tooth}</p>
+                        <p className="text-[11px] font-medium text-ink-muted">{ar ? "أسنان" : "Teeth"}: <ToothText text={teethLabel(s.tooth, numbering)} system={numbering} /></p>
                       )}
                     </div>
                     <div className="shrink-0 text-right">

@@ -13,6 +13,8 @@
 //
 // Run with tsx so the TS modules load directly: npm run test:dentist
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   isMine, isDone, sortDay, pickChair, waitingMinutes, rowMoney, moneyToday, owedByMyPatients,
   owedByPatient, labReturns, openPlans, daysBetween, type DentistIdentity,
@@ -173,5 +175,17 @@ const future = [
 
 eq(daysBetween("2026-08-25", TODAY), 11, "whole days");
 eq(daysBetween("", TODAY), null, "no date, no age");
+
+// --- The visit note is signed lines --------------------------------------------------------------
+//
+// The dentist's home used to overwrite the whole `notes` text with what was in its box, so a line the
+// desk added a minute earlier vanished. It now shows the booking's signed lines and adds the
+// dentist's own through the server route, like the booking pop-up and the side panel.
+{
+  const src = readFileSync(join(process.cwd(), "src/components/dashboard/DentistHome.tsx"), "utf8");
+  ok(src.includes("<VisitNoteLines"), "the visit note is the shared signed-lines component");
+  ok(!/updateDoc\([^)]*appointments[^)]*\),\s*\{\s*notes:/.test(src), "dentist home must not write the notes text itself");
+  ok(!/\bnotes:\s*text\b/.test(src), "no whole-text note save is left");
+}
 
 console.log(`dentistHome: ${checks} checks passed`);
