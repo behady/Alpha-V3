@@ -23,9 +23,9 @@ import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { localYmd } from "@/lib/clinicDate";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
-import { orthoPaymentOrder, orthoState } from "@/lib/ortho/schedule";
+import { orthoPaymentOrder } from "@/lib/ortho/schedule";
 import { readOrthoPay } from "@/lib/ortho/share";
-import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
+import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_REFUND_CATEGORY, safeOrthoState } from "@/lib/ortho/workRows";
 import { orthoReceiptLines } from "@/lib/ortho/receiptLines";
 import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
 import { finishOrthoCase } from "@/lib/orthoApi";
@@ -129,7 +129,8 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
   const { paymentsByCase, refundsByCase } = useMemo(() => groupOrthoPayments(rows), [rows]);
   const payments = useMemo<OrthoPayment[]>(() => (c ? paymentsByCase[c.id] || [] : []), [c, paymentsByCase]);
   const refunds = useMemo<OrthoPayment[]>(() => (c ? refundsByCase[c.id] || [] : []), [c, refundsByCase]);
-  const state = useMemo(() => (c ? orthoState(c, payments, refunds, today) : null), [c, payments, refunds, today]);
+  // A case document the engine cannot read gives null, never a crashed patient file.
+  const state = useMemo(() => (c ? safeOrthoState(c, payments, refunds, today) : null), [c, payments, refunds, today]);
   const caseRows = useMemo(
     () =>
       c
@@ -214,6 +215,27 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
   const startForm = open === "start" && (
     <OrthoStartForm patientId={patientId} doctors={doctors} ar={ar} onDone={() => { setOpen(null); setSelectedId(null); }} onCancel={() => setOpen(null)} />
   );
+
+  // --- a case that cannot be read --------------------------------------------------------------
+  if (c && !state) {
+    return (
+      <div className="space-y-5">
+        <div role="alert" className="flex items-start gap-3 rounded-2xl border border-danger/20 bg-danger-tint px-5 py-5 text-[15px] font-bold text-danger">
+          <AlertTriangle size={20} className="mt-0.5 shrink-0" />
+          <span>{ar ? "الحالة دي مش راضية تتقري. كلّم الدعم." : "This case could not be read. Please contact support."}</span>
+        </div>
+        {sorted.length > 1 && (
+          <div className="flex flex-wrap gap-2">
+            {sorted.filter((x) => x.id !== c.id).map((x) => (
+              <button key={x.id} type="button" onClick={() => { setOpen(null); setJustPaid(null); setEditingId(null); setSelectedId(x.id); }} className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink-strong hover:bg-surface-muted">
+                {fmtDay(x.startDate, ar)} · {fmtMoney(x.total, ar)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   // --- no case yet ------------------------------------------------------------------------------
   if (!c || !state) {
@@ -414,7 +436,8 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
                         c={c}
                         payment={editing.pay}
                         method={typeof editing.row.method === "string" ? editing.row.method : ""}
-                        maxAmount={orthoState(c, payments.filter((p) => p.id !== editing.pay.id), refunds, today).remaining}
+                        // The server holds only a RAISED amount to what is owed: never less than the payment itself.
+                        maxAmount={Math.max(editing.pay.amount, safeOrthoState(c, payments.filter((p) => p.id !== editing.pay.id), refunds, today)?.remaining ?? 0)}
                         ar={ar}
                         onDone={() => setEditingId(null)}
                         onCancel={() => setEditingId(null)}
