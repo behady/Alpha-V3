@@ -51,7 +51,7 @@ import { aiBrainOf, dryRunBrainTag, pickReply, type AiBrain } from "@/lib/botPro
 import { answerWithPro } from "@/lib/botPro/answerWithPro";
 import { isLatinMessage, localizeOutbound } from "./localize";
 import { joinBubbles, priceBeforeQuestions, splitBubbles } from "./bubbles";
-import { loadPatientDossier, type PatientDossier } from "./patientDossier";
+import { dossierWithoutDoctors, loadPatientDossier, type PatientDossier } from "./patientDossier";
 import { appointmentLine, branchesTextOf, stripDoctorNames } from "./ownerRules";
 import { isBareAgreement, resolveSpokenPick, spokenSlots } from "./spokenPick";
 import { fixRelativeDayWords } from "./relativeDay";
@@ -2943,7 +2943,7 @@ async function loadSalesContext(
   // number the clinic has already identified — a stranger has no record to read.
   const file = patient ? await loadPatientDossier(clinicId, patient.id).catch(() => undefined) : undefined;
   // Prompt-only (never written anywhere), so an undefined field here reaches no Firestore write.
-  const dossier = hideDoctor && file ? { ...file, usualDoctor: undefined } : file;
+  const dossier = hideDoctor && file ? dossierWithoutDoctors(file) : file;
 
   return {
     thread,

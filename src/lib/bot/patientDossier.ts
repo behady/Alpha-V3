@@ -2,6 +2,10 @@ import { adminClinicCollection } from "@/lib/adminClinicDb";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { patientPortion } from "@/lib/ledgerInsurer";
 import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
+import { mainOrthoSummary, orthoAnswer, orthoCasesWhenOn, patientOrthoSummaries, type OrthoAnswer, type OrthoCaseSource } from "@/lib/ortho/patientSummary";
+import { serverOrthoSource } from "@/lib/ortho/patientOrthoServer";
+import type { OrthoCase } from "@/lib/ortho/types";
 
 /**
  * What the clinic already knows about the person who just wrote, gathered for the assistant.
@@ -35,6 +39,11 @@ export interface PatientDossier {
   visits: number;
   /** Their last completed visit, YYYY-MM-DD. */
   lastVisit?: string;
+  /**
+   * Their ortho (braces) case, when the clinic has the ortho add-on on and they have one. Kept apart
+   * from `finance`: its remaining total is a monthly plan, not a debt; only `late` is owed now.
+   */
+  ortho?: OrthoAnswer;
 }
 
 const MONEY_TYPES = new Set(["payment", "procedure"]);
@@ -77,18 +86,50 @@ export function dossierMoney(rows: readonly Record<string, unknown>[]): {
   return { charged, paid, lastPayment, treatments };
 }
 
-export async function loadPatientDossier(clinicId: string, patientId: string): Promise<PatientDossier> {
+/**
+ * The ortho half of the dossier: the case worth talking about (the active one, else one with money
+ * left, else the newest), from the cases and the patient's ledger rows. Pure.
+ */
+export function dossierOrtho(cases: readonly OrthoCase[], rows: readonly Record<string, unknown>[], today: string): OrthoAnswer | undefined {
+  if (!cases.length) return undefined;
+  const list = patientOrthoSummaries(cases, rows, today);
+  const main = mainOrthoSummary(list) ?? list[0];
+  return main ? orthoAnswer(main) : undefined;
+}
+
+/** The dossier with every dentist name taken out (the owner's "don't mention dentists' names"). */
+export function dossierWithoutDoctors(d: PatientDossier): PatientDossier {
+  const out: PatientDossier = { ...d };
+  delete out.usualDoctor;
+  if (d.ortho) {
+    const ortho = { ...d.ortho };
+    delete ortho.doctorName;
+    out.ortho = ortho;
+  }
+  return out;
+}
+
+export async function loadPatientDossier(
+  clinicId: string,
+  patientId: string,
+  /** Injected in tests; by default the clinic's `orthoPlans` switch, then its `ortho_plans` read. */
+  opts?: { orthoSource?: OrthoCaseSource; today?: string },
+): Promise<PatientDossier> {
   const empty: PatientDossier = { treatments: [], prescriptions: [], visits: 0 };
   if (!patientId) return empty;
 
-  const [ledgerSnap, rxSnap, apptSnap] = await Promise.all([
+  const [ledgerSnap, rxSnap, apptSnap, orthoCases] = await Promise.all([
     adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).limit(200).get().catch(() => null),
     adminClinicCollection(clinicId, "prescriptions").where("patientId", "==", patientId).limit(20).get().catch(() => null),
     adminClinicCollection(clinicId, "appointments").where("patientId", "==", patientId).limit(100).get().catch(() => null),
+    // Read only when the clinic has the ortho add-on on: off, there is no extra read at all.
+    orthoCasesWhenOn(opts?.orthoSource ?? serverOrthoSource(clinicId, patientId)),
   ]);
 
   // --- money ---------------------------------------------------------------------------------
-  const { charged, paid, lastPayment, treatments } = dossierMoney((ledgerSnap?.docs ?? []).map((d) => (d.data() || {}) as Record<string, unknown>));
+  const ledgerRows = (ledgerSnap?.docs ?? []).map((d) => ({ id: d.id, ...((d.data() || {}) as Record<string, unknown>) }));
+  const { charged, paid, lastPayment, treatments } = dossierMoney(ledgerRows);
+  const ortho = dossierOrtho(orthoCases, ledgerRows, opts?.today ?? ymdInTimeZone(clinicTimeZone()));
 
   // --- what the dentist prescribed -----------------------------------------------------------
   const prescriptions: PatientDossier["prescriptions"] = [];
@@ -139,7 +180,27 @@ export async function loadPatientDossier(clinicId: string, patientId: string): P
     ...(usualDoctor ? { usualDoctor } : {}),
     visits,
     ...(lastVisit ? { lastVisit } : {}),
+    ...(ortho ? { ortho } : {}),
   };
+}
+
+const ORTHO_STATUS_AR: Record<OrthoAnswer["status"], string> = { active: "شغالة", finished: "خلصت", stopped: "اتوقفت" };
+
+/**
+ * The ortho case as prompt lines: a monthly plan, not a debt. The whole remaining amount is never
+ * called owed; only late instalments are, and only when there are any.
+ */
+export function orthoDossierLines(o: OrthoAnswer): string[] {
+  const n = (x: number) => x.toLocaleString("en-US");
+  const who = o.doctorName ? ` مع ${o.doctorName}` : "";
+  const out = [
+    `- التقويم${who} (الحالة ${ORTHO_STATUS_AR[o.status]}): إجمالي الحالة ${n(o.total)} ج.م، اتدفع ${n(o.paid)} ج.م، الباقي ${n(o.remaining)} ج.م.` +
+      (o.status === "active" ? " ده نظام أقساط شهرية منفصل عن حساب العلاج: الباقي مش مديونية، متطالبش بيه كله." : "") +
+      (o.nextDue ? ` القسط الجاي ${n(o.nextDue.amount)} ج.م يوم ${o.nextDue.date}.` : "") +
+      (o.lastPayment ? ` آخر دفعة تقويم ${n(o.lastPayment.amount)} ج.م يوم ${o.lastPayment.date}.` : ""),
+  ];
+  if (o.late) out.push(`- متأخر من أقساط التقويم: ${o.late.count} قسط بإجمالي ${n(o.late.amount)} ج.م (ده بس اللي مستحق دلوقتي).`);
+  return out;
 }
 
 /** The dossier as prompt lines. Empty when the clinic knows nothing worth saying. */
@@ -162,5 +223,6 @@ export function dossierLines(d: PatientDossier | undefined): string {
     const rx = d.prescriptions[0];
     out.push(`- آخر روشتة كتبها الدكتور${rx.date ? ` يوم ${rx.date}` : ""}: ${rx.items.join(" | ")}${rx.notes ? ` — ملاحظات: ${rx.notes}` : ""}.`);
   }
+  if (d.ortho) out.push(...orthoDossierLines(d.ortho));
   return out.length ? `\nملف المريض ده عندنا (بيانات حقيقية من النظام — اتكلم منها، ومتخترعش حاجة مش مكتوبة):\n${out.join("\n")}` : "";
 }

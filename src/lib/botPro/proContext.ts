@@ -18,7 +18,7 @@ import type { Clinic } from "@/types/saas";
 import type { answerWithAi, AiThreadLine } from "@/lib/bot/aiReply";
 import { conversationKey } from "@/lib/bot/conversation";
 import { exactPrices, priceLine } from "@/lib/bot/brief";
-import { dossierLines, loadPatientDossier } from "@/lib/bot/patientDossier";
+import { dossierLines, dossierWithoutDoctors, loadPatientDossier } from "@/lib/bot/patientDossier";
 import { loadProPerson, type ProPerson } from "./person";
 import { sanitizeLayer, type ClinicLayer } from "./layer";
 import { layerRef, onboardingStateRef, readState } from "./onboarding/store";
@@ -219,7 +219,7 @@ export async function loadProContext(args: ProArgs): Promise<ProContext> {
     patientFile: async (id) => {
       const file = await loadPatientDossier(clinicId, id);
       // The owner's "don't mention dentists' names" switch: the usual dentist stays out of the file.
-      return dossierLines(args.hideDoctorNames === true && file ? { ...file, usualDoctor: undefined } : file);
+      return dossierLines(args.hideDoctorNames === true && file ? dossierWithoutDoctors(file) : file);
     },
     layer,
   };
