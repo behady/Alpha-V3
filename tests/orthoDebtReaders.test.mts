@@ -20,8 +20,10 @@ import { patientAccount } from "../src/lib/ledgerInsurer";
 import { analyzeRecovery } from "../src/lib/revenueRecovery";
 import { buildStaleBalances } from "../src/lib/automation/briefing/operations";
 import type { LedgerRow } from "../src/lib/automation/briefing/data";
-import { dossierMoney } from "../src/lib/bot/patientDossier";
-import { buildPatientFile } from "../src/lib/sara/patientFile";
+import { dossierLines, dossierMoney, dossierOrtho, dossierWithoutDoctors, type PatientDossier } from "../src/lib/bot/patientDossier";
+import { buildPatientFile, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
+import { orthoAnswer, orthoAnswerBlock, orthoCasesWhenOn, patientOrthoSummaries } from "../src/lib/ortho/patientSummary";
+import { orthoCaseFromDoc } from "../src/lib/ortho/caseDoc";
 import { creditSuggestions } from "../src/lib/creditSuggestions";
 import { patientCostPaid, patientHeaderTotals } from "../src/lib/patientLedgerBalance";
 import { buildPaymentReceiptPayload, statementRowsAndTotals, type ReceiptLedgerTransaction } from "../src/lib/receiptRender";
@@ -243,6 +245,108 @@ const P1_NORMAL = NORMAL.filter((r) => r.patientId === "P1");
   eq(t, { cost: 1000, paid: 400, awaitingInsurer: 0, balance: 600 }, "patientMoneyTotals: P1 owes 600, the ortho payment is not credit");
   eq(t, patientMoneyTotals(P1_NORMAL as never), "patientMoneyTotals: identical without ortho rows");
   eq(patientMoneyTotals(ORTHO as never), { cost: 0, paid: 0, awaitingInsurer: 0, balance: 0 }, "patientMoneyTotals: ortho rows alone are no money at all");
+}
+
+// --- Round 2 (owner overturned R11): ortho shown as its OWN block in the answers ------------------
+// The bot dossier, Sara's patient file, the assistant's finance check and the dentist app's Money
+// data all show the ortho case beside the account. The account figures never change; the block is
+// absent (and the output identical) with no case; ortho_plans is never read with the add-on off.
+{
+  // Ali's case: 12,000 over a 2,000 down payment and ten monthly 1,000 instalments due on the 5th.
+  const CASE = orthoCaseFromDoc("oc9", { patientId: "P1", patientName: "Ali", doctorId: "d2", doctorName: "Dr Salma", total: 12000, downPayment: 2000, months: 10, dueDay: 5, startDate: "2026-06-05", status: "active" });
+  const pay = (id: string, date: string, paid: number) => ({ id, type: "payment", patientId: "P1", category: "Ortho Payment", orthoCaseId: "oc9", paid, amount: paid, method: "Cash", date });
+  const ON_TIME = [pay("q0", "2026-06-05", 2000), ...["07", "08", "09", "10", "11", "12"].map((m, i) => pay(`q${i + 1}`, `2026-${m}-05`, 1000))];
+  const BEHIND = ON_TIME.slice(0, 4); // nothing since September: Oct, Nov, Dec instalments are late
+  const rowsOnTime = [...P1_NORMAL, ...ON_TIME];
+  const rowsBehind = [...P1_NORMAL, ...BEHIND];
+
+  // The shared answer shape.
+  const onTime = patientOrthoSummaries([CASE], rowsOnTime, TODAY).map(orthoAnswer);
+  eq(onTime, [{ status: "active", doctorName: "Dr Salma", startDate: "2026-06-05", total: 12000, paid: 8000, remaining: 4000, nextDue: { date: "2027-01-05", amount: 1000 }, lastPayment: { date: "2026-12-05", amount: 1000 } }], "ortho answer: paid 8,000, 4,000 left, next 1,000 on 5 Jan, no late field when nothing is late");
+  const behind = patientOrthoSummaries([CASE], rowsBehind, TODAY).map(orthoAnswer);
+  eq(behind[0].late, { amount: 3000, count: 3 }, "ortho answer: three instalments late, 3,000 overdue now");
+  eq([behind[0].paid, behind[0].remaining, behind[0].lastPayment], [5000, 7000, { date: "2026-09-05", amount: 1000 }], "ortho answer: paid, remaining and the last ortho payment");
+  eq(JSON.stringify(onTime).includes("undefined") || JSON.stringify(onTime).includes("oc9") || JSON.stringify(onTime).includes("q6"), false, "ortho answer: no internal ids, no undefined");
+  const noName = orthoAnswer({ ...patientOrthoSummaries([CASE], rowsOnTime, TODAY)[0], doctorName: "" });
+  eq("doctorName" in noName, false, "ortho answer: a case with no orthodontist name has no doctorName key");
+
+  // The switch: off means the cases are never read.
+  let reads = 0;
+  const readCases = async () => { reads++; return [CASE]; };
+  eq(await orthoCasesWhenOn({ featureOn: () => false, readCases }), [], "switch off: no cases");
+  eq(await orthoCasesWhenOn({ featureOn: async () => false, readCases }), [], "switch off (async): no cases");
+  eq(await orthoCasesWhenOn({ featureOn: () => { throw new Error("clinic unreadable"); }, readCases }), [], "switch unreadable: fails closed");
+  eq(reads, 0, "switch off or unreadable: ortho_plans is never read");
+  eq(await orthoCasesWhenOn({ featureOn: () => true, readCases }), [CASE], "switch on: the cases are read");
+  eq(reads, 1, "switch on: one read");
+  eq(await orthoCasesWhenOn({ featureOn: () => true, readCases: async () => { throw new Error("denied"); } }), [], "switch on, read fails: treated as no case");
+
+  // 1. WhatsApp bot dossier.
+  const base: PatientDossier = {
+    finance: { charged: 1000, paid: 400, balance: 600, lastPayment: { date: "2026-06-01", amount: 400, method: "Cash" } },
+    treatments: [{ name: "Crown", date: "2026-06-01" }],
+    prescriptions: [],
+    usualDoctor: "Dr Nour",
+    visits: 2,
+    lastVisit: "2026-06-01",
+  };
+  const before = dossierLines(base);
+  eq(dossierOrtho([], rowsOnTime, TODAY), undefined, "dossier: no case, no ortho");
+  const noCase = dossierOrtho([], rowsOnTime, TODAY);
+  eq(dossierLines({ ...base, ...(noCase ? { ortho: noCase } : {}) }), before, "dossier: byte-for-byte the same text with no case");
+  eq(before.includes("التقويم"), false, "dossier: the text without a case says nothing about ortho");
+  eq(dossierMoney(rowsOnTime).paid, 400, "dossier: the normal paid figure still leaves ortho out");
+  eq(dossierMoney(rowsOnTime).lastPayment, { date: "2026-06-01", amount: 400, method: "Cash" }, "dossier: the account's last payment stays the normal one (ortho's is labelled in its own line)");
+
+  const withOrtho = dossierLines({ ...base, ortho: dossierOrtho([CASE], rowsOnTime, TODAY) });
+  eq(withOrtho.startsWith(before), true, "dossier: the ortho lines are added after the unchanged text");
+  const orthoText = withOrtho.slice(before.length);
+  for (const bit of ["Dr Salma", "12,000", "8,000", "4,000", "1,000", "2027-01-05", "2026-12-05", "مش مديونية"]) {
+    eq(orthoText.includes(bit), true, `dossier ortho line carries "${bit}"`);
+  }
+  eq(orthoText.includes("متأخر"), false, "dossier: nothing late, no late sentence");
+  eq(withOrtho.includes("المتبقي 600"), true, "dossier: the account still says 600 left on the normal treatment");
+  const behindText = dossierLines({ ...base, ortho: dossierOrtho([CASE], rowsBehind, TODAY) });
+  eq(behindText.includes("متأخر من أقساط التقويم: 3 قسط بإجمالي 3,000 ج.م"), true, "dossier: late instalments named with their total");
+  eq(dossierLines(dossierWithoutDoctors({ ...base, ortho: dossierOrtho([CASE], rowsOnTime, TODAY) })).includes("Dr Salma"), false, "dossier: hide-dentist-names drops the orthodontist too");
+  eq(dossierLines(dossierWithoutDoctors(base)), dossierLines({ ...base, usualDoctor: undefined }), "dossier: hide-dentist-names without ortho reads as before");
+  // A patient with no normal charges at all: only the ortho line, no account sentence.
+  const orthoOnly = dossierLines({ treatments: [], prescriptions: [], visits: 0, ortho: dossierOrtho([CASE], ON_TIME, TODAY) });
+  eq(orthoOnly.includes("الحساب:") , false, "dossier: no account sentence for an ortho-only patient");
+  eq(orthoOnly.includes("التقويم مع Dr Salma"), true, "dossier: an ortho-only patient still gets the ortho line");
+
+  // 2. Sara's patient file.
+  const file = (ledger: Record<string, unknown>[], orthoCases?: ReturnType<typeof orthoCaseFromDoc>[]) =>
+    buildPatientFile({ patient: { id: "P1", name: "Ali", phone: "01000000001" }, appointments: [], notes: [], ledger, today: TODAY, sees: { appointments: true, clinical: true }, ...(orthoCases ? { orthoCases } : {}) });
+  const plain = file(rowsOnTime);
+  eq(file(rowsOnTime, []), plain, "sara file: an empty case list is the same file");
+  eq("ortho" in plain, false, "sara file: no ortho key without a case");
+  eq(patientFileDigest(file(rowsOnTime, [])), patientFileDigest(plain), "sara digest: identical with no case");
+  eq(patientFilePdfSections(file(rowsOnTime, []), true), patientFilePdfSections(plain, true), "sara PDF: identical with no case");
+  const sara = file(rowsOnTime, [CASE]);
+  eq(sara.money, plain.money, "sara file: the account figures do not move with a case");
+  eq([sara.money.charged, sara.money.paid, sara.money.owes, sara.money.credit], [1000, 400, 600, 0], "sara file: still owes 600, no credit");
+  eq(sara.ortho, onTime, "sara file: the ortho block is the shared answer");
+  const digest = patientFileDigest(sara) as Record<string, unknown>;
+  eq(digest.ortho, orthoAnswerBlock(onTime), "sara digest: the ortho block with its rule for the model");
+  eq(digest.money, patientFileDigest(plain).money, "sara digest: money unchanged");
+  const pdfAr = patientFilePdfSections(sara, true);
+  const orthoSection = pdfAr.find((x) => (x.heading || "").startsWith("خطة التقويم"));
+  eq(Boolean(orthoSection), true, "sara PDF (AR): an ortho section");
+  eq(orthoSection!.rows!.map((r) => r[0]), ["دكتور التقويم", "الحالة", "إجمالي الحالة", "اتدفع لحد دلوقتي", "الباقي على الخطة", "القسط الجاي", "آخر دفعة تقويم"], "sara PDF (AR): the rows, no late row when nothing is late");
+  const pdfEnBehind = patientFilePdfSections(file(rowsBehind, [CASE]), false).find((x) => (x.heading || "").startsWith("Ortho plan"))!;
+  eq(pdfEnBehind.rows!.find((r) => r[0].startsWith("Late"))!, ["Late (3 instalments)", "3,000"], "sara PDF (EN): the late row when late");
+  eq(patientFilePdfSections(sara, true).filter((x) => !(x.heading || "").startsWith("خطة التقويم")), patientFilePdfSections(plain, true), "sara PDF: every other section unchanged");
+
+  // 3 + 4. The assistant's finance check and the dentist app's Money data use the same pieces:
+  // patientOrthoSummaries(cases, allRows).map(orthoAnswer), added only when there is a case.
+  const tool = (cases: ReturnType<typeof orthoCaseFromDoc>[]) => {
+    const list = cases.length > 0 ? patientOrthoSummaries(cases, rowsBehind, TODAY).map(orthoAnswer) : [];
+    return { totals: patientMoneyTotals(withoutOrthoRows(rowsBehind) as never), ...(list.length > 0 ? { ortho: list } : {}) };
+  };
+  eq(tool([]), { totals: patientMoneyTotals(P1_NORMAL as never) }, "route/tool: no case, the same response as before");
+  eq(tool([CASE]).totals, patientMoneyTotals(P1_NORMAL as never), "route/tool: totals unchanged with a case");
+  eq(tool([CASE]).ortho, behind, "route/tool: the ortho array carries the late figures");
 }
 
 console.log(`orthoDebtReaders: ${checks} checks passed`);
