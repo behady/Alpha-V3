@@ -591,11 +591,27 @@ export type LegacyVisit = { id: string; label: string; date: string; time: strin
 export type LegacyStatus = "draft" | "presented" | "accepted";
 
 /**
- * The old shape, written beside the v2 fields on every save, from the option the patient chose
- * (else the first). Each plan visit becomes an old visit; a line appears in every visit it takes,
- * priced once — on its first visit, net of its discount and its share of the whole-plan discount —
- * so the old total and the old PDF add up to what the builder shows. Teeth stay International
- * (FDI), as the old documents and the PDF always were.
+ * The option the old shape is written from: the one the patient chose; if that one is empty (or
+ * nothing was chosen), the first option that has treatments; else the first.
+ */
+export function legacyOption(plan: PlanV2): PlanOption {
+  const chosen = plan.options.find((o) => o.id === plan.chosenOptionId);
+  if (chosen && chosen.lines.some(isLiveLine)) return chosen;
+  return plan.options.find((o) => o.lines.some(isLiveLine)) || chosen || plan.options[0];
+}
+
+/**
+ * The old shape, written beside the v2 fields on every save, from `legacyOption` (or, for print /
+ * PDF / WhatsApp, the option on screen: `optionId`). Each treatment is listed ONCE, in the plan
+ * visit where it starts, at its full price — net of its own discount and its share of the
+ * whole-plan discount. Visits where treatments only continue are left out, so the old PDF has no
+ * empty visits and no 0-price rows. Teeth stay International (FDI), as old documents always were.
+ *
+ * No English is written for the old PDF to print as-is: visit labels are blank (the PDF names the
+ * visit in its own language) and a row's note is only the dentist's own step names.
+ *
+ * Totals are exact: `total` is the builder's total, and the rows add up to it — the rounding
+ * remainder (a cent or two from spreading the whole-plan discount) goes to the last row.
  *
  * Status: Active and Finished read as "accepted" (the patient agreed); a Draft reads "draft", or
  * stays "presented" when it was already sent to the patient.
@@ -603,12 +619,12 @@ export type LegacyStatus = "draft" | "presented" | "accepted";
 export function legacyCopy(
   plan: PlanV2,
   prevStatus?: unknown,
+  optionId?: string,
 ): { steps: LegacyStep[]; visits: LegacyVisit[]; total: number; status: LegacyStatus } {
-  const option = shownOption(plan);
+  const option = (optionId && plan.options.find((o) => o.id === optionId)) || legacyOption(plan);
   const totals = optionTotals(option, plan.planDiscount);
   const schedule = buildSchedule(option, plan.dentistId);
   const byId = new Map(option.lines.map((l) => [l.id, l]));
-  const priced = new Map<string, LegacyStep>();
 
   const stepFor = (line: PlanLine): LegacyStep => {
     const qty = lineQuantity(line);
@@ -620,43 +636,46 @@ export function legacyCopy(
       quantity: qty,
       unitPrice: round2(totals.charge(line) / qty),
       estimatedMinutes: Math.max(0, Math.round(line.minutes * Math.max(1, line.visits))),
-      note: "",
+      note: line.stepNames.map((n) => n.trim()).filter(Boolean).join(" · "),
     };
   };
 
-  const visits: LegacyVisit[] = schedule.map((v) => ({
-    id: `visit_${v.index + 1}`,
-    label: `Visit ${v.index + 1}`,
-    date: "",
-    time: "",
-    steps: v.lines.map((sl) => {
-      const line = byId.get(sl.lineId) as PlanLine;
-      const many = Math.max(1, line.visits) > 1;
-      const stepNote = many ? `Visit ${sl.step + 1} of ${Math.max(1, line.visits)}${sl.stepName ? ` · ${sl.stepName}` : ""}` : sl.stepName || "";
-      if (sl.step === 0) {
-        const s = stepFor(line);
-        priced.set(line.id, s);
-        return { ...s, teeth: sl.teeth.join(", ") || s.teeth, estimatedMinutes: Math.max(0, Math.round(line.minutes)), note: stepNote };
-      }
-      return {
-        id: `${line.id}_v${sl.step + 1}`,
-        serviceId: line.serviceId,
-        serviceName: line.serviceName,
-        teeth: sl.teeth.join(", "),
-        quantity: 1,
-        unitPrice: 0,
-        estimatedMinutes: Math.max(0, Math.round(line.minutes)),
-        note: stepNote,
-      };
-    }),
-  }));
+  // One row per live line, shared by the flat list and the visits (so a fix shows in both).
+  const rowOf = new Map<string, LegacyStep>();
+  for (const l of option.lines) if (isLiveLine(l)) rowOf.set(l.id, stepFor(l));
 
-  // The flat copy: each treatment once, as reports count them.
-  const steps = option.lines.filter(isLiveLine).map((l) => priced.get(l.id) || stepFor(l));
-  const total = round2(steps.reduce((a, s) => a + s.unitPrice * s.quantity, 0));
+  const visits: LegacyVisit[] = [];
+  for (const v of schedule) {
+    const rows = v.lines
+      .filter((sl) => sl.step === 0 && byId.has(sl.lineId))
+      .map((sl) => rowOf.get(sl.lineId))
+      .filter((r): r is LegacyStep => !!r);
+    if (!rows.length) continue;
+    visits.push({ id: `visit_${visits.length + 1}`, label: "", date: "", time: "", steps: rows });
+  }
+
+  // The flat copy: each treatment once, in the plan's order, as reports count them.
+  const steps = option.lines.filter(isLiveLine).map((l) => rowOf.get(l.id) as LegacyStep);
+
+  // Exact totals: hand the rounding remainder to the last row.
+  const total = totals.total;
+  const sum = (rows: LegacyStep[]) => round2(rows.reduce((a, r) => a + r.unitPrice * r.quantity, 0));
+  const rem = round2(total - sum(steps));
+  if (rem !== 0 && steps.length) {
+    const ordered = visits.length ? visits.flatMap((v) => v.steps) : steps;
+    const last = ordered[ordered.length - 1];
+    if (last.quantity === 1) {
+      last.unitPrice = round2(last.unitPrice + rem);
+    } else {
+      // A row of several teeth cannot take a cent evenly: it becomes one row for its whole amount.
+      last.unitPrice = round2(last.unitPrice * last.quantity + rem);
+      last.quantity = 1;
+    }
+  }
+
   const status: LegacyStatus =
     plan.planStatus === "active" || plan.planStatus === "finished" ? "accepted" : prevStatus === "presented" ? "presented" : "draft";
-  return { steps, visits, total, status };
+  return { steps, visits, total: sum(steps), status };
 }
 
 /* ---------------------------------------------------------------- the write */

@@ -16,6 +16,7 @@ import {
   hasUndefined,
   isPlanV2,
   legacyCopy,
+  legacyOption,
   lineDefaults,
   lineNet,
   lineVisitIndexes,
@@ -237,24 +238,57 @@ check("tapping teeth filters the sheet: 'Only UR6 · 2 lines' (prototype t5)", (
 
 /* ------------------------------------------------------------------ legacy copy */
 
-check("legacy copy: flat steps once each, visits per plan visit, total = what the builder shows", () => {
+const rowsSum = (rows: { unitPrice: number; quantity: number }[]) => Math.round(rows.reduce((a, r) => a + r.unitPrice * r.quantity, 0) * 100) / 100;
+
+check("legacy copy: each treatment once, in its first visit, full price; no 0 rows, no English words", () => {
   const p = plan(demo(), { planDiscount: { value: 5, mode: "pct" } });
   const t = optionTotals(p.options[0], p.planDiscount);
   const leg = legacyCopy(p);
   assert.equal(leg.steps.length, 6);
   assert.deepEqual(leg.steps.map((s) => s.serviceId), ["svc_scaling", "svc_rct", "svc_crown", "svc_implant", "svc_icrown", "svc_fill"]);
-  assert.equal(leg.visits.length, 10);
-  assert.ok(Math.abs(leg.total - t.total) < 0.05, `${leg.total} vs ${t.total}`);
-  const visitsTotal = leg.visits.reduce((a, v) => a + v.steps.reduce((b, s) => b + s.unitPrice * s.quantity, 0), 0);
-  assert.ok(Math.abs(visitsTotal - leg.total) < 0.05, "the old PDF adds the same total");
-  const rct2 = leg.visits[2].steps[0];
-  assert.equal(rct2.unitPrice, 0, "a root canal is priced once, on its first visit");
-  assert.equal(rct2.note, "Visit 2 of 3 · Shaping");
+  // Every treatment appears exactly once across the visits, and no visit is empty.
+  const inVisits = leg.visits.flatMap((v) => v.steps.map((s) => s.id));
+  assert.deepEqual(inVisits.slice().sort(), leg.steps.map((s) => s.id).sort());
+  assert.ok(leg.visits.every((v) => v.steps.length > 0), "no empty visits");
+  assert.ok(leg.visits.length < buildSchedule(p.options[0], "ali").length, "visits that only continue a treatment are left out");
+  assert.ok(leg.visits.every((v) => v.steps.every((s) => s.unitPrice > 0)), "no 0-price rows");
+  // No English the old PDF would print as-is: labels are blank (the PDF names the visit in its own
+  // language) and no "Visit 2 of 3" notes.
+  assert.ok(leg.visits.every((v) => v.label === ""));
+  assert.ok(leg.steps.every((s) => !/Visit \d/.test(s.note)));
+  assert.equal(leg.steps[1].note, "Opening and cleaning · Shaping · Final filling", "the dentist's own step names, nothing added");
+  assert.ok(leg.visits.map((v) => v.id).every((id, i) => id === `visit_${i + 1}`));
+  // Exact totals: the legacy total IS the builder total, and the rows add up to it.
+  assert.equal(leg.total, t.total);
+  assert.equal(rowsSum(leg.steps), leg.total);
+  assert.equal(rowsSum(leg.visits.flatMap((v) => v.steps)), leg.total, "the old PDF adds the same total");
   assert.equal(leg.steps[1].teeth, "16", "teeth stay International (FDI)");
+  assert.equal(leg.steps[5].teeth, "36, 37", "a line split over visits is listed once with all its teeth");
   assert.equal(leg.status, "draft");
   assert.equal(legacyCopy(p, "presented").status, "presented", "a sent draft stays presented");
   assert.equal(legacyCopy({ ...p, planStatus: "active" }).status, "accepted");
   assert.equal(legacyCopy({ ...p, planStatus: "finished" }, "presented").status, "accepted");
+});
+
+check("legacy copy: the rounding remainder goes to the last row, so totals stay exact", () => {
+  // Three lines of 100 less 100 off the whole plan: 66.67 × 3 = 200.01, the plan says 200.
+  const o: PlanOption = { id: "A", letter: "A", name: "A", lines: [L("a", { teeth: [11] }), L("b", { teeth: [21] }), L("c", { teeth: [31] })].map((l) => ({ ...l, unitPrice: 100 })) };
+  const p = plan(o, { planDiscount: { value: 100, mode: "amount" } });
+  const leg = legacyCopy(p);
+  assert.equal(optionTotals(o, p.planDiscount).total, 200);
+  assert.equal(leg.total, 200);
+  assert.equal(rowsSum(leg.steps), 200);
+  const lastRow = leg.visits[leg.visits.length - 1].steps.slice(-1)[0];
+  assert.equal(lastRow.unitPrice, 66.66, "the last row takes the cent");
+  // One line of three teeth: 290 / 3 = 96.67 × 3 = 290.01 — the row becomes one row of 290.
+  const o2: PlanOption = { id: "A", letter: "A", name: "A", lines: [L("f", { teeth: [36, 37, 38], unitPrice: 100 })] };
+  const leg2 = legacyCopy(plan(o2, { planDiscount: { value: 10, mode: "amount" } }));
+  assert.equal(leg2.total, 290);
+  assert.equal(rowsSum(leg2.steps), 290);
+  assert.equal(rowsSum(leg2.visits.flatMap((v) => v.steps)), 290);
+  // No remainder: rows are left alone.
+  const leg3 = legacyCopy(plan(o2));
+  assert.deepEqual(leg3.steps.map((s) => [s.quantity, s.unitPrice]), [[3, 100]]);
 });
 
 check("legacy copy uses the chosen option, else the first", () => {
@@ -263,6 +297,14 @@ check("legacy copy uses the chosen option, else the first", () => {
   assert.equal(legacyCopy(plan(a, { options: [a, b] })).steps.length, 6);
   assert.equal(legacyCopy(plan(a, { options: [a, b], chosenOptionId: "B" })).steps.length, 1);
   assert.equal(legacyCopy(plan(a, { options: [a, b], chosenOptionId: "B" })).total, 13500);
+  // An empty chosen option falls back to the first option that has lines.
+  const empty: PlanOption = { id: "E", letter: "C", name: "", lines: [] };
+  assert.equal(legacyCopy(plan(a, { options: [empty, b, a], chosenOptionId: "E" })).steps[0].serviceId, "svc_bridge");
+  assert.equal(legacyCopy(plan(a, { options: [empty, b, a] })).steps[0].serviceId, "svc_bridge");
+  assert.equal(legacyOption(plan(a, { options: [empty, b], chosenOptionId: "E" })).id, "B");
+  // A chosen viewed option can be asked for by id (print / send use the option on screen).
+  assert.equal(legacyCopy(plan(a, { options: [a, b], chosenOptionId: "A" }), undefined, "B").total, 13500);
+  assert.equal(legacyCopy(plan(empty, { options: [empty] })).steps.length, 0);
 });
 
 check("a v2 plan reads in the Reports tab (planStats) with sensible figures", () => {
@@ -293,7 +335,8 @@ check("a v2 plan prints through the old PDF builder", () => {
     currency: "EGP",
     language: "en",
   });
-  assert.ok(html.includes("Root canal") && html.includes("Visit 10"));
+  assert.ok(html.includes("Root canal") && html.includes("Zirconia crown"));
+  assert.ok(!html.includes("Visit 2 of 3"), "no English notes in the printout");
 });
 
 check("the write payload: planVersion 2, legacy fields, no blank lines, never undefined", () => {
