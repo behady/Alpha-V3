@@ -210,6 +210,15 @@ export function stockPhotoPath(
   return `clinics/${requireClinic(clinicId)}/stock/${kind}/${requireSegment(id, "record id")}/${name}`;
 }
 
+/**
+ * A photo of a lab case's shade (W9): `clinics/{clinicId}/lab/{caseId}/shade-{timestamp}.jpg`.
+ * Always a JPEG: the browser shrinks it first.
+ */
+export function labShadePhotoPath(clinicId: string | null | undefined, caseId: string, at: number = Date.now()): string {
+  const stamp = Math.floor(Number(at)) || Date.now();
+  return `clinics/${requireClinic(clinicId)}/lab/${requireSegment(caseId, "lab case id")}/shade-${stamp}.jpg`;
+}
+
 function sanitizeExt(ext: string): string {
   const e = (ext || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toLowerCase();
   return e || "bin";

@@ -309,6 +309,7 @@
     "_comment_test_leadinterest": "Reading the service out of a Facebook campaign name. The Arabic assertions are the point: the definite article glues onto the noun, so substring matching invents matches, and a keyword that skips the normaliser can never fire at all. Both directions are pinned because loosening one is how the other regresses.",
     "test:leadinterest": "node tests/leadInterest.test.mjs",
     "test:lab": "npx tsx tests/labCases.test.mjs",
+    "test:lab-ui": "npx tsx tests/labDeskUi.test.mts",
     "test:receipt": "npx tsx tests/receipt.test.mts",
     "test:receipt-numbers": "npx tsx tests/receiptNumbers.test.mts",
     "test:receipt-voucher": "npx tsx tests/receiptVoucher.test.mts",

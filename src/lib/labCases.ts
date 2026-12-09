@@ -512,6 +512,43 @@ export function pendingChangeRequests(c: { changeRequests?: LabChangeRequest[] }
   return (c.changeRequests || []).filter((r) => r.status === "pending").sort((a, b) => a.at - b.at);
 }
 
+/** A change may be asked only while the work is at the lab (`at_lab` or `returned_to_lab`). */
+export function canAskLabChange(status: string | null | undefined): boolean {
+  return STATUS_BY_ID.get(String(status || "") as LabCaseStatus)?.atLab === true;
+}
+
+/**
+ * A shade photo goes with the order before it leaves: a new order, a desk order or a draft. A case
+ * already out shows its photo if it has one, and offers no upload.
+ */
+export function shadePhotoAllowed(status: string | null | undefined): boolean {
+  return status == null || status === "requested" || status === "draft";
+}
+
+/** The list with one more request at the end. Never changes the list it was given. */
+export function withChangeRequest(list: LabChangeRequest[] | undefined, request: LabChangeRequest): LabChangeRequest[] {
+  return [...(list || []), request];
+}
+
+/**
+ * The list with one request answered, or null when it is not there or not pending: a request is
+ * answered once. Run inside a transaction so two people answering at once cannot both win.
+ */
+export function decideChangeRequest(
+  list: LabChangeRequest[] | undefined,
+  id: string,
+  decision: "done" | "declined",
+  byName: string,
+  at: number
+): LabChangeRequest[] | null {
+  const rows = list || [];
+  const i = rows.findIndex((r) => r.id === id);
+  if (i < 0 || rows[i].status !== "pending") return null;
+  const next = [...rows];
+  next[i] = { ...rows[i], status: decision, ...(byName ? { decidedByName: byName } : {}), decidedAt: at };
+  return next;
+}
+
 /**
  * The app's words for a remake: "Remake 2" / "إعادة 2". The website keeps its `-R2` code; this
  * is only wording. "" for the original order.

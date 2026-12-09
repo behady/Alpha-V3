@@ -56,6 +56,7 @@ import {
   formatPalmer,
   matchesLabCode,
   nextStatuses,
+  pendingChangeRequests,
   statusFor,
   statusLabel,
   summarise,
@@ -233,7 +234,7 @@ function LabTrackingPage() {
 
   const visible = useMemo(() => {
     const q = search.trim();
-    return branchScoped.filter((c) => {
+    const shown = branchScoped.filter((c) => {
       if (labFilter && c.labId !== labFilter) return false;
 
       if (statusFilter === "open") {
@@ -252,6 +253,9 @@ function LabTrackingPage() {
         q
       );
     });
+    // Desk orders (W9) are pinned on top: they wait for somebody here, not for the lab. A stable
+    // sort, so everything else keeps the newest-first order it always had.
+    return shown.sort((a, b) => Number(b.status === "requested") - Number(a.status === "requested"));
   }, [branchScoped, search, statusFilter, labFilter]);
 
   const openNew = useCallback(() => {
@@ -870,7 +874,9 @@ function CaseRow({
   const dueDays = labCase.dueDate
     ? Math.abs(Math.round((Date.parse(`${labCase.dueDate}T00:00:00`) - Date.parse(`${today}T00:00:00`)) / 86_400_000))
     : 0;
-  const moves = nextStatuses(labCase.status, labCase.needsTryIn);
+  // A desk order has no lab yet: it is completed and sent from the case window, never by a quick move.
+  const moves = labCase.status === "requested" ? [] : nextStatuses(labCase.status, labCase.needsTryIn);
+  const changeAsked = pendingChangeRequests(labCase).length > 0;
 
   // Kept as parts and isolated one by one when drawn: an English description beside Arabic text and
   // Palmer brackets otherwise reorders itself in an Arabic row.
@@ -922,6 +928,11 @@ function CaseRow({
             {labCase.dueDate}
           </span>
         )}
+        {changeAsked && (
+          <span className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-amber-200 bg-amber-50 text-amber-800">
+            {isAr ? "طلب تعديل" : "Change asked"}
+          </span>
+        )}
       </div>
 
       {/* Actions */}
@@ -930,6 +941,15 @@ function CaseRow({
           <Loader2 size={16} className="text-slate-400 animate-spin mx-3" />
         ) : (
           <>
+            {labCase.status === "requested" && (
+              <button
+                onClick={onEdit}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-700 text-white text-[11px] font-black uppercase tracking-wide transition-colors"
+              >
+                <ChevronRight size={13} className={isAr ? "rotate-180" : ""} />
+                {isAr ? "كمّل وابعت" : "Complete and send"}
+              </button>
+            )}
             {moves.slice(0, 2).map((next) => (
               <button
                 key={next}
@@ -964,7 +984,7 @@ function CaseRow({
             >
               <Pencil size={16} />
             </button>
-            {!statusFor(labCase.status).closed && labCase.status !== "draft" && (
+            {!statusFor(labCase.status).closed && labCase.status !== "draft" && labCase.status !== "requested" && (
               <button
                 onClick={onRemake}
                 className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
