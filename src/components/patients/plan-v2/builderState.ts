@@ -21,6 +21,8 @@ import {
   blankLine,
   blankOption,
   isLiveLine,
+  legacyCopy,
+  legacyOption,
   lineDefaults,
   moveLine,
   moveLineTo,
@@ -29,6 +31,7 @@ import {
   type Lang,
   type PlanLine,
   type PlanOption,
+  type PlanStatusV2,
   type PlanV2,
 } from "@/lib/plansV2";
 
@@ -69,6 +72,7 @@ export type BuilderState = {
   /** Lines whose visits were set by hand: teeth changes no longer recount them. */
   manual: string[];
   toast: string | null;
+  toastTone: "success" | "error";
   toastSeq: number;
   dirty: boolean;
 };
@@ -84,6 +88,7 @@ export function initState(plan: PlanV2): BuilderState {
     ticked: [],
     manual: [],
     toast: null,
+    toastTone: "success",
     toastSeq: 0,
     dirty: false,
   };
@@ -103,9 +108,11 @@ function withOption(s: BuilderState, fn: (o: PlanOption) => PlanOption, extra: P
   };
 }
 
-function say(s: BuilderState, text: string): BuilderState {
-  return { ...s, toast: text, toastSeq: s.toastSeq + 1 };
+function say(s: BuilderState, text: string, tone: "success" | "error" = "success"): BuilderState {
+  return { ...s, toast: text, toastTone: tone, toastSeq: s.toastSeq + 1 };
 }
+
+const NEEDS_A_LINE = { en: "Add at least one treatment first.", ar: "ضيف علاج واحد على الأقل الأول." } as const;
 
 const sortTeeth = (t: number[]) => {
   // Chart order: upper right to upper left, then lower right to lower left (18…11 21…28 48…41 31…38).
@@ -316,8 +323,13 @@ export function newOption(s: BuilderState, lang: Lang): BuilderState {
   return { ...showAll(s), plan: { ...s.plan, options: [...s.plan.options, opt] }, optionId: opt.id, ticked: [], dirty: true };
 }
 
-/** "Choose this option": the patient agreed. A Draft plan becomes Active. Nothing is charged. */
-export function chooseOption(s: BuilderState, optionId: string): BuilderState {
+/**
+ * "Choose this option": the patient agreed. A Draft plan becomes Active. Nothing is charged.
+ * An option with no treatments cannot be chosen (the plan would turn Active with nothing in it).
+ */
+export function chooseOption(s: BuilderState, optionId: string, lang: Lang = "en"): BuilderState {
+  const o = s.plan.options.find((x) => x.id === optionId);
+  if (!o || !o.lines.some(isLiveLine)) return say(s, NEEDS_A_LINE[lang], "error");
   return {
     ...s,
     plan: { ...s.plan, chosenOptionId: optionId, planStatus: s.plan.planStatus === "draft" ? "active" : s.plan.planStatus },
@@ -331,4 +343,44 @@ export function renameOption(s: BuilderState, name: string): BuilderState {
 
 export function setPlan(s: BuilderState, patch: Partial<PlanV2>): BuilderState {
   return { ...s, plan: { ...s.plan, ...patch }, dirty: true };
+}
+
+/** Draft / Active / Finished. Active is refused while the option to be used has no treatments. */
+export function setStatus(s: BuilderState, status: PlanStatusV2, lang: Lang): BuilderState {
+  if (status === "active" && !legacyOption(s.plan).lines.some(isLiveLine)) return say(s, NEEDS_A_LINE[lang], "error");
+  return setPlan(s, { planStatus: status });
+}
+
+/** The PDF's own translation shape (the tab's `PlanTranslation`). */
+export type PrintTranslation = {
+  title: string;
+  description: string;
+  visits: Array<{ label: string; steps: Array<{ serviceName: string; teeth: string; note: string }> }>;
+};
+export type PrintCopy = ReturnType<typeof legacyCopy> & { translations: { en: PrintTranslation; ar: PrintTranslation } };
+
+/**
+ * Print / PDF / WhatsApp send the option ON SCREEN. When that is the option the saved copy was
+ * written from, null: the stored plan prints exactly as it is (with its AI translation cache).
+ * Otherwise the old shape of the viewed option, built now, with its own translations taken from
+ * the price list (English name / Arabic name) — so a cached translation of the saved option, which
+ * is matched row by row, can never be laid over a different option.
+ */
+export function printCopy(plan: PlanV2, viewedOptionId: string, services: readonly ServiceLike[], prevStatus?: unknown): PrintCopy | null {
+  if (viewedOptionId === legacyOption(plan).id) return null;
+  const copy = legacyCopy(plan, prevStatus, viewedOptionId);
+  const byId = new Map(services.map((x) => [String(x.id), x]));
+  const tr = (lang: Lang): PrintTranslation => ({
+    title: plan.title,
+    description: "",
+    visits: copy.visits.map((v) => ({
+      label: "",
+      steps: v.steps.map((st) => {
+        const svc = byId.get(st.serviceId);
+        const name = lang === "ar" ? svc?.nameAr || svc?.name || st.serviceName : svc?.name || st.serviceName;
+        return { serviceName: name, teeth: st.teeth, note: st.note };
+      }),
+    })),
+  });
+  return { ...copy, translations: { en: tr("en"), ar: tr("ar") } };
 }

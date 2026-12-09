@@ -25,6 +25,8 @@ import {
   moveTickedToVisit,
   moveUpDown,
   pickService,
+  printCopy,
+  setStatus,
   showAll,
   tapTooth,
   toggleTick,
@@ -33,7 +35,7 @@ import {
   type BuilderState,
   type ServiceLike,
 } from "../src/components/patients/plan-v2/builderState";
-import { blankLine, buildSchedule, filterChipText, lineVisitIndexes, plannedLinesForChart, splitPlanDocs, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
+import { blankLine, buildSchedule, filterChipText, legacyCopy, lineVisitIndexes, plannedLinesForChart, planWritePayload, splitPlanDocs, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
 import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments } from "../src/lib/toothTreatments";
 import { toothLabel } from "../src/lib/toothNumbering";
 
@@ -224,7 +226,7 @@ check("ticks: delete, move to visit; arrows move over what is on screen; choose 
   s = closeDropdown(s, ctx());
   s = moveUpDown(s, "crown", -1);
   assert.deepEqual(visibleLines(s).lines.map((l) => l.id), ["crown", "rct"]);
-  s = chooseOption(s, "A");
+  s = chooseOption(s, "A", "en");
   assert.equal(s.plan.planStatus, "active");
   assert.equal(s.plan.chosenOptionId, "A");
   assert.equal(s.dirty, true);
@@ -282,6 +284,50 @@ check("look: yellow is a fill only; the filter chip is the yellow pill", () => {
   const sheet = src(`${dir}/PlanSheet.tsx`);
   assert.ok(sheet.includes("filterChipText("));
   assert.ok(/bg-accent[^"]*text-ink-on-accent|text-ink-on-accent[^"]*bg-accent/.test(sheet), "yellow pill with dark ink");
+});
+
+check("print / PDF / WhatsApp use the option on screen; the saved copy stays the chosen option", () => {
+  const p = demoPlan();
+  const b = { id: "B", letter: "B", name: "Bridge", lines: [L("br", "crown", [45, 46, 47], { visits: 2 })] };
+  const two: PlanV2 = { ...p, options: [p.options[0], b], chosenOptionId: "A", planStatus: "active" };
+  const svcs: ServiceLike[] = services.map((x) => (x.id === "crown" ? { ...x, nameAr: "تاج زركون" } : x));
+  // Viewing the saved option: nothing to override, the stored plan prints as it is.
+  assert.equal(printCopy(two, "A", svcs, "accepted"), null);
+  const c = printCopy(two, "B", svcs, "accepted")!;
+  assert.deepEqual(c.steps.map((x) => x.id), ["br"]);
+  assert.equal(c.total, 13500);
+  assert.equal(c.visits.length, 1);
+  // Its own translations (from the price list), so a cached AI translation of option A never lands on B.
+  assert.equal(c.translations.ar.visits[0].steps[0].serviceName, "تاج زركون");
+  assert.equal(c.translations.en.visits[0].steps[0].serviceName, "Zirconia crown");
+  assert.equal(c.translations.ar.title, two.title);
+  // The saved legacy copy is still option A.
+  assert.equal(planWritePayload(two).total, legacyCopy(two).total);
+  assert.deepEqual((planWritePayload(two).steps as { id: string }[]).map((x) => x.id), p.options[0].lines.map((l) => l.id));
+  const builder = src(`${dir}/PlanBuilder.tsx`);
+  assert.ok(builder.includes("printCopy(st.plan, option.id, services,"), "built from the viewed option when pressed");
+  assert.ok(tab.includes("const withViewed = (p: TreatmentPlan, over?: PrintCopy | null): TreatmentPlan =>"), "the tab prints the viewed option");
+});
+
+check("a plan cannot turn Active while the option to be used has no treatments", () => {
+  const empty: PlanV2 = { ...demoPlan(), options: [{ id: "A", letter: "A", name: "", lines: [] }] };
+  let s = initState(empty);
+  s = setStatus(s, "active", "en");
+  assert.equal(s.plan.planStatus, "draft");
+  assert.equal(s.toast, "Add at least one treatment first.");
+  assert.equal(s.toastTone, "error");
+  assert.equal(setStatus(initState(empty), "active", "ar").toast, "ضيف علاج واحد على الأقل الأول.");
+  s = chooseOption(s, "A", "en");
+  assert.equal(s.plan.planStatus, "draft", "choosing an empty option is refused too");
+  assert.equal(s.plan.chosenOptionId, "");
+  // With treatments it works; Finished and Draft are always allowed.
+  const ok = setStatus(initState(demoPlan()), "active", "en");
+  assert.equal(ok.plan.planStatus, "active");
+  assert.equal(setStatus(initState(empty), "finished", "en").plan.planStatus, "finished");
+  // An empty chosen option with another option full: the full one is used, so Active is fine.
+  const mixed: PlanV2 = { ...demoPlan(), options: [{ id: "E", letter: "A", name: "", lines: [] }, demoPlan().options[0]], chosenOptionId: "E" };
+  assert.equal(setStatus(initState(mixed), "active", "en").plan.planStatus, "active");
+  assert.ok(src(`${dir}/PlanBuilder.tsx`).includes("setStatus(s, e.target.value as PlanStatusV2, lang)"));
 });
 
 /* ------------------------------------------------------------------ 4. diagnosis chart */

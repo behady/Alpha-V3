@@ -35,6 +35,7 @@ import {
 } from "@/lib/treatmentPlanPdfHtml";
 import { splitPlanDocs } from "@/lib/plansV2";
 import PlanBuilder, { type V2Doc } from "@/components/patients/plan-v2/PlanBuilder";
+import type { PrintCopy } from "@/components/patients/plan-v2/builderState";
 
 type PlanStep = {
   id: string;
@@ -347,6 +348,9 @@ export default function PatientTreatmentPlanTab({
   const oldPlans = useMemo(() => plans.filter((p) => !v2Ids.has(p.id)), [plans, v2Ids]);
   /** "New plan" starts a plan in the builder. */
   const [newPlanSignal, setNewPlanSignal] = useState(0);
+  /** A new plan printed / sent from an option that is not the saved one: that option's old shape. */
+  const withViewed = (p: TreatmentPlan, over?: PrintCopy | null): TreatmentPlan =>
+    over ? { ...p, visits: normalizeVisits(over), total: over.total, translations: over.translations } : p;
   const [services, setServices] = useState<ComboboxService[]>([]);
 
   // Editor modal (create or edit)
@@ -1642,9 +1646,9 @@ export default function PatientTreatmentPlanTab({
           busyPlanId={busyPlanId}
           busyAction={busyAction}
           pdfLangToggle={pdfLangToggle}
-          onPrint={(id) => { const p = plans.find((x) => x.id === id); if (p) handlePrint(p); }}
-          onPdf={(id) => { const p = plans.find((x) => x.id === id); if (p) handleDownloadPdf(p); }}
-          onWhatsApp={(id) => { const p = plans.find((x) => x.id === id); if (p) handleSendWhatsApp(p); }}
+          onPrint={(id, over) => { const p = plans.find((x) => x.id === id); if (p) handlePrint(withViewed(p, over)); }}
+          onPdf={(id, over) => { const p = plans.find((x) => x.id === id); if (p) handleDownloadPdf(withViewed(p, over)); }}
+          onWhatsApp={(id, over) => { const p = plans.find((x) => x.id === id); if (p) handleSendWhatsApp(withViewed(p, over)); }}
           onDelete={(id) => { const p = plans.find((x) => x.id === id); return p ? handleDeletePlan(p) : undefined; }}
         />
       )}

@@ -48,6 +48,8 @@ import {
 } from "@/lib/plansV2";
 import {
   chooseOption,
+  printCopy,
+  setStatus,
   closeDropdown,
   currentOption,
   initState,
@@ -60,6 +62,7 @@ import {
   visibleLines,
   type BuilderCtx,
   type BuilderState,
+  type PrintCopy,
   type ServiceLike,
 } from "./builderState";
 import PlansRow, { statusChipClass, statusWord, type PlanCard } from "./PlansRow";
@@ -108,9 +111,13 @@ export default function PlanBuilder({
   busyPlanId: string | null;
   busyAction: string;
   pdfLangToggle: (planId: string) => ReactNode;
-  onPrint: (planId: string) => void;
-  onPdf: (planId: string) => void;
-  onWhatsApp: (planId: string) => void;
+  /**
+   * Print / PDF / WhatsApp. `over` is the option ON SCREEN when it is not the one the saved copy
+   * was written from (null = print the stored plan as it is).
+   */
+  onPrint: (planId: string, over: PrintCopy | null) => void;
+  onPdf: (planId: string, over: PrintCopy | null) => void;
+  onWhatsApp: (planId: string, over: PrintCopy | null) => void;
   /** The tab's own delete: asks, then moves the plan to Recently Deleted (recycle bin). */
   onDelete: (planId: string) => Promise<void> | void;
 }) {
@@ -178,7 +185,7 @@ export default function PlanBuilder({
   // A toast from the builder ("… added as treatment 7 of 7").
   const toastSeq = st?.toastSeq ?? 0;
   useEffect(() => {
-    if (st?.toast) showToast(st.toast, "success");
+    if (st?.toast) showToast(st.toast, st.toastTone);
     // Only when a new toast is raised.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toastSeq]);
@@ -370,6 +377,8 @@ export default function PlanBuilder({
   const saved = openId !== NEW_ID && !st.dirty;
   const busy = busyPlanId === openId;
   const savedTip = saved ? undefined : ar ? "احفظ الأول" : "Save first";
+  // Built when the button is pressed, from the option on screen.
+  const viewed = () => printCopy(st.plan, option.id, services, openDoc?.data.status);
   const btn = "flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-[13px] font-bold text-ink-body transition-colors hover:bg-surface-subtle disabled:opacity-40";
 
   return (
@@ -400,7 +409,7 @@ export default function PlanBuilder({
         />
         <select
           value={st.plan.planStatus}
-          onChange={(e) => act((s) => setPlan(s, { planStatus: e.target.value as PlanStatusV2 }))}
+          onChange={(e) => act((s) => setStatus(s, e.target.value as PlanStatusV2, lang))}
           aria-label={ar ? "حالة الخطة" : "Plan status"}
           className={`h-8 cursor-pointer rounded-full border-0 px-3 text-[12px] font-bold outline-none ${statusChipClass(st.plan.planStatus)}`}
         >
@@ -415,14 +424,14 @@ export default function PlanBuilder({
         )}
         <span className="flex-1" />
         {saved && pdfLangToggle(openId as string)}
-        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPrint(openId as string)}>
+        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPrint(openId as string, viewed())}>
           {busy && busyAction === "print" ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} aria-hidden />} {ar ? "طباعة" : "Print"}
         </button>
-        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPdf(openId as string)}>
+        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPdf(openId as string, viewed())}>
           {busy && busyAction === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} aria-hidden />} PDF
         </button>
         {canSendPdf && (
-          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onWhatsApp(openId as string)}>
+          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onWhatsApp(openId as string, viewed())}>
             {busy && busyAction === "whatsapp" ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} className="text-ok" aria-hidden />} WhatsApp
           </button>
         )}
@@ -447,7 +456,7 @@ export default function PlanBuilder({
         onOpen={(id) => act((s) => setOptionView(s, id))}
         onNew={() => act((s) => newOption(s, lang))}
         onRename={(name) => act((s) => renameOption(s, name))}
-        onChoose={() => act((s) => chooseOption(s, option.id))}
+        onChoose={() => act((s) => chooseOption(s, option.id, lang))}
         summaryFor={(o) => planSummary(o, lang)}
         lang={lang}
       />
