@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { limit, onSnapshot, query, where } from "firebase/firestore";
+import { getDoc, getDocs, limit, onSnapshot, query, where } from "firebase/firestore";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -57,17 +57,41 @@ export function usePricingPolicy(): PricingPolicy {
   // W7: the signed-in person's own limit (Team page), so the hint matches what the server does.
   const [ownLimit, setOwnLimit] = useState<number | null>(null);
 
+  // The same three steps as the server's actorDiscountLimit: the row whose uid is me, else the row
+  // whose id is my uid, else the row with my email (unless it is linked to somebody else).
   useEffect(() => {
-    if (!user?.uid) return;
-    return onSnapshot(
-      query(getClinicCollection("staff"), where("uid", "==", user.uid), limit(1)),
+    const uid = user?.uid;
+    if (!uid) return;
+    const email = typeof user?.email === "string" ? user.email.trim() : "";
+    let cancelled = false;
+    const take = (data: Record<string, unknown> | undefined) => {
+      const v = data?.discountLimitPercent;
+      if (!cancelled) setOwnLimit(typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null);
+    };
+    const fallback = async () => {
+      const byId = await getDoc(getClinicDoc("staff", uid));
+      if (byId.exists()) return take(byId.data());
+      if (email) {
+        const byEmail = await getDocs(query(getClinicCollection("staff"), where("email", "==", email), limit(1)));
+        const data = byEmail.docs[0]?.data();
+        const linked = data?.uid;
+        if (data && !(typeof linked === "string" && linked.trim() && linked !== uid)) return take(data);
+      }
+      take(undefined);
+    };
+    const unsub = onSnapshot(
+      query(getClinicCollection("staff"), where("uid", "==", uid), limit(1)),
       (snap) => {
-        const v = snap.docs[0]?.data()?.discountLimitPercent;
-        setOwnLimit(typeof v === "number" && Number.isFinite(v) ? v : null);
+        if (!snap.empty) take(snap.docs[0].data());
+        else void fallback().catch(() => take(undefined));
       },
-      () => setOwnLimit(null)
+      () => take(undefined)
     );
-  }, [user?.uid]);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [user?.uid, user?.email]);
 
   useEffect(() => {
     if (!user) return;

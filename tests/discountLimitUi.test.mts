@@ -79,7 +79,10 @@ function ok(condition: unknown, message: string) {
 {
   const hook = read("src/lib/usePricingPolicy.ts");
   ok(/allowedDiscount\([^)]*ownLimit\)/.test(hook), "usePricingPolicy passes the signed-in person's own limit into allowedDiscount");
-  ok(/where\("uid", "==", user\.uid\)/.test(hook), "the own limit comes from the person's own staff row");
+  ok(/where\("uid", "==", uid\)/.test(hook), "the own limit comes from the person's own staff row");
+  ok(/getClinicDoc\("staff", uid\)/.test(hook), "then by the row whose id is the uid (as the server's actorDiscountLimit)");
+  ok(/where\("email", "==", email\)/.test(hook), "then by email (as the server)");
+  ok(/linked !== uid/.test(hook), "a row linked to somebody else is not this person's, as on the server");
 }
 
 console.log(`discount-ui: ${checks} checks passed`);
