@@ -25,10 +25,12 @@ export function fmtDay(ymd: string, ar: boolean): string {
 
 /**
  * The server answers in both languages, "English. / عربي." — show the half the person reads.
- * Anything else (a network failure) falls back to a plain sentence.
+ * Anything else (a network failure, a bug) falls back to a plain sentence in their language.
  */
 export function errorText(err: unknown, ar: boolean): string {
-  const raw = err instanceof MoneyApiError || err instanceof Error ? err.message : "";
+  // Only the server's own refusals are shown as written; anything else ("Failed to fetch") is not
+  // a sentence for the desk.
+  const raw = err instanceof MoneyApiError ? err.message : "";
   if (!raw) return ar ? "حصلت مشكلة ومفيش حاجة اتحفظت." : "Something went wrong. Nothing was saved.";
   const parts = raw.split(" / ");
   if (parts.length === 2) return (ar ? parts[1] : parts[0]).trim();

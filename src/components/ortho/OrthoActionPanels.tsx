@@ -10,7 +10,7 @@ import { Check, CreditCard, Loader2 } from "lucide-react";
 import { localYmd } from "@/lib/clinicDate";
 import { orthoState } from "@/lib/ortho/schedule";
 import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
-import { addOrthoLabBill, changeOrthoPlan, moveOrthoDoctor, takeOrthoPayment } from "@/lib/orthoApi";
+import { addOrthoLabBill, changeOrthoPlan, editOrthoPayment, moveOrthoDoctor, takeOrthoPayment } from "@/lib/orthoApi";
 import { useUI } from "@/context/UIContext";
 import { Field, InstalmentTable, Panel, SaveButton, errorText, fmtDay, fmtMoney, inputCls, readNumber } from "./orthoUi";
 import { NoOrthoPayNote, type OrthoDoctor } from "./OrthoStartForm";
@@ -283,6 +283,85 @@ export function MoveDoctorPanel({ c, doctors, ar, onDone, onCancel }: { c: Ortho
         {chosen && !chosen.hasOrthoPay && <NoOrthoPayNote name={chosen.name} ar={ar} />}
         <div className="flex flex-wrap items-center gap-3">
           <SaveButton busy={busy} disabled={!doctorId}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} {ar ? "انقل" : "Move"}</SaveButton>
+          <button type="button" onClick={onCancel} className={cancelCls}>{ar ? "إلغاء" : "Cancel"}</button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+
+/** Correcting an ortho payment (R27): its amount, day or method. The table and the share redraw. */
+export function EditPaymentPanel({ c, payment, method: oldMethod, maxAmount, ar, onDone, onCancel }: {
+  c: OrthoCase;
+  payment: OrthoPayment;
+  method: string;
+  /** What the case still owes without this payment: the most it may now be. */
+  maxAmount: number;
+  ar: boolean;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const { showToast } = useUI();
+  const today = localYmd();
+  const [amount, setAmount] = useState(String(payment.amount));
+  const [date, setDate] = useState(payment.date);
+  const [method, setMethod] = useState(oldMethod || "Cash");
+  const [busy, setBusy] = useState(false);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = readNumber(amount);
+    if (!Number.isFinite(n) || n < 0.01) return showToast(ar ? "اكتب مبلغ أكبر من صفر." : "Enter an amount greater than zero.", "error");
+    if (n > maxAmount + 0.005) return showToast(ar ? `المبلغ ده أكتر من ${fmtMoney(maxAmount, ar)} الباقيين على الحالة.` : `This is more than the ${fmtMoney(maxAmount, ar)} left on the case.`, "error");
+    const change: { amount?: number; date?: string; method?: string } = {};
+    if (n !== payment.amount) change.amount = n;
+    if (date !== payment.date) change.date = date;
+    if (method !== oldMethod) change.method = method;
+    if (Object.keys(change).length === 0) return onCancel();
+    setBusy(true);
+    try {
+      await editOrthoPayment(payment.id, change);
+      showToast(ar ? "الدفعة اتعدّلت" : "Payment changed", "success");
+      onDone();
+    } catch (err) {
+      showToast(errorText(err, ar), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title={ar ? "تعديل دفعة تقويم" : "Edit an ortho payment"} onClose={onCancel} ar={ar} tone="money">
+      <form onSubmit={save} className="space-y-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label={ar ? "المبلغ" : "Amount"} hint={ar ? `لحد ${fmtMoney(maxAmount, ar)}` : `Up to ${fmtMoney(maxAmount, ar)}`}>
+            <input type="number" inputMode="decimal" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} autoFocus />
+          </Field>
+          <Field label={ar ? "التاريخ" : "Date"}>
+            <input type="date" min={c.startDate} max={today} value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} border-green-200 focus:border-green-500`} />
+          </Field>
+        </div>
+        <div>
+          <span className="mb-1.5 block text-sm font-bold text-ink-strong">{ar ? "طريقة الدفع" : "Paid by"}</span>
+          <div role="radiogroup" className="flex flex-wrap gap-2">
+            {METHODS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={method === m.id}
+                onClick={() => setMethod(m.id)}
+                className={`min-h-12 rounded-xl border px-5 text-[15px] font-black transition-all ${method === m.id ? "border-green-600 bg-green-600 text-white shadow-sm" : "border-green-200 bg-white text-green-700 hover:border-green-300"}`}
+              >
+                {ar ? m.ar : m.en}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <SaveButton busy={busy} tone="money">{busy ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} {ar ? "احفظ التعديل" : "Save the change"}</SaveButton>
           <button type="button" onClick={onCancel} className={cancelCls}>{ar ? "إلغاء" : "Cancel"}</button>
         </div>
       </form>

@@ -31,12 +31,20 @@ const PRINTED = "2026-12-09T10:30:00.000Z";
 // --- 1. Without `ortho`, the payment receipt is byte-identical to before -----------------------
 
 {
-  const before = readFileSync(new URL("./fixtures/receipt-payment-before.html", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const p = { ...sampleReceiptPayload("payment", clinic), printedAtIso: PRINTED };
-  ok(p.payment && p.payment.ortho === undefined, "a normal payment has no ortho block");
-  const now = buildDentalReceiptSrcDoc(p);
-  assert.equal(now, before, "the sample payment receipt prints exactly as before");
-  passed++;
+  const read = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const sample = sampleReceiptPayload("payment", clinic);
+  // The sample's payment is dated today; the voucher prints it, so pin it to the fixture's day.
+  const p = { ...sample, printedAtIso: PRINTED, payment: { ...sample.payment!, date: "2026-12-09" } };
+  ok(p.payment.ortho === undefined, "a normal payment has no ortho block");
+  const cases: [string, Parameters<typeof buildDentalReceiptSrcDoc>[1]][] = [
+    ["receipt-payment-before.html", DEFAULT_RECEIPT_SETTINGS],
+    ["receipt-payment-before-en.html", normalizeReceiptSettings({ language: "en" })],
+    ["receipt-payment-before-voucher.html", normalizeReceiptSettings({ template: "voucher" })],
+  ];
+  for (const [file, settings] of cases) {
+    assert.equal(buildDentalReceiptSrcDoc(p, settings), read(file), `${file}: the sample payment receipt prints exactly as before`);
+    passed++;
+  }
 }
 
 // --- 2. buildPaymentReceiptPayload fills `ortho` only for an ortho row ---------------------------
@@ -105,6 +113,23 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   assert.deepEqual(orthoReceiptLines(c, pays, [], "b"), { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-02-05", amount: 2000 } });
   passed++;
   ok(orthoReceiptLines(c, pays, [], "zzz") === null, "a payment that is not the case's has no lines");
+
+  // A case later stopped: a reprint of a payment from before the stop shows the case as it stood
+  // then, not "paid in full" from the write-off or the refund.
+  const writtenOff = { ...c, status: "stopped" as const, stop: { date: "2027-03-01", ending: "writeOff" as const, note: "", by: "Admin" } };
+  assert.deepEqual(orthoReceiptLines(writtenOff, pays, [], "b"), { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-02-05", amount: 2000 } });
+  passed++;
+  const refunded = { ...c, status: "stopped" as const, stop: { date: "2027-03-01", ending: "refund" as const, refundAmount: 2000, note: "", by: "Admin" } };
+  const refundRows = [{ id: "r", date: "2027-03-01", amount: 2000, createdAtMs: 9 }];
+  assert.deepEqual(orthoReceiptLines(refunded, pays, refundRows, "a"), { totalPaid: 6000, remaining: 24000, nextDue: { date: "2027-01-05", amount: 2000 } });
+  passed++;
+  // A payment taken on or after the stop (R25, money still owed on a kept-owed stop) keeps the stop.
+  const keptOwed = { ...c, status: "stopped" as const, stop: { date: "2027-03-01", ending: "keepOwed" as const, note: "", by: "Admin" } };
+  const late = [...pays, { id: "c", date: "2027-03-02", amount: 1000, createdAtMs: 3 }];
+  const after = orthoReceiptLines(keptOwed, late, [], "c")!;
+  // Kept rows are those due by 1 Mar (down, Jan, Feb — all paid); everything later is dropped.
+  ok(after.totalPaid === 13000, "a payment after the stop counts every payment up to it");
+  ok(after.nextDue === null, "after a kept-owed stop nothing new falls due");
 }
 
 console.log(`orthoReceipt: ${passed} checks passed`);

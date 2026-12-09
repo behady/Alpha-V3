@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { onSnapshot, getDocs, query, where } from "firebase/firestore";
 import {
-  AlertTriangle, ArrowRightLeft, CalendarClock, CheckCircle2, CreditCard, FlaskConical, Loader2, OctagonX, Plus, Printer, SlidersHorizontal,
+  AlertTriangle, ArrowRightLeft, Pencil, CalendarClock, CheckCircle2, CreditCard, FlaskConical, Loader2, OctagonX, Plus, Printer, SlidersHorizontal,
 } from "lucide-react";
 import { getClinicCollection } from "@/lib/db-utils";
 import { useLanguage } from "@/context/LanguageContext";
@@ -33,7 +33,7 @@ import { printPaymentReceipt } from "@/lib/printPatientReceipt";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import OrthoStartForm, { NoOrthoPayNote, type OrthoDoctor } from "./OrthoStartForm";
 import OrthoStopDialog, { stopEndingTitle } from "./OrthoStopDialog";
-import { ChangePlanPanel, LabBillPanel, MoveDoctorPanel, TakePaymentPanel } from "./OrthoActionPanels";
+import { ChangePlanPanel, EditPaymentPanel, LabBillPanel, MoveDoctorPanel, TakePaymentPanel } from "./OrthoActionPanels";
 import { InstalmentTable, errorText, fmtDay, fmtMoney } from "./orthoUi";
 
 type CaseRow = OrthoCase & { finishedAt?: string; createdMs: number };
@@ -52,6 +52,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
 
   const canAdd = !isReadOnly && (isAdmin || listHoldsPermission(user?.permissions, "finance.add"));
   const canManage = !isReadOnly && (isAdmin || listHoldsPermission(user?.permissions, "ortho.manage"));
+  const canEdit = !isReadOnly && (isAdmin || listHoldsPermission(user?.permissions, "finance.edit"));
 
   const [cases, setCases] = useState<CaseRow[] | null>(null);
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
@@ -61,11 +62,15 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [justPaid, setJustPaid] = useState<{ id: string; date: string; amount: number } | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** The payment being corrected (R27), by ledger id. */
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubCases = onSnapshot(
       query(getClinicCollection("ortho_plans"), where("patientId", "==", patientId)),
-      (snap) =>
+      (snap) => {
+        setLoadFailed(false);
         setCases(snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
           return {
@@ -73,9 +78,12 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
             ...(typeof data.finishedAt === "string" ? { finishedAt: data.finishedAt } : {}),
             createdMs: createdMs(data.createdAt),
           };
-        })),
+        }));
+      },
       (error) => {
+        // Not "no case": a Start button here could open a second case for a patient who has one.
         console.error("Ortho cases snapshot failed", error);
+        setLoadFailed(true);
         setCases([]);
       },
     );
@@ -103,9 +111,16 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
     [staff],
   );
 
-  // Newest first; the active case, when there is one, is the one on screen.
+  // Active first, then newest first (start date, then when entered, then id, so the order never flips).
   const sorted = useMemo(
-    () => [...(cases || [])].sort((a, b) => (a.status === "active" ? -1 : b.status === "active" ? 1 : b.startDate.localeCompare(a.startDate) || b.createdMs - a.createdMs)),
+    () =>
+      [...(cases || [])].sort(
+        (a, b) =>
+          Number(b.status === "active") - Number(a.status === "active") ||
+          b.startDate.localeCompare(a.startDate) ||
+          b.createdMs - a.createdMs ||
+          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      ),
     [cases],
   );
   const activeCase = sorted.find((c) => c.status === "active") || null;
@@ -181,6 +196,15 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
     return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-ink-muted" size={28} /></div>;
   }
 
+  if (loadFailed) {
+    return (
+      <div className="flex items-start gap-3 rounded-2xl border border-danger/20 bg-danger-tint px-5 py-5 text-[15px] font-bold text-danger">
+        <AlertTriangle size={20} className="mt-0.5 shrink-0" />
+        <span>{ar ? "حالات التقويم مش راضية تفتح. حدّث الصفحة، ولو فضلت كده كلّم الدعم." : "The ortho cases could not be loaded. Refresh the page; if it keeps happening, contact support."}</span>
+      </div>
+    );
+  }
+
   const startButton = !activeCase && canAdd && open !== "start" && (
     <button type="button" onClick={() => setOpen("start")} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-ink-slab px-6 text-[15px] font-black text-white hover:bg-ink">
       <Plus size={18} /> {ar ? (sorted.length ? "ابدأ حالة تقويم جديدة" : "ابدأ حالة تقويم") : sorted.length ? "Start a new ortho case" : "Start ortho case"}
@@ -225,7 +249,10 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
       : { text: ar ? "متوقّفة" : "Stopped", cls: "bg-danger-tint text-danger" };
 
   const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-[15px] font-bold text-ink-strong hover:bg-surface-muted";
-  const toggle = (o: Exclude<Open, null>) => { setJustPaid(null); setOpen(open === o ? null : o); };
+  const toggle = (o: Exclude<Open, null>) => { setJustPaid(null); setEditingId(null); setOpen(open === o ? null : o); };
+  // R24: a case stopped with a refund is settled; its payments no longer change.
+  const canEditPayments = canEdit && !(c.status === "stopped" && c.stop?.ending === "refund");
+  const editing = editingId ? caseRows.find((x) => x.pay.id === editingId && x.row.category !== ORTHO_REFUND_CATEGORY) : undefined;
 
   return (
     <div className="space-y-6">
@@ -360,14 +387,39 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
                     </p>
                   </div>
                   {!refund && (
-                    <button
-                      type="button"
-                      onClick={() => printReceipt(pay.id)}
-                      disabled={printingId === pay.id}
-                      className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-4 text-sm font-bold text-ink-strong hover:bg-surface-muted"
-                    >
-                      {printingId === pay.id ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />} {ar ? "إيصال" : "Receipt"}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      {canEditPayments && (
+                        <button
+                          type="button"
+                          onClick={() => { setOpen(null); setJustPaid(null); setEditingId(editingId === pay.id ? null : pay.id); }}
+                          aria-pressed={editingId === pay.id}
+                          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-4 text-sm font-bold text-ink-strong hover:bg-surface-muted"
+                        >
+                          <Pencil size={16} /> {ar ? "تعديل" : "Edit"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => printReceipt(pay.id)}
+                        disabled={printingId === pay.id}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-4 text-sm font-bold text-ink-strong hover:bg-surface-muted"
+                      >
+                        {printingId === pay.id ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />} {ar ? "إيصال" : "Receipt"}
+                      </button>
+                    </div>
+                  )}
+                  {editing?.pay.id === pay.id && (
+                    <div className="basis-full">
+                      <EditPaymentPanel
+                        c={c}
+                        payment={editing.pay}
+                        method={typeof editing.row.method === "string" ? editing.row.method : ""}
+                        maxAmount={orthoState(c, payments.filter((p) => p.id !== editing.pay.id), refunds, today).remaining}
+                        ar={ar}
+                        onDone={() => setEditingId(null)}
+                        onCancel={() => setEditingId(null)}
+                      />
+                    </div>
                   )}
                 </li>
               );
@@ -396,7 +448,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
           <h4 className="text-sm font-bold text-ink-muted">{ar ? "حالات تانية للمريض" : "Other cases for this patient"}</h4>
           <div className="flex flex-wrap gap-2">
             {sorted.filter((x) => x.id !== c.id).map((x) => (
-              <button key={x.id} type="button" onClick={() => { setOpen(null); setJustPaid(null); setSelectedId(x.id); }} className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink-strong hover:bg-surface-muted">
+              <button key={x.id} type="button" onClick={() => { setOpen(null); setJustPaid(null); setEditingId(null); setSelectedId(x.id); }} className="min-h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink-strong hover:bg-surface-muted">
                 {fmtDay(x.startDate, ar)} · {fmtMoney(x.total, ar)} · {x.status === "active" ? (ar ? "شغّالة" : "Active") : x.status === "finished" ? (ar ? "خلصت" : "Finished") : ar ? "متوقّفة" : "Stopped"}
               </button>
             ))}

@@ -242,6 +242,9 @@ export default function PatientProfile() {
   if (chair && (activeTab === "finance" || activeTab === "insurance" || activeTab === "ortho")) setActiveTab(canViewClinical ? "clinical" : "overview");
   /** Ortho instalment cases (money): the clinic's switch is on, and never in chair mode, like Finance. */
   const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && !chair;
+  // ?tab=ortho on a clinic without the switch lands on the default tab, not an empty page. Waits
+  // for the clinic, so a deep link is not thrown away before the switch is known.
+  if (activeTab === "ortho" && clinic && !canViewOrthoMoney) setActiveTab(canViewClinical ? "clinical" : "overview");
   const [hasSetInitialTab, setHasSetInitialTab] = useState(false);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);

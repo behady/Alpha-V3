@@ -25,8 +25,8 @@ const ENDINGS: { id: OrthoStopEnding; en: [string, string]; ar: [string, string]
   },
   {
     id: "finalAmount",
-    en: ["Agree a final amount", "The whole case comes to this amount. He owes it minus what he paid."],
-    ar: ["نتفق على مبلغ نهائي", "الحالة كلها تبقى بالمبلغ ده. عليه المبلغ ناقص اللي دفعه."],
+    en: ["Agree a final amount", "The whole case comes to this amount. The patient owes it, minus what was already paid."],
+    ar: ["نتفق على مبلغ نهائي", "الحالة كلها تبقى بالمبلغ ده. المريض عليه المبلغ ده، ناقص اللي اتدفع بالفعل."],
   },
   {
     id: "refund",
