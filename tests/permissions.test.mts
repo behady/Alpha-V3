@@ -689,6 +689,7 @@ const ALLOWED_INACTIVE = [
   "ai/revenue-recovery/route.ts",  // POST by name, writes nothing
   "appointments/delete/route.ts",  // GET: the delete PREVIEW. The POST that deletes is gated.
   "appointments/free-slots/route.ts", // POST by name, a query
+  "finance/day-close/route.ts",    // status is a read; close/reopen/save-settings stay gated
   "marketing/analysis/route.ts",   // GET: the month's marketing summary, read. "Refresh now"
                                    // (marketing/analysis/refresh) writes and calls the AI: gated.
   "marketing/analysis/patient/route.ts", // GET: one patient's treatments under an ad, read

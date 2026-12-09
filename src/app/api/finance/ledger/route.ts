@@ -53,6 +53,8 @@ import { actorDiscountLimit, openDiscountRequestSafely, rowFigures } from "@/lib
 import { afterLedgerCreate, afterLedgerDelete, afterLedgerUpdate } from "@/lib/alerts/moneyAlerts";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { PAST_DAY_LOCKED, PAST_DAY_LOCKED_MESSAGE, refusesPastPayment, refusesPastPaymentEdit } from "@/lib/pastDayLock";
+import { DAY_CLOSED, newRowDay } from "@/lib/dayClose";
+import { dayClosedRefusal, moneyTodayFor, placeNewRow, readCloseDaySettings, sentDateOf, sitsOnClosedDay } from "@/lib/dayCloseServer";
 import { isFullAccessRole } from "@/lib/permissions";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { INSURER_PAYMENT_METHOD, isApprovalRow, isCompanyRow } from "@/lib/ledgerInsurer";
@@ -121,6 +123,14 @@ async function pastDayLockOn(clinicId: string, actor: Actor): Promise<boolean> {
 
 /** Today in the clinic's zone: the day the lock calls open. Not `todayKey`, which is UTC. */
 const clinicToday = () => ymdInTimeZone(clinicTimeZone());
+
+// ---------------------------------------------------------------------------------------------
+// Close the day — a per-clinic switch, off by default (lib/dayClose.ts)
+// ---------------------------------------------------------------------------------------------
+//
+// Each handler that writes or changes a dated row reads the switch once. Off — every clinic that
+// never turned it on — skips the shared helpers (lib/dayCloseServer.ts): no closure is looked up,
+// no date moves, nothing is refused, and the answer is the one it always was.
 
 /** Rounded the way the row will store it (ledgerWrite's rule), so a figure is judged as saved. */
 function money(value: number): number {
@@ -192,14 +202,21 @@ async function createPayment(args: {
   if (body.category === ORTHO_PAYMENT_CATEGORY || body.category === ORTHO_REFUND_CATEGORY) throw new Error("ORTHO_ROW");
 
   const procedureId = body.procedureId ? String(body.procedureId).trim() : "";
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey();
+  let date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey();
 
   // Only a date the screen chose: the default above is the server's own (UTC) day, which just
   // after midnight in Cairo is yesterday, and a payment taken then is not being backdated.
+  // Kept inline (same rule as sentDateOf): tests/pastDayLock.test.mts reads this line.
   const sentDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : "";
-  if (sentDate && sentDate < clinicToday()) {
+  // Close the day, read once. Off: the lock's "today" is the clinic's calendar day, as always.
+  // On: it is the money day, and a sent date is judged where it will land (newRowDay), so a
+  // late-night clinic's 01:10 payment for last night is not "an earlier day".
+  const closeDay = await readCloseDaySettings(clinicId);
+  const lockToday = closeDay.enabled ? moneyTodayFor(closeDay) : clinicToday();
+  const lockDate = closeDay.enabled && sentDate ? newRowDay({ sentDate, calendarToday: clinicToday(), moneyToday: lockToday }) : sentDate;
+  if (sentDate && lockDate < lockToday) {
     const locked = await pastDayLockOn(clinicId, actor);
-    if (refusesPastPayment({ locked, role: actor.role, today: clinicToday(), date: sentDate })) return bad(PAST_DAY_LOCKED_MESSAGE, 403);
+    if (refusesPastPayment({ locked, role: actor.role, today: lockToday, date: lockDate })) return bad(PAST_DAY_LOCKED_MESSAGE, 403);
   }
 
   // The payment belongs to the branch on screen, even when the charge it settles was made at another.
@@ -209,6 +226,11 @@ async function createPayment(args: {
     fallback: (branches) => automaticBranch(clinicId, branches, { ledgerId: procedureId || null, patientId }),
   });
   if (!branch.ok) return branch.response;
+
+  // Close the day: off, the date above stands; on, the money day, and a closed day moves it on.
+  let movedFromClosedDay: string | undefined;
+  if (closeDay.enabled) ({ date, movedFromClosedDay } = await placeNewRow(clinicId, closeDay, sentDate, branch.branchId));
+  const moved = movedFromClosedDay ? { movedFromClosedDay } : {};
 
   const staff = await loadStaff(clinicId);
 
@@ -309,6 +331,7 @@ async function createPayment(args: {
     txn.set(newRef, {
       ...row,
       ...(branch.branchId ? { branchId: branch.branchId } : {}),
+      ...moved,
       receiptNumber,
       receiptSeq,
       createdAt: FieldValue.serverTimestamp(),
@@ -327,7 +350,7 @@ async function createPayment(args: {
 
     return {
       id: newRef.id,
-      row: { ...row, ...(branch.branchId ? { branchId: branch.branchId } : {}), receiptNumber, receiptSeq },
+      row: { ...row, ...(branch.branchId ? { branchId: branch.branchId } : {}), ...moved, receiptNumber, receiptSeq },
       patientName,
       receiptNumber,
     };
@@ -348,7 +371,8 @@ async function createPayment(args: {
   });
 
   void afterLedgerCreate(clinicId, result.row as Record<string, unknown>, actor);
-  return NextResponse.json({ ok: true, id: result.id, receiptNumber: result.receiptNumber });
+  // A moved payment tells the screen where it went; otherwise the answer is the one it always was.
+  return NextResponse.json({ ok: true, id: result.id, receiptNumber: result.receiptNumber, ...(movedFromClosedDay ? { date, movedFromClosedDay } : {}) });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -454,6 +478,17 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
     }
   }
 
+  // Close the day: off, every payment takes the date above; on, each branch's payments land on
+  // that branch's money day, moved on past a closed day.
+  const placed = new Map<string, { date: string; movedFromClosedDay?: string }>();
+  const closeDay = await readCloseDaySettings(clinicId);
+  if (closeDay.enabled) {
+    const sentDate = sentDateOf(body.date);
+    for (const branchId of new Set(branchOf.values())) {
+      placed.set(branchId ?? "", await placeNewRow(clinicId, closeDay, sentDate, branchId));
+    }
+  }
+
   const staff = await loadStaff(clinicId);
 
   let result: { paid: number; count: number; receiptNumbers: string[]; written: Array<{ id: string; row: Record<string, unknown> }> };
@@ -502,12 +537,14 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
         const counter = counters.get(branchId ?? "")!;
         counter.seq += 1;
         const branch = branchId ? branches.find((b) => b.id === branchId) ?? null : null;
-        const receiptNumber = formatReceiptNumber(receiptSettings, counter.seq, date, receiptPrefixOrClinic(branch, branches));
+        const place = placed.get(branchId ?? "");
+        const rowDate = place?.date ?? date;
+        const receiptNumber = formatReceiptNumber(receiptSettings, counter.seq, rowDate, receiptPrefixOrClinic(branch, branches));
         lastNumber.set(branchId ?? "", receiptNumber);
 
         const amount = t.outstanding;
         const newRef = adminClinicCollection(clinicId, "ledger").doc();
-        const paymentsAfter = [...f.payments, { id: newRef.id, date, paid: amount, amount }];
+        const paymentsAfter = [...f.payments, { id: newRef.id, date: rowDate, paid: amount, amount }];
         const isFirst =
           [...paymentsAfter].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || a.id.localeCompare(b.id))[0]?.id === newRef.id;
         const text = (v: unknown) => (typeof v === "string" ? v : null);
@@ -527,7 +564,7 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
           amount,
           method: INSURER_PAYMENT_METHOD,
           description: `Insurance payment from ${procedure.payerName || "the insurer"} for ${procedure.description || "treatment"}`,
-          date,
+          date: rowDate,
           procedure,
           appliedLabFee: isFirst ? Math.min(basis.labFee, amount) : 0,
           staff,
@@ -536,6 +573,7 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
         const stored = {
           ...row,
           ...(branchId ? { branchId } : {}),
+          ...(place?.movedFromClosedDay ? { movedFromClosedDay: place.movedFromClosedDay } : {}),
           receiptNumber,
           receiptSeq: counter.seq,
         };
@@ -547,7 +585,7 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
           labFee: basis.labFee,
           commissionPct: basis.commissionPct,
         });
-        txn.update(adminClinicDoc(clinicId, "ledger", f.id), { insurerPaidAt: date });
+        txn.update(adminClinicDoc(clinicId, "ledger", f.id), { insurerPaidAt: rowDate });
         written.push({ id: newRef.id, row: stored });
         paid += amount;
       }
@@ -580,7 +618,16 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
   });
   for (const w of result.written) void afterLedgerCreate(clinicId, w.row, actor);
 
-  return NextResponse.json({ ok: true, paid: result.paid, count: result.count, receiptNumbers: result.receiptNumbers });
+  // Close the day moved a payment off a closed day: say where one went, as the single creates do.
+  // With the switch off no row carries movedFromClosedDay, so the answer is the old one.
+  const moved = result.written.find((w) => typeof w.row.movedFromClosedDay === "string");
+  return NextResponse.json({
+    ok: true,
+    paid: result.paid,
+    count: result.count,
+    receiptNumbers: result.receiptNumbers,
+    ...(moved ? { date: moved.row.date, movedFromClosedDay: moved.row.movedFromClosedDay } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -599,6 +646,13 @@ async function createEntry(args: { clinicId: string; actor: Actor; body: Record<
   });
   if (!branch.ok) return branch.response;
 
+  // Close the day: off, the date is the one sent or todayKey(), as always; on, placeNewRow's.
+  const sentDate = sentDateOf(body.date);
+  let date = sentDate || todayKey();
+  let movedFromClosedDay: string | undefined;
+  const closeDay = await readCloseDaySettings(clinicId);
+  if (closeDay.enabled) ({ date, movedFromClosedDay } = await placeNewRow(clinicId, closeDay, sentDate, branch.branchId));
+
   let row: Record<string, unknown>;
   try {
     row = buildManualEntryRow({
@@ -606,7 +660,7 @@ async function createEntry(args: { clinicId: string; actor: Actor; body: Record<
       amount: Number(body.amount),
       description: String(body.description || "").trim(),
       category: typeof body.category === "string" ? body.category : null,
-      date: /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey(),
+      date,
       method: typeof body.method === "string" ? body.method : null,
       isRecurring: body.isRecurring === true,
       actor: { uid: actor.uid, name: actor.name },
@@ -615,6 +669,7 @@ async function createEntry(args: { clinicId: string; actor: Actor; body: Record<
     return bad(e instanceof Error ? e.message : "Could not save that entry.");
   }
   if (branch.branchId) row.branchId = branch.branchId;
+  if (movedFromClosedDay) row.movedFromClosedDay = movedFromClosedDay;
 
   const ref = await adminClinicCollection(clinicId, "ledger").add({
     ...row,
@@ -628,7 +683,7 @@ async function createEntry(args: { clinicId: string; actor: Actor; body: Record<
   });
 
   void afterLedgerCreate(clinicId, row, actor);
-  return NextResponse.json({ ok: true, id: ref.id });
+  return NextResponse.json({ ok: true, id: ref.id, ...(movedFromClosedDay ? { date, movedFromClosedDay } : {}) });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -661,7 +716,14 @@ async function createReceiptEntries(args: { clinicId: string; actor: Actor; body
   });
   if (!branch.ok) return branch.response;
 
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey();
+  let date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey();
+  // Close the day: off, the date above stands; on, placeNewRow's, for every row of the receipt.
+  let movedFromClosedDay: string | undefined;
+  const closeDay = await readCloseDaySettings(clinicId);
+  if (closeDay.enabled) {
+    const sentDate = sentDateOf(body.date);
+    ({ date, movedFromClosedDay } = await placeNewRow(clinicId, closeDay, sentDate, branch.branchId));
+  }
   const method = typeof body.method === "string" ? body.method : null;
   const rows: Record<string, unknown>[] = [];
   try {
@@ -680,6 +742,7 @@ async function createReceiptEntries(args: { clinicId: string; actor: Actor; body
         actor: { uid: actor.uid, name: actor.name },
       });
       if (branch.branchId) row.branchId = branch.branchId;
+      if (movedFromClosedDay) row.movedFromClosedDay = movedFromClosedDay;
       rows.push({ ...row, receiptGroupId: receiptId, receiptPath, receiptImageUrl });
     }
   } catch (e) {
@@ -710,7 +773,7 @@ async function createReceiptEntries(args: { clinicId: string; actor: Actor; body
   });
   for (const w of written) void afterLedgerCreate(clinicId, w.row, actor);
 
-  return NextResponse.json({ ok: true, ids: written.map((w) => w.id), total });
+  return NextResponse.json({ ok: true, ids: written.map((w) => w.id), total, ...(movedFromClosedDay ? { date, movedFromClosedDay } : {}) });
 }
 
 /**
@@ -771,7 +834,11 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
   // Read before the transaction, which cannot read after it writes; only when the edit names a
   // date or an amount, the two things the lock is about.
   const pastDayLocked = patch.date !== undefined || patch.paid !== undefined ? await pastDayLockOn(clinicId, actor) : false;
-  const today = clinicToday();
+  // Close the day: read once; off, no closure is looked up below, and the lock's "today" is the
+  // clinic's calendar day as always. On, it is the money day: last night's 01:10 payment at a
+  // clinic closing at 02:00 is still today's money.
+  const closeDay = await readCloseDaySettings(clinicId);
+  const today = closeDay.enabled ? moneyTodayFor(closeDay) : clinicToday();
 
   const result = await adminDb().runTransaction(async (txn) => {
     const ref = adminClinicDoc(clinicId, "ledger", id);
@@ -806,6 +873,12 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
 
     if (update.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(update.date))) {
       throw new Error("BAD_DATE");
+    }
+
+    // A row on a closed day, or one moved onto it: only the Owner. Read here, before any write,
+    // from the row as it stands in this transaction. The closure itself is never rewritten.
+    if (closeDay.enabled && (await sitsOnClosedDay({ clinicId, actor, row: before, newDate: update.date, txn }))) {
+      throw new Error(DAY_CLOSED);
     }
 
     if (type === "payment" && refusesPastPaymentEdit({ locked: pastDayLocked, role: actor.role, today, before, patch: update })) {
@@ -1262,6 +1335,11 @@ async function deleteRow(args: { clinicId: string; actor: Actor; body: Record<st
     const locked = await sentChargeRefusal(clinicId, actor, id, body, target);
     if (locked) return locked;
   }
+  {
+    // A row on a closed day: only the Owner deletes it.
+    const closeDay = await readCloseDaySettings(clinicId);
+    if (closeDay.enabled && (await sitsOnClosedDay({ clinicId, actor, row: target }))) return dayClosedRefusal();
+  }
 
   // Everything that could be linked to this row, in either direction. Loaded outside the
   // transaction because deciding IF the delete may happen needs a query, and Firestore
@@ -1520,6 +1598,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, reason: "CASE_CLOSED", error: ORTHO_CASE_REFUNDED_MESSAGE }, { status: 409 });
       case PAST_DAY_LOCKED:
         return bad(PAST_DAY_LOCKED_MESSAGE, 403);
+      case DAY_CLOSED:
+        return dayClosedRefusal();
       default:
         reportServerError("finance/ledger failed", e, { action });
         return bad("Something went wrong saving that. Nothing was changed.", 500);

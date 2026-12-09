@@ -50,6 +50,7 @@ import {
   MoneyApiError,
   createPayment,
   deleteLedgerRow,
+  tellIfMovedToNextDay,
   updateLedgerRow,
 } from "@/lib/moneyApi";
 import { allocationMessage, allocationMessageAr, checkAllocation, overAllocation } from "@/lib/paymentAllocation";
@@ -619,7 +620,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
           return;
         }
       } else {
-        await createPayment({
+        tellIfMovedToNextDay(await createPayment({
           patientId,
           patientName,
           amount: insurerPart,
@@ -628,7 +629,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
           procedureId: item.id,
           clinicId: clinic?.id,
           ...(branchId ? { branchId } : {}),
-        });
+        }));
       }
       showToast(txt.insurerPaidOk, "success");
     } catch (err) {
@@ -695,7 +696,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
     if (!finalDescription) finalDescription = txt.payAccount;
 
     try {
-      const { id: paymentId } = await createPayment({
+      const placed = await createPayment({
         patientId,
         patientName,
         amount: payNum,
@@ -705,6 +706,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
         clinicId: clinic?.id,
         ...(branchId ? { branchId } : {}),
       });
+      const paymentId = placed.id;
 
       const wa = await sendPatientPaymentWhatsApp({ patientId, ledgerId: paymentId });
       if (wa.error) {
@@ -714,6 +716,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
       setIsDropdownOpen(false);
       setPayAmount(""); setPayNote(""); setSelectedProcedureId("");
       showToast(txt.paidSuccess, "success");
+      tellIfMovedToNextDay(placed);
       // A desk with a printer beside it: the receipt comes out as the payment is saved.
       const receiptSettings = await loadReceiptSettings();
       if (receiptSettings.autoPrintAfterPayment) void handlePrintPaymentReceipt(paymentId);

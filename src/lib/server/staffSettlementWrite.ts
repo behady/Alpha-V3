@@ -21,6 +21,8 @@ export type NewSettlement = {
   /** The expense row a payout wrote; null for a deduction. */
   ledgerId: string | null;
   branchId: string | null;
+  /** Close the day: the closed day this payout was asked for, when it was moved off it. */
+  movedFromClosedDay?: string;
   actor: { uid: string; name: string };
 };
 
@@ -35,6 +37,7 @@ export function setNewSettlement(tx: FirebaseFirestore.Transaction, ref: Firebas
     method: s.method,
     ledgerId: s.ledgerId,
     ...(s.branchId ? { branchId: s.branchId } : {}),
+    ...(s.movedFromClosedDay ? { movedFromClosedDay: s.movedFromClosedDay } : {}),
     createdAt: FieldValue.serverTimestamp(),
     createdByUid: s.actor.uid,
     createdByName: s.actor.name,

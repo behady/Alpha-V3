@@ -27,6 +27,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { recordLedgerAudit, recordMoneyChange } from "@/lib/server/ledgerAudit";
+import { cashChangeOnClosedDay, dayClosedRefusal } from "@/lib/dayCloseServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,8 @@ function bad(error: string, status = 400) {
   return NextResponse.json({ ok: false, error }, { status });
 }
 
-type LedgerRow = { id: string; type: string; procedureId: string | null; clinicalNoteId: string | null };
+/** `data` is the row as read, kept for the Close-the-day check (its date, branch and type). */
+type LedgerRow = { id: string; type: string; procedureId: string | null; clinicalNoteId: string | null; data?: Record<string, unknown> };
 
 /**
  * Everything recorded against this visit, following every link the app has ever written.
@@ -77,6 +79,7 @@ async function collectVisitRecords(clinicId: string, appointmentId: string, appo
       type: String(data.type || ""),
       procedureId: typeof data.procedureId === "string" ? data.procedureId : null,
       clinicalNoteId: typeof data.clinicalNoteId === "string" ? data.clinicalNoteId : null,
+      data,
     });
   };
 
@@ -225,6 +228,12 @@ export async function POST(request: Request) {
         },
         { status: 409 }
       );
+    }
+
+    // Close the day (only while the clinic's switch is on): a payment, income or expense of this
+    // visit on a closed day is deleted only by the Owner. Keeping the services changes no money.
+    if (servicesAction === "delete" && (await cashChangeOnClosedDay({ clinicId, actor, rows: ledgerRows.map((r) => ({ row: r.data ?? {} })) }))) {
+      return dayClosedRefusal();
     }
 
     const batch = adminDb().batch();

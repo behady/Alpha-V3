@@ -27,6 +27,7 @@ const CANNOT_MOVE_A_SHARE: Record<string, string> = {
   "src/app/api/whatsapp/send-patient-message/route.ts": "reads ledger for a receipt; writes whatsapp_logs",
   "src/lib/automation/briefing/data.ts": "reads ledger for the owner's briefing",
   "src/lib/bot/patientDossier.ts": "reads ledger for the bot's patient summary",
+  "src/lib/dayCloseServer.ts": "reads ledger for the drawer's should-be; writes day_closures and settings/dayClose",
   "src/lib/deletePolicy.ts": "decides what a delete cascades to; the delete routes that act on it audit",
   "src/lib/marketing/analysisServer.ts": "reads ledger for the marketing analysis; writes marketing_analysis and settings/ad_sources",
   "src/lib/mcp/tools.ts": "the connector may never write ledger (MCP_SERVER_ONLY_COLLECTIONS)",

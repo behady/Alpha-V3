@@ -236,6 +236,8 @@ service cloud.firestore {
         // Discount requests (W7): written by the two save doors and /api/discounts/decide only. A
         // client write here would approve its own discount, or erase the request the owner was asked.
         && sub != 'discount_requests'
+        // Close the day: written by /api/finance/day-close only, in a transaction.
+        && sub != 'day_closures'
         && sub != 'ledger' && sub != 'ledger_audit'
         && sub != 'clinical_notes' && sub != 'services'
         // Everything the recycle bin covers. A client delete on these would destroy the record
@@ -398,7 +400,9 @@ service cloud.firestore {
       // enforced above. Gating reads would also break the app in a hundred quiet places, since
       // the appointments screen reads patients, the ledger reads patients, and so on.
       match /{subcollection}/{document=**} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        // day_closures is read through /api/finance/day-close only (see its block below); rules OR
+        // together, so it has to be held out of this read as well as out of memberMayWrite.
+        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && subcollection != 'day_closures');
         allow create: if isSuperAdmin()
           || (memberMayWrite(clinicId, subcollection) && holdsPermission(clinicId, permCreate(subcollection)));
         allow update: if isSuperAdmin()
@@ -464,7 +468,10 @@ service cloud.firestore {
 
       match /settings/{docId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
-        allow write: if isSuperAdmin() || (isClinicAdmin(clinicId) && isClinicActive(clinicId));
+        // settings/dayClose (the Close the day switch) is the Owner's alone, so it is written only
+        // by /api/finance/day-close, which checks for the Owner. Left here, an Admin could turn it
+        // on or off from the browser.
+        allow write: if isSuperAdmin() || (isClinicAdmin(clinicId) && isClinicActive(clinicId) && docId != 'dayClose');
       }
 
       /**
@@ -651,6 +658,14 @@ service cloud.firestore {
       match /ortho_plans/{planId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow write: if false;
+      }
+
+      // Close the day: one closure per day per branch, the drawer's count and who closed it. Read
+      // and written only by /api/finance/day-close on the Admin SDK — a browser write would close
+      // or reopen a day around the Owner-only reopen and the "already closed" transaction. Held out
+      // of memberMayWrite and of the general read above, or this deny would do nothing.
+      match /day_closures/{closureId} {
+        allow read, write: if false;
       }
 
       // Clinical records. A note and its charge are written together in one transaction, and the

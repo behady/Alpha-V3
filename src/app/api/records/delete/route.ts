@@ -6,6 +6,7 @@ import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { reportServerError } from "@/lib/server/reportError";
 import { recordLedgerAuditBatch } from "@/lib/server/ledgerAudit";
+import { cashChangeOnClosedDay, dayClosedRefusal } from "@/lib/dayCloseServer";
 import {
   MAX_ACTION_BYTES,
   MAX_ITEMS_PER_ACTION,
@@ -223,6 +224,14 @@ export async function POST(request: Request) {
           return [{ ...targets[i], ref: snap.ref, data, updateTime: snap.updateTime }];
         }),
       );
+    }
+
+    // Close the day (only while the clinic's switch is on): a payment, income or expense on a closed
+    // day leaves the books with its patient or approval only by the Owner's hand. Asked before the
+    // "this also moves…" question, so nobody says yes to a delete that is then refused.
+    const binnedRows = [...childrenOf.values()].flatMap((c) => (Array.isArray(c) ? c : [])).filter((c) => c.collection === "ledger");
+    if (binnedRows.length > 0 && (await cashChangeOnClosedDay({ clinicId, actor: { role: auth.role }, rows: binnedRows.map((c) => ({ row: c.data })) }))) {
+      return dayClosedRefusal();
     }
 
     // What the patients' files hold: who may move them, and — before anything moves — what will go.

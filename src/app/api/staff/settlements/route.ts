@@ -12,6 +12,11 @@ import { reportServerError } from "@/lib/server/reportError";
  * change to that row, and the ledger route refuses to touch such a row on its own (`settlementId`),
  * so the two can never disagree. A deduction moves no cash and writes nothing on the ledger.
  *
+ * Close the day (lib/dayCloseServer.ts, only while the clinic's switch is on): a payout's Salary row is
+ * cash leaving the drawer, so a new payout dated on a closed day moves to the next open day (the
+ * payout with it), and editing or deleting one whose row sits on a closed day is the Owner's alone.
+ * A deduction moves no cash and is never held back.
+ *
  * After every write the dentist's rows are restamped with what is now paid on each
  * (`lib/server/staffSettlementSync.ts`), so the Finance page can read paid and pending off a row.
  */
@@ -28,6 +33,8 @@ import { logActivityServer } from "@/lib/server/systemLog";
 import { isSettlementKind, SETTLEMENTS_COLLECTION } from "@/lib/staffSettlement";
 import { restampStaffSettlements } from "@/lib/server/staffSettlementSync";
 import { setNewSettlement } from "@/lib/server/staffSettlementWrite";
+import { DAY_CLOSED } from "@/lib/dayClose";
+import { dayClosedRefusal, placeNewRow, readCloseDaySettings, sitsOnClosedDay } from "@/lib/dayCloseServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -114,6 +121,7 @@ export async function POST(request: Request) {
     const message = e instanceof Error ? e.message : "";
     if (message === "NOT_FOUND") return bad("That entry no longer exists. Refresh and try again.", 404);
     if (message === "AUTO_DAILY") return bad(AUTO_DAILY_MESSAGE, 409);
+    if (message === DAY_CLOSED) return dayClosedRefusal();
     reportServerError("staff/settlements failed", e, { action });
     return bad("Something went wrong saving that. Nothing was changed.", 500);
   }
@@ -129,7 +137,7 @@ async function create(args: { clinicId: string; actor: Actor; body: Record<strin
   const staffId = String(body.staffId || "").trim();
   const kind = body.kind;
   const amount = readAmount(body.amount);
-  const date = String(body.date || "");
+  let date = String(body.date || "");
   const note = String(body.note || "").trim().slice(0, 500);
   const method = readMethod(body.method);
   if (!staffId) return bad("Which staff member?");
@@ -144,6 +152,15 @@ async function create(args: { clinicId: string; actor: Actor; body: Record<strin
   const staffSnap = await adminClinicDoc(clinicId, "staff", staffId).get();
   if (!staffSnap.exists) return bad("That staff member no longer exists.", 404);
   const staffName = String(staffSnap.get("name") || "").trim() || "Staff";
+
+  // Close the day: off, the date sent stands, as always. On, a payout (cash out of the drawer)
+  // lands on the money day / next open day for its branch, and the payout keeps the same date.
+  let movedFromClosedDay: string | undefined;
+  if (kind === "payout") {
+    const closeDay = await readCloseDaySettings(clinicId);
+    if (closeDay.enabled) ({ date, movedFromClosedDay } = await placeNewRow(clinicId, closeDay, date, branch.branchId));
+  }
+  const moved = movedFromClosedDay ? { movedFromClosedDay } : {};
 
   const settlementRef = adminClinicCollection(clinicId, SETTLEMENTS_COLLECTION).doc();
   const ledgerRef = kind === "payout" ? adminClinicCollection(clinicId, "ledger").doc() : null;
@@ -161,13 +178,14 @@ async function create(args: { clinicId: string; actor: Actor; body: Record<strin
       ledgerId: ledgerRef?.id ?? null,
       branchId: branch.branchId,
       actor,
+      ...moved,
     });
-    if (ledgerRef && row) tx.set(ledgerRef, { ...row, createdAt: FieldValue.serverTimestamp() });
+    if (ledgerRef && row) tx.set(ledgerRef, { ...row, ...moved, createdAt: FieldValue.serverTimestamp() });
   });
 
   if (ledgerRef && row) {
     await recordMoneyChange({
-      entry: { clinicId, action: "create", collection: "ledger", documentId: ledgerRef.id, after: row, actor, via: "staff/settlements:create" },
+      entry: { clinicId, action: "create", collection: "ledger", documentId: ledgerRef.id, after: { ...row, ...moved }, actor, via: "staff/settlements:create" },
       action: "Staff Paid",
       details: `${amount} EGP paid to ${staffName} on ${date}`,
     });
@@ -175,7 +193,7 @@ async function create(args: { clinicId: string; actor: Actor; body: Record<strin
     await logActivityServer({ clinicId, user: actor, action: "Staff Deduction Recorded", details: `${amount} EGP held from ${staffName} on ${date}${note ? ` — ${note}` : ""}`, severity: "MEDIUM", module: "finance" });
   }
   await restamp(clinicId, staffId);
-  return NextResponse.json({ ok: true, id: settlementRef.id, ledgerId: ledgerRef?.id ?? null });
+  return NextResponse.json({ ok: true, id: settlementRef.id, ledgerId: ledgerRef?.id ?? null, ...(movedFromClosedDay ? { date, movedFromClosedDay } : {}) });
 }
 
 async function update(args: { clinicId: string; actor: Actor; body: Record<string, unknown> }) {
@@ -196,6 +214,7 @@ async function update(args: { clinicId: string; actor: Actor; body: Record<strin
   if (body.method !== undefined) patch.method = readMethod(body.method);
   if (Object.keys(patch).length === 0) return bad("Nothing to change.");
 
+  const closeDay = await readCloseDaySettings(clinicId);
   const ref = adminClinicDoc(clinicId, SETTLEMENTS_COLLECTION, id);
   const outcome = await adminDb().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -205,6 +224,10 @@ async function update(args: { clinicId: string; actor: Actor; body: Record<strin
     const ledgerId = typeof before.ledgerId === "string" ? before.ledgerId : "";
     const ledgerRef = ledgerId ? adminClinicDoc(clinicId, "ledger", ledgerId) : null;
     const ledgerSnap = ledgerRef ? await tx.get(ledgerRef) : null;
+    // Close the day: the payout's row on a closed day, or moved onto one, is the Owner's alone.
+    if (closeDay.enabled && ledgerSnap?.exists && (await sitsOnClosedDay({ clinicId, actor, row: ledgerSnap.data() || {}, newDate: patch.date, txn: tx }))) {
+      throw new Error(DAY_CLOSED);
+    }
 
     tx.update(ref, { ...patch, updatedAt: FieldValue.serverTimestamp(), updatedByUid: actor.uid, updatedByName: actor.name });
     let ledgerBefore: Record<string, unknown> | null = null;
@@ -241,6 +264,7 @@ async function remove(args: { clinicId: string; actor: Actor; body: Record<strin
   const id = String(body.id || "").trim();
   if (!id) return bad("Which entry?");
 
+  const closeDay = await readCloseDaySettings(clinicId);
   const ref = adminClinicDoc(clinicId, SETTLEMENTS_COLLECTION, id);
   const outcome = await adminDb().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -250,6 +274,10 @@ async function remove(args: { clinicId: string; actor: Actor; body: Record<strin
     const ledgerId = typeof before.ledgerId === "string" ? before.ledgerId : "";
     const ledgerRef = ledgerId ? adminClinicDoc(clinicId, "ledger", ledgerId) : null;
     const ledgerSnap = ledgerRef ? await tx.get(ledgerRef) : null;
+    // Close the day: taking back a payout whose row sits on a closed day is the Owner's alone.
+    if (closeDay.enabled && ledgerSnap?.exists && (await sitsOnClosedDay({ clinicId, actor, row: ledgerSnap.data() || {}, txn: tx }))) {
+      throw new Error(DAY_CLOSED);
+    }
     tx.delete(ref);
     let ledgerBefore: Record<string, unknown> | null = null;
     if (ledgerRef && ledgerSnap?.exists) {

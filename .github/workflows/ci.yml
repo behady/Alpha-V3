@@ -162,6 +162,8 @@ jobs:
         run: npm run --silent test:daily-finance-report
       - name: Past-day payment lock
         run: npm run --silent test:past-day-lock
+      - name: Close the day (rules, moved rows, owner edits)
+        run: npm run --silent test:day-close
       - name: Money on account offered to treatments
         run: npm run --silent test:credit-suggestions
       - name: Finance Excel report and payment method words
@@ -205,6 +207,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:branch-money-routes"
       - name: Ortho case routes (real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-route"
+      - name: Close the day route (close, reopen, writers respect a closed day, real handlers on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:day-close-route"
       - name: Teeth on an insurance approval's treatment reach the approval and the monthly sheet
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:approval-teeth-route"
       - name: Per-service done dates on an insurance approval (finish month, sent lock, delete a service)

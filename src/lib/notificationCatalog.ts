@@ -736,6 +736,22 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     push: false,
     timings: [{ key: "days", kind: "days", en: "Older than", ar: "أقدم من", fallback: 1, min: 0, max: 365 }],
   },
+  // Close the day (raised by lib/dayCloseServer after a close). Only clinics that switched Close
+  // the day on can raise it, so no live clinic hears it until its owner turns that on.
+  {
+    id: "dayClosed",
+    group: "money",
+    waReady: true,
+    en: "The day was closed and the cash counted",
+    ar: "اليوم اتقفل والدرج اتعد",
+    whenEn: "When the desk closes a branch's day: what was counted, what it should be, the difference and its reason, Card and InstaPay, who closed it and when.",
+    whenAr: "لما الاستقبال يقفل يوم فرع: اللي اتعد، المفروض كام، الفرق وسببه، الفيزا وإنستاباي، ومين قفل وإمتى.",
+    roles: ["Owner"],
+    rolesMax: ["Owner", "Admin"],
+    bell: true,
+    push: true,
+    whatsapp: true,
+  },
   {
     id: "eveningDigest",
     group: "reports",

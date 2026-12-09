@@ -16,7 +16,8 @@ import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { checkAllocation, allocationMessage, allocationMessageAr } from "@/lib/paymentAllocation";
 import {
-  MoneyApiError, createPayment, createProcedure, deleteProcedure, tellDiscountRequested, updateLedgerRow,
+  MoneyApiError, createPayment, createProcedure, deleteProcedure, tellDiscountRequested, tellIfMovedToNextDay, updateLedgerRow,
+  type PlacedOn,
 } from "@/lib/moneyApi";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
@@ -709,9 +710,11 @@ export default function AppointmentMoneyTab({
     const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().split("T")[0];
     let taken = 0;
     let lastPaymentId: string | null = null;
+    /** Said once for the sitting, however many rows went to tomorrow's sheet. */
+    let moved: PlacedOn | null = null;
     try {
       for (const row of rows) {
-        const { id: paymentId } = await createPayment({
+        const placed = await createPayment({
           patientId: appointment.patientId,
           patientName: appointment.patientName,
           amount: row.amount,
@@ -721,6 +724,8 @@ export default function AppointmentMoneyTab({
           date: localDate,
           ...(branchId ? { branchId } : {}),
         });
+        const paymentId = placed.id;
+        if (placed.movedFromClosedDay) moved = placed;
         taken = money(taken + row.amount);
         lastPaymentId = paymentId;
 
@@ -736,6 +741,7 @@ export default function AppointmentMoneyTab({
         isAr ? `اتسجل ${taken.toLocaleString()} ج.م` : `Recorded ${taken.toLocaleString()} EGP`,
         "success"
       );
+      tellIfMovedToNextDay(moved);
       // One print for the sitting: "all owed" can create several rows, and a receipt per row would
       // open the print dialog that many times over. The last row's receipt is the one handed over.
       if (lastPaymentId) {

@@ -17,6 +17,7 @@ import { applyProcedureSync, readProcedurePayments, stampPaymentsDentist, type P
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
 import { restampStaffSettlementsFor } from "@/lib/server/staffSettlementSync";
 import { afterLedgerCreate } from "@/lib/alerts/moneyAlerts";
+import { placeNewRow, readCloseDaySettings } from "@/lib/dayCloseServer";
 import { normalizeToE164AssumingCountry } from "@/lib/phoneNumber";
 import { phoneIndexFields } from "@/lib/patientPhone";
 import { writeInsurance } from "@/lib/patientInsurance";
@@ -1371,6 +1372,16 @@ export async function PATCH(req: Request) {
       branchEntry = branch.branch;
       allBranches = branch.branches;
     }
+    // Close the day (only while the clinic's switch is on): a payment taken here is dated today, so
+    // it lands on the money day, or on the next open day when that day is closed for its branch.
+    // Off, `placed` stays null and the date is today on the clinic's clock, exactly as before.
+    let placed: { date: string; movedFromClosedDay?: string } | null = null;
+    if (paying) {
+      const closeDay = await readCloseDaySettings(clinicId);
+      if (closeDay.enabled) placed = await placeNewRow(clinicId, closeDay, "", branchId);
+    }
+    const moved = placed?.movedFromClosedDay ? { movedFromClosedDay: placed.movedFromClosedDay } : {};
+    const movedAnswer = placed?.movedFromClosedDay ? { date: placed.date, movedFromClosedDay: placed.movedFromClosedDay } : {};
     type Collected = { ledgerId: string; amount: number; row: Record<string, unknown> };
     type PatchOutcome =
       | { kind: "no_claim" }
@@ -1736,7 +1747,7 @@ export async function PATCH(req: Request) {
         // patient's share in cash, or the insurer's approved amount by "Insurance". Neither carries
         // commission: by the owner's rule the dentist's share was earned when the line was
         // assigned, on the approved amount, and lives on the row and the Insurance tab.
-        const date = ymdInTimeZone(clinicTimeZone());
+        const date = placed?.date ?? ymdInTimeZone(clinicTimeZone());
         const payer = findPayer(parsePayers(payersSnap?.data()), claim.payerId);
         const payerName = payer?.name ?? claim.payerId;
         const receiptSettings = normalizeReceiptSettings(receiptSettingsSnap?.exists ? receiptSettingsSnap.data() : null);
@@ -1771,6 +1782,7 @@ export async function PATCH(req: Request) {
             receiptSeq: seq,
             claimId,
             approvalNumber: claim.approvalNumber,
+            ...moved,
           };
           tx.set(ref, { ...stripUndefined(full), createdAt: FieldValue.serverTimestamp() });
           const siblings = siblingsByRow.get(p.ledgerId) ?? [];
@@ -1791,7 +1803,7 @@ export async function PATCH(req: Request) {
         // A claim saved before treatment rows existed: the share still lands in the books, as
         // clinic income filed under its own category.
         const amount = claim.totals.patientShare;
-        const date = ymdInTimeZone(clinicTimeZone());
+        const date = placed?.date ?? ymdInTimeZone(clinicTimeZone());
         const payer = findPayer(parsePayers(payersSnap?.data()), claim.payerId);
         const row = buildManualEntryRow({
           type: "income",
@@ -1803,6 +1815,7 @@ export async function PATCH(req: Request) {
           actor: { uid: authz.uid, name: authz.name },
         });
         if (branchId) row.branchId = branchId;
+        Object.assign(row, moved);
         const ledgerRef = adminClinicCollection(clinicId, "ledger").doc();
         collected = { ledgerId: ledgerRef.id, amount, row };
         update.shareCollected = { ledgerId: ledgerRef.id, amount, date };
@@ -1900,7 +1913,7 @@ export async function PATCH(req: Request) {
         ),
       );
       for (const p of result.payments) void afterLedgerCreate(clinicId, p.row, actor);
-      return NextResponse.json({ ok: true, payments: result.payments.map((p) => p.id) });
+      return NextResponse.json({ ok: true, payments: result.payments.map((p) => p.id), ...movedAnswer });
     }
     if (result.collected) {
       // The same trail a manual income row leaves: the money audit, the activity log, the owner's alerts.
@@ -1911,7 +1924,7 @@ export async function PATCH(req: Request) {
         details: `INCOME ${c.amount} EGP - ${String(c.row.description)}`,
       }).catch((err) => reportServerError("Insurance share audit failed:", err));
       void afterLedgerCreate(clinicId, c.row, actor);
-      return NextResponse.json({ ok: true, shareCollected: { ledgerId: c.ledgerId, amount: c.amount } });
+      return NextResponse.json({ ok: true, shareCollected: { ledgerId: c.ledgerId, amount: c.amount }, ...movedAnswer });
     }
     return NextResponse.json({ ok: true });
   } catch (error) {

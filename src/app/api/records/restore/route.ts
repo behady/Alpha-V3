@@ -7,6 +7,8 @@ import { COLLECTION_WRITE_PERMISSIONS, isFullAccessRole } from "@/lib/permission
 import { logActivityServer } from "@/lib/server/systemLog";
 import { reportServerError } from "@/lib/server/reportError";
 import { recordLedgerAuditBatch } from "@/lib/server/ledgerAudit";
+import { DAY_CLOSED, DAY_CLOSED_MESSAGE } from "@/lib/dayClose";
+import { cashChangeOnClosedDay } from "@/lib/dayCloseServer";
 import {
   cascadeCollectionsFor,
   cascadeCounts,
@@ -189,6 +191,13 @@ export async function POST(request: Request) {
       if (occupied) {
         const name = String(occupied.entry.label || "") || labelFor(occupied.collection, occupied.snapshot ?? {});
         return { ok: false as const, status: 409, error: `"${name}", deleted with this one, already exists again. Compare the two and merge by hand.`, reason: "TARGET_OCCUPIED" };
+      }
+
+      // Close the day (only while the clinic's switch is on): money comes back onto a closed day
+      // only by the Owner's hand. Read here, before any write, from the saved copies.
+      const restoredCash = childReads.filter((c) => c.collection === "ledger").map((c) => ({ row: c.snapshot as Record<string, unknown> }));
+      if (restoredCash.length > 0 && (await cashChangeOnClosedDay({ clinicId, actor: { role: auth.role }, rows: restoredCash, txn: tx }))) {
+        return { ok: false as const, status: 403, error: DAY_CLOSED_MESSAGE, reason: DAY_CLOSED };
       }
 
       const verdict = checkRestorable({

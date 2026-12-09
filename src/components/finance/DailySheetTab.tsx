@@ -7,15 +7,34 @@
  *
  * The period is the page's (Daily / Monthly / Range), and the rows are the page's, already narrowed
  * to the branch on screen; the figures come from `dailySheet`, so the screen and the file agree.
+ *
+ * Close the day sits at the top: the Owner's switch and closing time, and — while the switch is
+ * on — the day's Close button or its "Day closed" line. With the switch off, nobody but the Owner
+ * sees anything of it.
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { FileSpreadsheet, Loader2 } from "lucide-react";
+import { onSnapshot } from "firebase/firestore";
+import { CheckCircle2, FileSpreadsheet, Loader2, Lock, LockOpen } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
+import { useClinic } from "@/context/ClinicContext";
+import Protect from "@/components/Protect";
 import InsurerBadge from "@/components/shared/InsurerBadge";
+import CloseDayDialog, { closeDayErrorWords } from "@/components/finance/CloseDayDialog";
 import { dailySheet, sheetDay, sheetMethodLabel, type SheetLedgerRow, type SheetLine } from "@/lib/dailySheet";
+import { getClinicDoc } from "@/lib/db-utils";
+import { clinicTimeZone, localYmd } from "@/lib/clinicDate";
+import { isOwnerRole } from "@/lib/permissions";
+import { dayToOffer, previousDay } from "@/lib/dayClose";
+import { closeDayLabel } from "@/lib/dayCloseText";
+import {
+  dayCloseStatus,
+  reopenTheDay,
+  saveDayCloseSettings,
+  type DayCloseStatus,
+} from "@/lib/moneyApi";
 
 type PayerLite = { id: string; name: string; nameAr?: string };
 
@@ -26,6 +45,10 @@ export default function DailySheetTab({
   end,
   payers,
   branchName,
+  branchId,
+  needsBranch,
+  singleDay,
+  onShowDay,
 }: {
   /** The period's treatment charges and cash rows, on the branch on screen. */
   rows: readonly SheetLedgerRow[];
@@ -37,6 +60,14 @@ export default function DailySheetTab({
   payers: readonly PayerLite[];
   /** The branch on screen, when there is one, for the file's heading. */
   branchName?: string;
+  /** The branch on screen's id; "" with no branches or under All branches. */
+  branchId: string;
+  /** The clinic has branches and All branches is on screen: a day is closed per branch. */
+  needsBranch: boolean;
+  /** The one day on screen (Daily view), yyyy-mm-dd; null for a month or a range. */
+  singleDay: string | null;
+  /** Put the page on this day (Daily view). */
+  onShowDay: (day: string) => void;
 }) {
   const { language } = useLanguage();
   const { showToast } = useUI();
@@ -100,6 +131,7 @@ export default function DailySheetTab({
 
   return (
     <div className="flex flex-col gap-4 xl:gap-6 flex-1">
+      <CloseDayPanel ar={ar} branchId={branchId} branchName={branchName} needsBranch={needsBranch} singleDay={singleDay} onShowDay={onShowDay} />
       <div className="rounded-2xl xl:rounded-3xl bg-ink-slab text-white p-5 xl:p-7 shadow-xl shadow-slate-900/20">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -256,5 +288,421 @@ function FileCell({ names, ar }: { names: string[]; ar: boolean }) {
         </span>
       ))}
     </span>
+  );
+}
+
+// --- Close the day ------------------------------------------------------------------------------
+
+/** `changedAtMs`: when the switch was last saved (turned on), for dayToOffer. */
+type CloseDaySettings = { enabled: boolean; closingTime: string; changedAtMs?: number };
+
+function hhmm(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The closing times the server accepts — every quarter hour of the day (96) — from midnight:
+ * 12:00 AM, 12:15 AM … 12:00 PM (noon) … 11:45 PM.
+ */
+const CLOSING_TIMES: string[] = (() => {
+  const list: string[] = [];
+  for (let m = 0; m < 24 * 60; m += 15) list.push(hhmm(m));
+  return list;
+})();
+
+/** "02:00" → "2:00 AM" / "2:00 ص"; midnight and noon say so. */
+function closingTimeLabel(time: string, ar: boolean): string {
+  const [h, m] = time.split(":").map(Number);
+  const clock = `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")}`;
+  if (time === "00:00") return ar ? "12:00 ص (نص الليل)" : "12:00 AM (midnight)";
+  if (time === "12:00") return ar ? "12:00 م (الظهر)" : "12:00 PM (noon)";
+  return ar ? `${clock} ${h >= 12 ? "م" : "ص"}` : `${clock} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+/** yyyy-mm-dd, one calendar day later. */
+function nextDay(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const at = new Date(Date.UTC(y, m - 1, d, 12));
+  at.setUTCDate(at.getUTCDate() + 1);
+  return at.toISOString().slice(0, 10);
+}
+
+/** "Tuesday 9 December" / "الثلاثاء ٩ ديسمبر". */
+function dayLabel(ymd: string, ar: boolean): string {
+  return new Intl.DateTimeFormat(ar ? "ar-EG" : "en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(
+    new Date(`${ymd}T12:00:00Z`),
+  );
+}
+
+/** "9:42 PM" in the clinic's own zone. */
+function clockAt(ms: number, ar: boolean): string {
+  return new Intl.DateTimeFormat(ar ? "ar-EG" : "en-US", { hour: "numeric", minute: "2-digit", timeZone: clinicTimeZone() }).format(new Date(ms));
+}
+
+const TRY_AGAIN = { en: "Something went wrong. Try again.", ar: "حصلت مشكلة. جرّب تاني." };
+const COULD_NOT_OPEN = { en: "Could not open Close the day. Try again.", ar: "مقدرناش نفتح القفل. جرّب تاني." };
+
+function CloseDayPanel({
+  ar,
+  branchId,
+  branchName,
+  needsBranch,
+  singleDay,
+  onShowDay,
+}: {
+  ar: boolean;
+  branchId: string;
+  branchName?: string;
+  needsBranch: boolean;
+  singleDay: string | null;
+  onShowDay: (day: string) => void;
+}) {
+  const { role } = useClinic();
+  const { showToast, confirm } = useUI();
+  const owner = isOwnerRole(role);
+
+  // The switch, live: anyone in the clinic may read it; only the route writes it.
+  const [settings, setSettings] = useState<CloseDaySettings | null>(null);
+  useEffect(() => {
+    try {
+      return onSnapshot(
+        getClinicDoc("settings", "dayClose"),
+        (snap) => {
+          const data = snap.exists() ? snap.data() : {};
+          setSettings({
+            enabled: data.enabled === true,
+            closingTime: typeof data.closingTime === "string" ? data.closingTime : "00:00",
+            ...(typeof data.changedAtMs === "number" ? { changedAtMs: data.changedAtMs } : {}),
+          });
+        },
+        () => setSettings({ enabled: false, closingTime: "00:00" }),
+      );
+    } catch {
+      return undefined;
+    }
+  }, []);
+
+  const enabled = settings?.enabled === true;
+  const closingTime = settings?.closingTime ?? "00:00";
+  const [saving, setSaving] = useState(false);
+  /** The switch: turning it on is a clinic-wide change, so the Owner says yes once; off needs no ask. */
+  const toggle = async () => {
+    if (!enabled) {
+      const yes = await confirm(
+        ar
+          ? "تشغّل قفل اليوم للعيادة كلها؟ الفلوس اللي بعد ميعاد القفل هتتحسب على اليوم اللي بعده."
+          : "Turn on Close the day for the whole clinic? Payments after the closing time will count for the next day.",
+        { title: ar ? "تشغيل قفل اليوم" : "Turn on Close the day", confirmLabel: ar ? "شغّله" : "Turn on" },
+      );
+      if (!yes) return;
+    }
+    await save(!enabled, closingTime);
+  };
+  const save = async (nextEnabled: boolean, nextTime: string) => {
+    setSaving(true);
+    try {
+      const saved = await saveDayCloseSettings(nextEnabled, nextTime);
+      // The live listener brings changedAtMs; until it does, the switch was just saved now.
+      setSettings({ ...saved, changedAtMs: Date.now() });
+      showToast(ar ? "اتحفظ" : "Saved", "success");
+    } catch (e) {
+      showToast(closeDayErrorWords(e, ar, TRY_AGAIN), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // The day on screen, and the clinic's money day now ("today" for closing).
+  const switchedOnAtMs = settings?.changedAtMs ?? null;
+  const key = enabled && singleDay && !needsBranch ? `${singleDay}|${branchId}|${closingTime}|${switchedOnAtMs ?? ""}` : "";
+  const [tick, setTick] = useState(0);
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
+  /** `today` is the money day now; `offer` the day the Close button is for (dayToOffer). */
+  const [state, setState] = useState<{ key: string; today: string; offer: string; status: DayCloseStatus } | null>(null);
+  const [failedKey, setFailedKey] = useState("");
+  useEffect(() => {
+    if (!key || !singleDay) return;
+    let alive = true;
+    (async () => {
+      try {
+        const now = await dayCloseStatus(branchId);
+        // The money day before today: still open, it is the one to close first.
+        const prev = previousDay(now.date);
+        const prevAsked = dayCloseStatus(branchId, prev);
+        const shownAsked = singleDay === now.date ? Promise.resolve(now) : singleDay === prev ? prevAsked : dayCloseStatus(branchId, singleDay);
+        const [before, shown] = await Promise.all([prevAsked, shownAsked]);
+        const offer = dayToOffer({
+          moneyToday: now.date,
+          previousClosed: before.closure?.status === "closed",
+          switchedOnAtMs,
+          timeZone: clinicTimeZone(),
+          closingTime: now.closingTime,
+        });
+        if (alive) setState({ key, today: now.date, offer, status: shown });
+      } catch {
+        if (alive) setFailedKey(key);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [key, branchId, singleDay, tick, switchedOnAtMs]);
+  const current = state && state.key === key ? state : null;
+
+  // The sheet opens on the day to close: the money day before today while it is still open (the
+  // closing time passed before anyone counted, or nobody closed it), else the money day — a
+  // late-night clinic at 1 AM is still on last night's sheet.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!current || jumped.current || !singleDay) return;
+    jumped.current = true;
+    if (singleDay === localYmd() && current.offer !== singleDay) onShowDay(current.offer);
+  }, [current, singleDay, onShowDay]);
+
+  const [dialog, setDialog] = useState<DayCloseStatus | null>(null);
+  const [opening, setOpening] = useState(false);
+  const openDialog = async () => {
+    if (!singleDay) return;
+    setOpening(true);
+    try {
+      // Fresh numbers for the count, not the ones read when the tab opened.
+      const fresh = await dayCloseStatus(branchId, singleDay);
+      if (fresh.closure?.status === "closed") {
+        showToast(ar ? "اليوم ده اتقفل خلاص." : "This day is already closed.", "info");
+        refresh();
+      } else {
+        setDialog(fresh);
+      }
+    } catch (e) {
+      showToast(closeDayErrorWords(e, ar, COULD_NOT_OPEN), "error");
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const reopen = async (date: string) => {
+    const yes = await confirm(
+      ar
+        ? "تفتح اليوم ده تاني؟ الفريق هيقدر يعدّل فلوسه، وتقدر تقفله تاني بعدين."
+        : "Reopen this day? The team can change its money again, and you can close it again later.",
+      { title: ar ? "فتح اليوم تاني" : "Reopen the day", confirmLabel: ar ? "افتحه" : "Reopen" },
+    );
+    if (!yes) return;
+    try {
+      await reopenTheDay(branchId, date);
+      showToast(ar ? "اليوم اتفتح تاني" : "Day reopened", "success");
+      refresh();
+    } catch (e) {
+      showToast(closeDayErrorWords(e, ar, TRY_AGAIN), "error");
+    }
+  };
+
+  if (!settings) return null;
+  // Switch off: nothing at all, except the Owner's switch.
+  if (!owner && !enabled) return null;
+
+  const fmt = (v: number) => v.toLocaleString(ar ? "ar-EG" : "en-US", { maximumFractionDigits: 2 });
+  const grey = "text-sm font-medium text-ink-muted";
+  const quiet =
+    "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-ink hover:bg-surface-subtle transition-colors";
+
+  const dayBlock = () => {
+    if (needsBranch) return <p className={grey}>{ar ? "اختار فرع عشان تقفل يومه. كل فرع بيقفل يومه لوحده." : "Choose a branch to close its day. Each branch closes its own day."}</p>;
+    if (!singleDay) return <p className={grey}>{ar ? "اختار يوم واحد (يومي) عشان تقفله." : "Pick one day (Daily) to close it."}</p>;
+    if (!current) {
+      if (failedKey === key) {
+        return (
+          <p className={grey}>
+            {ar ? "مقدرناش نعرف اليوم ده مقفول ولا لأ." : "Could not check whether this day is closed."}{" "}
+            <button type="button" onClick={refresh} className="font-bold text-ink underline underline-offset-2">
+              {ar ? "جرّب تاني" : "Try again"}
+            </button>
+          </p>
+        );
+      }
+      return <Loader2 size={20} className="animate-spin text-ink-muted" />;
+    }
+    const { status, today, offer } = current;
+    const closure = status.closure;
+    const isToday = status.date === today;
+    const label = closeDayLabel(status.date, ar);
+
+    if (closure && closure.status === "closed") {
+      const diff = closure.difference;
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-base font-bold text-emerald-800">
+              <CheckCircle2 size={20} className="shrink-0" />
+              {ar
+                ? `اليوم اتقفل الساعة ${clockAt(closure.closedAtMs, ar)} — ${closure.closedByName}`
+                : `Day closed at ${clockAt(closure.closedAtMs, ar)} by ${closure.closedByName}`}
+            </p>
+            <p className={`mt-1 ${grey}`}>
+              {ar ? "اتعدّ" : "Counted"} <span className="font-figure font-bold text-ink">{fmt(closure.countedCash)}</span>
+              {" · "}
+              {ar ? "المفروض" : "Should be"} <span className="font-figure font-bold text-ink">{fmt(closure.expectedCash)}</span>
+              {diff !== 0 && (
+                <>
+                  {" · "}
+                  <span className={diff < 0 ? "font-bold text-red-700" : "font-bold text-amber-800"}>
+                    {diff < 0 ? (ar ? `ناقص ${fmt(-diff)} ج.م` : `Short ${fmt(-diff)} EGP`) : ar ? `زيادة ${fmt(diff)} ج.م` : `Over ${fmt(diff)} EGP`}
+                  </span>
+                  {closure.reason ? ` — ${closure.reason}` : ""}
+                </>
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {isToday && (
+              <button type="button" onClick={() => onShowDay(nextDay(status.date))} className={quiet}>
+                {ar ? "يومية بكرة" : "Tomorrow's sheet"}
+              </button>
+            )}
+            {owner && (
+              <button type="button" onClick={() => void reopen(status.date)} className={quiet}>
+                <LockOpen size={16} />
+                {ar ? "افتح اليوم تاني" : "Reopen"}
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (status.date > today) {
+      return <p className={grey}>{ar ? "اليوم ده لسه مجاش. بيتقفل في آخره." : "This day has not come yet. It is closed at its end."}</p>;
+    }
+
+    // Today, or an earlier day that was never closed: both can be counted and closed.
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-base font-bold text-ink">
+            {isToday ? (ar ? "النهارده لسه مفتوح" : "Today is still open") : ar ? `يوم ${label} لسه مفتوح` : `${label} is still open`}
+          </p>
+          <p className={`mt-1 ${grey}`}>
+            {isToday
+              ? ar
+                ? "في آخر اليوم، عدّ الدرج واقفل اليوم."
+                : "At the end of the day, count the drawer and close the day."
+              : ar
+              ? "عدّ درج اليوم ده واقفله."
+              : "Count the drawer for that day and close it."}
+          </p>
+          {isToday && offer !== today && (
+            <p className={`mt-1 ${grey}`}>
+              {ar ? `يوم ${closeDayLabel(offer, ar)} لسه ماتقفلش.` : `${closeDayLabel(offer, ar)} was not closed yet.`}{" "}
+              <button type="button" onClick={() => onShowDay(offer)} className="font-bold text-ink underline underline-offset-2">
+                {ar ? "افتح يوميته" : "Open its sheet"}
+              </button>
+            </p>
+          )}
+          {closure?.status === "reopened" && closure.reopenedByName && (
+            <p className={`mt-1 text-xs ${grey}`}>
+              {ar ? `اتفتح تاني — ${closure.reopenedByName}` : `Reopened by ${closure.reopenedByName}`}
+            </p>
+          )}
+        </div>
+        <Protect permission="finance.add">
+          <button
+            type="button"
+            onClick={() => void openDialog()}
+            disabled={opening}
+            className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-accent px-6 py-3 text-base font-black text-ink-on-accent shadow-md hover:bg-accent-strong disabled:opacity-50 transition-colors"
+          >
+            {opening ? <Loader2 size={18} className="animate-spin" /> : <Lock size={18} />}
+            {isToday ? (ar ? "اقفل اليوم" : "Close the day") : ar ? `اقفل يوم ${label}` : `Close ${label}`}
+          </button>
+        </Protect>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <section className="bg-surface rounded-2xl xl:rounded-3xl border border-slate-200/80 shadow-sm ring-1 ring-slate-100 divide-y divide-slate-100">
+        {owner && (
+          <div className="p-4 xl:p-5 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="font-bold text-ink">{ar ? "اقفل اليوم في آخر كل يوم" : "Close the day at the end of each day"}</p>
+                <p className={`mt-1 ${grey}`}>{ar ? "متوقف: صفحات الفلوس شغالة زي الأول بالظبط." : "Off: the money pages work exactly as before."}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="text-sm font-bold text-ink-muted">{enabled ? (ar ? "شغال" : "On") : ar ? "متوقف" : "Off"}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  aria-label={ar ? "اقفل اليوم في آخر كل يوم" : "Close the day at the end of each day"}
+                  disabled={saving}
+                  onClick={() => void toggle()}
+                  className={`relative inline-flex h-[30px] w-[50px] shrink-0 items-center rounded-full transition-colors focus:outline-none disabled:opacity-60 ${enabled ? "bg-accent" : "bg-surface-muted"}`}
+                >
+                  <span className={`absolute top-[3px] h-6 w-6 rounded-full bg-white shadow transition-all ${enabled ? "start-[23px]" : "start-[3px]"}`} />
+                </button>
+              </div>
+            </div>
+            {enabled && (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label htmlFor="close-day-time" className="font-bold text-ink">
+                    {ar ? "ميعاد القفل" : "Closing time"}
+                  </label>
+                  <select
+                    id="close-day-time"
+                    value={CLOSING_TIMES.includes(closingTime) ? closingTime : "00:00"}
+                    disabled={saving}
+                    onChange={(e) => void save(true, e.target.value)}
+                    className="min-h-11 rounded-xl border border-slate-200 bg-surface-subtle px-3 py-2 text-sm max-lg:text-base font-bold text-ink outline-none focus:border-accent-soft disabled:opacity-60"
+                  >
+                    {CLOSING_TIMES.map((t) => (
+                      <option key={t} value={t}>
+                        {closingTimeLabel(t, ar)}
+                      </option>
+                    ))}
+                  </select>
+                  {saving && <Loader2 size={16} className="animate-spin text-ink-muted" />}
+                </div>
+                <p className={grey}>
+                  {ar
+                    ? "الفلوس اللي بعد الميعاد ده بتتحسب على اليوم اللي بعده. عيادة بتسهر؟ اختار 2:00 ص."
+                    : "Payments after this time count for the next day. Late-night clinic? Pick 2:00 AM."}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+        {enabled && <div className="p-4 xl:p-5">{dayBlock()}</div>}
+      </section>
+      {dialog && (
+        <CloseDayDialog
+          ar={ar}
+          date={dialog.date}
+          dateLabel={dayLabel(dialog.date, ar)}
+          branchId={branchId}
+          branchName={branchName}
+          summary={dialog.summary}
+          onClose={() => setDialog(null)}
+          onClosed={(closure, alertSent) => {
+            setDialog(null);
+            showToast(
+              alertSent
+                ? ar
+                  ? "اليوم اتقفل · الملخص اتبعت للمالك"
+                  : "Day closed · summary sent to the owner"
+                : ar
+                ? "اليوم اتقفل"
+                : "Day closed",
+              "success",
+            );
+            // The day before today is closed now: move on to today's sheet.
+            if (current && closure.date === current.offer && current.offer !== current.today) onShowDay(current.today);
+            refresh();
+          }}
+        />
+      )}
+    </>
   );
 }

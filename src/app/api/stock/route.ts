@@ -17,6 +17,7 @@ import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/li
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { buildManualEntryRow } from "@/lib/ledgerWrite";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
+import { placeNewRow, readCloseDaySettings } from "@/lib/dayCloseServer";
 import { logActivityServer } from "@/lib/server/systemLog";
 import {
   CATALOG_BY_KEY,
@@ -844,17 +845,31 @@ async function receiveDelivery(args: { clinicId: string; actor: Actor; body: Bod
   const deliveryRef = adminClinicCollection(clinicId, "stock_deliveries").doc();
   let ledgerId: string | null = null;
   if (total > 0) {
+    // Close the day (only while the clinic's switch is on): the cash expense lands on the money day,
+    // or the next open one when that day is closed. The row carries no branch, so it is the clinic's
+    // whole-day ("main") closure that counts. The delivery itself keeps the day the boxes came.
+    let expenseDate = date;
+    let moved: { movedFromClosedDay?: string } = {};
+    const closeDay = await readCloseDaySettings(clinicId);
+    if (closeDay.enabled) {
+      const placed = await placeNewRow(clinicId, closeDay, isDate(body.date) ? body.date : "", null);
+      expenseDate = placed.date;
+      if (placed.movedFromClosedDay) moved = { movedFromClosedDay: placed.movedFromClosedDay };
+    }
     const ledgerRef = adminClinicCollection(clinicId, "ledger").doc();
-    const row = buildManualEntryRow({
-      type: "expense",
-      amount: total,
-      description: `Supplies · ${supplier} · ${finalLines.length} line${finalLines.length === 1 ? "" : "s"}`,
-      category: "Supplies",
-      date,
-      method: "Cash",
-      isRecurring: false,
-      actor: { uid: actor.uid, name: actor.name },
-    });
+    const row: Record<string, unknown> = {
+      ...buildManualEntryRow({
+        type: "expense",
+        amount: total,
+        description: `Supplies · ${supplier} · ${finalLines.length} line${finalLines.length === 1 ? "" : "s"}`,
+        category: "Supplies",
+        date: expenseDate,
+        method: "Cash",
+        isRecurring: false,
+        actor: { uid: actor.uid, name: actor.name },
+      }),
+      ...moved,
+    };
     batch.set(ledgerRef, { ...row, stockDeliveryId: deliveryRef.id, createdAt: FieldValue.serverTimestamp() });
     ledgerId = ledgerRef.id;
     await recordMoneyChange({
