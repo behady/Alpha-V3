@@ -1,0 +1,146 @@
+/**
+ * Discount requests (W7, owner 2026-12-09): "anything above the limit sends a discount request to
+ * the owner and admin."
+ *
+ * A discount strictly above the saving person's limit no longer bounces. The two save doors
+ * (`/api/clinical/procedures`, `/api/finance/ledger` update) save the treatment WITHOUT the extra
+ * discount and call `openDiscountRequest`; the Owner or an Admin answers on the dashboard card
+ * (`/api/discounts/decide`), and the person who asked is told either way.
+ *
+ *   clinics/{c}/discount_requests/{id} — server-write-only (firestore.rules), read by members.
+ *
+ * Old records: nothing here reads or rewrites an existing row. A request is a NEW document; the
+ * only other write is marking an older pending request on the same charge `stale`, so a charge
+ * never has two open questions.
+ */
+
+import { after } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
+import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
+import { adminDb } from "@/lib/firebaseAdmin";
+import { deliverClinicNotification } from "@/lib/notificationDelivery";
+
+export const DISCOUNT_REQUESTS = "discount_requests";
+
+export type DiscountRequestStatus = "pending" | "approved" | "declined" | "stale";
+
+export type DiscountRequestFields = {
+  ledgerId: string;
+  clinicalNoteId?: string | null;
+  patientId: string;
+  patientName: string | null;
+  description: string;
+  /** The list price the asked discount was judged on. */
+  listPrice: number;
+  /** What was asked for, exactly as typed. */
+  discount: { mode: "percent" | "fixed"; value: number; reason: string };
+  /** The asked discount as a percentage of `listPrice`, one decimal. */
+  percent: number;
+  /** The asker's limit at the time. */
+  limit: number;
+  requestedByUid: string;
+  requestedByName: string;
+  requestedByRole: string;
+  branchId?: string | null;
+};
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * The saving person's own limit (Team page → "Discount limit", staff row `discountLimitPercent`),
+ * or null for "the clinic's rule". Read only: the same three steps as `myStaffRow` (uid, row id,
+ * email) but it never links a row, so asking about a limit writes nothing to a staff document.
+ */
+export async function actorDiscountLimit(clinicId: string, uid: string): Promise<number | null> {
+  const staff = adminClinicCollection(clinicId, "staff");
+  const byUid = await staff.where("uid", "==", uid).limit(1).get();
+  let row = byUid.empty ? null : byUid.docs[0].data();
+  if (!row) {
+    const byId = await staff.doc(uid).get();
+    if (byId.exists) row = byId.data() ?? null;
+  }
+  if (!row) {
+    const email = (await adminDb().collection("users").doc(uid).get()).data()?.email;
+    if (typeof email === "string" && email.trim()) {
+      const byEmail = await staff.where("email", "==", email.trim()).limit(1).get();
+      if (!byEmail.empty) {
+        const linked = byEmail.docs[0].data()?.uid;
+        if (!(typeof linked === "string" && linked.trim() && linked !== uid)) row = byEmail.docs[0].data();
+      }
+    }
+  }
+  const limit = row?.discountLimitPercent;
+  return typeof limit === "number" && Number.isFinite(limit) && limit >= 0 && limit <= 100 ? limit : null;
+}
+
+/** "30%" or "500 EGP" — how the asked discount reads in an alert. */
+export function describeAskedDiscount(discount: { mode: string; value: number }): string {
+  return discount.mode === "percent" ? `${Number(discount.value)}%` : `${Math.round(Number(discount.value)).toLocaleString("en-US")} EGP`;
+}
+
+/**
+ * Write a new pending request for one charge. Any older pending request on the same charge is
+ * marked `stale` in the same transaction: two quick saves leave exactly one open question.
+ * The Owner and Admins are told after the answer has gone (`discountRequested`); the alert never
+ * fails the save.
+ */
+export async function openDiscountRequest(clinicId: string, fields: DiscountRequestFields): Promise<string> {
+  const col = adminClinicCollection(clinicId, DISCOUNT_REQUESTS);
+  const ref = col.doc();
+  await adminDb().runTransaction(async (tx) => {
+    const older = await tx.get(col.where("ledgerId", "==", fields.ledgerId).where("status", "==", "pending"));
+    for (const d of older.docs) tx.update(d.ref, { status: "stale", staleAt: FieldValue.serverTimestamp(), supersededBy: ref.id });
+    const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    tx.set(ref, { ...clean, status: "pending", requestedAt: FieldValue.serverTimestamp() });
+  });
+
+  later(() =>
+    deliverClinicNotification(
+      clinicId,
+      {
+        title: `Discount request · ${fields.patientName || "a patient"}`,
+        body: `${fields.requestedByName}: ${describeAskedDiscount(fields.discount)} off ${fields.description} (limit ${fields.limit}%) · ${fields.discount.reason}`,
+      },
+      { event: "discountRequested", actionUrl: "/", data: { screen: "discount", requestId: ref.id, patientId: fields.patientId } },
+    ).then(() => undefined, (e) => console.warn("discountRequested failed:", e)),
+  );
+  return ref.id;
+}
+
+/** The asker hears the answer: approved or declined. Never fails the decision. */
+export function tellTheAsker(clinicId: string, request: Record<string, unknown>, requestId: string, approved: boolean) {
+  const uid = str(request.requestedByUid);
+  if (!uid) return;
+  const discount = (request.discount || {}) as { mode: string; value: number };
+  const patient = str(request.patientName) || "a patient";
+  const patientId = str(request.patientId);
+  later(() =>
+    deliverClinicNotification(
+      clinicId,
+      {
+        title: approved ? `Discount approved · ${patient}` : `Discount declined · ${patient}`,
+        body: `${describeAskedDiscount(discount)} off ${str(request.description)}${approved ? " is now on the bill." : " was not approved; the price stays as saved."}`,
+      },
+      {
+        event: approved ? "discountApproved" : "discountDeclined",
+        uids: [uid],
+        actionUrl: patientId ? `/patients/${patientId}` : "/",
+        data: { screen: "discount", requestId, patientId: patientId || undefined },
+      },
+    ).then(() => undefined, (e) => console.warn("discount answer alert failed:", e)),
+  );
+}
+
+/** Run after the answer has gone (after()); outside a request (a script, a test) just start it. */
+function later(task: () => Promise<void>) {
+  try {
+    after(task);
+  } catch {
+    void task();
+  }
+}
+
+/** A request document, by id. */
+export function discountRequestRef(clinicId: string, requestId: string) {
+  return adminClinicDoc(clinicId, DISCOUNT_REQUESTS, requestId);
+}

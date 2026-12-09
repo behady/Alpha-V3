@@ -33,6 +33,19 @@ export function askConfirm(text: { en: string; ar: string }, options?: { en: Bri
   return Promise.resolve(typeof window !== "undefined" ? window.confirm(message) : false);
 }
 
+export type BridgeToastType = "success" | "error" | "info";
+let toast: ((message: string, type?: BridgeToastType) => void) | null = null;
+
+/** UIProvider registers its toast here, so plain functions (lib/moneyApi) can tell the person something. */
+export function registerToast(fn: ((message: string, type?: BridgeToastType) => void) | null): void {
+  toast = fn;
+}
+
+/** Show a short message in the person's language. Silent until a UIProvider has registered (tests). */
+export function tellPerson(text: { en: string; ar: string }, type: BridgeToastType = "info"): void {
+  toast?.(arabic ? text.ar : text.en, type);
+}
+
 /** Pick the words for the person's language (for a message shown without a question). */
 export function inLanguage(text: { en: string; ar: string }): string {
   return arabic ? text.ar : text.en;

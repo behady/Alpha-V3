@@ -47,7 +47,9 @@ import { buildDeleteContext, evaluateDelete, type DeleteTarget } from "@/lib/del
 import { applyProcedureSync, readProcedureCommissionBasis, readProcedurePayments, treatmentHasDentist } from "@/lib/server/ledgerSync";
 import { recordLedgerAudit, recordLedgerAuditBatch, recordMoneyChange } from "@/lib/server/ledgerAudit";
 import { recalcCommissionFromPayment } from "@/lib/ledgerCommission";
-import { allowedDiscount, checkDiscountAllowed, isDiscountMode } from "@/lib/discountMath";
+import { allowedDiscount } from "@/lib/discountMath";
+import { DiscountRefusedError, differsFromStored, procedureDiscountEdit, type AskedDiscount } from "@/lib/procedureDiscountEdit";
+import { actorDiscountLimit, openDiscountRequest } from "@/lib/server/discountRequests";
 import { afterLedgerCreate, afterLedgerDelete, afterLedgerUpdate } from "@/lib/alerts/moneyAlerts";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { PAST_DAY_LOCKED, PAST_DAY_LOCKED_MESSAGE, refusesPastPayment, refusesPastPaymentEdit } from "@/lib/pastDayLock";
@@ -87,20 +89,6 @@ function bad(error: string, status = 400) {
  * offer "record that much and put the rest on account" — a refusal that only says no leaves the
  * receptionist holding the patient's money with nowhere to put it.
  */
-/**
- * A discount this person may not give, or one with no reason behind it.
- *
- * The clinical route has asked both questions since discounts existed; this one never did, so the
- * same discount refused on the treatment screen went through unchallenged from any screen that
- * edits a charge. A ceiling enforced in one of two doors is not a ceiling.
- */
-class DiscountRefusedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "DiscountRefusedError";
-  }
-}
-
 class OverAllocationError extends Error {
   readonly verdict: Extract<AllocationVerdict, { ok: false }>;
   readonly description: string | null;
@@ -158,57 +146,6 @@ const APPROVAL_ROW_MESSAGE = "This treatment comes from an insurance approval; c
 const SETTLEMENT_ROW_MESSAGE = "This is a staff payout; change or delete it on the Team page.";
 /** The branch a row was stamped with when it was written is permanent; money does not move between branches by edit. */
 const BRANCH_LOCKED_MESSAGE = "A row's branch can't be changed after it is saved.";
-
-/**
- * Does a posted value differ from the stored one? Screens re-send the price fields on every save,
- * so an unchanged figure is not an edit: blank and null agree, and numbers compare as numbers.
- */
-function differsFromStored(posted: unknown, stored: unknown): boolean {
-  const blank = (v: unknown) => v === undefined || v === null || v === "";
-  if (blank(posted) && blank(stored)) return false;
-  if (blank(posted) || blank(stored)) return true;
-  const a = Number(posted);
-  const b = Number(stored);
-  if (typeof posted !== "boolean" && Number.isFinite(a) && Number.isFinite(b)) return Math.abs(a - b) > 0.005;
-  return String(posted) !== String(stored);
-}
-
-/**
- * Apply a discount to a charge, server-side.
- *
- * The client used to compute this and send the result, which meant the stored cost was whatever
- * the browser said it was. The inputs are the list price and the discount the user chose; the
- * charged amount is derived from them here.
- */
-function applyProcedureDiscount(args: {
-  listPrice: number;
-  mode: string;
-  percent?: number | null;
-  fixed?: number | null;
-  fallbackCost: number;
-}): { cost: number; listPrice: number; discountMode: string; discountPercent: number | null; discountFixed: number | null; discountAmount: number } {
-  const list = Math.max(0, Number(args.listPrice) || 0) || Math.max(0, args.fallbackCost);
-
-  if (args.mode === "percent") {
-    const percent = Math.min(100, Math.max(0, Number(args.percent) || 0));
-    const discountAmount = Math.round(((list * percent) / 100) * 100) / 100;
-    return {
-      cost: Math.max(0, Math.round((list - discountAmount) * 100) / 100),
-      listPrice: list, discountMode: "percent", discountPercent: percent, discountFixed: null, discountAmount,
-    };
-  }
-  if (args.mode === "fixed") {
-    const fixed = Math.max(0, Number(args.fixed) || 0);
-    const discountAmount = Math.min(list, fixed);
-    return {
-      cost: Math.max(0, Math.round((list - discountAmount) * 100) / 100),
-      listPrice: list, discountMode: "fixed", discountPercent: null, discountFixed: fixed, discountAmount,
-    };
-  }
-  return {
-    cost: list, listPrice: list, discountMode: "none", discountPercent: null, discountFixed: null, discountAmount: 0,
-  };
-}
 
 async function loadStaff(clinicId: string): Promise<StaffLite[]> {
   const snap = await adminClinicCollection(clinicId, "staff").get();
@@ -823,6 +760,10 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
   const discountSettings = touchesDiscount
     ? parseDiscountSettings((await adminClinicDoc(clinicId, "settings", DISCOUNTS_DOC).get()).data() ?? null)
     : null;
+  // The saving person's own limit (Team page) beats the clinic rule; read only when it can matter.
+  const authority = discountSettings
+    ? allowedDiscount(actor.role, null, discountSettings, isFullAccessRole(actor.role) ? null : await actorDiscountLimit(clinicId, actor.uid))
+    : null;
   // Read before the transaction, which cannot read after it writes; only when the edit names a
   // date or an amount, the two things the lock is about.
   const pastDayLocked = patch.date !== undefined || patch.paid !== undefined ? await pastDayLockOn(clinicId, actor) : false;
@@ -835,6 +776,7 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
     const before = snap.data() || {};
     const type = String(before.type || "");
     if (typeof before.settlementId === "string" && before.settlementId) throw new Error("SETTLEMENT_ROW");
+    let requested: AskedDiscount | null = null;
     // Every row type: the branch it was stamped with at creation stays.
     if (patch.branchId !== undefined && differsFromStored(patch.branchId, before.branchId)) {
       throw new Error("BRANCH_LOCKED");
@@ -1063,107 +1005,12 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
       // A date, a description or a note: nothing derived moves. The price and the dentist's
       // stamped share stay as the approval wrote them.
     } else if (type === "procedure") {
-      // Only the discount is adjustable here; what the treatment IS belongs to the clinical route.
-      //
-      // Two row shapes carry a discount. Rows this route priced hold discountPercent/discountFixed;
-      // rows the clinical route priced hold discountValue under their discountMode. Reading only the
-      // first shape meant every save of the finance dialog — which sends nulls for both, since the
-      // row it opened has neither — re-priced a clinical-route charge to full list price: discount,
-      // reason and the dentist's lower share all gone, from an edit that only changed the date.
-      const blank = (v: unknown) => v === undefined || v === null || v === "";
-      const figure = (v: unknown) => (blank(v) || !Number.isFinite(Number(v)) ? null : Number(v));
-      const storedMode = isDiscountMode(before.discountMode) ? before.discountMode : "none";
-      const storedList = Number(before.listPrice ?? before.cost ?? 0) || 0;
-      const storedPercent = figure(before.discountPercent) ?? (storedMode === "percent" ? figure(before.discountValue) : null);
-      const storedFixed = figure(before.discountFixed) ?? (storedMode === "fixed" ? figure(before.discountValue) : null);
-
-      // A blank figure in the patch means "nothing typed here", not "zero" — the dialog's inputs
-      // turn a cleared box into 0, so only a screen that never had the figure sends null.
-      const nextList = blank(update.listPrice) ? storedList : Number(update.listPrice);
-      const nextMode = blank(update.discountMode)
-        ? storedMode
-        : isDiscountMode(update.discountMode) ? update.discountMode : "none";
-      const nextPercent = blank(update.discountPercent) ? storedPercent : Number(update.discountPercent);
-      const nextFixed = blank(update.discountFixed) ? storedFixed : Number(update.discountFixed);
-
-      // Only re-price when the price actually changes. A re-sent, unchanged discount re-priced is
-      // at best a no-op and at worst a rounding drift written over the charge, its commission and
-      // the clinical note — for an edit that was only ever about the date.
-      const reprice =
-        differsFromStored(nextList, storedList) ||
-        nextMode !== storedMode ||
-        (nextMode === "percent" && differsFromStored(nextPercent, storedPercent)) ||
-        (nextMode === "fixed" && differsFromStored(nextFixed, storedFixed));
-
-      for (const key of ["listPrice", "discountMode", "discountPercent", "discountFixed"] as const) delete update[key];
-
-      if (!reprice) {
-        // The reason may still be reworded on a discount that stands; a blank one keeps the stored
-        // reason rather than erasing it, and a charge with no discount has no reason to change.
-        if (blank(update.discountReason) || !(Number(before.discountAmount) > 0)) delete update.discountReason;
-      } else {
-        const discounted = applyProcedureDiscount({
-          listPrice: nextList,
-          mode: nextMode,
-          percent: nextPercent,
-          fixed: nextFixed,
-          fallbackCost: Number(before.cost) || 0,
-        });
-        // discountValue kept in step so the clinical editor, which reads that shape, opens on the
-        // discount this screen just set rather than the one it replaced.
-        const discountValue =
-          discounted.discountMode === "percent" ? discounted.discountPercent
-            : discounted.discountMode === "fixed" ? discounted.discountFixed
-              : null;
-        Object.assign(update, discounted, { discountValue, amount: discounted.cost });
-
-        /**
-         * Who may take this much off, and what for.
-         *
-         * Asked only when the discount GROWS. An edit that re-sends the discount already on the row
-         * — which is what the patient's finance screen does on every save, discount or not — is not
-         * someone giving a discount, and making it fail for want of a reason would break editing a
-         * date on a charge that was discounted months ago by somebody else.
-         */
-        if (discountSettings) {
-          const beforeAmount = Number(before.discountAmount) || 0;
-          const reason = String(update.discountReason ?? before.discountReason ?? "");
-          if (discounted.discountAmount > beforeAmount + 0.001) {
-            const verdict = checkDiscountAllowed({
-              listPrice: discounted.listPrice,
-              discountAmount: discounted.discountAmount,
-              reason,
-              authority: allowedDiscount(actor.role, null, discountSettings),
-              availableReasons: discountSettings.reasons,
-            });
-            if (!verdict.ok) throw new DiscountRefusedError(verdict.error);
-          }
-          // A discount lifted off takes its reason with it; one left in place keeps the reason it
-          // was given under, even when this patch never mentioned it.
-          update.discountReason = discounted.discountAmount > 0 ? reason || null : null;
-        }
-
-        // The dentist's share follows the discounted amount: the lab is paid in full either way, so
-        // a discount comes out of what is left, not off the lab's invoice.
-        const labFee = Number(before.labFee) || 0;
-        const commissionPct = Number(before.doctorCommissionPercentage) || 0;
-        const net = discounted.cost - labFee;
-        update.doctorCommissionAmount = net > 0 ? Number((net * (commissionPct / 100)).toFixed(2)) : 0;
-        update.clinicProfit = Number((discounted.cost - Number(update.doctorCommissionAmount) - labFee).toFixed(2));
-
-        // The clinical note holds its own copy of the price and the discount; leaving either stale
-        // would mean the next save from the clinical screen silently undid this one.
-        const noteId = typeof before.clinicalNoteId === "string" ? before.clinicalNoteId : "";
-        if (noteId) {
-          txn.update(adminClinicDoc(clinicId, "clinical_notes", noteId), {
-            cost: discounted.cost,
-            listPrice: discounted.listPrice,
-            discountMode: discounted.discountMode,
-            discountValue,
-            discountAmount: discounted.discountAmount,
-            discountReason: update.discountReason ?? null,
-          });
-        }
+      // Only the discount is adjustable here (lib/procedureDiscountEdit, shared with the decide
+      // route so an approved discount is priced exactly like a desk edit).
+      const edit = procedureDiscountEdit({ before, update, discountSettings, authority });
+      requested = edit.requested;
+      if (edit.noteId && edit.noteUpdate) {
+        txn.update(adminClinicDoc(clinicId, "clinical_notes", edit.noteId), edit.noteUpdate);
       }
     } else {
       throw new Error("UNKNOWN_ROW_TYPE");
@@ -1172,7 +1019,7 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
     // A treatment re-saved with the discount it already carries (the Money tab's "apply discount"
     // pressed twice) changes nothing now that an unchanged discount is no longer re-priced. That is
     // a success with nothing to write, not an error toast at the desk.
-    if (Object.keys(update).length === 0 && type === "procedure") return { before, update, type, unchanged: true };
+    if (Object.keys(update).length === 0 && type === "procedure") return { before, update, type, unchanged: true, requested };
     if (Object.keys(update).length === 0) throw new Error("NOTHING_TO_DO");
 
     update.updatedAt = FieldValue.serverTimestamp();
@@ -1180,9 +1027,29 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
     update.updatedByName = actor.name;
     txn.update(ref, update);
 
-    return { before, update, type, unchanged: false };
+    return { before, update, type, unchanged: false, requested };
   });
-  if (result.unchanged) return NextResponse.json({ ok: true, id });
+  // Above the saving person's limit (W7): the row kept its previous discount; the asked one
+  // becomes a request to the Owner and Admins instead of a refusal.
+  const discountRequestId = result.requested
+    ? await openDiscountRequest(clinicId, {
+        ledgerId: id,
+        clinicalNoteId: typeof result.before.clinicalNoteId === "string" ? result.before.clinicalNoteId : null,
+        patientId: String(result.before.patientId || ""),
+        patientName: typeof result.before.patientName === "string" ? result.before.patientName : null,
+        description: String(result.before.serviceName || result.before.description || "treatment"),
+        listPrice: result.requested.listPrice,
+        discount: { mode: result.requested.mode, value: result.requested.value, reason: result.requested.reason },
+        percent: result.requested.percent,
+        limit: result.requested.limit,
+        requestedByUid: actor.uid,
+        requestedByName: actor.name,
+        requestedByRole: actor.role,
+        branchId: typeof result.before.branchId === "string" ? result.before.branchId : null,
+      })
+    : null;
+  const asked = discountRequestId ? { discountRequested: true as const, discountRequestId } : {};
+  if (result.unchanged) return NextResponse.json({ ok: true, id, ...asked });
 
   await recordMoneyChange({
     entry: {
@@ -1194,7 +1061,7 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
   });
 
   void afterLedgerUpdate(clinicId, result.before as Record<string, unknown>, result.update as Record<string, unknown>, actor);
-  return NextResponse.json({ ok: true, id });
+  return NextResponse.json({ ok: true, id, ...asked });
 }
 
 // ---------------------------------------------------------------------------------------------

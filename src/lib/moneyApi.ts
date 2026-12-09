@@ -20,7 +20,7 @@ import { OVER_ALLOCATION_CODE } from "@/lib/paymentAllocation";
 import { currentClinicId } from "@/lib/db-utils";
 import type { ReceiptScan } from "@/lib/receiptScan";
 import { currentBranchId, withBranch } from "@/lib/branchScope";
-import { askConfirm, inLanguage } from "@/lib/confirmBridge";
+import { askConfirm, inLanguage, tellPerson } from "@/lib/confirmBridge";
 
 /**
  * The warning an Owner or Admin reads before changing a treatment that is on a company sheet
@@ -176,8 +176,17 @@ async function post<T = Record<string, unknown>>(path: string, body: Record<stri
     throw error;
   }
 
+  // A discount above this person's limit (W7): the treatment saved without the extra discount and
+  // the owner was asked. Said here, once, for every screen that saves a treatment or a charge.
+  if (payload.discountRequested === true) tellPerson(DISCOUNT_REQUESTED_TOAST, "info");
+
   return payload as T;
 }
+
+export const DISCOUNT_REQUESTED_TOAST = {
+  en: "Saved without the extra discount — sent to the owner for approval.",
+  ar: "اتحفظ من غير الخصم الزيادة — اتبعت للمالك يوافق عليه.",
+};
 
 async function get<T = Record<string, unknown>>(path: string): Promise<T> {
   const response = await fetch(path, { headers: await authHeaders() });
@@ -391,7 +400,14 @@ export type ProcedureWriteArgs = {
   requestKey?: string;
 };
 
-export type ProcedureWriteResult = { noteId: string; ledgerId: string | null; cost: number };
+export type ProcedureWriteResult = {
+  noteId: string;
+  ledgerId: string | null;
+  cost: number;
+  /** W7: the discount was above this person's limit; the treatment saved without it and a request went to the owner. */
+  discountRequested?: true;
+  discountRequestId?: string;
+};
 
 export function createProcedure(args: ProcedureWriteArgs): Promise<ProcedureWriteResult> {
   return post("/api/clinical/procedures", { action: "create", ...args });

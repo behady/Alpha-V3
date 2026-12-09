@@ -271,6 +271,13 @@ async function main() {
       kind: "whatsapp",
       status: "pending",
     });
+    // A discount request (W7): written only by the two save doors and /api/discounts/decide.
+    await setDoc(doc(db, "clinics/clinicA/discount_requests/drA1"), {
+      status: "pending",
+      ledgerId: "ledA1",
+      percent: 30,
+      limit: 20,
+    });
     await setDoc(doc(db, "clinics/clinicA/ai_deletion_log/delA1"), {
       collection: "ledger",
       documentId: "ledA1",
@@ -701,6 +708,31 @@ async function main() {
   await check(
     "nobody can write a staged AI action from the browser (approval would be meaningless)",
     updateDoc(doc(admin1, "clinics/clinicA/ai_pending_actions/actA1"), { status: "approved" }),
+    "deny"
+  );
+  await check(
+    "staff can read the discount requests",
+    getDoc(doc(limited1, "clinics/clinicA/discount_requests/drA1")),
+    "allow"
+  );
+  await check(
+    "not even the Owner approves a discount request from the browser",
+    updateDoc(doc(owner1, "clinics/clinicA/discount_requests/drA1"), { status: "approved" }),
+    "deny"
+  );
+  await check(
+    "a member cannot invent a discount request from the browser",
+    setDoc(doc(assistant1, "clinics/clinicA/discount_requests/forged1"), { status: "pending", ledgerId: "ledA1" }),
+    "deny"
+  );
+  await check(
+    "nobody deletes a discount request from the browser",
+    deleteDoc(doc(admin1, "clinics/clinicA/discount_requests/drA1")),
+    "deny"
+  );
+  await check(
+    "an outsider cannot read the discount requests",
+    getDoc(doc(rando1, "clinics/clinicA/discount_requests/drA1")),
     "deny"
   );
   await check(
