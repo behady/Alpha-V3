@@ -190,13 +190,21 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - Plans: same collection `treatment_plans`. A new plan carries `planVersion: 2`, `title`, `planStatus`,
   `options[]` (id, letter, name, `lines[]`), `chosenOptionId`, `dentistId`, `dentistName`,
   `planDiscount`. Every save ALSO writes the old shape (`steps`, `visits`, `total`, `status`) from the
-  chosen option (else the first), so Reports, the marketing audience, print / PDF / WhatsApp and AI
-  translation read a new plan as any plan (`src/lib/plansV2.ts` `legacyCopy` / `planWritePayload`).
-  A line is priced once, on its first visit; later visits show 0 with "Visit 2 of 3 · Shaping".
+  chosen option (if it is empty, the first option with treatments), so Reports, the marketing audience,
+  print / PDF / WhatsApp and AI translation read a new plan as any plan (`src/lib/plansV2.ts`
+  `legacyCopy` / `planWritePayload`). Each treatment is listed once, in the visit where it starts, at its
+  full price; no 0-price rows, no empty visits, blank visit labels and no English notes (the PDF names
+  visits in its own language). The rounding remainder goes to the last row: legacy total = builder total.
+  Print / PDF / WhatsApp use the option ON SCREEN (built when pressed, with price-list translations).
+  A plan cannot turn Active while the option to be used has no treatments.
+  A Finished new plan keeps status "accepted" (conversion counts it) but leaves the marketing
+  "unfinished treatment" audience and Reports "Still in the plans" / the call list (`src/lib/planFinished.ts`).
   Save is explicit ("Save plan"), never autosave; `undefined` is refused before the write.
 - Old records: a plan with no `planVersion` is an OLD plan. It stays in the old list under the builder
-  ("Earlier plans") and opens, saves, prints, sends, changes status and deletes exactly as before — that
-  code is pinned byte-for-byte to main by hash in `tests/planBuilderUi.test.mts`. No migration, no backfill.
+  ("Other plans") and opens, saves, prints, sends, changes status and deletes exactly as before — those
+  functions are pinned byte-for-byte to main by hash in `tests/planBuilderUi.test.mts` (remove the pins
+  after part 8 ships). Old plans count in Reports exactly as before (`tests/planComeBack.test.mts`
+  compares with a frozen copy of main's planStats). No migration, no backfill.
   "New plan" now opens the builder; the AI suggestion still saves an old-shape plan as today.
 - Plan tab (`src/components/patients/plan-v2/`): Plans row → plan header (name, status, Print / PDF /
   WhatsApp — after a save — Delete to Recently Deleted, Save) → Options row (rename, "Patient agreed ·
