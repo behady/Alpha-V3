@@ -7,6 +7,7 @@ import {
   MCP_SERVER_ONLY_COLLECTIONS,
   MCP_ADMIN_ONLY_COLLECTIONS,
   MCP_NO_DELETE_COLLECTIONS,
+  mcpWriteRefusal,
   type McpToolContext,
 } from "../src/lib/mcp/tools";
 import { isGlobalCollection } from "../src/lib/adminClinicDb";
@@ -157,6 +158,23 @@ const adminFull = ctx({ role: "Admin", permissions: [], scope: "full" });
 for (const collection of ["ledger", "clinical_notes", "staff_settlements", "ai_usage", "ai_usage_log", "whatsapp_outbox", "notifications"]) {
   const res = await runMcpTool("write_document", { collection, data: { x: 1 } }, adminFull);
   check(!res.ok, `even an Admin's key must not write the server-only "${collection}"`);
+}
+// Discount requests are decided only by /api/discounts/decide (Owner/Admin, applies the discount
+// through the ledger) and call reminders only by /api/call-reminders. The rules hold both out of
+// every browser, but this connector writes with the Admin SDK, so it must refuse them itself: no
+// key may forge, approve or erase a discount request or a call reminder.
+for (const collection of ["discount_requests", "call_reminders"]) {
+  for (const verb of ["create", "update", "delete"] as const) {
+    for (const role of ["Owner", "Admin", "Receptionist", null]) {
+      check(mcpWriteRefusal(collection, verb, role) !== null, `the connector must refuse to ${verb} "${collection}" (role ${role})`);
+    }
+  }
+  const created = await runMcpTool("write_document", { collection, data: { status: "approved" } }, adminFull);
+  check(!created.ok, `even an Admin's key must not create in "${collection}"`);
+  const updated = await runMcpTool("write_document", { collection, id: "r1", data: { status: "approved" } }, adminFull);
+  check(!updated.ok, `even an Admin's key must not update "${collection}"`);
+  const deleted = await runMcpTool("delete_document", { collection, id: "r1" }, adminFull);
+  check(!deleted.ok, `even an Admin's key must not delete from "${collection}"`);
 }
 // Bin-owned records are deleted in the app, which keeps a copy; never hard-deleted from outside.
 const binDelete = await runMcpTool("delete_document", { collection: "patients", id: "p1" }, trustedDesk);

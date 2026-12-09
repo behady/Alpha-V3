@@ -152,6 +152,10 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "whatsapp_outbox",
   "notifications",
   "supply_orders",
+  // Decided only by /api/discounts/decide, which applies the discount through the ledger (W7).
+  "discount_requests",
+  // Written only by /api/call-reminders.
+  "call_reminders",
 ]);
 
 /** The clinic's Owner or an Admin only — the rules' isClinicAdmin blocks. Payroll and prices. */
