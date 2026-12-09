@@ -594,6 +594,80 @@ console.log("a case that starts on a later day (owner 2026-12-09, overturning R2
   check("and refuses one the day before its start", tooOld.status === 400, tooOld);
 }
 
+console.log("Close the day: ortho payments and refunds respect a closed day");
+{
+  const { DAY_CLOSED_MESSAGE } = await import("../src/lib/dayClose");
+  const shift = (ymd: string, days: number) => {
+    const [y, m, d] = ymd.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+  };
+  const dayCloseDoc = clinic.collection("settings").doc("dayClose");
+  const closures = clinic.collection("day_closures");
+  const closeOn = (date: string, branchId = "hel") =>
+    closures.doc(`${date}_${branchId}`).set({
+      date, branchId, status: "closed", expectedCash: 0, countedCash: 0, difference: 0,
+      cashIn: 0, cashOut: 0, cardIn: 0, instapayIn: 0, closedByUid: ADMIN, closedByName: "Owner Tester", closedAtMs: Date.now(),
+    });
+  for (const p of ["P30", "P31"]) await clinic.collection("patients").doc(p).set({ name: `Patient ${p}` });
+  const CLOSED = "2026-12-01";
+  await closeOn(CLOSED);
+
+  // Switch off (no settings doc, as at every live clinic): a closed day changes nothing.
+  await dayCloseDoc.delete();
+  const a = await caseWith("P30", {}, []);
+  const off = await ortho(DESK, "take-payment", { caseId: a.id, amount: 1000, date: CLOSED, branchId: "hel" });
+  const offRow = await row(off.json.id);
+  check("switch off: a payment dated on a closed day is a 200, stored on the day sent", off.status === 200 && offRow?.date === CLOSED, [off, offRow]);
+  check("switch off: the row has no movedFromClosedDay", !!offRow && !("movedFromClosedDay" in offRow), offRow);
+  check("switch off: the answer is the old one (ok, id, receiptNumber)", JSON.stringify(Object.keys(off.json).sort()) === JSON.stringify(["id", "ok", "receiptNumber"]), off.json);
+  const offEdit = await ortho(DESK, "edit-payment", { id: off.json.id, method: "Card" });
+  check("switch off: the desk may still edit it", offEdit.status === 200 && (await row(off.json.id))?.method === "Card", offEdit);
+
+  // Switch on.
+  await dayCloseDoc.set({ enabled: true, closingTime: "00:00" });
+  const on = await ortho(DESK, "take-payment", { caseId: a.id, amount: 500, date: CLOSED, branchId: "hel" });
+  const onRow = await row(on.json.id);
+  const NEXT = shift(CLOSED, 1);
+  check("switch on: a payment dated on a closed day lands on the next open day", on.status === 200 && onRow?.date === NEXT, [on, onRow]);
+  check("and the row says which closed day it was meant for", onRow?.movedFromClosedDay === CLOSED, onRow);
+  check("and the answer tells the desk (date, movedFromClosedDay)", on.json.date === NEXT && on.json.movedFromClosedDay === CLOSED, on.json);
+  const onAudit = await clinic.collection("ledger_audit").where("documentId", "==", on.json.id).get();
+  check("the audit has the placed day", onAudit.docs.some((d) => d.data().after?.date === NEXT && d.data().after?.movedFromClosedDay === CLOSED), onAudit.docs.map((d) => d.data().after));
+  const caseRows = (await ledger.where("orthoCaseId", "==", a.id).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const onPayment = (groupOrthoPayments(caseRows).paymentsByCase[a.id] || []).find((p) => p.id === on.json.id);
+  check("the case reads the payment on the placed day", onPayment?.date === NEXT && onPayment?.amount === 500, onPayment);
+  const onState = await stateOf(a.id);
+  check("the instalment table counts it (1500 paid)", onState.totalPaid === 1500, onState);
+  const open = await ortho(DESK, "take-payment", { caseId: a.id, amount: 100, date: "2026-12-03", branchId: "hel" });
+  const openRow = await row(open.json.id);
+  check("switch on: a payment on an open day stays there, with the old answer", open.status === 200 && openRow?.date === "2026-12-03" && !("movedFromClosedDay" in (openRow || {})) && open.json.date === undefined, [open, openRow]);
+
+  // Editing a payment on a closed day, or moving one onto it: only the Owner.
+  const deskEdit = await ortho(DESK, "edit-payment", { id: off.json.id, method: "Cash" });
+  check("a non-owner editing a payment on a closed day is a 403 DAY_CLOSED", deskEdit.status === 403 && deskEdit.json.reason === "DAY_CLOSED" && deskEdit.json.error === DAY_CLOSED_MESSAGE, deskEdit);
+  check("and the payment is unchanged", (await row(off.json.id))?.method === "Card");
+  const deskMove = await ortho(DESK, "edit-payment", { id: open.json.id, date: CLOSED });
+  check("a non-owner moving a payment onto a closed day is a 403 DAY_CLOSED", deskMove.status === 403 && deskMove.json.reason === "DAY_CLOSED", deskMove);
+  check("and it stays on its day", (await row(open.json.id))?.date === "2026-12-03");
+  const ownerEdit = await ortho(ADMIN, "edit-payment", { id: off.json.id, amount: 900 });
+  check("the Owner may edit a payment on a closed day", ownerEdit.status === 200 && (await row(off.json.id))?.paid === 900, ownerEdit);
+
+  // A refund on a closed day: the refund, the stop and the share taken back all move together.
+  const b = await caseWith("P31", {}, [["2026-12-03", 2000]]);
+  await closeOn(TODAY);
+  const TOMORROW = shift(TODAY, 1);
+  const r = await ortho(MANAGER, "stop-case", { caseId: b.id, ending: "refund", refundAmount: 500, refundMethod: "Cash", takeBackShare: true, note: "" });
+  check("a refund on a closed day is a 200 and says where it went", r.status === 200 && r.json.date === TOMORROW && r.json.movedFromClosedDay === TODAY, r);
+  const refundRow = r.json.refundId ? await row(r.json.refundId) : undefined;
+  check("the refund row lands on the next open day with movedFromClosedDay", refundRow?.type === "expense" && refundRow?.date === TOMORROW && refundRow?.movedFromClosedDay === TODAY, refundRow);
+  check("the case's stop has the same day", (await plan(b.id))?.stop?.date === TOMORROW, (await plan(b.id))?.stop);
+  const held = (await settlements.where("staffId", "==", "ortho1").get()).docs.map((d) => d.data()).filter((x) => String(x.note).includes("Patient P31"));
+  check("the share taken back is one deduction on the same day, with movedFromClosedDay", held.length === 1 && held[0].date === TOMORROW && held[0].movedFromClosedDay === TODAY, held);
+
+  await dayCloseDoc.delete();
+  await db.recursiveDelete(closures);
+}
+
 console.log("the activity log");
 {
   const logs = (await clinic.collection("system_logs").get()).docs.map((d) => String(d.data().action));

@@ -3,11 +3,13 @@
  *
  * Sent through moneyApi's `postMoney`, so the clinic and the branch on screen ride along and a
  * refusal comes back as a `MoneyApiError` carrying the server's sentence and its `reason`
- * (MODULE_OFF, ACTIVE_EXISTS, OVERPAY, BELOW_PAID, CASE_FINISHED, CASE_CLOSED, NOT_PAID_UP, REFUND_TOO_BIG).
+ * (MODULE_OFF, ACTIVE_EXISTS, OVERPAY, BELOW_PAID, CASE_FINISHED, CASE_CLOSED, NOT_PAID_UP, REFUND_TOO_BIG,
+ * DAY_CLOSED). A payment or refund that Close the day moved to another day answers `date` and
+ * `movedFromClosedDay` (PlacedOn), as the ledger route does.
  * Reads stay on Firestore (`ortho_plans` and the ledger), so the screens stay live.
  */
 
-import { postMoney } from "@/lib/moneyApi";
+import { postMoney, type PlacedOn } from "@/lib/moneyApi";
 import type { OrthoStopEnding } from "@/lib/ortho/types";
 
 export type OrthoAction = "start-case" | "change-plan" | "move-doctor" | "add-lab-bill" | "take-payment" | "edit-payment" | "finish-case" | "stop-case";
@@ -42,7 +44,7 @@ export const addOrthoLabBill = (caseId: string, bill: { amount: number; date?: s
   orthoAction<{ id: string; billId: string }>(clinicId, "add-lab-bill", { caseId, ...bill });
 
 export const takeOrthoPayment = (caseId: string, payment: { amount: number; date?: string; method?: string; description?: string }, clinicId?: string | null) =>
-  orthoAction<{ id: string; receiptNumber: string }>(clinicId, "take-payment", { caseId, ...payment });
+  orthoAction<{ id: string; receiptNumber: string } & PlacedOn>(clinicId, "take-payment", { caseId, ...payment });
 
 export const editOrthoPayment = (id: string, change: { amount?: number; date?: string; method?: string }, clinicId?: string | null) =>
   orthoAction<{ id: string }>(clinicId, "edit-payment", { id, ...change });
@@ -62,4 +64,4 @@ export type StopOrthoCaseArgs = {
 };
 
 export const stopOrthoCase = (caseId: string, args: StopOrthoCaseArgs, clinicId?: string | null) =>
-  orthoAction<{ id: string; refundId: string | null }>(clinicId, "stop-case", { caseId, ...args });
+  orthoAction<{ id: string; refundId: string | null } & PlacedOn>(clinicId, "stop-case", { caseId, ...args });

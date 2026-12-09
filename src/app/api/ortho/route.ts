@@ -39,6 +39,8 @@ import { logActivityServer } from "@/lib/server/systemLog";
 import { SETTLEMENTS_COLLECTION } from "@/lib/staffSettlement";
 import { setNewSettlement } from "@/lib/server/staffSettlementWrite";
 import { restampStaffSettlementsFor } from "@/lib/server/staffSettlementSync";
+import { DAY_CLOSED, newRowDay } from "@/lib/dayClose";
+import { dayClosedRefusal, moneyTodayFor, placeNewRow, readCloseDaySettings, sentDateOf, sitsOnClosedDay } from "@/lib/dayCloseServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -402,9 +404,15 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
   const date = isYmd(body.date) ? body.date : today;
   const method = methodFrom(body.method) ?? "Cash";
 
-  if (date < today) {
+  // Close the day, read once (as in the ledger route). Off: the lock below is judged as always.
+  // On: the lock's "today" is the money day, and a sent date is judged where it will land.
+  const closeDay = await readCloseDaySettings(clinicId);
+  const sentDate = isYmd(body.date) ? sentDateOf(body.date) : "";
+  const lockToday = closeDay.enabled ? moneyTodayFor(closeDay) : today;
+  const lockDate = closeDay.enabled ? newRowDay({ sentDate, calendarToday: today, moneyToday: lockToday }) : date;
+  if (lockDate < lockToday) {
     const locked = await pastDayLockOn(clinicId, actor);
-    if (refusesPastPayment({ locked, role: actor.role, today, date })) throw refuse(403, "PAST_DAY_LOCKED", PAST_DAY_LOCKED_MESSAGE);
+    if (refusesPastPayment({ locked, role: actor.role, today: lockToday, date: lockDate })) throw refuse(403, "PAST_DAY_LOCKED", PAST_DAY_LOCKED_MESSAGE);
   }
 
   if (!caseId) throw badInput("Which ortho case? / أنهي حالة تقويم؟");
@@ -422,6 +430,15 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
   });
   if (!branch.ok) return branch.response;
 
+  // Close the day: off, the date above stands, as always. On, the money day, and a closed day for
+  // this branch's drawer moves it on (placeNewRow); the row, its share, its receipt number and the
+  // audit all carry the placed day, and the row says which closed day it was meant for.
+  const placed: { date: string; movedFromClosedDay?: string } = closeDay.enabled
+    ? await placeNewRow(clinicId, closeDay, sentDate, branch.branchId)
+    : { date };
+  const payDate = placed.date;
+  const moved = placed.movedFromClosedDay ? { movedFromClosedDay: placed.movedFromClosedDay } : {};
+
   const result = await adminDb().runTransaction(async (txn) => {
     // ---- reads (a transaction takes all of them before its first write) ----
     const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
@@ -430,8 +447,16 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
     const caseDoc = snap.data() || {};
     const c = orthoCaseFromDoc(caseId, caseDoc);
     if (c.status === "finished") throw refuse(409, "CASE_FINISHED", "This case is finished and takes no more payments. / الحالة دي خلصت ومبتاخدش دفعات تاني.");
+    // The date the desk sent is judged first, as always.
     const dateWrong = paymentDateError(date, c.startDate, createdYmd(caseDoc), today);
     if (dateWrong) throw dateWrong;
+    // A placed day EARLIER than that (the money day, before the closing time) must not fall before
+    // the case was opened either. A later one (moved past a closed day) may be tomorrow: that is
+    // the drawer the money is counted in, so "not after today" does not apply to it.
+    if (payDate < date) {
+      const placedWrong = paymentDateError(payDate, c.startDate, createdYmd(caseDoc), today);
+      if (placedWrong) throw placedWrong;
+    }
 
     // The case's payments as they stand in the database, not as a screen last saw them: two people
     // taking money at once must not both fit into the same remaining amount.
@@ -443,11 +468,11 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
     const pay = readOrthoPay(staffSnap?.exists ? staffSnap.data() : null);
     const patientSnap = await txn.get(adminClinicDoc(clinicId, "patients", c.patientId));
     const patientName = (patientSnap.exists && typeof patientSnap.data()?.name === "string" && (patientSnap.data()!.name as string)) || c.patientName || null;
-    const receipt = await mintReceiptNumber(txn, { clinicId, branchId: branch.branchId, branch: branch.branch, branches: branch.branches, date });
+    const receipt = await mintReceiptNumber(txn, { clinicId, branchId: branch.branchId, branch: branch.branch, branches: branch.branches, date: payDate });
 
     // Worked out once, here, and saved on the row. The new payment comes after every one already taken.
     const share = orthoShare({
-      c, prior: caseMoney.payments, priorLabTaken: labTakenBy(caseMoney.rows, caseMoney.payments), amount, date, pay,
+      c, prior: caseMoney.payments, priorLabTaken: labTakenBy(caseMoney.rows, caseMoney.payments), amount, date: payDate, pay,
     });
 
     // ---- writes ----
@@ -459,7 +484,8 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
       type: "payment",
       category: ORTHO_PAYMENT_CATEGORY,
       orthoCaseId: caseId,
-      date,
+      date: payDate,
+      ...moved,
       description: typeof body.description === "string" && body.description.trim() ? body.description.trim().slice(0, 200) : "Ortho payment",
       paid: amount,
       amount,
@@ -496,7 +522,8 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
     details: `${amount} EGP from ${result.patientName || caseId} toward ortho case ${caseId}`,
   });
   void afterLedgerCreate(clinicId, result.row, actor);
-  return NextResponse.json({ ok: true, id: result.id, receiptNumber: result.row.receiptNumber });
+  // With the switch off nothing moves, so the answer is the old one.
+  return NextResponse.json({ ok: true, id: result.id, receiptNumber: result.row.receiptNumber, ...(placed.movedFromClosedDay ? { date: payDate, movedFromClosedDay: placed.movedFromClosedDay } : {}) });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -521,10 +548,14 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
   if (!gate.ok) return gate.response;
 
   const today = clinicToday();
+  // Close the day, read once (as in the ledger route). Off: no closure is looked up below, and the
+  // lock's "today" is the calendar day as always. On: the lock's "today" is the money day.
+  const closeDay = await readCloseDaySettings(clinicId);
+  const lockToday = closeDay.enabled ? moneyTodayFor(closeDay) : today;
   const patchForLock = { ...(isYmd(body.date) ? { date: body.date } : {}), ...(amountSent ? { paid: amount } : {}) };
   if (Object.keys(patchForLock).length > 0) {
     const locked = await pastDayLockOn(clinicId, actor);
-    if (refusesPastPaymentEdit({ locked, role: actor.role, today, before: first, patch: patchForLock })) {
+    if (refusesPastPaymentEdit({ locked, role: actor.role, today: lockToday, before: first, patch: patchForLock })) {
       throw refuse(403, "PAST_DAY_LOCKED", PAST_DAY_LOCKED_MESSAGE);
     }
   }
@@ -536,6 +567,11 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
     const before = snap.data() || {};
     const caseId = typeof before.orthoCaseId === "string" ? before.orthoCaseId : "";
     if (!caseId || before.category !== ORTHO_PAYMENT_CATEGORY) throw notOrtho();
+    // A payment on a closed day, or one moved onto it: only the Owner — any change, the method
+    // included. Read here, before any write, from the row as it stands in this transaction.
+    if (closeDay.enabled && (await sitsOnClosedDay({ clinicId, actor, row: before, newDate: isYmd(body.date) ? body.date : undefined, txn }))) {
+      throw new Error(DAY_CLOSED);
+    }
     const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
     const caseSnap = await txn.get(caseRef);
     if (!caseSnap.exists) throw NOT_FOUND();
@@ -709,6 +745,18 @@ async function stopCase(clinicId: string, actor: Actor, body: Body) {
   if (!branch.ok) return branch.response;
   const actorName = actor.name.trim() || "Staff";
 
+  // Close the day, for a refund only (the one ending that moves cash). Off, or another ending: the
+  // stop is dated today, as always. On: the refund lands on the money day, and a closed day for this
+  // branch's drawer moves it on (placeNewRow); the stop, the refund row, the share taken back and
+  // the audit all carry that day, so the case's books and the drawer agree.
+  let placed: { date: string; movedFromClosedDay?: string } = { date: today };
+  if (ending === "refund") {
+    const closeDay = await readCloseDaySettings(clinicId);
+    if (closeDay.enabled) placed = await placeNewRow(clinicId, closeDay, "", branch.branchId);
+  }
+  const stopDate = placed.date;
+  const moved = placed.movedFromClosedDay ? { movedFromClosedDay: placed.movedFromClosedDay } : {};
+
   const result = await adminDb().runTransaction(async (txn) => {
     // ---- reads ----
     const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
@@ -742,7 +790,7 @@ async function stopCase(clinicId: string, actor: Actor, body: Body) {
 
     // ---- writes ----
     const stop: Record<string, unknown> = {
-      date: today, ending, note, by: actorName,
+      date: stopDate, ending, note, by: actorName,
       ...(ending === "finalAmount" ? { finalAmount } : {}),
       ...(ending === "refund" ? { refundAmount } : {}),
     };
@@ -758,7 +806,8 @@ async function stopCase(clinicId: string, actor: Actor, body: Body) {
         orthoCaseId: caseId,
         patientId: c.patientId,
         patientName,
-        date: today,
+        date: stopDate,
+        ...moved,
         description: `Ortho refund – ${patientName || c.patientId} / مرتجع تقويم – ${patientName || c.patientId}`,
         // The manual-expense convention (`buildManualEntryRow`): paid 0, cost = amount. The case
         // engine reads the refund from `amount`.
@@ -780,9 +829,9 @@ async function stopCase(clinicId: string, actor: Actor, body: Body) {
     for (const [staffId, amount] of takeBack) {
       const staffName = staffNames.get(staffId) || "Staff";
       setNewSettlement(txn, adminClinicCollection(clinicId, SETTLEMENTS_COLLECTION).doc(), {
-        staffId, staffName, kind: "deduction", amount, date: today,
+        staffId, staffName, kind: "deduction", amount, date: stopDate,
         note: `Ortho refund – ${patientName || c.patientId}: share of ${refundAmount} EGP taken back / مرتجع تقويم – ${patientName || c.patientId}: استرجاع النسبة من ${refundAmount} جنيه`,
-        method: null, ledgerId: null, branchId: branch.branchId, actor: { uid: actor.uid, name: actor.name },
+        method: null, ledgerId: null, branchId: branch.branchId, actor: { uid: actor.uid, name: actor.name }, ...moved,
       });
       deductions.push({ staffId, staffName, amount });
     }
@@ -803,10 +852,11 @@ async function stopCase(clinicId: string, actor: Actor, body: Body) {
     void afterLedgerCreate(clinicId, result.refund.row, actor);
   }
   for (const d of result.deductions) {
-    await logActivityServer({ clinicId, user: actor, action: "Staff Deduction Recorded", details: `${d.amount} EGP held from ${d.staffName} on ${today} — ortho refund on case ${caseId}`, severity: "MEDIUM", module: "finance" });
+    await logActivityServer({ clinicId, user: actor, action: "Staff Deduction Recorded", details: `${d.amount} EGP held from ${d.staffName} on ${stopDate} — ortho refund on case ${caseId}`, severity: "MEDIUM", module: "finance" });
   }
   await restampStaffSettlementsFor(clinicId, result.deductions.map((d) => d.staffId));
-  return NextResponse.json({ ok: true, id: caseId, refundId: result.refund?.id ?? null });
+  // With the switch off nothing moves, so the answer is the old one.
+  return NextResponse.json({ ok: true, id: caseId, refundId: result.refund?.id ?? null, ...(placed.movedFromClosedDay ? { date: stopDate, movedFromClosedDay: placed.movedFromClosedDay } : {}) });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -883,6 +933,8 @@ export async function POST(request: Request) {
     if (e instanceof OrthoRefusal) {
       return NextResponse.json({ ok: false, reason: e.reason, error: e.text, ...e.extra }, { status: e.status });
     }
+    // Close the day: a cash row on a closed day, changed by someone who is not the Owner.
+    if (e instanceof Error && e.message === DAY_CLOSED) return dayClosedRefusal();
     reportServerError("ortho route failed", e, { action });
     return NextResponse.json({ ok: false, error: "Something went wrong saving that. Nothing was changed. / حصلت مشكلة ومفيش حاجة اتحفظت." }, { status: 500 });
   }

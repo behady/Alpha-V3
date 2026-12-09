@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Loader2, OctagonX } from "lucide-react";
 import type { OrthoStopEnding } from "@/lib/ortho/types";
 import { stopOrthoCase } from "@/lib/orthoApi";
+import { tellIfMovedToNextDay } from "@/lib/moneyApi";
 import { useUI } from "@/context/UIContext";
 import { Field, Panel, SaveButton, errorText, fmtMoney, inputCls, readNumber } from "./orthoUi";
 
@@ -72,13 +73,14 @@ export default function OrthoStopDialog({ caseId, paidInApp, totalPaid, ar, onDo
     if (!sure) return;
     setBusy(true);
     try {
-      await stopOrthoCase(caseId, {
+      const res = await stopOrthoCase(caseId, {
         ending,
         note: note.trim(),
         ...(ending === "finalAmount" ? { finalAmount: fin } : {}),
         ...(ending === "refund" ? { refundAmount: ref, refundMethod, takeBackShare } : {}),
       });
       showToast(ar ? "الحالة اتوقّفت" : "The case was stopped", "success");
+      tellIfMovedToNextDay(res);
       onDone();
     } catch (err) {
       showToast(errorText(err, ar), "error");

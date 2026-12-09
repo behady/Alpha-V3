@@ -11,6 +11,7 @@ import { localYmd } from "@/lib/clinicDate";
 import { orthoState } from "@/lib/ortho/schedule";
 import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
 import { addOrthoLabBill, changeOrthoPlan, editOrthoPayment, moveOrthoDoctor, takeOrthoPayment } from "@/lib/orthoApi";
+import { tellIfMovedToNextDay } from "@/lib/moneyApi";
 import { useUI } from "@/context/UIContext";
 import { Field, InstalmentTable, Panel, SaveButton, errorText, fmtDay, fmtMoney, inputCls, readNumber } from "./orthoUi";
 import { NoOrthoPayNote, type OrthoDoctor } from "./OrthoStartForm";
@@ -57,7 +58,9 @@ export function TakePaymentPanel({ c, remaining, suggested, doctor, ar, onPaid, 
     try {
       const res = await takeOrthoPayment(c.id, { amount: n, method, ...(date !== today ? { date } : {}) });
       showToast(ar ? "الدفعة اتسجّلت" : "Payment saved", "success");
-      onPaid({ id: res.id, date, amount: n });
+      // Close the day moved it to another day's sheet: say so, as the ledger screens do.
+      tellIfMovedToNextDay(res);
+      onPaid({ id: res.id, date: res.date || date, amount: n });
     } catch (err) {
       showToast(errorText(err, ar), "error");
     } finally {
