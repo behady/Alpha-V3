@@ -227,6 +227,15 @@ async function main() {
       type: "payment",
       paid: 400,
     });
+    // A closed day, so the day-close denials below are judged against a real document.
+    await setDoc(doc(db, "clinics/clinicA/day_closures/2026-12-09_main"), {
+      date: "2026-12-09",
+      branchId: null,
+      status: "closed",
+      expectedCash: 150,
+      countedCash: 150,
+      difference: 0,
+    });
     await setDoc(doc(db, "clinics/clinicA/appointments/apptA1"), {
       patientId: "patA1",
       date: "2026-08-20",
@@ -956,6 +965,16 @@ async function main() {
   await check("a member can read the audit trail", getDoc(doc(assistant1, "clinics/clinicA/ledger_audit/anything")), "allow");
   await check("a member cannot write an audit entry", setDoc(doc(assistant1, "clinics/clinicA/ledger_audit/forged1"), { action: "delete" }), "deny");
   await check("an Admin cannot erase an audit entry", deleteDoc(doc(admin1, "clinics/clinicA/ledger_audit/anything")), "deny");
+
+  // Close the day lives behind /api/finance/day-close: the Owner-only reopen and the "already
+  // closed" transaction mean nothing if a browser can write the closure or flip the switch.
+  console.log("close the day is server-only");
+  await check("a member cannot read a day closure", getDoc(doc(assistant1, "clinics/clinicA/day_closures/2026-12-09_main")), "deny");
+  await check("a member cannot close a day directly", setDoc(doc(assistant1, "clinics/clinicA/day_closures/2026-12-09_b1"), { status: "closed" }), "deny");
+  await check("even an Admin cannot write a day closure", setDoc(doc(admin1, "clinics/clinicA/day_closures/2026-12-09_b1"), { status: "closed" }), "deny");
+  await check("even the Owner cannot reopen a day from the browser", updateDoc(doc(owner1, "clinics/clinicA/day_closures/2026-12-09_main"), { status: "reopened" }), "deny");
+  await check("an Admin cannot flip the Close the day switch", setDoc(doc(admin1, "clinics/clinicA/settings/dayClose"), { enabled: true }), "deny");
+  await check("an Admin may still write other settings", setDoc(doc(admin1, "clinics/clinicA/settings/dayCloseNeighbour"), { x: 1 }), "allow");
 
   console.log("clinical notes are server-only, except the drag order");
   await check("a member can read a note", getDoc(doc(assistant1, "clinics/clinicA/clinical_notes/noteA1")), "allow");

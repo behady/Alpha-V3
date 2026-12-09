@@ -120,6 +120,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "functions/dentistBookingPush.js",
     "src/app/api/appointments/note-lines/route.ts",
     "src/lib/server/discountRequests.ts",
+    "src/lib/dayCloseServer.ts",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {
