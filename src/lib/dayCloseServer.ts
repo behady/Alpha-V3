@@ -127,6 +127,7 @@ export async function closeDay(args: {
   const notes = parseNotes(args.notes);
   if (!notes.ok) return { ok: false, status: 400, error: "bad-count" };
 
+  // The should-be is a snapshot: the day's rows as read just before the close, outside the transaction.
   const summary = cashSummary(await readDayRows(clinicId, date, branchId));
   const ref = adminClinicDoc(clinicId, DAY_CLOSURES, closureId(date, branchId));
 
