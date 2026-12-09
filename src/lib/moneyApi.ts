@@ -511,6 +511,8 @@ export type ProcedureWriteResult = {
   /** W7: the discount was above this person's limit; the treatment saved without it and a request went to the owner. */
   discountRequested?: true;
   discountRequestId?: string;
+  /** The same save sent again (a request key already used): nothing new was written. */
+  repeat?: true;
 };
 
 export function createProcedure(args: ProcedureWriteArgs): Promise<ProcedureWriteResult> {

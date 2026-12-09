@@ -8,6 +8,8 @@
  *    button applies to, the steps it runs, refusals with the owner's words, Bill oldest first.
  * 2. Source pins: the buttons and their permissions, colours, the unsaved-plan gate, money only
  *    through lib/moneyApi, a charged line locked.
+ * 3. The link-ask (lib/planLinkAsk): a treatment saved by hand that waits in an Active plan is asked
+ *    about once; yes links, no does nothing, no match never asks; it never charges.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -24,11 +26,17 @@ import {
 } from "../src/components/patients/plan-v2/jobActions";
 import { lineStates, type ClinicalNoteLite, type LedgerLite } from "../src/lib/planProgress";
 import { blankLine, planWritePayload, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
+import { LINK_ASK_WORDS, askLinkCore, resetLinkAsk, type LinkAskDeps } from "../src/lib/planLinkAsk";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 let passed = 0;
 const check = (name: string, fn: () => void) => {
   fn();
+  passed += 1;
+  console.log(`  ok  ${name}`);
+};
+const acheck = async (name: string, fn: () => Promise<void>) => {
+  await fn();
   passed += 1;
   console.log(`  ok  ${name}`);
 };
@@ -207,6 +215,101 @@ check("the builder runs every step through lib/moneyApi and the gate before anyt
   assert.ok(builder.includes("await requireBranchForMoney()"));
   assert.ok(dialog.includes('{ id: "Instapay", en: "Instapay", ar: "انستاباي" }'));
   assert.ok(!/text-accent(?![-\w])/.test(sheet + builder + dialog), "yellow is a fill only");
+});
+
+/* ------------------------------------------------------------------ 3. the link-ask */
+
+const linkPlan = (o: Partial<PlanV2> = {}) => ({
+  patientId: "pt",
+  ...planWritePayload(plan([L("crown", { serviceId: "svc-crown", teeth: [16] }), L("clean", { serviceId: "svc-clean", teeth: [] })], { title: "Upper work", ...o }), o.planStatus),
+});
+const world = (o: { plans?: Array<{ id: string; data: unknown }>; note?: ClinicalNoteLite | null; notes?: ClinicalNoteLite[]; answer?: boolean; linkFails?: boolean; loadFails?: boolean } = {}) => {
+  const calls = { ask: [] as unknown[], link: [] as unknown[], failed: 0 };
+  const deps: LinkAskDeps = {
+    loadNote: async (id) => (o.note === undefined ? { id, serviceId: "svc-crown", tooth: "16" } : o.note),
+    loadPlans: async () => {
+      if (o.loadFails) throw new Error("denied");
+      return o.plans ?? [{ id: "P", data: linkPlan() }];
+    },
+    loadNotes: async () => o.notes ?? [],
+    ask: async (m) => {
+      calls.ask.push(m);
+      return o.answer ?? true;
+    },
+    link: async (id, m) => {
+      if (o.linkFails) throw new Error("refused");
+      calls.link.push({ id, ...m });
+    },
+    failed: () => {
+      calls.failed += 1;
+    },
+  };
+  return { deps, calls };
+};
+
+await acheck("link-ask: a hand-saved crown on a planned tooth asks once; yes links it to that line", async () => {
+  resetLinkAsk();
+  const { deps, calls } = world();
+  assert.equal(await askLinkCore("pt", "n1", deps), "linked");
+  assert.deepEqual(calls.link, [{ id: "n1", planId: "P", optionId: "A", lineId: "crown", title: "Upper work" }]);
+  assert.equal(await askLinkCore("pt", "n1", deps), "none", "the same note is never asked twice");
+  assert.equal(calls.ask.length, 1);
+  assert.equal(LINK_ASK_WORDS.question("Upper work").en, `It's in Plan "Upper work" — mark it done there?`);
+  assert.equal(LINK_ASK_WORDS.question("Upper work").ar, 'ده موجود في خطة "Upper work" — نعلّمه هناك؟');
+  // A full-mouth line matches a full-mouth save.
+  const clean = world({ note: { id: "n2", serviceId: "svc-clean", tooth: "Gen" } });
+  assert.equal(await askLinkCore("pt", "n2", clean.deps), "linked");
+  assert.equal((clean.calls.link[0] as { lineId: string }).lineId, "clean");
+});
+
+await acheck("link-ask: No does nothing", async () => {
+  resetLinkAsk();
+  const { deps, calls } = world({ answer: false });
+  assert.equal(await askLinkCore("pt", "n1", deps), "declined");
+  assert.equal(calls.link.length, 0);
+});
+
+await acheck("link-ask: never asked without an Active v2 plan or without a match (old flows unchanged)", async () => {
+  const none = async (o: Parameters<typeof world>[0], why: string) => {
+    resetLinkAsk();
+    const { deps, calls } = world(o);
+    assert.equal(await askLinkCore("pt", "n1", deps), "none", why);
+    assert.equal(calls.ask.length, 0, why);
+    assert.equal(calls.link.length, 0, why);
+  };
+  await none({ plans: [] }, "no plan");
+  await none({ plans: [{ id: "old", data: { patientId: "pt", status: "Active", items: [{ serviceId: "svc-crown", tooth: "16" }] } }] }, "an old (v1) plan");
+  await none({ plans: [{ id: "P", data: linkPlan({ planStatus: "draft" }) }] }, "a draft plan");
+  await none({ plans: [{ id: "P", data: linkPlan({ planStatus: "finished" }) }] }, "a finished plan");
+  await none({ note: { id: "n1", serviceId: "svc-other", tooth: "16" } }, "another treatment");
+  await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "26" } }, "another tooth");
+  await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "16", planId: "P" } }, "already in a plan");
+  await none({ note: null }, "note gone");
+  await none({ notes: [N("x", "crown", 1, "Planned", { ledgerId: "g" })] }, "the line is already charged");
+  await none({ loadFails: true }, "plans cannot be read");
+  await none({ plans: [{ id: "P", data: { ...linkPlan(), options: [{ ...((linkPlan() as unknown as { options: object[] }).options[0]), lines: [] }] } }] }, "an empty plan");
+});
+
+await acheck("link-ask: a refused link tells the person; the save stands", async () => {
+  resetLinkAsk();
+  const { deps, calls } = world({ linkFails: true });
+  assert.equal(await askLinkCore("pt", "n1", deps), "none");
+  assert.equal(calls.failed, 1);
+});
+
+check("link-ask wiring: asked only after a NEW hand save (never a repeat or an edit), never charges", () => {
+  const drawer = src("src/components/clinical-notes/ServiceEditorDrawer.tsx");
+  const money = src("src/components/appointments/AppointmentMoneyTab.tsx");
+  const booking = src("src/lib/bookingService.ts");
+  const lib = src("src/lib/planLinkAsk.ts");
+  assert.ok(drawer.includes("if (!result.repeat) void askLinkToPlan(patientId, result.noteId);"));
+  assert.ok(drawer.indexOf("askLinkToPlan(patientId") > drawer.indexOf("const result = await createProcedure(payload);"));
+  assert.ok(drawer.indexOf("askLinkToPlan(patientId") > drawer.indexOf("} else {", drawer.indexOf("updateProcedure(initialNote.id")), "never on an edit");
+  assert.ok(money.includes("if (!added.repeat) void askLinkToPlan(appointment.patientId, added.noteId);"));
+  assert.ok(booking.includes("if (r && !r.repeat && r.noteId) saved.push(r.noteId);"));
+  assert.ok(booking.includes("for (const noteId of saved) await askLinkToPlan(patientId, noteId)"), "one question at a time");
+  assert.ok(lib.includes("linkProcedureToPlan(id,"));
+  for (const word of ["createProcedure", "chargePlanJob", "createPayment", "/api/"]) assert.ok(!lib.includes(word), `planLinkAsk must not use ${word}`);
 });
 
 console.log(`plan actions ui: ${passed} passed`);
