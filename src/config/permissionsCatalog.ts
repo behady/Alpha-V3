@@ -169,6 +169,15 @@ export const PERMISSIONS_CATALOG: PermissionCatalogGroup[] = [
         hintAr: "شغّالة للكل إلا لو قفلتها. لو مقفولة: الشخص بيشتغل بقائمة أسعار الفرع ومايقدرش يغيّرها.",
         defaultOn: true,
       },
+      {
+        // Guards the ortho instalment case actions that move money (Ortho module, part 1).
+        // Not default-on: owner/admin already hold everything; others only when ticked.
+        id: "ortho.manage",
+        labelEn: "Manage ortho cases",
+        labelAr: "إدارة حالات التقويم",
+        hintEn: "Change plan, move orthodontist, stop, refund, set ortho pay.",
+        hintAr: "تغيير الخطة، نقل أخصائي التقويم، الإيقاف، الاسترداد، وتحديد أجر التقويم.",
+      },
     ],
   },
   {

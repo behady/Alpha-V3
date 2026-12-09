@@ -54,6 +54,7 @@ export interface Clinic {
     lab?: boolean;
     insurance?: boolean;
     ortho?: boolean;
+    orthoPlans?: boolean;
     reports?: boolean;
     multiBranch?: boolean;
     clinicalPdfs?: boolean;

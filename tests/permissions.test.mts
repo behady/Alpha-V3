@@ -75,6 +75,16 @@ for (const group of PERMISSIONS_CATALOG) {
   }
 }
 
+// Ortho instalment cases: changing a plan, moving the orthodontist, stopping, refunding and the
+// ortho pay rate sit behind one finance permission. Not default-on: it moves money, so only the
+// owner/admin hold it until someone is ticked.
+{
+  const finance = PERMISSIONS_CATALOG.find((g) => g.id === "finance");
+  const item = finance?.items.find((i) => i.id === "ortho.manage");
+  assert.ok(item, "ortho.manage must be in the finance group of the catalogue");
+  assert.equal(item.defaultOn, undefined, "ortho.manage must not be default-on");
+}
+
 // --- 2. Every permission the code enforces must be grantable ----------------------------------
 
 /** Walk src/ collecting .ts/.tsx files. */
@@ -182,6 +192,9 @@ const MUST_BE_EXCLUDED = [
   // write one could steer every orthodontic report the clinic gets from then on.
   "ortho_ai_reports",
   "ortho_coaching",
+  // Ortho instalment plans: the schedule every ortho payment is split against. Written only by
+  // the ortho API routes; a member who could edit one could rewrite what a patient owes.
+  "ortho_plans",
   // Written by /api/staff/settlements together with the payout's ledger row. Its block said
   // `allow write: if false` for weeks while this exclusion was missing, so a dentist could delete
   // the deduction against him from the browser.

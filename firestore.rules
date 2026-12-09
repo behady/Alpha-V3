@@ -261,6 +261,9 @@ service cloud.firestore {
         // charged, or by the dentist through the coach route; a client that could write here could
         // forge a report, or teach the model something nobody signed. Read by the clinic.
         && sub != 'ortho_ai_reports' && sub != 'ortho_coaching'
+        // Ortho instalment plans. Written only by the ortho API routes alongside the ledger rows
+        // they split; a client that could write here could rewrite what a patient owes.
+        && sub != 'ortho_plans'
         // Payouts to staff and deductions held back from them. Written only by
         // /api/staff/settlements, which posts the payout's expense row in the same transaction.
         // Its block below says `allow write: if false`, but that did nothing while this name was
@@ -635,6 +638,14 @@ service cloud.firestore {
       // beforehand. Server-written only — an audit trail the audited party can edit is not an
       // audit trail. Staff can read it.
       match /ledger_audit/{entryId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+
+      // Ortho instalment plans: the schedule every ortho payment is split against. Read like the
+      // ledger; written only by the ortho API routes, which keep the plan and its ledger rows in
+      // step. Excluded from the blanket member-write grant above, or this deny would do nothing.
+      match /ortho_plans/{planId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow write: if false;
       }

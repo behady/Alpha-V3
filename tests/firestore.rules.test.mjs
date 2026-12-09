@@ -925,6 +925,15 @@ async function main() {
   await check("a member cannot write an audit entry", setDoc(doc(assistant1, "clinics/clinicA/ledger_audit/forged1"), { action: "delete" }), "deny");
   await check("an Admin cannot erase an audit entry", deleteDoc(doc(admin1, "clinics/clinicA/ledger_audit/anything")), "deny");
 
+  // Ortho instalment plans hold the schedule every ortho payment is split against. Read like the
+  // ledger; written only by the ortho API routes.
+  console.log("ortho plans are server-only");
+  await check("a member can read an ortho plan", getDoc(doc(assistant1, "clinics/clinicA/ortho_plans/planA1")), "allow");
+  await check("a member cannot create an ortho plan", setDoc(doc(assistant1, "clinics/clinicA/ortho_plans/forged1"), { totalFee: 1 }), "deny");
+  await check("even a clinic Admin cannot edit an ortho plan directly", setDoc(doc(admin1, "clinics/clinicA/ortho_plans/planA1"), { totalFee: 1 }), "deny");
+  await check("even a clinic Admin cannot delete an ortho plan directly", deleteDoc(doc(admin1, "clinics/clinicA/ortho_plans/planA1")), "deny");
+  await check("another clinic's Admin cannot read clinic A's ortho plan", getDoc(doc(adminB, "clinics/clinicA/ortho_plans/planA1")), "deny");
+
   console.log("clinical notes are server-only, except the drag order");
   await check("a member can read a note", getDoc(doc(assistant1, "clinics/clinicA/clinical_notes/noteA1")), "allow");
   await check("a member cannot create a note", setDoc(doc(assistant1, "clinics/clinicA/clinical_notes/forged1"), { procedure: "Crown", cost: 9000 }), "deny");

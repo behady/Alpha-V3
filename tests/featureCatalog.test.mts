@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { FEATURE_CATALOG, isUnlocked, isAnyUnlocked, SUPPORT_WHATSAPP } from "../src/lib/featureCatalog";
-import { TIER_LIMITS } from "../src/lib/subscriptions";
+import { TIER_LIMITS, hasFeature } from "../src/lib/subscriptions";
 import type { Clinic } from "../src/types/saas";
 
 const tierKeys = Object.keys(TIER_LIMITS.Basic.features).sort();
@@ -63,5 +63,14 @@ for (const tier of Object.keys(TIER_LIMITS) as (keyof typeof TIER_LIMITS)[]) {
   assert.equal(TIER_LIMITS[tier].features.insurance, TIER_LIMITS[tier].features.lab, `${tier}: insurance follows lab`);
 }
 assert.equal(isUnlocked(clinic("Basic", { insurance: true }), "insurance"), true);
+
+// Ortho instalments is its own switch, separate from `ortho` (case tracking), and off on every
+// plan: it changes how a clinic's monthly money reads, so it is only ever switched on per clinic.
+assert.ok(FEATURE_CATALOG.some((f) => f.key === "orthoPlans" && f.group === "modules"), "orthoPlans is a listed module");
+for (const tier of Object.keys(TIER_LIMITS) as (keyof typeof TIER_LIMITS)[]) {
+  assert.equal(TIER_LIMITS[tier].features.orthoPlans, false, `${tier}: orthoPlans must be off`);
+  assert.equal(hasFeature(clinic(tier), "orthoPlans"), false, `${tier}: hasFeature(orthoPlans) must be false`);
+}
+assert.equal(hasFeature(clinic("Premium", { orthoPlans: true }), "orthoPlans"), true);
 
 console.log("featureCatalog: ok");

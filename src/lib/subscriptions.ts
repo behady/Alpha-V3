@@ -70,6 +70,11 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
     insurance: boolean;
     /** Orthodontic case tracking. */
     ortho: boolean;
+    /**
+     * Ortho instalment cases: braces/aligner fees spread over months, with true monthly numbers
+     * and an ortho late list. Off on every plan; switched on per clinic only.
+     */
+    orthoPlans: boolean;
     /** The reports centre. */
     reports: boolean;
     /** A second (and further) branch. One branch is always allowed. */
@@ -117,6 +122,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
       lab: true,
       insurance: true,
       ortho: true,
+      orthoPlans: false,
       reports: true,
       multiBranch: true,
       clinicalPdfs: true,
@@ -146,6 +152,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
       lab: false,
       insurance: false,
       ortho: false,
+      orthoPlans: false,
       reports: false,
       multiBranch: false,
       clinicalPdfs: false,
@@ -176,6 +183,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
       lab: true,
       insurance: true,
       ortho: true,
+      orthoPlans: false,
       reports: true,
       multiBranch: false,
       clinicalPdfs: true,
@@ -206,6 +214,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
       lab: true,
       insurance: true,
       ortho: true,
+      orthoPlans: false,
       reports: true,
       multiBranch: true,
       clinicalPdfs: true,

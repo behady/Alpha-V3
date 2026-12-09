@@ -184,6 +184,14 @@ export const FEATURE_CATALOG: FeatureInfo[] = [
     descAr: "متابعة حالات التقويم وسجل الزيارات.",
   },
   {
+    key: "orthoPlans",
+    group: "modules",
+    labelEn: "Ortho instalments",
+    labelAr: "أقساط التقويم",
+    descEn: "Braces and aligner cases paid in instalments: true monthly numbers and an ortho late list.",
+    descAr: "حالات التقويم بالتقسيط: أرقام شهرية حقيقية وقائمة متأخرات التقويم.",
+  },
+  {
     key: "inventory",
     group: "modules",
     labelEn: "Inventory",
