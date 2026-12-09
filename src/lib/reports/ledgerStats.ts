@@ -37,6 +37,8 @@ export type LedgerTotals = {
   payments: number;
   /** Distinct patient ids seen on any row. */
   patients: number;
+  /** Ortho work done in the period (computed `orthoWork` rows); already inside `charged`. */
+  orthoWork: number;
 };
 
 const num = (v: unknown) => {
@@ -45,7 +47,7 @@ const num = (v: unknown) => {
 };
 
 export function emptyTotals(): LedgerTotals {
-  return { income: 0, charged: 0, commissions: 0, labFees: 0, expenses: 0, discounts: 0, net: 0, procedures: 0, payments: 0, patients: 0 };
+  return { income: 0, charged: 0, commissions: 0, labFees: 0, expenses: 0, discounts: 0, net: 0, procedures: 0, payments: 0, patients: 0, orthoWork: 0 };
 }
 
 export function summarizeLedger(rows: readonly ReportLedgerRow[]): LedgerTotals {
@@ -60,6 +62,10 @@ export function summarizeLedger(rows: readonly ReportLedgerRow[]): LedgerTotals 
       t.charged += num(row.cost) || num(row.amount);
       t.labFees += num(row.labFee);
       t.discounts += num(row.discountAmount);
+    } else if (type === "orthoWork") {
+      // Computed, never stored: the ortho work done that day. Can be negative (a stop adjustment).
+      t.orthoWork += num(row.amount);
+      t.charged += num(row.amount);
     } else if (type === "expense") {
       t.expenses += ledgerCashValue(row);
     } else if (type === "payment" || type === "income") {

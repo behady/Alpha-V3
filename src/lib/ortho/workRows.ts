@@ -1,0 +1,92 @@
+// Ortho money (part 1): the work done on each case, as rows the work totals can add up.
+// Spec: docs/superpowers/specs/2026-12-07-ortho-money-design.md §4 ("Work" / "Charged").
+//
+// An ortho case has no charge row: a 30,000 case is not 30,000 of work on the day it starts. The
+// work done is worked out per day by the instalment engine (`orthoState().workByDay`). These rows
+// carry it into the daily sheet and the report totals. They are computed each time and NEVER
+// stored. A stop adjustment can make a row negative; readers just add it.
+import { orthoState } from "./schedule";
+import type { OrthoCase, OrthoPayment } from "./types";
+
+export type OrthoWorkRow = { id: string; type: "orthoWork"; orthoCaseId: string; patientId: string; patientName: string; doctorId: string; date: string; amount: number; branchId?: string };
+
+export const ORTHO_PAYMENT_CATEGORY = "Ortho Payment";
+export const ORTHO_REFUND_CATEGORY = "Ortho Refund";
+
+/** The orthodontist on the case on `date`: the latest move on or before it, else the current one. */
+function doctorOn(c: OrthoCase, date: string): string {
+  let id = "";
+  let from = "";
+  for (const h of c.doctorHistory || []) {
+    if (h.from <= date && h.from >= from) {
+      id = h.doctorId;
+      from = h.from;
+    }
+  }
+  return id || c.doctorId;
+}
+
+/** One row per case per day of work done, for the days inside `range` (and never after `today`). */
+export function orthoWorkRows(
+  cases: readonly OrthoCase[],
+  paymentsByCase: Record<string, OrthoPayment[]>,
+  refundsByCase: Record<string, OrthoPayment[]>,
+  range: { start: string; end: string },
+  today: string,
+): OrthoWorkRow[] {
+  const out: OrthoWorkRow[] = [];
+  for (const c of cases) {
+    const { workByDay } = orthoState(c, paymentsByCase[c.id] || [], refundsByCase[c.id] || [], today);
+    for (const [date, amount] of Object.entries(workByDay)) {
+      if (date < range.start || date > range.end || !amount) continue;
+      const row: OrthoWorkRow = {
+        id: `orthoWork:${c.id}:${date}`, type: "orthoWork", orthoCaseId: c.id,
+        patientId: c.patientId, patientName: c.patientName, doctorId: doctorOn(c, date), date, amount,
+      };
+      if (c.branchId) row.branchId = c.branchId;
+      out.push(row);
+    }
+  }
+  return out.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : a.orthoCaseId < b.orthoCaseId ? -1 : a.orthoCaseId > b.orthoCaseId ? 1 : 0));
+}
+
+const num = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+function createdAtMs(v: unknown): number {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (v && typeof v === "object") {
+    if ("toMillis" in v && typeof (v as { toMillis: unknown }).toMillis === "function") return (v as { toMillis: () => number }).toMillis();
+    if ("seconds" in v) return num((v as { seconds: unknown }).seconds) * 1000;
+  }
+  return 0;
+}
+
+/** A ledger row as an ortho payment (category "Ortho Payment") or refund ("Ortho Refund"); null for anything else. */
+export function orthoPaymentFromLedger(row: Record<string, unknown>): OrthoPayment | null {
+  const category = row.category;
+  if (category !== ORTHO_PAYMENT_CATEGORY && category !== ORTHO_REFUND_CATEGORY) return null;
+  if (["deleted", "cancelled"].includes(String(row.status || "").toLowerCase())) return null;
+  const date = typeof row.date === "string" ? row.date.slice(0, 10) : "";
+  if (!date) return null;
+  return { id: String(row.id || ""), date, amount: num(row.paid) || num(row.amount), createdAtMs: createdAtMs(row.createdAt) };
+}
+
+/** The ortho payment and refund rows of the ledger, by case. Rows with no case are dropped. */
+export function groupOrthoPayments(rows: readonly Record<string, unknown>[]): {
+  paymentsByCase: Record<string, OrthoPayment[]>;
+  refundsByCase: Record<string, OrthoPayment[]>;
+} {
+  const paymentsByCase: Record<string, OrthoPayment[]> = {};
+  const refundsByCase: Record<string, OrthoPayment[]> = {};
+  for (const row of rows) {
+    const caseId = typeof row.orthoCaseId === "string" ? row.orthoCaseId.trim() : "";
+    const p = caseId ? orthoPaymentFromLedger(row) : null;
+    if (!p) continue;
+    const into = row.category === ORTHO_REFUND_CATEGORY ? refundsByCase : paymentsByCase;
+    (into[caseId] ||= []).push(p);
+  }
+  return { paymentsByCase, refundsByCase };
+}

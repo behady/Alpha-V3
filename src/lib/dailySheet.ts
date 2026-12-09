@@ -5,7 +5,8 @@
  * from the ledger and exports it in the same shape.
  *
  * A line carries the day's work and who answers for it:
- * - Work is the full price of the day's treatments, whoever pays.
+ * - Work is the full price of the day's treatments, whoever pays, plus the ortho work done that
+ *   day (computed `orthoWork` rows; an ortho case has no charge row, its work counts month by month).
  * - Company is the part an insurance or contract company answers for: the approved part on an
  *   approval treatment; on a contract company's treatment with no approval (GASCO), the whole price
  *   less what the patient paid on it — the same split the company's Finance tab collects.
@@ -149,7 +150,9 @@ export function dailySheet(rows: readonly SheetLedgerRow[]): { lines: SheetLine[
   for (const row of rows) {
     const charge = isLiveCharge(row);
     const payment = isPatientPayment(row);
-    if (!charge && !payment) continue;
+    // A computed ortho row: the case's work done that day. Work only — not a charge, not a payment.
+    const orthoWork = String(row.type || "") === "orthoWork";
+    if (!charge && !payment && !orthoWork) continue;
     const date = text(row.date);
     const patientId = text(row.patientId);
     const patientName = text(row.patientName);
@@ -175,6 +178,7 @@ export function dailySheet(rows: readonly SheetLedgerRow[]): { lines: SheetLine[
       acc.work += treatmentCost(row);
       acc.company += companyCharge(row, paidOnRow.get(row.id) ?? 0);
     }
+    if (orthoWork) acc.work += num(row.amount);
     if (payment) {
       const value = paymentValue(row);
       acc.paid += value;

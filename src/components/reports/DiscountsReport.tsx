@@ -24,7 +24,8 @@ export default function DiscountsReport({ ledger, isAr }: ReportProps) {
   const byReason = useMemo(() => groupTotals(lines, (l) => (l.reason ? discountReasonLabel(l.reason, isAr) : isAr ? "بدون سبب" : "No reason given"), (l) => l.discount), [lines, isAr]);
   const egp = isAr ? "ج.م" : "EGP";
   const total = lines.reduce((s, l) => s + l.discount, 0);
-  const listTotal = period.charged + total;
+  // Treatments only: ortho work (inside `charged`) has no list price and is never discounted.
+  const listTotal = period.charged - period.orthoWork + total;
   const share = listTotal > 0 ? (total / listTotal) * 100 : null;
   const noReason = lines.filter((l) => !l.reason).length;
 

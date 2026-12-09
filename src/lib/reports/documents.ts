@@ -511,7 +511,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       const lines = discountLines(ledger, unassigned);
       const t = summarizeLedger(ledger);
       const total = lines.reduce((s, l) => s + l.discount, 0);
-      const listTotal = t.charged + total;
+      const listTotal = t.charged - t.orthoWork + total; // treatments only: ortho work is never discounted
       figure(isAr ? "إجمالي الخصومات" : "Total discounted", money(total), total > 0 ? "bad" : "ink");
       figure(isAr ? "من سعر القائمة" : "of list price", pct(listTotal > 0 ? (total / listTotal) * 100 : null, 1), "muted");
       figure(isAr ? "علاجات فيها خصم" : "Treatments discounted", `${lines.length} / ${t.procedures}`, "muted");

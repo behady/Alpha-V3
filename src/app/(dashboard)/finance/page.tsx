@@ -42,6 +42,9 @@ import { insurancePendingShare } from "@/lib/staffInsurance";
 import { monthsBetween } from "@/lib/insurance/billingMonth";
 import { useClinic } from "@/context/ClinicContext";
 import { isUnlocked } from "@/lib/featureCatalog";
+import { hasFeature } from "@/lib/subscriptions";
+import { groupOrthoPayments, orthoWorkRows, ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
+import type { OrthoCase } from "@/lib/ortho/types";
 import ReceiptScanDialog from "@/components/finance/ReceiptScanDialog";
 import ReceiptPhotoLink from "@/components/finance/ReceiptPhotoLink";
 
@@ -382,6 +385,36 @@ export default function FinancePage() {
   }, [periodBounds, showToast]);
 
   /**
+   * Ortho cases and every ortho payment/refund they hold, only when the clinic has ortho plans on.
+   * A case's work done on a day depends on its whole payment history, so these are not bounded by
+   * the period; the period is applied when the work rows are drawn below.
+   */
+  const orthoOn = hasFeature(clinic, "orthoPlans");
+  const [orthoCases, setOrthoCases] = useState<OrthoCase[]>([]);
+  const [orthoMoneyRows, setOrthoMoneyRows] = useState<Record<string, unknown>[]>([]);
+  useEffect(() => {
+    if (!orthoOn) {
+      setOrthoCases([]);
+      setOrthoMoneyRows([]);
+      return;
+    }
+    const unsubPlans = onSnapshot(
+      getClinicCollection("ortho_plans"),
+      (snap) => setOrthoCases(snap.docs.map((d) => ({ ...(d.data() as Omit<OrthoCase, "id">), id: d.id }))),
+      (error) => console.error("Finance ortho plans snapshot failed", error),
+    );
+    const unsubMoney = onSnapshot(
+      query(getClinicCollection("ledger"), where("category", "in", [ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY])),
+      (snap) => setOrthoMoneyRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (error) => console.error("Finance ortho payments snapshot failed", error),
+    );
+    return () => {
+      unsubPlans();
+      unsubMoney();
+    };
+  }, [orthoOn]);
+
+  /**
    * The dentists' share still unpaid on the insurance services done in the period. It is stamped
    * on the approval's line (share, paid, deducted), not on the insurer's payment row, so the
    * ledger alone would show it as nothing owed. Follows the branch on screen like the private
@@ -522,6 +555,13 @@ export default function FinancePage() {
   };
   /** An insurer tab's rows: the period's charges and cash on the branch on screen; the tab takes its company's. */
   const insurerTabRows = useMemo(() => [...(periodProcedures as LedgerLite[]), ...allTransactions], [periodProcedures, allTransactions]);
+  /** The daily sheet's rows: the same, plus each ortho case's work done per day in the period (computed, never stored). */
+  const sheetRows = useMemo(() => {
+    if (orthoCases.length === 0) return insurerTabRows;
+    const { paymentsByCase, refundsByCase } = groupOrthoPayments(orthoMoneyRows);
+    const work = orthoWorkRows(orthoCases, paymentsByCase, refundsByCase, periodBounds, localYmd()).filter((r) => rowInScope(r, scopeBranchId));
+    return [...insurerTabRows, ...work];
+  }, [insurerTabRows, orthoCases, orthoMoneyRows, periodBounds, scopeBranchId]);
   /** The one door insurer money goes through; the tab asks and reports, the route decides the amounts. */
   const collectForInsurer = (payerId: string, chargeIds: string[]) => collectFromInsurer({ payerId, chargeIds });
   /** An approval's insurer money goes through the claims route, which pays every treatment on it. */
@@ -1502,7 +1542,7 @@ export default function FinancePage() {
             />
           ) : sheetTab ? (
             <DailySheetTab
-              rows={insurerTabRows}
+              rows={sheetRows}
               isLoading={isLoading}
               start={periodBounds.start}
               end={periodBounds.end}
