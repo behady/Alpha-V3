@@ -219,15 +219,12 @@ export function refusesClosedDayEdit(args: { closed: boolean; role: string }): b
 }
 
 /**
- * "HH:MM", 24-hour, on a quarter hour, from 00:00 to 06:00 (a late-night clinic) or from 18:00 to
- * 23:45 (an evening close); anything else is null.
+ * "HH:MM", 24-hour, on any quarter hour of the day, 00:00 to 23:45 (owner ruling: a clinic may close
+ * at any time); anything else is null.
  */
 export function validClosingTime(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const m = /^([01]\d|2[0-3]):(00|15|30|45)$/.exec(v);
-  if (!m) return null;
-  const minutes = Number(m[1]) * 60 + Number(m[2]);
-  return minutes <= 6 * 60 || minutes >= 18 * 60 ? v : null;
+  return /^([01]\d|2[0-3]):(00|15|30|45)$/.test(v) ? v : null;
 }
 
 /** Local date and minutes past midnight of `now` in `timeZone`. */
@@ -248,9 +245,9 @@ function localDateAndMinutes(now: Date, timeZone: string): { date: string; minut
 }
 
 /**
- * The money day `now` belongs to at a clinic closing at `closingTime`. A closing time after
- * midnight (before noon) keeps the small hours on yesterday; one in the evening (noon or later)
- * puts the late hours on tomorrow; "00:00" is the plain calendar day.
+ * The money day `now` belongs to at a clinic closing at `closingTime`. A closing time before noon
+ * (e.g. 02:00 or 11:00) keeps the hours before it on yesterday; one at or after noon (e.g. 14:00 or
+ * 23:00) puts the hours from it on tomorrow; "00:00" is the plain calendar day.
  */
 export function moneyDay(now: Date, timeZone: string, closingTime: string): string {
   const { date, minutes } = localDateAndMinutes(now, timeZone);

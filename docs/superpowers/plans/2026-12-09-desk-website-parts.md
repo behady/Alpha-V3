@@ -98,7 +98,7 @@ Firestore rules: no client read or write of `day_closures` or `settings/dayClose
   - `checkClose(input: { expectedCash: number; countedCash: unknown; reason: unknown; already: DayClosure | null }): { ok: true; countedCash: number; difference: number; reason?: string } | { ok: false; error: "already-closed" | "bad-count" | "reason-needed" }`
   - `dateForNewRow(date: string, closed: boolean): { date: string; movedFrom?: string }` — closed → next calendar day.
   - `refusesClosedDayEdit(args: { closed: boolean; role: string }): boolean` — true unless Owner.
-  - `validClosingTime(v: unknown): string | null` — `"HH:MM"` 24-hour, minutes 00/15/30/45 only; else null.
+  - `validClosingTime(v: unknown): string | null` — `"HH:MM"` 24-hour, minutes 00/15/30/45 only, any quarter hour of the day 00:00–23:45 (owner ruling 2026-12-10); else null.
   - `moneyDay(now: Date, timeZone: string, closingTime: string): string` — local date `d`, local time `t`: closing `"00:00"` → `d`; closing before 12:00 and `t` < closing → day before `d`; closing at/after 12:00 and `t` ≥ closing → day after `d`; otherwise `d`.
   - `DAY_CLOSED_MESSAGE` (bilingual, like `PAST_DAY_LOCKED_MESSAGE`).
 

@@ -301,21 +301,21 @@ function hhmm(minutes: number): string {
 }
 
 /**
- * The closing times the server accepts — quarter hours from 6:00 PM to 6:00 AM — in the order of a
- * night: 6:00 PM … 11:45 PM, midnight, 12:15 AM … 6:00 AM.
+ * The closing times the server accepts — every quarter hour of the day (96) — from midnight:
+ * 12:00 AM, 12:15 AM … 12:00 PM (noon) … 11:45 PM.
  */
 const CLOSING_TIMES: string[] = (() => {
   const list: string[] = [];
-  for (let m = 18 * 60; m < 24 * 60; m += 15) list.push(hhmm(m));
-  for (let m = 0; m <= 6 * 60; m += 15) list.push(hhmm(m));
+  for (let m = 0; m < 24 * 60; m += 15) list.push(hhmm(m));
   return list;
 })();
 
-/** "02:00" → "2:00 AM" / "2:00 ص"; midnight says so. */
+/** "02:00" → "2:00 AM" / "2:00 ص"; midnight and noon say so. */
 function closingTimeLabel(time: string, ar: boolean): string {
   const [h, m] = time.split(":").map(Number);
   const clock = `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")}`;
   if (time === "00:00") return ar ? "12:00 ص (نص الليل)" : "12:00 AM (midnight)";
+  if (time === "12:00") return ar ? "12:00 م (الظهر)" : "12:00 PM (noon)";
   return ar ? `${clock} ${h >= 12 ? "م" : "ص"}` : `${clock} ${h >= 12 ? "PM" : "AM"}`;
 }
 

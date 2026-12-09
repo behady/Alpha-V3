@@ -170,6 +170,10 @@ function eq<T>(actual: T, expected: T, message: string) {
   eq(moneyDay(cairo(2026, 12, 9, 23, 59), tz, "00:00"), "2026-12-09", "closing 00:00: calendar date, just before midnight");
   eq(moneyDay(cairo(2027, 1, 1, 0, 30), tz, "02:00"), "2026-12-31", "closing 02:00 on New Year's night: the old year");
   eq(moneyDay(cairo(2026, 12, 31, 23, 30), tz, "23:00"), "2027-01-01", "closing 23:00 on New Year's Eve: the new year");
+  eq(moneyDay(cairo(2026, 12, 9, 13, 59), tz, "14:00"), "2026-12-09", "closing 14:00, 13:59: today");
+  eq(moneyDay(cairo(2026, 12, 9, 14, 0), tz, "14:00"), "2026-12-10", "closing 14:00, 14:00: tomorrow");
+  eq(moneyDay(cairo(2026, 12, 10, 10, 30), tz, "11:00"), "2026-12-09", "closing 11:00, 10:30: yesterday");
+  eq(moneyDay(cairo(2026, 12, 10, 11, 0), tz, "11:00"), "2026-12-10", "closing 11:00, 11:00: today");
 }
 
 // --- 7. A closing time the owner may pick -----------------------------------------------------------
@@ -181,11 +185,11 @@ function eq<T>(actual: T, expected: T, message: string) {
   eq(validClosingTime("24:00"), null, "24:00");
   eq(validClosingTime("02:10"), null, "not a quarter hour");
   eq(validClosingTime(5), null, "not a string");
-  eq(validClosingTime("06:00"), "06:00", "06:00: the latest late-night close");
-  eq(validClosingTime("06:15"), null, "06:15: morning, out of range");
-  eq(validClosingTime("12:00"), null, "12:00: midday, out of range");
-  eq(validClosingTime("17:45"), null, "17:45: out of range");
-  eq(validClosingTime("18:00"), "18:00", "18:00: the earliest evening close");
+  eq(validClosingTime("06:00"), "06:00", "06:00");
+  eq(validClosingTime("06:15"), "06:15", "06:15: a morning close is allowed");
+  eq(validClosingTime("12:00"), "12:00", "12:00: a noon close is allowed");
+  eq(validClosingTime("17:45"), "17:45", "17:45: an afternoon close is allowed");
+  eq(validClosingTime("18:00"), "18:00", "18:00");
 }
 
 // --- 8. Who may edit a closed day -------------------------------------------------------------------

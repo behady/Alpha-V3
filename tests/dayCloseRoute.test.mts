@@ -308,8 +308,8 @@ console.log("permissions");
 
 console.log("the closing time, and turning the switch off");
 {
-  const bad = await call(OWNER, { action: "save-settings", enabled: true, closingTime: "12:00" });
-  check("a closing time outside 18:00–06:00 is a 400", bad.status === 400 && bad.json.error === "bad-closing-time", bad);
+  const bad = await call(OWNER, { action: "save-settings", enabled: true, closingTime: "02:10" });
+  check("a closing time off the quarter hour is a 400", bad.status === 400 && bad.json.error === "bad-closing-time", bad);
   const ok = await call(OWNER, { action: "save-settings", enabled: true, closingTime: "02:00" });
   check("02:00 is saved", ok.status === 200 && ok.json.closingTime === "02:00", ok);
   const s = await status(DESK, { branchId: "b1" });
