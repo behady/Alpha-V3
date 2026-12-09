@@ -300,3 +300,13 @@ export function orthoFinanceSummary(cases: readonly OrthoCase[], paymentsByCase:
 - [ ] **Step 3:** Run every `test:*` script that CI runs (see `.github/workflows`), plus `npx tsc --noEmit` and `npm run lint` → all pass.
 - [ ] **Step 4:** Remove the temp worktree. Write the proof result (counts + "identical") in the plan's PR notes. Commit `Ortho: no-change proof script`.
 - [ ] **Step 5:** Stop. Report to the owner, show the Updates entry draft (AR/EN), and ask before any push.
+
+## No-change proof
+
+Run 2026-12-09, branch HEAD 98ee8dcd (contains origin/main 6f989dd2) against a temp worktree of origin/main at 6f989dd2.
+
+- Export: read-only Admin SDK script (get() only, database `default`), kept outside the repo and never committed. 8 clinics, 5,780 ledger rows, 61 staff, 3,918 patients (1,256 patients with ledger rows).
+- `scripts/ortho-proof-dump.ts` run on both trees over the same export, "today" fixed at 2026-12-09: receivables, summarizeLedger (whole ledger and each of 38 clinic-months), dailySheet, commissionByStaff, rollupPatients, and per patient the WhatsApp balance (computePatientBalance's arithmetic), patientMoneyTotals and patientAccount.
+- Result: the two outputs are **identical** (byte for byte). The only key dropped before comparing is the branch's new `orthoWork: 0` on ledger totals (a new zero field, not a changed figure).
+- Live ortho rows: **0** rows carry `orthoCaseId`, category `Ortho Payment`, or type `orthoWork`.
+- Checks: `npx tsc --noEmit`, every unit suite CI runs, the lint baseline (24 errors = baseline 24, none in files this branch changed), functions parse check, `test:rules` and all eight emulator route suites: all pass. Plain `npm run lint` exits non-zero on the same 24 pre-existing errors, which is why CI uses the baseline check.
