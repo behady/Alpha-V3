@@ -191,6 +191,35 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   "Discounts waiting" (dashboard card + list) with Approve / Decline. Approve applies the discount through
   the existing money route; both answers alert the dentist.
 
+### W7 — as built (part 5, 2026-12-09)
+- Owner's call: anything above the limit becomes a request for **every** non-admin (reception too),
+  not a refusal. Owner/Admin keep no limit and never make requests. "Above" is strictly above.
+- Limit: staff row `discountLimitPercent` (0–100, Team page → Shifts and pay → "Discount limit (%)",
+  shown for everyone but Owner/Admin; blank removes the field) beats the clinic rule
+  (`settings/discounts.maxDiscountPercentNonAdmin`). The saver's limit counts, not the dentist's.
+  `allowedDiscount(role, perms, settings, staffLimit)` + `discountDecision` (`src/lib/discountMath.ts`).
+- Old records: a discount is judged only when it GROWS past the row's own discount applied to the
+  price the save leaves. Editing a date/note/list price or lowering an old discount saves exactly as
+  before, even above today's limit (the clinical route used to refuse that edit; it now saves). No
+  migration, no backfill; a staff/ledger/note document changes only on a new save.
+- Above the limit: create → saved at full list price; edit → the row keeps its previous discount and
+  reason. Then a `clinics/{c}/discount_requests/{id}` doc (pending; an older pending one on the same
+  charge becomes `stale`), and `discountRequested` to Owner + Admins (bell + push on). Route answers
+  carry `discountRequested: true, discountRequestId`; the website shows "Saved without the extra
+  discount — sent to the owner for approval." for every screen (lib/moneyApi). Reason rules unchanged
+  (missing/unknown reason is still refused). A treatment not billed (no charge) keeps the refusal.
+  Insurance-approval rows stay locked as before.
+- `POST /api/discounts/decide { clinicId, requestId, decision }` — Owner/Admin of that clinic only.
+  Approve applies the asked discount to the charge's current list price through the ledger's own
+  discount logic (moved to `src/lib/procedureDiscountEdit.ts`, shared): commission recomputed, linked
+  note synced, nothing else written, no "discount above the line" alert. Decline touches nothing but
+  the request. Answered/stale → 409 `notPending`; charge gone → `stale`, 409 `rowGone`.
+  `discountApproved` / `discountDeclined` go to the asker only (phone group `discount`).
+- "Discounts waiting" card (`DiscountsWaitingCard`) on the owner home and both dashboards, Owner/Admin
+  only, hidden when nothing waits; Approve / Decline via `decideDiscount` (lib/moneyApi).
+- `discount_requests` is server-write-only (firestore.rules, excluded from `memberMayWrite`).
+  **This part needs a rules deploy** (`--only firestore:default`) with the push, after the owner's yes.
+
 ### W8. Money permission for dentists
 - New permission "See patient money" (ON by default since the owner's 2026-12-09 call; switched off per dentist). On: the patient Money tab (read-only)
   on website and app, lab prices, and earnings in My month.
