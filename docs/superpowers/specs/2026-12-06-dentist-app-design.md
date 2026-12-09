@@ -80,10 +80,14 @@ Bottom bar: **Today · Patients · Me**.
    per-dentist permission.
 4. Discount: the owner sets a maximum % per dentist. Above it, the treatment saves at full price and a
    discount request goes to the owner; when approved, the discount is applied and the dentist is told.
-5. Plans: several options (A/B/C). The patient picks one; choosing locks it and its jobs become Planned
-   treatments right away, tagged "From plan A · Visit N".
-6. **Plan money (owner, 2026-12-07): agreed plan jobs are charged to the patient's balance straight away,
-   the same as Planned treatments today.** Price = the agreed price; the team can change it any time.
+5. Plans: several options (A/B/C). The patient picks one. (2026-12-09: choosing no longer creates
+   treatments; a job becomes a treatment when it is started or booked — decision 6.)
+6. **Plan money (owner, 2026-12-09 — replaces the 7 Dec "charged straight away" rule): agreed plan jobs
+   are NOT charged.** A job is charged ONCE, at full price, at whichever comes first: the dentist presses
+   Start, or reception books it into an appointment. Never twice. A multi-visit job is charged once (at
+   its first booked or started visit); later visits book with no charge. An appointment cancelled or a
+   no-show takes the charge off and puts the job back on the plan. Agreed work that is not booked shows
+   only on the Plan tab.
 7. Payer per plan job. Insurers that need approval (AXA, NextCare…) are not allowed in plans; only
    direct insurers such as GASCO, or Private.
 8. Patient changes plan: the old plan's unfinished jobs become a new 4th status **Cancelled** (reason
@@ -166,16 +170,55 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   Lab screens and printouts keep their own Palmer brackets as before. The phone app follows the same
   field when it is built.
 
-### W4. Treatment plans
-- Plans move to a server route. Options are grouped (`planGroupId`, letter A/B/C, status Draft / Shown /
-  Chosen / Not chosen); choosing one marks the others Not chosen.
-- Each visit stores its wait ("2 weeks after Visit 1") and an optional reason; each job stores its payer.
-- Choosing (or "Patient agreed · start this plan") creates Planned treatments with `planId`, `planStepId`
-  and `planVisit`, charged at the agreed price (decision 6).
-- Switching plans turns the old plan's unfinished treatments into Cancelled and removes their charges
-  (decision 8). New status "Cancelled" in the procedures route, reports and charts.
-- Marking a plan job done (phone or website) is a status change on that same treatment, so it can never be
-  counted twice.
+### W4. Treatment plans (rulings of 2026-12-09)
+- The owner's builder (web prototype rounds 3-5): a patient has as many plans as the dentist wants, any
+  size, several Active at once (Draft / Active / Finished). Options A/B/C live INSIDE a plan; the patient
+  chooses one. Each option is a list of treatments in order (arrows and drag); each treatment carries its
+  teeth (several, "N per visit"), visits, optional step names, wait after it, visit minutes, dentist
+  (defaults to the plan's), payer (direct insurers only, decision 7), price and discount; a whole-plan
+  discount on top. Visits, wait and minutes default from the price list (blank = 1 visit, no wait, 30 min).
+- Visits work themselves out: a wait holds back only the same tooth, later treatments fill the gap;
+  "Same visit as above" joins a treatment to the one above; "Move to visit" moves ticked lines.
+- Money follows decision 6 (charged once, at Start or at booking, whichever comes first). Choosing an
+  option charges nothing.
+
+### W4 — as built (part 7, 2026-12-09)
+- Nothing is charged, started, completed or billed in this part: no Start / Charge / Complete / Bill
+  buttons, no clinical notes created, no ledger or procedures-route writes. Money is shown only.
+- Price list: optional `visits` (1-20) and `waitDays` (0-730) per service on the service form
+  (`src/lib/serviceVisits.ts`). A key is written only when filled (blank on an old service that had one →
+  null). The Excel importer and the price-list workspace write neither. Minutes default to 30 (no new field).
+- Plans: same collection `treatment_plans`. A new plan carries `planVersion: 2`, `title`, `planStatus`,
+  `options[]` (id, letter, name, `lines[]`), `chosenOptionId`, `dentistId`, `dentistName`,
+  `planDiscount`. Every save ALSO writes the old shape (`steps`, `visits`, `total`, `status`) from the
+  chosen option (else the first), so Reports, the marketing audience, print / PDF / WhatsApp and AI
+  translation read a new plan as any plan (`src/lib/plansV2.ts` `legacyCopy` / `planWritePayload`).
+  A line is priced once, on its first visit; later visits show 0 with "Visit 2 of 3 · Shaping".
+  Save is explicit ("Save plan"), never autosave; `undefined` is refused before the write.
+- Old records: a plan with no `planVersion` is an OLD plan. It stays in the old list under the builder
+  ("Earlier plans") and opens, saves, prints, sends, changes status and deletes exactly as before — that
+  code is pinned byte-for-byte to main by hash in `tests/planBuilderUi.test.mts`. No migration, no backfill.
+  "New plan" now opens the builder; the AI suggestion still saves an old-shape plan as today.
+- Plan tab (`src/components/patients/plan-v2/`): Plans row → plan header (name, status, Print / PDF /
+  WhatsApp — after a save — Delete to Recently Deleted, Save) → Options row (rename, "Patient agreed ·
+  choose this option" makes a Draft Active) → tooth chart (done work from the notes solid, the open plan's
+  planned work dashed; tapping teeth filters the sheet with the yellow "Only UR6 · 2 lines" chip and starts
+  a line on top) + summary ("about 9 visits · 4 months", gaps held by waits) → the sheet (every column a
+  dropdown with search; visit sub-lines with step names, "Plan visit N", "+ Same visit as above"; ticks →
+  Move to visit / Remove; per-line and whole-plan discount; totals).
+- Diagnosis page chart: done work (notes) + planned work from Active new plans (dashed), with a
+  "Diagnosis only" switch. Its teethData writes are pinned to main.
+- Scope choices: adult chart only in the builder; one dentist per treatment (no per-visit dentist yet);
+  Western digits in Arabic (section 9); discount limits are checked when charging arrives (part 8).
+
+### W4 — part 8 (next)
+- Start / Charge / Complete / Bill on plan lines (charge once, decision 6), with the dentist's discount
+  limit (W7) checked on charge.
+- Booking pop-up "Agreed work" ticks (W5) put jobs into the appointment without charging twice; cancel /
+  no-show takes the charge off.
+- Clinical-notes tab grouping by visit + filters (W6).
+- Adding a treatment by hand that is already in a plan: "It's in Plan X — mark it done there?".
+- "x of y done" on plan cards counts real progress; per-visit dentist.
 
 ### W5. Booking pop-up: agreed work
 - New "Agreed work" box with tick boxes (next plan visit pre-ticked). Ticked jobs get the booking's
