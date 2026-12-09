@@ -57,7 +57,7 @@ const payments: Record<string, OrthoPayment[]> = {
   eq(s.collectedThisMonth, 2300, "collected in April: A's 2,000 + B's 300");
   eq(s.stillToCome, 18000 + 8700, "still to come: A 30,000 − 12,000, B 12,000 − 3,300");
   eq(s.late, [{ caseId: "B", patientId: "p-B", patientName: "Mona", doctorName: "Dr Ali", amount: 1700, count: 2 }], "only B is late: 1,700 over 2 instalments");
-  eq(s.lateThisMonth, { amount: 1000, patients: 1 }, "late this month: only April's own 1,000 (March's 700 was due last month)");
+  eq(s.lateTotal, { amount: 1700, patients: 1 }, "late in all: the whole 1,700 on the list, March's 700 included (the Clinic tab's line)");
 }
 
 // --- 2. Stopped and finished cases -------------------------------------------------------------
@@ -67,7 +67,7 @@ const payments: Record<string, OrthoPayment[]> = {
   eq(s.collectedThisMonth, 2800, "the finished case's 500 is still cash collected in April");
   eq(s.stillToCome, 18000 + 8700 + 1000, "keep-owed counts its 1,000; written-off and finished count 0");
   eq(s.late.map((l) => [l.caseId, l.amount, l.count]), [["B", 1700, 2], ["E", 1000, 1]], "late list: largest first; the written-off and finished cases are not on it");
-  eq(s.lateThisMonth, { amount: 1000, patients: 1 }, "E's late money is from February; the finished case's April shortfall is not counted");
+  eq(s.lateTotal, { amount: 2700, patients: 2 }, "late in all: B's 1,700 + E's 1,000 from February; the finished case's April shortfall is not counted");
   eq(s.skipped, 0, "every case was readable");
 }
 
@@ -77,19 +77,21 @@ const payments: Record<string, OrthoPayment[]> = {
   const partly = kase({ id: "F", total: 2000, downPayment: 0, months: 2, dueDay: 3, startDate: "2026-03-03" });
   const s = orthoFinanceSummary([partly], { F: [pay(400, "2026-04-03")] }, {}, APRIL, TODAY);
   eq([s.dueThisMonth, s.collectedThisMonth], [1000, 400], "due is the instalment's full 1,000; 400 came in");
-  eq(s.lateThisMonth, { amount: 600, patients: 1 }, "late this month is what the instalment still lacks: 1,000 − 400");
+  eq(s.lateTotal, { amount: 600, patients: 1 }, "late is what the instalment still lacks: 1,000 − 400");
   eq(s.late.map((l) => [l.caseId, l.amount, l.count]), [["F", 600, 1]], "on the late list with 600");
 
   // G: stopped in February with a refund: nothing more is owed and nothing is late.
   const refunded = kase({ id: "G", total: 6000, downPayment: 1000, months: 5, dueDay: 1, startDate: "2026-01-01", status: "stopped",
     stop: { date: "2026-02-15", ending: "refund", refundAmount: 500, note: "", by: "u1" } });
   const g = orthoFinanceSummary([refunded], { G: [pay(1000, "2026-01-01")] }, { G: [pay(500, "2026-02-15")] }, APRIL, TODAY);
-  eq([g.dueThisMonth, g.stillToCome, g.late.length, g.lateThisMonth.amount], [0, 0, 0, 0], "a refund-stopped case: nothing due, nothing to come, not late");
+  eq([g.dueThisMonth, g.stillToCome, g.late.length, g.lateTotal.amount], [0, 0, 0, 0], "a refund-stopped case: nothing due, nothing to come, not late");
 
   // H and I: the same 1,000 late: by name.
   const zeinab = kase({ id: "H", patientName: "Zeinab", total: 1000, downPayment: 1000, months: 0, startDate: "2026-03-01" });
   const amr = kase({ id: "I", patientName: "Amr", total: 1000, downPayment: 1000, months: 0, startDate: "2026-03-01" });
   eq(orthoFinanceSummary([zeinab, amr], {}, {}, APRIL, TODAY).late.map((l) => l.patientName), ["Amr", "Zeinab"], "equal amounts: by name");
+  const samePatient = orthoFinanceSummary([zeinab, { ...amr, patientId: zeinab.patientId }], {}, {}, APRIL, TODAY);
+  eq(samePatient.lateTotal, { amount: 2000, patients: 1 }, "two late cases of one patient: both amounts, one patient");
 }
 
 // --- 3. Payments and refunds outside the month, refunds never subtracted ------------------------
@@ -133,10 +135,10 @@ const payments: Record<string, OrthoPayment[]> = {
   eq(s.late, [], "nothing late before the start");
   const unpaid = orthoFinanceSummary([later], {}, {}, APRIL, TODAY);
   eq(unpaid.late, [], "unpaid and not started: not late");
-  eq(unpaid.lateThisMonth, { amount: 0, patients: 0 }, "unpaid and not started: no late money this month");
+  eq(unpaid.lateTotal, { amount: 0, patients: 0 }, "unpaid and not started: no late money");
 }
 
 // --- 5. Nothing at all ---------------------------------------------------------------------------
-eq(orthoFinanceSummary([], {}, {}, APRIL, TODAY), { dueThisMonth: 0, collectedThisMonth: 0, stillToCome: 0, late: [], lateThisMonth: { amount: 0, patients: 0 }, skipped: 0 }, "no cases: all zeros");
+eq(orthoFinanceSummary([], {}, {}, APRIL, TODAY), { dueThisMonth: 0, collectedThisMonth: 0, stillToCome: 0, late: [], lateTotal: { amount: 0, patients: 0 }, skipped: 0 }, "no cases: all zeros");
 
 console.log(`orthoFinanceSummary: ${checks} checks passed`);

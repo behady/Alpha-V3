@@ -7,7 +7,9 @@
  * opens the chat with a reminder typed in; the staff member decides whether to send it.
  *
  * The figures come from `orthoFinanceSummary`, worked out on the page (the page also needs them for
- * its "Ortho late this month" line). Phones are read here, once, for the late patients only.
+ * its "Ortho late" line). Phones are read here, once, for the late patients only.
+ *
+ * Numbers and dates use 0-9 in Arabic too, like every ortho screen (month names stay Arabic).
  */
 
 import { useEffect, useState } from "react";
@@ -38,10 +40,10 @@ export default function OrthoFinanceTab({
   const { clinic } = useClinic();
   const ar = language === "ar";
   const unit = currencyUnit("EGP", ar);
-  const fmt = (v: number) => v.toLocaleString(ar ? "ar-EG" : "en-US", { maximumFractionDigits: 2 });
+  const fmt = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
   const money = (v: number) => `${fmt(v)} ${unit}`;
   const [y, m] = monthStart.split("-").map(Number);
-  const monthName = new Date(y, m - 1, 1).toLocaleDateString(ar ? "ar-EG" : "en-GB", { month: "long", year: "numeric" });
+  const monthName = new Date(y, m - 1, 1).toLocaleDateString(ar ? "ar-EG-u-nu-latn" : "en-GB", { month: "long", year: "numeric" });
 
   // Phones for the late patients, read in chunks of 30 (Firestore's "in" limit).
   const lateIds = Array.from(new Set(summary.late.map((l) => l.patientId))).sort().join(",");
@@ -113,7 +115,7 @@ export default function OrthoFinanceTab({
       <div className="bg-surface rounded-2xl xl:rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col flex-1 min-h-[240px] ring-1 ring-slate-100">
         <div className="px-5 py-4 border-b border-slate-100">
           <h2 className="font-black text-ink">{ar ? "متأخرين في الأقساط" : "Late on instalments"}</h2>
-          <p className="text-xs font-semibold text-ink-muted mt-0.5">{ar ? "الأكبر مبلغاً أولاً." : "Largest amount first."}</p>
+          <p className="text-sm font-semibold text-ink-muted mt-0.5">{ar ? "الأكبر مبلغاً أولاً." : "Largest amount first."}</p>
           {phonesFailed && (
             <p className="text-xs font-bold text-rose-600 mt-1">
               {ar ? "مقدرناش نقرأ أرقام التليفونات. افتح ملف المريض للاتصال." : "Phone numbers could not be loaded. Open the patient's file to call."}

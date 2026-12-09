@@ -456,7 +456,7 @@ export default function FinancePage() {
   }, [orthoOn]);
   /** Ortho payments and refunds by case, for the daily sheet's work rows and the Ortho tab. */
   const orthoMoney = useMemo(() => groupOrthoPayments(orthoMoneyRows), [orthoMoneyRows]);
-  /** The calendar month `today` falls in: what the Ortho tab and its late line are about. */
+  /** The calendar month `today` falls in: what the Ortho tab's month figures are about. */
   const orthoMonth = useMemo(() => {
     const [y, m] = today.split("-").map(Number);
     const last = new Date(y, m, 0).getDate();
@@ -1310,13 +1310,14 @@ export default function FinancePage() {
             )}
           </div>
 
-          {/* Phones: the period first (it serves every tab), so the figures below can be read for the day you want. */}
-          <div className="lg:hidden flex flex-col gap-2 shrink-0">{renderPeriodControls(true)}</div>
+          {/* Phones: the period first (it serves every tab), so the figures below can be read for the day you want.
+              Not on the Ortho tab: its figures are always this calendar month, so a picker would do nothing. */}
+          {!orthoTab && <div className="lg:hidden flex flex-col gap-2 shrink-0">{renderPeriodControls(true)}</div>}
 
           {!otherTab && (<>
 
-          {/* One line when ortho instalments due this month are late; a tap opens the Ortho tab's list. */}
-          {orthoOn && orthoSummary.lateThisMonth.amount > 0 && (
+          {/* One line when any ortho instalment is late: the same total and patients as the Ortho tab's late list, which a tap opens. */}
+          {orthoOn && orthoSummary.lateTotal.amount > 0 && (
             <button
               type="button"
               onClick={() => chooseMoneyTab("ortho")}
@@ -1325,8 +1326,8 @@ export default function FinancePage() {
               <CalendarClock size={16} className="shrink-0" />
               <span>
                 {language === "ar"
-                  ? `متأخر تقويم الشهر ده: ${formatCurrency(orthoSummary.lateThisMonth.amount)} ${currencyUnit("EGP", true)} (${formatCurrency(orthoSummary.lateThisMonth.patients)} ${orthoSummary.lateThisMonth.patients === 1 ? "مريض" : "مرضى"})`
-                  : `Ortho late this month: ${formatCurrency(orthoSummary.lateThisMonth.amount)} EGP (${orthoSummary.lateThisMonth.patients} patient${orthoSummary.lateThisMonth.patients === 1 ? "" : "s"})`}
+                  ? `متأخرات التقويم: ${formatCurrency(orthoSummary.lateTotal.amount)} ${currencyUnit("EGP", true)} (${formatCurrency(orthoSummary.lateTotal.patients)} ${orthoSummary.lateTotal.patients === 1 ? "مريض" : "مرضى"})`
+                  : `Ortho late: ${formatCurrency(orthoSummary.lateTotal.amount)} EGP (${orthoSummary.lateTotal.patients} patient${orthoSummary.lateTotal.patients === 1 ? "" : "s"})`}
               </span>
               <ChevronRight size={16} className="shrink-0 rtl:rotate-180" />
             </button>
@@ -1509,10 +1510,11 @@ export default function FinancePage() {
           )}
           </>)}
 
-          {/* Toolbar — the period serves every tab; entry, filters and the PDF are the Clinic tab's. */}
+          {/* Toolbar — the period serves every tab but Ortho (always this month: no toolbar there);
+              entry, filters and the PDF are the Clinic tab's. */}
           {/* On a phone an insurer tab has nothing in this bar (the period is drawn at the top), so
               the empty card is not drawn there; from lg up it holds the period as before. */}
-          <div className={`rounded-2xl xl:rounded-3xl bg-white/95 backdrop-blur border border-slate-200/80 shadow-sm p-3 lg:p-4 xl:p-5 ${otherTab ? "hidden lg:flex" : "flex"} flex-col gap-3 lg:gap-4 shrink-0 sticky top-0 z-20`}>
+          <div className={`rounded-2xl xl:rounded-3xl bg-white/95 backdrop-blur border border-slate-200/80 shadow-sm p-3 lg:p-4 xl:p-5 ${orthoTab ? "hidden" : otherTab ? "hidden lg:flex" : "flex"} flex-col gap-3 lg:gap-4 shrink-0 sticky top-0 z-20`}>
             <div className="flex flex-wrap items-center gap-2 lg:gap-3">
               {/* `contents`, so on a desktop the controls are this row's own flex items exactly as
                   before; below lg they are drawn at the top of the page instead. */}

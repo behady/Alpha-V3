@@ -7,7 +7,8 @@
 // - stillToCome: what patients still owe over their whole case. Stopped cases count what their
 //   ending leaves owed (keep-owed / final amount; write-off and refund are 0).
 // - late: one line per case with late money, largest first (same amount: by name).
-// - lateThisMonth: the late money on instalments due inside the month, and how many patients.
+// - lateTotal: the whole late list added up (every late instalment, whatever month it fell due),
+//   and how many patients are on it: the Clinic tab's "Ortho late" line, so it agrees with the list.
 // - Finished cases are left out of due, late and still to come (a finished case owes nothing);
 //   their payments still count in collected: cash taken is cash taken.
 // - skipped: case documents the engine could not read. Their payments still count in collected
@@ -20,7 +21,7 @@ export type OrthoLateLine = { caseId: string; patientId: string; patientName: st
 export type OrthoFinanceSummary = {
   dueThisMonth: number; collectedThisMonth: number; stillToCome: number;
   late: OrthoLateLine[];
-  lateThisMonth: { amount: number; patients: number };
+  lateTotal: { amount: number; patients: number };
   /** Cases that could not be read: left out of due / late / still to come (their cash still counts). */
   skipped: number;
 };
@@ -38,8 +39,6 @@ export function orthoFinanceSummary(
   let due = 0;
   let collected = 0;
   let toCome = 0;
-  let lateMonth = 0;
-  const lateMonthPatients = new Set<string>();
   const late: OrthoLateLine[] = [];
   let skipped = 0;
 
@@ -58,10 +57,6 @@ export function orthoFinanceSummary(
     for (const i of s.instalments) {
       if (i.status === "dropped" || !inRange(i.due, month)) continue;
       due += i.amount;
-      if (i.status === "late") {
-        lateMonth += i.amount - i.paid;
-        lateMonthPatients.add(c.patientId);
-      }
     }
     toCome += s.remaining;
     if (s.lateAmount > 0) {
@@ -75,7 +70,7 @@ export function orthoFinanceSummary(
     collectedThisMonth: r2(collected),
     stillToCome: r2(toCome),
     late,
-    lateThisMonth: { amount: r2(lateMonth), patients: lateMonthPatients.size },
+    lateTotal: { amount: r2(late.reduce((a, l) => a + l.amount, 0)), patients: new Set(late.map((l) => l.patientId)).size },
     skipped,
   };
 }
