@@ -317,13 +317,18 @@ export function dayCloseStatus(branchId: string, date?: string): Promise<DayClos
   return dayClose("status", date ? { date } : {}, branchId);
 }
 
+/**
+ * `expectedCash` is the should-be the screen showed: when money moved meanwhile the route answers
+ * 409 "numbers-changed". `alertSent` says whether the Owner's summary actually went out.
+ */
 export function closeTheDay(args: {
   branchId: string;
   date: string;
   countedCash: number;
+  expectedCash: number;
   reason?: string;
   notes?: Record<string, number>;
-}): Promise<{ closure: DayClosureView }> {
+}): Promise<{ closure: DayClosureView; alertSent?: boolean }> {
   const { branchId, ...rest } = args;
   return dayClose("close", rest, branchId);
 }

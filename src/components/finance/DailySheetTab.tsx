@@ -27,6 +27,8 @@ import { dailySheet, sheetDay, sheetMethodLabel, type SheetLedgerRow, type Sheet
 import { getClinicDoc } from "@/lib/db-utils";
 import { clinicTimeZone, localYmd } from "@/lib/clinicDate";
 import { isOwnerRole } from "@/lib/permissions";
+import { dayToOffer, previousDay } from "@/lib/dayClose";
+import { closeDayLabel } from "@/lib/dayCloseText";
 import {
   dayCloseStatus,
   reopenTheDay,
@@ -378,6 +380,19 @@ function CloseDayPanel({
   const enabled = settings?.enabled === true;
   const closingTime = settings?.closingTime ?? "00:00";
   const [saving, setSaving] = useState(false);
+  /** The switch: turning it on is a clinic-wide change, so the Owner says yes once; off needs no ask. */
+  const toggle = async () => {
+    if (!enabled) {
+      const yes = await confirm(
+        ar
+          ? "تشغّل قفل اليوم للعيادة كلها؟ الفلوس اللي بعد ميعاد القفل هتتحسب على اليوم اللي بعده."
+          : "Turn on Close the day for the whole clinic? Payments after the closing time will count for the next day.",
+        { title: ar ? "تشغيل قفل اليوم" : "Turn on Close the day", confirmLabel: ar ? "شغّله" : "Turn on" },
+      );
+      if (!yes) return;
+    }
+    await save(!enabled, closingTime);
+  };
   const save = async (nextEnabled: boolean, nextTime: string) => {
     setSaving(true);
     try {
@@ -395,7 +410,8 @@ function CloseDayPanel({
   const key = enabled && singleDay && !needsBranch ? `${singleDay}|${branchId}|${closingTime}` : "";
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
-  const [state, setState] = useState<{ key: string; today: string; status: DayCloseStatus } | null>(null);
+  /** `today` is the money day now; `offer` the day the Close button is for (dayToOffer). */
+  const [state, setState] = useState<{ key: string; today: string; offer: string; status: DayCloseStatus } | null>(null);
   const [failedKey, setFailedKey] = useState("");
   useEffect(() => {
     if (!key || !singleDay) return;
@@ -403,8 +419,13 @@ function CloseDayPanel({
     (async () => {
       try {
         const now = await dayCloseStatus(branchId);
-        const shown = now.date === singleDay ? now : await dayCloseStatus(branchId, singleDay);
-        if (alive) setState({ key, today: now.date, status: shown });
+        // The money day before today: still open, it is the one to close first.
+        const prev = previousDay(now.date);
+        const prevAsked = dayCloseStatus(branchId, prev);
+        const shownAsked = singleDay === now.date ? Promise.resolve(now) : singleDay === prev ? prevAsked : dayCloseStatus(branchId, singleDay);
+        const [before, shown] = await Promise.all([prevAsked, shownAsked]);
+        const offer = dayToOffer({ moneyToday: now.date, previousClosed: before.closure?.status === "closed" });
+        if (alive) setState({ key, today: now.date, offer, status: shown });
       } catch {
         if (alive) setFailedKey(key);
       }
@@ -415,12 +436,14 @@ function CloseDayPanel({
   }, [key, branchId, singleDay, tick]);
   const current = state && state.key === key ? state : null;
 
-  // The sheet opens on the money day: a late-night clinic at 1 AM is still on last night's sheet.
+  // The sheet opens on the day to close: the money day before today while it is still open (the
+  // closing time passed before anyone counted, or nobody closed it), else the money day — a
+  // late-night clinic at 1 AM is still on last night's sheet.
   const jumped = useRef(false);
   useEffect(() => {
     if (!current || jumped.current || !singleDay) return;
     jumped.current = true;
-    if (singleDay === localYmd() && current.today !== singleDay) onShowDay(current.today);
+    if (singleDay === localYmd() && current.offer !== singleDay) onShowDay(current.offer);
   }, [current, singleDay, onShowDay]);
 
   const [dialog, setDialog] = useState<DayCloseStatus | null>(null);
@@ -486,9 +509,10 @@ function CloseDayPanel({
       }
       return <Loader2 size={20} className="animate-spin text-ink-muted" />;
     }
-    const { status, today } = current;
+    const { status, today, offer } = current;
     const closure = status.closure;
     const isToday = status.date === today;
+    const label = closeDayLabel(status.date, ar);
 
     if (closure && closure.status === "closed") {
       const diff = closure.difference;
@@ -533,25 +557,34 @@ function CloseDayPanel({
       );
     }
 
-    if (!isToday) {
-      return (
-        <p className={grey}>
-          {status.date < today
-            ? ar
-              ? "اليوم ده ماتقفلش."
-              : "This day was not closed."
-            : ar
-            ? "اليوم ده لسه مجاش. بيتقفل في آخره."
-            : "This day has not come yet. It is closed at its end."}
-        </p>
-      );
+    if (status.date > today) {
+      return <p className={grey}>{ar ? "اليوم ده لسه مجاش. بيتقفل في آخره." : "This day has not come yet. It is closed at its end."}</p>;
     }
 
+    // Today, or an earlier day that was never closed: both can be counted and closed.
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-base font-bold text-ink">{ar ? "النهارده لسه مفتوح" : "Today is still open"}</p>
-          <p className={`mt-1 ${grey}`}>{ar ? "في آخر اليوم، عدّ الدرج واقفل اليوم." : "At the end of the day, count the drawer and close the day."}</p>
+          <p className="text-base font-bold text-ink">
+            {isToday ? (ar ? "النهارده لسه مفتوح" : "Today is still open") : ar ? `يوم ${label} لسه مفتوح` : `${label} is still open`}
+          </p>
+          <p className={`mt-1 ${grey}`}>
+            {isToday
+              ? ar
+                ? "في آخر اليوم، عدّ الدرج واقفل اليوم."
+                : "At the end of the day, count the drawer and close the day."
+              : ar
+              ? "عدّ درج اليوم ده واقفله."
+              : "Count the drawer for that day and close it."}
+          </p>
+          {isToday && offer !== today && (
+            <p className={`mt-1 ${grey}`}>
+              {ar ? `يوم ${closeDayLabel(offer, ar)} لسه ماتقفلش.` : `${closeDayLabel(offer, ar)} was not closed yet.`}{" "}
+              <button type="button" onClick={() => onShowDay(offer)} className="font-bold text-ink underline underline-offset-2">
+                {ar ? "افتح يوميته" : "Open its sheet"}
+              </button>
+            </p>
+          )}
           {closure?.status === "reopened" && closure.reopenedByName && (
             <p className={`mt-1 text-xs ${grey}`}>
               {ar ? `اتفتح تاني — ${closure.reopenedByName}` : `Reopened by ${closure.reopenedByName}`}
@@ -566,7 +599,7 @@ function CloseDayPanel({
             className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-accent px-6 py-3 text-base font-black text-ink-on-accent shadow-md hover:bg-accent-strong disabled:opacity-50 transition-colors"
           >
             {opening ? <Loader2 size={18} className="animate-spin" /> : <Lock size={18} />}
-            {ar ? "اقفل اليوم" : "Close the day"}
+            {isToday ? (ar ? "اقفل اليوم" : "Close the day") : ar ? `اقفل يوم ${label}` : `Close ${label}`}
           </button>
         </Protect>
       </div>
@@ -591,7 +624,7 @@ function CloseDayPanel({
                   aria-checked={enabled}
                   aria-label={ar ? "اقفل اليوم في آخر كل يوم" : "Close the day at the end of each day"}
                   disabled={saving}
-                  onClick={() => void save(!enabled, closingTime)}
+                  onClick={() => void toggle()}
                   className={`relative inline-flex h-[30px] w-[50px] shrink-0 items-center rounded-full transition-colors focus:outline-none disabled:opacity-60 ${enabled ? "bg-accent" : "bg-surface-muted"}`}
                 >
                   <span className={`absolute top-[3px] h-6 w-6 rounded-full bg-white shadow transition-all ${enabled ? "start-[23px]" : "start-[3px]"}`} />
@@ -639,9 +672,20 @@ function CloseDayPanel({
           branchName={branchName}
           summary={dialog.summary}
           onClose={() => setDialog(null)}
-          onClosed={() => {
+          onClosed={(closure, alertSent) => {
             setDialog(null);
-            showToast(ar ? "اليوم اتقفل · الملخص اتبعت للمالك" : "Day closed · summary sent to the owner", "success");
+            showToast(
+              alertSent
+                ? ar
+                  ? "اليوم اتقفل · الملخص اتبعت للمالك"
+                  : "Day closed · summary sent to the owner"
+                : ar
+                ? "اليوم اتقفل"
+                : "Day closed",
+              "success",
+            );
+            // The day before today is closed now: move on to today's sheet.
+            if (current && closure.date === current.offer && current.offer !== current.today) onShowDay(current.today);
             refresh();
           }}
         />

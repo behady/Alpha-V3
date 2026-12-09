@@ -11,7 +11,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Loader2, Lock, Minus, Plus, X } from "lucide-react";
-import { MoneyApiError, closeTheDay, isClinicInactiveError, type DayCashSummary, type DayClosureView } from "@/lib/moneyApi";
+import { MoneyApiError, closeTheDay, dayCloseStatus, isClinicInactiveError, type DayCashSummary, type DayClosureView } from "@/lib/moneyApi";
 
 const NOTES = [200, 100, 50, 20, 10, 5] as const;
 type NoteKey = `${(typeof NOTES)[number]}`;
@@ -28,6 +28,7 @@ const money = (v: number) => Number((Number(v) || 0).toFixed(2));
 /** Every refusal code the day-close route sends, in words a person can act on. */
 const ERROR_WORDS: Record<string, [string, string]> = {
   "already-closed": ["This day is already closed — someone closed it a moment ago.", "اليوم ده اتقفل خلاص — حد قفله من شوية."],
+  "numbers-changed": ["Money was added or removed while you were counting — please count again.", "فيه فلوس اتضافت أو اتشالت وانت بتعدّ — عدّ تاني من فضلك."],
   "bad-count": ["That count can't be used. Check the number and try again.", "العدّ ده مينفعش. راجع الرقم وجرّب تاني."],
   "reason-needed": ["The count is different from what should be in the drawer. Write a reason.", "العدّ مختلف عن اللي المفروض في الدرج. اكتب السبب."],
   "not-enabled": ["Close the day is switched off for this clinic. Ask the Owner.", "قفل اليوم متوقف للعيادة دي. اسأل المالك."],
@@ -59,7 +60,7 @@ export default function CloseDayDialog({
   dateLabel,
   branchId,
   branchName,
-  summary,
+  summary: initialSummary,
   onClose,
   onClosed,
 }: {
@@ -74,9 +75,12 @@ export default function CloseDayDialog({
   /** The day's cash as read just before the dialog opened. */
   summary: DayCashSummary;
   onClose: () => void;
-  onClosed: (closure: DayClosureView) => void;
+  /** `alertSent`: the Owner's summary actually went out. */
+  onClosed: (closure: DayClosureView, alertSent: boolean) => void;
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  /** The should-be on screen: the one read when the dialog opened, read again if money moved. */
+  const [summary, setSummary] = useState<DayCashSummary>(initialSummary);
   const [typed, setTyped] = useState("");
   const [notes, setNotes] = useState<Record<NoteKey, number>>({ "200": 0, "100": 0, "50": 0, "20": 0, "10": 0, "5": 0 });
   /** True while the amount box shows the notes' total; typing in the box takes over. */
@@ -111,24 +115,27 @@ export default function CloseDayDialog({
     setError("");
     try {
       const usedNotes = fromNotes && notesTotal > 0;
-      const { closure } = await closeTheDay({
+      const { closure, alertSent } = await closeTheDay({
         branchId,
         date,
         countedCash: money(counted as number),
+        // The should-be this screen showed: the server refuses the close if it has moved since.
+        expectedCash: expected,
         ...(!matches && reason.trim() ? { reason: reason.trim() } : {}),
         ...(usedNotes ? { notes } : {}),
       });
-      onClosed(closure);
+      onClosed(closure, alertSent === true);
     } catch (e) {
-      // Money came in or went out after this window opened, so the should-be moved under the count.
-      const moved = matches && e instanceof MoneyApiError && e.message === "reason-needed";
-      setError(
-        moved
-          ? ar
-            ? "الفلوس اتغيّرت من ساعة ما فتحت الشباك ده. اقفله وعدّ تاني."
-            : "The money changed since this window opened. Close it and count again."
-          : closeDayErrorWords(e, ar, NOT_CLOSED),
-      );
+      setError(closeDayErrorWords(e, ar, NOT_CLOSED));
+      // Money came in or went out while the drawer was counted: show the new should-be and count again.
+      if (e instanceof MoneyApiError && e.message === "numbers-changed") {
+        try {
+          setSummary((await dayCloseStatus(branchId, date)).summary);
+        } catch {
+          // The message above still says to count again; the old figure stays until the next try.
+        }
+        setStep(1);
+      }
     } finally {
       setBusy(false);
     }
@@ -175,6 +182,12 @@ export default function CloseDayDialog({
             <X size={18} />
           </button>
         </div>
+
+        {error && (
+          <p role="alert" className="mx-5 mt-5 rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-semibold text-red-700">
+            {error}
+          </p>
+        )}
 
         {step === 1 && (
           <div className="p-5 space-y-5">
@@ -257,8 +270,8 @@ export default function CloseDayDialog({
             </dl>
             <p className="text-xs font-medium text-ink-muted">
               {ar
-                ? "المفروض = كاش المرضى النهارده ناقص مصروفات الكاش. الكارت وإنستاباي والتأمين مش في الدرج."
-                : "Should be = today's cash taken minus cash expenses. Card, InstaPay and insurance are not in the drawer."}
+                ? "المفروض = كاش المرضى في اليوم ده ناقص مصروفات الكاش. الكارت وإنستاباي والتأمين مش في الدرج."
+                : "Should be = this day's cash taken minus cash expenses. Card, InstaPay and insurance are not in the drawer."}
             </p>
             <p className={`inline-flex rounded-full border px-4 py-1.5 text-sm font-black ${badge.tone}`}>{badge.text}</p>
 
@@ -327,10 +340,9 @@ export default function CloseDayDialog({
             </dl>
             <p className="text-xs font-medium text-ink-muted">
               {ar
-                ? "بعد القفل، أي فلوس جديدة هتتسجّل على يومية بكرة. الملخص هيتبعت للمالك."
-                : "After closing, any new money goes on tomorrow's sheet. The summary is sent to the owner."}
+                ? "بعد القفل، أي فلوس جديدة لليوم ده هتتسجّل على يومية أول يوم مفتوح بعده. الملخص هيتبعت للمالك."
+                : "After closing, any new money for this day goes on the next open day's sheet. The summary is sent to the owner."}
             </p>
-            {error && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
             <div className="flex gap-3">
               <button type="button" onClick={() => setStep(2)} disabled={busy} className={secondary}>
                 <Back size={18} />
