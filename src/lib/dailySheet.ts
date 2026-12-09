@@ -24,6 +24,7 @@
 
 import { INSURER_PAYMENT_METHOD, isApprovalRow } from "@/lib/ledgerInsurer";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 import { normalizeMethod } from "@/lib/reports/ledgerStats";
 
 export type SheetLedgerRow = {
@@ -43,6 +44,8 @@ export type SheetLedgerRow = {
   method?: unknown;
   status?: unknown;
   createdAt?: unknown;
+  /** Ortho instalment money (src/lib/ortho/isOrthoRow.ts); absent on every other row. */
+  orthoCaseId?: unknown;
 };
 
 export type SheetLine = {
@@ -135,7 +138,9 @@ const isLiveCharge = (row: SheetLedgerRow) =>
   String(row.type || "") === "procedure" && !["deleted", "cancelled"].includes(String(row.status || "").toLowerCase());
 
 export function dailySheet(rows: readonly SheetLedgerRow[]): { lines: SheetLine[]; totals: SheetTotals } {
-  type Acc = Omit<SheetLine, "n" | "remaining"> & { first: number; charged: number };
+  // orthoPaid: ortho instalment money. It is in Paid and the method totals, but it pays the ortho
+  // case, never the day's treatments — so it must not wipe out what they still owe (Remaining).
+  type Acc = Omit<SheetLine, "n" | "remaining"> & { first: number; charged: number; orthoPaid: number };
   const byKey = new Map<string, Acc>();
   const methodTotals = new Map<string, number>();
 
@@ -160,7 +165,7 @@ export function dailySheet(rows: readonly SheetLedgerRow[]): { lines: SheetLine[
     const key = `${date}|${patientId || `name:${patientName}`}`;
     let acc = byKey.get(key);
     if (!acc) {
-      acc = { date, patientId, patientName, payerIds: [], payerNames: [], methods: [], work: 0, company: 0, total: 0, paid: 0, charged: 0, first: millis(row.createdAt) };
+      acc = { date, patientId, patientName, payerIds: [], payerNames: [], methods: [], work: 0, company: 0, total: 0, paid: 0, charged: 0, orthoPaid: 0, first: millis(row.createdAt) };
       byKey.set(key, acc);
     }
     if (!acc.patientName && patientName) acc.patientName = patientName;
@@ -182,6 +187,7 @@ export function dailySheet(rows: readonly SheetLedgerRow[]): { lines: SheetLine[
     if (payment) {
       const value = paymentValue(row);
       acc.paid += value;
+      if (isOrthoRow(row)) acc.orthoPaid += value;
       const method = methodOf(row.method);
       if (!acc.methods.includes(method)) acc.methods.push(method);
       methodTotals.set(method, (methodTotals.get(method) ?? 0) + value);
@@ -191,7 +197,10 @@ export function dailySheet(rows: readonly SheetLedgerRow[]): { lines: SheetLine[
   const ordered = [...byKey.values()].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : a.first - b.first));
   const lines: SheetLine[] = ordered.map((acc, i) => {
     const paid = round2(acc.paid);
-    const total = round2(Math.max(acc.charged, paid));
+    // Without ortho money this is max(charged, paid) as always; ortho money sits beside the
+    // treatments' figure rather than settling it.
+    const otherPaid = acc.paid - acc.orthoPaid;
+    const total = round2(Math.max(acc.charged, otherPaid) + acc.orthoPaid);
     const { date, patientId, patientName, payerIds, payerNames, methods } = acc;
     return {
       n: i + 1, date, patientId, patientName, payerIds, payerNames, methods,

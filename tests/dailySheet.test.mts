@@ -148,4 +148,28 @@ const at = (ms: number) => ({ toMillis: () => ms });
   eq(wsAr.A5.v, "مفيش مرضى في الفترة دي.", "an empty period says so");
 }
 
+// --- Ortho money on the same day as an unpaid treatment ------------------------------------------
+// An ortho instalment pays the ortho case, not the crown: it counts in Paid and in the method totals,
+// but must not wipe out the crown's Remaining.
+{
+  const rows: (SheetLedgerRow & Record<string, unknown>)[] = [
+    { id: "c1", type: "procedure", date: D, patientId: "mona", patientName: "Mona", cost: 1000, createdAt: at(1) },
+    { id: "o1", type: "payment", date: D, patientId: "mona", patientName: "Mona", paid: 1000, amount: 1000, method: "Cash", orthoCaseId: "oc1", payerId: null, createdAt: at(2) },
+    { id: "w1", type: "orthoWork", date: D, patientId: "mona", patientName: "Mona", amount: 1000, orthoCaseId: "oc1" },
+  ];
+  const { lines, totals } = dailySheet(rows);
+  eq(lines.length, 1, "one line for the patient");
+  eq([lines[0].work, lines[0].paid, lines[0].remaining], [2000, 1000, 1000], "crown 1000 unpaid + ortho 1000 paid: paid 1000, the crown's 1000 still remaining");
+  eq(lines[0].total, 2000, "the line's total is the crown plus the ortho money taken");
+  eq(totals.byMethod, [{ method: "Cash", paid: 1000 }], "the ortho cash is in the method totals");
+  eq(totals.remaining, 1000, "and the day's remaining keeps the crown");
+
+  // Ortho alone, or with no other charge: read as before.
+  const only = dailySheet([rows[1], rows[2]]);
+  eq([only.lines[0].total, only.lines[0].paid, only.lines[0].remaining], [1000, 1000, 0], "ortho alone: nothing remaining");
+  // A crown paid on the day next to an ortho instalment: nothing remaining.
+  const both = dailySheet([...rows, { id: "y1", type: "payment", date: D, patientId: "mona", patientName: "Mona", paid: 1000, method: "Cash", procedureId: "c1", createdAt: at(3) }]);
+  eq([both.lines[0].total, both.lines[0].paid, both.lines[0].remaining], [2000, 2000, 0], "crown paid too: nothing remaining");
+}
+
 console.log(`daily sheet: ${checks} checks passed`);
