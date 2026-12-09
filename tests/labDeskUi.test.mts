@@ -87,6 +87,9 @@ check("case window: change requests (ask, Done, Decline) and the old-case gate",
   assert.match(modal, /changeList\.length > 0 && \(/, "an old case with no requests shows no list");
   assert.match(modal, /askLabChange\(/);
   assert.match(modal, /decideLabChange\(/);
+  assert.match(modal, /notifyLabCaseRequested\(/, "a desk order rings the desk");
+  assert.match(modal, /notifyLabChangeRequested\(/, "a change request rings the desk");
+  assert.match(modal, /notifyLabChangeAnswered\(/, "the answer rings the dentist who asked");
 });
 
 check("case window: bridge kind only on a bridge; shade photo via the helper, image only, 20 MB", () => {

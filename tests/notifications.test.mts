@@ -437,6 +437,15 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "unmuting a group removes only that group's alerts"
   );
   ok(PHONE_ALERT_GROUPS.find((g) => g.id === "notes")!.events.includes("noteLineAdded"), "a new line on my booking belongs to the phone's Notes group");
+  // W9: the desk hears of a desk order and of a change request; the dentist who asked hears the answer.
+  ok(lab.includes("dentistLabChangeAnswered"), "the answer to my lab change belongs to the phone's Lab group");
+  for (const id of ["labCaseRequested", "labChangeRequested"]) {
+    const e = notifyEvent(id);
+    ok(e && !e.rolesFixed && e.bell && e.push, `${id}: bell and push on, roles the clinic may change`);
+    eq([...(e?.roles || [])].sort(), ["Admin", "Receptionist"], `${id} goes to Reception and Admin (the owner may opt in)`);
+  }
+  const answered = notifyEvent("dentistLabChangeAnswered");
+  ok(answered && answered.rolesFixed && answered.bell && answered.push, "dentistLabChangeAnswered: to the asker only, bell and push on");
   const noteRoute = read("src/app/api/appointments/note-lines/route.ts");
   ok(/dentistUidFor\(/.test(noteRoute), "the note-line route must find the booking's dentist itself");
   eq(

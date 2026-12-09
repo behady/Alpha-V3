@@ -6,7 +6,7 @@ import { deliverClinicNotification } from "@/lib/notificationDelivery";
 import { notifyEvent } from "@/lib/notificationCatalog";
 import { sendStaffReport } from "@/lib/reports/sendStaffReport";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
-import { LAB_CASES_COLLECTION, statusFor, workTypeLabel } from "@/lib/labCases";
+import { LAB_CASES_COLLECTION, statusFor, toLabCase, workTypeLabel } from "@/lib/labCases";
 import { dentistUidFor } from "@/lib/alerts/dentistOf";
 
 /**
@@ -30,7 +30,14 @@ import { dentistUidFor } from "@/lib/alerts/dentistOf";
  */
 
 /** Alerts a non-admin member of the clinic may raise, because their own action is the trigger. */
-const CLIENT_RAISABLE = new Set(["labCaseBack"]);
+const CLIENT_RAISABLE = new Set(["labCaseBack", "labCaseRequested", "labChangeRequested", "dentistLabChangeAnswered"]);
+
+/**
+ * W9 lab desk alerts. The browser names the case (and the request); the server reads the case,
+ * refuses (409) unless it is really in that state, writes the words itself, and sends once per
+ * case or request (an `alert_marks` key), however often it is called.
+ */
+const LAB_DESK_EVENTS = new Set(["labCaseRequested", "labChangeRequested", "dentistLabChangeAnswered"]);
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
@@ -64,6 +71,67 @@ async function tellCaseDentist(clinicId: string, labCaseId: string, markedBy: st
       data: { screen: "lab", labCaseId, patientId: str(c.patientId) || undefined },
     },
   );
+}
+
+async function raiseLabDesk(clinicId: string, eventId: string, data: Record<string, string> | undefined, callerUid: string) {
+  const labCaseId = str(data?.labCaseId);
+  const requestId = str(data?.requestId);
+  if (!labCaseId || labCaseId.includes("/") || requestId.includes("/")) {
+    return NextResponse.json({ ok: false, error: "labCaseId is required" }, { status: 400 });
+  }
+  if (eventId !== "labCaseRequested" && !requestId) {
+    return NextResponse.json({ ok: false, error: "requestId is required" }, { status: 400 });
+  }
+  const snap = await adminClinicDoc(clinicId, LAB_CASES_COLLECTION, labCaseId).get();
+  if (!snap.exists) return NextResponse.json({ ok: false, error: "No such lab case" }, { status: 404 });
+  const c = toLabCase(labCaseId, snap.data() || {});
+  const mismatch = () => NextResponse.json({ ok: false, error: "stateMismatch" }, { status: 409 });
+  const patient = c.patientName || "A patient";
+  const what = c.workDescription || (c.workType ? workTypeLabel(c.workType, "en") : "");
+  const request = requestId ? (c.changeRequests || []).find((r) => r.id === requestId) : undefined;
+
+  let markKey = "";
+  let message: { title: string; body: string } = { title: "", body: "" };
+  let uids: string[] | null = null;
+  if (eventId === "labCaseRequested") {
+    if (c.status !== "requested") return mismatch();
+    markKey = `labCaseRequested_${labCaseId}`;
+    message = {
+      title: `Lab order waiting for the desk · ${patient}`,
+      body: `${c.code}${what ? ` · ${what}` : ""}${c.doctorName ? ` from ${c.doctorName}` : ""}. Add the lab, price and due date, then send it.`,
+    };
+  } else if (eventId === "labChangeRequested") {
+    if (!request || request.status !== "pending") return mismatch();
+    markKey = `labChangeRequested_${labCaseId}_${requestId}`;
+    message = {
+      title: `Lab change asked · ${c.code}`,
+      body: `${request.byName || "A dentist"}: ${request.text}`.slice(0, 400),
+    };
+  } else {
+    if (!request || (request.status !== "done" && request.status !== "declined")) return mismatch();
+    // Nobody to tell: no asker on record, or the asker answered their own request.
+    if (!request.byUid || request.byUid === callerUid) return NextResponse.json({ ok: true, raised: false });
+    markKey = `dentistLabChangeAnswered_${labCaseId}_${requestId}`;
+    uids = [request.byUid];
+    message = {
+      title: `Lab change ${request.status === "done" ? "done" : "declined"} · ${c.code}`,
+      body: `${patient}: ${request.text}`.slice(0, 400),
+    };
+  }
+
+  try {
+    await adminClinicDoc(clinicId, "alert_marks", markKey).create({ at: FieldValue.serverTimestamp() });
+  } catch {
+    return NextResponse.json({ ok: true, raised: false, duplicate: true });
+  }
+  const route = { actionUrl: "/lab", data: { screen: "lab", labCaseId, ...(requestId ? { requestId } : {}), ...(c.patientId ? { patientId: c.patientId } : {}) } };
+  const result =
+    eventId === "labCaseRequested"
+      ? await deliverClinicNotification(clinicId, message, { event: "labCaseRequested", ...route })
+      : eventId === "labChangeRequested"
+        ? await deliverClinicNotification(clinicId, message, { event: "labChangeRequested", ...route })
+        : await deliverClinicNotification(clinicId, message, { event: "dentistLabChangeAnswered", uids: uids || [], ...route });
+  return NextResponse.json({ ok: true, ...result, event: undefined, raised: result.raised });
 }
 
 export async function POST(request: Request) {
@@ -100,6 +168,10 @@ export async function POST(request: Request) {
     const test = body.test === true;
     if (test && !isAdmin) {
       return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    }
+
+    if (LAB_DESK_EVENTS.has(eventId) && !test) {
+      return await raiseLabDesk(clinicId, eventId, body.data, staff.uid);
     }
 
     // A test of a scheduled report sends the real report — today's figures, to this person only —

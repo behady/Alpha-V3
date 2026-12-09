@@ -9,6 +9,7 @@ import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import Protect from "@/components/Protect";
 import { compressImage } from "@/components/clinical-notes/utils";
+import { notifyLabCaseRequested, notifyLabChangeAnswered, notifyLabChangeRequested } from "@/lib/labNotify";
 import LabTeethPicker from "@/components/lab/LabTeethPicker";
 import LabBridgeField from "@/components/lab/LabBridgeField";
 import LabOrderCreated from "@/components/lab/LabOrderCreated";
@@ -119,7 +120,7 @@ export default function LabCaseModal({
 }: Props) {
   const { language } = useLanguage();
   const { showToast, confirm } = useUI();
-  const { isAdmin } = useClinic();
+  const { isAdmin, clinicId } = useClinic();
   const { user } = useAuth();
   const isAr = language === "ar";
   const isEdit = Boolean(existing);
@@ -666,6 +667,7 @@ export default function LabCaseModal({
       const made = await askLabChange(existing.id, changeText, { uid: user?.uid || "", name: currentUserName || user?.name || "" });
       setChangeList((list) => [...list, made]);
       setChangeText("");
+      void notifyLabChangeRequested(clinicId, existing.id, made.id);
       showToast(isAr ? "اتبعت طلب التعديل للاستقبال" : "Change request sent to the desk", "success");
     } catch (err) {
       console.error("Change request failed", err);
@@ -686,6 +688,7 @@ export default function LabCaseModal({
     try {
       const answered = await decideLabChange(existing.id, request.id, decision, currentUserName || user?.name || "");
       setChangeList((list) => list.map((r) => (r.id === answered.id ? answered : r)));
+      void notifyLabChangeAnswered(clinicId, existing.id, answered.id);
     } catch (err) {
       console.error("Change answer failed", err);
       showToast(
@@ -844,6 +847,7 @@ export default function LabCaseModal({
           }
         }
         if (mode === "requested") {
+          void notifyLabCaseRequested(clinicId, made.id);
           showToast(isAr ? `${made.code} اتبعتت للاستقبال` : `${made.code} sent to the desk`, "success");
           onSaved({ id: made.id, code: made.code, isNew: true });
           onClose();
