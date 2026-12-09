@@ -46,6 +46,11 @@ const CLAUDE_OPUS: ModelRate = { input: 5, output: 25, cachedInput: 0.5 };
  * is $0.125 and is counted here at the plain input rate, a fortieth of a cent per million short.
  */
 const CLAUDE_HAIKU: ModelRate = { input: 0.1, output: 0.5, cachedInput: 0.01 };
+/**
+ * Claude Sonnet 5.5 (the insurance paper reader since 2026-12-09): $2 in, $10 out, cache read $0.10
+ * (platform.claude.com model page, read 2026-12-09). Its thinking bills as output.
+ */
+const CLAUDE_SONNET: ModelRate = { input: 2, output: 10, cachedInput: 0.1 };
 
 /** The day Google's introductory pricing stops. */
 export const INTRO_PRICING_ENDS = new Date("2027-01-01T00:00:00Z");
@@ -55,6 +60,7 @@ export function ratesFor(model: string, when = new Date()): ModelRate {
   const name = String(model || "").toLowerCase();
   if (name.startsWith("claude-opus")) return CLAUDE_OPUS; // Anthropic's price, no scheduled rise
   if (name.startsWith("claude-haiku")) return CLAUDE_HAIKU;
+  if (name.startsWith("claude-sonnet")) return CLAUDE_SONNET;
   if (name.includes("lite")) return FLASH_LITE; // no scheduled rise
   if (name.includes("pro")) return intro ? PRO_INTRO : PRO_2027;
   return intro ? FLASH_INTRO : FLASH_2027;
