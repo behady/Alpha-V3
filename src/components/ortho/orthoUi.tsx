@@ -17,7 +17,7 @@ import { MoneyApiError } from "@/lib/moneyApi";
 export const ORTHO_SURFACE = "border border-ortho-line bg-ortho-tint";
 
 /** The small "Ortho" label that heads an ortho surface (cool ink on the cool tint, never yellow). */
-export const ORTHO_LABEL = "inline-flex items-center rounded-full border border-ortho-line bg-surface px-3 py-1 text-xs font-black text-ortho";
+export const ORTHO_LABEL = "inline-flex items-center rounded-full border border-ortho-line bg-surface px-3 py-1 text-sm font-black text-ortho";
 
 /** A no-break space: a number and its unit (or a day and its month) never split across lines. */
 export const NBSP = "\u00A0";
@@ -72,7 +72,7 @@ const STATUS: Record<Instalment["status"], { en: string; ar: string; cls: string
 
 export function StatusChip({ status, ar }: { status: Instalment["status"]; ar: boolean }) {
   const s = STATUS[status];
-  return <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${s.cls}`}>{ar ? s.ar : s.en}</span>;
+  return <span className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-bold whitespace-nowrap ${s.cls}`}>{ar ? s.ar : s.en}</span>;
 }
 
 /**

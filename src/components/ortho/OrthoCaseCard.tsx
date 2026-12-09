@@ -33,8 +33,8 @@ import { printPaymentReceipt } from "@/lib/printPatientReceipt";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import OrthoStartForm, { NoOrthoPayNote, type OrthoDoctor } from "./OrthoStartForm";
 import OrthoStopDialog, { stopEndingTitle } from "./OrthoStopDialog";
-import { ChangePlanPanel, EditPaymentPanel, LabBillPanel, MoveDoctorPanel, TakePaymentPanel } from "./OrthoActionPanels";
-import { InstalmentTable, ORTHO_SURFACE, errorText, fmtDay, fmtMoney } from "./orthoUi";
+import { ChangePlanPanel, EditPaymentPanel, LabBillPanel, MoveDoctorPanel, TakePaymentPanel, methodLabel } from "./OrthoActionPanels";
+import { InstalmentTable, NBSP, ORTHO_SURFACE, errorText, fmtDay, fmtMoney } from "./orthoUi";
 
 type CaseRow = OrthoCase & { finishedAt?: string; createdMs: number };
 type Open = "start" | "pay" | "lab" | "plan" | "move" | "stop" | null;
@@ -286,7 +286,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-xl font-black text-ink">{ar ? "حالة التقويم" : "Ortho case"}</h3>
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusPill.cls}`}>{statusPill.text}</span>
+              <span className={`rounded-full px-3 py-1 text-sm font-bold ${statusPill.cls}`}>{statusPill.text}</span>
             </div>
             {/* Three parts, each kept whole: a narrow phone wraps between them, never inside one. */}
             <p className="mt-1 text-sm text-ink-body">
@@ -418,7 +418,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
                     </p>
                     <p className="text-sm text-ink-body">
                       {fmtDay(pay.date, ar)}
-                      {typeof row.method === "string" && row.method ? ` · ${row.method}` : ""}
+                      {typeof row.method === "string" && row.method ? ` · ${methodLabel(row.method, ar)}` : ""}
                       {receipt ? <> · <bdi dir="ltr" className="font-figure">{receipt}</bdi></> : null}
                     </p>
                   </div>
@@ -498,9 +498,12 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
 
 function Tile({ label, value, sub, strong }: { label: string; value: string; sub?: string; strong?: boolean }) {
   return (
-    <div className={`rounded-2xl border px-4 py-3 ${strong ? "border-ink-slab/15 bg-surface-accent" : "border-ortho-line/70 bg-surface"}`}>
+    <div className={`min-w-0 rounded-2xl border px-3 py-3 sm:px-4 ${strong ? "border-ink-slab/15 bg-surface-accent" : "border-ortho-line/70 bg-surface"}`}>
       <dt className="text-sm font-bold text-ink-muted">{label}</dt>
-      <dd className="mt-1 font-figure text-lg font-black text-ink">{value}</dd>
+      {/* Number and unit may part on a narrow phone (a six-figure total), but neither is ever cut. */}
+      <dd className="mt-1 flex flex-wrap items-baseline gap-x-1 font-figure text-lg font-black text-ink">
+        {value.split(NBSP).map((part, i) => <span key={i} className={i > 0 ? "text-sm font-bold" : undefined}>{part}</span>)}
+      </dd>
       {sub && <dd className="text-sm text-ink-body">{sub}</dd>}
     </div>
   );

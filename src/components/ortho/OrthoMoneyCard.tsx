@@ -136,7 +136,7 @@ export default function OrthoMoneyCard({ patientId, today, cases, summaries, ort
             <span className={ORTHO_LABEL}>{ar ? "تقويم" : "Ortho"}</span>
             <span>{shown.doctorName ? `${ar ? "د." : "Dr"} ${shown.doctorName.replace(/^(Dr\.?|د\.)\s*/i, "")}` : ar ? "حالة التقويم" : "Ortho case"}</span>
             {shown.status !== "active" && (
-              <span className="rounded-full bg-danger-tint px-3 py-1 text-xs font-bold text-danger">{statusWord}</span>
+              <span className="rounded-full bg-danger-tint px-3 py-1 text-sm font-bold text-danger">{statusWord}</span>
             )}
           </h3>
         </div>

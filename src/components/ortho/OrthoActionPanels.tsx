@@ -21,6 +21,12 @@ const METHODS: { id: string; en: string; ar: string }[] = [
   { id: "InstaPay", en: "InstaPay", ar: "InstaPay" },
 ];
 
+/** A saved payment method in the reader's language; an unknown one is shown as saved. */
+export function methodLabel(id: string, ar: boolean): string {
+  const m = METHODS.find((x) => x.id === id);
+  return m ? (ar ? m.ar : m.en) : id;
+}
+
 const cancelCls = "min-h-12 rounded-xl px-5 text-[15px] font-bold text-ink-body hover:bg-surface-muted";
 
 // ---------------------------------------------------------------------------------------------
