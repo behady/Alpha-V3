@@ -63,7 +63,8 @@ import { assertBranchAllowed, assertRowBranchAllowed, automaticBranch } from "@/
 import { sentSheetGate } from "@/lib/server/companySheetLock";
 import { mintReceiptNumber } from "@/lib/server/receiptCounter";
 import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
-import { ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
+import { groupOrthoPayments, ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY } from "@/lib/ortho/workRows";
+import { finishedCaseNowOwes, orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
 import {
   RECEIPT_SETTINGS_DOC,
   formatReceiptNumber,
@@ -1432,7 +1433,24 @@ async function deleteRow(args: { clinicId: string; actor: Actor; body: Record<st
     );
   }
 
-  await adminDb().runTransaction(async (txn) => {
+  const orthoCaseId = isOrthoRow(target) && typeof target.orthoCaseId === "string" ? target.orthoCaseId.trim() : "";
+  const reopened = await adminDb().runTransaction(async (txn) => {
+    // An ortho payment: its case is read first (a transaction cannot read after it writes). R17: a
+    // finished case that this delete leaves owing money is active again.
+    let reopenCase: FirebaseFirestore.DocumentReference | null = null;
+    if (orthoCaseId) {
+      const caseRef = adminClinicDoc(clinicId, "ortho_plans", orthoCaseId);
+      const caseSnap = await txn.get(caseRef);
+      if (caseSnap.exists) {
+        const rows = (await txn.get(adminClinicCollection(clinicId, "ledger").where("orthoCaseId", "==", orthoCaseId))).docs
+          .filter((d) => !verdict.cascade.some((c) => c.id === d.id))
+          .map((d) => ({ id: d.id, ...d.data() }));
+        const { paymentsByCase, refundsByCase } = groupOrthoPayments(rows);
+        const c = orthoCaseFromDoc(orthoCaseId, caseSnap.data() || {});
+        if (finishedCaseNowOwes(c, paymentsByCase[orthoCaseId] || [], refundsByCase[orthoCaseId] || [], clinicToday())) reopenCase = caseRef;
+      }
+    }
+
     // Rebalance first: reading the remaining payments has to happen before any delete is queued,
     // because a transaction cannot read after it writes.
     for (const procedureId of verdict.resyncProcedureIds) {
@@ -1453,7 +1471,21 @@ async function deleteRow(args: { clinicId: string; actor: Actor; body: Record<st
     for (const item of verdict.cascade) {
       txn.delete(adminClinicDoc(clinicId, item.collection, item.id));
     }
+    if (reopenCase) {
+      txn.update(reopenCase, { status: "active", reopenedAt: clinicToday(), updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid, updatedByName: actor.name });
+    }
+    return reopenCase !== null;
   });
+  if (reopened) {
+    await recordMoneyChange({
+      entry: {
+        clinicId, action: "update", collection: "ortho_plans", documentId: orthoCaseId,
+        before: { status: "finished" }, after: { status: "active" }, actor, via: "finance/ledger:delete",
+      },
+      action: "Ortho Case Reopened",
+      details: `Case ${orthoCaseId} owes money again after payment ${id} was deleted`,
+    });
+  }
 
   await recordMoneyChange({
     entry: {

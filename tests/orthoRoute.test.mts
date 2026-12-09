@@ -165,6 +165,9 @@ let caseId = "";
   await bad("an opening figure above the total", { openingPaid: 30001 });
   await bad("a start date that is not a date", { startDate: "2026-02-30" });
   await bad("a doctor not on the staff", { doctorId: "nobody" });
+  await bad("a total typed as text", { total: "abc" });
+  await bad("a down payment typed as text", { downPayment: "abc" });
+  await bad("an opening figure typed as text", { openingPaid: "abc" });
   check("none of those wrote a case", (await plans.get()).empty);
 
   const r = await ortho(DESK, "start-case", START);
@@ -180,6 +183,11 @@ let caseId = "";
   const again = await ortho(DESK, "start-case", START);
   check("a second case for the same patient is a 409 ACTIVE_EXISTS", again.status === 409 && again.json.reason === "ACTIVE_EXISTS", again);
   check("still one case", (await plans.get()).size === 1);
+
+  const race = await Promise.all([ortho(DESK, "start-case", { ...START, patientId: "P2" }), ortho(DESK, "start-case", { ...START, patientId: "P2" })]);
+  const statuses = race.map((x) => x.status).sort();
+  check("two starts at once for one patient: one 200, one 409 ACTIVE_EXISTS", statuses[0] === 200 && statuses[1] === 409, race);
+  check("the second patient has exactly one case", (await plans.where("patientId", "==", "P2").get()).size === 1);
 }
 
 console.log("taking a payment");
@@ -203,6 +211,14 @@ let firstPaymentId = "";
   const over = await ortho(DESK, "take-payment", { caseId, amount: 24001, date: "2026-11-10", branchId: "hel" });
   check("paying more than the 24000 left is a 409 OVERPAY", over.status === 409 && over.json.reason === "OVERPAY" && over.json.remaining === 24000, over);
   check("nothing was written", (await ledger.where("orthoCaseId", "==", caseId).get()).size === 1);
+  const text = await ortho(DESK, "take-payment", { caseId, amount: "abc", branchId: "hel" });
+  check("an amount typed as text is a 400", text.status === 400, text);
+  const early = await ortho(DESK, "take-payment", { caseId, amount: 100, date: "2026-10-31", branchId: "hel" });
+  check("a payment dated before the case started is a 400", early.status === 400, early);
+  const future = await ortho(DESK, "take-payment", { caseId, amount: 100, date: "2099-01-01", branchId: "hel" });
+  check("a payment dated after today is a 400", future.status === 400, future);
+  check("none of those wrote a row", (await ledger.where("orthoCaseId", "==", caseId).get()).size === 1);
+  check("the payment touched the case (lastPaymentAt), so parallel payments conflict", !!(await plan(caseId))?.lastPaymentAt);
 
   const before = (await stateOf(caseId)).totalPaid;
   const both = await Promise.all([
@@ -224,6 +240,8 @@ let labPaymentId = "";
   check("the case lists the bill", doc?.labBills?.length === 1 && doc.labBills[0].amount === 1000 && doc.labBills[0].note === "Retainer" && typeof doc.labBills[0].id === "string", doc?.labBills);
   const badLab = await ortho(DESK, "add-lab-bill", { caseId, amount: 0 });
   check("a 0 lab bill is a 400", badLab.status === 400, badLab);
+  const textLab = await ortho(DESK, "add-lab-bill", { caseId, amount: "abc" });
+  check("a lab bill typed as text is a 400", textLab.status === 400, textLab);
 
   const r = await ortho(DESK, "take-payment", { caseId, amount: 1500, date: "2026-12-07", branchId: "hel" });
   labPaymentId = r.json.id;
@@ -261,6 +279,11 @@ console.log("editing an ortho payment");
 
   const over = await ortho(DESK, "edit-payment", { id: labPaymentId, amount: 50000 });
   check("editing past what is owed is a 409 OVERPAY", over.status === 409 && over.json.reason === "OVERPAY", over);
+  const futureEdit = await ortho(DESK, "edit-payment", { id: labPaymentId, date: "2099-01-01" });
+  check("moving a payment after today is a 400", futureEdit.status === 400, futureEdit);
+  const earlyEdit = await ortho(DESK, "edit-payment", { id: labPaymentId, date: "2026-10-01" });
+  check("moving a payment before the case started is a 400", earlyEdit.status === 400, earlyEdit);
+  check("the payment kept its date", (await row(labPaymentId))?.date === "2026-12-07");
   const notOrtho = await money(ADMIN, { action: "create-payment", patientId: "P1", amount: 100, date: "2026-12-07", branchId: "hel" });
   const plain = await ortho(DESK, "edit-payment", { id: notOrtho.json.id, amount: 50 });
   check("edit-payment on a normal payment is refused", plain.status === 400 || plain.status === 409, plain);
@@ -285,10 +308,17 @@ console.log("changing the plan and moving the orthodontist");
   check("the new numbers are stored", doc?.total === 28000 && doc?.months === 10 && doc?.dueDay === 10 && doc?.downPayment === 6000, doc);
   check("remaining is now 16500", (await stateOf(caseId)).remaining === 16500);
 
+  const beforeStart = await ortho(MANAGER, "move-doctor", { caseId, doctorId: "ortho2", date: "2026-10-01" });
+  check("a move dated before the case started is a 400", beforeStart.status === 400, beforeStart);
+  const future = await ortho(MANAGER, "move-doctor", { caseId, doctorId: "ortho2", date: "2099-01-01" });
+  check("a move dated after today is a 400", future.status === 400, future);
+  check("neither moved the case", (await plan(caseId))?.doctorId === "ortho1" && (await plan(caseId))?.doctorHistory?.length === 1);
   const move = await ortho(MANAGER, "move-doctor", { caseId, doctorId: "ortho2", date: "2026-12-08" });
   check("moving to ortho2 is a 200", move.status === 200, move);
   const moved = await plan(caseId);
   check("the case's doctor is ortho2 and the history has the move", moved?.doctorId === "ortho2" && moved?.doctorName === "Dr Ortho Two" && moved?.doctorHistory?.length === 2 && moved.doctorHistory[1].doctorId === "ortho2" && moved.doctorHistory[1].from === "2026-12-08", moved);
+  const backInTime = await ortho(MANAGER, "move-doctor", { caseId, doctorId: "ortho1", date: "2026-12-07" });
+  check("a move dated before the last move is a 400", backInTime.status === 400 && (await plan(caseId))?.doctorId === "ortho2", backInTime);
   check("past rows keep their saved share", (await row(firstPaymentId))?.doctorId === "ortho1" && (await row(firstPaymentId))?.doctorCommissionAmount === 2000);
 
   const r = await ortho(DESK, "take-payment", { caseId, amount: 1000, date: "2026-12-08", branchId: "hel" });
@@ -309,22 +339,33 @@ console.log("finishing a case");
   check("the case is finished", (await plan(caseId))?.status === "finished");
   const more = await ortho(DESK, "take-payment", { caseId, amount: 1, date: "2026-12-09", branchId: "hel" });
   check("a finished case takes no more payments", more.status === 409 && more.json.reason === "CASE_FINISHED", more);
+  const lab = await ortho(DESK, "add-lab-bill", { caseId, amount: 100 });
+  check("a finished case takes no more lab bills", lab.status === 409 && lab.json.reason === "CASE_CLOSED", lab);
+
+  // R17: a finished case that no longer adds up is active again.
+  const down = await ortho(DESK, "edit-payment", { id: rest.json.id, amount: 15000 });
+  check("editing the last payment down on a finished case is a 200", down.status === 200, down);
+  check("the case is active again", (await plan(caseId))?.status === "active");
+  const top = await ortho(DESK, "take-payment", { caseId, amount: 500, date: "2026-12-09", branchId: "hel" });
+  const again = await ortho(DESK, "finish-case", { caseId });
+  check("paying the 500 and finishing again works", top.status === 200 && again.status === 200 && (await plan(caseId))?.status === "finished", [top, again]);
+
+  const del = await money(ADMIN, { action: "delete", id: top.json.id });
+  check("ledger delete on an ortho row is a 200", del.status === 200, del);
+  check("the row is gone", !(await row(top.json.id)));
+  check("deleting a payment of a finished case makes it active again", (await plan(caseId))?.status === "active");
+  const top2 = await ortho(DESK, "take-payment", { caseId, amount: 500, date: "2026-12-09", branchId: "hel" });
+  const again2 = await ortho(DESK, "finish-case", { caseId });
+  check("and it can be paid up and finished again", top2.status === 200 && again2.status === 200);
 
   const fresh = await ortho(DESK, "start-case", START);
   check("with the first case finished, the patient may start another", fresh.status === 200, fresh);
 }
 
-console.log("deleting an ortho payment through the ledger route still works");
-{
-  const del = await money(ADMIN, { action: "delete", id: labPaymentId });
-  check("ledger delete on an ortho row is a 200", del.status === 200, del);
-  check("the row is gone", !(await row(labPaymentId)));
-}
-
 console.log("the activity log");
 {
   const logs = (await clinic.collection("system_logs").get()).docs.map((d) => String(d.data().action));
-  for (const action of ["Ortho Case Started", "Ortho Payment Received", "Ortho Lab Bill Added", "Ortho Payment Edited", "Ortho Plan Changed", "Ortho Doctor Moved", "Ortho Case Finished"]) {
+  for (const action of ["Ortho Case Started", "Ortho Payment Received", "Ortho Lab Bill Added", "Ortho Payment Edited", "Ortho Plan Changed", "Ortho Doctor Moved", "Ortho Case Finished", "Ortho Case Reopened"]) {
     check(`"${action}" is logged`, logs.includes(action), logs);
   }
 }

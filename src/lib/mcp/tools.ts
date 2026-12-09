@@ -146,6 +146,8 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "insurance_docs",
   "ortho_ai_reports",
   "ortho_coaching",
+  // Ortho instalment cases: written only by /api/ortho, alongside the ledger rows they split.
+  "ortho_plans",
   "message_drafts",
   "messaging_opt_outs",
   "sms_outbox",

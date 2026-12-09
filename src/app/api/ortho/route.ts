@@ -33,7 +33,8 @@ import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { orthoPaymentOrder, orthoState } from "@/lib/ortho/schedule";
 import { orthoShare, readOrthoPay } from "@/lib/ortho/share";
 import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_PAYMENT_CATEGORY } from "@/lib/ortho/workRows";
-import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
+import { finishedCaseNowOwes, orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
+import type { OrthoPayment } from "@/lib/ortho/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,8 +59,11 @@ const badInput = (text: string) => refuse(400, "BAD_INPUT", text);
 
 const NOT_FOUND = () => refuse(404, "NOT_FOUND", "That ortho case no longer exists. Refresh and try again. / حالة التقويم دي مش موجودة. حدّث الصفحة وحاول تاني.");
 
-/** Rounded the way the row stores it, so a figure is judged as it will be saved. */
-const money = (value: number) => Number((Number(value) || 0).toFixed(2));
+/**
+ * Rounded the way the row stores it, so a figure is judged as it will be saved. Anything that is not
+ * a finite number stays NaN, so text like "abc" is refused rather than read as 0.
+ */
+const money = (value: number) => (Number.isFinite(value) ? Number(value.toFixed(2)) : NaN);
 const EPS = 0.005;
 
 /** A number from JSON, or NaN for anything that is not one (a blank or missing field included). */
@@ -84,29 +88,6 @@ async function pastDayLockOn(clinicId: string, actor: Actor): Promise<boolean> {
   if (isFullAccessRole(actor.role)) return false;
   const snap = await adminClinicDoc(clinicId, "settings", DISCOUNTS_DOC).get();
   return parseDiscountSettings(snap.data() ?? null).lockPastPaymentsNonAdmin;
-}
-
-/** The stored plan as the instalment engine reads it. */
-function asCase(id: string, d: Record<string, unknown>): OrthoCase {
-  const status = d.status === "finished" || d.status === "stopped" ? d.status : "active";
-  return {
-    id,
-    patientId: String(d.patientId || ""),
-    patientName: String(d.patientName || ""),
-    doctorId: String(d.doctorId || ""),
-    doctorName: String(d.doctorName || ""),
-    doctorHistory: Array.isArray(d.doctorHistory) ? (d.doctorHistory as OrthoCase["doctorHistory"]) : [],
-    total: Number(d.total) || 0,
-    downPayment: Number(d.downPayment) || 0,
-    months: Number(d.months) || 0,
-    dueDay: Number(d.dueDay) || 1,
-    startDate: String(d.startDate || ""),
-    openingPaid: Number(d.openingPaid) || 0,
-    labBills: Array.isArray(d.labBills) ? (d.labBills as OrthoCase["labBills"]) : [],
-    status,
-    ...(d.stop && typeof d.stop === "object" ? { stop: d.stop as OrthoCase["stop"] } : {}),
-    ...(typeof d.branchId === "string" && d.branchId ? { branchId: d.branchId } : {}),
-  };
 }
 
 /** The plan's numbers, checked together. Null when they hold; otherwise the sentence to show. */
@@ -155,6 +136,13 @@ async function readCaseMoney(txn: FirebaseFirestore.Transaction, clinicId: strin
 function labTakenBy(rows: readonly Record<string, unknown>[], payments: readonly OrthoPayment[]): number {
   const ids = new Set(payments.map((p) => p.id));
   return money(rows.reduce((a, r) => a + (ids.has(String(r.id)) && r.category === ORTHO_PAYMENT_CATEGORY ? Number(r.labFee) || 0 : 0), 0));
+}
+
+/** A payment's day: not before the case starts, not after today (R18). */
+function paymentDateError(date: string, startDate: string, today: string): OrthoRefusal | null {
+  if (date > today) return badInput("A payment can't be dated after today. / مينفعش الدفعة تتسجّل بتاريخ بعد النهارده.");
+  if (startDate && date < startDate) return badInput("A payment can't be dated before the case started. / مينفعش الدفعة تتسجّل بتاريخ قبل بداية الحالة.");
+  return null;
 }
 
 const stamp = (actor: Actor) => ({ updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid, updatedByName: actor.name });
@@ -256,7 +244,7 @@ async function changePlan(clinicId: string, actor: Actor, body: Body) {
     const snap = await txn.get(ref);
     if (!snap.exists) throw NOT_FOUND();
     const before = snap.data() || {};
-    const c = asCase(caseId, before);
+    const c = orthoCaseFromDoc(caseId, before);
     if (c.status !== "active") throw refuse(409, "CASE_CLOSED", "This case is no longer active, so its plan can't change. / الحالة دي مش شغّالة، فمينفعش تتغيّر خطتها.");
 
     const next = {
@@ -303,9 +291,15 @@ async function moveDoctor(clinicId: string, actor: Actor, body: Body) {
     const snap = await txn.get(ref);
     if (!snap.exists) throw NOT_FOUND();
     const before = snap.data() || {};
-    const c = asCase(caseId, before);
+    const c = orthoCaseFromDoc(caseId, before);
     if (c.status === "finished") throw refuse(409, "CASE_CLOSED", "This case is finished. / الحالة دي خلصت.");
     if (c.doctorId === doctor.id) throw badInput("This orthodontist already has the case. / الحالة مع أخصائي التقويم ده بالفعل.");
+    // A move lands on the case's timeline: not before the start or the last move, not in the future.
+    const earliest = c.doctorHistory.reduce((a, h) => (typeof h.from === "string" && h.from > a ? h.from : a), c.startDate);
+    if (from < earliest) {
+      throw badInput(`The move can't be dated before ${earliest} (the start or the last move). / مينفعش النقل يبقى قبل ${earliest} (البداية أو آخر نقل).`);
+    }
+    if (from > clinicToday()) throw badInput("The move can't be dated after today. / مينفعش النقل يبقى بتاريخ بعد النهارده.");
     const after = {
       doctorId: doctor.id,
       doctorName: doctor.name,
@@ -343,7 +337,8 @@ async function addLabBill(clinicId: string, actor: Actor, body: Body) {
     const snap = await txn.get(ref);
     if (!snap.exists) throw NOT_FOUND();
     const before = snap.data() || {};
-    const c = asCase(caseId, before);
+    const c = orthoCaseFromDoc(caseId, before);
+    if (c.status === "finished") throw refuse(409, "CASE_CLOSED", "This case is finished, so it takes no more lab bills. / الحالة دي خلصت، فمينفعش يتضاف عليها فواتير معمل.");
     const after = { labBills: [...c.labBills, bill] };
     txn.update(ref, { ...after, ...stamp(actor) });
     return { before, after, c };
@@ -395,10 +390,13 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
 
   const result = await adminDb().runTransaction(async (txn) => {
     // ---- reads (a transaction takes all of them before its first write) ----
-    const snap = await txn.get(adminClinicDoc(clinicId, PLANS, caseId));
+    const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
+    const snap = await txn.get(caseRef);
     if (!snap.exists) throw NOT_FOUND();
-    const c = asCase(caseId, snap.data() || {});
+    const c = orthoCaseFromDoc(caseId, snap.data() || {});
     if (c.status === "finished") throw refuse(409, "CASE_FINISHED", "This case is finished and takes no more payments. / الحالة دي خلصت ومبتاخدش دفعات تاني.");
+    const dateWrong = paymentDateError(date, c.startDate, today);
+    if (dateWrong) throw dateWrong;
 
     // The case's payments as they stand in the database, not as a screen last saw them: two people
     // taking money at once must not both fit into the same remaining amount.
@@ -451,6 +449,9 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
     };
     txn.set(ref, { ...row, createdAt: FieldValue.serverTimestamp() });
     receipt.claim();
+    // Touching the case makes two payments on it at once conflict, so one always re-runs and sees
+    // the other's money (the ledger query alone is not a guaranteed conflict).
+    txn.update(caseRef, { lastPaymentAt: FieldValue.serverTimestamp() });
     return { id: ref.id, row, patientName };
   });
 
@@ -500,9 +501,10 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
     const before = snap.data() || {};
     const caseId = typeof before.orthoCaseId === "string" ? before.orthoCaseId : "";
     if (!caseId || before.category !== ORTHO_PAYMENT_CATEGORY) throw notOrtho();
-    const caseSnap = await txn.get(adminClinicDoc(clinicId, PLANS, caseId));
+    const caseRef = adminClinicDoc(clinicId, PLANS, caseId);
+    const caseSnap = await txn.get(caseRef);
     if (!caseSnap.exists) throw NOT_FOUND();
-    const c = asCase(caseId, caseSnap.data() || {});
+    const c = orthoCaseFromDoc(caseId, caseSnap.data() || {});
     const caseMoney = await readCaseMoney(txn, clinicId, caseId);
 
     const stored = orthoPaymentFromLedger({ ...before, id });
@@ -512,6 +514,10 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
       date: isYmd(body.date) ? body.date : stored.date,
       amount: amountSent ? amount : money(stored.amount),
     };
+    if (edited.date !== stored.date) {
+      const dateWrong = paymentDateError(edited.date, c.startDate, today);
+      if (dateWrong) throw dateWrong;
+    }
     const others = caseMoney.payments.filter((p) => p.id !== id);
 
     // What the case still owes without this payment is the most it may now be.
@@ -542,7 +548,11 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
       updatedByName: actor.name,
     };
     txn.update(ref, update);
-    return { before, update, caseId };
+    // Same reason as take-payment: a second payment change on this case at once must conflict.
+    // R17: a finished case this edit leaves owing money is active again.
+    const reopen = finishedCaseNowOwes(c, [...others, edited], caseMoney.refunds, today);
+    txn.update(caseRef, { lastPaymentAt: FieldValue.serverTimestamp(), ...(reopen ? { status: "active", reopenedAt: today, ...stamp(actor) } : {}) });
+    return { before, update, caseId, reopen };
   });
 
   await recordMoneyChange({
@@ -550,6 +560,13 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
     action: "Ortho Payment Edited",
     details: `Ortho payment ${id} on case ${result.caseId}: ${Number(result.before.paid ?? result.before.amount) || 0} → ${result.update.paid} EGP`,
   });
+  if (result.reopen) {
+    await recordPlanChange({
+      clinicId, actor, caseId: result.caseId, action: "update", via: "edit-payment",
+      before: { status: "finished" }, after: { status: "active" },
+      activity: "Ortho Case Reopened", details: `Case ${result.caseId} owes money again after payment ${id} was edited`,
+    });
+  }
   void afterLedgerUpdate(clinicId, result.before, result.update, actor);
   return NextResponse.json({ ok: true, id });
 }
@@ -568,7 +585,7 @@ async function finishCase(clinicId: string, actor: Actor, body: Body) {
     const snap = await txn.get(ref);
     if (!snap.exists) throw NOT_FOUND();
     const before = snap.data() || {};
-    const c = asCase(caseId, before);
+    const c = orthoCaseFromDoc(caseId, before);
     if (c.status !== "active") throw refuse(409, "CASE_CLOSED", "Only an active case can be finished. / الحالة الشغّالة بس هي اللي تتقفل.");
     const caseMoney = await readCaseMoney(txn, clinicId, caseId);
     const { remaining } = orthoState(c, caseMoney.payments, caseMoney.refunds, clinicToday());
