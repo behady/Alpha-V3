@@ -183,6 +183,14 @@ async function post<T = Record<string, unknown>>(path: string, body: Record<stri
   return payload as T;
 }
 
+/**
+ * The Owner or an Admin answers a discount request (W7). Approve applies the asked discount to the
+ * charge's current list price on the server; decline leaves the charge as saved.
+ */
+export function decideDiscount(clinicId: string | null | undefined, requestId: string, decision: "approve" | "decline") {
+  return post<{ status: string }>("/api/discounts/decide", { requestId, decision, ...(clinicId ? { clinicId } : {}) });
+}
+
 export const DISCOUNT_REQUESTED_TOAST = {
   en: "Saved without the extra discount — sent to the owner for approval.",
   ar: "اتحفظ من غير الخصم الزيادة — اتبعت للمالك يوافق عليه.",

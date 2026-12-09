@@ -13,8 +13,8 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { onSnapshot } from "firebase/firestore";
-import { getClinicDoc } from "@/lib/db-utils";
+import { limit, onSnapshot, query, where } from "firebase/firestore";
+import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
 import {
   DISCOUNTS_DOC,
@@ -54,6 +54,20 @@ export function usePricingPolicy(): PricingPolicy {
   const [payers, setPayers] = useState<Payer[]>(() => parsePayers(null));
   const [discountSettings, setDiscountSettings] = useState<DiscountSettings>(() => parseDiscountSettings(null));
   const [loading, setLoading] = useState(true);
+  // W7: the signed-in person's own limit (Team page), so the hint matches what the server does.
+  const [ownLimit, setOwnLimit] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    return onSnapshot(
+      query(getClinicCollection("staff"), where("uid", "==", user.uid), limit(1)),
+      (snap) => {
+        const v = snap.docs[0]?.data()?.discountLimitPercent;
+        setOwnLimit(typeof v === "number" && Number.isFinite(v) ? v : null);
+      },
+      () => setOwnLimit(null)
+    );
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!user) return;
@@ -97,8 +111,8 @@ export function usePricingPolicy(): PricingPolicy {
   }, [user]);
 
   const maxDiscountPercent = useMemo(
-    () => allowedDiscount(user?.role, user?.permissions, discountSettings).maxPercent,
-    [user?.role, user?.permissions, discountSettings]
+    () => allowedDiscount(user?.role, user?.permissions, discountSettings, ownLimit).maxPercent,
+    [user?.role, user?.permissions, discountSettings, ownLimit]
   );
 
   const canChangeList = holdsPermission(user?.role, user?.permissions, "finance.pricelist");

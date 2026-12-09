@@ -54,7 +54,8 @@ import { parseClinicSchedule, dayBoundsCovering, visitStartInDay, type ClinicSch
 import { weekDaysFrom } from "@/lib/weekSchedule";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import type { ClaimLink } from "@/lib/insurance/appointments";
-import { holdsPermission } from "@/lib/permissions";
+import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
+import DiscountsWaitingCard from "@/components/dashboard/DiscountsWaitingCard";
 import { useClinic } from "@/context/ClinicContext";
 import { rowInScope } from "@/lib/branchAccess";
 import { useActiveBranch, ALL_BRANCHES } from "@/lib/useActiveBranch";
@@ -1190,7 +1191,9 @@ export default function DesktopDashboard() {
           </PageHeader>
         )}
 
-        
+        {/* Discounts above someone's limit, waiting for the Owner or an Admin (W7); nothing when none wait. */}
+        {!isFullScreen && isFullAccessRole(user?.role) && <DiscountsWaitingCard />}
+
         {/* === DESKTOP: Compact Command Bar (greeting + stats + actions in one strip) === */}
         {!isFullScreen && (
           <div className="hidden lg:flex items-center gap-3 shrink-0 py-1">

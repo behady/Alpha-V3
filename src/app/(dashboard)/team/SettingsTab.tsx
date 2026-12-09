@@ -76,6 +76,7 @@ export default function SettingsTab({
       overtimeMultiplier: staff.overtimeMultiplier || 1.5,
       speciality: staff.speciality || "",
       schedule: JSON.parse(JSON.stringify(schedule)) as Schedule,
+      discountLimitPercent: typeof staff.discountLimitPercent === "number" ? staff.discountLimitPercent : null,
     });
     setPayOpen(true);
   };
@@ -120,6 +121,12 @@ export default function SettingsTab({
             {dentist && <Stat value={`${staff.commissionPercentage}%`} label={isAr ? "نسبة العمولة" : "Commission rate"} />}
             <Stat value={`${staff.overtimeMultiplier || 1.5}×`} label={isAr ? "الساعة الزيادة بتتحسب" : "Extra hours are paid at"} />
             <Stat value={hoursText(weeklyMinutes(schedule), isAr)} label={isAr ? "ساعات في الأسبوع" : "Hours a week"} />
+            {!staffIsAdmin && (
+              <Stat
+                value={typeof staff.discountLimitPercent === "number" ? `${staff.discountLimitPercent}%` : isAr ? "قاعدة العيادة" : "Clinic rule"}
+                label={isAr ? "أقصى خصم" : "Discount limit"}
+              />
+            )}
             <div className="col-span-2 sm:col-span-4">
               <p className="text-[14px] font-bold text-ink-muted">{isAr ? "أيام الشغل" : "Working days"}</p>
               <ul className="mt-2 flex flex-wrap gap-2">
@@ -172,6 +179,25 @@ export default function SettingsTab({
                   className={fieldInput}
                 />
               </label>
+              {/* W7: above this the treatment saves without the extra discount and the owner is
+                  asked. The Owner and Admins have no limit, so they are not offered one. */}
+              {!staffIsAdmin && (
+                <label className="block">
+                  <span className={fieldLabel}>{isAr ? "أقصى خصم (%)" : "Discount limit (%)"}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="1"
+                    value={draft.discountLimitPercent ?? ""}
+                    onChange={(e) => setDraft({ ...draft, discountLimitPercent: e.target.value === "" ? null : Number(e.target.value) })}
+                    className={`${fieldInput} font-figure`}
+                  />
+                  <span className="mt-1 block text-[12px] font-semibold text-ink-muted">
+                    {isAr ? "فاضي = قاعدة العيادة (الإعدادات ← قوائم الأسعار)." : "Empty = the clinic's rule (Settings → Price lists)."}
+                  </span>
+                </label>
+              )}
             </div>
 
             <div>
@@ -246,7 +272,10 @@ export default function SettingsTab({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="submit"
-                disabled={saving || draft.commissionPercentage < 0 || draft.commissionPercentage > 100 || draft.overtimeMultiplier < 1}
+                disabled={
+                  saving || draft.commissionPercentage < 0 || draft.commissionPercentage > 100 || draft.overtimeMultiplier < 1 ||
+                  (draft.discountLimitPercent !== null && !(draft.discountLimitPercent >= 0 && draft.discountLimitPercent <= 100))
+                }
                 className="inline-flex items-center gap-2 rounded-xl bg-accent px-6 py-3 text-[15px] font-bold text-ink disabled:opacity-50"
               >
                 <Save size={16} /> {isAr ? "حفظ" : "Save"}

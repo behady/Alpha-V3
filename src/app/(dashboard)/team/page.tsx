@@ -350,6 +350,7 @@ function TeamPage() {
       branchIds: Array.isArray(d.branchIds) ? (d.branchIds as string[]) : undefined,
       paidDaily: d.paidDaily === true,
       paidDailyFrom: typeof d.paidDailyFrom === "string" ? d.paidDailyFrom : null,
+      discountLimitPercent: typeof d.discountLimitPercent === "number" ? d.discountLimitPercent : null,
     };
   }, [selectedDoc, isAr]);
 
@@ -546,6 +547,11 @@ function TeamPage() {
           commissionPercentage: draft.commissionPercentage,
           // Firestore refuses `undefined` outright, so an empty box is stored as an empty string.
           speciality: draft.speciality.trim(),
+          // W7: written only when it changed, so saving the shifts never touches a limit nobody set.
+          // Blank = back to the clinic's rule: the field is removed rather than stored as 0.
+          ...(draft.discountLimitPercent !== (typeof selectedDoc.discountLimitPercent === "number" ? selectedDoc.discountLimitPercent : null)
+            ? { discountLimitPercent: draft.discountLimitPercent === null ? deleteField() : draft.discountLimitPercent }
+            : {}),
         });
         await logActivity(
           { uid: user?.uid, name: user?.name, role: user?.role },

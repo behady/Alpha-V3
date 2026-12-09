@@ -39,6 +39,8 @@ export type ProfileStaff = {
   /** Takes their share from each payment (lib/dailyPay.ts); the day it was switched on. */
   paidDaily?: boolean;
   paidDailyFrom?: string | null;
+  /** W7: this person's own maximum discount %; absent/null = the clinic's rule. */
+  discountLimitPercent?: number | null;
 };
 
 /**
@@ -65,6 +67,8 @@ export type PayDraft = {
   overtimeMultiplier: number;
   speciality: string;
   schedule: Schedule;
+  /** W7: the person's own maximum discount %; null = the clinic's rule (the field is removed). */
+  discountLimitPercent: number | null;
 };
 
 /** The settlement types live with the shared builder the assistant also uses. */
