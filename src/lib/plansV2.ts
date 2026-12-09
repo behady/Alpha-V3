@@ -166,7 +166,7 @@ export function toPlanLine(raw: unknown, i = 0): PlanLine {
     visits: parseVisits(r.visits) ?? 1,
     stepNames: Array.isArray(r.stepNames) ? r.stepNames.map(str).slice(0, 20) : [],
     waitDays: parseWaitDays(r.waitDays) ?? 0,
-    minutes: Math.round(nonNeg(r.minutes)) || 30,
+    minutes: parseMinutes(r.minutes) ?? 30,
     dentistId: str(r.dentistId),
     payerId: str(r.payerId),
     unitPrice: round2(nonNeg(r.unitPrice)),
@@ -174,6 +174,38 @@ export function toPlanLine(raw: unknown, i = 0): PlanLine {
     joinPrev: r.joinPrev === true,
     joinStep: Number.isInteger(joinStep) && joinStep >= 0 ? joinStep : -1,
   };
+}
+
+/** Minutes as stored: a whole number 0-600 (0 is a real answer); blank or broken = undefined. */
+export function parseMinutes(raw: unknown): number | undefined {
+  const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
+  return Number.isFinite(n) && n >= 0 ? Math.min(600, Math.round(n)) : undefined;
+}
+
+/**
+ * After lines are deleted or moved: a "same visit as above" link whose line above is no longer
+ * the same line is dropped — it must not quietly re-attach to whatever line is above it now.
+ */
+export function dropBrokenJoins(before: PlanOption, after: PlanOption): PlanOption {
+  const aboveIn = (o: PlanOption) => {
+    const m = new Map<string, string>();
+    let prev = "";
+    for (const l of o.lines) {
+      if (!isLiveLine(l)) continue;
+      m.set(l.id, prev);
+      prev = l.id;
+    }
+    return m;
+  };
+  const was = aboveIn(before);
+  const now = aboveIn(after);
+  let changed = false;
+  const lines = after.lines.map((l) => {
+    if (!l.joinPrev || !now.has(l.id) || now.get(l.id) === was.get(l.id)) return l;
+    changed = true;
+    return { ...l, joinPrev: false, joinStep: -1 };
+  });
+  return changed ? { ...after, lines } : after;
 }
 
 export function optionLetter(i: number): string {

@@ -1650,6 +1650,7 @@ export default function PatientTreatmentPlanTab({
           onPdf={(id, over) => { const p = plans.find((x) => x.id === id); if (p) handleDownloadPdf(withViewed(p, over)); }}
           onWhatsApp={(id, over) => { const p = plans.find((x) => x.id === id); if (p) handleSendWhatsApp(withViewed(p, over)); }}
           onDelete={(id) => { const p = plans.find((x) => x.id === id); return p ? handleDeletePlan(p) : undefined; }}
+          onDiscardNew={() => setNewPlanSignal(0)}
         />
       )}
 
@@ -1666,7 +1667,7 @@ export default function PatientTreatmentPlanTab({
       ) : (
         <div className="space-y-5">
           {v2Docs.length > 0 && (
-            <p className="pt-2 text-[11px] font-bold uppercase tracking-widest text-ink-muted">{ar ? "خطط قديمة" : "Earlier plans"}</p>
+            <p className="pt-2 text-[11px] font-bold uppercase tracking-widest text-ink-muted">{ar ? "خطط تانية" : "Other plans"}</p>
           )}
           {oldPlans.map((plan) => {
             const busy = busyPlanId === plan.id;

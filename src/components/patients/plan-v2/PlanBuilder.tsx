@@ -14,7 +14,7 @@
  * No money moves in this part: nothing is charged, started, completed or billed.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addDoc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { Download, Loader2, MessageCircle, Printer, Save, Trash2 } from "lucide-react";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
@@ -48,9 +48,12 @@ import {
 } from "@/lib/plansV2";
 import {
   chooseOption,
-  printCopy,
-  setStatus,
   closeDropdown,
+  myDentistFrom,
+  planKey,
+  printCopy,
+  refreshDirty,
+  setStatus,
   currentOption,
   initState,
   lineName,
@@ -72,6 +75,12 @@ import PlanSummary from "./PlanSummary";
 import PlanSheet, { type PayerChoice, type Person } from "./PlanSheet";
 
 export type V2Doc = { id: string; data: Record<string, unknown> };
+
+/** After a save: what was written is the new "saved" point (a blank title was saved as the default). */
+function savedAs(s: BuilderState, written: PlanV2): BuilderState {
+  const plan = s.plan.title.trim() ? s.plan : { ...s.plan, title: written.title };
+  return refreshDirty({ ...s, plan, base: planKey(written) });
+}
 
 const NEW_ID = "__new__";
 
@@ -97,6 +106,7 @@ export default function PlanBuilder({
   onPdf,
   onWhatsApp,
   onDelete,
+  onDiscardNew,
 }: {
   patientId: string;
   patient: { name?: string } | null;
@@ -120,6 +130,8 @@ export default function PlanBuilder({
   onWhatsApp: (planId: string, over: PrintCopy | null) => void;
   /** The tab's own delete: asks, then moves the plan to Recently Deleted (recycle bin). */
   onDelete: (planId: string) => Promise<void> | void;
+  /** An unsaved new plan was thrown away (the tab shows its empty message again if nothing is left). */
+  onDiscardNew: () => void;
 }) {
   const ar = lang === "ar";
   const { user } = useAuth();
@@ -148,11 +160,28 @@ export default function PlanBuilder({
     );
   }, [patientId]);
 
+  // A new plan started before the staff list arrived gets its dentist when it does.
+  const staffLoaded = useRef(false);
+  const fillDentistOnLoad = useRef(false);
+  const uid = user?.uid;
   useEffect(() => {
     getDocs(getClinicCollection("staff"))
-      .then((snap) => setStaff(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }))))
+      .then((snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+        staffLoaded.current = true;
+        setStaff(list);
+        if (!fillDentistOnLoad.current) return;
+        fillDentistOnLoad.current = false;
+        const me = myDentistFrom(list, uid);
+        if (!me.id) return;
+        setSt((s) => {
+          if (!s || s.plan.dentistId) return s;
+          const plan = { ...s.plan, dentistId: me.id, dentistName: me.name };
+          return { ...s, plan, base: s.dirty ? s.base : planKey(plan) };
+        });
+      })
       .catch(() => setStaff([]));
-  }, []);
+  }, [uid]);
 
   const dentists: Person[] = useMemo(
     () =>
@@ -180,7 +209,8 @@ export default function PlanBuilder({
     [lang, services, payers, listId, numbering],
   );
 
-  const act = (fn: (s: BuilderState) => BuilderState) => setSt((s) => (s ? fn(s) : s));
+  // Every change re-checks "unsaved" against the plan as loaded or saved.
+  const act = (fn: (s: BuilderState) => BuilderState) => setSt((s) => (s ? refreshDirty(fn(s)) : s));
 
   // A toast from the builder ("… added as treatment 7 of 7").
   const toastSeq = st?.toastSeq ?? 0;
@@ -196,13 +226,10 @@ export default function PlanBuilder({
     setListId(typeof doc.data.priceListId === "string" ? doc.data.priceListId : "");
   };
 
-  const myDentist = () => {
-    const mine = staff.find((s) => s.uid === user?.uid && isDentistStaff(s as { role?: string; isDentist?: boolean }));
-    return { id: mine ? mine.id : "", name: String((mine && mine.name) || user?.name || "") };
-  };
-
   const startNew = () => {
-    const me = myDentist();
+    // The signed-in dentist; someone who is not a dentist leaves it to "Pick a dentist".
+    const me = myDentistFrom(staff, user?.uid);
+    fillDentistOnLoad.current = !staffLoaded.current;
     const plan: PlanV2 = {
       planVersion: 2,
       title: "",
@@ -287,12 +314,12 @@ export default function PlanBuilder({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        setSt((s) => (s ? { ...s, dirty: false } : s));
+        setSt((s) => (s ? savedAs(s, plan) : s));
         setOpenId(ref.id);
         await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, "Treatment Plan Created", `Created treatment plan "${plan.title}" for ${patient?.name || patientId}`);
       } else if (openDoc) {
         await updateDoc(getClinicDoc("treatment_plans", openDoc.id), { ...fields, updatedAt: serverTimestamp() });
-        setSt((s) => (s ? { ...s, dirty: false } : s));
+        setSt((s) => (s ? savedAs(s, plan) : s));
         await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, "Treatment Plan Updated", `Updated treatment plan "${plan.title}" for ${patient?.name || patientId}`);
       }
       showToast(ar ? "تم حفظ الخطة" : "Plan saved", "success");
@@ -309,6 +336,7 @@ export default function PlanBuilder({
     if (openId === NEW_ID) {
       setOpenId(null);
       setSt(null);
+      onDiscardNew();
       return;
     }
     await onDelete(openId);
@@ -419,9 +447,27 @@ export default function PlanBuilder({
             </option>
           ))}
         </select>
-        {st.plan.dentistName && (
-          <span className="text-[12.5px] font-medium text-ink-muted">{ar ? `خطة د. ${st.plan.dentistName}` : `Plan by Dr ${st.plan.dentistName}`}</span>
-        )}
+        <select
+          value={st.plan.dentistId}
+          onChange={(e) => {
+            const d = dentists.find((x) => x.id === e.target.value);
+            act((s) => setPlan(s, { dentistId: d ? d.id : "", dentistName: d ? d.name : "" }));
+          }}
+          aria-label={ar ? "دكتور الخطة" : "The plan's dentist"}
+          className={`h-8 cursor-pointer rounded-full border px-3 text-[12px] font-bold outline-none ${
+            st.plan.dentistId ? "border-line bg-surface text-ink-body" : "border-warn/40 bg-warn-tint text-warn"
+          }`}
+        >
+          <option value="">{ar ? "اختار دكتور" : "Pick a dentist"}</option>
+          {dentists.map((d) => (
+            <option key={d.id} value={d.id}>
+              {ar ? `د. ${d.name}` : `Dr ${d.name}`}
+            </option>
+          ))}
+          {st.plan.dentistId && !dentists.some((d) => d.id === st.plan.dentistId) && (
+            <option value={st.plan.dentistId}>{st.plan.dentistName || st.plan.dentistId}</option>
+          )}
+        </select>
         <span className="flex-1" />
         {saved && pdfLangToggle(openId as string)}
         <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPrint(openId as string, viewed())}>

@@ -19,6 +19,7 @@ import {
   dragTo,
   moveTickedToVisit,
   moveUpDown,
+  parseNumberInput,
   pickService,
   serviceOf,
   showAll,
@@ -55,7 +56,53 @@ export type Person = { id: string; name: string };
 export type PayerChoice = { id: string; name: string; priceListId: string; allowed: boolean };
 
 const fmt = (n: number) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
-const digits = (v: string) => v.replace(/[^0-9.]/g, "");
+
+/**
+ * A number box (price, discount, minutes). While it is being typed in, the raw text is kept, so a
+ * point ("12.") or Arabic digits ("١٢٫٥") are not wiped mid-number; it is read when the box is left
+ * (or Enter). Blank or nonsense = 0. Never below 0.
+ */
+function NumberCell({
+  value,
+  onCommit,
+  ariaLabel,
+  className,
+  blankZero = false,
+  numeric = false,
+}: {
+  value: number;
+  onCommit: (n: number) => void;
+  ariaLabel: string;
+  className: string;
+  /** Show an empty box (placeholder 0) for 0. */
+  blankZero?: boolean;
+  /** Whole numbers only (minutes). */
+  numeric?: boolean;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const idle = blankZero && !value ? "" : String(value);
+  return (
+    <input
+      inputMode={numeric ? "numeric" : "decimal"}
+      aria-label={ariaLabel}
+      placeholder="0"
+      value={text ?? idle}
+      onFocus={() => setText(idle)}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        if (text !== null) {
+          const n = parseNumberInput(text);
+          onCommit(Math.max(0, n === null ? 0 : n));
+        }
+        setText(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+      className={className}
+    />
+  );
+}
 
 export default function PlanSheet({
   state,
@@ -411,14 +458,11 @@ export default function PlanSheet({
                     ariaLabel={ar ? "استنى بعدها" : "Wait after"}
                     noMatch="—"
                   />
-                  <input
-                    type="number"
-                    min={0}
-                    step={5}
-                    inputMode="numeric"
-                    aria-label={ar ? "دقايق الزيارة" : "Minutes per visit"}
-                    value={line.minutes || ""}
-                    onChange={(e) => upd(line.id, { minutes: Math.max(0, Math.round(Number(digits(e.target.value)) || 0)) })}
+                  <NumberCell
+                    numeric
+                    ariaLabel={ar ? "دقايق الزيارة" : "Minutes per visit"}
+                    value={line.minutes}
+                    onCommit={(n) => upd(line.id, { minutes: Math.min(600, Math.round(n)) })}
                     className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
                   />
                   <LinePicker
@@ -448,20 +492,18 @@ export default function PlanSheet({
                     noMatch="—"
                     align="end"
                   />
-                  <input
-                    inputMode="decimal"
-                    aria-label={ar ? "السعر" : "Price"}
-                    value={String(line.unitPrice)}
-                    onChange={(e) => upd(line.id, { unitPrice: Math.max(0, Number(digits(e.target.value)) || 0) })}
+                  <NumberCell
+                    ariaLabel={ar ? "السعر" : "Price"}
+                    value={line.unitPrice}
+                    onCommit={(n) => upd(line.id, { unitPrice: n })}
                     className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
                   />
                   <span className="flex items-center gap-1">
-                    <input
-                      inputMode="decimal"
-                      aria-label={ar ? "خصم" : "Discount"}
-                      value={line.discount.value ? String(line.discount.value) : ""}
-                      placeholder="0"
-                      onChange={(e) => upd(line.id, { discount: { value: Math.max(0, Number(digits(e.target.value)) || 0), mode: line.discount.mode } })}
+                    <NumberCell
+                      blankZero
+                      ariaLabel={ar ? "خصم" : "Discount"}
+                      value={line.discount.value}
+                      onCommit={(n) => upd(line.id, { discount: { value: n, mode: line.discount.mode } })}
                       className="h-9 w-full min-w-0 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
                     />
                     <span className="flex overflow-hidden rounded-lg border border-line">
@@ -544,12 +586,11 @@ export default function PlanSheet({
         </span>
         <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-muted">
           {ar ? "خصم على الخطة كلها" : "Discount on the whole plan"}
-          <input
-            inputMode="decimal"
-            aria-label={ar ? "خصم على الخطة كلها" : "Discount on the whole plan"}
-            value={state.plan.planDiscount.value ? String(state.plan.planDiscount.value) : ""}
-            placeholder="0"
-            onChange={(e) => onPlanDiscount(Math.max(0, Number(digits(e.target.value)) || 0), state.plan.planDiscount.mode)}
+          <NumberCell
+            blankZero
+            ariaLabel={ar ? "خصم على الخطة كلها" : "Discount on the whole plan"}
+            value={state.plan.planDiscount.value}
+            onCommit={(n) => onPlanDiscount(n, state.plan.planDiscount.mode)}
             className="h-8 w-20 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
           />
           <span className="flex overflow-hidden rounded-lg border border-line">

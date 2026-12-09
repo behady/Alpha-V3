@@ -15,11 +15,13 @@
 
 import { isPricingMode } from "@/components/clinical-notes/utils";
 import { resolveListPrice } from "@/lib/discountMath";
+import { isDentistStaff } from "@/lib/staffRoles";
 import {
   addedToast,
   autoVisits,
   blankLine,
   blankOption,
+  dropBrokenJoins,
   isLiveLine,
   legacyCopy,
   legacyOption,
@@ -74,8 +76,21 @@ export type BuilderState = {
   toast: string | null;
   toastTone: "success" | "error";
   toastSeq: number;
+  /** Unsaved changes. Worked out by `refreshDirty` against `base`, so an empty line opened and closed again is not a change. */
   dirty: boolean;
+  /** `planKey` of the plan as last loaded or saved. */
+  base: string;
 };
+
+/** What counts for "unsaved": the plan without its blank (never saved) lines. */
+export function planKey(plan: PlanV2): string {
+  return JSON.stringify({ ...plan, options: plan.options.map((o) => ({ ...o, lines: o.lines.filter(isLiveLine) })) });
+}
+
+export function refreshDirty(s: BuilderState): BuilderState {
+  const dirty = planKey(s.plan) !== s.base;
+  return dirty === s.dirty ? s : { ...s, dirty };
+}
 
 export function initState(plan: PlanV2): BuilderState {
   return {
@@ -91,6 +106,7 @@ export function initState(plan: PlanV2): BuilderState {
     toastTone: "success",
     toastSeq: 0,
     dirty: false,
+    base: planKey(plan),
   };
 }
 
@@ -285,12 +301,12 @@ export function moveUpDown(s: BuilderState, lineId: string, delta: -1 | 1): Buil
   if (i < 0 || !other) return s;
   const o = currentOption(s);
   const adjacent = Math.abs(o.lines.findIndex((l) => l.id === lineId) - o.lines.findIndex((l) => l.id === other.id)) === 1;
-  return withOption(s, (op) => (adjacent ? moveLine(op, lineId, delta) : moveLineTo(op, lineId, other.id)));
+  return withOption(s, (op) => dropBrokenJoins(op, adjacent ? moveLine(op, lineId, delta) : moveLineTo(op, lineId, other.id)));
 }
 
 export function dragTo(s: BuilderState, fromId: string, toId: string): BuilderState {
   if (fromId === toId) return s;
-  return withOption(s, (o) => moveLineTo(o, fromId, toId));
+  return withOption(s, (o) => dropBrokenJoins(o, moveLineTo(o, fromId, toId)));
 }
 
 export function toggleTick(s: BuilderState, lineId: string): BuilderState {
@@ -299,7 +315,7 @@ export function toggleTick(s: BuilderState, lineId: string): BuilderState {
 
 export function deleteTicked(s: BuilderState): BuilderState {
   const gone = new Set(s.ticked);
-  return withOption(s, (o) => ({ ...o, lines: o.lines.filter((l) => !gone.has(l.id)) }), {
+  return withOption(s, (o) => dropBrokenJoins(o, { ...o, lines: o.lines.filter((l) => !gone.has(l.id)) }), {
     ticked: [],
     sel: s.sel && gone.has(s.sel) ? null : s.sel,
     draftId: s.draftId && gone.has(s.draftId) ? null : s.draftId,
@@ -349,6 +365,38 @@ export function setPlan(s: BuilderState, patch: Partial<PlanV2>): BuilderState {
 export function setStatus(s: BuilderState, status: PlanStatusV2, lang: Lang): BuilderState {
   if (status === "active" && !legacyOption(s.plan).lines.some(isLiveLine)) return say(s, NEEDS_A_LINE[lang], "error");
   return setPlan(s, { planStatus: status });
+}
+
+/** The signed-in person as the plan's dentist — only when they ARE a dentist; else nobody yet. */
+export function myDentistFrom(
+  staff: ReadonlyArray<{ id: string; uid?: unknown; name?: unknown; displayName?: unknown; role?: unknown; isDentist?: unknown }>,
+  uid: string | undefined,
+): { id: string; name: string } {
+  const mine = uid ? staff.find((x) => x.uid === uid && isDentistStaff(x as { role?: string; isDentist?: boolean })) : undefined;
+  return mine ? { id: mine.id, name: String(mine.name || mine.displayName || "").trim() } : { id: "", name: "" };
+}
+
+/**
+ * A number typed in a price or discount box: Arabic-Indic (٠-٩) and Persian (۰-۹) digits, the
+ * Arabic decimal mark (٫) or a comma as the point, spaces ignored. null = nothing usable.
+ */
+export function parseNumberInput(text: string): number | null {
+  let out = "";
+  let point = false;
+  for (const ch of String(text || "")) {
+    const c = ch.charCodeAt(0);
+    if (ch >= "0" && ch <= "9") out += ch;
+    else if (c >= 0x660 && c <= 0x669) out += String(c - 0x660);
+    else if (c >= 0x6f0 && c <= 0x6f9) out += String(c - 0x6f0);
+    else if (ch === "." || ch === "," || ch === "٫") {
+      if (point) break;
+      point = true;
+      out += ".";
+    }
+  }
+  if (!/[0-9]/.test(out)) return null;
+  const n = Number(out.endsWith(".") ? out.slice(0, -1) : out);
+  return Number.isFinite(n) ? n : null;
 }
 
 /** The PDF's own translation shape (the tab's `PlanTranslation`). */

@@ -21,11 +21,15 @@ import {
   closeDropdown,
   currentOption,
   deleteTicked,
+  dragTo,
   initState,
   moveTickedToVisit,
   moveUpDown,
   pickService,
+  myDentistFrom,
+  parseNumberInput,
   printCopy,
+  refreshDirty,
   setStatus,
   showAll,
   tapTooth,
@@ -35,7 +39,7 @@ import {
   type BuilderState,
   type ServiceLike,
 } from "../src/components/patients/plan-v2/builderState";
-import { blankLine, buildSchedule, filterChipText, legacyCopy, lineVisitIndexes, plannedLinesForChart, planWritePayload, splitPlanDocs, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
+import { blankLine, buildSchedule, filterChipText, legacyCopy, lineVisitIndexes, plannedLinesForChart, planWritePayload, splitPlanDocs, toPlanLine, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
 import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments } from "../src/lib/toothTreatments";
 import { toothLabel } from "../src/lib/toothNumbering";
 
@@ -328,6 +332,86 @@ check("a plan cannot turn Active while the option to be used has no treatments",
   const mixed: PlanV2 = { ...demoPlan(), options: [{ id: "E", letter: "A", name: "", lines: [] }, demoPlan().options[0]], chosenOptionId: "E" };
   assert.equal(setStatus(initState(mixed), "active", "en").plan.planStatus, "active");
   assert.ok(src(`${dir}/PlanBuilder.tsx`).includes("setStatus(s, e.target.value as PlanStatusV2, lang)"));
+});
+
+check("nit a: a new plan takes the signed-in dentist once the staff list loads; else 'Pick a dentist'", () => {
+  const staff = [
+    { id: "st1", uid: "u1", name: "Dr Ali", role: "Dentist" },
+    { id: "st2", uid: "u2", name: "Mona", role: "Receptionist" },
+  ];
+  assert.deepEqual(myDentistFrom(staff, "u1"), { id: "st1", name: "Dr Ali" });
+  assert.deepEqual(myDentistFrom(staff, "u2"), { id: "", name: "" }, "reception is not the plan's dentist");
+  assert.deepEqual(myDentistFrom([], "u1"), { id: "", name: "" });
+  const b = src(`${dir}/PlanBuilder.tsx`);
+  assert.ok(b.includes('"Pick a dentist"') && b.includes('"اختار دكتور"'));
+  assert.ok(b.includes("myDentistFrom(staff, user?.uid)"));
+});
+
+check("nit b: minutes 0 stays 0 after a reload; blank or broken is 30", () => {
+  const back = (m: unknown) => toPlanLine({ id: "x", serviceName: "X", minutes: m }).minutes;
+  assert.equal(back(0), 0);
+  assert.equal(back(45), 45);
+  assert.equal(back(undefined), 30);
+  assert.equal(back(null), 30);
+  assert.equal(back(""), 30);
+  assert.equal(back("abc"), 30);
+  assert.equal(back(-5), 30);
+  assert.equal(back("20"), 20);
+});
+
+check("nit c: price and discount accept Arabic digits and a decimal point; parsed when the box is left", () => {
+  assert.equal(parseNumberInput("١٢٣٤٫٥"), 1234.5);
+  assert.equal(parseNumberInput("۲۵۰"), 250);
+  assert.equal(parseNumberInput("12.5"), 12.5);
+  assert.equal(parseNumberInput("12,5"), 12.5);
+  assert.equal(parseNumberInput("12."), 12);
+  assert.equal(parseNumberInput(" 1 000 "), 1000);
+  assert.equal(parseNumberInput(""), null);
+  assert.equal(parseNumberInput("abc"), null);
+  assert.equal(parseNumberInput("1.2.3"), 1.2);
+  const sheet = src(`${dir}/PlanSheet.tsx`);
+  assert.ok(sheet.includes("function NumberCell(") && sheet.includes("onBlur={") && sheet.includes("parseNumberInput("));
+  assert.ok(!sheet.includes("digits(e.target.value)"), "no box drops a typed point any more");
+});
+
+check("nit d: closing an empty tooth draft does not leave the plan 'unsaved'", () => {
+  let s = initState(demoPlan());
+  s = refreshDirty(closeDropdown(tapTooth(s, 16, ctx()), ctx()));
+  assert.equal(s.dirty, false);
+  s = refreshDirty(showAll(refreshDirty(tapTooth(s, 26, ctx()))));
+  assert.equal(s.dirty, false);
+  s = refreshDirty(moveUpDown(s, "crown", -1));
+  assert.equal(s.dirty, true, "a real change is still unsaved");
+  s = refreshDirty(moveUpDown(s, "crown", 1));
+  assert.equal(s.dirty, false, "and undoing it is clean again");
+  assert.ok(src(`${dir}/PlanBuilder.tsx`).includes("refreshDirty(fn(s))"));
+});
+
+check("nit e: after a delete or a move, a 'same visit' link that lost its line above is dropped", () => {
+  const plan3 = (): PlanV2 => ({
+    ...demoPlan(),
+    options: [{ id: "A", letter: "A", name: "", lines: [L("a", "comp", [11]), L("b", "comp", [21]), L("c", "comp", [31], { joinPrev: true }), L("d", "comp", [41], { joinPrev: true, joinStep: 0 })] }],
+  });
+  const joins = (s: BuilderState) => currentOption(s).lines.map((l) => `${l.id}${l.joinPrev ? "+" : ""}`).join(" ");
+  // Delete b: c's line above is now a — the link is dropped, not re-attached to a.
+  let s = deleteTicked(toggleTick(initState(plan3()), "b"));
+  assert.equal(joins(s), "a c d+");
+  // Move c up above b: c now sits under a, so its link goes; d is now under b, so its link goes too.
+  s = moveUpDown(initState(plan3()), "c", -1);
+  assert.equal(joins(s), "a c b d");
+  // Drag a to the end: b, c, d keep their neighbours except b (now first) — c and d keep theirs.
+  s = dragTo(initState(plan3()), "a", "d");
+  assert.equal(joins(s), "b c+ d+ a");
+  // Delete d: nothing else lost its line above.
+  s = deleteTicked(toggleTick(initState(plan3()), "d"));
+  assert.equal(joins(s), "a b c+");
+});
+
+check("nit f + g: discarding an unsaved new plan brings the empty message back; 'Other plans' heading", () => {
+  assert.ok(tab.includes("onDiscardNew={() => setNewPlanSignal(0)}"));
+  assert.ok(src(`${dir}/PlanBuilder.tsx`).includes("onDiscardNew();"));
+  assert.ok(tab.includes('{ar ? "خطط تانية" : "Other plans"}'));
+  assert.ok(!tab.includes("Earlier plans"));
 });
 
 /* ------------------------------------------------------------------ 4. diagnosis chart */
