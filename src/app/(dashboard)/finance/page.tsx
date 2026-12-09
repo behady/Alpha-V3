@@ -35,7 +35,7 @@ import type { LedgerLite } from "@/lib/insurerLedger";
 import { INSURER_PAYMENT_METHOD } from "@/lib/ledgerInsurer";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
-import { MoneyApiError, collectFromInsurer, createLedgerEntry, deleteLedgerRow, deleteStaffSettlement, updateLedgerRow, updateStaffSettlement } from "@/lib/moneyApi";
+import { MoneyApiError, collectFromInsurer, createLedgerEntry, deleteLedgerRow, deleteStaffSettlement, tellIfMovedToNextDay, updateLedgerRow, updateStaffSettlement } from "@/lib/moneyApi";
 import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insurance/claims";
 import { categoryLabel, EXPENSE_CATEGORY_LIST, INCOME_CATEGORY_LIST } from "@/lib/expenseCategories";
 import { insurancePendingShare } from "@/lib/staffInsurance";
@@ -727,7 +727,7 @@ export default function FinancePage() {
         // Under "All branches" a new income or expense is told which branch it belongs to first.
         const branchId = await requireBranchForMoney();
         if (branchId === null) return;
-        await createLedgerEntry({
+        const placed = await createLedgerEntry({
           type: formType,
           amount: Number(amount),
           description: description || "No Description",
@@ -738,6 +738,7 @@ export default function FinancePage() {
           ...(branchId ? { branchId } : {}),
         });
         showToast(language === "ar" ? "اتسجّل" : "Saved", "success");
+        tellIfMovedToNextDay(placed);
       }
       closeModal();
     } catch (error) {
@@ -1509,6 +1510,13 @@ export default function FinancePage() {
               end={periodBounds.end}
               payers={payers}
               branchName={scopeBranchId ? branches.find((b) => b.id === scopeBranchId)?.name : undefined}
+              branchId={scopeBranchId}
+              needsBranch={branches.length > 0 && !scopeBranchId}
+              singleDay={timeView === "daily" ? dateRange : null}
+              onShowDay={(day) => {
+                setTimeView("daily");
+                setDateRange(day);
+              }}
             />
           ) : (
           /* Ledger */

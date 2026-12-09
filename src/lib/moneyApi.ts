@@ -238,8 +238,24 @@ export type CreatePaymentArgs = {
  * Record a payment. The dentist, the lab fee and the commission are all resolved server-side from
  * the procedure being settled — the caller does not (and must not) work them out.
  */
-export function createPayment(args: CreatePaymentArgs): Promise<{ id: string; receiptNumber?: string }> {
+export function createPayment(args: CreatePaymentArgs): Promise<{ id: string; receiptNumber?: string } & PlacedOn> {
   return post("/api/finance/ledger", { action: "create-payment", ...args });
+}
+
+/**
+ * Where a new row landed, when Close the day moved it: `date` is the day it was stored on and
+ * `movedFromClosedDay` the closed day it was meant for. Both absent = stored on the day sent.
+ */
+export type PlacedOn = { date?: string; movedFromClosedDay?: string };
+
+export const MOVED_TO_NEXT_DAY = {
+  en: "Today was already closed — this was saved on tomorrow's sheet.",
+  ar: "اليوم ده اتقفل خلاص — اتسجّلت على يومية بكرة.",
+};
+
+/** Tell the person, in their language, when a new row went to the next day's sheet. */
+export function tellIfMovedToNextDay(result: PlacedOn | null | undefined): void {
+  if (result?.movedFromClosedDay) tellPerson(MOVED_TO_NEXT_DAY, "info");
 }
 
 export type CreateEntryArgs = {
@@ -256,8 +272,71 @@ export type CreateEntryArgs = {
 };
 
 /** Clinic income or overhead — money that belongs to no patient. */
-export function createLedgerEntry(args: CreateEntryArgs): Promise<{ id: string }> {
+export function createLedgerEntry(args: CreateEntryArgs): Promise<{ id: string } & PlacedOn> {
   return post("/api/finance/ledger", { action: "create-entry", ...args });
+}
+
+// --- close the day ------------------------------------------------------------------------------
+
+/** The day's cash by way of paying, and what the drawer should hold (route: cashSummary). */
+export type DayCashSummary = { cashIn: number; cashOut: number; cardIn: number; instapayIn: number; expectedCash: number };
+
+/** A closed (or reopened) day, as the route stores it. */
+export type DayClosureView = {
+  date: string;
+  branchId: string | null;
+  status: "closed" | "reopened";
+  expectedCash: number;
+  countedCash: number;
+  difference: number;
+  reason?: string;
+  closedByName: string;
+  closedAtMs: number;
+  reopenedByName?: string;
+  reopenedAtMs?: number;
+};
+
+export type DayCloseStatus = {
+  enabled: boolean;
+  closingTime: string;
+  /** The day asked about; with no date sent, the clinic's money day now. */
+  date: string;
+  branchId: string | null;
+  closure: DayClosureView | null;
+  summary: DayCashSummary;
+};
+
+/**
+ * Close the day. Always for the clinic on screen (post adds it) and the branch given — the branch
+ * on screen, passed by the caller so a branch switch asks again.
+ */
+function dayClose<T>(action: string, body: Record<string, unknown>, branchId: string): Promise<T> {
+  return post<T>("/api/finance/day-close", { action, ...body, ...(branchId ? { branchId } : {}) });
+}
+
+export function dayCloseStatus(branchId: string, date?: string): Promise<DayCloseStatus> {
+  return dayClose("status", date ? { date } : {}, branchId);
+}
+
+export function closeTheDay(args: {
+  branchId: string;
+  date: string;
+  countedCash: number;
+  reason?: string;
+  notes?: Record<string, number>;
+}): Promise<{ closure: DayClosureView }> {
+  const { branchId, ...rest } = args;
+  return dayClose("close", rest, branchId);
+}
+
+/** Owner only. */
+export function reopenTheDay(branchId: string, date: string): Promise<Record<string, never>> {
+  return dayClose("reopen", { date }, branchId);
+}
+
+/** Owner only. The switch and the closing time ("HH:MM"); no branch involved. */
+export function saveDayCloseSettings(enabled: boolean, closingTime: string): Promise<{ enabled: boolean; closingTime: string }> {
+  return post("/api/finance/day-close", { action: "save-settings", enabled, closingTime });
 }
 
 /** Ask the AI to read an uploaded receipt. Writes no money; the answer fills the review sheet. */

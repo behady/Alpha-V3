@@ -18,7 +18,7 @@ import { patientMatchesSearch } from "@/lib/flexibleSearch";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { allocationMessage, allocationMessageAr, checkAllocation } from "@/lib/paymentAllocation";
-import { MoneyApiError, createPayment } from "@/lib/moneyApi";
+import { MoneyApiError, createPayment, tellIfMovedToNextDay } from "@/lib/moneyApi";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import { printPaymentReceipt } from "@/lib/printPatientReceipt";
@@ -190,7 +190,7 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
             // all resolved server-side from the procedure being settled. This screen used to look
             // the dentist up itself, which meant three screens with three slightly different
             // versions of the same lookup.
-            const { id: paymentId } = await createPayment({
+            const placed = await createPayment({
                 patientId: String(selectedPatient.id),
                 patientName: selectedPatient.name,
                 amount: amountToPay,
@@ -202,6 +202,8 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
                 category: isGeneral ? 'Advance Payment' : 'Treatment Payment',
                 ...(branchId ? { branchId } : {}),
             });
+            const paymentId = placed.id;
+            tellIfMovedToNextDay(placed);
 
             // Fire-and-forget: the payment is recorded either way, and a messaging outage must
             // not make it look like the money was not taken.
