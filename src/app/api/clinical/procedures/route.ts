@@ -57,6 +57,18 @@ import { sentSheetGate } from "@/lib/server/companySheetLock";
 import { isFullAccessRole } from "@/lib/permissions";
 import { parseTeeth } from "@/lib/labCases";
 import { fitLabCasesSafely } from "@/lib/server/labAutoFit";
+import {
+  PLAN_MESSAGES,
+  checkPlanLine,
+  hasPlanFields,
+  isMiss,
+  parsePlanRef,
+  planChargeKey,
+  planChargeRequest,
+  planNoteFields,
+  type PlanLineMiss,
+  type PlanRef,
+} from "@/lib/server/planLink";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,6 +77,14 @@ type Actor = { uid: string; name: string; role: string; permissions: string[] };
 
 /** A discount the caller is not allowed to give. Carries the reason so the user reads it. */
 class DiscountRefused extends Error {}
+
+/** A plan job the route will not charge, link or continue (part 8). Nothing was written. */
+class PlanRefused extends Error {
+  constructor(readonly status: number, readonly payload: Record<string, unknown>) {
+    super(String(payload.error || "plan refused"));
+  }
+}
+const planMiss = (m: PlanLineMiss, extra: Record<string, unknown> = {}) => new PlanRefused(m.status, { reason: m.reason, error: m.error, ...extra });
 
 function bad(error: string, status = 400) {
   return NextResponse.json({ ok: false, error }, { status });
@@ -524,14 +544,52 @@ function syncedAppointmentServices(
  */
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,100}$/;
 
+/**
+ * A plan Charge/Start, checked and priced from the STORED plan line (part 8): a v2 plan of this
+ * patient, the line in that option, not cancelled, its service still on the price list. Its share of
+ * the whole-plan discount is capped by the shares the plan's other charged lines already took.
+ */
+async function planCreateParts(clinicId: string, body: Record<string, unknown>, ref: PlanRef, patientId: string) {
+  const planSnap = await adminClinicDoc(clinicId, "treatment_plans", ref.planId).get();
+  const hit = checkPlanLine(planSnap.data(), planSnap.exists, ref, patientId);
+  if (isMiss(hit)) throw planMiss(hit);
+  const svcSnap = await adminClinicDoc(clinicId, "services", hit.line.serviceId).get();
+  const serviceName = svcSnap.exists ? String(svcSnap.data()?.name || "").trim() : "";
+  if (!serviceName) throw new PlanRefused(409, { reason: "planServiceGone", error: "That treatment is no longer on the price list." });
+  const held = await adminClinicCollection(clinicId, "clinical_notes").where("planId", "==", ref.planId).get();
+  const own = `req_${planChargeKey(ref)}`;
+  const alreadyShared = held.docs
+    .filter((d) => d.id !== own && Number(d.get("planVisit")) === 1)
+    .reduce((sum, d) => sum + (Number(d.get("planDiscountShare")) || 0), 0);
+  const parts = await planChargeRequest({ clinicId, body, hit, serviceName, alreadyShared });
+  return { ...parts, serviceId: hit.line.serviceId };
+}
+
 async function createProcedure(args: { clinicId: string; actor: Actor; body: Record<string, unknown> }) {
   const { clinicId, actor, body } = args;
   const patientId = String(body.patientId || "").trim();
   if (!patientId) return bad("A treatment needs a patient.");
-  const requestKey = body.requestKey === undefined || body.requestKey === null ? null : String(body.requestKey);
-  if (requestKey !== null && !REQUEST_KEY.test(requestKey)) return bad("Invalid request key.");
+  const askedKey = body.requestKey === undefined || body.requestKey === null ? null : String(body.requestKey);
+  if (askedKey !== null && !REQUEST_KEY.test(askedKey)) return bad("Invalid request key.");
 
-  const priced = await priceRequest(clinicId, body, actor);
+  /**
+   * A job from a v2 plan (part 8). Its first visit's note id is fixed per plan line, so a second
+   * Charge or Start (a double tap, another device) lands on the same document and is answered as a
+   * repeat; the price, teeth, dentist, payer and discount come from the stored plan line. A request
+   * without `plan` is exactly the create it always was.
+   */
+  const planRef = parsePlanRef(body.plan);
+  if (planRef === "bad" || (planRef && planRef.visit !== 1)) return bad(PLAN_MESSAGES.badRef);
+  if (planRef && askedKey !== null && askedKey !== planChargeKey(planRef)) return bad("Invalid request key.");
+  const requestKey = planRef ? planChargeKey(planRef) : askedKey;
+  if (requestKey !== null && !REQUEST_KEY.test(requestKey)) return bad(PLAN_MESSAGES.badRef);
+  const plan = planRef ? await planCreateParts(clinicId, body, planRef, patientId) : null;
+
+  const priced = await priceRequest(clinicId, plan ? plan.body : body, actor);
+  // The price list matches by name: a twin name resolving to another service is not this plan job.
+  if (plan && priced.pricing.serviceIds[0] !== plan.serviceId) {
+    return NextResponse.json({ ok: false, reason: "planServiceChanged", error: PLAN_MESSAGES.serviceChanged }, { status: 409 });
+  }
   const appointmentId = body.appointmentId ? String(body.appointmentId).trim() : null;
   const addToLedger = body.addToLedger !== false;
   refuseUnbillableRequest(priced, addToLedger);
@@ -557,6 +615,17 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
       }
     }
 
+    if (planRef) {
+      // Re-checked inside the transaction: cancelled or removed meanwhile is refused, and so is a
+      // line whose first visit another note already holds (a treatment saved by hand, then linked).
+      const planSnap = await txn.get(adminClinicDoc(clinicId, "treatment_plans", planRef.planId));
+      const again = checkPlanLine(planSnap.data(), planSnap.exists, planRef, patientId);
+      if (isMiss(again)) throw planMiss(again);
+      const held = await txn.get(notes.where("planId", "==", planRef.planId));
+      const other = held.docs.find((d) => d.id !== noteRef.id && d.get("planLineId") === planRef.lineId && Number(d.get("planVisit")) === 1);
+      if (other) throw new PlanRefused(409, { reason: "alreadyCharged", error: PLAN_MESSAGES.alreadyCharged, noteId: other.id });
+    }
+
     const patientSnap = await txn.get(adminClinicDoc(clinicId, "patients", patientId));
     if (!patientSnap.exists) throw new Error("NO_PATIENT");
     const patientName = String(patientSnap.data()?.name || "") || null;
@@ -578,6 +647,7 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
       createdByRole: actor.role,
       createdAt: FieldValue.serverTimestamp(),
       ...(requestKey ? { requestKey } : {}),
+      ...(planRef && plan ? { ...planNoteFields(planRef), planDiscountShare: plan.share } : {}),
     };
     txn.set(noteRef, note);
 
@@ -585,6 +655,7 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
       txn.set(ledgerRef, {
         ...ledgerFields(priced, patientId, patientName, appointmentId),
         ...(branch.branchId ? { branchId: branch.branchId } : {}),
+        ...(planRef ? planNoteFields(planRef) : {}),
         clinicalNoteId: noteRef.id,
         paid: 0,
         createdAt: FieldValue.serverTimestamp(),
@@ -925,10 +996,69 @@ async function sentSheetRefusal(clinicId: string, actor: Actor, noteId: string, 
   return sentSheetGate({ clinicId, role: actor.role, chargeIds: await noteChargeIds(clinicId, noteId, note), confirmed: body.confirmSentSheet });
 }
 
+/**
+ * Link a treatment saved by hand to the plan line it matches (part 8, the link-ask's "yes"). Only a
+ * note with no plan fields, only a plan line that no note holds yet, only the same service. Writes
+ * the four plan fields on the note and on its charge, nothing else: no price, no status, no money.
+ */
+async function linkNoteToPlan(args: { clinicId: string; actor: Actor; body: Record<string, unknown>; noteId: string }) {
+  const { clinicId, actor, body, noteId } = args;
+  const ref = parsePlanRef(body.linkPlan);
+  if (ref === null || ref === "bad" || ref.visit !== 1) return bad(PLAN_MESSAGES.badRef);
+  const current = await adminClinicDoc(clinicId, "clinical_notes", noteId).get();
+  if (!current.exists) return bad("That treatment no longer exists. Refresh and try again.", 404);
+  const gate = await assertRowBranchAllowed({
+    clinicId, uid: actor.uid, role: actor.role,
+    rowBranchId: await linkedChargeBranch(clinicId, noteId, current.data()),
+  });
+  if (!gate.ok) return gate.response;
+  const chargeIds = await noteChargeIds(clinicId, noteId, current.data());
+  const notesCol = adminClinicCollection(clinicId, "clinical_notes");
+
+  const linked = await adminDb().runTransaction(async (txn) => {
+    const noteRef = adminClinicDoc(clinicId, "clinical_notes", noteId);
+    const snap = await txn.get(noteRef);
+    if (!snap.exists) throw new Error("NOT_FOUND");
+    const note = snap.data() || {};
+    if (isApprovalRow(note)) throw new Error("APPROVAL_NOTE");
+    if (hasPlanFields(note)) throw new PlanRefused(409, { reason: "alreadyLinked", error: PLAN_MESSAGES.alreadyLinked });
+    const planSnap = await txn.get(adminClinicDoc(clinicId, "treatment_plans", ref.planId));
+    const hit = checkPlanLine(planSnap.data(), planSnap.exists, ref, String(note.patientId || ""));
+    if (isMiss(hit)) throw planMiss(hit);
+    if (note.serviceId !== hit.line.serviceId && !asStringArray(note.serviceIds).includes(hit.line.serviceId)) {
+      throw new PlanRefused(409, { reason: "planServiceChanged", error: PLAN_MESSAGES.serviceChanged });
+    }
+    const held = await txn.get(notesCol.where("planId", "==", ref.planId));
+    const taken = held.docs.find((d) => d.id !== noteId && d.get("planLineId") === ref.lineId);
+    if (taken) throw new PlanRefused(409, { reason: "alreadyCharged", error: PLAN_MESSAGES.lineTaken, noteId: taken.id });
+    const charges = [];
+    for (const id of chargeIds) {
+      const row = await txn.get(adminClinicDoc(clinicId, "ledger", id));
+      if (row.exists && String(row.data()?.type) === "procedure") charges.push(row.ref);
+    }
+    const fields = planNoteFields(ref);
+    txn.update(noteRef, { ...fields, updatedByUid: actor.uid, updatedByName: actor.name, updatedAt: FieldValue.serverTimestamp() });
+    for (const r of charges) txn.update(r, fields);
+    return { fields, procedure: String(note.procedure || "treatment") };
+  });
+
+  await recordMoneyChange({
+    entry: {
+      clinicId, action: "update", collection: "clinical_notes", documentId: noteId,
+      before: {}, after: linked.fields, actor, via: "clinical/procedures:link-plan",
+    },
+    action: "Procedure Updated",
+    details: `Linked ${linked.procedure} to treatment plan ${ref.planId} (no charge)`,
+  });
+  return NextResponse.json({ ok: true, noteId, linked: true });
+}
+
 async function updateProcedure(args: { clinicId: string; actor: Actor; body: Record<string, unknown> }) {
   const { clinicId, actor, body } = args;
   const noteId = String(body.noteId || "").trim();
   if (!noteId) return bad("Which treatment?");
+  // Part 8: "It's in Plan X, mark it done there?" yes. Links only; never prices or charges.
+  if (body.linkPlan !== undefined) return await linkNoteToPlan({ clinicId, actor, body, noteId });
 
   // A treatment from an insurance approval is decided before anything is priced: the catalogue
   // has no say over what the insurer approved.
@@ -1254,16 +1384,45 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
   const { clinicId, actor, body } = args;
   const noteId = String(body.noteId || "").trim();
   const targetAppointmentId = String(body.targetAppointmentId || "").trim();
-  if (!noteId || !targetAppointmentId) return bad("Which treatment, and to which visit?");
+  /**
+   * The next visit of a plan job (part 8): `plan.visit` > 1, from the previous visit's note, at no
+   * cost. The Plan tab books no visit, so none is needed, and it sends a request key so Start pressed
+   * twice makes one note. A continue without `plan` is exactly the one it always was.
+   */
+  const planRef = parsePlanRef(body.plan);
+  if (planRef === "bad" || (planRef && planRef.visit < 2)) return bad(PLAN_MESSAGES.badRef);
+  if (!noteId || (!targetAppointmentId && !planRef)) return bad("Which treatment, and to which visit?");
+  const continueKey = planRef && body.requestKey !== undefined && body.requestKey !== null ? String(body.requestKey) : null;
+  if (continueKey !== null && !REQUEST_KEY.test(continueKey)) return bad("Invalid request key.");
+  const notesCol = adminClinicCollection(clinicId, "clinical_notes");
 
   const result = await adminDb().runTransaction(async (txn) => {
+    const keyedRef = continueKey ? notesCol.doc(`req_${continueKey}`) : null;
+    const keyed = keyedRef ? await txn.get(keyedRef) : null;
     const sourceSnap = await txn.get(adminClinicDoc(clinicId, "clinical_notes", noteId));
     if (!sourceSnap.exists) throw new Error("NOT_FOUND");
     const source = sourceSnap.data() || {};
+    if (keyed?.exists) {
+      if (String(keyed.data()?.patientId || "") !== String(source.patientId || "")) throw new Error("REQUEST_KEY_TAKEN");
+      return { repeat: true as const, newNoteId: keyed.id };
+    }
 
-    const apptSnap = await txn.get(adminClinicDoc(clinicId, "appointments", targetAppointmentId));
-    if (!apptSnap.exists) throw new Error("NO_APPOINTMENT");
-    const newDate = String(apptSnap.data()?.date || source.date || "");
+    if (planRef) {
+      if (source.planId !== planRef.planId || source.planLineId !== planRef.lineId) {
+        throw new PlanRefused(409, { reason: "planNoteMismatch", error: PLAN_MESSAGES.serviceChanged });
+      }
+      const planSnap = await txn.get(adminClinicDoc(clinicId, "treatment_plans", planRef.planId));
+      const hit = checkPlanLine(planSnap.data(), planSnap.exists, planRef, String(source.patientId || ""));
+      if (isMiss(hit)) throw planMiss(hit);
+      // That visit already has its note: answered as a repeat, never a second one.
+      const held = await txn.get(notesCol.where("planId", "==", planRef.planId));
+      const same = held.docs.find((d) => d.get("planLineId") === planRef.lineId && Number(d.get("planVisit")) === planRef.visit);
+      if (same) return { repeat: true as const, newNoteId: same.id };
+    }
+
+    const apptSnap = targetAppointmentId ? await txn.get(adminClinicDoc(clinicId, "appointments", targetAppointmentId)) : null;
+    if (apptSnap && !apptSnap.exists) throw new Error("NO_APPOINTMENT");
+    const newDate = apptSnap ? String(apptSnap.data()?.date || source.date || "") : ymdInTimeZone(clinicTimeZone());
 
     const clone: Record<string, unknown> = { ...source };
     delete clone.id;
@@ -1276,14 +1435,21 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
     delete clone.claimId;
     // Nor a finish day: the continuation is the treatment still going.
     delete clone.completedDate;
+    // A plan job's next visit (part 8): the same plan line, one visit on, carrying no discount share
+    // (only the charged first visit does). A note without plan fields gains none.
+    if (planRef || hasPlanFields(source)) {
+      clone.planVisit = planRef ? planRef.visit : (Number(source.planVisit) || 1) + 1;
+      delete clone.planDiscountShare;
+    }
+    if (continueKey) clone.requestKey = continueKey;
 
-    const newRef = adminClinicCollection(clinicId, "clinical_notes").doc();
+    const newRef = keyedRef ?? adminClinicCollection(clinicId, "clinical_notes").doc();
     const continued = {
       ...clone,
       cost: 0,
       unitCost: 0,
       pricingFormula: "",
-      appointmentId: targetAppointmentId,
+      appointmentId: targetAppointmentId || null,
       date: newDate,
       status: "Ongoing",
       isContinued: true,
@@ -1297,8 +1463,9 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
     };
     txn.set(newRef, continued);
 
-    return { newNoteId: newRef.id, continued, sourceProcedure: String(source.procedure || "treatment") };
+    return { repeat: false as const, newNoteId: newRef.id, continued, sourceProcedure: String(source.procedure || "treatment") };
   });
+  if (result.repeat) return NextResponse.json({ ok: true, noteId: result.newNoteId, repeat: true });
 
   await recordMoneyChange({
     entry: {
@@ -1306,7 +1473,9 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
       after: result.continued, actor, via: "clinical/procedures:continue",
     },
     action: "Procedure Continued",
-    details: `Continued ${result.sourceProcedure} into visit ${targetAppointmentId} at no extra charge`,
+    details: targetAppointmentId
+      ? `Continued ${result.sourceProcedure} into visit ${targetAppointmentId} at no extra charge`
+      : `Continued ${result.sourceProcedure} (plan visit ${planRef ? planRef.visit : ""}) at no extra charge`,
   });
 
   return NextResponse.json({ ok: true, noteId: result.newNoteId });
@@ -1512,6 +1681,7 @@ export async function POST(request: Request) {
     }
   } catch (e) {
     if (e instanceof DiscountRefused) return bad(e.message, 403);
+    if (e instanceof PlanRefused) return NextResponse.json({ ok: false, ...e.payload }, { status: e.status });
     const message = e instanceof Error ? e.message : "";
     switch (message) {
       // No "NO_DOCTOR" case: a treatment with no dentist is allowed and is charged as General.

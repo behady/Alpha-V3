@@ -563,6 +563,56 @@ export function removeProcedurePhoto(noteId: string, path: string) {
   return post("/api/clinical/procedures", { action: "photos", noteId, removePath: path });
 }
 
+// --- plan jobs (dentist web part 8) ---------------------------------------------------------------
+
+/** A v2 plan line, as the procedures route names it. `visit` is 1-based. */
+export type PlanJobRef = { planId: string; optionId: string; lineId: string; visit: number };
+
+/**
+ * Charge (status Planned) or Start (status Ongoing) a plan job's FIRST visit. The server prices it
+ * from the stored plan line and charges it once: a second press answers `repeat: true` with the
+ * same note; a job whose first visit another note already holds answers 409 `alreadyCharged`.
+ */
+export function chargePlanJob(args: {
+  patientId: string;
+  plan: PlanJobRef;
+  status: "Planned" | "Ongoing";
+  date?: string;
+  note?: string;
+}): Promise<ProcedureWriteResult & { repeat?: true }> {
+  return post("/api/clinical/procedures", {
+    action: "create",
+    patientId: args.patientId,
+    // Replaced on the server by the stored plan line; sent so the request reads as any create.
+    procedures: ["plan"],
+    selectedTeeth: [],
+    doctorId: null,
+    status: args.status,
+    ...(args.date ? { date: args.date } : {}),
+    ...(args.note ? { note: args.note } : {}),
+    plan: { ...args.plan, visit: 1 },
+  });
+}
+
+/** Start a plan job's next visit (2, 3…) from the previous visit's note, at no cost. Once per visit. */
+export function continuePlanJob(fromNoteId: string, plan: PlanJobRef) {
+  return post<{ noteId: string; repeat?: true }>("/api/clinical/procedures", {
+    action: "continue",
+    noteId: fromNoteId,
+    plan,
+    requestKey: `pv_${plan.planId}_${plan.lineId}_${plan.visit}`.slice(0, 100),
+  });
+}
+
+/** "It's in Plan X — mark it done there?" → yes: link a saved treatment to its plan line. Never charges. */
+export function linkProcedureToPlan(noteId: string, plan: Omit<PlanJobRef, "visit">) {
+  return post<{ noteId: string; linked: true }>("/api/clinical/procedures", {
+    action: "update",
+    noteId,
+    linkPlan: { ...plan, visit: 1 },
+  });
+}
+
 /** Carry a treatment into a later visit at no extra charge. */
 export function continueProcedure(noteId: string, targetAppointmentId: string, clinicId?: string | null) {
   return post<{ noteId: string }>("/api/clinical/procedures", {

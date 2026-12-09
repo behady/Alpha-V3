@@ -65,6 +65,12 @@ export type PlanLine = {
    * visit as above"). Set by "Move to visit" so a job can join the middle of a three-visit root canal.
    */
   joinStep: number;
+  /**
+   * Cancelled from the Plan tab (part 8). Written only when true, so a line that was never cancelled
+   * reads and saves exactly as before. A cancelled line stays in the plan (shown greyed) but is left
+   * out of the money, the visits, the chart and the legacy copy.
+   */
+  cancelled?: true;
 };
 
 export type PlanOption = {
@@ -173,6 +179,7 @@ export function toPlanLine(raw: unknown, i = 0): PlanLine {
     discount: parseDiscount(r.discount),
     joinPrev: r.joinPrev === true,
     joinStep: Number.isInteger(joinStep) && joinStep >= 0 ? joinStep : -1,
+    ...(r.cancelled === true ? { cancelled: true as const } : {}),
   };
 }
 
@@ -326,8 +333,13 @@ export function isLiveLine(line: PlanLine): boolean {
   return !!(line.serviceId || line.serviceName.trim());
 }
 
+/** A real treatment that was not cancelled: the lines money, visits and the chart count (part 8). */
+export function isActiveLine(line: PlanLine): boolean {
+  return isLiveLine(line) && line.cancelled !== true;
+}
+
 export function optionTotals(option: PlanOption, planDiscount: Discount = NO_DISCOUNT) {
-  const live = option.lines.filter(isLiveLine);
+  const live = option.lines.filter(isActiveLine);
   const gross = round2(live.reduce((a, l) => a + lineGross(l), 0));
   const sub = round2(live.reduce((a, l) => a + lineNet(l), 0));
   const lineOff = round2(gross - sub);
@@ -339,6 +351,31 @@ export function optionTotals(option: PlanOption, planDiscount: Discount = NO_DIS
     return round2(net - (sub > 0 ? (planOff * net) / sub : 0));
   };
   return { gross, lineOff, sub, planOff, total, charge, lines: live.length };
+}
+
+/**
+ * A line's share of the whole-plan discount (part 8): `round2(planOff * lineNet / optionNet)` over
+ * the option's active lines. Deterministic per line, so charging lines one by one or together gives
+ * the same figures. 0 for a line that is not active in the option.
+ */
+export function planDiscountShare(option: PlanOption, planDiscount: Discount, lineId: string): number {
+  const line = option.lines.find((l) => l.id === lineId);
+  if (!line || !isActiveLine(line)) return 0;
+  const t = optionTotals(option, planDiscount);
+  return t.sub > 0 ? round2((t.planOff * lineNet(line)) / t.sub) : 0;
+}
+
+/**
+ * What a plan line is charged at (part 8): its own net price minus its share of the plan discount.
+ * `discount` is the whole discount off the list price (the line's own + its plan share), which is
+ * what the charge carries as one fixed discount. `planOff` is the whole-plan discount today.
+ */
+export function lineChargeFigures(option: PlanOption, planDiscount: Discount, lineId: string) {
+  const line = option.lines.find((l) => l.id === lineId);
+  const gross = line ? lineGross(line) : 0;
+  const net = line ? lineNet(line) : 0;
+  const share = Math.min(net, planDiscountShare(option, planDiscount, lineId));
+  return { gross, net, share, charge: round2(net - share), discount: round2(gross - (net - share)), planOff: optionTotals(option, planDiscount).planOff };
 }
 
 /* ---------------------------------------------------------------- the visit schedule */
@@ -730,6 +767,8 @@ function lineForWrite(l: PlanLine): Record<string, unknown> {
     discount: { value: round2(l.discount.value), mode: l.discount.mode },
     joinPrev: l.joinPrev,
     joinStep: l.joinStep >= 0 ? Math.round(l.joinStep) : -1,
+    // Only a cancelled line carries the key: a plan saved before part 8 writes exactly as before.
+    ...(l.cancelled === true ? { cancelled: true } : {}),
   };
 }
 
