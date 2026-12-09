@@ -1555,3 +1555,21 @@ import { labEventNote } from "../src/lib/labCases.ts";
   assert.ok(!("auto" in toLabCase("e", { events: [{ status: "fitted", at: "z", auto: "yes" }] }).events[0]), "only a real true");
 }
 console.log("✓ W9 review: automatic Fitted events, old events unchanged");
+
+// ── W9 review: the lab report leaves desk orders out ────────────────────────────────────────
+// A dentist's order waiting for the desk has no lab yet and has gone nowhere: no "—" lab row, no
+// status line, not in the total. (Kept here: tests/reportSuite.test.mts is not in CI.)
+import { labStats } from "../src/lib/reports/opsStats.ts";
+{
+  const LC = [
+    { id: "l1", status: "fitted", labId: "L1", labName: "Smile Lab", agreedPrice: 500, sentAt: "2026-09-01", receivedAt: "2026-09-06", workType: "zirconia" },
+    { id: "l4", status: "draft", labId: "L2", labName: "Other", agreedPrice: 900, workType: "pmma" },
+  ];
+  const before = labStats(LC, [], "2026-09-27");
+  const withDesk = labStats([...LC, { id: "l5", status: "requested", agreedPrice: 0, workType: "zirconia", teeth: [16] }], [], "2026-09-27");
+  assert.deepEqual(withDesk, before, "a desk order changes nothing in the lab report");
+  assert.ok(!withDesk.byLab.some((l) => l.labName === "—"), "no nameless lab row");
+  assert.ok(!withDesk.byStatus.some((b) => b.status === "requested"));
+  assert.ok(before.byLab.some((l) => l.labName === "Other"), "a draft still counts, as before");
+}
+console.log("✓ W9 review: the lab report leaves desk orders out");
