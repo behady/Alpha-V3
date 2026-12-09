@@ -12,7 +12,7 @@ import {
   ChevronDown, MessageCircle, AlertCircle, Wallet, LayoutDashboard, Users, History, CreditCard,
   PhoneForwarded, CheckCircle2, UserX, Globe, MessageCircleOff, MessageSquare, MessageSquareOff, ScrollText,
   BellPlus, Star, Printer, Pill, Check, Calendar, Camera, UploadCloud, FilePlus, Eye, Download, StickyNote, ClipboardList, ShieldCheck, MoreHorizontal, Plus,
-  ChevronLeft, ChevronRight, FlaskConical, Megaphone
+  ChevronLeft, ChevronRight, FlaskConical, Megaphone, CalendarClock
 } from "lucide-react";
 import { auth, db, storage } from "@/lib/firebase";
 import { doc, onSnapshot, updateDoc, deleteDoc, collection, query, where, limit, orderBy, addDoc, serverTimestamp, deleteField } from "firebase/firestore";
@@ -37,6 +37,8 @@ import { readInsurance, writeInsurance, type PatientInsuranceEntry } from "@/lib
 import { phoneIndexFields } from "@/lib/patientPhone";
 import PatientInsuranceTab from "@/components/insurance/PatientInsuranceTab";
 import PatientLabTab from "@/components/lab/PatientLabTab";
+import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
+import { hasFeature } from "@/lib/subscriptions";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
 import PermissionGuard from "@/components/PermissionGuard";
 import Protect from "@/components/Protect";
@@ -234,10 +236,12 @@ export default function PatientProfile() {
   const canViewLab = !!clinic && isAnyUnlocked(clinic, "lab") && (isAdmin || !!user?.permissions?.includes("access.lab"));
 
   // Start empty so we don't flash the wrong tab during auth load
-  const [activeTab, setActiveTab] = useState<"overview" | "clinical" | "plan" | "finance" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes" | "">("");
+  const [activeTab, setActiveTab] = useState<"overview" | "clinical" | "plan" | "finance" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes" | "">("");
   // A hidden tab stays hidden: the overview's "full ledger" button and a ?tab=finance link used
   // to land on it anyway. Adjusted during render, not in an effect.
-  if (chair && (activeTab === "finance" || activeTab === "insurance")) setActiveTab(canViewClinical ? "clinical" : "overview");
+  if (chair && (activeTab === "finance" || activeTab === "insurance" || activeTab === "ortho")) setActiveTab(canViewClinical ? "clinical" : "overview");
+  /** Ortho instalment cases (money): the clinic's switch is on, and never in chair mode, like Finance. */
+  const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && !chair;
   const [hasSetInitialTab, setHasSetInitialTab] = useState(false);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -297,6 +301,7 @@ export default function PatientProfile() {
   const visibleTabsKey = [
     canViewClinical ? "clinical,plan" : "",
     chair ? "" : "finance",
+    canViewOrthoMoney ? "ortho" : "",
     clinic && isAnyUnlocked(clinic, "insurance") && !chair ? "insurance" : "",
     canViewLab ? "lab" : "",
   ].join("|");
@@ -383,7 +388,7 @@ export default function PatientProfile() {
               tabParam === "timeline" || tabParam === "xrays" || tabParam === "prescriptions" ||
               tabParam === "notes" || tabParam === "plan" ||
               // The Insurance tab locks itself when the add-on is off, and chair mode moves off it.
-              tabParam === "insurance" || tabParam === "lab"
+              tabParam === "insurance" || tabParam === "lab" || tabParam === "ortho"
           ) {
               setActiveTab(tabParam);
           } else {
@@ -1038,10 +1043,11 @@ export default function PatientProfile() {
   ];
   const avatarGradient = avatarPalette[(patient.name || "").length % avatarPalette.length];
 
-  const tabs: Array<{ id: "clinical" | "overview" | "plan" | "finance" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes"; label: string; icon: any; show: boolean }> = [
+  const tabs: Array<{ id: "clinical" | "overview" | "plan" | "finance" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes"; label: string; icon: any; show: boolean }> = [
     { id: "clinical", label: language === "ar" ? "السجل السريري" : "Clinical", icon: Activity, show: !!canViewClinical },
     { id: "plan", label: language === "ar" ? "خطة العلاج" : "Treatment Plan", icon: ClipboardList, show: !!canViewClinical },
     { id: "finance", label: language === "ar" ? "المالية" : "Finance", icon: Wallet, show: !chair },
+    { id: "ortho", label: language === "ar" ? "تقويم" : "Ortho", icon: CalendarClock, show: canViewOrthoMoney },
     // Only a clinic with the insurance add-on has approvals to show; others never see the tab.
     { id: "insurance", label: language === "ar" ? "التأمين" : "Insurance", icon: ShieldCheck, show: !!clinic && isAnyUnlocked(clinic, "insurance") && !chair },
     // Lab work follows the Lab page: the add-on must be on and the person must be allowed in there.
@@ -1933,6 +1939,12 @@ export default function PatientProfile() {
           {activeTab === "finance" && (
             <div className="animate-in fade-in duration-300 mt-6">
                 <PatientFinance patientId={id} />
+            </div>
+          )}
+
+          {activeTab === "ortho" && canViewOrthoMoney && (
+            <div className="animate-in fade-in duration-300 mt-6">
+                <OrthoCaseCard patientId={id} />
             </div>
           )}
 

@@ -54,6 +54,10 @@ const V = {
   stamp: { ar: "ختم العيادة", en: "Clinic stamp" },
   tel: { ar: "ت", en: "Tel" },
   rin: { ar: "رقم التسجيل الضريبي", en: "Tax registration no." },
+  orthoFor: { ar: "علاج تقويم الأسنان", en: "Orthodontic treatment" },
+  orthoTotalPaid: { ar: "إجمالي المدفوع حتى الآن", en: "Total paid so far" },
+  orthoRemaining: { ar: "المتبقي على التقويم", en: "Remaining on the ortho case" },
+  orthoNextDue: { ar: "القسط القادم", en: "Next instalment" },
 } as const;
 
 type VKey = keyof typeof V;
@@ -158,7 +162,9 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   const teethText = /^gen$/i.test(teeth) ? "" : teeth;
   const forHtml = charge
     ? `${esc(charge.description)}${teethText ? ` <small>(${one("teeth")}: <span class="ltr">${esc(teethText)}</span>)</small>` : ""}`
-    : one("onAccount");
+    : pay.ortho
+      ? one("orthoFor")
+      : one("onAccount");
 
   const rowCells: string[] = [
     `<div>${label("date")}<span class="vv"><span class="ltr">${esc(slipDate(pay.date || p.printedAtIso))}</span></span></div>`,
@@ -174,7 +180,13 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
     if (charge.paidBefore > 0.005) notes.push(`${one("paidBefore")}: <b>${money(charge.paidBefore)}</b>`);
     notes.push(`${one("remaining")}: <b>${charge.remainingAfter > 0.005 ? money(charge.remainingAfter) : one("settled")}</b>`);
   }
-  if (show.accountBalance) {
+  if (pay.ortho) {
+    // An ortho payment: where its case stands, in place of the account balance (which leaves ortho out).
+    const o = pay.ortho;
+    notes.push(`${one("orthoTotalPaid")}: <b>${money(o.totalPaid)}</b>`);
+    notes.push(`${one("orthoRemaining")}: <b>${o.remaining > 0.005 ? money(o.remaining) : one("settled")}</b>`);
+    if (o.nextDue) notes.push(`${one("orthoNextDue")}: <b><span class="ltr">${esc(slipDate(o.nextDue.date))}</span> · ${money(o.nextDue.amount)}</b>`);
+  } else if (show.accountBalance) {
     const due = p.balance > 0.005;
     const credit = p.balance < -0.005;
     notes.push(`${one(credit ? "credit" : "balance")}: <b>${due ? money(p.balance) : credit ? money(-p.balance) : one("settled")}</b>`);

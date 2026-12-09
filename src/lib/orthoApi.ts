@@ -3,13 +3,14 @@
  *
  * Sent through moneyApi's `postMoney`, so the clinic and the branch on screen ride along and a
  * refusal comes back as a `MoneyApiError` carrying the server's sentence and its `reason`
- * (MODULE_OFF, ACTIVE_EXISTS, OVERPAY, BELOW_PAID, CASE_FINISHED, CASE_CLOSED, NOT_PAID_UP).
+ * (MODULE_OFF, ACTIVE_EXISTS, OVERPAY, BELOW_PAID, CASE_FINISHED, CASE_CLOSED, NOT_PAID_UP, REFUND_TOO_BIG).
  * Reads stay on Firestore (`ortho_plans` and the ledger), so the screens stay live.
  */
 
 import { postMoney } from "@/lib/moneyApi";
+import type { OrthoStopEnding } from "@/lib/ortho/types";
 
-export type OrthoAction = "start-case" | "change-plan" | "move-doctor" | "add-lab-bill" | "take-payment" | "edit-payment" | "finish-case";
+export type OrthoAction = "start-case" | "change-plan" | "move-doctor" | "add-lab-bill" | "take-payment" | "edit-payment" | "finish-case" | "stop-case";
 
 export type StartOrthoCaseArgs = {
   patientId: string;
@@ -48,3 +49,17 @@ export const editOrthoPayment = (id: string, change: { amount?: number; date?: s
 
 export const finishOrthoCase = (caseId: string, clinicId?: string | null) =>
   orthoAction<{ id: string }>(clinicId, "finish-case", { caseId });
+
+export type StopOrthoCaseArgs = {
+  ending: OrthoStopEnding;
+  /** "finalAmount" only: what the whole case comes to in the end. */
+  finalAmount?: number;
+  /** "refund" only: the money handed back, how, and whether the orthodontist's share of it is taken back. */
+  refundAmount?: number;
+  refundMethod?: string;
+  takeBackShare?: boolean;
+  note: string;
+};
+
+export const stopOrthoCase = (caseId: string, args: StopOrthoCaseArgs, clinicId?: string | null) =>
+  orthoAction<{ id: string; refundId: string | null }>(clinicId, "stop-case", { caseId, ...args });

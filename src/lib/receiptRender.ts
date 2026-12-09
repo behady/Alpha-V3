@@ -99,6 +99,18 @@ export type ReceiptPdfSinglePayment = {
     /** Still owed on this charge AFTER this payment. */
     remainingAfter: number;
   };
+  /**
+   * An ortho payment only: where its case stands after it. Printed as four lines (paid today, total
+   * paid, remaining, next due) in place of the account balance, which leaves ortho rows out.
+   */
+  ortho?: ReceiptOrthoLines;
+};
+
+/** An ortho case after a payment, as its receipt prints it. */
+export type ReceiptOrthoLines = {
+  totalPaid: number;
+  remaining: number;
+  nextDue: { date: string; amount: number } | null;
 };
 
 export type DentalReceiptPdfPayload = {
@@ -199,6 +211,11 @@ const LABELS = {
   buyerType: { ar: "نوع المشتري", en: "Buyer type" },
   buyerPerson: { ar: "شخص طبيعي (P)", en: "Natural person (P)" },
   pendingEta: { ar: "لم يُرسل بعد إلى منظومة الإيصال الإلكتروني", en: "Not yet submitted to the ETA e-receipt system" },
+  orthoFor: { ar: "علاج تقويم الأسنان", en: "Orthodontic treatment" },
+  orthoPaidToday: { ar: "المدفوع اليوم", en: "Paid today" },
+  orthoTotalPaid: { ar: "إجمالي المدفوع حتى الآن", en: "Total paid so far" },
+  orthoRemaining: { ar: "المتبقي على التقويم", en: "Remaining on the ortho case" },
+  orthoNextDue: { ar: "القسط القادم", en: "Next instalment" },
 } as const;
 
 type LabelKey = keyof typeof LABELS;
@@ -686,7 +703,8 @@ export function buildDentalReceiptSrcDoc(
   } else if (p.payment) {
     const pay = p.payment;
     const charge = pay.charge;
-    const lineDesc = charge ? esc(charge.description) : L("onAccount");
+    const ortho = pay.ortho;
+    const lineDesc = charge ? esc(charge.description) : ortho ? L("orthoFor") : L("onAccount");
     const partial = !!charge && charge.remainingAfter > 0.005;
     const subBits: string[] = [];
     if (charge && show.teeth && charge.teeth) subBits.push(`${L("teeth")}: ${esc(fmtTeethLabel(charge.teeth, en))}`);
@@ -721,7 +739,17 @@ export function buildDentalReceiptSrcDoc(
       if (charge.paidBefore > 0.005) detailRows.push(`<div class="row"><span class="muted">${L("paidBefore")}</span><span>${money(charge.paidBefore)}</span></div>`);
       detailRows.push(`<div class="row"><span class="muted">${L("remaining")}</span><span class="strong">${charge.remainingAfter > 0.005 ? money(charge.remainingAfter) : L("settled")}</span></div>`);
     }
-    if (show.accountBalance) {
+    if (ortho) {
+      // The ortho case after this payment. Its remaining is the patient's figure here, not the
+      // account balance, which leaves ortho rows out and would read "paid in full" beside it.
+      detailRows.push(`<div class="row"><span class="muted">${L("orthoPaidToday")}</span><span>${money(pay.amount)}</span></div>`);
+      detailRows.push(`<div class="row"><span class="muted">${L("orthoTotalPaid")}</span><span>${money(ortho.totalPaid)}</span></div>`);
+      if (ortho.nextDue) {
+        detailRows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span><span class="ltr nw">${LRM}${esc(ortho.nextDue.date)}</span> · <b>${money(ortho.nextDue.amount)}</b></span></div>`);
+      }
+      const owed = ortho.remaining > 0.005;
+      detailRows.push(`<div class="row grand ${owed ? "due" : ""}"><span>${L("orthoRemaining")}</span><span>${owed ? money(ortho.remaining) : L("settled")}</span></div>`);
+    } else if (show.accountBalance) {
       const due = p.balance > 0.005;
       const credit = p.balance < -0.005;
       detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L("accountBalance")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
@@ -957,6 +985,8 @@ export function buildPaymentReceiptPayload(options: {
   transactions: ReceiptLedgerTransaction[];
   /** When the payment row has no stored number (rows older than numbering), what to print instead. */
   fallbackSerial?: string;
+  /** The ortho case after this payment (the caller works it out). Used only when the row is an ortho payment. */
+  ortho?: ReceiptOrthoLines;
 }): DentalReceiptPdfPayload | null {
   const active = options.transactions.filter((t) => t.status !== "deleted" && t.status !== "cancelled");
   const payment = active.find((t) => t.id === options.paymentId && t.type === "payment");
@@ -1032,6 +1062,7 @@ export function buildPaymentReceiptPayload(options: {
       date: payment.date || "",
       collectedBy: payment.addedBy?.trim() || undefined,
       charge: chargeBlock,
+      ...(options.ortho && isOrthoRow(payment) ? { ortho: options.ortho } : {}),
     },
   };
 }

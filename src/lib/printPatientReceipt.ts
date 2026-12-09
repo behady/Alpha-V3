@@ -6,6 +6,7 @@ import {
   downloadDentalReceiptPdf,
   statementRowsAndTotals,
   type ReceiptLedgerTransaction,
+  type ReceiptOrthoLines,
 } from "@/lib/receiptPdfHtml";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import { LOCATIONS_DOC, parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
@@ -214,7 +215,12 @@ export async function printPatientReceipt(
 export async function printPaymentReceipt(
   patientId: string,
   paymentId: string,
-  options?: { fallbackName?: string; language?: "en" | "ar" }
+  options?: {
+    fallbackName?: string;
+    language?: "en" | "ar";
+    /** An ortho payment: its case after this payment, printed as the four ortho lines. */
+    ortho?: ReceiptOrthoLines;
+  }
 ): Promise<PrintReceiptResult> {
   const language = options?.language ?? "en";
 
@@ -231,6 +237,7 @@ export async function printPaymentReceipt(
     patientId,
     paymentId,
     transactions: ctx.rows,
+    ...(options?.ortho ? { ortho: options.ortho } : {}),
   });
 
   if (!payload) {
