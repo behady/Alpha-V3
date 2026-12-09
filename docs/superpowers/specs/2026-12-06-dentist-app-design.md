@@ -83,11 +83,10 @@ Bottom bar: **Today · Patients · Me**.
 5. Plans: several options (A/B/C). The patient picks one. (2026-12-09: choosing no longer creates
    treatments; a job becomes a treatment when it is started or booked — decision 6.)
 6. **Plan money (owner, 2026-12-09 — replaces the 7 Dec "charged straight away" rule): agreed plan jobs
-   are NOT charged.** A job is charged ONCE, at full price, at whichever comes first: the dentist presses
-   Start, or reception books it into an appointment. Never twice. A multi-visit job is charged once (at
-   its first booked or started visit); later visits book with no charge. An appointment cancelled or a
-   no-show takes the charge off and puts the job back on the plan. Agreed work that is not booked shows
-   only on the Plan tab.
+   are NOT charged.** (Final ruling, owner 2026-12-09 evening.) A job is charged ONCE, at full price, ONLY
+   when someone presses Start on it, or ticks jobs and presses Charge. Booking a job into an appointment
+   never charges it, and cancelling the appointment or a no-show never removes money: the job just waits
+   to be booked again. A multi-visit job is charged once; later visits carry no charge. Never twice.
 7. Payer per plan job. Insurers that need approval (AXA, NextCare…) are not allowed in plans; only
    direct insurers such as GASCO, or Private.
 8. Patient changes plan: the old plan's unfinished jobs become a new 4th status **Cancelled** (reason
@@ -179,7 +178,7 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   discount on top. Visits, wait and minutes default from the price list (blank = 1 visit, no wait, 30 min).
 - Visits work themselves out: a wait holds back only the same tooth, later treatments fill the gap;
   "Same visit as above" joins a treatment to the one above; "Move to visit" moves ticked lines.
-- Money follows decision 6 (charged once, at Start or at booking, whichever comes first). Choosing an
+- Money follows decision 6 (charged once, only by Start or by Charge on ticked jobs; booking never charges). Choosing an
   option charges nothing.
 
 ### W4 — as built (part 7, 2026-12-09)
