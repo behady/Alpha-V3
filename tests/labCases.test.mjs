@@ -1519,3 +1519,23 @@ import {
   assert.equal(remakeLabel(3, "ar"), "إعادة 3");
 }
 console.log("✓ W9 model: Waiting for the desk, an old case is still a Draft, bridge kind, change requests, shade photo, remake wording");
+
+// ── W9 review: which case a fitting fits by itself ─────────────────────────────────────────
+import { autoFitPicks, receivedDayOf } from "../src/lib/labCases.ts";
+{
+  const c = (id, teeth, receivedAt, extra = {}) => ({ id, status: "back", teeth, receivedAt, codeNumber: 1, events: [], ...extra });
+  assert.equal(receivedDayOf({ receivedAt: "2026-12-01" }), "2026-12-01");
+  assert.equal(receivedDayOf({ events: [{ status: "back", at: "2026-11-02T10:00:00Z" }, { status: "back", at: "2026-12-03T10:00:00Z" }, { status: "fitted", at: "2026-12-05T10:00:00Z" }] }), "2026-12-03");
+  assert.equal(receivedDayOf({}), "", "no day known");
+  const ids = (xs) => xs.map((x) => x.id).sort();
+  const day = "2026-12-09";
+  assert.deepEqual(ids(autoFitPicks([c("O", [46], "2026-11-25"), c("R", [46], "2026-12-05")], new Set(["O"]), [46], day)), ["R"], "a remade original is skipped");
+  assert.deepEqual(ids(autoFitPicks([c("S", [47], "2026-08-11")], new Set(), [47], day)), [], "120 days old: left for a person");
+  assert.deepEqual(ids(autoFitPicks([c("S", [47], "2026-09-10")], new Set(), [47], day)), ["S"], "90 days old: still fitted");
+  assert.deepEqual(ids(autoFitPicks([c("a", [37], "2026-12-01"), c("b", [37], "2026-12-06")], new Set(), [37], day)), ["b"], "newest on the tooth");
+  assert.deepEqual(ids(autoFitPicks([c("a", [36, 37], "2026-12-01"), c("b", [37], "2026-12-06")], new Set(), [36, 37], day)), ["a", "b"], "per tooth");
+  assert.deepEqual(ids(autoFitPicks([c("x", [16], "")], new Set(), [16], day)), [], "no return day: left for a person");
+  assert.deepEqual(ids(autoFitPicks([c("x", [16], "2026-12-01", { status: "at_lab" })], new Set(), [16], day)), [], "not back");
+  assert.deepEqual(ids(autoFitPicks([c("x", [16], "2026-12-20")], new Set(), [16], day)), [], "came back after the treatment's day");
+}
+console.log("✓ W9 review: a fitting fits only the newest case back on that tooth, never a remade original, within 90 days");

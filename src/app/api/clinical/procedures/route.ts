@@ -637,7 +637,7 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
   });
   // W9: a ticked fit/cement treatment saved Completed marks the patient's case Fitted. Never fails the save.
   if (priced.status === "Completed") {
-    await fitLabCasesSafely(clinicId, { patientId, teeth: parseTeeth(priced.toothText), serviceIds: priced.pricing.serviceIds, status: priced.status }, actor);
+    await fitLabCasesSafely(clinicId, { patientId, teeth: parseTeeth(priced.toothText), serviceIds: priced.pricing.serviceIds, status: priced.status, date: priced.date }, actor);
   }
   return NextResponse.json({ ok: true, noteId: result.noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost, ...asked });
 }
@@ -1103,7 +1103,7 @@ async function updateProcedure(args: { clinicId: string; actor: Actor; body: Rec
   });
   // W9: only when this edit is what completes it; re-saving a Completed treatment fits nothing.
   if (priced.status === "Completed" && String(result.before.status || "") !== "Completed") {
-    await fitLabCasesSafely(clinicId, { patientId: result.patientId, teeth: parseTeeth(priced.toothText), serviceIds: priced.pricing.serviceIds, status: priced.status }, actor);
+    await fitLabCasesSafely(clinicId, { patientId: result.patientId, teeth: parseTeeth(priced.toothText), serviceIds: priced.pricing.serviceIds, status: priced.status, date: priced.date }, actor);
   }
   return NextResponse.json({ ok: true, noteId, ledgerId: result.ledgerId, cost: priced.pricing.cost, ...asked });
 }
@@ -1445,6 +1445,7 @@ async function setProcedureStatus(args: { clinicId: string; actor: Actor; body: 
           teeth: parseTeeth(before.tooth),
           serviceIds: serviceIds.length ? serviceIds : typeof before.serviceId === "string" ? [before.serviceId] : [],
           status,
+          date: typeof before.date === "string" ? before.date : undefined,
         },
         actor,
       );

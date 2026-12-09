@@ -907,6 +907,54 @@ export function labCasesByNote<T extends Pick<LabCase, "status" | "codeNumber"> 
 
 
 /**
+ * The day a case came back: `receivedAt`, else the latest "back" event's day. "" when unknown.
+ */
+export function receivedDayOf(c: Pick<LabCase, "receivedAt" | "events">): string {
+  const own = String(c.receivedAt || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(own)) return own;
+  let latest = "";
+  for (const e of c.events || []) {
+    if (e.status !== "back") continue;
+    const day = String(e.at || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day) && day > latest) latest = day;
+  }
+  return latest;
+}
+
+/** How far back a fitting may reach for the case it fits (W9 review): older ones a person fits. */
+export const AUTO_FIT_WINDOW_DAYS = 90;
+
+/**
+ * Which of a patient's cases a fit treatment on these teeth marks Fitted by itself (W9).
+ *
+ * Only cases `back`, sharing a tooth, not remade (`remadeIds`: cases another case names as its
+ * `remakeOfId`), and received within the window before the treatment's day (a day of slack after
+ * it, for a UTC event stamp). For each tooth, only the case received most recently. A case with no
+ * known return day is left for a person.
+ */
+export function autoFitPicks<T extends Pick<LabCase, "id" | "status" | "teeth" | "receivedAt" | "events" | "codeNumber">>(
+  cases: readonly T[],
+  remadeIds: ReadonlySet<string>,
+  teeth: readonly number[],
+  treatmentDay: string
+): T[] {
+  const picked = new Map<string, T>();
+  for (const tooth of teeth) {
+    let best: { c: T; day: string } | null = null;
+    for (const c of cases) {
+      if (c.status !== "back" || remadeIds.has(c.id) || !c.teeth.includes(tooth)) continue;
+      const day = receivedDayOf(c);
+      if (!day) continue;
+      const age = daysUntil(treatmentDay, day);
+      if (age === null || age < -1 || age > AUTO_FIT_WINDOW_DAYS) continue;
+      if (!best || day > best.day || (day === best.day && (c.codeNumber || 0) > (best.c.codeNumber || 0))) best = { c, day };
+    }
+    if (best) picked.set(best.c.id, best.c);
+  }
+  return [...picked.values()];
+}
+
+/**
  * Whether the clinic asked to be told when a case comes back.
  *
  * Lives here rather than beside the Firestore write so it can be tested without a database — and

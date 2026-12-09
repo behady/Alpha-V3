@@ -8,19 +8,28 @@
  *
  * Narrow on purpose: no service is ticked by default, only the same patient, only status `back`
  * (re-checked inside each case's own transaction, so a second save finds it already fitted and
- * adds nothing), only a shared tooth. Best-effort: the route catches every failure, so this can
+ * adds nothing), only a shared tooth, never an original that was remade, only the case received
+ * most recently on each tooth, and only one received within 90 days of the treatment
+ * (`autoFitPicks`). Anything older is left for a person to fit. Best-effort: the route catches every failure, so this can
  * never fail or change the treatment save's answer.
  */
 
 import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
-import { LAB_CASES_COLLECTION, toLabCase } from "@/lib/labCases";
+import { LAB_CASES_COLLECTION, autoFitPicks, toLabCase } from "@/lib/labCases";
 
 /** Tests only: make the next run throw, to prove the save still answers as always. */
 export const labAutoFitTestHooks = { failNext: false };
 
-export type AutoFitNote = { patientId: string; teeth: number[]; serviceIds: string[]; status: string };
+export type AutoFitNote = {
+  patientId: string;
+  teeth: number[];
+  serviceIds: string[];
+  status: string;
+  /** The treatment's own day (yyyy-mm-dd). Absent or malformed: today, in the clinic's time zone. */
+  date?: string;
+};
 
 /** The ids of the cases it marked Fitted. */
 export async function fitLabCasesForNote(clinicId: string, note: AutoFitNote, by: { uid: string; name: string }): Promise<string[]> {
@@ -38,11 +47,28 @@ export async function fitLabCasesForNote(clinicId: string, note: AutoFitNote, by
   if (!ticked) return [];
   const serviceName = String(ticked.data()?.name || "").trim() || "a fit treatment";
 
-  const cases = await adminClinicCollection(clinicId, LAB_CASES_COLLECTION).where("patientId", "==", note.patientId).get();
+  const col = adminClinicCollection(clinicId, LAB_CASES_COLLECTION);
+  const cases = await col.where("patientId", "==", note.patientId).get();
+  const read = cases.docs.map((d) => toLabCase(d.id, d.data() || {}));
+  const candidates = read.filter((c) => c.status === "back" && c.teeth.some((t) => teeth.includes(t)));
+  if (candidates.length === 0) return [];
+
+  // An original that was remade is never fitted by itself: the remake is the work being fitted.
+  // Asked across the clinic, in case a remake was ever raised under another patient record.
+  const remadeIds = new Set(read.map((c) => c.remakeOfId || "").filter(Boolean));
+  const candidateIds = candidates.map((c) => c.id);
+  for (let i = 0; i < candidateIds.length; i += 30) {
+    const remakes = await col.where("remakeOfId", "in", candidateIds.slice(i, i + 30)).get();
+    for (const r of remakes.docs) remadeIds.add(String(r.data()?.remakeOfId || ""));
+  }
+
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(note.date || "")) ? String(note.date) : ymdInTimeZone(clinicTimeZone());
+  const refs = new Map(cases.docs.map((d) => [d.id, d.ref]));
   const fitted: string[] = [];
-  for (const doc of cases.docs) {
-    const read = toLabCase(doc.id, doc.data() || {});
-    if (read.status !== "back" || !read.teeth.some((t) => teeth.includes(t))) continue;
+  for (const pick of autoFitPicks(candidates, remadeIds, teeth, day)) {
+    const ref = refs.get(pick.id);
+    if (!ref) continue;
+    const doc = { id: pick.id, ref };
     const done = await adminDb().runTransaction(async (txn) => {
       const snap = await txn.get(doc.ref);
       if (!snap.exists) return false;

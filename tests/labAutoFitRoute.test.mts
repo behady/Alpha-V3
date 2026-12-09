@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 
 const PROJECT = process.env.GCLOUD_PROJECT || "demo-prepush";
 const CLINIC = "AF1";
@@ -129,6 +130,15 @@ await seed("A16lab", "PA", [16], "at_lab");
 await seed("A16try", "PA", [16], "tryin_back");
 await seed("A16old", "PA", [16], "fitted", { fittedAt: "2026-11-30" });
 await seed("A36", "PA", [36], "back");
+// Review fix 1: a remade original, a stale case, and two cases back on one tooth.
+await seed("O46", "PA", [46], "back", { receivedAt: "2026-11-25" });
+await seed("R46", "PA", [46], "back", { receivedAt: "2026-12-05", remakeOfId: "O46", remakeRound: 2 });
+await seed("S47", "PA", [47], "back", { receivedAt: "2026-08-11" }); // 120 days before 2026-12-09
+await seed("N37a", "PA", [37], "back", { receivedAt: "2026-12-01" });
+await seed("N37b", "PA", [37], "back", { receivedAt: "2026-12-06" });
+// No receivedAt: the latest "back" event says when it came back.
+await seed("E45", "PA", [45], "back", { events: [{ status: "at_lab", at: "2026-11-20T10:00:00.000Z" }, { status: "back", at: "2026-12-03T09:00:00.000Z" }] });
+await clinic.collection("lab_cases").doc("E45").update({ receivedAt: FieldValue.delete() });
 
 console.log("only a ticked service");
 {
@@ -187,6 +197,21 @@ console.log("an edit or a status change that completes it");
   check("the status change to Completed fits patient B's case on 16", status.status === 200 && b16.status === "fitted" && fittedEvents(b16).length === 1, { status: status.json, b16 });
   const again = await post({ action: "status", noteId: plannedB.json.noteId, status: "Completed" });
   check("the same status again adds nothing", again.status === 200 && fittedEvents(await labCase("B16")).length === 1);
+}
+
+console.log("only the case that really came back for this fitting");
+{
+  const fit46 = await save("PA", "Crown cementation", "46", "Completed");
+  check("a remake's fitting saves", fit46.status === 200);
+  check("the remake R46 is Fitted", (await labCase("R46")).status === "fitted");
+  check("the remade original O46 stays back (a person decides)", (await labCase("O46")).status === "back");
+  const before = await snapshot();
+  const fit47 = await save("PA", "Crown cementation", "47", "Completed");
+  check("a case received 120 days before the treatment is untouched", fit47.status === 200 && before.S47 === (await snapshot()).S47);
+  await save("PA", "Crown cementation", "37", "Completed");
+  check("two cases back on 37: only the newest (N37b) is Fitted", (await labCase("N37b")).status === "fitted" && (await labCase("N37a")).status === "back");
+  await save("PA", "Crown cementation", "45", "Completed");
+  check("no receivedAt: the latest back event dates it, and it is Fitted", (await labCase("E45")).status === "fitted");
 }
 
 console.log("a failure never fails the save");
