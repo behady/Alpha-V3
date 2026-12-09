@@ -78,7 +78,9 @@ for (const [uid, role, name] of [
   [OWNER, "Owner", "Owner"],
 ] as const) {
   await db.doc(`clinics/${C}/staff/st-${uid}`).set({ name, uid, role });
-  await db.doc(`users/${uid}`).set({ clinicRoles: { [C]: role } });
+  // Dentist Ali and Hagar may use the lab; Dr Omar may not (no access.lab). Owner/Admin need nothing.
+  const lab = uid === DENTIST || uid === DESK ? { clinicPermissions: { [C]: ["access.lab"] } } : {};
+  await db.doc(`users/${uid}`).set({ clinicRoles: { [C]: role }, ...lab });
 }
 
 const base = { code: "MAD-0150", patientId: "p1", patientName: "Mona Adel", doctorId: `st-${DENTIST}`, doctorName: "Ali Samir", workType: "zirconia", teeth: [16] };
@@ -161,6 +163,17 @@ await check("the answer goes to the dentist who asked, only, once", async () => 
 await check("a request still pending cannot be announced as answered", async () => {
   assert.equal((await raise(DESK, "dentistLabChangeAnswered", { labCaseId: "c-lab", requestId: "r-pending" })).status, 409);
   assert.equal((await rows("dentistLabChangeAnswered")).length, 2);
+});
+
+await check("someone without access.lab cannot raise any lab desk alert (403)", async () => {
+  await db.doc(`clinics/${C}/lab_cases/c-req2`).set({ ...base, code: "MAD-0153", status: "requested" });
+  assert.equal((await raise(DENTIST2, "labCaseRequested", { labCaseId: "c-req2" })).status, 403);
+  assert.equal((await raise(DENTIST2, "labChangeRequested", { labCaseId: "c-lab", requestId: "r-pending" })).status, 403);
+  assert.equal((await raise(DENTIST2, "dentistLabChangeAnswered", { labCaseId: "c-lab", requestId: "r-declined" })).status, 403);
+  const mark = await db.doc(`clinics/${C}/alert_marks/labCaseRequested_c-req2`).get();
+  assert.equal(mark.exists, false, "a refused call uses up nothing");
+  // The owner passes without the permission.
+  assert.equal((await raise(OWNER, "labCaseRequested", { labCaseId: "c-req2" })).status, 200);
 });
 
 console.log(`\n${passed} passed`);

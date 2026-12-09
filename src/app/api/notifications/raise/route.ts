@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
-import { isFullAccessRole } from "@/lib/permissions";
+import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
 import { notifyEvent } from "@/lib/notificationCatalog";
 import { sendStaffReport } from "@/lib/reports/sendStaffReport";
@@ -171,6 +171,10 @@ export async function POST(request: Request) {
     }
 
     if (LAB_DESK_EVENTS.has(eventId) && !test) {
+      // The same door as writing the case: lab work needs access.lab at THIS clinic (Owner/Admin pass).
+      if (!staff.isSuperAdmin && !holdsPermission(staff.role, staff.permissions, "access.lab")) {
+        return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+      }
       return await raiseLabDesk(clinicId, eventId, body.data, staff.uid);
     }
 
