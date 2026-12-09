@@ -47,7 +47,7 @@ export default function OrthoStartForm({ patientId, doctors, ar, onDone, onCance
   const problem = ((): string | null => {
     if (!Number.isFinite(plan.total) || plan.total <= 0) return ar ? "اكتب إجمالي أكبر من صفر." : "Enter a total greater than zero.";
     if (!Number.isFinite(plan.down) || plan.down < 0 || plan.down > plan.total) return ar ? "المقدم لازم يكون بين صفر والإجمالي." : "The down payment must be between 0 and the total.";
-    if (!Number.isInteger(plan.months) || plan.months < 1 || plan.months > 60) return ar ? "عدد الشهور لازم يكون رقم صحيح من ١ لـ ٦٠." : "Months must be a whole number from 1 to 60.";
+    if (!Number.isInteger(plan.months) || plan.months < 1 || plan.months > 60) return ar ? "عدد الشهور لازم يكون رقم صحيح من 1 لـ 60." : "Months must be a whole number from 1 to 60.";
     if (!Number.isFinite(plan.opening) || plan.opening < 0 || plan.opening > plan.total) return ar ? "المدفوع قبل كده لازم يكون بين صفر والإجمالي." : "Already paid must be between 0 and the total.";
     // A case may start on a later day (owner, 2026-12-09); the down payment can still be taken today.
     if (!startDate) return ar ? "اكتب تاريخ البداية." : "Enter the start date.";
@@ -92,10 +92,10 @@ export default function OrthoStartForm({ patientId, doctors, ar, onDone, onCance
           <Field label={ar ? "إجمالي الحالة" : "Total for the case"}>
             <input type="number" inputMode="decimal" min={0} value={total} onChange={(e) => setTotal(e.target.value)} placeholder="30000" className={inputCls} />
           </Field>
-          <Field label={ar ? "المقدم" : "Down payment"} hint={ar ? "يتدفع يوم البداية" : "Paid on the start day"}>
+          <Field label={ar ? "المقدم" : "Down payment"} hint={ar ? "مستحق يوم البداية، وممكن يتدفع قبلها" : "Due on the start day; you can take it earlier"}>
             <input type="number" inputMode="decimal" min={0} value={down} onChange={(e) => setDown(e.target.value)} placeholder="0" className={inputCls} />
           </Field>
-          <Field label={ar ? "عدد الشهور" : "Months"} hint={ar ? "من ١ لـ ٦٠" : "1 to 60"}>
+          <Field label={ar ? "عدد الشهور" : "Months"} hint={ar ? "من 1 لـ 60" : "1 to 60"}>
             <input type="number" inputMode="numeric" min={1} max={60} step={1} value={months} onChange={(e) => setMonths(e.target.value)} className={inputCls} />
           </Field>
           <Field label={ar ? "يوم القسط في الشهر" : "Instalment day of the month"}>
@@ -103,7 +103,7 @@ export default function OrthoStartForm({ patientId, doctors, ar, onDone, onCance
               {Array.from({ length: 28 }, (_, i) => String(i + 1)).map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
           </Field>
-          <Field label={ar ? "تاريخ البداية" : "Start date"} hint={ar ? "النهارده أو قبل كده" : "Today or earlier"}>
+          <Field label={ar ? "تاريخ البداية" : "Start date"} hint={ar ? "ممكن يبقى يوم جاي" : "Can be a later day"}>
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
           </Field>
           <Field label={ar ? "أخصائي التقويم" : "Orthodontist"}>

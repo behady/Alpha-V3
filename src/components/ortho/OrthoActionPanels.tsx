@@ -173,7 +173,7 @@ export function ChangePlanPanel({ c, payments, refunds, ar, onDone, onCancel }: 
     if (!Number.isFinite(next.total) || next.total <= 0) return ar ? "اكتب إجمالي أكبر من صفر." : "Enter a total greater than zero.";
     if (next.total < c.downPayment) return ar ? "الإجمالي مينفعش يبقى أقل من المقدم." : "The total can't be less than the down payment.";
     if (next.total < paid - 0.005) return ar ? `الإجمالي مينفعش يبقى أقل من ${fmtMoney(paid, ar)} اتدفعوا بالفعل.` : `The total can't be less than the ${fmtMoney(paid, ar)} already paid.`;
-    if (!Number.isInteger(next.months) || next.months < 1 || next.months > 60) return ar ? "عدد الشهور لازم يكون رقم صحيح من ١ لـ ٦٠." : "Months must be a whole number from 1 to 60.";
+    if (!Number.isInteger(next.months) || next.months < 1 || next.months > 60) return ar ? "عدد الشهور لازم يكون رقم صحيح من 1 لـ 60." : "Months must be a whole number from 1 to 60.";
     return null;
   })();
   const preview = useMemo(
