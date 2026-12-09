@@ -1243,4 +1243,27 @@ assert.deepEqual(writeInsurance({ metlife: { policyNumber: " ", memberNumber: ""
   assert.equal(lineSyncPatch(claimFixture(), { claimId: "metlife_d6000001", claimLine: 0, status: "Completed" }), null, "already Completed, no dentist on the visit: nothing");
 }
 
+// --- wherever the model put the lines (Claude, 2026-12) ------------------------------------------------
+// The whole answer under `header`, the rows inside it, no confidence map, and keys nobody asked for.
+{
+  const cl = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+  const { confidence: conf, ...bareHeader } = cl(SAMPLE_RAW.header) as Record<string, unknown>;
+  const three = cl(SAMPLE_RAW.lines).slice(0, 3);
+  const atRoot = normalizeMetlife({ header: { ...bareHeader }, lines: cl(three) });
+  const nested = normalizeMetlife({ header: { ...bareHeader, lines: cl(three), overLimit_placeholder: "", tags: "dental", header_confidence_note: "all clear" } });
+  assert.ok(atRoot.lines.length > 0, "the sample has rows");
+  assert.deepEqual(nested, atRoot, "rows inside header read exactly as rows at the root");
+  assert.ok(!checkMetlife(nested, ctx).some((c) => c.id === "no_lines"), "no 'no lines' block");
+
+  const withConf = normalizeMetlife({ header: cl(SAMPLE_RAW.header), lines: cl(three) }).header.confidence;
+  assert.deepEqual(normalizeMetlife({ header: { ...bareHeader, lines: cl(three) }, confidence: cl(conf) }).header.confidence, withConf, "a confidence map at the root is read");
+  assert.deepEqual(normalizeMetlife({ header: cl(SAMPLE_RAW.header), lines: cl(three), confidence: { approvalNumber: 0.1 } }).header.confidence, withConf, "the header's own map wins");
+
+  const full = normalizeMetlife(cl(SAMPLE_RAW));
+  assert.equal(normalizeMetlife({ header: { ...cl(SAMPLE_RAW.header), lines: cl(three).slice(0, 1) }, lines: cl(SAMPLE_RAW.lines) }).lines.length, full.lines.length, "rows in both places: the root's win");
+  assert.equal(normalizeMetlife({ header: { ...cl(SAMPLE_RAW.header), lines: cl(three) }, lines: [] }).lines.length, atRoot.lines.length, "an empty root list does not hide the header's rows");
+  assert.deepEqual(normalizeMetlife({ ...cl(SAMPLE_RAW), tags: "x", header: { ...cl(SAMPLE_RAW.header), overLimit_placeholder: "" } }), full, "junk keys change nothing");
+  assert.equal(normalizeMetlife({ approval: cl(SAMPLE_RAW) }).lines.length, 0, "a wrapped answer is not guessed at");
+}
+
 console.log("insurance metlife reader: ok");

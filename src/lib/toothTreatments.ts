@@ -119,6 +119,8 @@ export type ToothTreatment = {
   procedure: string;
   status: NoteStatus;
   date: string;
+  /** "plan" = a line of a treatment plan (dashed on the chart), not a clinical note. Absent = a note. */
+  source?: "plan";
 };
 
 /** The shape this module needs from a note. Deliberately narrow, so callers can pass anything. */
@@ -316,4 +318,38 @@ export function resolveTreatments(entries: ToothTreatment[] | undefined): {
 /** Work booked or under way on this tooth but not finished. Never repaints; may be flagged. */
 export function pendingTreatments(entries: ToothTreatment[] | undefined): ToothTreatment[] {
   return (entries || []).filter((e) => e.status !== "Completed");
+}
+
+/**
+ * Planned work from treatment-plan lines (plan builder, part 7), in the same shape as the notes give.
+ *
+ * Status "Planned" and `source: "plan"`, so it can never repaint a tooth (only Completed work does)
+ * and the chart draws it dashed. A whole-mouth line (no teeth) is left off, as notes are. Nothing is
+ * stored: like the rest of this module it is derived at render time.
+ */
+export function plannedFromPlanLines(
+  lines: ReadonlyArray<{ id: string; serviceId?: string; serviceName?: string; teeth?: readonly number[] }>,
+  serviceCategoryById: (serviceId: string) => string | undefined,
+  categoryForName: (name: string) => string | undefined
+): Record<string, ToothTreatment[]> {
+  const out: Record<string, ToothTreatment[]> = {};
+  for (const line of lines || []) {
+    const teeth = (line.teeth || []).map(String);
+    if (!teeth.length) continue;
+    const category = (line.serviceId && serviceCategoryById(line.serviceId)) || categoryForName(String(line.serviceName || ""));
+    const state = treatmentForCategory(category) || "treated";
+    for (const tooth of teeth) {
+      (out[tooth] ||= []).push({ state, noteId: `plan:${line.id}`, procedure: String(line.serviceName || ""), status: "Planned", date: "", source: "plan" });
+    }
+  }
+  return out;
+}
+
+/** Two per-tooth maps as one, without changing either. */
+export function mergeTreatments(...maps: ReadonlyArray<Record<string, ToothTreatment[]>>): Record<string, ToothTreatment[]> {
+  const out: Record<string, ToothTreatment[]> = {};
+  for (const m of maps) {
+    for (const [tooth, list] of Object.entries(m || {})) out[tooth] = [...(out[tooth] || []), ...list];
+  }
+  return out;
 }

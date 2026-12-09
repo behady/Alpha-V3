@@ -118,6 +118,14 @@ jobs:
         run: npm run --silent test:lab
       - name: Lab desk on the website (W9 change requests, shade photo, desk orders; source pins)
         run: npm run --silent test:lab-ui
+      - name: Price list visits and wait per treatment (plan builder part 7; old services get no new keys)
+        run: npm run --silent test:service-visits
+      - name: Plans v2 model, visit schedule and legacy copy (plan builder part 7; old readers keep working)
+        run: npm run --silent test:plans-v2
+      - name: Plan builder UI (plan builder part 7; old plans byte-identical, no money moves)
+        run: npm run --silent test:plan-builder-ui
+      - name: Finished new plans leave the come-back lists (old plans counted exactly as before)
+        run: npm run --silent test:plan-come-back
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection

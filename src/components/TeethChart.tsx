@@ -553,7 +553,9 @@ export default function TeethChart({
             showRoot={perioMode}
             treatment={doneForm?.state ?? null}
             treatmentMark={doneMark?.state ?? null}
-            hasPendingTreatment={pending.length > 0}
+            // A plan's planned line is drawn dashed; everything else keeps today's hollow dot.
+            hasPendingTreatment={pending.some((t) => t.source !== "plan")}
+            hasPlannedWork={pending.some((t) => t.source === "plan")}
           />
         </div>
 

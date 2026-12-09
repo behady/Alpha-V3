@@ -74,6 +74,8 @@ export interface ToothSVGProps {
   treatmentMark?: TreatmentStateId | null;
   /** Work booked or under way here. Never repaints the tooth — it has not happened yet. */
   hasPendingTreatment?: boolean;
+  /** A treatment plan's line on this tooth (plan builder): a dashed outline, never a repaint. */
+  hasPlannedWork?: boolean;
 }
 
 export default function ToothSVG({
@@ -93,6 +95,7 @@ export default function ToothSVG({
   treatment = null,
   treatmentMark = null,
   hasPendingTreatment = false,
+  hasPlannedWork = false,
 }: ToothSVGProps) {
   const missing = isMissingStatus(statuses);
   const primaryCat = getPrimaryCategoryForStatuses(statuses);
@@ -293,6 +296,14 @@ export default function ToothSVG({
         <div
           className="absolute -bottom-1 -right-1 w-2.5 h-2.5 rounded-full border-2 bg-surface shadow-sm z-20 pointer-events-none"
           style={{ borderColor: "#64748b" }}
+          aria-hidden
+        />
+      )}
+
+      {/* Planned in a treatment plan: a dashed outline round the tooth, the prototype's "planned". */}
+      {hasPlannedWork && !gone && (
+        <div
+          className="absolute -inset-1 rounded-[10px] border-[1.5px] border-dashed border-ink-muted/70 z-10 pointer-events-none"
           aria-hidden
         />
       )}

@@ -284,4 +284,26 @@ assert.deepEqual(st2.cases[0].lines[0], { text: "2حشو ضوئي رقم 4-6", a
   assert.ok(hasHardFailure(checkNextcare(read(twin), { today: "2026-12-07" })), "an ambiguous gap is left to the desk");
 }
 
+// --- wherever the model put the lines (Claude, 2026-12) ------------------------------------------------
+// The whole answer under `header`, the rows inside it, no confidence map, and keys nobody asked for.
+{
+  const cl = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+  const { confidence: conf, ...bareHeader } = cl(NEXTCARE_RAW.header) as Record<string, unknown>;
+  const three = cl(NEXTCARE_RAW.lines).slice(0, 3);
+  const atRoot = read({ header: { ...bareHeader }, lines: cl(three) });
+  const nested = read({ header: { ...bareHeader, lines: cl(three), overLimit_placeholder: "", tags: "dental", header_confidence_note: "all clear" } });
+  assert.equal(nested.lines.length, 3, "rows inside header are read");
+  assert.deepEqual(nested, atRoot, "rows inside header read exactly as rows at the root");
+  assert.ok(!checkNextcare(nested, { today: "2026-07-10" }).some((c) => c.id === "no_lines"), "no 'no lines' block");
+
+  const withConf = read({ header: cl(NEXTCARE_RAW.header), lines: cl(three) }).header.confidence;
+  assert.deepEqual(read({ header: { ...bareHeader, lines: cl(three) }, confidence: cl(conf) }).header.confidence, withConf, "a confidence map at the root is read");
+  assert.deepEqual(read({ header: cl(NEXTCARE_RAW.header), lines: cl(three), confidence: { approvalNumber: 0.1 } }).header.confidence, withConf, "the header's own map wins");
+
+  assert.equal(read({ header: { ...cl(NEXTCARE_RAW.header), lines: cl(three).slice(0, 1) }, lines: cl(NEXTCARE_RAW.lines) }).lines.length, read().lines.length, "rows in both places: the root's win");
+  assert.equal(read({ header: { ...cl(NEXTCARE_RAW.header), lines: cl(three) }, lines: [] }).lines.length, 3, "an empty root list does not hide the header's rows");
+  assert.deepEqual(read({ ...cl(NEXTCARE_RAW), tags: "x", header: { ...cl(NEXTCARE_RAW.header), overLimit_placeholder: "" } }), read(), "junk keys change nothing");
+  assert.equal(read({ input: cl(NEXTCARE_RAW) }).lines.length, 0, "a wrapped answer is not guessed at");
+}
+
 console.log("insurance nextcare: all checks passed");

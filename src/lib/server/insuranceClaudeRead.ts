@@ -1,11 +1,12 @@
 /**
- * The insurance reader's backup: the same paper, instructions and answer form, read by Claude Haiku.
+ * The insurance reader: the paper, the instructions and the answer form, read by Claude.
  *
- * Used by /api/insurance/read only when Google's model fails (on 2026-12-03 Google answered "high
- * demand" to every DENT INN paper for hours, and nothing could be read). Haiku was compared with
- * Google on 328 DENT INN papers the same day: no money mistakes, no wrong years
- * (reports/insurance-reading-haiku-vs-gemini-2026-12-03.md). Its key is the insurance feature's own,
- * `ANTHROPIC_KEY_INSURANCE`, so its spend shows apart in the Anthropic console.
+ * Claude reads first since 2026-12-03 (that day Google answered "high demand" to every DENT INN paper
+ * for hours; Haiku was compared with Google on 328 DENT INN papers the same day: no money mistakes, no
+ * wrong years, reports/insurance-reading-haiku-vs-gemini-2026-12-03.md). Since 2026-12-09 every paper
+ * is read by Sonnet (owner), Haiku stepping in when Sonnet fails; `INSURANCE_READ_MODEL` names another
+ * model without a code change. The key is the insurance feature's own, `ANTHROPIC_KEY_INSURANCE`, so
+ * its spend shows apart in the Anthropic console.
  *
  * The answer form is the reader's Gemini schema turned into JSON Schema and offered as the one tool
  * Claude must call; the tool's input is the same JSON Gemini returns, so `reader.normalize()` and
@@ -14,7 +15,26 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 
-export const INSURANCE_CLAUDE_MODEL = "claude-haiku-5-5";
+/** The model that reads every paper unless `INSURANCE_READ_MODEL` names another. */
+export const INSURANCE_DEFAULT_MODEL = "claude-sonnet-5-5";
+/** The model that reads when the first one fails or runs out of time. */
+export const INSURANCE_BACKUP_MODEL = "claude-haiku-5-5";
+
+export function insuranceReadModel(env: Record<string, string | undefined> = process.env): string {
+  return (env.INSURANCE_READ_MODEL || "").trim() || INSURANCE_DEFAULT_MODEL;
+}
+
+/**
+ * Can the answer form be forced on this model? Haiku takes a forced tool. Sonnet 5.5 (and Opus 5.5,
+ * Fable 5.1/5.2) refuse one with a 400 on every request, so they are offered the one tool and told to
+ * use it; an answer without the tool is a failed reading and the backup reads.
+ */
+export function forcesToolChoice(model: string): boolean {
+  return /^claude-haiku/.test(model);
+}
+
+/** Said after the instructions when the tool is offered rather than forced. */
+const USE_THE_TOOL = "Record your reading by calling the record_approval tool once, with every field.";
 
 /** Claude's limit for one picture is 5 MB of base64, which is about 3.7 MB of file. */
 const MAX_IMAGE_BYTES = 3_700_000;
@@ -34,7 +54,12 @@ type GeminiSchema = {
   items?: GeminiSchema;
 };
 
-/** Gemini's schema as plain JSON Schema; `nullable` becomes `[type, "null"]`. Exported for the test. */
+/**
+ * Gemini's schema as plain JSON Schema; `nullable` becomes `[type, "null"]`, and every object says it
+ * takes no other fields (Claude had moved `lines` inside `header` and added keys of its own). That is a
+ * description, not enforced: strict tool use would enforce it, but AXA's form has 17 nullable fields
+ * and strict mode takes at most 16. Exported for the test.
+ */
 export function geminiToJsonSchema(s: GeminiSchema): Record<string, unknown> {
   const t = String(s.type || "object").toLowerCase();
   return {
@@ -46,6 +71,7 @@ export function geminiToJsonSchema(s: GeminiSchema): Record<string, unknown> {
       : {}),
     ...(s.required ? { required: s.required } : {}),
     ...(s.items ? { items: geminiToJsonSchema(s.items) } : {}),
+    ...(t === "object" ? { additionalProperties: false } : {}),
   };
 }
 
@@ -80,12 +106,14 @@ export async function prepareForClaude(
 
 /** Gemini-shaped usage, so the route's usage meter records Claude's tokens the same way. */
 export type ClaudeReadResult = {
+  /** The tool's input exactly as Claude returned it (null when it did not call the tool). */
   parsed: unknown;
   usageMetadata: { promptTokenCount: number; candidatesTokenCount: number; cachedContentTokenCount: number };
 };
 
 export async function readApprovalWithClaude(opts: {
   apiKey: string;
+  model: string;
   schema: Record<string, unknown>;
   prompt: string;
   data: Buffer;
@@ -93,6 +121,7 @@ export async function readApprovalWithClaude(opts: {
   timeoutMs: number;
 }): Promise<ClaudeReadResult> {
   const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 1, timeout: opts.timeoutMs });
+  const forced = forcesToolChoice(opts.model);
   const base64 = opts.data.toString("base64");
   const paper: Anthropic.ContentBlockParam =
     opts.contentType === "application/pdf"
@@ -102,9 +131,12 @@ export async function readApprovalWithClaude(opts: {
           source: { type: "base64", media_type: opts.contentType as "image/jpeg" | "image/png" | "image/webp", data: base64 },
         };
 
+  const instructions = forced ? opts.prompt : `${opts.prompt}\n\n${USE_THE_TOOL}`;
+
   const response = await client.messages.create({
-    model: INSURANCE_CLAUDE_MODEL,
-    max_tokens: 8000,
+    model: opts.model,
+    // Sonnet thinks before it answers, and its thinking counts here; a full paper's answer is ~3,000.
+    max_tokens: forced ? 8000 : 16000,
     tools: [
       {
         name: "record_approval",
@@ -112,10 +144,11 @@ export async function readApprovalWithClaude(opts: {
         input_schema: geminiToJsonSchema(opts.schema as GeminiSchema) as Anthropic.Tool.InputSchema,
       },
     ],
-    tool_choice: { type: "tool", name: "record_approval" },
+    tool_choice: forced ? { type: "tool", name: "record_approval" } : { type: "auto" },
     // The paper first, then the instructions (how Claude takes files; tested that way).
-    messages: [{ role: "user", content: [paper, { type: "text", text: opts.prompt }] }],
-  });
+    messages: [{ role: "user", content: [paper, { type: "text", text: instructions }] }],
+    // The SDK's timeout is per try and it retries once; the signal caps the whole call at the route's limit.
+  }, { signal: AbortSignal.timeout(opts.timeoutMs) });
 
   const call = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   const u = response.usage;

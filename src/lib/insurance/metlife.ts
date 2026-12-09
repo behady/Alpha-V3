@@ -17,6 +17,8 @@
  * misread and the claim must not be saved until a person fixes it. Soft checks only warn.
  */
 
+import { liftModelAnswer } from "./modelAnswer";
+
 export const METLIFE_FORMAT = "metlife";
 
 /** Pre-Approval ID: `D` followed by seven digits. */
@@ -208,7 +210,7 @@ export function buildMetlifePrompt(): string {
     "The page may be skewed, rotated, photographed at an angle or faint. Read it carefully anyway.",
     "",
     "Return the header fields and the service table as JSON in the schema you were given.",
-    "- approvalNumber: the Pre-Approval ID, the letter D followed by seven digits. This is the most important field on the page: read it digit by digit, twice. On a faint scan 6 and 0, 8 and 3, 1 and 7 are easily confused; if any digit is not crisp, lower its confidence well below 0.7.",
+    "- approvalNumber: the Pre-Approval ID, the letter D followed by seven digits. This is the most important field on the page: read it digit by digit, twice. On a faint scan 6 and 0, 8 and 3, 1 and 7 are easily confused; if any digit is genuinely unclear, lower its confidence.",
     "- approvalDate and terminationDate: dates are printed dd/mm/yyyy. Copy them as printed, reading the year digit by digit: 6 and 0 are easily confused on a faint scan, and the approval date is this year's. A termination date of 9999-12-31 means there is no end.",
     "- policyNumber: the Policy Number line as printed, number then employer, for example \"6481234567 - EXAMPLE TRAVEL EGYPT\".",
     "- providerCode: the Provider line as printed, for example \"DNC0001 - DR. EXAMPLE - DENTAL\".",
@@ -220,7 +222,7 @@ export function buildMetlifePrompt(): string {
     "- The Total row at the bottom of the table is not a service line: never return it as a row; its figures go in requestedTotal, approvedTotal and patientShareTotal.",
     "- Copy the service table row by row, in the order printed, one entry per row, with each row's code, description, submitted units, gross per unit, gross for the code, approved units, patient share, MetLife approved amount and comment. Do not merge, skip or reorder rows, and do not do arithmetic: copy the printed numbers.",
     "- If you cannot read something, return null (or an empty string for text) rather than guessing. A wrong number is worse than a missing one.",
-    "- confidence: a number from 0 to 1 for each header field you were asked to rate, and for every table row. Use a low number for anything faint, cut off, smudged or ambiguous.",
+    "- confidence: an honest number from 0 to 1 for each header field you were asked to rate, and for every table row: high when the characters are crisp, low only for anything genuinely faint, cut off, partly hidden, handwritten, smudged or ambiguous.",
   ].join("\n");
 }
 
@@ -329,7 +331,7 @@ export function isTotalRow(l: MetlifeLine): boolean {
 
 /** Turns the model's JSON into a typed extraction. Tolerates anything: junk gives empty strings, nulls and no lines. */
 export function normalizeMetlife(raw: unknown): MetlifeExtraction {
-  const root = isRecord(raw) ? raw : {};
+  const root = liftModelAnswer(raw);
   const h = isRecord(root.header) ? root.header : {};
   const [policyNumber, employer] = splitDash(text(h.policyNumber));
   const [providerCode, physician] = splitDash(text(h.providerCode));

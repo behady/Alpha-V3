@@ -17,7 +17,15 @@ import { binNoticeOf, type BinNotice } from "@/lib/recycleBin";
 import { binEntry, liveEntryId } from "@/lib/server/recycleBinStore";
 import { unclearKeyNumbers } from "@/lib/insurance/paperText";
 import { readPhotoWords } from "@/lib/server/visionText";
-import { fixFlippedApprovalNumber, prepareForClaude, INSURANCE_CLAUDE_MODEL, NEXTCARE_TOOTH_NOTE, readApprovalWithClaude } from "@/lib/server/insuranceClaudeRead";
+import {
+  fixFlippedApprovalNumber,
+  INSURANCE_BACKUP_MODEL,
+  insuranceReadModel,
+  NEXTCARE_TOOTH_NOTE,
+  prepareForClaude,
+  readApprovalWithClaude,
+} from "@/lib/server/insuranceClaudeRead";
+import { readRecordFor, shouldRereadForLines } from "@/lib/insurance/modelAnswer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,8 +34,12 @@ export const maxDuration = 150;
 const MODEL = "gemini-flash-latest";
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 72_000;
-/** Claude's time limit; Google gets what is left of the function's time after it. */
+/** The first Claude model's time limit; Haiku and then Google get what is left after it. */
 const CLAUDE_TIMEOUT_MS = 50_000;
+/** Haiku's time limit when it reads after the first model failed. */
+const BACKUP_TIMEOUT_MS = 40_000;
+/** Time a whole second reading needs: a paper read with no lines is read again only with this much left. */
+const REREAD_MIN_MS = 35_000;
 const ROUTE_BUDGET_MS = 140_000;
 const MAX_PATIENTS = 5000;
 const FEATURE = "insurance_read";
@@ -67,9 +79,10 @@ function segment(v: unknown): string {
  * PDF or an image, by the type Storage recorded) → the model → for a photo, the text scanner's
  * certainty on the card and approval numbers (422 `reason: "unclear_photo"`, lib/insurance/paperText.ts).
  *
- * Writes only `insurance_docs/{docId}` (which file, which payer, who) and a usage-log row at 0
- * credits so the token cost is visible to us. A model failure is a 502 with `retryable: true`; the
- * file stays in Storage so the desk can try again or type the approval in by hand.
+ * Writes only `insurance_docs/{docId}` (which file, which payer, who, and `read`: the model's own
+ * answer, capped) and a usage-log row at 0 credits so the token cost is visible to us. A model
+ * failure is a 502 with `retryable: true`; the file stays in Storage so the desk can try again or
+ * type the approval in by hand.
  *
  * Not enforced: the design's 4-page cap. Counting PDF pages needs a parser this project does not
  * carry; the PDF is sent whole and the 8 MB cap bounds it.
@@ -180,12 +193,24 @@ export async function POST(req: Request) {
       }
       return parsed as Record<string, unknown>;
     };
-    let extraction: MetlifeExtraction | null = null;
+    /** One model's reading: the tidy record, the model's own answer as it came, and who read it. */
+    type Reading = { extraction: MetlifeExtraction; raw: unknown; engine: "claude" | "google"; model: string };
+    let reading: Reading | null = null;
     let googleError: unknown = null;
+    /** Every request sent to a model for this paper, failed ones and the re-read included. */
+    let attempts = 0;
     const timeLeft = () => ROUTE_BUDGET_MS - (Date.now() - startedAt);
+    /** The usage log names the model that spent the tokens: a new model logs the last one's first. */
+    const switchMeter = async (model: string, why: string) => {
+      if (meter.model === model) return;
+      await logUsage(why);
+      meter = createUsageMeter(model);
+      usageLogged = false;
+    };
 
     /** Google's reading. Its tokens go on the meter; any failure is kept in `googleError`. */
-    const readWithGoogle = async (timeoutMs: number): Promise<MetlifeExtraction | null> => {
+    const readWithGoogle = async (timeoutMs: number): Promise<Reading | null> => {
+      attempts += 1;
       try {
         const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
           model: MODEL,
@@ -212,7 +237,7 @@ export async function POST(req: Request) {
         } catch {
           throw new ModelFailure("The model's answer was not readable.");
         }
-        return reader.normalize(asObject(parsed));
+        return { extraction: reader.normalize(asObject(parsed)), raw: parsed, engine: "google", model: MODEL };
       } catch (err) {
         googleError = err;
         reportServerError("Insurance read: model step failed:", err);
@@ -220,56 +245,73 @@ export async function POST(req: Request) {
       }
     };
 
-    /** Claude Haiku's reading of the same paper; its tokens are logged under its own name. */
-    const readWithClaude = async (): Promise<MetlifeExtraction | null> => {
-      const sendable = await prepareForClaude(data, contentType);
-      if (!sendable || timeLeft() < 20_000) return null;
-      meter = createUsageMeter(INSURANCE_CLAUDE_MODEL);
-      usageLogged = false;
+    /** Claude's reading of the same paper on `model`; its tokens are logged under the model's name. */
+    const sendable = claudeKey ? prepareForClaude(data, contentType) : Promise.resolve(null);
+    const readWithClaude = async (model: string, maxMs: number): Promise<Reading | null> => {
+      const file = await sendable;
+      if (!file || timeLeft() < 20_000) return null;
+      await switchMeter(model, `${meter.model} failed; ${model} tried next`);
+      attempts += 1;
+      let answered = false;
       try {
         const read = await readApprovalWithClaude({
           apiKey: claudeKey,
+          model,
           schema: reader.schema,
           prompt: format === "nextcare" ? `${reader.prompt()}
 
 ${NEXTCARE_TOOTH_NOTE}` : reader.prompt(),
-          data: sendable.data,
-          contentType: sendable.contentType,
-          timeoutMs: Math.min(CLAUDE_TIMEOUT_MS, timeLeft() - 5_000),
+          data: file.data,
+          contentType: file.contentType,
+          timeoutMs: Math.min(maxMs, timeLeft() - 5_000),
         });
         meter.add({ usageMetadata: read.usageMetadata });
+        answered = true;
         const out = reader.normalize(asObject(read.parsed));
         if (format === "nextcare") out.header.approvalNumber = fixFlippedApprovalNumber(out.header.approvalNumber);
-        return out;
+        return { extraction: out, raw: read.parsed, engine: "claude", model };
       } catch (err) {
-        reportServerError("Insurance read: Claude backup failed:", err);
+        // A call that never answered still counts as a call on the log (its tokens are unknown).
+        if (!answered) meter.add({});
+        reportServerError(`Insurance read: Claude (${model}) failed:`, err);
         return null;
       }
     };
 
-    // Claude Haiku reads first (owner, 2026-12-03, after Google answered "high demand" for hours;
-    // Haiku was the better reader on 328 DENT INN papers). Google reads when Claude fails or cannot
-    // take the file (HEIC), and gets a second try when it fails too and there is still time.
-    if (claudeKey) extraction = await readWithClaude();
-    if (!extraction && apiKey) {
-      if (meter.model !== MODEL) {
-        await logUsage("Claude failed; Google tried next");
-        meter = createUsageMeter(MODEL);
-        usageLogged = false;
-      }
-      extraction = await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
-      if (!extraction && timeLeft() > 30_000) {
+    // Claude reads first (owner, 2026-12-03, after Google answered "high demand" for hours), on the
+    // stronger Sonnet since 2026-12-09; Haiku reads when Sonnet fails or runs out of time. Google reads
+    // when Claude fails or cannot take the file (HEIC), and gets a second try when there is still time.
+    // Worst case inside the 140 s budget: Sonnet 50 s, Haiku 40 s, Google what is left.
+    const firstModel = insuranceReadModel();
+    if (claudeKey) {
+      reading = await readWithClaude(firstModel, CLAUDE_TIMEOUT_MS);
+      if (!reading && firstModel !== INSURANCE_BACKUP_MODEL) reading = await readWithClaude(INSURANCE_BACKUP_MODEL, BACKUP_TIMEOUT_MS);
+    }
+    if (!reading && apiKey) {
+      await switchMeter(MODEL, "Claude failed; Google tried next");
+      reading = await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
+      if (!reading && timeLeft() > 30_000) {
         await new Promise((r) => setTimeout(r, 2_000));
-        extraction = await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
+        reading = await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
       }
     }
-    if (!extraction) {
+    // Every paper has at least one service line: a reading with none is read once more by the same
+    // model while a whole reading still fits, and the second one is used if it found the lines.
+    if (reading && shouldRereadForLines(reading.extraction.lines.length, timeLeft(), REREAD_MIN_MS)) {
+      const again =
+        reading.engine === "claude"
+          ? await readWithClaude(reading.model, CLAUDE_TIMEOUT_MS)
+          : await readWithGoogle(Math.min(TIMEOUT_MS, timeLeft() - 5_000));
+      if (again && again.extraction.lines.length > 0) reading = again;
+    }
+    if (!reading) {
       if (!googleError) reportServerError("Insurance read: no reader could read the paper.", new Error("no reader"));
       await logUsage("read failed");
       return fail(502, "The document could not be read this time. Try again, or type the approval in by hand.", {
         retryable: true,
       });
     }
+    const extraction = reading.extraction;
     const h = extraction.header;
 
     // --- is the photo clear enough? ---------------------------------------------------------
@@ -360,6 +402,13 @@ ${NEXTCARE_TOOTH_NOTE}` : reader.prompt(),
       // A row already linked to its claim keeps the facts it was saved with: the claim points at them.
       const existing = await docRef.get();
       if (existing.get("claimId") == null) await docRef.set({ ...fileFacts, ...claimLink }, { merge: true });
+    }
+    // The model's own answer, as it came, so the next odd reading can be looked at (the AXA papers
+    // with no lines took a reproduction to explain). Replaced whole on every read; never fails the read.
+    try {
+      await docRef.update({ read: { ...readRecordFor(reading.model, attempts, reading.raw), at: FieldValue.serverTimestamp() } });
+    } catch (err) {
+      reportServerError("Insurance read: keeping the model's answer failed:", err);
     }
 
     await logUsage(

@@ -16,7 +16,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { doc, onSnapshot, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
@@ -37,6 +37,12 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import PageHeader from "@/components/dashboard/PageHeader";
 import { toothLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
+import { mergeTreatments, plannedFromPlanLines, treatmentsByTooth, type ToothTreatment, type TreatmentSourceNote } from "@/lib/toothTreatments";
+import { plannedLinesForChart } from "@/lib/plansV2";
+import { suggestCategory } from "@/lib/dentalIcons";
+
+/** The chart with the diagnoses alone ("Diagnosis only"). */
+const NO_TREATMENTS: Record<string, ToothTreatment[]> = {};
 
 export default function DiagnosisPage() {
   const params = useParams();
@@ -61,6 +67,49 @@ export default function DiagnosisPage() {
   const [search, setSearch] = useState("");
   const [viewingImage, setViewingImage] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  // Done work (clinical notes) and planned work (Active new plans) on the chart. Read only: this
+  // page still writes nothing but the patient's teethData. The switch shows the diagnoses alone.
+  const [diagnosisOnly, setDiagnosisOnly] = useState(false);
+  const [workNotes, setWorkNotes] = useState<TreatmentSourceNote[]>([]);
+  const [planDocs, setPlanDocs] = useState<Array<{ id: string; data: Record<string, unknown> }>>([]);
+  const [serviceCats, setServiceCats] = useState<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    if (!id) return;
+    const offNotes = onSnapshot(
+      query(getClinicCollection("clinical_notes"), where("patientId", "==", id)),
+      (snap) => setWorkNotes(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TreatmentSourceNote, "id">) }))),
+      () => setWorkNotes([]),
+    );
+    const offPlans = onSnapshot(
+      query(getClinicCollection("treatment_plans"), where("patientId", "==", id)),
+      (snap) => setPlanDocs(snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }))),
+      () => setPlanDocs([]),
+    );
+    const offServices = onSnapshot(
+      getClinicCollection("services"),
+      (snap) => {
+        const m = new Map<string, string>();
+        snap.docs.forEach((d) => {
+          const c = (d.data() as { category?: unknown }).category;
+          if (typeof c === "string" && c) m.set(d.id, c);
+        });
+        setServiceCats(m);
+      },
+      () => setServiceCats(new Map()),
+    );
+    return () => {
+      offNotes();
+      offPlans();
+      offServices();
+    };
+  }, [id]);
+
+  const chartTreatments = useMemo(() => {
+    const cat = (sid: string) => serviceCats.get(sid) || undefined;
+    const done = treatmentsByTooth(workNotes, cat, (n) => suggestCategory(n));
+    return mergeTreatments(done, plannedFromPlanLines(plannedLinesForChart(planDocs), cat, (n) => suggestCategory(n)));
+  }, [workNotes, planDocs, serviceCats]);
 
   const teethData: Record<string, ToothData> = useMemo(() => {
     const raw = patient?.teethData || {};
@@ -328,7 +377,22 @@ export default function DiagnosisPage() {
                 isPrimary={chartMode === "pedo"}
                 perioMode={perioMode}
                 onPerioToothClick={setPerioToothId}
+                treatments={diagnosisOnly ? NO_TREATMENTS : chartTreatments}
               />
+              {!perioMode && (
+                <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-[12px] font-semibold text-ink-body">
+                  <input
+                    type="checkbox"
+                    checked={diagnosisOnly}
+                    onChange={(e) => setDiagnosisOnly(e.target.checked)}
+                    className="h-4 w-4 cursor-pointer rounded border-line-strong"
+                  />
+                  {language === "ar" ? "التشخيص بس" : "Diagnosis only"}
+                  <span className="font-medium text-ink-muted">
+                    {language === "ar" ? "· من غير الشغل اللي اتعمل واللي في الخطة" : "· hide done and planned work"}
+                  </span>
+                </label>
+              )}
             </div>
 
             {/* Diagnosis log */}

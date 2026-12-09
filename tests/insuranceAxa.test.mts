@@ -218,4 +218,27 @@ assert.equal(st.cases.length, 1);
 assert.equal(st.cases[0].subtotal, 2951);
 assert.equal(st.cases[0].lines[2].text, "Root Canal Treatment Posterior Teeth (rotary) رقم 7", "no code, no Arabic: the paper's own name");
 
+// --- 9. wherever the model put the lines (Claude, 2026-12) ----------------------------------------------
+// Seen in production: the whole answer under `header`, the rows inside it, no confidence map, and keys
+// nobody asked for. The old reader dropped the rows and the paper could not be saved.
+{
+  const { confidence: conf, ...bareHeader } = clone(AXA_RAW.header) as Record<string, unknown>;
+  const three = clone(AXA_RAW.lines).slice(0, 3);
+  const atRoot = read({ header: { ...bareHeader }, lines: clone(three) });
+  const nested = read({ header: { ...bareHeader, lines: clone(three), overLimit_placeholder: "", tags: "dental", header_confidence_note: "all clear" } });
+  assert.equal(nested.lines.length, 3, "rows inside header are read");
+  assert.deepEqual(nested, atRoot, "rows inside header read exactly as rows at the root");
+  assert.ok(!ids(checkApproval("axa", nested, ctx), "hard").includes("no_lines"), "no 'no lines' block");
+
+  const withConf = read({ header: clone(AXA_RAW.header), lines: clone(three) }).header.confidence;
+  assert.deepEqual(read({ header: { ...bareHeader, lines: clone(three) }, confidence: clone(conf) }).header.confidence, withConf, "a confidence map at the root is read");
+  assert.deepEqual(read({ header: clone(AXA_RAW.header), lines: clone(three), confidence: { approvalNumber: 0.1 } }).header.confidence, withConf, "the header's own map wins");
+
+  const both = read({ header: { ...clone(AXA_RAW.header), lines: clone(three).slice(0, 1) }, lines: clone(AXA_RAW.lines) });
+  assert.equal(both.lines.length, AXA_RAW.lines.length, "rows in both places: the root's win");
+  assert.equal(read({ header: { ...clone(AXA_RAW.header), lines: clone(three) }, lines: [] }).lines.length, 3, "an empty root list does not hide the header's rows");
+  assert.deepEqual(read({ ...clone(AXA_RAW), tags: "x", header: { ...clone(AXA_RAW.header), overLimit_placeholder: "" } }), read(), "junk keys change nothing");
+  assert.equal(read({ approval: clone(AXA_RAW) }).lines.length, 0, "a wrapped answer is not guessed at");
+}
+
 console.log("insurance axa: all checks passed");
