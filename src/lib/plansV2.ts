@@ -279,7 +279,7 @@ export function plannedLinesForChart(docs: ReadonlyArray<{ id: string; data: Rec
   return splitPlanDocs(docs.slice())
     .v2.map((d) => toPlanV2(d.data))
     .filter((p) => p.planStatus === "active")
-    .flatMap((p) => shownOption(p).lines.filter(isLiveLine));
+    .flatMap((p) => shownOption(p).lines.filter(isActiveLine));
 }
 
 /* ---------------------------------------------------------------- line defaults */
@@ -419,7 +419,7 @@ const WEEK = 7;
  *  - a line with no visits counts as one; "same visit" on the first line is ignored.
  */
 export function buildSchedule(option: PlanOption, planDentistId = ""): ScheduledVisit[] {
-  const live = option.lines.filter(isLiveLine);
+  const live = option.lines.filter(isActiveLine);
   const occ = new Map<number, ScheduledLine[]>();
   const ready = new Map<string, number>();
   const readyBy = new Map<string, string>();
@@ -665,8 +665,8 @@ export type LegacyStatus = "draft" | "presented" | "accepted";
  */
 export function legacyOption(plan: PlanV2): PlanOption {
   const chosen = plan.options.find((o) => o.id === plan.chosenOptionId);
-  if (chosen && chosen.lines.some(isLiveLine)) return chosen;
-  return plan.options.find((o) => o.lines.some(isLiveLine)) || chosen || plan.options[0];
+  if (chosen && chosen.lines.some(isActiveLine)) return chosen;
+  return plan.options.find((o) => o.lines.some(isActiveLine)) || chosen || plan.options[0];
 }
 
 /**
@@ -711,7 +711,7 @@ export function legacyCopy(
 
   // One row per live line, shared by the flat list and the visits (so a fix shows in both).
   const rowOf = new Map<string, LegacyStep>();
-  for (const l of option.lines) if (isLiveLine(l)) rowOf.set(l.id, stepFor(l));
+  for (const l of option.lines) if (isActiveLine(l)) rowOf.set(l.id, stepFor(l));
 
   const visits: LegacyVisit[] = [];
   for (const v of schedule) {
@@ -724,7 +724,7 @@ export function legacyCopy(
   }
 
   // The flat copy: each treatment once, in the plan's order, as reports count them.
-  const steps = option.lines.filter(isLiveLine).map((l) => rowOf.get(l.id) as LegacyStep);
+  const steps = option.lines.filter(isActiveLine).map((l) => rowOf.get(l.id) as LegacyStep);
 
   // Exact totals: hand the rounding remainder to the last row.
   const total = totals.total;
