@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html dir="ltr" lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Account statement - Mona Ali</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"/>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&amp;display=swap" rel="stylesheet"/>
+  <style>
+    @page { size: A4 portrait; margin: 12mm 14mm; }
+    html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    /*
+     * Printing: the page carries the margins, and the body is exactly the printable width. Without
+     * this, a tablet lays the receipt out at its screen width and shrinks the whole sheet to fit,
+     * so the paper came out with a receipt half its size in the middle.
+     */
+    @media print {
+      html, body { width: 182mm; }
+      .r { width: 182mm; max-width: none; margin: 0; padding: 0; }
+    }
+    /*
+     * Page breaks at the end of the document. Each block below stays whole, and the footer is
+     * glued to whichever block comes last, so a page never ends with the footer alone on it (the
+     * original tablet printout) — and the totals are not dragged onto a fresh page along with a
+     * tax block that would have fitted on its own.
+     */
+    .keep { break-inside: avoid; page-break-inside: avoid; }
+    .ft { break-before: avoid; page-break-before: avoid; }
+    /* A section title stays with its table: a heading alone at the foot of a page announces nothing. */
+    h4 { break-after: avoid; page-break-after: avoid; }
+    /* Each contact item wraps as a unit, so a long address moves to the next line whole. */
+    .hd .contact > span { display: inline-block; }
+    * { font-family: 'Tajawal', Tahoma, sans-serif !important; box-sizing: border-box; }
+    .r { color: #111827; margin: 0 auto; }
+    table { border-collapse: collapse; width: 100%; page-break-inside: auto; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    thead { display: table-header-group; }
+    .tt, .eta, .pay { page-break-inside: avoid; break-inside: avoid; }
+    .muted { color: #6b7280; }
+    .faint { color: #9ca3af; }
+    .strong { color: #111827; font-weight: 800; }
+    .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+    .mono { font-family: ui-monospace, 'Courier New', monospace !important; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+    .num { text-align: left; white-space: nowrap; }
+    [dir="ltr"] .num { text-align: right; }
+    .lbl { font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+    .hd .left { flex: 1 1 auto; }
+    /* Logo above the header, centred. */
+    .logo-top { display: flex; justify-content: center; margin: 0 0 14px; }
+    /* Logo on the title side, pushed to that side's edge. */
+    .logo-title { display: flex; justify-content: flex-start; margin-bottom: 8px; }
+    [dir="ltr"] .logo-title { justify-content: flex-end; }
+    /* Letterhead: everything centred, the title row below the name. */
+    .hd.banner { flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+    .hd.banner .left { justify-content: center; text-align: center; }
+    .hd.banner .contact { justify-content: center; }
+    .hd.banner .right { max-width: none; margin: 0; text-align: center; }
+    .hd.banner .title, [dir="ltr"] .hd.banner .title { text-align: center; }
+    .hd .right { flex: 0 0 auto; max-width: 46%; margin-inline-start: 18px; }
+    .hd .name { overflow-wrap: anywhere; }
+    .meta { white-space: nowrap; }
+    .hd .contact .nw { white-space: nowrap; }
+    .pb .val .ltr { white-space: nowrap; }
+    .sig { margin-top: 28px; display: flex; justify-content: flex-end; }
+    .sig div { width: 220px; border-top: 1px solid #9ca3af; padding-top: 6px; font-size: 10px; text-align: center; color: #6b7280; }
+    .strike { text-decoration: line-through; color: #9ca3af; font-weight: 600; font-size: 10px; }
+    .off { color: #b45309; font-weight: 700; font-size: 10px; }
+  
+    .r { max-width: 190mm; padding: 10mm 15mm; }
+    .hd { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 2px solid #111827; }
+    .hd .left { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+    .hd .name { font-size: 24px; font-weight: 900; margin-bottom: 6px; }
+    .hd .contact { font-size: 11px; color: #4b5563; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+    .hd .title { font-size: 18px; font-weight: 800; color: #111827; text-align: left; margin-bottom: 6px; }
+    [dir="ltr"] .hd .title { text-align: right; }
+    .meta { font-size: 10px; color: #4b5563; margin-top: 3px; }
+    .note { font-size: 12px; color: #4b5563; margin: -8px 0 18px; }
+    .pb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 16px; background: rgb(245,246,246); border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; }
+    .pb .lbl { color: #9ca3af; margin-bottom: 4px; }
+    .pb .val { font-size: 13px; font-weight: 700; }
+    .pb .span { grid-column: 1 / -1; border-top: 1px dashed #e2e8f0; padding-top: 8px; }
+    h4 { font-size: 15px; font-weight: 800; margin: 0 0 12px; }
+    th { padding: 8px 6px; text-align: right; font-size: 10px; font-weight: 700; color: #6b7280; border-bottom: 2px solid #e5e7eb; }
+    [dir="ltr"] th { text-align: left; }
+    td { padding: 10px 6px; border-bottom: 1px solid #f3f4f6; font-size: 12px; vertical-align: top; }
+    .tt { display: flex; justify-content: flex-end; margin-top: 24px; }
+    .tt .box { width: 300px; }
+    .tt .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f3f4f6; font-size: 13px; }
+    .tt .grand { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; margin-top: 12px; background: #f0fdf4; border: 1px solid #dcfce3; border-radius: 8px; color: #166534; font-size: 15px; font-weight: 900; }
+    .tt .grand.due { background: #fff1f2; border-color: #ffe4e6; color: #be123c; }
+    .pay { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px; border: 2px solid #111827; border-radius: 10px; margin-bottom: 22px; background: rgb(245,246,246); }
+    .pay .big { font-size: 28px; font-weight: 900; color: #111827; }
+    .eta { margin-top: 24px; padding: 12px 16px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fafafa; font-size: 10.5px; }
+    .eta .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 24px; }
+    .eta .row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .eta .row span:last-child { text-align: left; } [dir="ltr"] .eta .row span:last-child { text-align: right; }
+    .ft { margin-top: 26px; padding-top: 14px; border-top: 1px solid #f3f4f6; text-align: center; font-size: 10px; color: #9ca3af; }
+  </style>
+</head>
+<body><div id="dental-receipt-container" class="r">
+  
+      <div class="hd">
+        <div class="left">
+          
+          <div style="min-width:0;">
+            <div class="name">Sample Clinic</div>
+            
+            <div class="contact"><span class="ltr nw">‎+20 2 1234 5678</span> <span class="faint">•</span> <span>1 Nile St., Cairo</span></div>
+          </div>
+        </div>
+        <div class="right">
+          
+          <div class="title">Account statement</div>
+          
+    <div class="meta">Receipt no.: <span class="mono strong">ST-PT0001-FIXED</span></div>
+    <div class="meta">Date: <span>9 December 2026 at 10:30:00</span></div>
+        </div>
+      </div>
+  
+  <div class="pb"><div class=""><div class="lbl">Patient</div><div class="val">Mona Ali</div></div><div class=""><div class="lbl">Phone</div><div class="val"><span class="ltr">0100 000 0000</span></div></div></div>
+  <h4>Treatments</h4>
+      <table><thead><tr><th>Date</th><th>Procedure</th><th>Details</th><th class="num" style="width:100px;">Amount</th></tr></thead>
+      <tbody><tr>
+          <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-01</td>
+          <td><div class="strong">Root canal treatment</div><div class="muted" style="font-size:10px;margin-top:2px;">Teeth: <b>36</b></div></td>
+          <td class="muted" style="font-size:10px;">Dentist: Sara Ahmed</td>
+          <td class="num"><div class="strike">EGP 3,000</div><div class="off">-EGP 500</div><div class="strong">EGP 2,500</div></td>
+        </tr><tr>
+          <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-08</td>
+          <td><div class="strong">Composite filling</div><div class="muted" style="font-size:10px;margin-top:2px;">Teeth: <b>14</b></div></td>
+          <td class="muted" style="font-size:10px;">Dentist: Sara Ahmed</td>
+          <td class="num"><span class="strong">EGP 800</span></td>
+        </tr></tbody></table><h4 style="margin-top:22px;">Payments</h4>
+        <table><thead><tr><th>Date</th><th>Description</th><th>Method</th><th class="num" style="width:100px;">Paid</th></tr></thead>
+        <tbody><tr>
+            <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-01</td>
+            <td class="muted">Payment for root canal</td>
+            <td class="muted">Cash</td>
+            <td class="num strong">EGP 1,500</td>
+          </tr><tr>
+            <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-08</td>
+            <td class="muted">Payment for root canal</td>
+            <td class="muted">Visa</td>
+            <td class="num strong">EGP 1,000</td>
+          </tr></tbody></table>
+  <div class="keep"><div class="tt"><div class="box">
+      <div class="row"><span class="muted">Total treatment</span><span class="strong">EGP 3,300</span></div>
+      <div class="row"><span class="muted">Total discounts</span><span class="strong">EGP 500</span></div>
+      <div class="row"><span class="muted">Total paid</span><span class="strong">EGP 2,500</span></div>
+      <div class="row grand due"><span>Balance due</span><span>EGP 800</span></div>
+    </div></div><div class="ft">Generated by the clinic system · no signature required</div></div>
+</div></body>
+</html>

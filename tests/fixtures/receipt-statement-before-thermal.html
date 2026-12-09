@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>كشف حساب - Mona Ali</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"/>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&amp;display=swap" rel="stylesheet"/>
+  <style>
+    @page { size: 80mm auto; margin: 4mm 3mm; }
+    html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    /*
+     * Printing: the page carries the margins, and the body is exactly the printable width. Without
+     * this, a tablet lays the receipt out at its screen width and shrinks the whole sheet to fit,
+     * so the paper came out with a receipt half its size in the middle.
+     */
+    @media print {
+      html, body { width: 74mm; }
+      .r { width: 74mm; max-width: none; margin: 0; padding: 0; }
+    }
+    /*
+     * Page breaks at the end of the document. Each block below stays whole, and the footer is
+     * glued to whichever block comes last, so a page never ends with the footer alone on it (the
+     * original tablet printout) — and the totals are not dragged onto a fresh page along with a
+     * tax block that would have fitted on its own.
+     */
+    .keep { break-inside: avoid; page-break-inside: avoid; }
+    .ft { break-before: avoid; page-break-before: avoid; }
+    /* A section title stays with its table: a heading alone at the foot of a page announces nothing. */
+    h4 { break-after: avoid; page-break-after: avoid; }
+    /* Each contact item wraps as a unit, so a long address moves to the next line whole. */
+    .hd .contact > span { display: inline-block; }
+    * { font-family: 'Tajawal', Tahoma, sans-serif !important; box-sizing: border-box; }
+    .r { color: #111827; margin: 0 auto; }
+    table { border-collapse: collapse; width: 100%; page-break-inside: auto; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    thead { display: table-header-group; }
+    .tt, .eta, .pay { page-break-inside: avoid; break-inside: avoid; }
+    .muted { color: #6b7280; }
+    .faint { color: #9ca3af; }
+    .strong { color: #111827; font-weight: 800; }
+    .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+    .mono { font-family: ui-monospace, 'Courier New', monospace !important; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+    .num { text-align: left; white-space: nowrap; }
+    [dir="ltr"] .num { text-align: right; }
+    .lbl { font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+    .hd .left { flex: 1 1 auto; }
+    /* Logo above the header, centred. */
+    .logo-top { display: flex; justify-content: center; margin: 0 0 14px; }
+    /* Logo on the title side, pushed to that side's edge. */
+    .logo-title { display: flex; justify-content: flex-start; margin-bottom: 8px; }
+    [dir="ltr"] .logo-title { justify-content: flex-end; }
+    /* Letterhead: everything centred, the title row below the name. */
+    .hd.banner { flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+    .hd.banner .left { justify-content: center; text-align: center; }
+    .hd.banner .contact { justify-content: center; }
+    .hd.banner .right { max-width: none; margin: 0; text-align: center; }
+    .hd.banner .title, [dir="ltr"] .hd.banner .title { text-align: center; }
+    .hd .right { flex: 0 0 auto; max-width: 46%; margin-inline-start: 18px; }
+    .hd .name { overflow-wrap: anywhere; }
+    .meta { white-space: nowrap; }
+    .hd .contact .nw { white-space: nowrap; }
+    .pb .val .ltr { white-space: nowrap; }
+    .sig { margin-top: 28px; display: flex; justify-content: flex-end; }
+    .sig div { width: 220px; border-top: 1px solid #9ca3af; padding-top: 6px; font-size: 10px; text-align: center; color: #6b7280; }
+    .strike { text-decoration: line-through; color: #9ca3af; font-weight: 600; font-size: 10px; }
+    .off { color: #b45309; font-weight: 700; font-size: 10px; }
+  
+      .r { width: 72mm; padding: 4mm 3mm; font-size: 11px; }
+      .hd { text-align: center; border-bottom: 1px dashed #9ca3af; padding-bottom: 8px; margin-bottom: 8px; }
+      .hd .logo { display: flex; justify-content: center; margin-bottom: 6px; }
+      .hd .name { font-size: 15px; font-weight: 900; }
+      .hd .contact { font-size: 10px; color: #4b5563; margin-top: 2px; }
+      .hd .title { font-size: 13px; font-weight: 800; margin-top: 8px; }
+      .meta { font-size: 10px; margin-top: 4px; }
+      .pb { border-bottom: 1px dashed #9ca3af; padding-bottom: 8px; margin-bottom: 8px; font-size: 11px; }
+      .pb .lbl { display: inline; color: #6b7280; }
+      .pb div { margin: 2px 0; }
+      h4 { font-size: 11px; margin: 8px 0 4px; font-weight: 800; }
+      th { font-size: 9px; color: #6b7280; text-align: right; padding: 4px 2px; border-bottom: 1px solid #9ca3af; }
+      [dir="ltr"] th { text-align: left; }
+      td { font-size: 10.5px; padding: 5px 2px; border-bottom: 1px dotted #d1d5db; vertical-align: top; }
+      .tt { margin-top: 8px; border-top: 1px dashed #9ca3af; padding-top: 6px; }
+      .tt .row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 11px; }
+      .tt .grand { font-weight: 900; font-size: 14px; border-top: 1px solid #111827; margin-top: 4px; padding-top: 6px; }
+      .pay { margin: 8px 0; padding: 8px; border: 1px solid #111827; text-align: center; }
+      .pay .big { font-size: 20px; font-weight: 900; }
+      .eta { margin-top: 8px; border-top: 1px dashed #9ca3af; padding-top: 6px; font-size: 9.5px; }
+      .eta .row { display: flex; justify-content: space-between; gap: 6px; padding: 1px 0; }
+      .ft { margin-top: 10px; border-top: 1px dashed #9ca3af; padding-top: 6px; text-align: center; font-size: 9px; color: #6b7280; }
+      .sig div { width: 100%; }
+    </style>
+</head>
+<body><div id="dental-receipt-container" class="r">
+  <div class="hd">
+        
+        <div class="name">Sample Clinic</div>
+        
+        <div class="contact"><span class="ltr nw">‎+20 2 1234 5678</span><br/><span>1 Nile St., Cairo</span></div>
+        <div class="title">كشف حساب</div>
+        
+    <div class="meta">رقم الإيصال: <span class="mono strong">ST-PT0001-FIXED</span></div>
+    <div class="meta">التاريخ: <span>٩ ديسمبر ٢٠٢٦ في ١٠:٣٠:٠٠ ص</span></div>
+      </div>
+  
+  <div class="pb"><div><span class="lbl">اسم المريض:</span> <span class="val strong" style="font-weight:700;">Mona Ali</span></div><div><span class="lbl">الهاتف:</span> <span class="val strong" style="font-weight:700;"><span class="ltr">0100 000 0000</span></span></div></div>
+  <h4>الخدمات العلاجية</h4>
+      <table><thead><tr><th>التاريخ</th><th>الإجراء</th><th>التفاصيل</th><th class="num" style="width:100px;">المبلغ</th></tr></thead>
+      <tbody><tr>
+          <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-01</td>
+          <td><div class="strong">Root canal treatment</div><div class="muted" style="font-size:10px;margin-top:2px;">الأسنان: <b>36</b></div></td>
+          <td class="muted" style="font-size:10px;">الطبيب: Sara Ahmed</td>
+          <td class="num"><div class="strike">‎٣٬٠٠٠ ج.م</div><div class="off">-‎٥٠٠ ج.م</div><div class="strong">‎٢٬٥٠٠ ج.م</div></td>
+        </tr><tr>
+          <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-08</td>
+          <td><div class="strong">Composite filling</div><div class="muted" style="font-size:10px;margin-top:2px;">الأسنان: <b>14</b></div></td>
+          <td class="muted" style="font-size:10px;">الطبيب: Sara Ahmed</td>
+          <td class="num"><span class="strong">‎٨٠٠ ج.م</span></td>
+        </tr></tbody></table><h4 style="margin-top:22px;">سجل الدفعات</h4>
+        <table><thead><tr><th>التاريخ</th><th>البيان</th><th>طريقة الدفع</th><th class="num" style="width:100px;">المدفوع</th></tr></thead>
+        <tbody><tr>
+            <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-01</td>
+            <td class="muted">Payment for root canal</td>
+            <td class="muted">Cash</td>
+            <td class="num strong">‎١٬٥٠٠ ج.م</td>
+          </tr><tr>
+            <td class="muted" style="white-space:nowrap;font-size:10.5px;">2026-12-08</td>
+            <td class="muted">Payment for root canal</td>
+            <td class="muted">Visa</td>
+            <td class="num strong">‎١٬٠٠٠ ج.م</td>
+          </tr></tbody></table>
+  <div class="keep"><div class="tt"><div class="box">
+      <div class="row"><span class="muted">إجمالي العلاج</span><span class="strong">‎٣٬٣٠٠ ج.م</span></div>
+      <div class="row"><span class="muted">إجمالي الخصومات</span><span class="strong">‎٥٠٠ ج.م</span></div>
+      <div class="row"><span class="muted">إجمالي المدفوع</span><span class="strong">‎٢٬٥٠٠ ج.م</span></div>
+      <div class="row grand due"><span>الرصيد المستحق</span><span>‎٨٠٠ ج.م</span></div>
+    </div></div><div class="ft">وثيقة مُنشأة آلياً من نظام العيادة · لا تتطلب توقيع</div></div>
+</div></body>
+</html>
