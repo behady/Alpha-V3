@@ -138,6 +138,8 @@ await clinic.collection("staff").doc("st-dr").set({ name: "Dr Omar", role: "Dent
 await clinic.collection("staff").doc("st-desk1").set({ name: "Faten", role: "Receptionist", uid: DESK });
 await clinic.collection("staff").doc("st-desk2").set({ name: "Sohila", role: "Receptionist", uid: DESK35, discountLimitPercent: 35 });
 await clinic.collection("services").doc("S1").set({ name: "Crown", price: 1000, pricingMode: "per_tooth" });
+await clinic.collection("services").doc("S2").set({ name: "Filling", price: 250, pricingMode: "per_tooth" });
+await clinic.collection("services").doc("S3").set({ name: "Onlay", price: 800, pricingMode: "per_tooth" });
 await clinic.collection("patients").doc("P1").set({ name: "Mona Ali" });
 const staffBefore = (await clinic.collection("staff").get()).docs.map((d) => JSON.stringify(d.data())).sort();
 
@@ -244,6 +246,49 @@ console.log("raising a discount on a saved charge");
   });
   const r2 = await row("R2");
   check("clinical 10% → 50%: 200, requested, the row keeps 10%", viaClinical.status === 200 && viaClinical.json.discountRequested === true && r2.discountAmount === 100 && r2.cost === 900 && (await pendingFor("R2")).length === 1, { json: viaClinical.json, r2 });
+}
+
+console.log("review B: a cheaper service cannot carry an old fixed discount past the limit");
+{
+  const made = await createTreatment(DESK, { discountMode: "fixed", discountValue: 200, discountReason: "Promotion" });
+  check("(200 off a 1,000 crown = 20%, exactly reception's limit: applied)", made.status === 200 && !made.json.discountRequested && (await row(made.json.ledgerId)).cost === 800, made.json);
+  const cheaper = await post(clinical, DESK, {
+    action: "update", noteId: made.json.noteId, procedures: ["Filling"], selectedTeeth: ["11"], doctorId: "st-dr",
+    status: "Completed", date: "2026-12-01", discountMode: "fixed", discountValue: 200, discountReason: "Promotion",
+  });
+  const r = await row(made.json.ledgerId);
+  check("clinical: the same 200 off a 250 filling (80%) is a request", cheaper.status === 200 && cheaper.json.discountRequested === true, cheaper.json);
+  check("clinical: the filling saves at its full price, no discount", r.listPrice === 250 && r.cost === 250 && r.discountAmount === 0, r);
+  const q = (await pendingFor(made.json.ledgerId))[0] ?? {};
+  check("clinical: the request asks for 80% on 250", q.percent === 80 && q.listPrice === 250 && q.discount?.mode === "fixed" && q.discount?.value === 200, q);
+
+  const small = await createTreatment(DESK, { discountMode: "fixed", discountValue: 100, discountReason: "Promotion" });
+  const onlay = await post(clinical, DESK, {
+    action: "update", noteId: small.json.noteId, procedures: ["Onlay"], selectedTeeth: ["11"], doctorId: "st-dr",
+    status: "Completed", date: "2026-12-01", discountMode: "fixed", discountValue: 100, discountReason: "Promotion",
+  });
+  check("clinical: 100 off an 800 onlay (12.5%, within 20%) saves as asked", onlay.status === 200 && !onlay.json.discountRequested && (await row(small.json.ledgerId)).cost === 700, onlay.json);
+
+  const fixedRow = { discountMode: "fixed", discountValue: 200, discountFixed: 200, discountReason: "Promotion" };
+  await seedOldTreatment("B1", { percent: 20, reason: "Promotion" }, { row: fixedRow, note: fixedRow });
+  const viaLedger = await ledgerUpdate(DESK, "B1", { listPrice: 250 });
+  const b1 = await row("B1");
+  check("ledger: a 200-off row re-priced to 250 (80%) is a request", viaLedger.status === 200 && viaLedger.json.discountRequested === true, viaLedger.json);
+  check("ledger: the row saves at the new full price, no discount", b1.listPrice === 250 && b1.cost === 250 && b1.discountAmount === 0, b1);
+}
+
+console.log("old over-limit rows: description-only and reason-only edits stay untouched");
+{
+  await seedOldTreatment("OLD5", { percent: 40, reason: "Promotion" });
+  const desc = await ledgerUpdate(DESK, "OLD5", { description: "Crown upper right", listPrice: 1000, discountMode: "percent", discountPercent: 40, discountReason: "Promotion" });
+  check("description-only edit of a 40% row: 200, no request, 40% kept", desc.status === 200 && !desc.json.discountRequested && (await row("OLD5")).discountAmount === 400 && (await row("OLD5")).description === "Crown upper right", desc.json);
+  const reason = await ledgerUpdate(DESK, "OLD5", { listPrice: 1000, discountMode: "percent", discountPercent: 40, discountReason: "Family & friends" });
+  check("reason-only edit of a 40% row: 200, no request, 40% kept, reason changed", reason.status === 200 && !reason.json.discountRequested && (await row("OLD5")).discountAmount === 400 && (await row("OLD5")).discountReason === "Family & friends", reason.json);
+  const clinicalReason = await post(clinical, DESK, {
+    action: "update", noteId: "N-OLD5", procedures: ["Crown"], selectedTeeth: ["11"], doctorId: "st-dr",
+    status: "Completed", date: "2026-10-01", discountMode: "percent", discountValue: 40, discountReason: "Staff",
+  });
+  check("clinical reason-only edit of a 40% row: 200, no request, 40% kept", clinicalReason.status === 200 && !clinicalReason.json.discountRequested && (await row("OLD5")).discountAmount === 400, clinicalReason.json);
 }
 
 console.log("insurance approval rows stay locked");

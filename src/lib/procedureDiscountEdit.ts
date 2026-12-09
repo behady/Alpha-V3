@@ -81,6 +81,9 @@ export function applyProcedureDiscount(args: {
   };
 }
 
+/** Percentages compare with a little room: two-decimal money on a small price moves the percent. */
+const PERCENT_SLACK = 0.05;
+
 /** The discount that was asked for and not given: what a discount request records. */
 export type AskedDiscount = {
   mode: "percent" | "fixed";
@@ -158,7 +161,18 @@ export function procedureDiscountEdit(args: {
     const fallbackCost = Number(before.cost) || 0;
     const asked = applyProcedureDiscount({ listPrice: nextList, mode: nextMode, percent: nextPercent, fixed: nextFixed, fallbackCost });
     const kept = applyProcedureDiscount({ listPrice: nextList, mode: storedMode, percent: storedPercent, fixed: storedFixed, fallbackCost });
-    if (asked.discountAmount > kept.discountAmount + 0.001) {
+    // Grows in money OR in percent (review B): the limit is a percentage, so a fixed discount left
+    // on a cheaper price is a bigger discount. The percentage is the row's own, as it was saved.
+    const storedAmount =
+      typeof before.discountAmount === "number"
+        ? before.discountAmount
+        : applyProcedureDiscount({ listPrice: storedList, mode: storedMode, percent: storedPercent, fixed: storedFixed, fallbackCost }).discountAmount;
+    const refPercent = effectiveDiscountPercent(storedList || fallbackCost, storedAmount);
+    const askedPercent = effectiveDiscountPercent(asked.listPrice, asked.discountAmount);
+    const grows =
+      asked.discountAmount > kept.discountAmount + 0.001 ||
+      (asked.discountAmount > 0 && askedPercent > refPercent + PERCENT_SLACK);
+    if (grows) {
       const reason = String(update.discountReason ?? before.discountReason ?? "");
       const verdict = discountDecision({
         listPrice: asked.listPrice,
@@ -178,10 +192,13 @@ export function procedureDiscountEdit(args: {
           percent: Math.round(effectiveDiscountPercent(asked.listPrice, asked.discountAmount) * 10) / 10,
           limit: verdict.max,
         };
-        // Saved without the extra discount: the row's own discount stands, and so does its reason.
-        nextMode = storedMode;
-        nextPercent = storedPercent;
-        nextFixed = storedFixed;
+        // Saved without the extra discount: the row's own discount stands (and its reason) when it is
+        // no bigger a share than it was, or within the limit; otherwise the row saves at full price.
+        const keptPercent = effectiveDiscountPercent(kept.listPrice, kept.discountAmount);
+        const keepOwn = keptPercent <= Math.max(refPercent, verdict.max) + PERCENT_SLACK;
+        nextMode = keepOwn ? storedMode : "none";
+        nextPercent = keepOwn ? storedPercent : null;
+        nextFixed = keepOwn ? storedFixed : null;
         delete update.discountReason;
       }
     }

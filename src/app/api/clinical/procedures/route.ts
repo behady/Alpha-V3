@@ -248,7 +248,21 @@ async function priceRequest(
     discountValue: storedValue !== null && Number.isFinite(storedValue) ? storedValue : null,
     discountReason: stored && typeof stored.discountReason === "string" ? stored.discountReason : null,
   });
-  const grows = askedPricing.discountAmount > keptPricing.discountAmount + 0.001;
+  /**
+   * "Grows" in money OR in percent (review B). The limit is a percentage, so the same 200 off a
+   * crown moved onto a 250 filling (20% → 80%) is a bigger discount even though the money did not
+   * move. The percentage is judged against what the treatment carried as saved: its own discount
+   * over its own list price. A date, note or reason edit leaves both unchanged.
+   */
+  const storedList = stored ? Number(stored.listPrice) || (Number(stored.cost) || 0) + (Number(stored.discountAmount) || 0) : 0;
+  const keptRefPercent =
+    stored && storedList > 0 && typeof stored.discountAmount === "number"
+      ? effectiveDiscountPercent(storedList, stored.discountAmount)
+      : effectiveDiscountPercent(keptPricing.listPrice, keptPricing.discountAmount);
+  const askedPercent = effectiveDiscountPercent(askedPricing.listPrice, askedPricing.discountAmount);
+  const grows =
+    askedPricing.discountAmount > keptPricing.discountAmount + 0.001 ||
+    (askedPricing.discountAmount > 0 && askedPercent > keptRefPercent + PERCENT_SLACK);
   const reasonChanged = String(askedPricing.discountReason || "").trim() !== String(keptPricing.discountReason || "").trim();
 
   // The ceiling and the reason are enforced here, which is the only place either means anything.
@@ -275,7 +289,13 @@ async function priceRequest(
     if (verdict.kind === "refused") throw new DiscountRefused(verdict.error);
     if (verdict.kind === "request") {
       asked = { pricing: askedPricing, limit: verdict.max };
-      pricing = keptPricing;
+      // Saved without the extra discount: the treatment keeps its own discount when that is no
+      // bigger a share than it was (or within the limit); otherwise it saves at full price.
+      const keptPercent = effectiveDiscountPercent(keptPricing.listPrice, keptPricing.discountAmount);
+      pricing =
+        keptPercent <= Math.max(keptRefPercent, verdict.max) + PERCENT_SLACK
+          ? keptPricing
+          : computeProcedurePricing({ ...pricingInput, discountMode: null, discountValue: null, discountReason: null });
     }
   }
 
@@ -290,6 +310,9 @@ async function priceRequest(
 }
 
 type Priced = Awaited<ReturnType<typeof priceRequest>>;
+
+/** Percentages compare with a little room: two-decimal money on a small price moves the percent. */
+const PERCENT_SLACK = 0.05;
 
 /**
  * A discount request needs a charge to land on. A treatment that will not be billed (no ledger
