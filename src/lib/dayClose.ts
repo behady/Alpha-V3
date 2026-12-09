@@ -6,8 +6,9 @@
  * "00:00", the plain calendar day), a row dated on a closed day moves to the next day, and only the
  * Owner may edit a row that sits on a closed day.
  *
- * "The drawer starts every day empty": what it should hold is that day's cash patient payments
- * minus that day's cash expenses. Card, InstaPay and Insurance money never passes through it.
+ * "The drawer starts every day empty": what it should hold is that day's cash taken (patient
+ * payments and manual income) minus that day's cash expenses. Card, InstaPay and Insurance money
+ * never passes through it.
  *
  * Pure: the day-close route and the ledger route pass what they read, the test passes fixtures.
  */
@@ -66,8 +67,9 @@ export function closureId(date: string, branchId: string | null): string {
 }
 
 /**
- * The day's money by way of paying, and what the drawer should hold. A payment's value is
- * `paid`, else `amount` — as the daily sheet reads it; an expense's is `cost`.
+ * The day's money by way of paying, and what the drawer should hold. A payment's or income's
+ * value is `paid`, else `amount` — as the daily sheet reads it; an expense's is `cost`, else
+ * `amount` — as `ledgerCashValue` reads it. A method that folds to "Other" is in no bucket.
  */
 export function cashSummary(rows: readonly LedgerRowLite[]): {
   cashIn: number;
@@ -83,13 +85,13 @@ export function cashSummary(rows: readonly LedgerRowLite[]): {
   for (const row of rows) {
     if (!row || row.deleted) continue;
     const method = normalizeMethod(row.method);
-    if (row.type === "payment") {
+    if (row.type === "payment" || row.type === "income") {
       const value = Number(row.paid ?? row.amount) || 0;
       if (method === "Cash") cashIn += value;
       else if (method === "Card") cardIn += value;
       else if (method === "InstaPay") instapayIn += value;
     } else if (row.type === "expense") {
-      if (method === "Cash") cashOut += Number(row.cost) || 0;
+      if (method === "Cash") cashOut += Number(row.cost) || Number(row.amount) || 0;
     }
   }
   return {
@@ -157,9 +159,16 @@ export function refusesClosedDayEdit(args: { closed: boolean; role: string }): b
   return args.closed && !isOwnerRole(args.role);
 }
 
-/** "HH:MM", 24-hour, on a quarter hour; anything else is null. */
+/**
+ * "HH:MM", 24-hour, on a quarter hour, from 00:00 to 06:00 (a late-night clinic) or from 18:00 to
+ * 23:45 (an evening close); anything else is null.
+ */
 export function validClosingTime(v: unknown): string | null {
-  return typeof v === "string" && /^([01]\d|2[0-3]):(00|15|30|45)$/.test(v) ? v : null;
+  if (typeof v !== "string") return null;
+  const m = /^([01]\d|2[0-3]):(00|15|30|45)$/.exec(v);
+  if (!m) return null;
+  const minutes = Number(m[1]) * 60 + Number(m[2]);
+  return minutes <= 6 * 60 || minutes >= 18 * 60 ? v : null;
 }
 
 /** Local date and minutes past midnight of `now` in `timeZone`. */

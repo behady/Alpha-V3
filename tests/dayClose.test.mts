@@ -51,6 +51,14 @@ function eq<T>(actual: T, expected: T, message: string) {
 
   eq(cashSummary([{ type: "payment", amount: 400 }]).cashIn, 400, "an old payment with only `amount` and no method: cash, by amount");
   eq(cashSummary([{ type: "payment", paid: 120, amount: 999, method: "Cash" }]).cashIn, 120, "`paid` wins over `amount`, as the daily sheet reads it");
+  eq(cashSummary([...rows, { type: "income", paid: 100, amount: 100, method: "Cash" }]),
+    { cashIn: 600, cashOut: 350, cardIn: 1600, instapayIn: 1000, expectedCash: 250 }, "a cash income of 100: cash in and should-be up 100");
+  eq(cashSummary([{ type: "income", amount: 80, method: "Card" }, { type: "income", amount: 60, method: "InstaPay" }]),
+    { cashIn: 0, cashOut: 0, cardIn: 80, instapayIn: 60, expectedCash: 0 }, "card and InstaPay income: their own buckets");
+  eq(cashSummary([{ type: "expense", amount: 50, method: "Cash" }]), { cashIn: 0, cashOut: 50, cardIn: 0, instapayIn: 0, expectedCash: -50 },
+    "an expense with only `amount`: counted by amount");
+  eq(cashSummary([{ type: "payment", paid: 700, method: "Vodafone Cash" }]), { cashIn: 0, cashOut: 0, cardIn: 0, instapayIn: 0, expectedCash: 0 },
+    "\"Vodafone Cash\" folds to Other: in no bucket");
   eq(cashSummary([{ type: "procedure", paid: 700, method: "Cash" }]).cashIn, 0, "a treatment's mirrored paid is not money in the drawer");
   eq(cashSummary([{ type: "payment", paid: 0.1, method: "Cash" }, { type: "payment", paid: 0.2, method: "Cash" }]).cashIn, 0.3, "two decimals");
 }
@@ -115,6 +123,11 @@ function eq<T>(actual: T, expected: T, message: string) {
   eq(validClosingTime("24:00"), null, "24:00");
   eq(validClosingTime("02:10"), null, "not a quarter hour");
   eq(validClosingTime(5), null, "not a string");
+  eq(validClosingTime("06:00"), "06:00", "06:00: the latest late-night close");
+  eq(validClosingTime("06:15"), null, "06:15: morning, out of range");
+  eq(validClosingTime("12:00"), null, "12:00: midday, out of range");
+  eq(validClosingTime("17:45"), null, "17:45: out of range");
+  eq(validClosingTime("18:00"), "18:00", "18:00: the earliest evening close");
 }
 
 // --- 8. Who may edit a closed day -------------------------------------------------------------------
