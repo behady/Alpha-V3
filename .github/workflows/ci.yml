@@ -128,6 +128,8 @@ jobs:
         run: npm run --silent test:plan-come-back
       - name: Plan job states read from clinical notes (part 8; cancelled lines leave money and visits)
         run: npm run --silent test:plan-progress
+      - name: Plan tab job buttons and the link-ask (part 8; money only through the procedures and ledger routes)
+        run: npm run --silent test:plan-actions-ui
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection

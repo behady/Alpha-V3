@@ -161,7 +161,7 @@ await clinic.collection("treatment_plans").doc("PL4").set(
   const n = await note(r.json.noteId);
   const l = await row(r.json.ledgerId);
   check("old create: no plan field on the note or the charge", !hasAnyPlanKey(n) && !hasAnyPlanKey(l), { n, l });
-  check("old create: no request key written", n && !("requestKey" in n), n);
+  check("old create: no request key written", !!n && !("requestKey" in n), n);
   const c = await proc({ action: "continue", noteId: r.json.noteId, targetAppointmentId: "AP1" });
   const cn = await note(c.json.noteId);
   check("old continue: 200 ok/noteId, clone carries no plan field, at no cost, on the visit", c.status === 200 && JSON.stringify(Object.keys(c.json).sort()) === JSON.stringify(["noteId", "ok"]) && !hasAnyPlanKey(cn) && cn?.cost === 0 && cn?.appointmentId === "AP1" && cn?.date === "2026-12-20", { c: c.json, cn });

@@ -8,7 +8,8 @@
  * 2. The tap/pick/close flow of the owner-approved prototype (rounds 3-5), run on the pure state
  *    functions the screen uses.
  * 3. Source pins: v2 docs go to the builder, old docs to the old list; the save writes planVersion 2
- *    plus the legacy copy; no money buttons; the chart shows planned work dashed.
+ *    plus the legacy copy; money only through lib/moneyApi (part 8 added the job buttons, tested in
+ *    planActionsUi.test.mts); the chart shows planned work dashed.
  *
  *   npm run test:plan-builder-ui
  */
@@ -288,11 +289,20 @@ check("save: v2 payload with the legacy copy, on the plans collection, never und
   assert.ok(b.includes("onDelete("), "delete goes through the tab's recycle-bin delete");
 });
 
-check("no money in this part: no Start / Charge / Complete / Bill, no ledger, no procedures route, no notes written", () => {
-  for (const word of ['"Start"', '"Charge"', '"Complete"', '"Bill"', "/api/clinical/procedures", '"ledger"', "payments"]) {
-    assert.ok(!all.includes(word), `plan-v2 must not contain ${word}`);
+/*
+ * Part 7 moved no money at all and this check refused every money word. Part 8 (deliberately, owner
+ * 2026-12-09) adds Start / Charge / Complete / Bill / Cancel — so the check is now: money moves ONLY
+ * through lib/moneyApi (the clinical procedures route, which charges a job once, and the ledger
+ * route), never by a direct write or a hand-built request from the builder.
+ */
+check("money only through lib/moneyApi: no note or ledger written directly, no route called by URL", () => {
+  for (const word of ["/api/clinical/procedures", "/api/finance/ledger"]) {
+    assert.ok(!all.includes(word), `plan-v2 must not call ${word} itself`);
   }
+  assert.ok(!/(addDoc|setDoc|updateDoc|deleteDoc|writeBatch)\(\s*getClinic(Collection|Doc)\("(clinical_notes|ledger)"/.test(all), "no clinical note or ledger row written from the browser");
   assert.ok(!/addDoc\(getClinicCollection\("clinical_notes"\)/.test(all), "no clinical note is created");
+  const b = src(`${dir}/PlanBuilder.tsx`);
+  for (const fn of ["chargePlanJob(", "continuePlanJob(", "setProcedureStatus(", "deleteProcedure(", "createPayment("]) assert.ok(b.includes(fn), fn);
 });
 
 check("look: yellow is a fill only; the filter chip is the yellow pill", () => {
