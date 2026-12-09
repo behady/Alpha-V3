@@ -68,6 +68,7 @@ function idToken(uid: string): string {
 const { adminDb } = await import("../src/lib/firebaseAdmin");
 const clinical = await import("../src/app/api/clinical/procedures/route");
 const ledgerRoute = await import("../src/app/api/finance/ledger/route");
+const { discountRequestTestHooks } = await import("../src/lib/server/discountRequests");
 
 const db = adminDb();
 const clinic = db.collection("clinics").doc(CLINIC);
@@ -289,6 +290,21 @@ console.log("old over-limit rows: description-only and reason-only edits stay un
     status: "Completed", date: "2026-10-01", discountMode: "percent", discountValue: 40, discountReason: "Staff",
   });
   check("clinical reason-only edit of a 40% row: 200, no request, 40% kept", clinicalReason.status === 200 && !clinicalReason.json.discountRequested && (await row("OLD5")).discountAmount === 400, clinicalReason.json);
+}
+
+console.log("review D: a request that fails to write never fails the save");
+{
+  const before = (await requests()).length;
+  discountRequestTestHooks.failNext = true;
+  const made = await createTreatment(DESK, { discountMode: "percent", discountValue: 30, discountReason: "Promotion" });
+  check("clinical: the save still answers 200, flagged as not requested", made.status === 200 && made.json.discountRequested === false && made.json.discountRequestFailed === true, made.json);
+  check("clinical: the charge saved once, at full price", (await row(made.json.ledgerId)).cost === 1000 && (await requests()).length === before, made.json);
+
+  await seedOldTreatment("D1", { percent: 10, reason: "Promotion" });
+  discountRequestTestHooks.failNext = true;
+  const viaLedger = await ledgerUpdate(DESK, "D1", { listPrice: 1000, discountMode: "percent", discountPercent: 40, discountReason: "Promotion" });
+  check("ledger: the save still answers 200, flagged as not requested", viaLedger.status === 200 && viaLedger.json.discountRequested === false && viaLedger.json.discountRequestFailed === true, viaLedger.json);
+  check("ledger: the row keeps its 10%, no request written", (await row("D1")).cost === 900 && (await requests()).length === before);
 }
 
 console.log("insurance approval rows stay locked");

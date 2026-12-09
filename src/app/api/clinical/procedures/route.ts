@@ -25,7 +25,7 @@ import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/li
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { computeProcedurePricing, type PricedService } from "@/lib/procedurePricing";
 import { allowedDiscount, discountDecision, effectiveDiscountPercent } from "@/lib/discountMath";
-import { actorDiscountLimit, openDiscountRequest, rowFigures } from "@/lib/server/discountRequests";
+import { actorDiscountLimit, openDiscountRequestSafely, rowFigures, type RequestOutcome } from "@/lib/server/discountRequests";
 import {
   DISCOUNTS_DOC,
   PRICE_LISTS_DOC,
@@ -328,12 +328,12 @@ function refuseUnbillableRequest(p: Priced, addToLedger: boolean) {
 async function requestAskedDiscount(args: {
   clinicId: string; actor: Actor; p: Priced; ledgerId: string | null; noteId: string;
   patientId: string; patientName: string | null; branchId?: string | null;
-}): Promise<{ discountRequested?: true; discountRequestId?: string }> {
+}): Promise<RequestOutcome | Record<string, never>> {
   const { p } = args;
   if (!p.asked || !args.ledgerId) return {};
   const a = p.asked.pricing;
   const mode = a.discountMode === "fixed" ? "fixed" : "percent";
-  const id = await openDiscountRequest(args.clinicId, {
+  return openDiscountRequestSafely(args.clinicId, {
     ledgerId: args.ledgerId,
     clinicalNoteId: args.noteId,
     patientId: args.patientId,
@@ -349,7 +349,6 @@ async function requestAskedDiscount(args: {
     branchId: args.branchId ?? null,
     rowAtRequest: rowFigures({ listPrice: p.pricing.listPrice, discountAmount: p.pricing.discountAmount, cost: p.pricing.cost }),
   });
-  return { discountRequested: true, discountRequestId: id };
 }
 
 /**

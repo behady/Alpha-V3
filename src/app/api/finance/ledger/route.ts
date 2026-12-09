@@ -49,7 +49,7 @@ import { recordLedgerAudit, recordLedgerAuditBatch, recordMoneyChange } from "@/
 import { recalcCommissionFromPayment } from "@/lib/ledgerCommission";
 import { allowedDiscount } from "@/lib/discountMath";
 import { DiscountRefusedError, differsFromStored, procedureDiscountEdit, type AskedDiscount } from "@/lib/procedureDiscountEdit";
-import { actorDiscountLimit, openDiscountRequest, rowFigures } from "@/lib/server/discountRequests";
+import { actorDiscountLimit, openDiscountRequestSafely, rowFigures } from "@/lib/server/discountRequests";
 import { afterLedgerCreate, afterLedgerDelete, afterLedgerUpdate } from "@/lib/alerts/moneyAlerts";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { PAST_DAY_LOCKED, PAST_DAY_LOCKED_MESSAGE, refusesPastPayment, refusesPastPaymentEdit } from "@/lib/pastDayLock";
@@ -1031,8 +1031,8 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
   });
   // Above the saving person's limit (W7): the row kept its previous discount; the asked one
   // becomes a request to the Owner and Admins instead of a refusal.
-  const discountRequestId = result.requested
-    ? await openDiscountRequest(clinicId, {
+  const asked = result.requested
+    ? await openDiscountRequestSafely(clinicId, {
         ledgerId: id,
         clinicalNoteId: typeof result.before.clinicalNoteId === "string" ? result.before.clinicalNoteId : null,
         patientId: String(result.before.patientId || ""),
@@ -1048,8 +1048,7 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
         branchId: typeof result.before.branchId === "string" ? result.before.branchId : null,
         rowAtRequest: rowFigures({ ...result.before, ...result.update }),
       })
-    : null;
-  const asked = discountRequestId ? { discountRequested: true as const, discountRequestId } : {};
+    : {};
   if (result.unchanged) return NextResponse.json({ ok: true, id, ...asked });
 
   await recordMoneyChange({

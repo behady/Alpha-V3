@@ -19,6 +19,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
+import { reportServerError } from "@/lib/server/reportError";
 
 export const DISCOUNT_REQUESTS = "discount_requests";
 
@@ -112,6 +113,10 @@ export function describeAskedDiscount(discount: { mode: string; value: number })
  * fails the save.
  */
 export async function openDiscountRequest(clinicId: string, fields: DiscountRequestFields): Promise<string> {
+  if (discountRequestTestHooks.failNext) {
+    discountRequestTestHooks.failNext = false;
+    throw new Error("discount request write failed (test)");
+  }
   const col = adminClinicCollection(clinicId, DISCOUNT_REQUESTS);
   const ref = col.doc();
   await adminDb().runTransaction(async (tx) => {
@@ -132,6 +137,25 @@ export async function openDiscountRequest(clinicId: string, fields: DiscountRequ
     ).then(() => undefined, (e) => console.warn("discountRequested failed:", e)),
   );
   return ref.id;
+}
+
+/** Tests only: make the next request write fail, to prove the save still answers. */
+export const discountRequestTestHooks = { failNext: false };
+
+export type RequestOutcome = { discountRequested: boolean; discountRequestId?: string; discountRequestFailed?: true };
+
+/**
+ * The request is written after the save has committed. If writing it fails, the save still
+ * answers 200 — a 500 here would make the person save again and, on screens that send no request
+ * key, charge the treatment twice. The failure is reported and flagged in the answer instead.
+ */
+export async function openDiscountRequestSafely(clinicId: string, fields: DiscountRequestFields): Promise<RequestOutcome> {
+  try {
+    return { discountRequested: true, discountRequestId: await openDiscountRequest(clinicId, fields) };
+  } catch (error) {
+    reportServerError("discount request write failed", error, { clinicId, ledgerId: fields.ledgerId });
+    return { discountRequested: false, discountRequestFailed: true };
+  }
 }
 
 /** The asker hears the answer: approved or declined. Never fails the decision. */
