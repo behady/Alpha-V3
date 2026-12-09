@@ -25,6 +25,7 @@
  * The national ID number printed on the paper is never asked for and never stored.
  */
 import { parseMoney, type Check, type MetlifeExtraction, type MetlifeHeader, type MetlifeLine } from "./metlife";
+import { liftModelAnswer } from "./modelAnswer";
 
 export const NEXTCARE_FORMAT = "nextcare";
 
@@ -387,7 +388,7 @@ function repairSwappedLine(
  * and the server, which post and re-read the shared shape, never go through this mapping twice.
  */
 export function fromNextcareModel(raw: unknown): Record<string, unknown> {
-  const root = isRecord(raw) ? raw : {};
+  const root = liftModelAnswer(raw);
   const h = isRecord(root.header) ? root.header : {};
   const rawLines = Array.isArray(root.lines) ? root.lines : [];
   const lines = rawLines.map((r) => {

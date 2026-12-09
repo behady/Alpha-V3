@@ -17,6 +17,8 @@
  * misread and the claim must not be saved until a person fixes it. Soft checks only warn.
  */
 
+import { liftModelAnswer } from "./modelAnswer";
+
 export const METLIFE_FORMAT = "metlife";
 
 /** Pre-Approval ID: `D` followed by seven digits. */
@@ -329,7 +331,7 @@ export function isTotalRow(l: MetlifeLine): boolean {
 
 /** Turns the model's JSON into a typed extraction. Tolerates anything: junk gives empty strings, nulls and no lines. */
 export function normalizeMetlife(raw: unknown): MetlifeExtraction {
-  const root = isRecord(raw) ? raw : {};
+  const root = liftModelAnswer(raw);
   const h = isRecord(root.header) ? root.header : {};
   const [policyNumber, employer] = splitDash(text(h.policyNumber));
   const [providerCode, physician] = splitDash(text(h.providerCode));

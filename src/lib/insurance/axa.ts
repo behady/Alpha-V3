@@ -26,6 +26,7 @@
  */
 import { parseMoney, type Check, type MetlifeExtraction, type MetlifeHeader, type MetlifeLine } from "./metlife";
 import { isFdiTooth, lineTeethFields, quadrantTeeth } from "./nextcare";
+import { liftModelAnswer } from "./modelAnswer";
 
 export const AXA_FORMAT = "axa";
 
@@ -245,7 +246,7 @@ function cleanTeeth(v: unknown): string[] {
  * through this mapping twice.
  */
 export function fromAxaModel(raw: unknown): Record<string, unknown> {
-  const root = isRecord(raw) ? raw : {};
+  const root = liftModelAnswer(raw);
   const h = isRecord(root.header) ? root.header : {};
   const rawLines = Array.isArray(root.lines) ? root.lines : [];
   const copay = parsePercent(h.copayPercent) ?? 0;
