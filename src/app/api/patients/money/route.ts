@@ -5,6 +5,9 @@ import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { seesPatientMoney } from "@/lib/permissions";
 import { patientMoneyTotals, type LedgerRowLike } from "@/lib/patientMoneyTotals";
 import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
+import { orthoAnswer, patientOrthoSummaries } from "@/lib/ortho/patientSummary";
+import { patientOrthoCases } from "@/lib/ortho/patientOrthoServer";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 
 /**
  * One patient's money for the dentist phone app (W8, "See patient money"): the Money tab's three
@@ -13,7 +16,12 @@ import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
  *
  *   GET /api/patients/money?clinicId=<id>&patientId=<id>
  *   → { ok: true, totals: { cost, paid, awaitingInsurer, balance },
- *       rows: [{ id, type: "procedure" | "payment", date, description, cost?, paid?, doctorName?, payerName? }] }
+ *       rows: [{ id, type: "procedure" | "payment", date, description, cost?, paid?, doctorName?, payerName? }],
+ *       ortho?: [{ status, doctorName?, startDate, total, paid, remaining, nextDue?, late?, lastPayment? }] }
+ *
+ * `ortho` is there only when the clinic has the ortho add-on on and the patient has a case (active
+ * first). It is a separate block: never inside `totals`, and its `remaining` is a monthly plan, not
+ * a debt; only `late` is owed now. With the add-on off, `ortho_plans` is not read at all.
  *
  * Rows newest first, as the Money tab sorts them (date, then the time the row was written).
  *
@@ -55,10 +63,15 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, reason: "notFound" }, { status: 404 });
     }
 
-    const snap = await adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).get();
+    const [snap, orthoCases] = await Promise.all([
+      adminClinicCollection(clinicId, "ledger").where("patientId", "==", patientId).get(),
+      patientOrthoCases(clinicId, patientId),
+    ]);
+    const allRows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as Row);
     // Ortho case payments are not part of the patient's normal account: the Money tab leaves them
     // out (they live on the Ortho tab), so the app's rows and totals leave them out too.
-    const data: Row[] = withoutOrthoRows(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as Row));
+    const data: Row[] = withoutOrthoRows(allRows);
+    const ortho = orthoCases.length > 0 ? patientOrthoSummaries(orthoCases, allRows, ymdInTimeZone(clinicTimeZone())).map(orthoAnswer) : [];
     data.sort((a, b) => {
       const dA = str(a.date);
       const dB = str(b.date);
@@ -85,7 +98,7 @@ export async function GET(request: Request) {
         };
       });
 
-    return NextResponse.json({ ok: true, totals, rows });
+    return NextResponse.json({ ok: true, totals, rows, ...(ortho.length > 0 ? { ortho } : {}) });
   } catch (e: unknown) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Failed" }, { status: 500 });
   }
