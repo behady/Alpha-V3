@@ -2,7 +2,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { buildPaymentRow } from "@/lib/ledgerWrite";
-import { placeNewRow, readCloseDaySettings, sentDateOf } from "@/lib/dayCloseServer";
+import { DAY_CLOSED_MESSAGE } from "@/lib/dayClose";
+import { cashChangeOnClosedDay, placeNewRow, readCloseDaySettings, sentDateOf } from "@/lib/dayCloseServer";
 import { logAiAction } from "@/lib/serverLogger";
 import { syncDailyPayFor, touchedByRows } from "@/lib/server/dailyPaySync";
 import { sendWhatsApp } from "@/lib/whatsapp";
@@ -925,6 +926,12 @@ export async function resolvePendingAiAction(args: {
   if (!before.exists) {
     await markStale();
     return { ok: false, error: "That record no longer exists." };
+  }
+
+  // Close the day (only while the clinic's switch is on): a cash row on a closed day is deleted
+  // only by the Owner. Asked here, at approval, because the day may have closed since staging.
+  if (collection === "ledger" && (await cashChangeOnClosedDay({ clinicId, actor: { role: String(userRole || "") }, rows: [{ row: before.data() || {} }] }))) {
+    return { ok: false, error: DAY_CLOSED_MESSAGE };
   }
 
   // Same snapshot-then-delete the inline path used, so a deletion stays recoverable.

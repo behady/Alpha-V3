@@ -3,10 +3,10 @@ import { requireStaffPermission, requireStaffUser } from "@/lib/apiStaffAuth";
 import { resolveUserClinicId } from "@/lib/adminClinicDb";
 import { assertBranchAllowed } from "@/lib/server/branchAccess";
 import { isOwnerRole } from "@/lib/permissions";
-import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
-import { cashSummary, moneyDay } from "@/lib/dayClose";
+import { cashSummary } from "@/lib/dayClose";
 import {
   closeDay,
+  moneyTodayFor,
   readCloseDaySettings,
   readClosure,
   readDayRows,
@@ -84,8 +84,7 @@ export async function POST(request: Request) {
   const settings = await readCloseDaySettings(clinicId);
 
   // The day the screen means: the money day while the switch is on, plain clinic today otherwise.
-  const tz = clinicTimeZone();
-  const defaultDay = settings.enabled ? moneyDay(new Date(), tz, settings.closingTime) : ymdInTimeZone(tz);
+  const defaultDay = moneyTodayFor(settings);
   const sentDate = typeof body.date === "string" ? body.date.trim() : "";
   if (sentDate && !DATE_RE.test(sentDate)) return refuse(400, "bad-date");
   const date = sentDate || defaultDay;
@@ -97,7 +96,7 @@ export async function POST(request: Request) {
   try {
     switch (action) {
       case "status": {
-        const [closure, rows] = await Promise.all([readClosure(clinicId, date, branchId), readDayRows(clinicId, date, branchId)]);
+        const [closure, rows] = await Promise.all([readClosure(clinicId, date, branchId), readDayRows(clinicId, date, branchId, branch.branches)]);
         return NextResponse.json({
           ok: true,
           enabled: settings.enabled,
@@ -120,6 +119,9 @@ export async function POST(request: Request) {
             countedCash: body.countedCash,
             reason: body.reason,
             notes: body.notes,
+            // The should-be the counter screen showed; another one now means "count again".
+            expectedCash: body.expectedCash,
+            branches: branch.branches,
             actor,
           }),
         );

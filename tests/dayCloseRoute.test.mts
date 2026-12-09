@@ -86,7 +86,12 @@ const { RECEIPT_CATEGORY_IDS } = await import("../src/lib/receiptScan");
 const claimsRoute = await import("../src/app/api/insurance/claims/route");
 const stockRoute = await import("../src/app/api/stock/route");
 const settlementsRoute = await import("../src/app/api/staff/settlements/route");
-const { createPendingPayment, resolvePendingAiAction } = await import("../src/lib/aiPendingActions");
+const { createPendingAiDelete, createPendingPayment, resolvePendingAiAction } = await import("../src/lib/aiPendingActions");
+const recordsDeleteRoute = await import("../src/app/api/records/delete/route");
+const recordsRestoreRoute = await import("../src/app/api/records/restore/route");
+const appointmentDeleteRoute = await import("../src/app/api/appointments/delete/route");
+const { binCollection, liveEntryId } = await import("../src/lib/server/recycleBinStore");
+const { PAST_DAY_LOCKED_MESSAGE } = await import("../src/lib/pastDayLock");
 const { SAMPLE_RAW } = await import("./fixtures/insuranceMetlife.fixture");
 
 const db = adminDb();
@@ -126,6 +131,8 @@ type Reply = {
   ledgerId?: string | null;
   claimId?: string;
   payments?: string[];
+  alertSent?: boolean;
+  deleted?: number;
 };
 type Row = Record<string, unknown>;
 async function post(handler: (req: Request) => Promise<Response>, path: string, uid: string, body: Body) {
@@ -656,6 +663,167 @@ console.log("with the switch off, every other cash writer behaves as before");
   check("with no movedFromClosedDay field", shareRow !== undefined && !("movedFromClosedDay" in shareRow), shareRow);
   check("and the answer is the old shape", share.json.date === undefined && share.json.movedFromClosedDay === undefined, share.json);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Final-review fixes: the count against what the screen showed, the alert that went out, money
+// written with no branch, the past-day lock on a late-night clinic, and the side doors.
+// ---------------------------------------------------------------------------------------------
+
+const switchOn = (closingTime = "00:00") => call(OWNER, { action: "save-settings", enabled: true, closingTime });
+const switchOff = () => call(OWNER, { action: "save-settings", enabled: false });
+
+console.log("the count against the should-be the screen showed");
+{
+  const on = await switchOn();
+  check("the Owner turns the switch on", on.status === 200 && on.json.enabled === true, on);
+  const D = "2026-11-26";
+  await ledger.doc("nc1").set({ type: "payment", paid: 100, amount: 100, method: "Cash", date: D, branchId: "b2" });
+  const shown = await status(DESK, { branchId: "b2", date: D });
+  check("the counter screen shows should-be 100", shown.json.summary?.expectedCash === 100, shown.json.summary);
+  await ledger.doc("nc2").set({ type: "payment", paid: 50, amount: 50, method: "Cash", date: D, branchId: "b2" });
+  const moved = await close(DESK, { branchId: "b2", date: D, countedCash: 100, expectedCash: 100 });
+  check("a payment came in while counting: 409 numbers-changed", moved.status === 409 && moved.json.error === "numbers-changed", moved);
+  check("and nothing was written", !(await clinic.collection("day_closures").doc(`${D}_b2`).get()).exists);
+  const again = await close(DESK, { branchId: "b2", date: D, countedCash: 150, expectedCash: 150 });
+  check("counted again against 150: 200", again.status === 200 && again.json.closure?.expectedCash === 150, again);
+  check("the Owner's summary went out: alertSent true", again.json.alertSent === true, again.json);
+
+  await clinic.collection("settings").doc("clinic_info").set({ alertPreferences: { events: { dayClosed: { bell: false, push: false, whatsapp: false } } } });
+  const quiet = await close(DESK, { branchId: "b2", date: "2026-11-27", countedCash: 0, expectedCash: 0 });
+  check("with the day-closed alert switched off the close is a 200", quiet.status === 200, quiet);
+  check("and alertSent is false: no 'summary sent' claim", quiet.json.alertSent === false, quiet.json);
+  await clinic.collection("settings").doc("clinic_info").delete();
+}
+
+console.log("money written with no branch is the first branch's drawer");
+{
+  const D = "2026-11-25";
+  await ledger.doc("nb1").set({ type: "payment", paid: 70, amount: 70, method: "Cash", date: D });
+  await ledger.doc("nb2").set({ type: "payment", paid: 30, amount: 30, method: "Cash", date: D, branchId: "b2" });
+  const b1 = await status(DESK, { branchId: "b1", date: D });
+  check("b1 (the first branch) counts the branchless 70", b1.json.summary?.expectedCash === 70, b1.json.summary);
+  const b2 = await status(DESK, { branchId: "b2", date: D });
+  check("b2 counts only its own 30", b2.json.summary?.expectedCash === 30, b2.json.summary);
+  const closed = await close(OWNER, { branchId: "b1", date: D, countedCash: 70, expectedCash: 70 });
+  check("b1 closes on 2026-11-25 (200)", closed.status === 200, closed);
+  const edit = await money(ADMIN, { action: "update", id: "nb1", patch: { paid: 80 } });
+  check("an Admin editing the branchless row on closed b1 is a 403", edit.status === 403 && edit.json.error === DAY_CLOSED_MESSAGE, edit);
+  check("the row is unchanged", (await rowOf("nb1"))?.paid === 70);
+  const b2Edit = await money(DESK, { action: "update", id: "nb2", patch: { paid: 35 } });
+  check("b2's row on the same day (b2 open) is still editable (200)", b2Edit.status === 200, b2Edit);
+
+  await clinic.collection("stock_drawers").doc("dr1").set({ code: "A1", name: "Drawer A1" });
+  await clinic.collection("stock_items").doc("it1").set({ nameEn: "Gloves", shape: "box", unit: "box" });
+  await clinic.collection("stock_variants").doc("v1").set({ itemId: "it1", brand: "Glove Co", product: "Gloves M", spec: "", isGeneric: false });
+  const got = await send(stockRoute.POST, "POST", "/api/stock", OWNER, { action: "receive-delivery", date: D, supplier: "Supplier", lines: [{ variantId: "v1", drawerId: "dr1", qty: 1, price: 40 }] });
+  const gotRow = await rowOf(got.json.ledgerId ?? undefined);
+  check("a delivery (no branch) in a clinic with branches is a 200", got.status === 200, got);
+  check("its expense moves off b1's closed 2026-11-25 to 2026-11-26", gotRow?.date === "2026-11-26" && gotRow?.movedFromClosedDay === D, gotRow);
+
+  const staged = await createPendingPayment({ clinicId: CLINIC, patientId: "pat-b1", amount: 60, description: "No branch", date: D, userId: OWNER, userName: "Owner Tester", userRole: "Owner" });
+  const done = staged.ok ? await resolvePendingAiAction({ clinicId: CLINIC, actionId: staged.preview.id, decision: "approve", userId: OWNER, userName: "Owner Tester", userRole: "Owner" }) : null;
+  const aiRow = done?.ok && done.status === "approved" ? await rowOf(done.documentId) : undefined;
+  check("an assistant payment with no branch moves off b1's closed day too", aiRow?.date === "2026-11-26" && aiRow?.movedFromClosedDay === D && !("branchId" in (aiRow ?? {})), [staged, done, aiRow]);
+}
+
+console.log("the past-day lock on a late-night clinic (closing 02:00)");
+{
+  await clinic.collection("settings").doc("discounts").set({ lockPastPaymentsNonAdmin: true });
+  const on = await switchOn("02:00");
+  check("the Owner turns the switch on, closing at 02:00", on.status === 200 && on.json.closingTime === "02:00", on);
+  check("b2 is open on 2026-12-09", (await isDayClosed(CLINIC, DAY, "b2")) === false);
+  let restore = setClock("2026-12-09T23:10:00Z");
+  let paidId: string | undefined;
+  try {
+    const p = await pay(DESK, { patientId: "pat-b2", branchId: "b2" });
+    paidId = p.json.id;
+    check("a payment at 01:10 is stored on last night's 2026-12-09", p.status === 200 && (await rowOf(paidId))?.date === DAY, [p, await rowOf(paidId)]);
+  } finally {
+    restore();
+  }
+  restore = setClock("2026-12-09T23:20:00Z");
+  try {
+    const fix = await money(DESK, { action: "update", id: paidId, patch: { paid: 210 } });
+    check("the Receptionist corrects it at 01:20 with the lock on: 200", fix.status === 200 && (await rowOf(paidId))?.paid === 210, fix);
+    const dated = await pay(DESK, { patientId: "pat-b2", branchId: "b2", date: DAY });
+    check("a payment sent dated 2026-12-09 at 01:20: 200, on 2026-12-09", dated.status === 200 && (await rowOf(dated.json.id))?.date === DAY, dated);
+
+    const off = await switchOff();
+    check("the Owner switches Close the day off", off.status === 200 && off.json.enabled === false, off);
+    const offFix = await money(DESK, { action: "update", id: paidId, patch: { paid: 220 } });
+    check("switch off: the same correction is refused by the lock, as before (403)", offFix.status === 403 && offFix.json.error === PAST_DAY_LOCKED_MESSAGE, offFix);
+    const offDated = await pay(DESK, { patientId: "pat-b2", branchId: "b2", date: DAY });
+    check("switch off: a payment dated 2026-12-09 at 01:20 is refused, as before (403)", offDated.status === 403 && offDated.json.error === PAST_DAY_LOCKED_MESSAGE, offDated);
+  } finally {
+    restore();
+  }
+  await clinic.collection("settings").doc("discounts").delete();
+}
+
+const binDelete = (uid: string, patientId: string) =>
+  send(recordsDeleteRoute.POST, "POST", "/api/records/delete", uid, { items: [{ collection: "patients", documentId: patientId }], acknowledgeOrphans: true });
+const binRestore = (uid: string, patientId: string) =>
+  send(recordsRestoreRoute.POST, "POST", "/api/records/restore", uid, { entryId: liveEntryId(CLINIC, "patients", patientId) });
+const deleteVisit = (uid: string, appointmentId: string, servicesAction: "delete" | "keep") =>
+  send(appointmentDeleteRoute.POST, "POST", "/api/appointments/delete", uid, { appointmentId, servicesAction });
+const exists = async (collection: string, id: string) => (await clinic.collection(collection).doc(id).get()).exists;
+
+console.log("the side doors on a closed day");
+const SIDE = "2026-11-28";
+let aiDeleteId = "";
+{
+  const on = await switchOn();
+  check("the Owner turns the switch on, closing at 00:00", on.status === 200 && on.json.closingTime === "00:00", on);
+  await clinic.collection("patients").doc("pat-side").set({ name: "Side Door Patient", branchId: "b1" });
+  await ledger.doc("side-pay").set({ type: "payment", paid: 90, amount: 90, method: "Cash", date: SIDE, branchId: "b1", patientId: "pat-side" });
+  await clinic.collection("patients").doc("pat-appt").set({ name: "Visit Patient", branchId: "b1" });
+  await clinic.collection("appointments").doc("appt-side").set({ patientId: "pat-appt", patientName: "Visit Patient", date: SIDE, branchId: "b1" });
+  await ledger.doc("appt-pay").set({ type: "payment", paid: 40, amount: 40, method: "Cash", date: SIDE, branchId: "b1", patientId: "pat-appt", appointmentId: "appt-side" });
+  await clinic.collection("appointments").doc("appt-keep").set({ patientId: "pat-appt", patientName: "Visit Patient", date: SIDE, branchId: "b1" });
+  await ledger.doc("keep-pay").set({ type: "payment", paid: 25, amount: 25, method: "Cash", date: SIDE, branchId: "b1", patientId: "pat-appt", appointmentId: "appt-keep" });
+  const closed = await close(OWNER, { branchId: "b1", date: SIDE, countedCash: 155, expectedCash: 155 });
+  check("b1 closes on 2026-11-28 (200)", closed.status === 200, closed);
+
+  const adminBin = await binDelete(ADMIN, "pat-side");
+  check("an Admin binning a patient whose payment sits on the closed day: 403", adminBin.status === 403 && adminBin.json.error === DAY_CLOSED_MESSAGE && adminBin.json.reason === "DAY_CLOSED", adminBin);
+  check("the patient and the payment are still there", (await exists("patients", "pat-side")) && (await exists("ledger", "side-pay")));
+  const ownerBin = await binDelete(OWNER, "pat-side");
+  check("the Owner may (200)", ownerBin.status === 200 && ownerBin.json.deleted === 1, ownerBin);
+  check("the payment went with the patient", !(await exists("ledger", "side-pay")));
+  const adminBack = await binRestore(ADMIN, "pat-side");
+  check("an Admin restoring it puts money back on a closed day: 403", adminBack.status === 403 && adminBack.json.error === DAY_CLOSED_MESSAGE, adminBack);
+  check("nothing came back", !(await exists("patients", "pat-side")) && !(await exists("ledger", "side-pay")));
+  const ownerBack = await binRestore(OWNER, "pat-side");
+  check("the Owner restoring it: 200, the payment is back on 2026-11-28", ownerBack.status === 200 && (await rowOf("side-pay"))?.date === SIDE, ownerBack);
+
+  const adminVisit = await deleteVisit(ADMIN, "appt-side", "delete");
+  check("an Admin deleting a visit with its services, a payment on the closed day: 403", adminVisit.status === 403 && adminVisit.json.error === DAY_CLOSED_MESSAGE, adminVisit);
+  check("the visit and its payment are still there", (await exists("appointments", "appt-side")) && (await exists("ledger", "appt-pay")));
+  const keep = await deleteVisit(ADMIN, "appt-keep", "keep");
+  check("deleting a visit but keeping its services changes no money: 200", keep.status === 200 && (await exists("ledger", "keep-pay")), keep);
+
+  const staged = await createPendingAiDelete({ clinicId: CLINIC, collection: "ledger", documentId: "side-pay", userId: ADMIN, userName: "Admin Tester", userRole: "Admin" });
+  aiDeleteId = staged?.id ?? "";
+  const aiDel = await resolvePendingAiAction({ clinicId: CLINIC, actionId: aiDeleteId, decision: "approve", userId: ADMIN, userName: "Admin Tester", userRole: "Admin" });
+  check("an Admin approving the assistant's delete of a closed-day payment is refused", aiDel.ok === false && "error" in aiDel && aiDel.error === DAY_CLOSED_MESSAGE, aiDel);
+  check("the payment is still there", await exists("ledger", "side-pay"));
+}
+
+console.log("the side doors with the switch off behave as before");
+{
+  const off = await switchOff();
+  check("the Owner switches it off", off.status === 200 && off.json.enabled === false, off);
+  const adminBin = await binDelete(ADMIN, "pat-side");
+  check("an Admin bins the patient and the closed-day payment (200)", adminBin.status === 200 && adminBin.json.deleted === 1 && !(await exists("ledger", "side-pay")), adminBin);
+  const adminBack = await binRestore(ADMIN, "pat-side");
+  check("and restores them (200)", adminBack.status === 200 && (await exists("ledger", "side-pay")), adminBack);
+  const adminVisit = await deleteVisit(ADMIN, "appt-side", "delete");
+  check("an Admin deletes the visit with its services (200)", adminVisit.status === 200 && !(await exists("ledger", "appt-pay")), adminVisit);
+  const aiDel = await resolvePendingAiAction({ clinicId: CLINIC, actionId: aiDeleteId, decision: "approve", userId: ADMIN, userName: "Admin Tester", userRole: "Admin" });
+  check("the assistant's delete goes through", aiDel.ok === true && !(await exists("ledger", "side-pay")), aiDel);
+}
+
+for (const entry of (await binCollection().where("clinicId", "==", CLINIC).get()).docs) await db.recursiveDelete(entry.ref);
 
 await db.recursiveDelete(clinic);
 await db.recursiveDelete(otherClinic);

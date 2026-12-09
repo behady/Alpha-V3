@@ -64,8 +64,13 @@ const on = { locked: true, today };
 // --- 4. Wiring: the route asks before it writes -----------------------------------------------------
 {
   const route = readFileSync(new URL("../src/app/api/finance/ledger/route.ts", import.meta.url), "utf8");
-  eq(/const sentDate = [^\n]+body\.date[^\n]+: "";/.test(route) && /refusesPastPayment\(\{ locked, role: actor\.role, today: clinicToday\(\), date: sentDate \}\)/.test(route), true,
+  eq(/const sentDate = [^\n]+body\.date[^\n]+: "";/.test(route) && /refusesPastPayment\(\{ locked, role: actor\.role, today: lockToday, date: lockDate \}\)/.test(route), true,
     "create-payment checks only a date the screen sent, never the route's UTC default");
+  eq(/const lockToday = closeDay\.enabled \? moneyTodayFor\(closeDay\) : clinicToday\(\);/.test(route)
+    && /const lockDate = closeDay\.enabled && sentDate \? newRowDay\([^\n]+\) : sentDate;/.test(route), true,
+    "Close the day off: today is the clinic's day and the date is the one sent, as before; on: the money day");
+  eq(/const today = closeDay\.enabled \? moneyTodayFor\(closeDay\) : clinicToday\(\);/.test(route), true,
+    "update: the same today, the money day only while Close the day is on");
   eq(/const clinicToday = \(\) => ymdInTimeZone\(clinicTimeZone\(\)\);/.test(route), true, "today is the clinic's day, not UTC");
   eq(/if \(type === "payment" && refusesPastPaymentEdit\(\{ locked: pastDayLocked, role: actor\.role, today, before, patch: update \}\)\) \{\s+throw new Error\(PAST_DAY_LOCKED\);/.test(route), true,
     "update checks inside the transaction, against the stored row");

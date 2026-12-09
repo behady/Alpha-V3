@@ -16,6 +16,8 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { assertBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
 import { syncDailyPayFor, touchedByRows } from "@/lib/server/dailyPaySync";
+import { DAY_CLOSED_MESSAGE, isDrawerRow } from "@/lib/dayClose";
+import { cashChangeOnClosedDay, placeNewRow, readCloseDaySettings, sentDateOf } from "@/lib/dayCloseServer";
 import { SCREEN_MAP } from "@/lib/screenMap";
 import { logAiAction } from "@/lib/serverLogger";
 import { logAiCreditUsage, createUsageMeter } from "@/lib/aiCreditLog";
@@ -46,7 +48,7 @@ import { resolveBriefingAccess } from "@/lib/automation/briefing/build";
 import { buildProductionSection } from "@/lib/automation/briefing/money";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { suggestSlots } from "@/lib/automation/slotSuggestions";
-import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
+import { holdsPermission, isFullAccessRole, isOwnerRole } from "@/lib/permissions";
 import { readDenial, seesMoney, withoutPayFields } from "@/lib/sara/readPolicy";
 import { CEILING_MESSAGE, DEEP_LIMITS, DEEP_SEARCH_CREDITS, NORMAL_LIMITS, ReadBudget, rowsFor, slimDoc } from "@/lib/sara/readBudget";
 import { RESCUE_INSTRUCTION, needsRescue, noAnswerText, outcomeOf, withoutEmptyTurns } from "@/lib/sara/turnOutcome";
@@ -1611,6 +1613,16 @@ ${replyLanguage}`;
                  continue;
                }
                if (check.branchId) branchStamp = { branchId: check.branchId };
+               // Close the day (only while the clinic's switch is on): a payment, income or expense
+               // lands on the money day, and a closed day sends it on to the next open one.
+               if (isDrawerRow(data)) {
+                 const closeDay = await readCloseDaySettings(clinicId);
+                 if (closeDay.enabled) {
+                   const placed = await placeNewRow(clinicId, closeDay, sentDateOf(data.date), check.branchId);
+                   data.date = placed.date;
+                   if (placed.movedFromClosedDay) data.movedFromClosedDay = placed.movedFromClosedDay;
+                 }
+               }
              }
 
              const newRef = adminClinicCollection(clinicId, col).doc();
@@ -1631,7 +1643,13 @@ ${replyLanguage}`;
              // A payment for a paid-daily dentist moves their automatic day's share.
              if (col === "ledger") await syncDailyPayFor(clinicId, touchedByRows(data));
 
-             toolResult = { success: true, message: `Created document ${newRef.id}`, id: newRef.id };
+             toolResult = {
+               success: true,
+               message: data.movedFromClosedDay
+                 ? `Created document ${newRef.id} on ${data.date}: ${data.movedFromClosedDay} was already closed, so it was saved on the next open day. Tell the user.`
+                 : `Created document ${newRef.id}`,
+               id: newRef.id,
+             };
 
           } else if (call.name === "db_update") {
              const col = (call.args as any).collection;
@@ -1664,6 +1682,18 @@ ${replyLanguage}`;
                  functionResponse: { name: call.name, response: { success: false, error: `No document ${id} in ledger.` } },
                });
                continue;
+             }
+             // Close the day (only while the clinic's switch is on): a cash row on a closed day, or
+             // one moved onto it, is changed only by the Owner.
+             if (col === "ledger") {
+               const prior = priorSnap.data() || {};
+               const touched = [{ row: prior, newDate: data.date }, { row: { ...prior, ...data } }];
+               if (await cashChangeOnClosedDay({ clinicId, actor: { role: authz.role }, rows: touched })) {
+                 functionResponses.push({
+                   functionResponse: { name: call.name, response: { success: false, error: DAY_CLOSED_MESSAGE } },
+                 });
+                 continue;
+               }
              }
 
              await updateRef.set({
@@ -1699,6 +1729,18 @@ ${replyLanguage}`;
                    success: false,
                    error: "Only a Clinic Admin can delete records through the assistant.",
                 };
+             } else if (
+                col === "ledger" &&
+                !isOwnerRole(authz.role) &&
+                (await cashChangeOnClosedDay({
+                   clinicId,
+                   actor: { role: authz.role },
+                   rows: [{ row: (await adminClinicDoc(clinicId, col, id).get()).data() || {} }],
+                }))
+             ) {
+                // Close the day: an Admin may not delete a cash row on a closed day (only the Owner).
+                // Refused before a confirmation card is shown; the approval asks again.
+                toolResult = { success: false, error: DAY_CLOSED_MESSAGE };
              } else {
                 // Staged, not executed. The user confirms in a second request — see
                 // lib/aiPendingActions and /api/gemini/confirm-action.

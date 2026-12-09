@@ -113,16 +113,27 @@ function parseCount(v: unknown): number | null {
   return null;
 }
 
-/** May this count close the day: not already closed, a real count, and a reason for any difference. */
+/**
+ * May this count close the day: not already closed, counted against the should-be the server
+ * works out now, a real count, and a reason for any difference. `shownExpectedCash` is the
+ * should-be the counter screen showed; when it no longer matches, money came in or went out while
+ * the drawer was being counted, and the count must be done again ("numbers-changed").
+ */
 export function checkClose(input: {
   expectedCash: number;
   countedCash: unknown;
   reason: unknown;
   already: DayClosure | null;
+  shownExpectedCash?: unknown;
 }):
   | { ok: true; countedCash: number; difference: number; reason?: string }
-  | { ok: false; error: "already-closed" | "bad-count" | "reason-needed" } {
+  | { ok: false; error: "already-closed" | "numbers-changed" | "bad-count" | "reason-needed" } {
   if (input.already && input.already.status === "closed") return { ok: false, error: "already-closed" };
+  if (input.shownExpectedCash !== undefined && input.shownExpectedCash !== null) {
+    const sent = input.shownExpectedCash;
+    const shown = typeof sent === "number" ? sent : typeof sent === "string" && sent.trim() !== "" ? Number(sent.trim()) : Number.NaN;
+    if (!Number.isFinite(shown) || money(shown) !== money(input.expectedCash)) return { ok: false, error: "numbers-changed" };
+  }
   const parsed = parseCount(input.countedCash);
   if (parsed === null) return { ok: false, error: "bad-count" };
   const countedCash = money(parsed);
@@ -138,6 +149,41 @@ function shiftDay(date: string, days: number): string {
   const anchor = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   anchor.setUTCDate(anchor.getUTCDate() + days);
   return anchor.toISOString().slice(0, 10);
+}
+
+/** The calendar day before `date` (yyyy-mm-dd). */
+export function previousDay(date: string): string {
+  return shiftDay(date, -1);
+}
+
+/**
+ * The day the Close button is for: the latest money day still open. When the money day before
+ * today was never closed (the closing time passed, or the desk forgot), that day — the sheet stays
+ * on it; once it is closed, today's money day.
+ */
+export function dayToOffer(args: { moneyToday: string; previousClosed: boolean }): string {
+  return args.previousClosed ? args.moneyToday : previousDay(args.moneyToday);
+}
+
+/**
+ * The rows the drawer counts and a closed day protects from the side doors (the bin, a restore,
+ * an appointment's delete, the assistant): payments, income and expenses. A treatment charge is
+ * not money that moved.
+ */
+export function isDrawerRow(row: { type?: unknown } | null | undefined): boolean {
+  const type = row?.type;
+  return type === "payment" || type === "income" || type === "expense";
+}
+
+/**
+ * Whose drawer a row's money is in. A row stamped with a branch: that branch. A row written with
+ * none (an old row, a stock delivery, an assistant payment) in a clinic with branches: the first
+ * branch, the one every automatic money row falls back to (branchForAutomaticRow). A clinic with
+ * no branches: null, its one "main" drawer. The drawer count and the lock both ask this.
+ */
+export function drawerBranchOf(rowBranchId: unknown, branches: readonly { id: string }[]): string | null {
+  if (typeof rowBranchId === "string" && rowBranchId) return rowBranchId;
+  return branches[0]?.id ?? null;
 }
 
 /** A new row dated on a closed day goes to the next day, and says where it came from. */

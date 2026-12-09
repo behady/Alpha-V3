@@ -53,8 +53,8 @@ import { actorDiscountLimit, openDiscountRequestSafely, rowFigures } from "@/lib
 import { afterLedgerCreate, afterLedgerDelete, afterLedgerUpdate } from "@/lib/alerts/moneyAlerts";
 import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { PAST_DAY_LOCKED, PAST_DAY_LOCKED_MESSAGE, refusesPastPayment, refusesPastPaymentEdit } from "@/lib/pastDayLock";
-import { DAY_CLOSED } from "@/lib/dayClose";
-import { dayClosedRefusal, placeNewRow, readCloseDaySettings, sentDateOf, sitsOnClosedDay } from "@/lib/dayCloseServer";
+import { DAY_CLOSED, newRowDay } from "@/lib/dayClose";
+import { dayClosedRefusal, moneyTodayFor, placeNewRow, readCloseDaySettings, sentDateOf, sitsOnClosedDay } from "@/lib/dayCloseServer";
 import { isFullAccessRole } from "@/lib/permissions";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { INSURER_PAYMENT_METHOD, isApprovalRow, isCompanyRow } from "@/lib/ledgerInsurer";
@@ -192,9 +192,15 @@ async function createPayment(args: {
   // after midnight in Cairo is yesterday, and a payment taken then is not being backdated.
   // Kept inline (same rule as sentDateOf): tests/pastDayLock.test.mts reads this line.
   const sentDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : "";
-  if (sentDate && sentDate < clinicToday()) {
+  // Close the day, read once. Off: the lock's "today" is the clinic's calendar day, as always.
+  // On: it is the money day, and a sent date is judged where it will land (newRowDay), so a
+  // late-night clinic's 01:10 payment for last night is not "an earlier day".
+  const closeDay = await readCloseDaySettings(clinicId);
+  const lockToday = closeDay.enabled ? moneyTodayFor(closeDay) : clinicToday();
+  const lockDate = closeDay.enabled && sentDate ? newRowDay({ sentDate, calendarToday: clinicToday(), moneyToday: lockToday }) : sentDate;
+  if (sentDate && lockDate < lockToday) {
     const locked = await pastDayLockOn(clinicId, actor);
-    if (refusesPastPayment({ locked, role: actor.role, today: clinicToday(), date: sentDate })) return bad(PAST_DAY_LOCKED_MESSAGE, 403);
+    if (refusesPastPayment({ locked, role: actor.role, today: lockToday, date: lockDate })) return bad(PAST_DAY_LOCKED_MESSAGE, 403);
   }
 
   // The payment belongs to the branch on screen, even when the charge it settles was made at another.
@@ -207,7 +213,6 @@ async function createPayment(args: {
 
   // Close the day: off, the date above stands; on, the money day, and a closed day moves it on.
   let movedFromClosedDay: string | undefined;
-  const closeDay = await readCloseDaySettings(clinicId);
   if (closeDay.enabled) ({ date, movedFromClosedDay } = await placeNewRow(clinicId, closeDay, sentDate, branch.branchId));
   const moved = movedFromClosedDay ? { movedFromClosedDay } : {};
 
@@ -825,9 +830,11 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
   // Read before the transaction, which cannot read after it writes; only when the edit names a
   // date or an amount, the two things the lock is about.
   const pastDayLocked = patch.date !== undefined || patch.paid !== undefined ? await pastDayLockOn(clinicId, actor) : false;
-  const today = clinicToday();
-  // Close the day: read once; off, no closure is looked up below.
+  // Close the day: read once; off, no closure is looked up below, and the lock's "today" is the
+  // clinic's calendar day as always. On, it is the money day: last night's 01:10 payment at a
+  // clinic closing at 02:00 is still today's money.
   const closeDay = await readCloseDaySettings(clinicId);
+  const today = closeDay.enabled ? moneyTodayFor(closeDay) : clinicToday();
 
   const result = await adminDb().runTransaction(async (txn) => {
     const ref = adminClinicDoc(clinicId, "ledger", id);

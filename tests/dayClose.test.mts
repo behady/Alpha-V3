@@ -13,7 +13,11 @@ import {
   checkClose,
   closureId,
   dateForNewRow,
+  dayToOffer,
+  drawerBranchOf,
+  isDrawerRow,
   moneyDay,
+  previousDay,
   newRowDay,
   refusesClosedDayEdit,
   validClosingTime,
@@ -85,6 +89,45 @@ function eq<T>(actual: T, expected: T, message: string) {
     "a closed day cannot be closed twice");
   eq(checkClose({ expectedCash: 1620, countedCash: 1620, reason: "", already: { ...base, status: "reopened" } }),
     { ok: true, countedCash: 1620, difference: 0 }, "a reopened day may be closed again");
+
+  // The should-be the counter screen showed against the one worked out at the moment of closing.
+  eq(checkClose({ expectedCash: 1620, countedCash: 1620, reason: "", already: null, shownExpectedCash: 1620 }),
+    { ok: true, countedCash: 1620, difference: 0 }, "the screen showed the same should-be: closes");
+  eq(checkClose({ expectedCash: 1820, countedCash: 1620, reason: "", already: null, shownExpectedCash: 1620 }),
+    { ok: false, error: "numbers-changed" }, "a payment of 200 came in while counting: count again, not 'reason needed'");
+  eq(checkClose({ expectedCash: 1820, countedCash: 1620, reason: "Gave change", already: null, shownExpectedCash: 1620 }),
+    { ok: false, error: "numbers-changed" }, "a reason does not paper over money that moved");
+  eq(checkClose({ expectedCash: 0.3, countedCash: 0.3, reason: "", already: null, shownExpectedCash: 0.1 + 0.2 }),
+    { ok: true, countedCash: 0.3, difference: 0 }, "compared to two decimals");
+  eq(checkClose({ expectedCash: -50, countedCash: 0, reason: "Paid from pocket", already: null, shownExpectedCash: "-50" }),
+    { ok: true, countedCash: 0, difference: 50, reason: "Paid from pocket" }, "a negative should-be sent as text still matches");
+  eq(checkClose({ expectedCash: 1620, countedCash: 1620, reason: "", already: null, shownExpectedCash: "abc" }),
+    { ok: false, error: "numbers-changed" }, "a should-be that is not a number never matches");
+  eq(checkClose({ expectedCash: 1620, countedCash: 1620, reason: "", already: base, shownExpectedCash: 1 }),
+    { ok: false, error: "already-closed" }, "already closed is said first");
+  eq(checkClose({ expectedCash: 1820, countedCash: 1620, reason: "", already: null }), { ok: false, error: "reason-needed" },
+    "an older screen that sends no should-be: judged as before");
+}
+
+// --- 3b. Which day the Close button is for ---------------------------------------------------------
+{
+  eq(previousDay("2027-01-01"), "2026-12-31", "the day before, across the year");
+  eq(dayToOffer({ moneyToday: "2026-12-10", previousClosed: false }), "2026-12-09",
+    "closing time passed before anyone counted: the sheet stays on Wed 9 Dec and offers its Close");
+  eq(dayToOffer({ moneyToday: "2026-12-10", previousClosed: true }), "2026-12-10", "yesterday is closed: today's money day");
+  eq(dayToOffer({ moneyToday: "2027-01-01", previousClosed: false }), "2026-12-31", "New Year: the old year's last day first");
+}
+
+// --- 3c. The drawer's rows, and whose drawer a row is in ------------------------------------------
+{
+  eq(["payment", "income", "expense"].every((type) => isDrawerRow({ type })), true, "payments, income and expenses are cash rows");
+  eq(isDrawerRow({ type: "procedure" }) || isDrawerRow({}) || isDrawerRow(null), false, "a treatment charge, a row with no type, nothing: not");
+  const branches = [{ id: "b1" }, { id: "b2" }];
+  eq(drawerBranchOf("b2", branches), "b2", "a row stamped b2: b2's drawer");
+  eq(drawerBranchOf(undefined, branches), "b1", "a row with no branch in a clinic with branches: the first branch's drawer");
+  eq(drawerBranchOf("", branches), "b1", "an empty branch: the first branch's too");
+  eq(drawerBranchOf(undefined, []), null, "a clinic with no branches: the one main drawer");
+  eq(drawerBranchOf("gone", branches), "gone", "a branch id is kept as it is");
 }
 
 // --- 4. Where a new row goes when its day is closed -------------------------------------------------
