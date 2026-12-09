@@ -523,7 +523,11 @@ export default function FinancePage() {
   /** An insurer tab's rows: the period's charges and cash on the branch on screen; the tab takes its company's. */
   const insurerTabRows = useMemo(() => [...(periodProcedures as LedgerLite[]), ...allTransactions], [periodProcedures, allTransactions]);
   /** The one door insurer money goes through; the tab asks and reports, the route decides the amounts. */
-  const collectForInsurer = (payerId: string, chargeIds: string[]) => collectFromInsurer({ payerId, chargeIds });
+  const collectForInsurer = async (payerId: string, chargeIds: string[]) => {
+    const collected = await collectFromInsurer({ payerId, chargeIds });
+    tellIfMovedToNextDay(collected);
+    return collected;
+  };
   /** An approval's insurer money goes through the claims route, which pays every treatment on it. */
   const collectClaimForInsurer = (claimId: string, branchId: string | null) =>
     recordInsurerPayment(currentClinicId() || "", claimId, branchId || undefined);

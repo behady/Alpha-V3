@@ -609,7 +609,16 @@ async function insurerCollect(args: { clinicId: string; actor: Actor; body: Reco
   });
   for (const w of result.written) void afterLedgerCreate(clinicId, w.row, actor);
 
-  return NextResponse.json({ ok: true, paid: result.paid, count: result.count, receiptNumbers: result.receiptNumbers });
+  // Close the day moved a payment off a closed day: say where one went, as the single creates do.
+  // With the switch off no row carries movedFromClosedDay, so the answer is the old one.
+  const moved = result.written.find((w) => typeof w.row.movedFromClosedDay === "string");
+  return NextResponse.json({
+    ok: true,
+    paid: result.paid,
+    count: result.count,
+    receiptNumbers: result.receiptNumbers,
+    ...(moved ? { date: moved.row.date, movedFromClosedDay: moved.row.movedFromClosedDay } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------

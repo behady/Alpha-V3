@@ -21,6 +21,7 @@ import { currentClinicId } from "@/lib/db-utils";
 import type { ReceiptScan } from "@/lib/receiptScan";
 import { currentBranchId, withBranch } from "@/lib/branchScope";
 import { askConfirm, inLanguage, tellPerson } from "@/lib/confirmBridge";
+import { movedRowText } from "@/lib/dayCloseText";
 
 /**
  * The warning an Owner or Admin reads before changing a treatment that is on a company sheet
@@ -248,14 +249,12 @@ export function createPayment(args: CreatePaymentArgs): Promise<{ id: string; re
  */
 export type PlacedOn = { date?: string; movedFromClosedDay?: string };
 
-export const MOVED_TO_NEXT_DAY = {
-  en: "Today was already closed — this was saved on tomorrow's sheet.",
-  ar: "اليوم ده اتقفل خلاص — اتسجّلت على يومية بكرة.",
-};
-
-/** Tell the person, in their language, when a new row went to the next day's sheet. */
+/**
+ * Tell the person, in their language, when a new row went to another day's sheet: which closed day
+ * it was meant for and which day it was saved on (never assumed to be "today" and "tomorrow").
+ */
 export function tellIfMovedToNextDay(result: PlacedOn | null | undefined): void {
-  if (result?.movedFromClosedDay) tellPerson(MOVED_TO_NEXT_DAY, "info");
+  if (result?.movedFromClosedDay) tellPerson(movedRowText(result.movedFromClosedDay, result.date), "info");
 }
 
 export type CreateEntryArgs = {
@@ -399,7 +398,7 @@ export function collectFromInsurer(args: {
   payerId: string;
   chargeIds: string[];
   clinicId?: string | null;
-}): Promise<{ ok: true; paid: number; count: number; receiptNumbers: string[] }> {
+}): Promise<{ ok: true; paid: number; count: number; receiptNumbers: string[] } & PlacedOn> {
   return post("/api/finance/ledger", { action: "insurer-collect", payerId: args.payerId, chargeIds: args.chargeIds, clinicId: args.clinicId });
 }
 

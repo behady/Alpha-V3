@@ -22,13 +22,12 @@ import { useUI } from "@/context/UIContext";
 import { useClinic } from "@/context/ClinicContext";
 import Protect from "@/components/Protect";
 import InsurerBadge from "@/components/shared/InsurerBadge";
-import CloseDayDialog from "@/components/finance/CloseDayDialog";
+import CloseDayDialog, { closeDayErrorWords } from "@/components/finance/CloseDayDialog";
 import { dailySheet, sheetDay, sheetMethodLabel, type SheetLedgerRow, type SheetLine } from "@/lib/dailySheet";
 import { getClinicDoc } from "@/lib/db-utils";
 import { clinicTimeZone, localYmd } from "@/lib/clinicDate";
 import { isOwnerRole } from "@/lib/permissions";
 import {
-  MoneyApiError,
   dayCloseStatus,
   reopenTheDay,
   saveDayCloseSettings,
@@ -337,14 +336,8 @@ function clockAt(ms: number, ar: boolean): string {
   return new Intl.DateTimeFormat(ar ? "ar-EG" : "en-US", { hour: "numeric", minute: "2-digit", timeZone: clinicTimeZone() }).format(new Date(ms));
 }
 
-/** The route's refusal codes for the Owner's switch and Reopen, in plain words. */
-function ownerErrorWords(error: unknown, ar: boolean): string {
-  const code = error instanceof MoneyApiError ? error.message : "";
-  if (code === "owner-only") return ar ? "المالك بس اللي يقدر يعمل كده." : "Only the clinic owner can do this.";
-  if (code === "bad-closing-time") return ar ? "ميعاد القفل ده مينفعش. اختار من القايمة." : "That closing time can't be used. Pick one from the list.";
-  if (code === "not-closed") return ar ? "اليوم ده مش مقفول." : "This day is not closed.";
-  return ar ? "حصلت مشكلة. جرّب تاني." : "Something went wrong. Try again.";
-}
+const TRY_AGAIN = { en: "Something went wrong. Try again.", ar: "حصلت مشكلة. جرّب تاني." };
+const COULD_NOT_OPEN = { en: "Could not open Close the day. Try again.", ar: "مقدرناش نفتح القفل. جرّب تاني." };
 
 function CloseDayPanel({
   ar,
@@ -392,7 +385,7 @@ function CloseDayPanel({
       setSettings(saved);
       showToast(ar ? "اتحفظ" : "Saved", "success");
     } catch (e) {
-      showToast(ownerErrorWords(e, ar), "error");
+      showToast(closeDayErrorWords(e, ar, TRY_AGAIN), "error");
     } finally {
       setSaving(false);
     }
@@ -445,7 +438,7 @@ function CloseDayPanel({
         setDialog(fresh);
       }
     } catch (e) {
-      showToast(e instanceof MoneyApiError && e.message.includes(" ") ? e.message : ar ? "مقدرناش نفتح القفل. جرّب تاني." : "Could not open Close the day. Try again.", "error");
+      showToast(closeDayErrorWords(e, ar, COULD_NOT_OPEN), "error");
     } finally {
       setOpening(false);
     }
@@ -464,7 +457,7 @@ function CloseDayPanel({
       showToast(ar ? "اليوم اتفتح تاني" : "Day reopened", "success");
       refresh();
     } catch (e) {
-      showToast(ownerErrorWords(e, ar), "error");
+      showToast(closeDayErrorWords(e, ar, TRY_AGAIN), "error");
     }
   };
 
@@ -516,7 +509,7 @@ function CloseDayPanel({
                 <>
                   {" · "}
                   <span className={diff < 0 ? "font-bold text-red-700" : "font-bold text-amber-800"}>
-                    {diff < 0 ? (ar ? `ناقص ${fmt(-diff)}` : `Short ${fmt(-diff)}`) : ar ? `زيادة ${fmt(diff)}` : `Over ${fmt(diff)}`}
+                    {diff < 0 ? (ar ? `ناقص ${fmt(-diff)} ج.م` : `Short ${fmt(-diff)} EGP`) : ar ? `زيادة ${fmt(diff)} ج.م` : `Over ${fmt(diff)} EGP`}
                   </span>
                   {closure.reason ? ` — ${closure.reason}` : ""}
                 </>
@@ -588,10 +581,10 @@ function CloseDayPanel({
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <p className="font-bold text-ink">{ar ? "اقفل اليوم في آخر كل يوم" : "Close the day at the end of each day"}</p>
-                <p className={`mt-1 ${grey}`}>{ar ? "مقفول: صفحات الفلوس شغالة زي الأول بالظبط." : "Off: the money pages work exactly as before."}</p>
+                <p className={`mt-1 ${grey}`}>{ar ? "متوقف: صفحات الفلوس شغالة زي الأول بالظبط." : "Off: the money pages work exactly as before."}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <span className="text-sm font-bold text-ink-muted">{enabled ? (ar ? "شغال" : "On") : ar ? "مقفول" : "Off"}</span>
+                <span className="text-sm font-bold text-ink-muted">{enabled ? (ar ? "شغال" : "On") : ar ? "متوقف" : "Off"}</span>
                 <button
                   type="button"
                   role="switch"

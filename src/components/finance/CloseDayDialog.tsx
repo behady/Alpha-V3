@@ -11,7 +11,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Loader2, Lock, Minus, Plus, X } from "lucide-react";
-import { MoneyApiError, closeTheDay, type DayCashSummary, type DayClosureView } from "@/lib/moneyApi";
+import { MoneyApiError, closeTheDay, isClinicInactiveError, type DayCashSummary, type DayClosureView } from "@/lib/moneyApi";
 
 const NOTES = [200, 100, 50, 20, 10, 5] as const;
 type NoteKey = `${(typeof NOTES)[number]}`;
@@ -25,22 +25,33 @@ const REASONS = [
 /** Money to two decimals, as the server keeps it. */
 const money = (v: number) => Number((Number(v) || 0).toFixed(2));
 
-/** The route's refusal codes, in words a person can act on. */
-function errorWords(error: unknown, ar: boolean): string {
-  const code = error instanceof MoneyApiError ? error.message : "";
-  const words: Record<string, [string, string]> = {
-    "already-closed": ["This day is already closed — someone closed it a moment ago.", "اليوم ده اتقفل خلاص — حد قفله من شوية."],
-    "bad-count": ["That count can't be used. Check the number and try again.", "العدّ ده مينفعش. راجع الرقم وجرّب تاني."],
-    "reason-needed": ["The count is different from what should be in the drawer. Write a reason.", "العدّ مختلف عن اللي المفروض في الدرج. اكتب السبب."],
-    "not-enabled": ["Close the day is switched off for this clinic. Ask the Owner.", "قفل اليوم مقفول للعيادة دي. اسأل المالك."],
-    "future-date": ["You can't close a day that hasn't come yet.", "مينفعش تقفل يوم لسه مجاش."],
-    "server-error": ["Something went wrong. The day was not closed — try again.", "حصلت مشكلة. اليوم ماتقفلش — جرّب تاني."],
-  };
-  const known = words[code];
-  if (known) return ar ? known[1] : known[0];
-  if (error instanceof MoneyApiError && error.message) return error.message;
-  return ar ? "حصلت مشكلة. اليوم ماتقفلش — جرّب تاني." : "Something went wrong. The day was not closed — try again.";
+/** Every refusal code the day-close route sends, in words a person can act on. */
+const ERROR_WORDS: Record<string, [string, string]> = {
+  "already-closed": ["This day is already closed — someone closed it a moment ago.", "اليوم ده اتقفل خلاص — حد قفله من شوية."],
+  "bad-count": ["That count can't be used. Check the number and try again.", "العدّ ده مينفعش. راجع الرقم وجرّب تاني."],
+  "reason-needed": ["The count is different from what should be in the drawer. Write a reason.", "العدّ مختلف عن اللي المفروض في الدرج. اكتب السبب."],
+  "not-enabled": ["Close the day is switched off for this clinic. Ask the Owner.", "قفل اليوم متوقف للعيادة دي. اسأل المالك."],
+  "future-date": ["You can't close a day that hasn't come yet.", "مينفعش تقفل يوم لسه مجاش."],
+  "owner-only": ["Only the clinic owner can do this.", "المالك بس اللي يقدر يعمل كده."],
+  "bad-closing-time": ["That closing time can't be used. Pick one from the list.", "ميعاد القفل ده مينفعش. اختار من القايمة."],
+  "not-closed": ["This day is not closed.", "اليوم ده مش مقفول."],
+};
+
+/**
+ * A refusal from the day-close route in plain words: a known code gets its own line; anything
+ * else (bad-date, bad-action, a server error, a dropped connection) gets `fallback`, never a raw
+ * code. A lapsed clinic and a signed-out person keep the app's own sentence for that.
+ */
+export function closeDayErrorWords(error: unknown, ar: boolean, fallback: { en: string; ar: string }): string {
+  if (error instanceof MoneyApiError) {
+    const known = ERROR_WORDS[error.message];
+    if (known) return ar ? known[1] : known[0];
+    if (error.status === 401 || isClinicInactiveError(error)) return error.message;
+  }
+  return ar ? fallback.ar : fallback.en;
 }
+
+const NOT_CLOSED = { en: "Something went wrong. The day was not closed — try again.", ar: "حصلت مشكلة. اليوم ماتقفلش — جرّب تاني." };
 
 export default function CloseDayDialog({
   ar,
@@ -116,7 +127,7 @@ export default function CloseDayDialog({
           ? ar
             ? "الفلوس اتغيّرت من ساعة ما فتحت الشباك ده. اقفله وعدّ تاني."
             : "The money changed since this window opened. Close it and count again."
-          : errorWords(e, ar),
+          : closeDayErrorWords(e, ar, NOT_CLOSED),
       );
     } finally {
       setBusy(false);

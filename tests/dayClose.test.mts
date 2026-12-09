@@ -19,6 +19,7 @@ import {
   validClosingTime,
   type DayClosure,
 } from "../src/lib/dayClose";
+import { closeDayLabel, movedRowText } from "../src/lib/dayCloseText";
 
 let checks = 0;
 function eq<T>(actual: T, expected: T, message: string) {
@@ -142,6 +143,21 @@ function eq<T>(actual: T, expected: T, message: string) {
 {
   eq(DAY_CLOSED_MESSAGE.includes(" / ") && /[؀-ۿ]/.test(DAY_CLOSED_MESSAGE) && /Owner/.test(DAY_CLOSED_MESSAGE), true,
     "English / Arabic, names the Owner");
+}
+
+// --- 10. The moved message names the real days ---------------------------------------------------
+{
+  eq(closeDayLabel("2026-12-09", false), "Wed 9 Dec", "a day as the desk reads it");
+  eq(closeDayLabel("not a day", false), "not a day", "anything else passes through");
+  eq(movedRowText("2026-12-09", "2026-12-10").en, "Wed 9 Dec was already closed — this was saved on Thu 10 Dec's sheet.",
+    "closed today, saved tomorrow");
+  const skipped = movedRowText("2026-12-05", "2026-12-08");
+  eq(skipped.en, "Sat 5 Dec was already closed — this was saved on Tue 8 Dec's sheet.", "a backdated row that skipped closed days");
+  eq(/today|tomorrow/i.test(skipped.en), false, "never says today or tomorrow");
+  eq(skipped.ar.includes("٥") && skipped.ar.includes("٨") && skipped.ar.includes("ديسمبر") && !skipped.ar.includes("بكرة"), true,
+    "the Arabic names both days");
+  eq(movedRowText("2026-12-09").en.includes("Wed 9 Dec") && !/tomorrow/i.test(movedRowText("2026-12-09").en), true,
+    "no saved-on date: still no guess at tomorrow");
 }
 
 console.log(`day close: ${checks} checks passed`);
