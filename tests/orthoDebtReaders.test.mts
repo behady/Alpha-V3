@@ -228,6 +228,12 @@ const P1_NORMAL = NORMAL.filter((r) => r.patientId === "P1");
   const normalRoll = normalRolls.find((r) => r.patientId === "P1")!;
   eq("orthoPaid" in normalRoll, false, "a patient with no ortho money gets the same rollup shape as before");
   eq(rollupOwed(normalRoll), rollupOwed(withRoll), "patients-seen Owed: identical without ortho rows");
+  // Two 2-decimal figures subtracted can leave float dust (1000.3 − 400.1 = 600.1999…); Owed is to the piastre.
+  eq(rollupOwed({ charged: 1000.3, paid: 6400.1, orthoPaid: 6000 }), 600.2, "rollupOwed is rounded to 2 decimals");
+  eq(rollupOwed({ charged: 0.3, paid: 0.1 }), 0.2, "rollupOwed rounds without ortho money too (0.3 − 0.1)");
+  eq(rollupOwed({ charged: 500, paid: 700 }), 0, "an overpaid patient owes nothing, never a negative Owed");
+  // PatientDrilldown.tsx shows −rollupOwed(r) under Paid whenever it is above zero (both the phone
+  // card and the table row): the same function the PDF table uses, covered by the checks above.
 }
 
 console.log(`orthoDebtReaders: ${checks} checks passed`);

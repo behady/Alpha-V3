@@ -104,7 +104,7 @@ export interface RollupOptions {
 /** What a rolled-up patient still owes on treatments: charged less paid, ortho money left out. */
 export function rollupOwed(r: Pick<PatientRollup, "charged" | "paid" | "orthoPaid">): number {
   const paidOnTreatments = r.paid - (r.orthoPaid || 0);
-  return r.charged > paidOnTreatments ? r.charged - paidOnTreatments : 0;
+  return r.charged > paidOnTreatments ? Number((r.charged - paidOnTreatments).toFixed(2)) : 0;
 }
 
 export function rollupPatients(

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, Search, Users } from "lucide-react";
 import { exportToExcel } from "./reportExcelUtils";
 import { dayText } from "@/lib/reportHelpers";
-import { matchesPatient, summarize, type PatientRollup } from "@/lib/reportPatients";
+import { matchesPatient, rollupOwed, summarize, type PatientRollup } from "@/lib/reportPatients";
 
 /**
  * The drawer under a figure: who it is made of.
@@ -159,7 +159,8 @@ export default function PatientDrilldown({
                 </div>
                 <div className="shrink-0 text-end">
                   <span className="font-figure text-[13px] font-bold text-ink">{fmt(r.paid)}</span>
-                  {r.charged > r.paid && <span className="block font-figure text-[10.5px] font-bold text-danger"><bdi dir="ltr">−{fmt(r.charged - r.paid)}</bdi></span>}
+                  {/* Owed on treatments: ortho money is cash in Paid but settles none of them. */}
+                  {rollupOwed(r) > 0 && <span className="block font-figure text-[10.5px] font-bold text-danger"><bdi dir="ltr">−{fmt(rollupOwed(r))}</bdi></span>}
                 </div>
               </div>
               {r.services.length > 0 && (
@@ -255,8 +256,8 @@ export default function PatientDrilldown({
                   </td>
                   <td className="px-4 py-2.5 text-end align-top">
                     <span className="font-figure text-[13px] font-bold text-ink">{fmt(r.paid)}</span>
-                    {r.charged > r.paid && (
-                      <span className="block font-figure text-[10.5px] font-bold text-danger">−{fmt(r.charged - r.paid)}</span>
+                    {rollupOwed(r) > 0 && (
+                      <span className="block font-figure text-[10.5px] font-bold text-danger">−{fmt(rollupOwed(r))}</span>
                     )}
                   </td>
                 </tr>
