@@ -132,4 +132,109 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   ok(after.nextDue === null, "after a kept-owed stop nothing new falls due");
 }
 
+// --- 5. The statement: byte-identical with no ortho case; its own block with one ----------------
+// Owner, 2026-12-09 (overturning R13 in part): the statement shows the ortho case after the normal
+// account, whose figures stay ortho-free.
+
+{
+  const { buildDentalReceiptPayloadFromLedger } = await import("../src/lib/receiptRender");
+  const { fixedStatement } = await import("./fixtures/receiptStatementSample");
+  const read = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const settingsFor: [string, Parameters<typeof buildDentalReceiptSrcDoc>[1]][] = [
+    ["receipt-statement-before.html", DEFAULT_RECEIPT_SETTINGS],
+    ["receipt-statement-before-en.html", normalizeReceiptSettings({ language: "en" })],
+    ["receipt-statement-before-thermal.html", normalizeReceiptSettings({ template: "thermal" })],
+  ];
+  const plain = fixedStatement(buildDentalReceiptPayloadFromLedger);
+  ok(plain.ortho === undefined, "a statement built without an ortho case has no ortho block");
+  for (const [file, settings] of settingsFor) {
+    assert.equal(buildDentalReceiptSrcDoc(plain, settings), read(file), `${file}: a statement with no ortho case prints exactly as before`);
+    passed++;
+  }
+
+  const block = {
+    doctorName: "Dr Ortho",
+    total: 30000, totalPaid: 12000, remaining: 18000,
+    nextDue: { date: "2027-01-05", amount: 2000 },
+    lateAmount: 2000, lateCount: 1,
+    payments: [{ date: "2026-12-09", amount: 6000 }, { date: "2026-11-05", amount: 6000 }],
+  };
+  const withOrtho = fixedStatement(buildDentalReceiptPayloadFromLedger, { ortho: block });
+  ok(withOrtho.totalTreatment === plain.totalTreatment && withOrtho.totalPaid === plain.totalPaid && withOrtho.balance === plain.balance, "the account's own figures are unchanged by the ortho block");
+  const strip = (html: string) => html.replace(/<div class="tt"><div class="box" style="background:#eff4fa[\s\S]*?<\/div><\/div>/, "");
+  for (const [file, settings] of settingsFor) {
+    const html = buildDentalReceiptSrcDoc(withOrtho, settings);
+    assert.equal(strip(html), read(file), `${file}: with an ortho case, everything outside the ortho block is exactly as before`);
+    passed++;
+    ok(html.includes("border:1.5px solid #7f9cc4") && html.includes("background:#eff4fa"), `${file}: the ortho block is boxed and tinted`);
+  }
+  const en = buildDentalReceiptSrcDoc(withOrtho, normalizeReceiptSettings({ language: "en" }));
+  ok(en.includes(">Ortho · Dr Ortho<"), "EN: the block is headed 'Ortho · Dr Ortho'");
+  for (const label of ["Ortho case total", "Total paid so far", "Remaining on the ortho case", "Next instalment", "Late (1)", "Ortho payments"]) ok(en.includes(label), `EN statement: "${label}" printed`);
+  ok(en.includes("EGP 30,000") && en.includes("EGP 12,000") && en.includes("EGP 18,000") && en.includes("2027-01-05") && en.includes("2026-11-05"), "EN statement: the ortho figures, the next date and the payments print");
+  ok(en.indexOf("2026-12-09</span></span><span>EGP 6,000") < en.indexOf("2026-11-05"), "EN statement: ortho payments newest first");
+  const ar = buildDentalReceiptSrcDoc(withOrtho, DEFAULT_RECEIPT_SETTINGS);
+  for (const label of ["التقويم", "إجمالي حالة التقويم", "إجمالي المدفوع حتى الآن", "المتبقي على التقويم", "القسط القادم", "متأخر", "دفعات التقويم"]) ok(ar.includes(label), `AR statement: "${label}" printed`);
+
+  const onTime = fixedStatement(buildDentalReceiptPayloadFromLedger, { ortho: { ...block, lateAmount: 0, lateCount: 0, payments: [] } });
+  const enOnTime = buildDentalReceiptSrcDoc(onTime, normalizeReceiptSettings({ language: "en" }));
+  ok(!enOnTime.includes("Late (") && !enOnTime.includes("Ortho payments"), "EN statement: no late line when nothing is late, no payments list when there are none");
+  const paidUp = fixedStatement(buildDentalReceiptPayloadFromLedger, { ortho: { ...block, remaining: 0, nextDue: null, lateAmount: 0, lateCount: 0 } });
+  const enPaidUp = buildDentalReceiptSrcDoc(paidUp, normalizeReceiptSettings({ language: "en" }));
+  ok(strip(enPaidUp) !== enPaidUp && !enPaidUp.includes("Next instalment"), "EN statement: a paid-up case still shows its block, without a next instalment");
+}
+
+// --- 6. A NORMAL payment's receipt: one line for an ortho case still running --------------------
+
+{
+  const aside = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-01-05", amount: 2000 } };
+  const p = buildPaymentReceiptPayload({ ...base, paymentId: "n1", orthoAside: aside })!;
+  assert.deepEqual(p.payment!.orthoAside, aside);
+  passed++;
+  ok(p.payment!.ortho === undefined, "a normal payment never takes the four ortho-payment lines");
+  ok(p.balance === buildPaymentReceiptPayload({ ...base, paymentId: "n1" })!.balance, "the account balance after it is unchanged");
+  const onOrtho = buildPaymentReceiptPayload({ ...base, paymentId: "o1", ortho: orthoLines, orthoAside: aside })!;
+  ok(onOrtho.payment!.orthoAside === undefined, "an ortho payment never takes the extra line (it has its own four)");
+  const settled = buildPaymentReceiptPayload({ ...base, paymentId: "n1", orthoAside: { ...aside, remaining: 0, nextDue: null } })!;
+  ok(settled.payment!.orthoAside === undefined, "a paid-up ortho case adds no line");
+
+  const printed = { ...p, printedAtIso: PRINTED };
+  const en = buildDentalReceiptSrcDoc(printed, normalizeReceiptSettings({ language: "en" }));
+  ok(en.includes("Account balance after this payment"), "EN: the account balance still prints");
+  ok(en.includes("Remaining on the ortho case") && en.includes("EGP 18,000"), "EN: the ortho remaining prints beside it");
+  ok(en.includes("Next instalment") && en.includes("2027-01-05") && en.includes("EGP 2,000"), "EN: and the next instalment");
+  ok(en.indexOf("Account balance after this payment") < en.indexOf("Remaining on the ortho case"), "EN: the ortho line comes after the balance");
+  ok(!en.includes("Orthodontic treatment") && !en.includes("Paid today"), "EN: it is still a normal receipt, not an ortho one");
+  const ar = buildDentalReceiptSrcDoc(printed, DEFAULT_RECEIPT_SETTINGS);
+  ok(ar.includes("المتبقي على التقويم") && ar.includes("القسط القادم"), "AR: the ortho line prints");
+  const voucher = buildDentalReceiptSrcDoc(printed, normalizeReceiptSettings({ language: "en", template: "voucher" }));
+  ok(voucher.includes("Remaining on the ortho case") && voucher.includes("Next instalment"), "voucher: the ortho line prints as a note");
+  const noNext = buildDentalReceiptSrcDoc({ ...printed, payment: { ...printed.payment!, orthoAside: { ...aside, nextDue: null } } }, normalizeReceiptSettings({ language: "en" }));
+  ok(noNext.includes("Remaining on the ortho case") && !noNext.includes("Next instalment"), "EN: no next instalment line when there is none");
+}
+
+// --- 7. The figures from the patient's case --------------------------------------------------
+
+{
+  const { orthoStatementBlock, orthoAsideLines } = await import("../src/lib/ortho/receiptLines");
+  const summary = {
+    caseId: "case1", status: "active" as const, doctorName: " Dr Ortho ", startDate: "2026-11-05",
+    total: 30000, totalPaid: 12000, remaining: 18000, lateAmount: 0, lateCount: 0,
+    nextDue: { date: "2027-01-05", amount: 2000 },
+    payments: [{ id: "b", date: "2026-12-09", amount: 6000, createdAtMs: 2 }, { id: "a", date: "2026-11-05", amount: 6000, createdAtMs: 1 }],
+    refunded: 0,
+  };
+  assert.deepEqual(orthoStatementBlock(summary), {
+    doctorName: "Dr Ortho", total: 30000, totalPaid: 12000, remaining: 18000,
+    nextDue: { date: "2027-01-05", amount: 2000 }, lateAmount: 0, lateCount: 0,
+    payments: [{ date: "2026-12-09", amount: 6000 }, { date: "2026-11-05", amount: 6000 }],
+  });
+  passed++;
+  ok(!("doctorName" in orthoStatementBlock({ ...summary, doctorName: "" })), "no doctor name: the field is left out, never undefined");
+  assert.deepEqual(orthoAsideLines(summary), { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-01-05", amount: 2000 } });
+  passed++;
+  ok(orthoAsideLines({ ...summary, remaining: 0 }) === null, "a paid-up case gives no aside line");
+  ok(orthoAsideLines(null) === null, "no case gives no aside line");
+}
+
 console.log(`orthoReceipt: ${passed} checks passed`);

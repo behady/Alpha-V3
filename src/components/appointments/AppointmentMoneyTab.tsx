@@ -38,6 +38,7 @@ import InsurerBadge from "@/components/shared/InsurerBadge";
 import { patientAccount } from "@/lib/ledgerInsurer";
 import Protect from "@/components/Protect";
 import { useClinic } from "@/context/ClinicContext";
+import { hasFeature } from "@/lib/subscriptions";
 import { patchClaim, InsuranceCallError } from "@/components/insurance/api";
 import { isolateTeeth, teethLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
@@ -265,7 +266,7 @@ export default function AppointmentMoneyTab({
    * approval, not the ledger: the approval keeps it, so rows it rebuilds later carry it too, and
    * the insurer's approved part never moves.
    */
-  const { clinicId } = useClinic();
+  const { clinicId, clinic } = useClinic();
   const [shareTarget, setShareTarget] = useState<string | null>(null);
   const [shareMode, setShareMode] = useState<"percent" | "fixed">("fixed");
   const [shareValue, setShareValue] = useState<number | "">("");
@@ -351,7 +352,7 @@ export default function AppointmentMoneyTab({
     if (!patientId) return;
     setPrintingId(paymentId);
     try {
-      const result = await printPaymentReceipt(patientId, paymentId, { fallbackName: appointment?.patientName, language });
+      const result = await printPaymentReceipt(patientId, paymentId, { fallbackName: appointment?.patientName, language, orthoOn: hasFeature(clinic, "orthoPlans") });
       if (!result.ok) showToast(result.message, "error");
     } finally {
       setPrintingId(null);

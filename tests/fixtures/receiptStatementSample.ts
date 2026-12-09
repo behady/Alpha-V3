@@ -11,7 +11,9 @@ export const STATEMENT_ROWS: Tx[] = [
 ];
 
 /** The statement as the print path builds it, pinned to a fixed serial and print time. */
-export function fixedStatement(build: (o: any) => Payload, extra: Record<string, unknown> = {}): Payload {
+type BuildOptions = Parameters<typeof import("../../src/lib/receiptRender").buildDentalReceiptPayloadFromLedger>[0];
+
+export function fixedStatement(build: (o: BuildOptions) => Payload, extra: Partial<BuildOptions> = {}): Payload {
   const p = build({
     clinicName: "Sample Clinic", clinicPhone: "+20 2 1234 5678", clinicAddress: "1 Nile St., Cairo", currency: "EGP",
     patientName: "Mona Ali", patientPhone: "0100 000 0000", patientId: "pt0001",

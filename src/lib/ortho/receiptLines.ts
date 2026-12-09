@@ -2,7 +2,8 @@
 // Pure, no Firebase, so the receipt test can check it.
 import { orthoPaymentOrder, orthoState } from "./schedule";
 import type { OrthoCase, OrthoPayment } from "./types";
-import type { ReceiptOrthoLines } from "@/lib/receiptRender";
+import type { ReceiptOrthoLines, ReceiptOrthoStatement } from "@/lib/receiptRender";
+import type { PatientOrthoSummary } from "./patientSummary";
 
 /**
  * Where the case stood right after payment `paymentId`: the money up to and including it, the
@@ -31,5 +32,28 @@ export function orthoReceiptLines(
     asThen = { ...rest, status: "active" };
   }
   const s = orthoState(asThen, upTo, refundsUpTo, self.date);
+  return { totalPaid: s.totalPaid, remaining: s.remaining, nextDue: s.nextDue };
+}
+
+/** The statement's ortho block for the patient's main case (see `mainOrthoSummary`). */
+export function orthoStatementBlock(s: PatientOrthoSummary): ReceiptOrthoStatement {
+  return {
+    ...(s.doctorName.trim() ? { doctorName: s.doctorName.trim() } : {}),
+    total: s.total,
+    totalPaid: s.totalPaid,
+    remaining: s.remaining,
+    nextDue: s.nextDue,
+    lateAmount: s.lateAmount,
+    lateCount: s.lateCount,
+    payments: s.payments.map((p) => ({ date: p.date, amount: p.amount })),
+  };
+}
+
+/**
+ * The one ortho line a NORMAL payment's receipt carries: the case as it stands now. Null when the
+ * case has nothing left to pay, so the receipt prints exactly as before.
+ */
+export function orthoAsideLines(s: PatientOrthoSummary | null): ReceiptOrthoLines | null {
+  if (!s || s.remaining <= 0.005) return null;
   return { totalPaid: s.totalPaid, remaining: s.remaining, nextDue: s.nextDue };
 }

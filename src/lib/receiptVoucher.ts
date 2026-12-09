@@ -191,6 +191,12 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
     const credit = p.balance < -0.005;
     notes.push(`${one(credit ? "credit" : "balance")}: <b>${due ? money(p.balance) : credit ? money(-p.balance) : one("settled")}</b>`);
   }
+  // A normal payment for a patient whose ortho case still has money to pay: one note for the case.
+  const aside = !pay.ortho ? pay.orthoAside : undefined;
+  if (aside && aside.remaining > 0.005) {
+    notes.push(`${one("orthoRemaining")}: <b>${money(aside.remaining)}</b>`);
+    if (aside.nextDue) notes.push(`${one("orthoNextDue")}: <b><span class="ltr">${esc(slipDate(aside.nextDue.date))}</span> · ${money(aside.nextDue.amount)}</b>`);
+  }
 
   const bodyHtml = `<div class="vbody">
       <div class="vl">${label("receivedFrom")}<span class="vv">${esc(p.patientName)}</span></div>

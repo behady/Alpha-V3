@@ -10,6 +10,7 @@ import ApprovalReadSheet from "@/components/insurance/ApprovalReadSheet";
 import NoApprovalTag from "@/components/appointments/NoApprovalTag";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { useClinic } from "@/context/ClinicContext";
+import { hasFeature } from "@/lib/subscriptions";
 import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
 import DiscountsWaitingCard from "@/components/dashboard/DiscountsWaitingCard";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
@@ -828,6 +829,7 @@ export default function MobileDashboard() {
       const result = await printPatientReceipt(patientId, {
         fallbackName: appt.patientName,
         language: language === "ar" ? "ar" : "en",
+        orthoOn: hasFeature(clinic, "orthoPlans"),
       });
       if (!result.ok) {
         showToast(result.message, result.reason === "no_records" ? "info" : "error");

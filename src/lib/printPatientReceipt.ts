@@ -10,6 +10,10 @@ import {
 } from "@/lib/receiptPdfHtml";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import { LOCATIONS_DOC, parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
+import { localYmd } from "@/lib/clinicDate";
+import { orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
+import { mainOrthoSummary, patientOrthoSummaries, type PatientOrthoSummary } from "@/lib/ortho/patientSummary";
+import { orthoAsideLines, orthoStatementBlock } from "@/lib/ortho/receiptLines";
 
 function patientAgeSex(
   dateOfBirth?: string,
@@ -43,6 +47,8 @@ export type PrintReceiptResult =
 type ReceiptContext = {
   patientExists: boolean;
   rows: ReceiptLedgerTransaction[];
+  /** The ortho rows as stored (payments and refunds of the patient's ortho cases), for the ortho figures. */
+  orthoRows: Record<string, unknown>[];
   /** Ledger row id to the branch it was recorded at, for the rows that have one. */
   branchByRow: Map<string, string>;
   /** The clinic's branches (empty for a clinic without any). */
@@ -85,6 +91,9 @@ async function loadReceiptContext(
   const clinic = clinicSnap.exists() ? clinicSnap.data() : {};
 
   const branchByRow = new Map<string, string>();
+  const orthoRows: Record<string, unknown>[] = ledgerSnap.docs
+    .filter((d) => typeof d.data().orthoCaseId === "string")
+    .map((d) => ({ id: d.id, ...d.data() }));
   const rows: ReceiptLedgerTransaction[] = ledgerSnap.docs
     .map((d) => {
       const data = d.data();
@@ -125,6 +134,7 @@ async function loadReceiptContext(
   return {
     patientExists: patientSnap.exists(),
     rows,
+    orthoRows,
     branchByRow,
     branches: parseClinicBranches(locationsSnap && locationsSnap.exists() ? locationsSnap.data() : null),
     clinic: {
@@ -153,6 +163,26 @@ async function loadReceiptContext(
   };
 }
 
+/**
+ * The patient's ortho case to print beside the account: the active one, else the newest with money
+ * still to pay, else the newest. Read only when the clinic has the ortho add-on on (`orthoOn`), so
+ * a clinic without it costs no extra read and prints exactly as before. A failed read prints
+ * without the ortho lines rather than failing the receipt.
+ */
+async function loadOrthoSummary(patientId: string, orthoRows: Record<string, unknown>[], orthoOn: boolean | undefined): Promise<PatientOrthoSummary | null> {
+  if (!orthoOn) return null;
+  try {
+    const snap = await getDocs(query(getClinicCollection("ortho_plans"), where("patientId", "==", patientId)));
+    if (snap.empty) return null;
+    const cases = snap.docs.map((d) => orthoCaseFromDoc(d.id, d.data() as Record<string, unknown>));
+    const list = patientOrthoSummaries(cases, orthoRows, localYmd());
+    return mainOrthoSummary(list) ?? list[0] ?? null;
+  } catch (err) {
+    console.error("Ortho case for the receipt could not be read", err);
+    return null;
+  }
+}
+
 function notFound(language: "en" | "ar"): PrintReceiptResult {
   return {
     ok: false,
@@ -167,7 +197,12 @@ function notFound(language: "en" | "ar"): PrintReceiptResult {
 /** The whole-account statement. */
 export async function printPatientReceipt(
   patientId: string,
-  options?: { fallbackName?: string; language?: "en" | "ar" }
+  options?: {
+    fallbackName?: string;
+    language?: "en" | "ar";
+    /** The clinic's ortho add-on is on: the patient's ortho case prints as its own block. */
+    orthoOn?: boolean;
+  }
 ): Promise<PrintReceiptResult> {
   const language = options?.language ?? "en";
   const patientLabel = options?.fallbackName?.trim() || (language === "ar" ? "هذا المريض" : "this patient");
@@ -179,10 +214,12 @@ export async function printPatientReceipt(
 
   if (!ctx.patientExists) return notFound(language);
 
-  // Ortho rows belong to the ortho case: they are neither listed nor counted on this statement.
+  // Ortho rows belong to the ortho case: they are neither listed nor counted in the account's
+  // figures. The case prints after them as its own block (owner, 2026-12-09).
   const statement = statementRowsAndTotals(ctx.rows);
+  const ortho = await loadOrthoSummary(patientId, ctx.orthoRows, options?.orthoOn);
 
-  if (statement.rows.length === 0) {
+  if (statement.rows.length === 0 && !ortho) {
     return {
       ok: false,
       reason: "no_records",
@@ -199,6 +236,7 @@ export async function printPatientReceipt(
     patientId,
     transactions: statement.rows,
     totals: statement.totals,
+    ...(ortho ? { ortho: orthoStatementBlock(ortho) } : {}),
   });
 
   await downloadDentalReceiptPdf(payload, settings);
@@ -220,6 +258,11 @@ export async function printPaymentReceipt(
     language?: "en" | "ar";
     /** An ortho payment: its case after this payment, printed as the four ortho lines. */
     ortho?: ReceiptOrthoLines;
+    /**
+     * The clinic's ortho add-on is on: a NORMAL payment for a patient whose ortho case still has
+     * money to pay gets one more line, "Remaining on the ortho case".
+     */
+    orthoOn?: boolean;
   }
 ): Promise<PrintReceiptResult> {
   const language = options?.language ?? "en";
@@ -231,6 +274,10 @@ export async function printPaymentReceipt(
 
   if (!ctx.patientExists) return notFound(language);
 
+  // An ortho payment prints its own four lines (options.ortho); only a normal one takes the aside.
+  const isOrthoPayment = ctx.orthoRows.some((r) => r.id === paymentId);
+  const aside = !isOrthoPayment && !options?.ortho ? orthoAsideLines(await loadOrthoSummary(patientId, ctx.orthoRows, options?.orthoOn)) : null;
+
   const payload = buildPaymentReceiptPayload({
     ...ctx.clinic,
     ...ctx.patient,
@@ -238,6 +285,7 @@ export async function printPaymentReceipt(
     paymentId,
     transactions: ctx.rows,
     ...(options?.ortho ? { ortho: options.ortho } : {}),
+    ...(aside ? { orthoAside: aside } : {}),
   });
 
   if (!payload) {

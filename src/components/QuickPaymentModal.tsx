@@ -13,6 +13,8 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
+import { useClinic } from "@/context/ClinicContext";
+import { hasFeature } from "@/lib/subscriptions";
 import { logActivity } from "@/lib/logger";
 import { patientMatchesSearch } from "@/lib/flexibleSearch";
 import { patientCostPaid } from "@/lib/patientLedgerBalance";
@@ -37,6 +39,7 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
   const { showToast } = useUI();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
     const { language, isRTL } = useLanguage();
+    const { clinic } = useClinic();
     const { user } = useAuth();
     
     // --- TRANSLATIONS DICTIONARY ---
@@ -224,6 +227,7 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
                 void printPaymentReceipt(String(selectedPatient.id), paymentId, {
                     fallbackName: selectedPatient.name,
                     language,
+                    orthoOn: hasFeature(clinic, "orthoPlans"),
                 }).then((r) => {
                     if (!r.ok) showToast(r.message, "error");
                 });

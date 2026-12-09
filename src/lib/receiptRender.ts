@@ -104,6 +104,12 @@ export type ReceiptPdfSinglePayment = {
    * paid, remaining, next due) in place of the account balance, which leaves ortho rows out.
    */
   ortho?: ReceiptOrthoLines;
+  /**
+   * A NORMAL payment only, for a patient whose ortho case still has money to pay: one more line
+   * near the balance ("Remaining on the ortho case", and the next instalment). Absent otherwise,
+   * so a patient with no ortho case prints exactly as before.
+   */
+  orthoAside?: ReceiptOrthoLines;
 };
 
 /** An ortho case after a payment, as its receipt prints it. */
@@ -111,6 +117,22 @@ export type ReceiptOrthoLines = {
   totalPaid: number;
   remaining: number;
   nextDue: { date: string; amount: number } | null;
+};
+
+/**
+ * The patient's ortho case on the whole-account statement: its own boxed block after the normal
+ * account's figures, which stay ortho-free (owner, 2026-12-09).
+ */
+export type ReceiptOrthoStatement = {
+  doctorName?: string;
+  total: number;
+  totalPaid: number;
+  remaining: number;
+  nextDue: { date: string; amount: number } | null;
+  lateAmount: number;
+  lateCount: number;
+  /** Newest first. */
+  payments: { date: string; amount: number }[];
 };
 
 export type DentalReceiptPdfPayload = {
@@ -146,6 +168,8 @@ export type DentalReceiptPdfPayload = {
    * registration, when set, replace the clinic-wide ones in the tax block.
    */
   branch?: ClinicBranch | null;
+  /** A statement only: the patient's ortho case, printed as its own block. Absent = no block. */
+  ortho?: ReceiptOrthoStatement;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -216,6 +240,10 @@ const LABELS = {
   orthoTotalPaid: { ar: "إجمالي المدفوع حتى الآن", en: "Total paid so far" },
   orthoRemaining: { ar: "المتبقي على التقويم", en: "Remaining on the ortho case" },
   orthoNextDue: { ar: "القسط القادم", en: "Next instalment" },
+  orthoHeading: { ar: "التقويم", en: "Ortho" },
+  orthoCaseTotal: { ar: "إجمالي حالة التقويم", en: "Ortho case total" },
+  orthoLate: { ar: "متأخر", en: "Late" },
+  orthoPayments: { ar: "دفعات التقويم", en: "Ortho payments" },
 } as const;
 
 type LabelKey = keyof typeof LABELS;
@@ -755,6 +783,15 @@ export function buildDentalReceiptSrcDoc(
       const credit = p.balance < -0.005;
       detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L("accountBalance")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
     }
+    const aside = !ortho ? pay.orthoAside : undefined;
+    if (aside && aside.remaining > 0.005) {
+      // A normal payment for a patient with an ortho case still running: one line for the case,
+      // kept apart from the account balance above it (which never includes ortho).
+      detailRows.push(`<div class="row"><span class="muted">${L("orthoRemaining")}</span><span class="strong">${money(aside.remaining)}</span></div>`);
+      if (aside.nextDue) {
+        detailRows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span><span class="ltr nw">${LRM}${esc(aside.nextDue.date)}</span> · <b>${money(aside.nextDue.amount)}</b></span></div>`);
+      }
+    }
 
     itemsHtml = `${payHtml}
       ${eta ? `<table><thead><tr><th>${L("description")}</th><th class="num">${L("qty")}</th><th class="num">${L("unitPrice")}</th><th class="num">${L("discount")}</th><th class="num">${L("lineTotal")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : ""}
@@ -772,6 +809,7 @@ export function buildDentalReceiptSrcDoc(
       <div class="row"><span class="muted">${L("totalPaid")}</span><span class="strong">${money(p.totalPaid)}</span></div>
       <div class="row grand ${due ? "due" : ""}"><span>${due ? L("balanceDue") : credit ? L("credit") : L("status")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>
     </div></div>`;
+    if (p.ortho) totalsHtml += orthoStatementHtml(p.ortho, L, money);
   }
 
   // --- tax block -----------------------------------------------------------------------------
@@ -839,6 +877,40 @@ export function buildDentalReceiptSrcDoc(
 </html>`;
 }
 
+/**
+ * The ortho block of a statement: a boxed, lightly tinted panel with a plain heading, so it reads
+ * as its own account on screen and on a black-and-white printer (the border and heading carry it
+ * when the tint does not print). Inline styles only: the sheet's CSS stays byte-identical for a
+ * patient with no ortho case.
+ */
+function orthoStatementHtml(
+  o: ReceiptOrthoStatement,
+  L: ReturnType<typeof makeLabel>,
+  money: ReturnType<typeof makeMoney>,
+): string {
+  const rows: string[] = [];
+  rows.push(`<div class="row"><span class="muted">${L("orthoCaseTotal")}</span><span class="strong">${money(o.total)}</span></div>`);
+  rows.push(`<div class="row"><span class="muted">${L("orthoTotalPaid")}</span><span class="strong">${money(o.totalPaid)}</span></div>`);
+  rows.push(`<div class="row"><span class="muted">${L("orthoRemaining")}</span><span class="strong">${o.remaining > 0.005 ? money(o.remaining) : L("settled")}</span></div>`);
+  if (o.nextDue) {
+    rows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span><span class="ltr nw">${LRM}${esc(o.nextDue.date)}</span> · <b>${money(o.nextDue.amount)}</b></span></div>`);
+  }
+  if (o.lateAmount > 0.005) {
+    rows.push(`<div class="row" style="color:#be123c;font-weight:800;"><span>${L("orthoLate")} (${o.lateCount})</span><span>${money(o.lateAmount)}</span></div>`);
+  }
+  if (o.payments.length) {
+    rows.push(`<div style="font-weight:800;font-size:11.5px;margin-top:8px;padding-top:6px;border-top:1px solid #7f9cc4;">${L("orthoPayments")}</div>`);
+    for (const pay of o.payments) {
+      rows.push(`<div class="row"><span class="muted"><span class="ltr nw">${LRM}${esc(pay.date)}</span></span><span>${money(pay.amount)}</span></div>`);
+    }
+  }
+  const head = `${L("orthoHeading")}${o.doctorName?.trim() ? ` · ${esc(o.doctorName.trim())}` : ""}`;
+  return `<div class="tt"><div class="box" style="background:#eff4fa;border:1.5px solid #7f9cc4;border-radius:8px;padding:8px 12px;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+      <div style="font-weight:900;font-size:13.5px;padding:2px 0 6px;border-bottom:1.5px solid #7f9cc4;margin-bottom:2px;">${head}</div>
+      ${rows.join("")}
+    </div></div>`;
+}
+
 export type ReceiptLedgerTransaction = {
   id: string;
   date: string;
@@ -892,6 +964,8 @@ export function buildDentalReceiptPayloadFromLedger(options: {
   currency?: string;
   transactions: ReceiptLedgerTransaction[];
   totals: { totalTreatment: number; totalPaid: number; balance: number };
+  /** The patient's ortho case, printed as its own block after the account. Omit when none. */
+  ortho?: ReceiptOrthoStatement;
 }): DentalReceiptPdfPayload {
   const active = options.transactions.filter((t) => t.status !== "deleted" && t.status !== "cancelled");
   const chronological = [...active].sort((a, b) => {
@@ -959,6 +1033,7 @@ export function buildDentalReceiptPayloadFromLedger(options: {
     totalDiscount,
     totalPaid: options.totals.totalPaid,
     balance: options.totals.balance,
+    ...(options.ortho ? { ortho: options.ortho } : {}),
   };
 }
 
@@ -988,6 +1063,8 @@ export function buildPaymentReceiptPayload(options: {
   fallbackSerial?: string;
   /** The ortho case after this payment (the caller works it out). Used only when the row is an ortho payment. */
   ortho?: ReceiptOrthoLines;
+  /** The patient's ortho case as it stands (the caller works it out). Used only on a NORMAL payment, when money is still to pay on it. */
+  orthoAside?: ReceiptOrthoLines;
 }): DentalReceiptPdfPayload | null {
   const active = options.transactions.filter((t) => t.status !== "deleted" && t.status !== "cancelled");
   const payment = active.find((t) => t.id === options.paymentId && t.type === "payment");
@@ -1064,6 +1141,7 @@ export function buildPaymentReceiptPayload(options: {
       collectedBy: payment.addedBy?.trim() || undefined,
       charge: chargeBlock,
       ...(options.ortho && isOrthoRow(payment) ? { ortho: options.ortho } : {}),
+      ...(options.orthoAside && !isOrthoRow(payment) && options.orthoAside.remaining > 0.005 ? { orthoAside: options.orthoAside } : {}),
     },
   };
 }
