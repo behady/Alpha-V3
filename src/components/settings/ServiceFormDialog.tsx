@@ -29,6 +29,8 @@ export interface ServiceRow {
   category?: string;
   icon?: string;
   requiresLab?: boolean;
+  /** W9: saving this treatment Completed marks the patient's lab case on that tooth Fitted. */
+  fitsLab?: boolean;
   estimatedLabFee?: number;
   durationMinutes?: number | null;
   /** Whether the price multiplies by the teeth treated. Absent = never set, treated as per tooth. */
@@ -50,6 +52,7 @@ type FormState = {
   category: string;
   icon: string;
   requiresLab: boolean;
+  fitsLab: boolean;
   estimatedLabFee: string;
   durationMinutes: string;
   pricingMode: PricingMode;
@@ -57,7 +60,7 @@ type FormState = {
 
 function formFor(s: ServiceRow | null): FormState {
   if (!s) {
-    return { name: "", nameAr: "", price: "", category: "other", icon: "tooth", requiresLab: false, estimatedLabFee: "", durationMinutes: "", pricingMode: DEFAULT_PRICING_MODE };
+    return { name: "", nameAr: "", price: "", category: "other", icon: "tooth", requiresLab: false, fitsLab: false, estimatedLabFee: "", durationMinutes: "", pricingMode: DEFAULT_PRICING_MODE };
   }
   return {
     name: s.name,
@@ -66,6 +69,7 @@ function formFor(s: ServiceRow | null): FormState {
     category: s.category || suggestCategory(s.name),
     icon: iconForService(s),
     requiresLab: s.requiresLab || false,
+    fitsLab: s.fitsLab === true,
     estimatedLabFee: s.estimatedLabFee ? s.estimatedLabFee.toString() : "",
     durationMinutes: s.durationMinutes ? s.durationMinutes.toString() : "",
     pricingMode: isPricingMode(s.pricingMode) ? s.pricingMode : DEFAULT_PRICING_MODE,
@@ -146,6 +150,8 @@ export default function ServiceFormDialog({
       category: form.category,
       icon: form.icon,
       requiresLab: form.requiresLab,
+      // Only once somebody ticks it: an old treatment saves without the field, as before.
+      ...(form.fitsLab || service?.fitsLab !== undefined ? { fitsLab: form.fitsLab } : {}),
       estimatedLabFee: Number(form.estimatedLabFee) || 0,
       // The Arabic name beside the English one; blank means "show the English".
       nameAr: form.nameAr.trim(),
@@ -365,6 +371,24 @@ export default function ServiceFormDialog({
               className="w-5 h-5 rounded text-accent focus:ring-accent cursor-pointer"
             />
             <label htmlFor="service-requires-lab" className="text-sm font-bold text-ink-body">{txt.lab}</label>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <input
+              id="service-fits-lab"
+              type="checkbox"
+              checked={form.fitsLab}
+              onChange={(e) => setForm({ ...form, fitsLab: e.target.checked })}
+              className="mt-0.5 w-5 h-5 rounded text-accent focus:ring-accent cursor-pointer"
+            />
+            <label htmlFor="service-fits-lab" className="text-sm font-bold text-ink-body">
+              {ar ? "تركيب شغل معمل (تثبيت / لصق)" : "Fits a lab case (cementation / fit)"}
+              <span className="block text-[11px] font-medium text-ink-muted mt-0.5">
+                {ar
+                  ? "لما يتسجل العلاج ده «تم»، حالة المعمل اللي رجعت على نفس السن بتتعلّم «تم التركيب» لوحدها."
+                  : "When this treatment is saved Completed, the patient's lab case that is back for that tooth is marked Fitted by itself."}
+              </span>
+            </label>
           </div>
 
           {form.requiresLab && (

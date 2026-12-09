@@ -166,6 +166,7 @@
     "test:punch-route": "npx tsx tests/attendancePunchRoute.test.mts",
     "test:raise-lab-route": "npx tsx tests/raiseDentistLabRoute.test.mts",
     "test:raise-lab-desk-route": "npx tsx tests/raiseLabDeskRoute.test.mts",
+    "test:lab-autofit-route": "npx tsx tests/labAutoFitRoute.test.mts",
     "test:autoclose": "npx tsx tests/attendanceAutoClose.test.mts",
     "_comment_test_conflicts": "Double-booking detection: a renamed dentist's existing appointments must still block their own slots, and cancellations must release theirs.",
     "test:conflicts": "npx tsx tests/appointmentConflicts.test.mjs",
