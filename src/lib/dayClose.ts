@@ -1,0 +1,195 @@
+/**
+ * Close the day: the desk counts the cash drawer at night and locks the day, per branch.
+ *
+ * A per-clinic switch, off by default: a clinic that never turns it on keeps every ledger action
+ * exactly as before. While it is on, each clinic's money day ends at its own closing time (default
+ * "00:00", the plain calendar day), a row dated on a closed day moves to the next day, and only the
+ * Owner may edit a row that sits on a closed day.
+ *
+ * "The drawer starts every day empty": what it should hold is that day's cash patient payments
+ * minus that day's cash expenses. Card, InstaPay and Insurance money never passes through it.
+ *
+ * Pure: the day-close route and the ledger route pass what they read, the test passes fixtures.
+ */
+
+import { isOwnerRole } from "@/lib/permissions";
+import { normalizeMethod } from "@/lib/reports/ledgerStats";
+
+export const DAY_CLOSED = "DAY_CLOSED";
+
+export const DAY_CLOSED_MESSAGE =
+  "This day has already been closed and its cash counted. Only the Owner can change, move or delete its records — ask the Owner, or record it on today. / اليوم ده اتقفل خلاص والدرج اتعد. تعديل أو نقل أو مسح حاجة فيه بيعمله المالك بس — اطلب منه، أو سجّلها بتاريخ النهارده.";
+
+export type NoteCounts = Record<"200" | "100" | "50" | "20" | "10" | "5", number>;
+
+/** `clinics/{clinicId}/day_closures/{closureId}`. Optional fields are omitted, never `undefined`. */
+export type DayClosure = {
+  date: string;
+  branchId: string | null;
+  status: "closed" | "reopened";
+  expectedCash: number;
+  countedCash: number;
+  /** counted − expected, 2 decimals. */
+  difference: number;
+  /** Required when the difference is not zero. */
+  reason?: string;
+  notes?: NoteCounts;
+  cashIn: number;
+  cashOut: number;
+  cardIn: number;
+  instapayIn: number;
+  closedByUid: string;
+  closedByName: string;
+  closedAtMs: number;
+  reopenedByUid?: string;
+  reopenedByName?: string;
+  reopenedAtMs?: number;
+};
+
+export type LedgerRowLite = {
+  type: string;
+  amount?: number;
+  paid?: number;
+  cost?: number;
+  method?: unknown;
+  deleted?: boolean;
+};
+
+/** Money is stored to two decimals, as the ledger route's `money()`. */
+function money(value: number): number {
+  return Number((Number(value) || 0).toFixed(2));
+}
+
+/** One closure per day per branch; no branch is "main". */
+export function closureId(date: string, branchId: string | null): string {
+  return `${date}_${branchId || "main"}`;
+}
+
+/**
+ * The day's money by way of paying, and what the drawer should hold. A payment's value is
+ * `paid`, else `amount` — as the daily sheet reads it; an expense's is `cost`.
+ */
+export function cashSummary(rows: readonly LedgerRowLite[]): {
+  cashIn: number;
+  cashOut: number;
+  cardIn: number;
+  instapayIn: number;
+  expectedCash: number;
+} {
+  let cashIn = 0;
+  let cashOut = 0;
+  let cardIn = 0;
+  let instapayIn = 0;
+  for (const row of rows) {
+    if (!row || row.deleted) continue;
+    const method = normalizeMethod(row.method);
+    if (row.type === "payment") {
+      const value = Number(row.paid ?? row.amount) || 0;
+      if (method === "Cash") cashIn += value;
+      else if (method === "Card") cardIn += value;
+      else if (method === "InstaPay") instapayIn += value;
+    } else if (row.type === "expense") {
+      if (method === "Cash") cashOut += Number(row.cost) || 0;
+    }
+  }
+  return {
+    cashIn: money(cashIn),
+    cashOut: money(cashOut),
+    cardIn: money(cardIn),
+    instapayIn: money(instapayIn),
+    expectedCash: money(cashIn - cashOut),
+  };
+}
+
+/** A count the screen sent: a number (or numeric string) of zero or more. */
+function parseCount(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v.trim());
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  return null;
+}
+
+/** May this count close the day: not already closed, a real count, and a reason for any difference. */
+export function checkClose(input: {
+  expectedCash: number;
+  countedCash: unknown;
+  reason: unknown;
+  already: DayClosure | null;
+}):
+  | { ok: true; countedCash: number; difference: number; reason?: string }
+  | { ok: false; error: "already-closed" | "bad-count" | "reason-needed" } {
+  if (input.already && input.already.status === "closed") return { ok: false, error: "already-closed" };
+  const parsed = parseCount(input.countedCash);
+  if (parsed === null) return { ok: false, error: "bad-count" };
+  const countedCash = money(parsed);
+  const difference = money(countedCash - money(input.expectedCash));
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (difference !== 0 && !reason) return { ok: false, error: "reason-needed" };
+  return reason ? { ok: true, countedCash, difference, reason } : { ok: true, countedCash, difference };
+}
+
+/** `date` (yyyy-mm-dd) moved by whole calendar days. */
+function shiftDay(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const anchor = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  anchor.setUTCDate(anchor.getUTCDate() + days);
+  return anchor.toISOString().slice(0, 10);
+}
+
+/** A new row dated on a closed day goes to the next day, and says where it came from. */
+export function dateForNewRow(date: string, closed: boolean): { date: string; movedFrom?: string } {
+  return closed ? { date: shiftDay(date, 1), movedFrom: date } : { date };
+}
+
+/**
+ * The date a NEW ledger row gets while the switch is on: no date, or today's calendar date, means
+ * the money day; an explicit older date is kept — the closing time only moves "today".
+ */
+export function newRowDay(args: { sentDate: string | ""; calendarToday: string; moneyToday: string }): string {
+  if (args.sentDate === "" || args.sentDate === args.calendarToday) return args.moneyToday;
+  return args.sentDate;
+}
+
+/** Editing, moving or deleting a row on a closed day: only the Owner. */
+export function refusesClosedDayEdit(args: { closed: boolean; role: string }): boolean {
+  return args.closed && !isOwnerRole(args.role);
+}
+
+/** "HH:MM", 24-hour, on a quarter hour; anything else is null. */
+export function validClosingTime(v: unknown): string | null {
+  return typeof v === "string" && /^([01]\d|2[0-3]):(00|15|30|45)$/.test(v) ? v : null;
+}
+
+/** Local date and minutes past midnight of `now` in `timeZone`. */
+function localDateAndMinutes(now: Date, timeZone: string): { date: string; minutes: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  // `hour` comes back as 24 rather than 0 for midnight in some engines.
+  const hour = Number(get("hour")) % 24;
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, minutes: hour * 60 + Number(get("minute")) };
+}
+
+/**
+ * The money day `now` belongs to at a clinic closing at `closingTime`. A closing time after
+ * midnight (before noon) keeps the small hours on yesterday; one in the evening (noon or later)
+ * puts the late hours on tomorrow; "00:00" is the plain calendar day.
+ */
+export function moneyDay(now: Date, timeZone: string, closingTime: string): string {
+  const { date, minutes } = localDateAndMinutes(now, timeZone);
+  const valid = validClosingTime(closingTime) ?? "00:00";
+  const [h, m] = valid.split(":").map(Number);
+  const closing = h * 60 + m;
+  if (closing === 0) return date;
+  if (closing < 12 * 60) return minutes < closing ? shiftDay(date, -1) : date;
+  return minutes >= closing ? shiftDay(date, 1) : date;
+}

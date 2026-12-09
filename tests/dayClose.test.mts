@@ -1,0 +1,134 @@
+// Close the day: the pure decisions (lib/dayClose) the day-close route and the ledger route ask.
+//
+// The failures that matter: card, InstaPay or Insurance money counted into the drawer's should-be;
+// a deleted row still counted; a short drawer closed with no reason; a second close of a day that is
+// already closed; a payment taken after the close landing on the closed day; anyone but the Owner
+// editing a closed day; and a late-night clinic's 01:10 payment filed on the wrong money day.
+//
+// Run with tsx: npm run test:day-close
+import assert from "node:assert/strict";
+import {
+  DAY_CLOSED_MESSAGE,
+  cashSummary,
+  checkClose,
+  closureId,
+  dateForNewRow,
+  moneyDay,
+  newRowDay,
+  refusesClosedDayEdit,
+  validClosingTime,
+  type DayClosure,
+} from "../src/lib/dayClose";
+
+let checks = 0;
+function eq<T>(actual: T, expected: T, message: string) {
+  assert.deepEqual(actual, expected, message);
+  checks++;
+}
+
+// --- 1. Closure id: one per day per branch ----------------------------------------------------------
+{
+  eq(closureId("2026-12-09", null), "2026-12-09_main", "no branch: main");
+  eq(closureId("2026-12-09", "b2"), "2026-12-09_b2", "a branch: its id");
+}
+
+// --- 2. What the drawer should hold -----------------------------------------------------------------
+{
+  const rows = [
+    { type: "payment", paid: 500, amount: 500, method: "Cash" },
+    { type: "payment", paid: 1600, amount: 1600, method: "Card" },
+    { type: "payment", paid: 1000, amount: 1000, method: "InstaPay" },
+    { type: "payment", paid: 900, amount: 900, method: "Insurance" },
+    { type: "expense", cost: 350, method: "Cash" },
+    { type: "expense", cost: 1440, method: "Card" },
+    { type: "payment", paid: 200, amount: 200, method: "Cash", deleted: true },
+  ];
+  eq(cashSummary(rows), { cashIn: 500, cashOut: 350, cardIn: 1600, instapayIn: 1000, expectedCash: 150 },
+    "cash in − cash out; card, InstaPay, Insurance and deleted rows never in the drawer");
+
+  eq(cashSummary([{ type: "payment", paid: 300, method: "Visa" }, { type: "payment", paid: 250, method: "Instapay" }]),
+    { cashIn: 0, cashOut: 0, cardIn: 300, instapayIn: 250, expectedCash: 0 }, "\"Visa\" is card, \"Instapay\" is InstaPay");
+
+  eq(cashSummary([{ type: "payment", amount: 400 }]).cashIn, 400, "an old payment with only `amount` and no method: cash, by amount");
+  eq(cashSummary([{ type: "payment", paid: 120, amount: 999, method: "Cash" }]).cashIn, 120, "`paid` wins over `amount`, as the daily sheet reads it");
+  eq(cashSummary([{ type: "procedure", paid: 700, method: "Cash" }]).cashIn, 0, "a treatment's mirrored paid is not money in the drawer");
+  eq(cashSummary([{ type: "payment", paid: 0.1, method: "Cash" }, { type: "payment", paid: 0.2, method: "Cash" }]).cashIn, 0.3, "two decimals");
+}
+
+// --- 3. May this count close the day ----------------------------------------------------------------
+{
+  eq(checkClose({ expectedCash: 1620, countedCash: 1620, reason: "", already: null }), { ok: true, countedCash: 1620, difference: 0 },
+    "exact count: closes, no reason needed");
+  eq(checkClose({ expectedCash: 1620, countedCash: 1470, reason: "", already: null }), { ok: false, error: "reason-needed" },
+    "short with no reason: refused");
+  eq(checkClose({ expectedCash: 1620, countedCash: 1470, reason: "   ", already: null }), { ok: false, error: "reason-needed" },
+    "a blank reason is no reason");
+  eq(checkClose({ expectedCash: 1620, countedCash: 1470, reason: "Gave change to a patient", already: null }),
+    { ok: true, countedCash: 1470, difference: -150, reason: "Gave change to a patient" }, "short with a reason: closes, −150");
+  eq(checkClose({ expectedCash: 1620, countedCash: "abc", reason: "x", already: null }), { ok: false, error: "bad-count" }, "not a number");
+  eq(checkClose({ expectedCash: 1620, countedCash: -5, reason: "x", already: null }), { ok: false, error: "bad-count" }, "negative");
+
+  const base: DayClosure = {
+    date: "2026-12-09", branchId: null, status: "closed", expectedCash: 1620, countedCash: 1620, difference: 0,
+    cashIn: 1620, cashOut: 0, cardIn: 0, instapayIn: 0, closedByUid: "u1", closedByName: "Mona", closedAtMs: 1,
+  };
+  eq(checkClose({ expectedCash: 1620, countedCash: 1620, reason: "", already: base }), { ok: false, error: "already-closed" },
+    "a closed day cannot be closed twice");
+  eq(checkClose({ expectedCash: 1620, countedCash: 1620, reason: "", already: { ...base, status: "reopened" } }),
+    { ok: true, countedCash: 1620, difference: 0 }, "a reopened day may be closed again");
+}
+
+// --- 4. Where a new row goes when its day is closed -------------------------------------------------
+{
+  eq(dateForNewRow("2026-12-31", true), { date: "2027-01-01", movedFrom: "2026-12-31" }, "closed: the next day, across the year");
+  eq(dateForNewRow("2026-12-31", false), { date: "2026-12-31" }, "not closed: as sent, no movedFrom");
+}
+
+// --- 5. The date a new row gets while the switch is on ----------------------------------------------
+{
+  eq(newRowDay({ sentDate: "", calendarToday: "2026-12-10", moneyToday: "2026-12-09" }), "2026-12-09", "no date sent: the money day");
+  eq(newRowDay({ sentDate: "2026-12-10", calendarToday: "2026-12-10", moneyToday: "2026-12-09" }), "2026-12-09", "today sent: the money day");
+  eq(newRowDay({ sentDate: "2026-12-05", calendarToday: "2026-12-10", moneyToday: "2026-12-09" }), "2026-12-05", "an older date: unchanged");
+}
+
+// --- 6. The money day: the clinic's closing time ----------------------------------------------------
+{
+  // Cairo is UTC+2 in December: a Cairo wall-clock time is that time minus two hours in UTC.
+  const cairo = (y: number, mo: number, d: number, h: number, mi: number) => new Date(Date.UTC(y, mo - 1, d, h - 2, mi));
+  const tz = "Africa/Cairo";
+  eq(moneyDay(cairo(2026, 12, 10, 1, 10), tz, "02:00"), "2026-12-09", "closing 02:00, 01:10: yesterday");
+  eq(moneyDay(cairo(2026, 12, 10, 2, 0), tz, "02:00"), "2026-12-10", "closing 02:00, 02:00: today");
+  eq(moneyDay(cairo(2026, 12, 9, 23, 30), tz, "23:00"), "2026-12-10", "closing 23:00, 23:30: tomorrow");
+  eq(moneyDay(cairo(2026, 12, 9, 22, 59), tz, "23:00"), "2026-12-09", "closing 23:00, 22:59: today");
+  eq(moneyDay(cairo(2026, 12, 10, 0, 30), tz, "00:00"), "2026-12-10", "closing 00:00: calendar date, just after midnight");
+  eq(moneyDay(cairo(2026, 12, 9, 23, 59), tz, "00:00"), "2026-12-09", "closing 00:00: calendar date, just before midnight");
+  eq(moneyDay(cairo(2027, 1, 1, 0, 30), tz, "02:00"), "2026-12-31", "closing 02:00 on New Year's night: the old year");
+  eq(moneyDay(cairo(2026, 12, 31, 23, 30), tz, "23:00"), "2027-01-01", "closing 23:00 on New Year's Eve: the new year");
+}
+
+// --- 7. A closing time the owner may pick -----------------------------------------------------------
+{
+  eq(validClosingTime("02:00"), "02:00", "02:00");
+  eq(validClosingTime("23:45"), "23:45", "23:45");
+  eq(validClosingTime("00:00"), "00:00", "00:00");
+  eq(validClosingTime("2:00"), null, "one-digit hour");
+  eq(validClosingTime("24:00"), null, "24:00");
+  eq(validClosingTime("02:10"), null, "not a quarter hour");
+  eq(validClosingTime(5), null, "not a string");
+}
+
+// --- 8. Who may edit a closed day -------------------------------------------------------------------
+{
+  eq(refusesClosedDayEdit({ closed: true, role: "Receptionist" }), true, "the desk: refused");
+  eq(refusesClosedDayEdit({ closed: true, role: "Admin" }), true, "an Admin: refused too");
+  eq(refusesClosedDayEdit({ closed: true, role: "Owner" }), false, "the Owner may");
+  eq(refusesClosedDayEdit({ closed: false, role: "Receptionist" }), false, "an open day: anyone");
+}
+
+// --- 9. The refusal reads in both languages ---------------------------------------------------------
+{
+  eq(DAY_CLOSED_MESSAGE.includes(" / ") && /[؀-ۿ]/.test(DAY_CLOSED_MESSAGE) && /Owner/.test(DAY_CLOSED_MESSAGE), true,
+    "English / Arabic, names the Owner");
+}
+
+console.log(`day close: ${checks} checks passed`);
