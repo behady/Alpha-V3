@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   }
   const conversationId = typeof body.conversationId === "string" ? body.conversationId.trim() : "";
   // A document id, never a path: a slash would address some other document under the clinic.
-  if (!conversationId || conversationId.includes("/") || conversationId.length > 200) {
+  if (!conversationId || conversationId.includes("/") || conversationId === "." || conversationId === ".." || conversationId.length > 200) {
     return NextResponse.json({ ok: false, error: "conversationId is required" }, { status: 400 });
   }
   if (typeof body.on !== "boolean") {
