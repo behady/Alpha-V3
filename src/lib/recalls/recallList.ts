@@ -1,5 +1,4 @@
 import { hasAttended, normalizeAppointmentStatus } from "@/lib/appointmentStages";
-import { rowInScope } from "@/lib/branchAccess";
 import { pickPatientPhone } from "@/lib/patientPhone";
 import { buildRecoveryList } from "@/lib/paymentRecovery";
 import { isFinishedV2Plan } from "@/lib/planFinished";
@@ -22,8 +21,9 @@ import { isFinishedV2Plan } from "@/lib/planFinished";
  *             finished, not deleted. One card per patient, the largest total.
  *   missed  — the latest No Show / Cancelled dated today or before is 7–90 days old and nothing after it is a real
  *             booking (only Rescheduled / No Show / Cancelled follow it).
- *   owes    — the Recover Payments balance, from ledger rows of the branch on screen. Only built
- *             when the caller may see money.
+ *   owes    — the Recover Payments balance, worked out from the whole clinic's ledger (a patient's
+ *             balance is clinic-wide); a branch view lists only the patients who belong to that
+ *             branch, the same membership as groups 1–3. Only built when the caller may see money.
  * Groups 1–3 skip a patient with an upcoming booking. A patient can be in several groups, and an
  * answer belongs to one group only.
  */
@@ -37,7 +37,7 @@ export const RECALL_OUTCOMES: readonly RecallOutcome[] = ["booked", "call_later"
 /** One stored answer: `clinics/{c}/recall_outcomes/{group}_{patientId}`. No field is ever undefined. */
 export type OutcomeDoc = {
   outcome: RecallOutcome;
-  /** How many calls went unanswered, kept across later answers. */
+  /** How many calls went unanswered, kept across later answers; a new round starts after 30 days. */
   tries: number;
   atMs: number;
   by: { uid: string; name: string };
@@ -99,6 +99,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 export const NOT_INTERESTED_HIDE_MS = 90 * DAY_MS;
 export const NO_ANSWER_HIDE_MS = 2 * HOUR_MS;
+/** An answer older than this belongs to an earlier round: its "No answer" count starts again. */
+export const TRIES_ROUND_MS = 30 * DAY_MS;
 export const REASON_MAX = 200;
 export const DEFAULT_RECALL_MONTHS = 6;
 /** An average month, as Reports → Recall counts it. */
@@ -175,8 +177,21 @@ function isAgreedPlan(p: RecallRecord): boolean {
 /* ---------------------------------------------------------------- answers */
 
 /**
+ * The unanswered calls of the current round: the stored count, or 0 when the answer is more than
+ * 30 days old (that was an earlier round of calls, not this one).
+ */
+export function currentTries(doc: OutcomeDoc | null | undefined, nowMs: number): number {
+  if (!doc) return 0;
+  const tries = Number(doc.tries);
+  if (!Number.isFinite(tries) || tries <= 0) return 0;
+  const at = Number(doc.atMs) || 0;
+  return nowMs - at > TRIES_ROUND_MS ? 0 : Math.floor(tries);
+}
+
+/**
  * The document to store for an answer. `prev` is the stored doc (or null): `tries` carries over,
- * and only `no_answer` adds one. Optional fields are left out, never set to undefined.
+ * and only `no_answer` adds one; when `prev` is more than 30 days old a new round starts and the
+ * count starts again from 0. Optional fields are left out, never set to undefined.
  */
 export function outcomeWrite(
   prev: OutcomeDoc | null,
@@ -189,7 +204,7 @@ export function outcomeWrite(
     branchId: string | null | undefined;
   },
 ): OutcomeDoc {
-  const prevTries = prev && Number.isFinite(prev.tries) && prev.tries > 0 ? Math.floor(prev.tries) : 0;
+  const prevTries = currentTries(prev, opts.nowMs);
   const doc: OutcomeDoc = {
     outcome,
     tries: outcome === "no_answer" ? prevTries + 1 : prevTries,
@@ -297,7 +312,8 @@ export function buildRecallList(input: RecallListInput): RecallList {
       group,
       detail,
     };
-    if (doc) card.answer = { outcome: doc.outcome, tries: Number(doc.tries) || 0, atMs: Number(doc.atMs) || 0, byName: str(doc.by?.name) };
+    // `tries` is this round's count only: an answer over 30 days old shows no "No answer ×N".
+    if (doc) card.answer = { outcome: doc.outcome, tries: currentTries(doc, nowMs), atMs: Number(doc.atMs) || 0, byName: str(doc.by?.name) };
     groups[group].push(card);
   };
 
@@ -349,14 +365,15 @@ export function buildRecallList(input: RecallListInput): RecallList {
     push("missed", patientId, { missedDate: missed.date, missedStatus: missed.status });
   }
 
-  // 4. Owes money: the Recover Payments numbers, from this branch's rows only.
+  // 4. Owes money: the Recover Payments numbers from the whole clinic's ledger. A patient's balance
+  // is clinic-wide (a charge at one branch may be paid at another, or before branches existed); a
+  // branch view only chooses which patients are listed.
   if (input.includeMoney) {
-    const ledger = input.ledger.filter((row) => rowInScope(row, branchId));
-    const notes = input.notes.filter((row) => rowInScope(row, branchId));
-    const recovery = buildRecoveryList(input.clinicId ?? "", ledger, notes, [...input.patients], nowMs);
+    const recovery = buildRecoveryList(input.clinicId ?? "", [...input.ledger], [...input.notes], [...input.patients], nowMs);
     for (const row of recovery.rows) {
       // Unbilled work is invoiced first, not chased by phone: the card is for charged, unpaid money.
       if (row.balance < MIN_BALANCE) continue;
+      if (!inBranch(row.patientId)) continue;
       push("owes", row.patientId, { balance: row.balance });
     }
   }

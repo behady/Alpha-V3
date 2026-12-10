@@ -1,7 +1,7 @@
 /**
  * The Recalls work-list through the real routes, against the Firestore emulator: the list comes
  * back in four groups; a person without money access never receives the money group (not even an
- * empty one); a branch view never shows another branch's patients or money; the desk's answers are
+ * empty one); a branch view never lists another branch's patients (balances are clinic-wide); answers are
  * written, counted (two taps at once both count), hide the card from that group only, and Undo
  * brings it back; and nobody outside the clinic reads the list or writes an answer.
  *
@@ -241,7 +241,7 @@ console.log("branch view");
   check("branch A: 200", a.status === 200, a.json);
   const everyA = Object.values(a.json.groups ?? {}).flatMap((cards) => ids(cards));
   check("branch A: no branch B patient in any group", !everyA.includes("p_b") && everyA.includes("p_check"), everyA);
-  check("branch A: only A's money", JSON.stringify(ids(a.json.groups?.owes)) === JSON.stringify(["p_owes"]), ids(a.json.groups?.owes));
+  check("branch A: only A's patients under Owes", JSON.stringify(ids(a.json.groups?.owes)) === JSON.stringify(["p_owes"]), ids(a.json.groups?.owes));
   const b = await list(OWNER, { clinicId: CLINIC, branchId: "B" });
   check("branch B: only B's patient and money", JSON.stringify(ids(b.json.groups?.checkup)) === JSON.stringify(["p_b"]) && JSON.stringify(ids(b.json.groups?.owes)) === JSON.stringify(["p_b"]), b.json.groups);
   const allExplicit = await list(OWNER, { clinicId: CLINIC, branchId: "__all__" });

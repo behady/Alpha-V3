@@ -19,9 +19,10 @@ import type { RecallCard, RecallGroup, RecallOutcome } from "@/lib/recalls/recal
  * The Recalls tab of the Notes page: the patients the desk should phone back, in four groups
  * (check-up due, unfinished plan, missed and not rebooked, owes money), and the answer to each call.
  *
- * The list is the server's (`GET /api/recalls`); it is read only when this tab is opened, and again
- * after every answer. The Owes money chip exists only when the server sent that group: a person
- * without money access never receives it.
+ * The list is the server's (`GET /api/recalls`); it is read when this tab is opened, on a branch
+ * switch, and after a booking. No answer / Call later / Not interested (and their Undo) change the
+ * cards on screen without a re-read. The Owes money chip exists only when the server sent that
+ * group: a person without money access never receives it.
  */
 
 type ListResponse = {
@@ -98,6 +99,26 @@ async function postOutcome(body: Record<string, unknown>): Promise<void> {
   await readJson(res);
 }
 
+/** The list with one card taken out of its group, the chip count kept in step. */
+function withoutCard(d: ListResponse, card: RecallCard): ListResponse {
+  const list = d.groups[card.group] ?? [];
+  const next = list.filter((c) => c.patientId !== card.patientId);
+  if (next.length === list.length) return d;
+  return { ...d, groups: { ...d.groups, [card.group]: next }, counts: { ...d.counts, [card.group]: next.length } };
+}
+
+/** The list with a card put back at `index` (or at the end), unless it is already there. */
+function withCard(d: ListResponse, card: RecallCard, index: number): ListResponse {
+  const list = d.groups[card.group] ?? [];
+  if (list.some((c) => c.patientId === card.patientId)) return d;
+  // Undo deleted the stored answer, so the card comes back with no answer tag.
+  const fresh: RecallCard = { ...card };
+  delete fresh.answer;
+  const next = [...list];
+  next.splice(index >= 0 && index <= next.length ? index : next.length, 0, fresh);
+  return { ...d, groups: { ...d.groups, [card.group]: next }, counts: { ...d.counts, [card.group]: next.length } };
+}
+
 /** Days, worded the Egyptian way: يوم / يومين / ٣ أيام / ١١ يوم. */
 function daysWord(n: number, isAr: boolean): string {
   if (!isAr) return `${n} day${n === 1 ? "" : "s"}`;
@@ -130,9 +151,13 @@ export default function RecallsTab() {
   const [loadErr, setLoadErr] = useState<unknown>(null);
   const [group, setGroup] = useState<RecallGroup>("checkup");
   const [booking, setBooking] = useState<{ card: RecallCard; target: BookingTarget } | null>(null);
-  const [undo, setUndo] = useState<RecallCard | null>(null);
+  /** The Not interested card that Undo can bring back: where it sat, and the branch it was on. */
+  const [undo, setUndo] = useState<{ card: RecallCard; index: number; branch: string } | null>(null);
   const undoTimer = useRef<number | null>(null);
+  const lastRemoved = useRef<{ key: string; index: number; branch: string } | null>(null);
   const seq = useRef(0);
+  /** A list read is in flight (the state, readable after an await). */
+  const loadingRef = useRef(false);
   /** The branch on screen right now, so a reply (or a late re-read) for another branch is dropped. */
   const branchNow = useRef(activeBranchId);
   branchNow.current = activeBranchId;
@@ -140,7 +165,7 @@ export default function RecallsTab() {
   /**
    * Read the list for the branch on screen. A full load (first open, branch switch, Try again)
    * clears the list first, so another branch's patients and money are never shown under this one;
-   * a quiet load (after an answer) keeps the cards while it reads. Either way the answers are
+   * a quiet load (after a booking, or an Undo that raced a read) keeps the cards while it reads. Either way the answers are
    * locked until the read is back, and only the newest read for the current branch is kept.
    */
   const load = useCallback(
@@ -149,6 +174,7 @@ export default function RecallsTab() {
       if (branch !== branchNow.current) return;
       const mine = ++seq.current;
       setLoading(true);
+      loadingRef.current = true;
       if (!quiet) {
         setData(null);
         setLoadErr(null);
@@ -164,7 +190,10 @@ export default function RecallsTab() {
         console.error("Recalls list failed:", e);
         setLoadErr(e);
       } finally {
-        if (current()) setLoading(false);
+        if (current()) {
+          setLoading(false);
+          loadingRef.current = false;
+        }
       }
     },
     [activeBranchId],
@@ -188,17 +217,26 @@ export default function RecallsTab() {
   const current: RecallGroup = groups.some((g) => g.id === group) ? group : "checkup";
   const cards = data?.groups[current] ?? [];
 
-  /** Send an answer; on success the card leaves the list at once and the list is read again. */
+  /**
+   * Send an answer. No answer / Call later / Not interested all hide the card (the list's own
+   * rules), so on success the card simply leaves the list on screen, with its chip count, and
+   * nothing is read again. A booking changes which groups the patient is in, so it re-reads.
+   */
   const answer = async (card: RecallCard, body: Record<string, unknown>, okText: string | null): Promise<boolean> => {
+    // Where the card sat, so an Undo can put it back in the same place without a re-read.
+    const index = data?.groups[card.group]?.findIndex((c) => c.patientId === card.patientId) ?? -1;
+    const branch = activeBranchId;
     try {
       await postOutcome({ patientId: card.patientId, group: card.group, ...(scopeBranchId ? { branchId: scopeBranchId } : {}), ...body });
-      if (body.outcome !== "booked") {
-        setData((d) =>
-          d ? { ...d, groups: { ...d.groups, [card.group]: (d.groups[card.group] ?? []).filter((c) => c.patientId !== card.patientId) } } : d,
-        );
+      if (body.outcome === "booked") {
+        void load(true);
+      } else {
+        // An answer hides the patient in this group for every branch view, so removing it is right
+        // whichever list is on screen now.
+        setData((d) => (d ? withoutCard(d, card) : d));
+        lastRemoved.current = { key: `${card.group}_${card.patientId}`, index, branch };
       }
       if (okText) showToast(okText, "success");
-      void load(true);
       return true;
     } catch (e) {
       console.error("Recall answer failed:", e);
@@ -209,19 +247,32 @@ export default function RecallsTab() {
 
   const showUndo = (card: RecallCard) => {
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
-    setUndo(card);
+    const removed = lastRemoved.current;
+    const fromAnswer = removed && removed.key === `${card.group}_${card.patientId}` ? removed : null;
+    setUndo({ card, index: fromAnswer?.index ?? -1, branch: fromAnswer?.branch ?? activeBranchId });
     undoTimer.current = window.setTimeout(() => setUndo(null), UNDO_MS);
   };
 
   const runUndo = async () => {
-    const card = undo;
-    if (!card) return;
+    const u = undo;
+    if (!u) return;
+    const { card } = u;
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
     setUndo(null);
+    // Any read that was in flight, or starts while the undo is sent, may not include the patient.
+    const seqBefore = seq.current;
+    const quietBefore = !loadingRef.current;
     try {
       await postOutcome({ patientId: card.patientId, group: card.group, undo: true, ...(scopeBranchId ? { branchId: scopeBranchId } : {}) });
       showToast(isAr ? "رجع للقايمة" : "Back on the list", "success");
-      void load(true);
+      if (u.branch === branchNow.current && quietBefore && seq.current === seqBefore && !loadingRef.current) {
+        // Same list still on screen, nothing read meanwhile: put the card back where it was.
+        setData((d) => (d ? withCard(d, card, u.index) : d));
+      } else {
+        // Another branch is on screen, or a read started before the undo landed: read again so
+        // the list cannot come back without this patient.
+        void load(true);
+      }
     } catch (e) {
       console.error("Recall undo failed:", e);
       showToast(errorText(e, isAr), "error");
@@ -229,7 +280,7 @@ export default function RecallsTab() {
   };
 
   const loadError = loadErr ? errorText(loadErr, isAr, true) : "";
-  // The cards on screen first: an answered card leaves the list before the re-read comes back.
+  // The cards on screen first: an answered card leaves the list (and its chip) at once.
   const countOf = (id: RecallGroup) => data?.groups[id]?.length ?? data?.counts[id] ?? 0;
   const groupMeta = GROUPS.find((g) => g.id === current)!;
 
@@ -334,7 +385,7 @@ export default function RecallsTab() {
         <div className="fixed inset-x-0 bottom-24 z-[150] flex justify-center px-4 md:bottom-6" role="status">
           <div className="flex items-center gap-3 rounded-2xl bg-ink-slab px-4 py-3 text-white shadow-lg">
             <span className="text-sm font-bold">
-              {isAr ? `${undo.name}: اتسجل إنه مش مهتم` : `${undo.name}: marked not interested`}
+              {isAr ? `${undo.card.name}: اتسجل إنه مش مهتم` : `${undo.card.name}: marked not interested`}
             </span>
             <button type="button" onClick={() => void runUndo()} className={`h-9 rounded-full px-4 text-sm font-bold ${YELLOW}`}>
               {isAr ? "تراجع" : "Undo"}

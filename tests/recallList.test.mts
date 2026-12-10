@@ -288,11 +288,69 @@ eq(ids(all.groups.checkup).sort(), ["pA", "pB", "pDocB", "pMoved"], "all branche
 eq(all.groups.owes.find((c) => c.patientId === "pMoved")!.detail.balance, 1500, "all branches: all the money");
 const a = run({ ...bBase, branchId: "A" });
 eq(ids(a.groups.checkup).sort(), ["pA", "pMoved"], "branch A: its patients only (latest appointment decides)");
-eq(ids(a.groups.owes), ["pMoved", "pA"], "branch A: no B money");
-eq(a.groups.owes.find((c) => c.patientId === "pMoved")!.detail.balance, 1000, "branch A: only A's charges");
+eq(ids(a.groups.owes), ["pMoved", "pA"], "branch A: its own patients only (pB is not listed)");
+eq(a.groups.owes.find((c) => c.patientId === "pMoved")!.detail.balance, 1500, "branch A: the clinic-wide balance, charges at B included");
 const b = run({ ...bBase, branchId: "B" });
 eq(ids(b.groups.checkup).sort(), ["pB", "pDocB"], "branch B: patient doc branch when no appointment carries one");
-eq(ids(b.groups.owes), ["pB", "pMoved"], "branch B: B's money");
+eq(ids(b.groups.owes), ["pB"], "branch B: only B's patients (pMoved now belongs to A)");
+
+// Owes: the balance is clinic-wide; the branch only picks who is listed.
+{
+  const paidElsewhere = {
+    patients: [{ id: "pX", name: "Paid At B" }],
+    appointments: [{ id: "q1", patientId: "pX", date: ago(40), status: "Completed", branchId: "A" }],
+    ledger: [
+      { id: "m1", patientId: "pX", type: "procedure", amount: 1000, date: ago(40), branchId: "A" },
+      { id: "m2", patientId: "pX", type: "payment", paid: 1000, date: ago(20), branchId: "B" },
+    ],
+  };
+  eq(ids(run({ ...paidElsewhere, branchId: "A" }).groups.owes), [], "charged at A, paid at B: no card in A");
+  eq(ids(run({ ...paidElsewhere, branchId: "B" }).groups.owes), [], "charged at A, paid at B: no card in B");
+  eq(ids(run({ ...paidElsewhere, branchId: "" }).groups.owes), [], "charged at A, paid at B: no card in All");
+
+  const oldDebt = {
+    patients: [{ id: "pY", name: "Old Debt" }],
+    appointments: [{ id: "q2", patientId: "pY", date: ago(10), status: "Completed", branchId: "A" }],
+    ledger: [
+      { id: "m3", patientId: "pY", type: "procedure", amount: 1000, date: ago(400) },
+      { id: "m4", patientId: "pY", type: "payment", paid: 1000, date: ago(30), branchId: "A" },
+      { id: "m5", patientId: "pY", type: "procedure", amount: 500, date: ago(10), branchId: "A" },
+    ],
+  };
+  const yA = run({ ...oldDebt, branchId: "A" });
+  eq(ids(yA.groups.owes), ["pY"], "old branchless charge paid at A + new unpaid A charge: listed in A");
+  eq(yA.groups.owes[0].detail, { balance: 500 }, "and owes what is really left (500)");
+  eq(ids(run({ ...oldDebt, branchId: "B" }).groups.owes), [], "and not listed in B");
+
+  const bOnly = {
+    patients: [{ id: "pZ", name: "Branch B Only", branchId: "B" }],
+    ledger: [{ id: "m6", patientId: "pZ", type: "procedure", amount: 700, date: ago(10), branchId: "A" }],
+  };
+  eq(ids(run({ ...bOnly, branchId: "A" }).groups.owes), [], "a branch-B patient never appears in A's view, even with an A-stamped charge");
+  eq(ids(run({ ...bOnly, branchId: "B" }).groups.owes), ["pZ"], "the branch-B patient is listed in B");
+  eq(ids(run({ ...bOnly, branchId: "" }).groups.owes), ["pZ"], "and in All");
+}
+
+// Tries: an answer over 30 days old is an earlier round.
+{
+  const old = outcomeWrite(null, "no_answer", { nowMs: NOW - 31 * DAY, by: BY, branchId: "" });
+  const old3: OutcomeDoc = { ...old, tries: 3 };
+  eq(outcomeWrite(old3, "no_answer", { nowMs: NOW, by: BY, branchId: "" }).tries, 1, "no answer after 31 days: a new round, tries 1");
+  eq(outcomeWrite(old3, "call_later", { nowMs: NOW, laterUntilMs: NOW + HOUR, by: BY, branchId: "" }).tries, 0, "any answer after 31 days: the old count is not carried");
+  const recent3: OutcomeDoc = { ...old3, atMs: NOW - 29 * DAY };
+  eq(outcomeWrite(recent3, "no_answer", { nowMs: NOW, by: BY, branchId: "" }).tries, 4, "no answer within 30 days: counts on (4)");
+  const edge: OutcomeDoc = { ...old3, atMs: NOW - 30 * DAY };
+  eq(outcomeWrite(edge, "no_answer", { nowMs: NOW, by: BY, branchId: "" }).tries, 4, "exactly 30 days: still the same round");
+
+  // The card's tag: an old answer shows no "No answer ×N".
+  const oldCard = run({ ...base, outcomes: { [outcomeDocId("missed", "p_ns8")]: { ...old3, atMs: NOW - 31 * DAY } } })
+    .groups.missed.find((c) => c.patientId === "p_ns8")!;
+  eq(oldCard.answer!.tries, 0, "answer over 30 days old: no tries on the card");
+  eq(oldCard.answer!.outcome, "no_answer", "the answer itself is still there");
+  const freshCard = run({ ...base, outcomes: { [outcomeDocId("missed", "p_ns8")]: { ...old3, atMs: NOW - 3 * DAY } } })
+    .groups.missed.find((c) => c.patientId === "p_ns8")!;
+  eq(freshCard.answer!.tries, 3, "answer 3 days old: No answer ×3");
+}
 
 // ---------------------------------------------------------------- Task 2 follow-ups
 
