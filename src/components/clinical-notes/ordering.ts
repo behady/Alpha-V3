@@ -1,6 +1,7 @@
 import { Note, RelatedAppointment } from "./types";
 import { buildSchedule, lineVisitIndexes, shownOption, type Lang } from "@/lib/plansV2";
 import { NOT_BOOKED_WORDS, bookedWords, planVisitWords, type PlanDoc, type UpcomingVisit } from "@/lib/planBooking";
+import { teethLabel, type ToothNumbering } from "@/lib/toothNumbering";
 
 /**
  * How the services in a patient's clinical note are arranged.
@@ -198,6 +199,8 @@ export function foldSearch(text: unknown): string {
   let s = String(text ?? "").toLowerCase();
   s = s.replace(/[\u064B-\u065F\u0670\u0640]/g, "");
   s = s.replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي");
+  // A Persian keyboard types its own ye and kaf; they read the same.
+  s = s.replace(/ی/g, "ي").replace(/ک/g, "ك");
   s = s.replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d))).replace(/[۰-۹]/g, (d) => String(PERSIAN_DIGITS.indexOf(d)));
   return s.replace(/\s+/g, " ").trim();
 }
@@ -231,6 +234,15 @@ export function filterNotes(notes: Note[], f: NoteFilter, extraText?: (note: Not
   });
 }
 
+/**
+ * The tooth label a Palmer clinic sees (16 → "UR6"), for `filterNotes`' extra text. International
+ * adds nothing (undefined), so its search is exactly what it was.
+ */
+export function palmerToothText(numbering: ToothNumbering): ((note: Note) => string) | undefined {
+  if (numbering !== "palmer") return undefined;
+  return (note) => teethLabel(String(note.tooth ?? ""), numbering);
+}
+
 /** One chip per insurer the notes are charged to (the patient's own payments left out), most used first. */
 export function insurerChips(notes: readonly Note[]): Array<{ id: string; name: string; count: number }> {
   const by = new Map<string, { id: string; name: string; count: number }>();
@@ -250,15 +262,29 @@ export function insurerChips(notes: readonly Note[]): Array<{ id: string; name: 
  * Notes with no plan fields (every old note) get none.
  */
 export function notePlanChip(note: Note, plans: readonly PlanDoc[], lang: Lang): string | null {
-  const planId = typeof note.planId === "string" ? note.planId : "";
-  if (!planId) return null;
-  const own = Number(note.planVisit);
-  const visit = Number.isInteger(own) && own >= 1 ? own : 1;
-  const doc = plans.find((p) => p.id === planId);
-  if (!doc) return planVisitWords("", visit, lang);
-  const option = doc.plan.options.find((o) => o.id === note.planOptionId) || shownOption(doc.plan);
-  const at = option ? lineVisitIndexes(buildSchedule(option, doc.plan.dentistId)).get(String(note.planLineId || ""))?.[visit - 1] : undefined;
-  return planVisitWords(doc.plan.title, at === undefined ? visit : at + 1, lang);
+  return planChipMaker(plans, lang)(note);
+}
+
+/**
+ * The chip for many notes: each plan's visit schedule is built once (per option) and reused, not
+ * once per card.
+ */
+export function planChipMaker(plans: readonly PlanDoc[], lang: Lang): (note: Note) => string | null {
+  const byId = new Map(plans.map((p) => [p.id, p] as const));
+  const visitsOf = new Map<string, Map<string, number[]> | null>();
+  return (note) => {
+    const planId = typeof note.planId === "string" ? note.planId : "";
+    if (!planId) return null;
+    const own = Number(note.planVisit);
+    const visit = Number.isInteger(own) && own >= 1 ? own : 1;
+    const doc = byId.get(planId);
+    if (!doc) return planVisitWords("", visit, lang);
+    const option = doc.plan.options.find((o) => o.id === note.planOptionId) || shownOption(doc.plan);
+    const key = `${planId}|${option?.id ?? ""}`;
+    if (!visitsOf.has(key)) visitsOf.set(key, option ? lineVisitIndexes(buildSchedule(option, doc.plan.dentistId)) : null);
+    const at = visitsOf.get(key)?.get(String(note.planLineId || ""))?.[visit - 1];
+    return planVisitWords(doc.plan.title, at === undefined ? visit : at + 1, lang);
+  };
 }
 
 /** One "Coming up" row: 'Plan "Upper" · Visit 2 · not booked yet' / '… · Booked · Mon 14 Dec'. */

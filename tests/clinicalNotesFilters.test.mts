@@ -19,6 +19,8 @@ import {
   insurerChips,
   isFiltering,
   notePlanChip,
+  palmerToothText,
+  planChipMaker,
   sortNotes,
 } from "../src/components/clinical-notes/ordering";
 import type { Note } from "../src/components/clinical-notes/types";
@@ -47,6 +49,13 @@ check("foldSearch: Arabic letter forms, diacritics, tatweel and Arabic digits fo
   assert.equal(foldSearch("  Root   CANAL "), "root canal");
 });
 
+check("foldSearch: Persian ye and kaf (a Persian keyboard) fold to the Arabic letters", () => {
+  assert.equal(foldSearch("ی"), "ي");
+  assert.equal(foldSearch("ک"), "ك");
+  assert.equal(foldSearch("علی"), foldSearch("علي"));
+  assert.equal(foldSearch("کریم"), foldSearch("كريم"));
+});
+
 const notes: Note[] = [
   n("a", { procedure: "حشوة عصب", tooth: "36", doctor: "د. أحمد", status: "Ongoing", payerId: "gasco", payerName: "GASCO" }),
   n("b", { procedure: "Crown", tooth: "16, 17", doctor: "Sara", note: "zirconia, shade A2", status: "Planned" }),
@@ -65,6 +74,18 @@ check("search: service, tooth, dentist, note text; Arabic folded; every word mus
   assert.deepEqual(ids("احمد"), ["a"]);
   assert.deepEqual(ids("sara crown"), ["b"]);
   assert.deepEqual(ids("nothing-like-this"), []);
+});
+
+check("search: a Palmer clinic finds a tooth by the label it sees (UR6); an FDI clinic adds nothing", () => {
+  assert.equal(palmerToothText("fdi"), undefined, "International: the search is exactly as before");
+  const palmer = palmerToothText("palmer")!;
+  const ids = (q: string, extra?: (x: Note) => string) => filterNotes(notes, { ...NO_NOTE_FILTER, q }, extra).map((x) => x.id);
+  assert.deepEqual(ids("UR6", palmer), ["b"]);
+  assert.deepEqual(ids("ur7", palmer), ["b"]);
+  assert.deepEqual(ids("LL6", palmer), ["a"]);
+  assert.deepEqual(ids("17", palmer), ["b"], "the stored number still finds it");
+  assert.deepEqual(ids("UR6"), []);
+  assert.equal(palmer(n("z", { tooth: "Gen" })), "Gen");
 });
 
 check("status chips: Planned / Ongoing / Completed (no status reads as Planned); several = any of them", () => {
@@ -128,6 +149,20 @@ check("plan chip: 'Plan \"title\" · Visit N' (the plan visit); a deleted plan s
   assert.equal(notePlanChip(n("1"), plans, "en"), null);
 });
 
+check("plan chip maker: one schedule per plan and option, the same words as notePlanChip", () => {
+  const plans = [{ id: "P", plan }];
+  const chip = planChipMaker(plans, "en");
+  const cases = [
+    n("1", { planId: "P", planOptionId: "A", planLineId: "rct", planVisit: 2 }),
+    n("2", { planId: "P", planOptionId: "A", planLineId: "rct", planVisit: 1 }),
+    n("3", { planId: "gone", planLineId: "rct", planVisit: 2 }),
+    n("4", { planId: "P", planLineId: "removed", planVisit: 1 }),
+    n("5"),
+  ];
+  for (const c of cases) assert.equal(chip(c), notePlanChip(c, plans, "en"), c.id);
+  assert.equal(chip(cases[0]), 'Plan "Upper" · Visit 3');
+});
+
 check("coming up: plan visit, its jobs, and the booking or 'not booked yet'", () => {
   const v = { planId: "P", title: "Upper", visit: 2, items: [{ planId: "P", optionId: "A", lineId: "rct", visit: 2, serviceName: "Root canal", teeth: [36], minutes: 60 }], booked: null };
   assert.equal(comingUpWords(v, "en"), 'Plan "Upper" · Visit 2 · not booked yet');
@@ -142,7 +177,10 @@ check("screen: filters are view-only; manual drag is off while filtering; Coming
   const index = src("src/components/clinical-notes/index.tsx");
   const item = src("src/components/clinical-notes/ServiceItem.tsx");
   assert.ok(card.includes("<NotesFilters"));
-  assert.ok(card.includes("const shown = useMemo(() => filterNotes(services, filter), [services, filter]);"));
+  assert.ok(card.includes("const toothText = useMemo(() => palmerToothText(numbering), [numbering]);"));
+  assert.ok(card.includes("const shown = useMemo(() => filterNotes(services, filter, toothText), [services, filter, toothText]);"));
+  assert.ok(card.includes("const planChipOf = useMemo(() => (plans ? planChipMaker(plans, lang) : null), [plans, lang]);"));
+  assert.ok(card.includes("planChip={planChipOf?.(note) ?? undefined}"));
   assert.ok(card.includes("const manual = clinicalNoteSort === \"manual\" && !filtering;"), "a filtered list never rewrites sortIndex");
   assert.ok(card.includes('isAr ? "اللي جاي" : "Coming up"'));
   assert.ok(item.includes("planChip"));

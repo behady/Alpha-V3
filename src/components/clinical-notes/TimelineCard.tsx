@@ -17,7 +17,8 @@ import {
   insurerChips,
   isFiltering,
   moveItem,
-  notePlanChip,
+  palmerToothText,
+  planChipMaker,
   reorderedIndexes,
   sortNotes,
   type NoteFilter,
@@ -82,7 +83,11 @@ export default function TimelineCard({
    */
   const [filter, setFilter] = useState<NoteFilter>(NO_NOTE_FILTER);
   const filtering = isFiltering(filter);
-  const shown = useMemo(() => filterNotes(services, filter), [services, filter]);
+  // A Palmer clinic also finds a tooth by the label it sees ("UR6").
+  const toothText = useMemo(() => palmerToothText(numbering), [numbering]);
+  const shown = useMemo(() => filterNotes(services, filter, toothText), [services, filter, toothText]);
+  // Each plan's visit schedule is built once for all the cards, not once per card.
+  const planChipOf = useMemo(() => (plans ? planChipMaker(plans, lang) : null), [plans, lang]);
   const insurers = useMemo(() => insurerChips(services), [services]);
   const manual = clinicalNoteSort === "manual" && !filtering;
 
@@ -190,7 +195,7 @@ export default function TimelineCard({
         hideMoney={hideMoney}
         locked={canEditNote ? !canEditNote(note) : false}
         lab={renderLab?.(note)}
-        planChip={plans ? notePlanChip(note, plans, lang) ?? undefined : undefined}
+        planChip={planChipOf?.(note) ?? undefined}
         reorder={
           manual
             ? {
