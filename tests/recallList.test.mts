@@ -294,4 +294,44 @@ const b = run({ ...bBase, branchId: "B" });
 eq(ids(b.groups.checkup).sort(), ["pB", "pDocB"], "branch B: patient doc branch when no appointment carries one");
 eq(ids(b.groups.owes), ["pB", "pMoved"], "branch B: B's money");
 
+// ---------------------------------------------------------------- Task 2 follow-ups
+
+// A future slot already marked Cancelled is not a miss yet: it must not hide an earlier no-show.
+{
+  const r = run({
+    patients: [{ id: "pf", name: "Future Cancel" }],
+    appointments: [
+      { id: "f1", patientId: "pf", date: ago(10), status: "No Show" },
+      { id: "f2", patientId: "pf", date: ago(-5), status: "Cancelled" },
+    ],
+  });
+  eq(ids(r.groups.missed), ["pf"], "missed: a future Cancelled slot does not hide a real no-show 10 days ago");
+  eq(r.groups.missed[0].detail, { missedDate: ago(10), missedStatus: "No Show" }, "missed: the detail is the real miss, not the future slot");
+  const onlyFuture = run({
+    patients: [{ id: "pf2", name: "Only Future" }],
+    appointments: [{ id: "f3", patientId: "pf2", date: ago(-8), status: "Cancelled" }],
+  });
+  eq(ids(onlyFuture.groups.missed), [], "missed: only a future Cancelled slot is no miss at all");
+}
+
+// A Planned clinical note (an insurance approval's not-yet-done line, a plan line) is not a visit.
+{
+  const r = run({
+    patients: [
+      { id: "pp", name: "Planned Approval" },
+      { id: "po", name: "Ongoing Note" },
+      { id: "pn", name: "Only Planned" },
+    ],
+    notes: [
+      { id: "n1", patientId: "pp", date: ago(200), status: "Completed" },
+      { id: "n2", patientId: "pp", date: ago(5), status: "Planned", claimId: "cl1" },
+      { id: "n3", patientId: "po", date: ago(200), status: "Completed" },
+      { id: "n4", patientId: "po", date: ago(5), status: "Ongoing" },
+      { id: "n5", patientId: "pn", date: ago(300), status: "Planned" },
+    ],
+  });
+  eq(ids(r.groups.checkup), ["pp"], "checkup: a Planned note does not reset the clock; Ongoing does; Planned alone is never-visited");
+  eq(r.groups.checkup[0].detail.lastVisitDate, ago(200), "checkup: the last visit is the Completed note");
+}
+
 console.log(`recall list: ${checks} checks passed`);

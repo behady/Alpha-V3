@@ -16,11 +16,11 @@ import { isFinishedV2Plan } from "@/lib/planFinished";
  * import its types only.
  *
  * The rules (owner and Fable rulings, 2026-12-10):
- *   checkup — last attended visit (an attended appointment or a clinical note) older than the
- *             clinic's months; never-visited patients are skipped.
+ *   checkup — last attended visit (an attended appointment or a clinical note that is not
+ *             "Planned") older than the clinic's months; never-visited patients are skipped.
  *   plan    — a treatment plan the patient agreed to (legacy "accepted" or v2 "active"), not
  *             finished, not deleted. One card per patient, the largest total.
- *   missed  — the latest No Show / Cancelled is 7–90 days old and nothing after it is a real
+ *   missed  — the latest No Show / Cancelled dated today or before is 7–90 days old and nothing after it is a real
  *             booking (only Rescheduled / No Show / Cancelled follow it).
  *   owes    — the Recover Payments balance, from ledger rows of the branch on screen. Only built
  *             when the caller may see money.
@@ -158,6 +158,11 @@ function isDeadStatus(status: string): boolean {
   return status === "Cancelled" || status === "No Show" || status === "Rescheduled";
 }
 
+/** A clinical note for treatment not done yet (status "Planned"); Ongoing and Completed are visits. */
+function isPlannedNote(n: RecallRecord): boolean {
+  return typeof n.status === "string" && n.status.trim().toLowerCase() === "planned";
+}
+
 function isDeletedPlan(p: RecallRecord): boolean {
   return p.deleted === true || p.isDeleted === true || p.status === "deleted" || p.deletedAt != null;
 }
@@ -263,6 +268,9 @@ export function buildRecallList(input: RecallListInput): RecallList {
     const patientId = str(n.patientId);
     const date = dateKey(n.date);
     if (!patientId || !date || date > todayKey) continue;
+    // A Planned row is work still to do, not a day the patient came: an insurance approval files
+    // its not-yet-done lines this way (dated the approval's day), and so does a plan line.
+    if (isPlannedNote(n)) continue;
     if (date > (lastVisit.get(patientId) ?? "")) lastVisit.set(patientId, date);
   }
 
@@ -326,6 +334,9 @@ export function buildRecallList(input: RecallListInput): RecallList {
     let missed: ApptLite | null = null;
     for (const a of list) {
       if (a.status !== "No Show" && a.status !== "Cancelled") continue;
+      // Only a miss that has happened: a future slot already marked Cancelled must not hide an
+      // earlier real no-show (it would read as "too recent" and drop the patient off the list).
+      if (a.date > todayKey) continue;
       if (!missed || a.date > missed.date) missed = a;
     }
     if (!missed) continue;
