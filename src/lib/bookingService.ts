@@ -68,6 +68,7 @@ async function markAppointmentChangePending(appointmentId: string): Promise<void
   }
 }
 import { createProcedure } from "@/lib/moneyApi";
+import { askLinkToPlan } from "@/lib/planLinkAsk";
 import { currentBranchId } from "@/lib/branchScope";
 import {
   normalizeDateKey,
@@ -209,8 +210,9 @@ async function writeSessionProcedures(
 ): Promise<void> {
   if (!data.sessionProcedures || data.sessionProcedures.length === 0) return;
 
+  const saved: string[] = [];
   for (const sp of data.sessionProcedures) {
-    await createProcedure({
+    const r = await createProcedure({
       patientId: String(data.patientId),
       appointmentId,
       procedures: [sp.name],
@@ -236,6 +238,16 @@ async function writeSessionProcedures(
       // chokepoint attaches the branch on screen. Never an empty id.
       ...(currentBranchId() === "" && typeof data.branchId === "string" && data.branchId ? { branchId: data.branchId } : {}),
     });
+    // A repeat (the same booking saved again) was asked about the first time.
+    if (r && !r.repeat && r.noteId) saved.push(r.noteId);
+  }
+  // Treatments waiting in the patient's Active plan: ask about each, one after another, once the
+  // booking is saved (part 8). Never charges; a no or a failure leaves the booking as it is.
+  if (saved.length) {
+    const patientId = String(data.patientId);
+    void (async () => {
+      for (const noteId of saved) await askLinkToPlan(patientId, noteId).catch(() => undefined);
+    })();
   }
 
   void userCtx; // attribution is resolved server-side from doctorId

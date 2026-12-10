@@ -11,7 +11,11 @@
  * shape (lib/plansV2 `planWritePayload`), so Reports, the marketing audience, print / PDF / WhatsApp
  * and the AI translation read a v2 plan as they read any plan.
  *
- * No money moves in this part: nothing is charged, started, completed or billed.
+ * Part 8: the jobs of the option the patient chose are charged, started, completed, billed and
+ * cancelled from the sheet (Start / Charge / Complete / Bill / Cancel). Every charge goes through the
+ * clinical procedures route (lib/moneyApi), which charges a job ONCE; a job's progress is read from
+ * the patient's clinical notes (lib/planProgress), never written onto the plan. The only plan write
+ * a job button makes is `cancelled` on a line.
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -19,7 +23,27 @@ import { addDoc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where }
 import { Download, Loader2, MessageCircle, Printer, Save, Trash2 } from "lucide-react";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
+import { useClinic } from "@/context/ClinicContext";
 import { useUI } from "@/context/UIContext";
+import { listHoldsPermission } from "@/config/permissionsCatalog";
+import {
+  MoneyApiError,
+  cancelPlanJob,
+  chargePlanJob,
+  continuePlanJob,
+  createPayment,
+  setPlanJobStatus,
+  tellIfMovedToNextDay,
+  type PlacedOn,
+  type PlanJobRef,
+} from "@/lib/moneyApi";
+import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
+import { useBranchForMoney } from "@/lib/useBranchForMoney";
+import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
+import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
+import { printPaymentReceipt } from "@/lib/printPatientReceipt";
+import { ORPHAN_WORDS, doneCountWords, lineStates, orphanNotes, planDoneCount, type ClinicalNoteLite, type LedgerLite } from "@/lib/planProgress";
 import { logActivity } from "@/lib/logger";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { findPayer, payerForPriceList, payerStamp } from "@/lib/payers";
@@ -35,8 +59,8 @@ import { mergeTreatments, plannedFromPlanLines, treatmentsByTooth, type Treatmen
 import {
   blankOption,
   buildSchedule,
-  doneWords,
   hasUndefined,
+  isActiveLine,
   isLiveLine,
   planSummary,
   planWritePayload,
@@ -72,7 +96,20 @@ import PlansRow, { statusChipClass, statusWord, type PlanCard } from "./PlansRow
 import OptionsRow from "./OptionsRow";
 import PlanChart from "./PlanChart";
 import PlanSummary from "./PlanSummary";
-import PlanSheet, { type PayerChoice, type Person } from "./PlanSheet";
+import PlanSheet, { type PayerChoice, type Person, type SheetJobs } from "./PlanSheet";
+import BillDialog from "./BillDialog";
+import {
+  actionGate,
+  actionToast,
+  allocateOldestFirst,
+  needsChoosing,
+  optionSwitchBlocked,
+  refusalWords,
+  say,
+  stepsFor,
+  type BillRow,
+  type JobKind,
+} from "./jobActions";
 
 export type V2Doc = { id: string; data: Record<string, unknown> };
 
@@ -87,6 +124,12 @@ const NEW_ID = "__new__";
 function createdMs(d: Record<string, unknown>): number {
   const c = d.createdAt as { toMillis?: () => number } | undefined;
   return typeof c?.toMillis === "function" ? c.toMillis() : 0;
+}
+
+/** Today on this device, as the visit's money tab dates a payment. */
+function localToday(): string {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split("T")[0];
 }
 
 export default function PlanBuilder({
@@ -135,7 +178,9 @@ export default function PlanBuilder({
 }) {
   const ar = lang === "ar";
   const { user } = useAuth();
+  const { isAdmin } = useClinic();
   const { showToast, confirm } = useUI();
+  const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
   const { priceLists, payers } = usePricingPolicy();
   const numbering = useToothNumbering();
 
@@ -144,6 +189,16 @@ export default function PlanBuilder({
   const [listId, setListId] = useState("");
   const [saving, setSaving] = useState(false);
   const [notes, setNotes] = useState<TreatmentSourceNote[]>([]);
+  /** The same notes with their plan fields: where each plan job stands (part 8). */
+  const [planNotes, setPlanNotes] = useState<Array<ClinicalNoteLite & { procedure?: string }>>([]);
+  const [ledger, setLedger] = useState<Array<LedgerLite & { date?: string; description?: string }>>([]);
+  const [jobBusy, setJobBusy] = useState(false);
+  const [bill, setBill] = useState<BillRow[] | null>(null);
+  // Hidden when not allowed: the same permissions the procedures and ledger routes check.
+  const can = (p: string) => isAdmin || listHoldsPermission(user?.permissions, p);
+  const canEdit = can("clinical.edit");
+  const canDelete = can("clinical.delete");
+  const canBill = can("finance.add");
   const [staff, setStaff] = useState<Array<Record<string, unknown> & { id: string }>>([]);
 
   const sorted = useMemo(() => docs.slice().sort((a, b) => createdMs(b.data) - createdMs(a.data)), [docs]);
@@ -155,10 +210,62 @@ export default function PlanBuilder({
     const q = query(getClinicCollection("clinical_notes"), where("patientId", "==", patientId));
     return onSnapshot(
       q,
-      (snap) => setNotes(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TreatmentSourceNote, "id">) }))),
-      () => setNotes([]),
+      (snap) => {
+        setNotes(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TreatmentSourceNote, "id">) })));
+        setPlanNotes(
+          snap.docs.map((d) => {
+            const x = d.data() as Record<string, unknown>;
+            return {
+              id: d.id,
+              planId: x.planId,
+              planOptionId: x.planOptionId,
+              planLineId: x.planLineId,
+              planVisit: x.planVisit,
+              status: x.status,
+              ledgerId: x.ledgerId,
+              serviceId: x.serviceId,
+              tooth: x.tooth,
+              procedure: typeof x.procedure === "string" ? x.procedure : "",
+              createdMs: createdMs(x),
+            };
+          }),
+        );
+      },
+      () => {
+        setNotes([]);
+        setPlanNotes([]);
+      },
     );
   }, [patientId]);
+
+  // The patient's charges and payments, for Bill and "Paid" — only for someone who may take money.
+  useEffect(() => {
+    if (!patientId || !canBill) return;
+    const q = query(getClinicCollection("ledger"), where("patientId", "==", patientId));
+    return onSnapshot(
+      q,
+      (snap) =>
+        setLedger(
+          snap.docs.map((d) => {
+            const x = d.data() as Record<string, unknown>;
+            return {
+              id: d.id,
+              type: x.type,
+              cost: x.cost,
+              paid: x.paid,
+              amount: x.amount,
+              procedureId: x.procedureId,
+              payerId: x.payerId,
+              claimId: x.claimId,
+              orthoCaseId: x.orthoCaseId,
+              clinicalNoteId: x.clinicalNoteId,
+              date: typeof x.date === "string" ? x.date : "",
+            };
+          }),
+        ),
+      () => setLedger([]),
+    );
+  }, [patientId, canBill]);
 
   // A new plan started before the staff list arrived gets its dentist when it does.
   const staffLoaded = useRef(false);
@@ -284,6 +391,14 @@ export default function PlanBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sorted]);
 
+  /** Every field a save writes (also used when a job button cancels lines). */
+  const fieldsFor = (plan: PlanV2) => ({
+    ...planWritePayload(plan, openDoc?.data.status),
+    currency,
+    priceListId: listId,
+    ...payerStamp(payers, payerForPriceList(payers, listId).id),
+  });
+
   const save = async () => {
     if (!st || saving) return;
     const plan: PlanV2 = { ...st.plan, title: st.plan.title.trim() || (ar ? "خطة علاج" : "Treatment plan") };
@@ -291,12 +406,7 @@ export default function PlanBuilder({
       showToast(ar ? "ضيف علاج واحد على الأقل" : "Add at least one treatment", "error");
       return;
     }
-    const fields = {
-      ...planWritePayload(plan, openDoc?.data.status),
-      currency,
-      priceListId: listId,
-      ...payerStamp(payers, payerForPriceList(payers, listId).id),
-    };
+    const fields = fieldsFor(plan);
     if (hasUndefined(fields)) {
       showToast(ar ? "في خانة فاضية غلط — مقدرناش نحفظ" : "Something in the plan is blank — not saved", "error");
       return;
@@ -352,13 +462,15 @@ export default function PlanBuilder({
       const p = d.id === openId && st ? st.plan : toPlanV2(d.data);
       const name = p.title || shownOption(p).name || (ar ? "خطة علاج" : "Treatment plan");
       const extra = p.options.length > 1 ? (ar ? ` · ${p.options.length} اختيارات` : ` · ${p.options.length} options`) : "";
-      return { id: d.id, name, sub: [date(d.data), doneWords(p, lang)].filter(Boolean).join(" · ") + extra, status: p.planStatus, unsaved: d.id === openId && !!st?.dirty };
+      // "x of y done": real progress from the clinical notes (part 8).
+      const done = doneCountWords(planDoneCount(d.id, p, planNotes), lang);
+      return { id: d.id, name, sub: [date(d.data), done].filter(Boolean).join(" · ") + extra, status: p.planStatus, unsaved: d.id === openId && !!st?.dirty };
     });
     if (openId === NEW_ID && st) {
       out.unshift({ id: NEW_ID, name: st.plan.title || (ar ? "خطة جديدة" : "New plan"), sub: ar ? "النهارده" : "Today", status: st.plan.planStatus, unsaved: true });
     }
     return out;
-  }, [sorted, openId, st, ar, lang]);
+  }, [sorted, openId, st, ar, lang, planNotes]);
 
   const option = st ? currentOption(st) : null;
   const schedule = useMemo(() => (option && st ? buildSchedule(option, st.plan.dentistId) : []), [option, st]);
@@ -369,7 +481,8 @@ export default function PlanBuilder({
     const cat = (id: string) => categoryById.get(id) || undefined;
     const done = treatmentsByTooth(notes, cat, (n) => suggestCategory(n));
     // Planned: the open plan's open option only (owner, round 5). Done work comes from every plan.
-    const mine = (option?.lines || []).filter(isLiveLine);
+    // Cancelled lines are off the chart (part 8).
+    const mine = (option?.lines || []).filter(isActiveLine);
     return mergeTreatments(done, plannedFromPlanLines(mine, cat, (n) => suggestCategory(n)));
   }, [notes, services, option]);
 
@@ -383,6 +496,20 @@ export default function PlanBuilder({
 
   const dentistName = (id: string) => (id && dentists.find((d) => d.id === id)?.name) || st?.plan.dentistName || "";
 
+  // Where each job stands, from the notes (part 8). Only a saved plan has jobs.
+  const savedId = openId && openId !== NEW_ID ? openId : null;
+  const progress = useMemo(() => (st && savedId ? lineStates(savedId, st.plan, planNotes, ledger) : new Map()), [st, savedId, planNotes, ledger]);
+  const orphans = useMemo(
+    () =>
+      st && savedId
+        ? orphanNotes(savedId, st.plan, planNotes).map((o) => ({
+            lineId: o.lineId,
+            label: `${String((o.note as { procedure?: string }).procedure || "")} ${String(o.note.tooth || "")}`.trim(),
+          }))
+        : [],
+    [st, savedId, planNotes],
+  );
+
   if (!st || !option) {
     return (
       <div className="space-y-4" dir={isRTL ? "rtl" : "ltr"}>
@@ -390,6 +517,186 @@ export default function PlanBuilder({
       </div>
     );
   }
+
+  const saved = openId !== NEW_ID && !st.dirty;
+  const jobRef = (lineId: string, visit = 1): PlanJobRef => ({ planId: savedId || "", optionId: option.id, lineId, visit });
+
+  /**
+   * Charge / Start on a Draft plan, or on an option not chosen yet: that option becomes the chosen
+   * one and the plan Active first — the same plan write a save makes — then the job is charged.
+   * Refused while another option already has charged jobs.
+   */
+  const chooseBeforeCharging = async (): Promise<boolean> => {
+    if (!savedId || !needsChoosing(st.plan, option.id)) return true;
+    const blocked = optionSwitchBlocked(st.plan, option.id, progress);
+    if (blocked) {
+      showToast(say(blocked, lang), "error");
+      return false;
+    }
+    const fields = fieldsFor({ ...st.plan, chosenOptionId: option.id, planStatus: "active" });
+    if (hasUndefined(fields)) throw new Error("undefined in plan write");
+    await updateDoc(getClinicDoc("treatment_plans", savedId), { ...fields, updatedAt: serverTimestamp() });
+    return true;
+  };
+
+  /** The job's first visit's note as the screen last saw it (a repeat or alreadyCharged answer). */
+  const firstNoteOf = (lineId: string) =>
+    planNotes.find((n) => n.planId === savedId && n.planLineId === lineId && (Number(n.planVisit) || 1) === 1);
+
+  /** A server refusal in the person's language when we have the words for it. */
+  const refusal = (e: unknown) =>
+    e instanceof MoneyApiError
+      ? (refusalWords(e.reason) ? say(refusalWords(e.reason)!, lang) : e.message)
+      : ar ? "مقدرناش نكمّل · مفيش حاجة اتغيّرت في الباقي" : "Could not finish · nothing else was changed";
+
+  /** A job button on these lines (row button: one line; toolbar: the ticked ones). */
+  const runJob = async (kind: JobKind, lineIds: string[]) => {
+    if (jobBusy || !savedId) return;
+    const gate = actionGate({ saved, plan: st.plan, optionId: option.id });
+    if (gate) {
+      showToast(say(gate, lang), "error");
+      return;
+    }
+    const lines = option.lines.filter((l) => lineIds.includes(l.id) && isLiveLine(l));
+    if (kind === "bill") {
+      const rows: BillRow[] = [];
+      lines.forEach((l, order) => {
+        const p = progress.get(l.id);
+        // The patient's own charges: a company's charge is the company's to pay (Money tab rule).
+        for (const chargeId of p?.patientChargeRowIds || []) {
+          const row = ledger.find((r) => r.id === chargeId);
+          const charged = Number(row?.cost) || 0;
+          const paid = ledger
+            .filter((r) => r.type === "payment" && r.procedureId === chargeId && !isOrthoRow(r))
+            .reduce((a, r) => a + (Number(r.paid) || Number(r.amount) || 0), 0);
+          const balance = Math.round(Math.max(0, charged - paid) * 100) / 100;
+          if (balance > 0) rows.push({ chargeId, lineId: l.id, name: lineName(l, ctx), charged, paid, balance, date: row?.date || "", order });
+        }
+      });
+      if (rows.length) setBill(rows);
+      return;
+    }
+    const steps = stepsFor(kind, lines, progress, st.plan.dentistId);
+    if (!steps.length) return;
+    if (kind === "cancel") {
+      const names = lines.filter((l) => steps.some((s) => s.lineId === l.id && s.op !== "refuse")).map((l) => lineName(l, ctx));
+      if (names.length) {
+        const charged = steps.some((s) => s.op === "cancelJob" && s.charged);
+        const ok = await confirm(
+          ar
+            ? `إلغاء ${names.join("، ")}؟${charged ? " الحساب بتاعه هيتشال من على المريض." : ""}`
+            : `Cancel ${names.join(", ")}?${charged ? " Its charge comes off the patient's balance." : ""}`,
+          { title: ar ? "إلغاء العلاج" : "Cancel treatment", confirmLabel: ar ? "ألغيه" : "Cancel it", tone: "danger" },
+        );
+        if (!ok) return;
+      }
+    }
+    setJobBusy(true);
+    let amount = 0;
+    const names: string[] = [];
+    try {
+      if (steps.some((s) => s.op === "create") && !(await chooseBeforeCharging())) return;
+      for (const step of steps) {
+        const line = lines.find((l) => l.id === step.lineId);
+        const name = line ? lineName(line, ctx) : "";
+        if (step.op === "refuse") {
+          showToast(`${name}: ${say(step.words, lang)}`, "error");
+          continue;
+        }
+        if (step.op === "create") {
+          let r: Awaited<ReturnType<typeof chargePlanJob>> | null = null;
+          try {
+            r = await chargePlanJob({ patientId, plan: jobRef(step.lineId), status: step.status, date: localToday() });
+          } catch (e) {
+            // Charged already from another note (a treatment saved by hand, then linked): no charge.
+            if (!(e instanceof MoneyApiError && e.reason === "alreadyCharged")) throw e;
+          }
+          if (r && !r.repeat) amount += Number(r.cost) || 0;
+          // A repeat or alreadyCharged: only the state may move, and only on from Planned (the
+          // server refuses a Completed visit going back either way).
+          if (step.status === "Ongoing" && (!r || r.repeat)) {
+            const held = r ? planNotes.find((n) => n.id === r!.noteId) || firstNoteOf(step.lineId) : firstNoteOf(step.lineId);
+            if (held && held.status === "Planned") await setPlanJobStatus(held.id, "Ongoing");
+          }
+        } else if (step.op === "status") {
+          await setPlanJobStatus(step.noteId, step.status);
+        } else if (step.op === "continue") {
+          await continuePlanJob(step.fromNoteId, jobRef(step.lineId, step.visit));
+        } else if (step.op === "cancelJob") {
+          // One server action: checks every note first, then deletes and marks that one line.
+          const done = await cancelPlanJob({ patientId, plan: { planId: savedId, optionId: option.id, lineId: step.lineId } });
+          for (const item of done.deleted || []) {
+            if (item.collection === "clinical_notes") void cancelLabCasesOfDeletedTreatment(item.id).catch(() => undefined);
+          }
+        }
+        names.push(name);
+      }
+      if (names.length) showToast(actionToast(kind, names, Math.round(amount * 100) / 100, lang), "success");
+    } catch (e) {
+      showToast(refusal(e), "error");
+    } finally {
+      setJobBusy(false);
+    }
+  };
+
+  const takePayment = async (amount: number, method: string): Promise<boolean> => {
+    if (!bill) return false;
+    const branchId = await requireBranchForMoney();
+    if (branchId === null) return false;
+    let taken = 0;
+    let lastId: string | null = null;
+    /** Said once for the sitting, however many rows went to another day's sheet. */
+    let moved: PlacedOn | null = null;
+    try {
+      for (const part of allocateOldestFirst(bill, amount)) {
+        const row = bill.find((r) => r.chargeId === part.chargeId);
+        // The same door as the Money tab: on a closed day (Close the day) the server moves the
+        // payment to the next open day and says so; it is told once below, as the money tab does.
+        const placed = await createPayment({
+          patientId,
+          patientName: String(patient?.name || ""),
+          amount: part.amount,
+          method,
+          description: `Payment for ${row?.name || "treatment"}`,
+          procedureId: part.chargeId,
+          date: localToday(),
+          ...(branchId ? { branchId } : {}),
+        });
+        const id = placed.id;
+        if (placed.movedFromClosedDay) moved = placed;
+        taken = Math.round((taken + part.amount) * 100) / 100;
+        lastId = id;
+        // As everywhere money is taken: the receipt message never decides whether the payment counts.
+        void sendPatientPaymentWhatsApp({ patientId, ledgerId: id, patientName: String(patient?.name || "") });
+      }
+      showToast(ar ? `اتسجل ${taken.toLocaleString()} ${currencyUnit(currency, ar)}` : `Recorded ${taken.toLocaleString()} ${currencyUnit(currency, ar)}`, "success");
+      tellIfMovedToNextDay(moved);
+      if (lastId) {
+        const settings = await loadReceiptSettings();
+        if (settings.autoPrintAfterPayment) {
+          const r = await printPaymentReceipt(patientId, lastId, { fallbackName: String(patient?.name || ""), language: lang });
+          if (!r.ok) showToast(r.message, "error");
+        }
+      }
+      return true;
+    } catch (e) {
+      tellIfMovedToNextDay(moved);
+      const msg = e instanceof MoneyApiError ? e.message : ar ? "خطأ في تسجيل الدفعة" : "Could not record that payment";
+      showToast(taken > 0 ? `${msg} ${ar ? `— اتسجل ${taken.toLocaleString()} قبل الخطأ` : `— ${taken.toLocaleString()} was recorded before this failed`}` : msg, "error");
+      return taken > 0;
+    }
+  };
+
+  const jobs: SheetJobs = {
+    progress,
+    gate: actionGate({ saved, plan: st.plan, optionId: option.id }),
+    can: { edit: canEdit, delete: canDelete, bill: canBill },
+    busy: jobBusy,
+    run: (kind, ids) => void runJob(kind, ids),
+    orphans,
+    orphanWords: say(ORPHAN_WORDS, lang),
+    planDentistId: st.plan.dentistId,
+  };
 
   const { draft } = visibleLines(st);
   const selLine = st.sel ? option.lines.find((l) => l.id === st.sel) : null;
@@ -401,8 +708,7 @@ export default function PlanBuilder({
       : selLine && isLiveLine(selLine)
         ? `${lineName(selLine, ctx)} · ${ar ? "متعلّم" : "highlighted"}`
         : ar ? "دوس على سنة عشان تضيف لها علاج" : "Tap a tooth to add a treatment for it";
-  const mouthChips = option.lines.filter((l) => isLiveLine(l) && l.teeth.length === 0).map((l) => lineName(l, ctx));
-  const saved = openId !== NEW_ID && !st.dirty;
+  const mouthChips = option.lines.filter((l) => isActiveLine(l) && l.teeth.length === 0).map((l) => lineName(l, ctx));
   const busy = busyPlanId === openId;
   const savedTip = saved ? undefined : ar ? "احفظ الأول" : "Save first";
   // Built when the button is pressed, from the option on screen.
@@ -502,7 +808,7 @@ export default function PlanBuilder({
         onOpen={(id) => act((s) => setOptionView(s, id))}
         onNew={() => act((s) => newOption(s, lang))}
         onRename={(name) => act((s) => renameOption(s, name))}
-        onChoose={() => act((s) => chooseOption(s, option.id, lang))}
+        onChoose={() => act((s) => chooseOption(s, option.id, lang, optionSwitchBlocked(s.plan, option.id, progress)))}
         summaryFor={(o) => planSummary(o, lang)}
         lang={lang}
       />
@@ -542,7 +848,10 @@ export default function PlanBuilder({
         planDentistName={st.plan.dentistName}
         currencyLabel={currencyUnit(currency, ar)}
         onPlanDiscount={(value, mode) => act((s) => setPlan(s, { planDiscount: { value, mode } }))}
+        jobs={jobs}
       />
+      {bill && <BillDialog rows={bill} currencyLabel={currencyUnit(currency, ar)} lang={lang} onClose={() => setBill(null)} onPay={takePayment} />}
+      {branchPicker}
     </div>
   );
 }

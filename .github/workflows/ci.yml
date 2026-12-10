@@ -118,6 +118,10 @@ jobs:
         run: npm run --silent test:lab
       - name: Lab desk on the website (W9 change requests, shade photo, desk orders; source pins)
         run: npm run --silent test:lab-ui
+      - name: AI connector write policy (server-only collections stay closed)
+        run: npm run --silent test:mcp
+      - name: Dentist money switch (chair mode read-only, finance.see)
+        run: npm run --silent test:money-switch
       - name: Price list visits and wait per treatment (plan builder part 7; old services get no new keys)
         run: npm run --silent test:service-visits
       - name: Plans v2 model, visit schedule and legacy copy (plan builder part 7; old readers keep working)
@@ -126,6 +130,10 @@ jobs:
         run: npm run --silent test:plan-builder-ui
       - name: Finished new plans leave the come-back lists (old plans counted exactly as before)
         run: npm run --silent test:plan-come-back
+      - name: Plan job states read from clinical notes (part 8; cancelled lines leave money and visits)
+        run: npm run --silent test:plan-progress
+      - name: Plan tab job buttons and the link-ask (part 8; money only through the procedures and ledger routes)
+        run: npm run --silent test:plan-actions-ui
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
@@ -229,6 +237,10 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:lab-autofit-route"
       - name: Lab desk alerts are sent once, only for a case in that state, only with access.lab (W9)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:raise-lab-desk-route"
+      - name: Plan jobs are charged once, only by Start or Charge; old notes unchanged (part 8, real handler)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-charge-route"
+      - name: Plan jobs after review - chosen option, dentist, real-charge links, one Cancel, shares, Continue, Close the day (real handlers)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-jobs-route"
 
   build:
     name: Production build
