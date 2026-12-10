@@ -253,6 +253,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-charge-route"
       - name: Plan jobs after review - chosen option, dentist, real-charge links, one Cancel, shares, Continue, Close the day (real handlers)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-jobs-route"
+      - name: Patient notebook - signed entries through the server, hide by writer or Owner/Admin (W10, real handler)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:notebook-route"
 
   build:
     name: Production build

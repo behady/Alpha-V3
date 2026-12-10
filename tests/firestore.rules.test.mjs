@@ -287,6 +287,14 @@ async function main() {
       percent: 30,
       limit: 20,
     });
+    // A patient notebook entry (W10): written only by /api/patients/notebook, signed by the server.
+    await setDoc(doc(db, "clinics/clinicA/patient_notebook/nbA1"), {
+      patientId: "patA1",
+      text: "Allergic to penicillin",
+      uid: "assistant1",
+      name: "Assistant",
+      role: "Assistant",
+    });
     await setDoc(doc(db, "clinics/clinicA/ai_deletion_log/delA1"), {
       collection: "ledger",
       documentId: "ledA1",
@@ -809,6 +817,54 @@ async function main() {
   await check(
     "an outsider cannot read the discount requests",
     getDoc(doc(rando1, "clinics/clinicA/discount_requests/drA1")),
+    "deny"
+  );
+  // The patient notebook (W10): entries are signed by the server with the writer's name and role,
+  // so a browser that could write here could sign a note as someone else, edit what a colleague
+  // wrote, or erase a hidden entry kept for the record.
+  await check(
+    "staff can read the patient notebook",
+    getDoc(doc(limited1, "clinics/clinicA/patient_notebook/nbA1")),
+    "allow"
+  );
+  await check(
+    "staff can list the patient notebook",
+    getDocs(collection(assistant1, "clinics/clinicA/patient_notebook")),
+    "allow"
+  );
+  await check(
+    "a member cannot write a notebook entry from the browser",
+    setDoc(doc(assistant1, "clinics/clinicA/patient_notebook/forged1"), { patientId: "patA1", text: "x", uid: "owner1", name: "Owner", role: "Owner" }),
+    "deny"
+  );
+  await check(
+    "the writer cannot edit her own notebook entry from the browser",
+    updateDoc(doc(assistant1, "clinics/clinicA/patient_notebook/nbA1"), { text: "edited" }),
+    "deny"
+  );
+  await check(
+    "not even the Owner hides or deletes a notebook entry from the browser",
+    updateDoc(doc(owner1, "clinics/clinicA/patient_notebook/nbA1"), { hiddenAt: 1 }),
+    "deny"
+  );
+  await check(
+    "nobody deletes a notebook entry from the browser",
+    deleteDoc(doc(admin1, "clinics/clinicA/patient_notebook/nbA1")),
+    "deny"
+  );
+  await check(
+    "another clinic's Admin cannot read clinic A's notebook",
+    getDoc(doc(adminB, "clinics/clinicA/patient_notebook/nbA1")),
+    "deny"
+  );
+  await check(
+    "another clinic's Admin cannot list clinic A's notebook",
+    getDocs(collection(adminB, "clinics/clinicA/patient_notebook")),
+    "deny"
+  );
+  await check(
+    "an outsider cannot read the notebook",
+    getDoc(doc(rando1, "clinics/clinicA/patient_notebook/nbA1")),
     "deny"
   );
   await check(
