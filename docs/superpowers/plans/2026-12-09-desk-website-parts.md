@@ -202,3 +202,50 @@ Firestore rules: no client read or write of `day_closures` or `settings/dayClose
 - [ ] Draft the Updates entry (EN + AR) for the owner — post only on his yes.
 - [ ] Read-only check on live clinics: no `settings/dayClose` and no `day_closures` exist (every clinic starts with the switch off), no ledger row has `movedFromClosedDay` (proves nothing changes until someone presses Close).
 - [ ] Commit; ask the owner before any push.
+
+---
+
+## Part 2 — Bot switch per chat
+
+**Goal:** a server route switches the WhatsApp bot on/off for one chat; a hand-switched Off stays off until someone switches it back on; the chat list shows which chats have the bot off. Used by the website now and by the Desk app later.
+
+**Owner rulings 2026-12-10:**
+- Staff typing does NOT change: the clinic's existing "stay quiet N minutes after a staff reply" setting (`botHumanClaimMinutes`) keeps doing that job. No new typing rule.
+- A hand-switched Off **stays off until switched back on** (no 12-hour lapse). Old pauses already stored (no `botPausedManual` flag) keep today's 12-hour lapse, so nothing stored today changes meaning.
+
+**Global constraints:** every clinic must see identical bot behaviour except for chats someone switches Off after this ships. Owner-facing text bilingual EN / Egyptian Arabic. Authed client calls send the clinicId of the clinic on screen. Firestore rejects `undefined`. Repo is CRLF.
+
+**Review Focus:**
+1. A pause stored before this ships (no flag) → still lapses after 12 h exactly as today.
+2. Switch On after a manual Off → the bot answers the next message (all hold reasons cleared, as today's "Hand back").
+3. A clinic-A user sending clinic B's conversation id → 403/404, nothing written.
+4. Functions that skip paused chats (handoffSla, quietNudge) keep skipping a manual Off (they test `botPaused === true` only — confirm).
+5. The chat list "Bot off" mark matches what the bot will actually do (manual off, or an old pause still inside 12 h).
+
+### Task 1: Server — manual pause + route
+
+**Files:** modify `src/lib/bot/conversation.ts` (pause check ~l.326); create `src/app/api/whatsapp/bot-switch/route.ts`; create `src/lib/bot/botSwitch.ts` (pure); tests `tests/botSwitch.test.mts` (unit) and `tests/botSwitchRoute.test.mts` (emulator, pattern of `tests/dayCloseRoute.test.mts`).
+
+**Interfaces (produces):**
+- `botPauseActive(d: { botPaused?: unknown; botPausedManual?: unknown; botPausedAtMs?: unknown; botPausedAt?: unknown }, now: number): boolean` in `botSwitch.ts` — `botPaused === true` and (`botPausedManual === true` → true; else today's rule: no time stamp or within `BOT_PAUSE_MAX_MS`). `conversation.ts` uses it instead of its inline check.
+- `botSwitchWrite(on: boolean, uid: string, now: number): Record<string, unknown>` — Off: `{ botPaused: true, botPausedManual: true, botPausedBy: uid, botPausedAtMs: now }`; On: exactly today's hand-back fields `{ botPaused: false, botPausedManual: false, needsHuman: false, handledAtMs: now, handledBy: uid, humanActiveAtMs: 0 }`.
+- `POST /api/whatsapp/bot-switch` `{ clinicId, conversationId, on: boolean }` → `{ ok: true, on }`; 400 bad body; 404 unknown conversation; permission = the one the WhatsApp reply route requires for staff (reuse its check); conversation path `clinics/{clinicId}/whatsapp_conversations/{conversationId}`; writes an activity log line like other WhatsApp staff actions if such a log exists.
+
+**Tests:**
+- unit: manual Off 30 days old → active; flagless pause 11 h old → active, 13 h old → not active; `botPaused: false` with manual flag → not active; `botSwitchWrite(true…)` equals the hand-back shape; Off shape has no undefined.
+- route (emulator): Off as a staff user with the reply permission → doc has the Off fields; On → hand-back fields; user without permission → 403; other clinic's user → 403; unknown id → 404; bad `on` → 400.
+- Existing bot suites that read conversation state still pass (grep package.json for bot / conversation / respond suites and run them).
+
+**Commit:** `Bot switch: a hand-switched Off stays off; server route`
+
+### Task 2: Website uses the route + "Bot off" mark
+
+**Files:** modify `src/components/ai/ChatsPanel.tsx` (`toggleBot` ~l.1076: call the route instead of `updateDoc`; chat list rows show a small "Bot off" / "البوت مقفول" tag when `botPauseActive(chat, now)`; add `botPausedManual?: boolean` to the chat type). Keep the button wording and the "Hand back" behaviour as today.
+
+**Tests:** `npx tsc --noEmit`, lint baseline, build (CI env), and a short headless check on the emulator login (memory recipe) that the switch flips the doc and the tag shows; screenshots.
+
+**Commit:** `Chats: bot switch through the server, Bot off tag in the list`
+
+### Task 3: CI
+
+Add `test:bot-switch` (unit job) and `test:bot-switch-route` (emulator job) to `.github/workflows/ci.yml` and package.json.
