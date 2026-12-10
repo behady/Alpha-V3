@@ -19,10 +19,11 @@ import {
   outboxKey,
   queuePaymentSms,
   sendAppointmentPatientMessage,
+  sendOrthoPaymentMessage,
   sendPaymentReceiptMessage,
 } from "@/lib/patientNotifications";
 
-type Kind = "invoice" | "treatment" | "receipt" | "appointment";
+type Kind = "invoice" | "treatment" | "receipt" | "appointment" | "ortho_payment";
 
 /**
  * The composition and gating for appointment and receipt messages live in
@@ -161,6 +162,17 @@ export async function POST(request: Request) {
           time: apptTimeRaw,
           doctor: apptDoctorRaw,
         })
+      );
+    }
+
+    // After an ortho (braces instalment) payment: its own `ortho_payment` message, never the
+    // invoice receipt as well, and no SMS. Automation semantics, like the receipt above.
+    if (kind === "ortho_payment") {
+      if (!ledgerIdBody) {
+        return NextResponse.json({ ok: false, error: "ledgerId required for ortho_payment" }, { status: 400 });
+      }
+      return outcomeResponse(
+        await sendOrthoPaymentMessage({ clinicId, patientId, ledgerId: ledgerIdBody })
       );
     }
 

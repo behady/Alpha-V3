@@ -258,6 +258,7 @@ function kindLabel(kind: string, isAr: boolean): string {
     reminder: { en: "Reminder", ar: "تذكير" },
     invoice: { en: "Receipt", ar: "إيصال" },
     payment: { en: "Receipt", ar: "إيصال" },
+    ortho_payment: { en: "Ortho payment", ar: "دفعة تقويم" },
     google_review: { en: "Review request", ar: "طلب تقييم" },
     reactivation: { en: "We miss you", ar: "وحشتنا" },
     lead_welcome: { en: "Lead welcome", ar: "ترحيب بعميل" },

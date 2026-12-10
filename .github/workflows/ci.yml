@@ -158,6 +158,8 @@ jobs:
         run: npm run --silent test:ortho-finance
       - name: Ortho payment receipts
         run: npm run --silent test:ortho-receipt
+      - name: Ortho payment WhatsApp message (wording, gates, invoice unchanged)
+        run: npm run --silent test:ortho-whatsapp
       - name: Nightly money report (account balances, payments recorded for other days)
         run: npm run --silent test:daily-finance-report
       - name: Past-day payment lock

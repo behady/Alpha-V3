@@ -154,6 +154,20 @@ function normalizeFromFirestore(data: Record<string, unknown> | undefined): What
     if (existing) return existing;
     return { id: newId(), ...defaultBodyForType(type) };
   });
+  // Ortho's message is not one of the always-there types above: it is carried only when the
+  // clinic saved it, so a clinic without ortho never has a row written for it, and one that
+  // switched ortho off keeps its wording for the day it comes back.
+  const orthoRow = templatesRaw.find(
+    (t) => Boolean(t) && typeof t === "object" && (t as Record<string, unknown>).type === "ortho_payment"
+  ) as Record<string, unknown> | undefined;
+  if (orthoRow && typeof orthoRow.message === "string" && orthoRow.message.trim()) {
+    templates.push({
+      id: typeof orthoRow.id === "string" ? orthoRow.id : newId(),
+      type: "ortho_payment",
+      message: orthoRow.message,
+      isActive: orthoRow.isActive !== false,
+    });
+  }
 
   const ownerAlerts =
     data?.ownerAlerts && typeof data.ownerAlerts === "object" && data.ownerAlerts !== null
@@ -327,6 +341,8 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
   const aiInPlan = isUnlocked(clinic, "aiChat");
   // The Pro reply brain is its own add-on, switched on per clinic by the platform.
   const proInPlan = isUnlocked(clinic, "whatsappPro");
+  // The ortho payment message is offered only to a clinic with the ortho add-on.
+  const orthoOn = isUnlocked(clinic, "orthoPlans");
 
   const [hasLoaded, setHasLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -866,7 +882,12 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
         reminder24h: language === "ar" ? "تذكير قبل ٢٤ ساعة (آلي)" : "24h reminder (scheduled)",
         google_review: language === "ar" ? "طلب تقييم جوجل" : "Google review request",
         lead_welcome: language === "ar" ? "رد فوري على عميل محتمل" : "Instant reply to a new lead",
+        ortho_payment: language === "ar" ? "دفعة تقويم (أقساط)" : "Ortho payment (instalments)",
       },
+      orthoPaymentHint:
+        language === "ar"
+          ? "بيتبعت للمريض بعد كل دفعة تقويم، بدل رسالة الفاتورة. المتغيرات: {{patient_name}} {{amount}} {{date}} {{method}} {{doctor}} {{clinic_name}} {{ortho_total}} {{ortho_paid}} {{ortho_remaining}} {{next_due_amount}} {{next_due_date}} {{late_amount}} — السطر اللي فيه القسط الجاي بيختفي لما الأقساط تخلص، والسطر اللي فيه {{late_amount}} بيختفي لما مفيش متأخر."
+          : "Sent to the patient after each ortho payment, instead of the invoice message. Variables: {{patient_name}} {{amount}} {{date}} {{method}} {{doctor}} {{clinic_name}} {{ortho_total}} {{ortho_paid}} {{ortho_remaining}} {{next_due_amount}} {{next_due_date}} {{late_amount}} — a line with the next instalment is left out once the plan is paid in full, and a line with {{late_amount}} when nothing is late.",
       leadCard: language === "ar" ? "الرد التلقائي على العملاء المحتملين" : "Lead auto-reply",
       leadToggle:
         language === "ar"
@@ -1298,9 +1319,27 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
     };
   }, []);
 
+  /*
+   * The templates the editor shows. Ortho's message is offered only with the ortho add-on on, and
+   * until the clinic saves its own wording it reads as the built-in one of the chosen pack. This
+   * never reaches the document by itself: only "Save template" on it writes the row.
+   */
+  const shownTemplates = useMemo(() => {
+    if (!orthoOn || state.templates.some((t) => t.type === "ortho_payment")) return state.templates;
+    return [
+      ...state.templates,
+      { id: "ortho_payment_default", type: "ortho_payment" as const, message: templatePackBodies(state.templatePack ?? "bilingual").ortho_payment, isActive: true },
+    ];
+  }, [orthoOn, state.templates, state.templatePack]);
+
   useEffect(() => {
-    syncDraftFromType(templateType, state.templates);
-  }, [templateType, state.templates, syncDraftFromType]);
+    syncDraftFromType(templateType, shownTemplates);
+  }, [templateType, shownTemplates, syncDraftFromType]);
+
+  // Ortho switched off while its message was open: back to the first type, never a blank editor.
+  useEffect(() => {
+    if (!orthoOn && templateType === "ortho_payment") setTemplateType("new");
+  }, [orthoOn, templateType]);
 
   /**
    * What is actually unsaved on this screen.
@@ -1311,7 +1350,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
    * connection forms — and a half-entered access token lost to a stray click means fetching it
    * from Meta again.
    */
-  const storedTemplate = state.templates.find((t) => t.type === templateType);
+  const storedTemplate = shownTemplates.find((t) => t.type === templateType);
   const templateDirty =
     hasLoaded &&
     (draftMessage !== (storedTemplate?.message ?? "") ||
@@ -2750,10 +2789,13 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
               <option value="reminder24h">{txt.types.reminder24h}</option>
               <option value="google_review">{txt.types.google_review}</option>
               <option value="lead_welcome">{txt.types.lead_welcome}</option>
+              {orthoOn && <option value="ortho_payment">{txt.types.ortho_payment}</option>}
             </select>
           </label>
           <p className="text-xs text-ink-muted font-medium">
-            {templateType === "lead_welcome"
+            {templateType === "ortho_payment"
+              ? txt.orthoPaymentHint
+              : templateType === "lead_welcome"
               ? txt.leadWelcomeHint
               : templateType === "google_review"
               ? txt.googleReviewHint

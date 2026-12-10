@@ -15,6 +15,11 @@ import { mergeWhatsAppTemplate } from "@/lib/whatsappTemplateMerge";
 import type { WhatsAppTemplateType } from "@/types/whatsapp";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { isDeletedLedger, patientBalanceFromRows } from "@/lib/patientLedgerBalance";
+import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
+import { orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
+import { composeAndSendOrthoPayment } from "@/lib/ortho/paymentMessage";
+import { ORTHO_PLANS_COLLECTION } from "@/lib/ortho/patientOrthoServer";
 
 /**
  * Telling the patient what just happened to them — booked, moved, cancelled, paid.
@@ -444,4 +449,50 @@ export async function sendPaymentReceiptMessage(args: {
     queueKey: outboxKey(ledgerId, "invoice"),
     metaTemplate: { kind: "invoice", params: [amount.toLocaleString("en-US"), clinicName, balance.toLocaleString("en-US")] },
   });
+}
+
+/**
+ * The message after one ortho (braces instalment) payment — the `ortho_payment` template.
+ *
+ * Same gates and order as the receipt above, plus the `orthoPlans` switch first (off: nothing is
+ * read) and a check that the row is a live ortho payment. WhatsApp only, no SMS leg, and never the
+ * `invoice` message as well. No approved Meta template exists for it, so on the official channel
+ * it goes as free text (see deliverWhatsAppMessage), like any message without one.
+ */
+export async function sendOrthoPaymentMessage(args: {
+  clinicId: string;
+  patientId: string;
+  ledgerId: string;
+}): Promise<PatientMessageOutcome> {
+  const { clinicId, patientId, ledgerId } = args;
+  return composeAndSendOrthoPayment(
+    { patientId, ledgerId },
+    {
+      featureOn: () => clinicHasFeature(clinicId, "orthoPlans"),
+      readPatient: async () => {
+        const snap = await adminClinicDoc(clinicId, "patients", patientId).get();
+        return snap.exists ? (snap.data() as Record<string, unknown>) : null;
+      },
+      readSettings: async () => {
+        const snap = await adminClinicDoc(clinicId, "settings", "whatsapp").get();
+        return (snap.exists ? snap.data() : {}) as Record<string, unknown>;
+      },
+      readLedger: async () => {
+        const snap = await getLedgerDocWithRetry(clinicId, ledgerId);
+        return snap?.exists ? (snap.data() as Record<string, unknown>) : null;
+      },
+      readCase: async (caseId) => {
+        const snap = await adminClinicDoc(clinicId, ORTHO_PLANS_COLLECTION, caseId).get();
+        return snap.exists ? orthoCaseFromDoc(snap.id, (snap.data() || {}) as Record<string, unknown>) : null;
+      },
+      readCaseRows: async (caseId) => {
+        const snap = await adminClinicCollection(clinicId, "ledger").where("orthoCaseId", "==", caseId).get();
+        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+      },
+      clinicName: () => clinicDisplayName(clinicId),
+      today: () => ymdInTimeZone(clinicTimeZone()),
+      deliver: ({ phone, text, patientName, type, queueKey }) =>
+        deliverPatientWhatsApp({ clinicId, patientId, patientName, phone, text, type, queueKey }),
+    },
+  );
 }

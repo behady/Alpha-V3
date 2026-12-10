@@ -2,13 +2,28 @@ import { auth } from "@/lib/firebase";
 import { handleWhatsAppApiResult } from "@/lib/whatsappManual";
 import { getGlobalClinicId } from "@/lib/db-utils";
 
-/** Patient receipt after a payment is posted (`invoice` template). */
-export async function sendPatientPaymentWhatsApp(args: {
+type PaymentMessageArgs = {
   patientId: string;
   ledgerId: string;
   /** Only used to name the patient in the click-to-send prompt. */
   patientName?: string;
-}): Promise<{ sent: boolean; skipped?: string; error?: string; manual?: boolean }> {
+};
+type PaymentMessageResult = { sent: boolean; skipped?: string; error?: string; manual?: boolean };
+
+/** Patient receipt after a payment is posted (`invoice` template). */
+export function sendPatientPaymentWhatsApp(args: PaymentMessageArgs): Promise<PaymentMessageResult> {
+  return postPaymentMessage("invoice", args);
+}
+
+/**
+ * The patient's message after an ortho (braces instalment) payment (`ortho_payment` template).
+ * Sent instead of the receipt above, never as well; the server skips it unless ortho is on.
+ */
+export function sendPatientOrthoPaymentWhatsApp(args: PaymentMessageArgs): Promise<PaymentMessageResult> {
+  return postPaymentMessage("ortho_payment", args);
+}
+
+async function postPaymentMessage(kind: "invoice" | "ortho_payment", args: PaymentMessageArgs): Promise<PaymentMessageResult> {
   const u = auth.currentUser;
   if (!u) return { sent: false, skipped: "not_signed_in" };
   try {
@@ -19,7 +34,7 @@ export async function sendPatientPaymentWhatsApp(args: {
       body: JSON.stringify({
         // See the appointment client: the clinic on screen, never the caller's default.
         clinicId: getGlobalClinicId(),
-        kind: "invoice",
+        kind,
         patientId: args.patientId,
         ledgerId: args.ledgerId,
         automation: true,
