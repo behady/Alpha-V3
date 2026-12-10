@@ -1,3 +1,4 @@
+import { planItemsPayload, toPlanItems } from "@/lib/planBooking";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
@@ -671,6 +672,10 @@ export async function resolvePendingAiAction(args: {
       await adminDb().runTransaction(async (tx) => {
         const fresh = (await tx.get(ref)).data() || current;
         Object.assign(newAppointment, noteFields([...linesOf(fresh), systemLine(forwardTraceLine, now.getTime())]));
+        // Agreed plan jobs (part 9) move with the visit: the old booking turns Rescheduled and no
+        // longer holds them. Only when it had some — a booking without them gains no key.
+        const jobs = planItemsPayload(toPlanItems(fresh.planItems));
+        if (jobs.length) newAppointment.planItems = jobs;
         tx.set(newRef, newAppointment);
         tx.update(ref, {
           status: "Rescheduled",

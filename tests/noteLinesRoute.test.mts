@@ -286,6 +286,28 @@ await check("an assistant reschedule: the signed lines travel to the new booking
   assert.equal(moved.noteLines[2].kind, "system");
 });
 
+await check("an assistant reschedule carries the agreed plan jobs (part 9); a booking without them gains no key", async () => {
+  const items = [{ planId: "PL", optionId: "A", lineId: "L1", visit: 2, serviceName: "Root canal", teeth: [36], minutes: 60 }];
+  await db.doc("clinics/N1/appointments/a5").set({ patientId: "p5", patientName: "Mai", doctor: "Dr Ali", doctorId: "st-ali", date: "2026-12-09", time: "10:00 AM", status: "Scheduled", planItems: items });
+  await db.doc("clinics/N1/appointments/a6").set({ patientId: "p6", patientName: "Nada", doctor: "Dr Ali", doctorId: "st-ali", date: "2026-12-09", time: "11:00 AM", status: "Scheduled" });
+  const move = async (appointmentId: string) => {
+    const staged = await createPendingAppointmentUpdate({
+      clinicId: "N1", appointmentId, updates: { time: "04:00 PM" }, title: "Move appointment", userId: OWNER, userName: "The Owner", userRole: "Owner",
+    });
+    assert.ok(staged.ok);
+    const done = await resolvePendingAiAction({ clinicId: "N1", actionId: (staged as { preview: { id: string } }).preview.id, decision: "approve", userId: OWNER, userName: "The Owner", userRole: "Owner" });
+    assert.ok(done.ok, JSON.stringify(done));
+    return (await db.doc(`clinics/N1/appointments/${(done as { newAppointmentId?: string }).newAppointmentId}`).get()).data() as Record<string, unknown>;
+  };
+  const withJobs = await move("a5");
+  assert.deepEqual(withJobs.planItems, items, "the new booking holds the jobs; the old one (Rescheduled) gives them up");
+  const old5 = (await db.doc("clinics/N1/appointments/a5").get()).data() as Record<string, unknown>;
+  assert.equal(old5.status, "Rescheduled");
+  assert.deepEqual(old5.planItems, items, "the old booking is left as it was");
+  const without = await move("a6");
+  assert.ok(!("planItems" in without), "an old booking with no jobs: no planItems key on the new one");
+});
+
 await check("an assistant booking's note is a System line", async () => {
   const staged = await createPendingAppointment({
     clinicId: "N1", patientId: "p1", patientName: "Hassan Omar", patientPhone: "", date: "2026-12-10", time: "01:00 PM", duration: 30,
