@@ -118,6 +118,10 @@ jobs:
         run: npm run --silent test:lab
       - name: Lab desk on the website (W9 change requests, shade photo, desk orders; source pins)
         run: npm run --silent test:lab-ui
+      - name: AI connector write policy (server-only collections stay closed)
+        run: npm run --silent test:mcp
+      - name: Dentist money switch (chair mode read-only, finance.see)
+        run: npm run --silent test:money-switch
       - name: Price list visits and wait per treatment (plan builder part 7; old services get no new keys)
         run: npm run --silent test:service-visits
       - name: Plans v2 model, visit schedule and legacy copy (plan builder part 7; old readers keep working)

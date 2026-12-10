@@ -159,6 +159,8 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "discount_requests",
   // Written only by /api/call-reminders.
   "call_reminders",
+  // Closed days: written only by /api/finance/day-close.
+  "day_closures",
 ]);
 
 /** The clinic's Owner or an Admin only — the rules' isClinicAdmin blocks. Payroll and prices. */

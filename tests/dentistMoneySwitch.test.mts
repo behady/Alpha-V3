@@ -72,7 +72,7 @@ function noneGuarded(src: string, marker: string, guard: string): boolean {
   ok(!page.includes('${chair ? "hidden" : ""}'), "overview money summary no longer keyed on chair");
   ok(page.includes("<PatientTimelineTab patientId={patient.id} hideMoney={!moneyOk} />"), "timeline hideMoney follows moneyOk");
   ok(page.includes("<PatientLabTab patientId={id} patient={patient} hideMoney={!moneyOk} />"), "lab tab hideMoney follows moneyOk");
-  ok(page.includes("<PatientFinance patientId={id} readOnly={chair} />"), "chair mode passes readOnly");
+  ok(/<PatientFinance\s+patientId=\{id\}\s+readOnly=\{chair\}/.test(page), "chair mode passes readOnly");
   ok(!/\{!chair && (\(|field\()/.test(page), "header balances follow moneyOk, not !chair");
   ok(/show: !!clinic && isAnyUnlocked\(clinic, "insurance"\) && !chair/.test(page), "Insurance tab stays hidden in chair mode");
 }
@@ -80,7 +80,7 @@ function noneGuarded(src: string, marker: string, guard: string): boolean {
 // --- 2. PatientFinance read only ------------------------------------------------------------------
 {
   const pf = read("src/components/PatientFinance.tsx");
-  ok(/export default function PatientFinance\(\{ patientId, readOnly = false \}: \{ patientId: string; readOnly\?: boolean \}\)/.test(pf), "PatientFinance takes readOnly");
+  ok(/export default function PatientFinance\(\{ patientId, readOnly = false[,\s}]/.test(pf) && /readOnly\?: boolean;?/.test(pf), "PatientFinance takes readOnly");
   ok(/const hasEditAccess = !readOnly && /.test(pf), "readOnly removes edit access");
   ok(/const hasDeleteAccess = !readOnly && /.test(pf), "readOnly removes delete access");
 
