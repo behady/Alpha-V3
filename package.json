@@ -206,6 +206,8 @@
     "_comment_test_history_watch": "History part 2, the watcher (functions/historyWatch*.js). history-watch runs the real handler on fake events and a fake store: server writes skipped, the person named, unknown person, merge window, repeats, noise, secrets. history-watch-parity feeds the same fixtures to src/lib/history.ts and the functions/ port and fails on any difference.",
     "test:history-watch": "node functions/test-historyWatch.js",
     "test:history-watch-parity": "npx tsx tests/historyWatchParity.test.mts",
+    "_comment_test_history_watch_emulator": "A PROBE, not in CI: needs (cd functions && npm ci) and firebase-tools 14 (13 cannot load firebase-functions v7, 15 needs Java 21). The emulator sends every write as authType unknown / fake-auth-id@gmail.com, so it proves the pipeline and the merge, not who wrote.",
+    "test:history-watch-emulator": "npx firebase-tools@14 emulators:exec --project demo-history-watch --only firestore,functions \"npx tsx tests/historyWatchEmulator.test.mts\"",
     "test:bin-cascade": "npx tsx tests/recycleBinCascade.test.mts",
     "test:stock": "npx tsx tests/stockMath.test.mts",
     "test:stock-input": "npx tsx tests/stockInput.test.mts",

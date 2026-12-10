@@ -72,6 +72,15 @@ check("our own server (service_account) is skipped: part 1 records it", async ()
   assert.strictEqual(s.reads.users, 0, "no read at all for a server write");
 });
 
+check("a service account's email as the id is the server too, whatever type came with it", async () => {
+  assert.strictEqual(isServerWrite("unknown", "my-project@appspot.gserviceaccount.com"), true);
+  assert.strictEqual(isServerWrite("api_key", "u-faten"), false);
+  assert.strictEqual(isServerWrite("unknown", "fake-auth-id@gmail.com"), false);
+  const s = fakeStore(USERS);
+  assert.strictEqual(await handleWatchEvent(entry("prices"), event({ before: { name: "X", price: 1 }, after: { name: "X", price: 2 }, params: P("s1"), authType: "unknown", authId: "firebase-adminsdk-x@p.iam.gserviceaccount.com" }), s.deps), "server");
+  assert.strictEqual(s.rows.size, 0);
+});
+
 check("a system write (a TTL delete) is skipped too", async () => {
   assert.strictEqual(isServerWrite("system"), true);
   const s = fakeStore(USERS);

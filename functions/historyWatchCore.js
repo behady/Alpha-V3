@@ -521,8 +521,14 @@ const MAX_EVENT_IDS = 30;
 /** Our own server's identities. Their writes are recorded by part 1's routes, never here. */
 const SERVER_AUTH_TYPES = new Set(["service_account", "system"]);
 
-function isServerWrite(authType) {
-  return SERVER_AUTH_TYPES.has(String(authType || ""));
+/**
+ * Our own server's write. By the docs that is authType service_account (or system). A service
+ * account's id is its email, so an id ending in gserviceaccount.com counts as the server too,
+ * whatever type came with it: a duplicate of every server-route row is the worse mistake.
+ */
+function isServerWrite(authType, authId) {
+  if (SERVER_AUTH_TYPES.has(String(authType || ""))) return true;
+  return typeof authId === "string" && /gserviceaccount\.com$/i.test(authId.trim());
 }
 
 /** A value that must never be copied into history whole: file bytes, a data: URL, base64. */
@@ -824,7 +830,7 @@ async function handleWatchEvent(entry, event, deps) {
   try {
     if (!event) return "no-event";
     const authType = event.authType;
-    if (isServerWrite(authType)) return "server";
+    if (isServerWrite(authType, event.authId)) return "server";
     const params = event.params || {};
     if (entry.skipDoc && entry.skipDoc(params)) return "not-watched";
     const beforeSnap = event.data && event.data.before;
