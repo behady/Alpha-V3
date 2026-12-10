@@ -15,7 +15,7 @@ import BranchSelector from "@/components/shared/BranchSelector";
 import BranchTabs from "@/components/finance/BranchTabs";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { holdsPermission } from "@/lib/permissions";
-import { getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { auth } from "@/lib/firebase";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useLanguage } from "@/context/LanguageContext";
@@ -382,7 +382,7 @@ export default function MarketingPage() {
     if (tab !== "referrals" || refData || refLoading || refFailed || !user || !unlocked) return;
     setRefLoading(true);
     Promise.all([
-      getDocs(query(getClinicCollection("patients"), orderBy("name"), limit(2500))),
+      getDocs(query(getClinicCollection("patients"), orderBy("name"))),
       getDocs(query(getClinicCollection("leads"), where("referredByPatientId", ">", ""))),
     ])
       .then(([patientsSnap, leadsSnap]) => {

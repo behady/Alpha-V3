@@ -140,7 +140,7 @@ export default function DentistHome() {
         setTodayAppts(rows(s));
         setLoaded(true);
       }),
-      onSnapshot(query(getClinicCollection("patients"), orderBy("name"), limit(2500)), (s) => setPatients(rows(s) as Patient[])),
+      onSnapshot(query(getClinicCollection("patients"), orderBy("name")), (s) => setPatients(rows(s) as Patient[])),
       onSnapshot(getClinicCollection("staff"), (s) =>
         setDoctors(
           rows(s)

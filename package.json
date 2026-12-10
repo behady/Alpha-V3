@@ -57,6 +57,7 @@
     "test:phone-store": "npx tsx tests/patientPhoneStore.test.mts",
     "_comment_test_phone_write_paths": "Every place that creates a patient or changes a phone also saves phoneKeys. A save path that forgets sends the bot back to reading the whole patient list.",
     "test:phone-write-paths": "npx tsx tests/patientPhoneWritePaths.test.mts",
+    "test:patient-list-cap": "npx tsx tests/patientListCap.test.mts",
     "test:pro-tools": "npx tsx tests/botProTools.test.mts",
     "test:pro-prompt": "npx tsx tests/botProPrompt.test.mts",
     "test:pro-answer": "npx tsx tests/botProAnswer.test.mts",
