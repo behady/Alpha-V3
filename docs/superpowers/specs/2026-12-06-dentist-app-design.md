@@ -287,17 +287,56 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - Tests: `test:plan-jobs-route` (emulator, CI) for all of the above.
 
 ### W4 — still next
-- Booking pop-up "Agreed work" ticks (W5) put jobs into the appointment without charging.
-- Clinical-notes tab grouping by visit + filters (W6).
-- Per-visit dentist; a Restore for a cancelled line.
+- Per-visit dentist; a Restore for a cancelled line. (W5 agreed work and W6 notes tab: built in part 9.)
 
 ### W5. Booking pop-up: agreed work
 - New "Agreed work" box with tick boxes (next plan visit pre-ticked). Ticked jobs get the booking's
   `appointmentId` and stay Planned. Treatments the desk types by hand work exactly as today.
 
+### W5 — as built (part 9, 2026-12-10)
+- A booking holds its plan jobs on the appointment: optional `planItems: [{ planId, optionId, lineId,
+  visit, serviceName, teeth, minutes }]` (`visit` = the job's own visit, as `planVisit` on notes). Nothing
+  is written to the plan or the ledger, and the agreed-work path calls no money route. "Booked" is READ
+  (`src/lib/planBooking.ts` `liveBookings`): an appointment holds its jobs unless it is Cancelled, No Show
+  or Rescheduled, or its day has passed — so cancel / no-show give the job back by themselves and never
+  touch money. No trigger, no backfill; the many places that cancel or no-show were not changed.
+- Pop-up (wide and one-column, `AgreedWorkBox.tsx`, rules in `src/lib/agreedWorkForm.ts`): "Agreed work" /
+  "الشغل المتفق عليه" shows only when the patient has an Active new plan with jobs not done, not cancelled,
+  not started and not booked in a live appointment (a charged job not started yet is offered). Only the
+  chosen option. Grouped by plan visit ('Plan "X" · Visit 2'); a NEW booking pre-ticks the next unbooked
+  plan visit; opening an existing visit ticks only what it stored (never pre-ticks). Length = the ticked
+  jobs' minutes (at least 15) until the desk picks a length by hand; a stored visit keeps its length; a
+  length that is not a button gets its own button. Jobs a stored visit holds that the plan no longer offers
+  (line deleted, option switched, started) show under the groups with their stored name ("on this booking").
+- Payload: `planItems` only when something is ticked; on an edit that unticks all it had, `[]`, which the
+  booking service writes as a field delete. An appointment that never had jobs saves byte-identically (no
+  key in the payload or the write); the autosave compares the jobs as a quiet key text. Hand-typed
+  treatments are staged and charged on save exactly as before (`writeSessionProcedures` untouched).
+  Plans are read once when the pop-up opens (one read when there is no Active new plan).
+- Plan tab: each job visit held by a live appointment shows "Booked · Mon 14 Dec" / "محجوز · الاثنين 14
+  ديسمبر" (Western digits) until that visit is under way. Start passes `appointmentId` only when that
+  visit's booking is TODAY (clinic timezone) and Start makes the note (first visit or a Continue); the
+  charge rule is unchanged (one charge). A job charged earlier keeps its note where it is: moving it would
+  re-date its charge (a ledger write), so it is left for the owner to decide.
+- Rules: appointments were already member-writable with no field list; no rules change.
+- Tests: `test:plan-booking`, `test:agreed-work-ui`, `test:plan-actions-ui` (part 9 block), in CI.
+
 ### W6. Clinical-notes tab
 - Grouped by visit with upcoming plan visits on top ("Visit 2 · not booked yet" / booked date), then past
   visits. Search box, status chips (with Cancelled), insurer chips, "Plan A · Visit 2" chip on each card.
+
+### W6 — as built (part 9, 2026-12-10)
+- "Coming up" / "اللي جاي" on top of the timeline (shown only when there is one): every plan visit still
+  to do from Active new plans, with its jobs and "not booked yet" or "Booked · day" (booked when every job
+  of the visit sits in one live appointment). Then the past treatments exactly as before, with the user's
+  own sort / group / density settings.
+- Search box (treatment, tooth, dentist, note text, insurer; Arabic letter forms, diacritics and Arabic
+  digits fold together), status chips Planned / Ongoing / Done (no Cancelled chip: a cancelled plan job's
+  notes are deleted, so no note carries that status), insurer chips from the notes' payers (private left
+  out), "x of y" and Clear. View-only, nothing saved; with no filter the list is the same list. While a
+  filter is on, manual drag is off (arranging part of the list would rewrite every position from it).
+- Cards from a plan job carry 'Plan "X" · Visit 3' (the plan visit; a deleted plan still reads "Plan ·
+  Visit N"). Old notes carry nothing new. Logic in `clinical-notes/ordering.ts`; `test:notes-filters` (CI).
 
 ### W7. Discount limits and approvals
 - Team page → each dentist → "Discount limit" (%). Empty = the clinic's current rule.
