@@ -69,6 +69,8 @@ export type SheetJobs = {
   run: (kind: JobKind, lineIds: string[]) => void;
   /** Charged notes whose line left the plan: shown, never charged again. */
   orphans: Array<{ lineId: string; label: string }>;
+  /** The plan's dentist: a line naming none is charged to them; neither = "Pick a dentist first." */
+  planDentistId: string;
   orphanWords: string;
 };
 export type PayerChoice = { id: string; name: string; priceListId: string; allowed: boolean };
@@ -473,7 +475,7 @@ export default function PlanSheet({
                   ) : (
                     <span />
                   )}
-                  {p && jobs && !cancelled && next.kind !== "none" && allowed(next.kind === "complete" ? "complete" : "start", p) ? (
+                  {p && jobs && !cancelled && (next.kind === "complete" || canDo("start", p, line)) && allowed(next.kind === "complete" ? "complete" : "start", p) ? (
                     <button
                       type="button"
                       disabled={off}
@@ -646,11 +648,13 @@ export default function PlanSheet({
                   {/* Bill → "Paid" once the job's charge is settled. Only after it is charged. */}
                   <span className="flex justify-center">
                     {p && jobs && allowed("bill", p) && !cancelled && (
-                      p.chargeRowIds.length > 0 && p.balance <= 0 ? (
+                      p.insurerPays ? (
+                        <span className="flex h-7 items-center rounded-full bg-surface-muted px-2.5 text-[12px] font-bold text-ink-body">{say(PLAN_JOB_WORDS.insurerPays, lang)}</span>
+                      ) : p.patientChargeRowIds.length > 0 && p.balance <= 0 ? (
                         <span className="flex h-7 items-center gap-1 rounded-full bg-ok-tint px-2.5 text-[12px] font-bold text-ok">
                           <Check size={12} aria-hidden /> {ar ? "اتدفع" : "Paid"}
                         </span>
-                      ) : p.chargeRowIds.length > 0 ? (
+                      ) : p.patientChargeRowIds.length > 0 ? (
                         <button
                           type="button"
                           disabled={off}
@@ -691,6 +695,12 @@ export default function PlanSheet({
                       >
                         {stateWords(p, line, lang)}
                         {locked && <span className="ms-2 font-medium text-ink-faint">· {lockTip}</span>}
+                        {/* Why it cannot be charged yet: a typed name, or nobody to do it. */}
+                        {p.state === "planned" && !line.serviceId ? (
+                          <span className="ms-2 font-medium text-ink-faint">· {say(PLAN_JOB_WORDS.pickFromList, lang)}</span>
+                        ) : p.state === "planned" && !(line.dentistId || jobs.planDentistId) ? (
+                          <span className="ms-2 font-medium text-ink-faint">· {say(PLAN_JOB_WORDS.noDentist, lang)}</span>
+                        ) : null}
                       </p>
                     )}
                     {Array.from({ length: Math.max(1, line.visits) }, (_, i) => (

@@ -8,13 +8,17 @@
  *   Start     Planned → first visit Ongoing (charged); Charged → its note Ongoing; a visit done with
  *             more to go → the next visit (Continue, no charge).
  *   Complete  the current visit's note → Completed.
- *   Bill      the job's charge, oldest first when several are ticked.
- *   Cancel    not charged → cancelled on the plan; charged, unpaid, nothing done → the existing
- *             delete (note + charge), then cancelled; paid or done → refused.
+ *   Bill      the job's charge, oldest first when several are ticked (a company's charge: no Bill).
+ *   Cancel    one server action (cancel-plan-job): not charged → cancelled on the plan; charged,
+ *             unpaid, nothing done → its notes and charge deleted, then cancelled; paid or done →
+ *             refused. Checked here first so the person reads why at once; the server decides.
+ *
+ * Charge / Start need a price-list treatment and a dentist (the line's or the plan's). On a Draft
+ * plan, or an option not chosen yet, they first make it the chosen option of an Active plan.
  */
 
 import { nextAction, type LineProgress } from "@/lib/planProgress";
-import { shownOption, type Lang, type PlanLine, type PlanV2 } from "@/lib/plansV2";
+import type { Lang, PlanLine, PlanV2 } from "@/lib/plansV2";
 
 export type JobKind = "charge" | "start" | "complete" | "bill" | "cancel";
 
@@ -23,7 +27,14 @@ export const say = (w: Words, lang: Lang) => (lang === "ar" ? w.ar : w.en);
 
 export const PLAN_JOB_WORDS = {
   saveFirst: { en: "Save the plan first.", ar: "احفظ الخطة الأول." },
-  chooseFirst: { en: "Patient agreed? Choose this option first.", ar: "المريض وافق؟ اختار الاختيار ده الأول." },
+  finished: { en: "This plan is Finished. Set it Active to work on it.", ar: "الخطة دي منتهية. خليها نشطة الأول." },
+  optionCharged: { en: "This option has charged treatments. Cancel them first.", ar: "الاختيار ده عليه علاجات اتحسبت. الغيها الأول." },
+  noDentist: { en: "Pick a dentist first.", ar: "اختار الدكتور الأول." },
+  pickFromList: { en: "Pick a treatment from the price list first.", ar: "اختار العلاج من قائمة الأسعار الأول." },
+  insurerPays: { en: "Insurer pays", ar: "على الشركة" },
+  statusBack: { en: "That visit is already further on.", ar: "الزيارة دي اتقدمت خلاص." },
+  allVisits: { en: "All visits of this treatment are already there.", ar: "كل زيارات العلاج ده موجودة." },
+  changed: { en: "The plan changed meanwhile. Refresh and try again.", ar: "الخطة اتغيرت. حدّث الصفحة وجرّب تاني." },
   hasPayment: { en: "This treatment has a payment. Refund it from the Money tab first.", ar: "العلاج ده عليه دفعة. رجّعها من تبويب الفلوس الأول." },
   doneNoCancel: { en: "Done treatments can't be cancelled.", ar: "العلاج اللي خلص مينفعش يتلغي." },
   locked: { en: "Already charged · change it in Clinical notes", ar: "اتحسب خلاص · غيّره من الملاحظات الإكلينيكية" },
@@ -34,15 +45,62 @@ export type JobStep =
   | { op: "create"; lineId: string; status: "Planned" | "Ongoing" }
   | { op: "status"; lineId: string; noteId: string; status: "Ongoing" | "Completed" }
   | { op: "continue"; lineId: string; fromNoteId: string; visit: number }
-  | { op: "cancelPlanned"; lineId: string }
-  | { op: "deleteJob"; lineId: string; noteIds: string[] }
+  | { op: "cancelJob"; lineId: string; charged: boolean }
   | { op: "refuse"; lineId: string; words: Words };
 
-/** Why the job buttons are off for this plan (null = they are on). */
+/**
+ * Why the job buttons are off for this plan (null = they are on). A Draft plan or an option not
+ * chosen yet is no reason: Charge / Start choose it first (`needsChoosing`).
+ */
 export function actionGate(args: { saved: boolean; plan: PlanV2; optionId: string }): Words | null {
   if (!args.saved) return PLAN_JOB_WORDS.saveFirst;
-  if (args.plan.planStatus !== "active" || shownOption(args.plan).id !== args.optionId) return PLAN_JOB_WORDS.chooseFirst;
+  if (args.plan.planStatus === "finished") return PLAN_JOB_WORDS.finished;
   return null;
+}
+
+/** Charge / Start on this option first make it the chosen option of an Active plan (one plan write). */
+export function needsChoosing(plan: PlanV2, optionId: string): boolean {
+  return plan.planStatus === "draft" || plan.chosenOptionId !== optionId;
+}
+
+/** Does this option have a job that was charged (charged, started or done)? */
+export function optionHasCharged(plan: PlanV2, optionId: string, progress: ReadonlyMap<string, LineProgress>): boolean {
+  const o = plan.options.find((x) => x.id === optionId);
+  return !!o && o.lines.some((l) => isLocked(progress.get(l.id)));
+}
+
+/**
+ * Choosing another option while the chosen one has charged jobs is refused (owner, after review):
+ * those jobs would be charged work outside the plan the patient now follows.
+ */
+export function optionSwitchBlocked(plan: PlanV2, toOptionId: string, progress: ReadonlyMap<string, LineProgress>): Words | null {
+  const from = plan.chosenOptionId;
+  if (!from || from === toOptionId) return null;
+  return optionHasCharged(plan, from, progress) ? PLAN_JOB_WORDS.optionCharged : null;
+}
+
+/** The server's refusals the person reads in their own language (the rest arrive in English). */
+export function refusalWords(reason: string | undefined): Words | null {
+  switch (reason) {
+    case "planNoDentist":
+      return PLAN_JOB_WORDS.noDentist;
+    case "planJobPaid":
+      return PLAN_JOB_WORDS.hasPayment;
+    case "planJobDone":
+      return PLAN_JOB_WORDS.doneNoCancel;
+    case "planStatusBack":
+      return PLAN_JOB_WORDS.statusBack;
+    case "planAllVisits":
+      return PLAN_JOB_WORDS.allVisits;
+    case "planNotChosen":
+    case "planNotActive":
+    case "planJobChanged":
+    case "planLineGone":
+    case "planServiceChanged":
+      return PLAN_JOB_WORDS.changed;
+    default:
+      return null;
+  }
 }
 
 /** Whether a job's button applies to it now (the quick buttons count these). */
@@ -50,15 +108,17 @@ export function canDo(kind: JobKind, p: LineProgress | undefined, line: PlanLine
   if (!p) return false;
   switch (kind) {
     case "charge":
-      return p.state === "planned";
+      // Hidden on a line with no price-list treatment (it shows why instead).
+      return p.state === "planned" && !!line.serviceId;
     case "start": {
       const a = nextAction(p, line).kind;
-      return a === "create" || a === "start" || a === "continue";
+      return (a === "create" && !!line.serviceId) || a === "start" || a === "continue";
     }
     case "complete":
       return nextAction(p, line).kind === "complete";
     case "bill":
-      return p.chargeRowIds.length > 0 && p.balance > 0;
+      // The patient's own charges only: a company's charge says "Insurer pays".
+      return p.patientChargeRowIds.length > 0 && p.balance > 0;
     case "cancel":
       return p.state === "planned" || p.state === "charged" || p.state === "started";
   }
@@ -69,19 +129,34 @@ export function isLocked(p: LineProgress | undefined): boolean {
   return !!p && (p.state === "charged" || p.state === "started" || p.state === "done");
 }
 
-/** The steps a button runs on these lines (in the plan's order); lines it does not apply to are left out. */
-export function stepsFor(kind: Exclude<JobKind, "bill">, lines: readonly PlanLine[], progress: ReadonlyMap<string, LineProgress>): JobStep[] {
+/**
+ * The steps a button runs on these lines (in the plan's order); lines it does not apply to are left
+ * out. `planDentistId`: the plan's dentist, used when a line names none.
+ */
+export function stepsFor(
+  kind: Exclude<JobKind, "bill">,
+  lines: readonly PlanLine[],
+  progress: ReadonlyMap<string, LineProgress>,
+  planDentistId = "",
+): JobStep[] {
   const out: JobStep[] = [];
+  // A new charge needs a price-list treatment and a dentist; refused here with the reason.
+  const create = (line: PlanLine, status: "Planned" | "Ongoing"): JobStep =>
+    !line.serviceId
+      ? { op: "refuse", lineId: line.id, words: PLAN_JOB_WORDS.pickFromList }
+      : !(line.dentistId || planDentistId)
+        ? { op: "refuse", lineId: line.id, words: PLAN_JOB_WORDS.noDentist }
+        : { op: "create", lineId: line.id, status };
   for (const line of lines) {
     const p = progress.get(line.id);
     if (!p) continue;
     if (kind === "charge") {
-      if (p.state === "planned") out.push({ op: "create", lineId: line.id, status: "Planned" });
+      if (p.state === "planned") out.push(create(line, "Planned"));
       continue;
     }
     if (kind === "start") {
       const a = nextAction(p, line);
-      if (a.kind === "create") out.push({ op: "create", lineId: line.id, status: "Ongoing" });
+      if (a.kind === "create") out.push(create(line, "Ongoing"));
       else if (a.kind === "start") out.push({ op: "status", lineId: line.id, noteId: a.noteId, status: "Ongoing" });
       else if (a.kind === "continue") out.push({ op: "continue", lineId: line.id, fromNoteId: a.fromNoteId, visit: a.visit });
       continue;
@@ -94,20 +169,13 @@ export function stepsFor(kind: Exclude<JobKind, "bill">, lines: readonly PlanLin
     // cancel
     if (p.state === "cancelled") continue;
     if (p.state === "planned") {
-      out.push({ op: "cancelPlanned", lineId: line.id });
+      out.push({ op: "cancelJob", lineId: line.id, charged: false });
       continue;
     }
     const anyDone = p.state === "done" || [...p.notesByVisit.values()].some((n) => n.status === "Completed");
     if (anyDone) out.push({ op: "refuse", lineId: line.id, words: PLAN_JOB_WORDS.doneNoCancel });
-    else if (p.paid > 0) out.push({ op: "refuse", lineId: line.id, words: PLAN_JOB_WORDS.hasPayment });
-    else {
-      // Later visits first, the charged first visit last: a failure part-way never leaves a later
-      // visit pointing at a first visit that is gone.
-      const visits = [...p.notesByVisit.keys()].sort((a, b) => b - a);
-      const ids = visits.map((v) => p.notesByVisit.get(v)!.id);
-      const rest = p.noteIds.filter((id) => !ids.includes(id));
-      out.push({ op: "deleteJob", lineId: line.id, noteIds: [...rest, ...ids] });
-    }
+    else if (p.anyPayment) out.push({ op: "refuse", lineId: line.id, words: PLAN_JOB_WORDS.hasPayment });
+    else out.push({ op: "cancelJob", lineId: line.id, charged: true });
   }
   return out;
 }
@@ -130,16 +198,6 @@ export function allocateOldestFirst(rows: readonly BillRow[], amount: number): A
   return out;
 }
 
-/** The plan with these lines cancelled (the only plan write a job button makes). */
-export function cancelLines(plan: PlanV2, lineIds: readonly string[]): PlanV2 {
-  return {
-    ...plan,
-    options: plan.options.map((o) => ({
-      ...o,
-      lines: o.lines.map((l) => (lineIds.includes(l.id) ? { ...l, cancelled: true as const } : l)),
-    })),
-  };
-}
 
 const fmt = (n: number) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
 

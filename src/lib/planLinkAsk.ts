@@ -9,12 +9,16 @@
  * own charge, and the route refuses to link a line that is already charged. No, no match, no Active
  * v2 plan, or anything failing on the way: nothing happens, the save stands exactly as before.
  *
+ * Asked only when the saved treatment can stand in for the job's charge: the same service, every
+ * tooth of the plan line, and a real charge of its own (matchPlannedLine; the server checks it all
+ * again on yes, in the same transaction as the line's charge check).
+ *
  * `askLinkCore` is the whole decision with its reads and writes passed in (tested in
- * tests/planActionsUi.test.mts); `askLinkToPlan` wires it to Firestore, the app's confirm dialog
- * and lib/moneyApi.
+ * tests/planActionsUi.test.mts); `askLinkToPlan` wires it to Firestore, its OWN small dialog (never
+ * the app's single shared confirm slot, see planLinkAskDialog) and lib/moneyApi.
  */
 
-import { askConfirm, tellPerson } from "@/lib/confirmBridge";
+import { inLanguage, tellPerson } from "@/lib/confirmBridge";
 import { isPlanV2, toPlanV2, type PlanV2 } from "@/lib/plansV2";
 import { matchPlannedLine, type ClinicalNoteLite, type PlanMatch } from "@/lib/planProgress";
 
@@ -78,6 +82,7 @@ export const LINK_ASK_WORDS = {
   }),
   yes: { en: "Mark it in the plan", ar: "علّمه في الخطة" },
   no: { en: "Not now", ar: "مش دلوقتي" },
+  title: { en: "Treatment plan", ar: "خطة العلاج" },
   done: { en: "Marked in the plan", ar: "اتعلّم في الخطة" },
 };
 
@@ -95,11 +100,14 @@ export async function askLinkToPlan(patientId: string, noteId: string): Promise<
 
 async function askAndLink(patientId: string, noteId: string): Promise<void> {
   // Loaded on demand: the booking service and the editors stay free of the plan code until a save.
-  const [{ getDocs, getDoc, query, where }, { getClinicCollection, getClinicDoc }, { linkProcedureToPlan, MoneyApiError }] = await Promise.all([
+  const [{ getDocs, getDoc, query, where }, { getClinicCollection, getClinicDoc }, { linkProcedureToPlan, MoneyApiError }, { askInOwnDialog }] = await Promise.all([
     import("firebase/firestore"),
     import("@/lib/db-utils"),
     import("@/lib/moneyApi"),
+    import("@/lib/planLinkAskDialog"),
   ]);
+  const ar = inLanguage({ en: "en", ar: "ar" }) === "ar";
+  const pick = (w: { en: string; ar: string }) => (ar ? w.ar : w.en);
   const byPatient = (name: string) => getDocs(query(getClinicCollection(name), where("patientId", "==", patientId)));
   const result = await askLinkCore(patientId, noteId, {
     loadNote: async (id) => {
@@ -109,9 +117,12 @@ async function askAndLink(patientId: string, noteId: string): Promise<void> {
     loadPlans: async () => (await byPatient("treatment_plans")).docs.map((d) => ({ id: d.id, data: d.data() })),
     loadNotes: async () => (await byPatient("clinical_notes")).docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalNoteLite),
     ask: (m) =>
-      askConfirm(LINK_ASK_WORDS.question(m.title || "—"), {
-        en: { title: "Treatment plan", confirmLabel: LINK_ASK_WORDS.yes.en, cancelLabel: LINK_ASK_WORDS.no.en },
-        ar: { title: "خطة العلاج", confirmLabel: LINK_ASK_WORDS.yes.ar, cancelLabel: LINK_ASK_WORDS.no.ar },
+      askInOwnDialog({
+        question: pick(LINK_ASK_WORDS.question(m.title || "—")),
+        yes: pick(LINK_ASK_WORDS.yes),
+        no: pick(LINK_ASK_WORDS.no),
+        title: pick(LINK_ASK_WORDS.title),
+        rtl: ar,
       }),
     link: (id, m) => linkProcedureToPlan(id, { planId: m.planId, optionId: m.optionId, lineId: m.lineId }),
     failed: (e) =>

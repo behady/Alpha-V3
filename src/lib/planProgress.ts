@@ -16,6 +16,7 @@
  */
 
 import { isActiveLine, isLiveLine, planDiscountShare as shareOf, shownOption, type Lang, type PlanLine, type PlanV2 } from "@/lib/plansV2";
+import { isCompanyRow } from "@/lib/ledgerInsurer";
 
 export { shareOf as planDiscountShare };
 
@@ -31,6 +32,9 @@ export type ClinicalNoteLite = {
   serviceIds?: unknown;
   tooth?: unknown;
   cost?: unknown;
+  /** A visit carried on from another note (cost 0): never a job's charge. */
+  isContinued?: unknown;
+  continuedFromNoteId?: unknown;
   /** When it was written, if known: the latest note of a visit wins. */
   createdMs?: number;
 };
@@ -43,6 +47,9 @@ export type LedgerLite = {
   amount?: unknown;
   procedureId?: unknown;
   clinicalNoteId?: unknown;
+  /** Who pays: a company (not "private") with no approval is a company row — the patient owes none of it. */
+  payerId?: unknown;
+  claimId?: unknown;
 };
 
 export type LineState = "planned" | "charged" | "started" | "done" | "cancelled";
@@ -57,7 +64,15 @@ export type LineProgress = {
   currentVisit: number;
   /** Every note of this job, any visit. */
   noteIds: string[];
+  /** Every charge row of the job (the patient's and a company's). */
   chargeRowIds: string[];
+  /** The charge rows the PATIENT pays (company rows left out, as the Money tab does). */
+  patientChargeRowIds: string[];
+  /** Charged, and every charge is the company's: "Insurer pays", no Bill. */
+  insurerPays: boolean;
+  /** Any payment at all against the job's charges (the patient's or the company's). */
+  anyPayment: boolean;
+  /** The patient's side only. */
   charged: number;
   paid: number;
   balance: number;
@@ -99,12 +114,12 @@ function progressOf(line: PlanLine | null, list: readonly ClinicalNoteLite[], le
     const linked = list.some((n) => n.ledgerId === row.id) || (typeof row.clinicalNoteId === "string" && ids.has(row.clinicalNoteId));
     if (linked && !chargeRowIds.includes(row.id)) chargeRowIds.push(row.id);
   }
-  const charged = r2(ledger.filter((r) => chargeRowIds.includes(r.id)).reduce((a, r) => a + (Number(r.cost) || 0), 0));
-  const paid = r2(
-    ledger
-      .filter((r) => r.type === "payment" && typeof r.procedureId === "string" && chargeRowIds.includes(r.procedureId))
-      .reduce((a, r) => a + (Number(r.paid) || Number(r.amount) || 0), 0),
-  );
+  // A company row is the company's to pay: off the patient's balance, Bill and "Paid".
+  const patientChargeRowIds = chargeRowIds.filter((id) => !isCompanyRow(ledger.find((r) => r.id === id)));
+  const charged = r2(ledger.filter((r) => patientChargeRowIds.includes(r.id)).reduce((a, r) => a + (Number(r.cost) || 0), 0));
+  const paymentsTo = (ids: readonly string[]) =>
+    ledger.filter((r) => r.type === "payment" && typeof r.procedureId === "string" && ids.includes(r.procedureId));
+  const paid = r2(paymentsTo(patientChargeRowIds).reduce((a, r) => a + (Number(r.paid) || Number(r.amount) || 0), 0));
 
   let state: LineState;
   const visits = Math.max(1, line?.visits || 1);
@@ -122,6 +137,9 @@ function progressOf(line: PlanLine | null, list: readonly ClinicalNoteLite[], le
     currentVisit,
     noteIds: list.map((n) => n.id),
     chargeRowIds,
+    patientChargeRowIds,
+    insurerPays: chargeRowIds.length > 0 && patientChargeRowIds.length === 0,
+    anyPayment: paymentsTo(chargeRowIds).length > 0,
     charged,
     paid,
     balance: r2(Math.max(0, charged - paid)),
@@ -222,30 +240,34 @@ function noteTeeth(tooth: unknown): number[] {
 export type PlanMatch = { planId: string; optionId: string; lineId: string; title: string };
 
 /**
- * The link-ask (part 8): a treatment saved by hand that is already a job in an Active plan. Same
- * service, a shared tooth (or both with no teeth), the job not charged yet and not cancelled, in the
- * option the patient chose (else the first). The first match in plan order; null when there is none.
- * A note saved from a plan is never asked about.
+ * The link-ask (part 8, tightened after review): a treatment saved by hand that can stand in for a
+ * job of an Active plan. Same service; it covers EVERY tooth of the line (a line with no teeth: any);
+ * it carries a real charge of its own (a charge link, a price above 0, not a continued visit, not
+ * saved off the account); the job not charged yet and not cancelled, in the option the patient
+ * chose. The first match in plan order; null when there is none. A note from a plan is never asked
+ * about. The server checks all of it again when the answer is yes.
  */
 export function matchPlannedLine(
   plans: ReadonlyArray<{ id: string; plan: PlanV2 }>,
-  saved: { serviceId?: unknown; tooth?: unknown; planId?: unknown },
+  saved: { serviceId?: unknown; tooth?: unknown; planId?: unknown; ledgerId?: unknown; cost?: unknown; isContinued?: unknown; continuedFromNoteId?: unknown },
   notes: readonly ClinicalNoteLite[],
 ): PlanMatch | null {
   if (saved.planId) return null;
   const serviceId = typeof saved.serviceId === "string" ? saved.serviceId : "";
   if (!serviceId) return null;
+  const realCharge =
+    typeof saved.ledgerId === "string" && saved.ledgerId !== "" && (Number(saved.cost) || 0) > 0 && saved.isContinued !== true && !saved.continuedFromNoteId;
+  if (!realCharge) return null;
   const teeth = noteTeeth(saved.tooth);
   for (const { id, plan } of plans) {
     if (plan.planStatus !== "active") continue;
     const option = shownOption(plan);
+    if (plan.chosenOptionId !== option.id) continue;
     const states = lineStates(id, plan, notes);
     for (const line of option.lines) {
       if (!isActiveLine(line) || line.serviceId !== serviceId) continue;
       if (states.get(line.id)?.state !== "planned") continue;
-      const both = line.teeth.length === 0 && teeth.length === 0;
-      const shared = line.teeth.some((t) => teeth.includes(t));
-      if (both || shared) return { planId: id, optionId: option.id, lineId: line.id, title: plan.title };
+      if (line.teeth.every((t) => teeth.includes(t))) return { planId: id, optionId: option.id, lineId: line.id, title: plan.title };
     }
   }
   return null;

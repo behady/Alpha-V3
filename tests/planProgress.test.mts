@@ -172,22 +172,49 @@ check("discount share: deterministic per line, shares never add up to more than 
   assert.equal(planDiscountShare(withCancel, { value: 100, mode: "amount" }, "p"), 33.33);
 });
 
-check("link-ask match: same service, a shared tooth (or both no teeth), not charged, not cancelled, Active plans only", () => {
+check("link-ask match: same service, ALL the line's teeth, a real charge, not charged, not cancelled, the chosen option of an Active plan", () => {
   const active = [{ id: "P1", plan: P }];
+  const real = { ledgerId: "g-new", cost: 900 };
   // f is started (has a note), a is free.
-  assert.deepEqual(matchPlannedLine(active, { serviceId: "fill", tooth: "16" }, notes), { planId: "P1", optionId: "A", lineId: "a", title: "Implant plan" });
-  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "47" }, notes), null, "f already has a note");
-  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "46" }, notes), null, "e is cancelled");
-  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "15" }, notes), null, "no shared tooth");
-  assert.equal(matchPlannedLine(active, { serviceId: "crown", tooth: "16" }, notes), null, "another service");
+  assert.deepEqual(matchPlannedLine(active, { serviceId: "fill", tooth: "16", ...real }, notes), { planId: "P1", optionId: "A", lineId: "a", title: "Implant plan" });
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "47", ...real }, notes), null, "f already has a note");
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "46", ...real }, notes), null, "e is cancelled");
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "15", ...real }, notes), null, "no shared tooth");
+  assert.equal(matchPlannedLine(active, { serviceId: "crown", tooth: "16", ...real }, notes), null, "another service");
   const mouth = plan([L("m", "scale", [])]);
-  assert.equal(matchPlannedLine([{ id: "P9", plan: mouth }], { serviceId: "scale", tooth: "Gen" }, [])?.lineId, "m", "both no teeth");
-  assert.equal(matchPlannedLine([{ id: "P9", plan: mouth }], { serviceId: "scale", tooth: "11" }, []), null, "one has teeth, the other not");
-  assert.equal(matchPlannedLine([{ id: "P9", plan: { ...mouth, planStatus: "draft" } }], { serviceId: "scale", tooth: "Gen" }, []), null, "a Draft plan is not asked");
-  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16, 17" }, notes)?.lineId, "a", "several teeth");
-  assert.equal(matchPlannedLine(active, { serviceId: "", tooth: "16" }, notes), null, "no service, no ask");
+  assert.equal(matchPlannedLine([{ id: "P9", plan: mouth }], { serviceId: "scale", tooth: "Gen", ...real }, [])?.lineId, "m", "both no teeth");
+  assert.equal(matchPlannedLine([{ id: "P9", plan: mouth }], { serviceId: "scale", tooth: "11", ...real }, [])?.lineId, "m", "a line with no teeth: any treatment covers it");
+  assert.equal(matchPlannedLine([{ id: "P9", plan: { ...mouth, planStatus: "draft" } }], { serviceId: "scale", tooth: "Gen", ...real }, []), null, "a Draft plan is not asked");
+  assert.equal(matchPlannedLine([{ id: "P9", plan: { ...mouth, chosenOptionId: "" } }], { serviceId: "scale", tooth: "Gen", ...real }, []), null, "no option chosen yet: not asked");
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16, 17", ...real }, notes)?.lineId, "a", "more teeth than the line: covers it");
+  const two = plan([L("w", "crown", [14, 15])]);
+  assert.equal(matchPlannedLine([{ id: "P8", plan: two }], { serviceId: "crown", tooth: "14", ...real }, []), null, "only part of the line's teeth: never");
+  assert.equal(matchPlannedLine([{ id: "P8", plan: two }], { serviceId: "crown", tooth: "14,15", ...real }, [])?.lineId, "w");
+  assert.equal(matchPlannedLine(active, { serviceId: "", tooth: "16", ...real }, notes), null, "no service, no ask");
+  // No real charge of its own: saved off the account, a 0 price, a continued visit.
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16" }, notes), null, "no charge link");
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16", ledgerId: "g", cost: 0 }, notes), null, "price 0");
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16", ...real, isContinued: true, continuedFromNoteId: "n" }, notes), null, "a continued visit");
   // A note saved from a plan is never asked about.
-  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16", planId: "P1" }, notes), null);
+  assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16", planId: "P1", ...real }, notes), null);
+});
+
+check("an insurer job: the company's charge is off the patient's balance, Bill and Paid", () => {
+  const p = plan([L("i", "fill", [18], { payerId: "gasco" }), L("j", "fill", [19])]);
+  const s = lineStates("P1", p, [N("ni", "i", 1, "Planned", { ledgerId: "gi" }), N("nj", "j", 1, "Planned", { ledgerId: "gj" })], [
+    { id: "gi", type: "procedure", cost: 900, payerId: "gasco" },
+    { id: "gj", type: "procedure", cost: 900, payerId: "private" },
+    { id: "pi", type: "payment", paid: 900, procedureId: "gi" },
+  ]);
+  const i = s.get("i")!;
+  assert.equal(i.insurerPays, true);
+  assert.deepEqual(i.patientChargeRowIds, []);
+  assert.equal(i.balance, 0);
+  assert.equal(i.anyPayment, true, "the company's payment still counts as a payment for Cancel");
+  const j = s.get("j")!;
+  assert.equal(j.insurerPays, false);
+  assert.equal(j.balance, 900);
+  assert.equal(j.anyPayment, false);
 });
 
 check("cancelled lines leave money, visits, the chart and the legacy copy; saved with the key only when cancelled", () => {

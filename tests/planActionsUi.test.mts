@@ -19,11 +19,14 @@ import {
   actionToast,
   allocateOldestFirst,
   canDo,
-  cancelLines,
   isLocked,
+  needsChoosing,
+  optionSwitchBlocked,
+  refusalWords,
   stepsFor,
   type BillRow,
 } from "../src/components/patients/plan-v2/jobActions";
+import { chooseOption, initState } from "../src/components/patients/plan-v2/builderState";
 import { lineStates, type ClinicalNoteLite, type LedgerLite } from "../src/lib/planProgress";
 import { blankLine, planWritePayload, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
 import { LINK_ASK_WORDS, askLinkCore, resetLinkAsk, type LinkAskDeps } from "../src/lib/planLinkAsk";
@@ -84,7 +87,7 @@ const ledger: LedgerLite[] = [
   { id: "pay2", type: "payment", paid: 1000, procedureId: "g-dn" },
 ];
 const prog = lineStates("P", P, notes, ledger);
-const ops = (kind: Parameters<typeof stepsFor>[0]) => stepsFor(kind, lines, prog).map((s) => `${s.lineId}:${s.op}${"status" in s ? `:${s.status}` : ""}${s.op === "continue" ? `:${s.visit}` : ""}`);
+const ops = (kind: Parameters<typeof stepsFor>[0]) => stepsFor(kind, lines, prog, P.dentistId).map((s) => `${s.lineId}:${s.op}${"status" in s ? `:${s.status}` : ""}${s.op === "continue" ? `:${s.visit}` : ""}`);
 
 /* ------------------------------------------------------------------ 1. the button rules */
 
@@ -100,12 +103,12 @@ check("Complete: the current visit's note → Completed (only where a visit is O
   assert.deepEqual(ops("complete"), ["started:status:Completed", "paid:status:Completed"]);
 });
 
-check("Cancel: not charged → plan only; charged unpaid → delete path; paid / done → refused with the owner's words", () => {
+check("Cancel: one server action per job (not charged / charged unpaid); paid / done → refused at once with the owner's words", () => {
   const steps = stepsFor("cancel", lines, prog);
-  assert.deepEqual(steps.map((s) => `${s.lineId}:${s.op}`), [
-    "planned:cancelPlanned",
-    "charged:deleteJob",
-    "started:deleteJob",
+  assert.deepEqual(steps.map((s) => `${s.lineId}:${s.op}${s.op === "cancelJob" ? `:${s.charged}` : ""}`), [
+    "planned:cancelJob:false",
+    "charged:cancelJob:true",
+    "started:cancelJob:true",
     "multi:refuse",
     "done:refuse",
     "paid:refuse",
@@ -116,14 +119,41 @@ check("Cancel: not charged → plan only; charged unpaid → delete path; paid /
   assert.equal(words("done").en, "Done treatments can't be cancelled.");
   assert.equal(words("done").ar, "العلاج اللي خلص مينفعش يتلغي.");
   assert.equal(words("multi").en, "Done treatments can't be cancelled.", "a job with a visit already done keeps its charge");
-  assert.deepEqual((steps.find((s) => s.lineId === "charged") as { noteIds: string[] }).noteIds, ["n-ch"]);
+  // The server answers in English; the person reads its refusals in their own language.
+  assert.deepEqual(refusalWords("planJobPaid"), PLAN_JOB_WORDS.hasPayment);
+  assert.deepEqual(refusalWords("planJobDone"), PLAN_JOB_WORDS.doneNoCancel);
 });
 
-check("Cancel of a started multi-visit job deletes later visits first, the charged first visit last", () => {
-  const p2 = plan([L("m", { visits: 3 })]);
-  const pr = lineStates("P", p2, [N("v1", "m", 1, "Planned", { ledgerId: "g" }), N("v2", "m", 2, "Ongoing")], [{ id: "g", type: "procedure", cost: 900 }]);
-  // v1 is Planned (charged), v2 Ongoing: nothing Completed, nothing paid.
-  assert.deepEqual((stepsFor("cancel", p2.options[0].lines, pr)[0] as { noteIds: string[] }).noteIds, ["v2", "v1"]);
+check("Charge / Start need a price-list treatment (hidden otherwise) and a dentist (line's or plan's)", () => {
+  const typed = L("typed", { serviceId: "" });
+  const nobody = L("nobody", { dentistId: "" });
+  const own = L("own", { dentistId: "dr2" });
+  const p3 = plan([typed, nobody, own]);
+  const pr = lineStates("P", p3, []);
+  assert.equal(canDo("charge", pr.get("typed"), typed), false, "no Charge on a typed name");
+  assert.equal(canDo("start", pr.get("typed"), typed), false, "no Start on a typed name");
+  const steps = (d: string) => stepsFor("charge", [typed, nobody, own], pr, d).map((s) => `${s.lineId}:${s.op}${s.op === "refuse" ? `:${s.words.en}` : ""}`);
+  assert.deepEqual(steps(""), ["typed:refuse:Pick a treatment from the price list first.", "nobody:refuse:Pick a dentist first.", "own:create"]);
+  assert.deepEqual(steps("dr"), ["typed:refuse:Pick a treatment from the price list first.", "nobody:create", "own:create"]);
+  assert.equal(PLAN_JOB_WORDS.noDentist.ar, "اختار الدكتور الأول.");
+  assert.equal(PLAN_JOB_WORDS.pickFromList.ar, "اختار العلاج من قائمة الأسعار الأول.");
+});
+
+check("an insurer job: 'Insurer pays', no Bill, never 'Paid' from the patient's side; its payment still blocks Cancel", () => {
+  const ins = L("ins", { payerId: "gasco" });
+  const p4 = plan([ins]);
+  const pr = lineStates("P", p4, [N("ni", "ins", 1, "Planned", { ledgerId: "gi" })], [
+    { id: "gi", type: "procedure", cost: 900, payerId: "gasco" },
+    { id: "pi", type: "payment", paid: 900, procedureId: "gi", method: "Insurance" } as LedgerLite,
+  ]);
+  assert.equal(pr.get("ins")!.insurerPays, true);
+  assert.equal(canDo("bill", pr.get("ins"), ins), false);
+  assert.equal((stepsFor("cancel", [ins], pr)[0] as { words: { en: string } }).words.en, "This treatment has a payment. Refund it from the Money tab first.");
+  assert.equal(PLAN_JOB_WORDS.insurerPays.en, "Insurer pays");
+  assert.equal(PLAN_JOB_WORDS.insurerPays.ar, "على الشركة");
+  const sheet = src("src/components/patients/plan-v2/PlanSheet.tsx");
+  assert.ok(sheet.includes("p.insurerPays ? (") && sheet.includes("say(PLAN_JOB_WORDS.insurerPays, lang)"));
+  assert.ok(src("src/components/patients/plan-v2/PlanBuilder.tsx").includes("for (const chargeId of p?.patientChargeRowIds || [])"), "Bill rows: the patient's charges only");
 });
 
 check("quick-button counts (canDo) and locks", () => {
@@ -138,14 +168,32 @@ check("quick-button counts (canDo) and locks", () => {
   assert.equal(prog.get("done")!.balance, 0);
 });
 
-check("the gate: unsaved plan → 'Save the plan first.'; not Active or not the chosen option → choose first", () => {
+check("the gate: unsaved → 'Save the plan first.'; Finished → off; a Draft or an unchosen option is chosen by Charge/Start", () => {
   assert.deepEqual(actionGate({ saved: false, plan: P, optionId: "A" }), PLAN_JOB_WORDS.saveFirst);
   assert.equal(PLAN_JOB_WORDS.saveFirst.en, "Save the plan first.");
   assert.equal(PLAN_JOB_WORDS.saveFirst.ar, "احفظ الخطة الأول.");
   assert.equal(actionGate({ saved: true, plan: P, optionId: "A" }), null);
-  assert.deepEqual(actionGate({ saved: true, plan: { ...P, planStatus: "draft" }, optionId: "A" }), PLAN_JOB_WORDS.chooseFirst);
-  const two = { ...P, options: [...P.options, { id: "B", letter: "B", name: "", lines: [] }] };
-  assert.deepEqual(actionGate({ saved: true, plan: two, optionId: "B" }), PLAN_JOB_WORDS.chooseFirst);
+  assert.deepEqual(actionGate({ saved: true, plan: { ...P, planStatus: "finished" }, optionId: "A" }), PLAN_JOB_WORDS.finished);
+  assert.equal(actionGate({ saved: true, plan: { ...P, planStatus: "draft" }, optionId: "A" }), null);
+  assert.equal(needsChoosing({ ...P, planStatus: "draft" }, "A"), true);
+  assert.equal(needsChoosing({ ...P, chosenOptionId: "" }, "A"), true);
+  assert.equal(needsChoosing(P, "A"), false);
+  const b = src("src/components/patients/plan-v2/PlanBuilder.tsx");
+  assert.ok(b.includes('const fields = fieldsFor({ ...st.plan, chosenOptionId: option.id, planStatus: "active" });'), "the same plan write as a save");
+  assert.ok(b.indexOf("await chooseBeforeCharging()") < b.indexOf("r = await chargePlanJob("), "chosen first, then charged");
+});
+
+check("switching the chosen option while it has charged jobs is refused with the owner's words", () => {
+  const two = plan(lines, {});
+  const withB = { ...two, options: [...two.options, { id: "B", letter: "B", name: "", lines: [L("b1")] }] };
+  const words = optionSwitchBlocked(withB, "B", prog);
+  assert.deepEqual(words, { en: "This option has charged treatments. Cancel them first.", ar: "الاختيار ده عليه علاجات اتحسبت. الغيها الأول." });
+  assert.equal(optionSwitchBlocked(withB, "A", prog), null, "the chosen one itself");
+  const free = { ...withB, options: [{ ...withB.options[0], lines: [L("planned")] }, withB.options[1]] };
+  assert.equal(optionSwitchBlocked(free, "B", lineStates("P", free, [])), null, "nothing charged: free to switch");
+  const s = chooseOption(initState(withB), "B", "en", words);
+  assert.equal(s.plan.chosenOptionId, "A", "the choice stands");
+  assert.ok(src("src/components/patients/plan-v2/PlanBuilder.tsx").includes("chooseOption(s, option.id, lang, optionSwitchBlocked(s.plan, option.id, progress))"));
 });
 
 check("Bill: one amount spread oldest charge first, never more than each owes", () => {
@@ -160,12 +208,13 @@ check("Bill: one amount spread oldest charge first, never more than each owes", 
   assert.deepEqual(allocateOldestFirst(rows, 0), []);
 });
 
-check("Cancel's plan write: only `cancelled: true` on those lines; the rest of the plan unchanged", () => {
-  const before = planWritePayload(P) as { options: Array<{ lines: Array<Record<string, unknown>> }> };
-  const after = planWritePayload(cancelLines(P, ["planned"])) as { options: Array<{ lines: Array<Record<string, unknown>> }> };
-  assert.equal(after.options[0].lines[0].cancelled, true);
-  assert.deepEqual({ ...after.options[0].lines[0], cancelled: undefined }, { ...before.options[0].lines[0], cancelled: undefined });
-  assert.deepEqual(after.options[0].lines.slice(1), before.options[0].lines.slice(1));
+check("Cancel is the server's: the screen never writes `cancelled` on a plan itself, and a stale Start never moves a visit back", () => {
+  const b = src("src/components/patients/plan-v2/PlanBuilder.tsx");
+  assert.ok(b.includes("await cancelPlanJob({ patientId, plan: { planId: savedId, optionId: option.id, lineId: step.lineId } })"));
+  assert.ok(!b.includes("cancelled: true") && !b.includes("deleteProcedure("), "no plan write or note delete of its own");
+  assert.ok(b.includes('if (held && held.status === "Planned") await setPlanJobStatus(held.id, "Ongoing");'), "repeat / alreadyCharged: Ongoing only from Planned");
+  assert.ok(!b.includes("setProcedureStatus("), "every plan status goes with fromPlan");
+  assert.ok(src("src/lib/moneyApi.ts").includes('{ action: "status", noteId, status, fromPlan: true }'));
 });
 
 check("toasts (EN / AR)", () => {
@@ -209,8 +258,6 @@ check("a charged line is locked for treatment, teeth, dentist, payer, price and 
 
 check("the builder runs every step through lib/moneyApi and the gate before anything", () => {
   assert.ok(builder.includes("const gate = actionGate({ saved, plan: st.plan, optionId: option.id });"));
-  assert.ok(builder.includes("if (r.repeat && step.status === \"Ongoing\") await setProcedureStatus(r.noteId, \"Ongoing\");"), "a repeat only moves the state");
-  assert.ok(builder.includes("await writeCancelled(toCancel);"));
   assert.ok(builder.includes("allocateOldestFirst(bill, amount)"));
   assert.ok(builder.includes("await requireBranchForMoney()"));
   assert.ok(dialog.includes('{ id: "Instapay", en: "Instapay", ar: "انستاباي" }'));
@@ -226,7 +273,7 @@ const linkPlan = (o: Partial<PlanV2> = {}) => ({
 const world = (o: { plans?: Array<{ id: string; data: unknown }>; note?: ClinicalNoteLite | null; notes?: ClinicalNoteLite[]; answer?: boolean; linkFails?: boolean; loadFails?: boolean } = {}) => {
   const calls = { ask: [] as unknown[], link: [] as unknown[], failed: 0 };
   const deps: LinkAskDeps = {
-    loadNote: async (id) => (o.note === undefined ? { id, serviceId: "svc-crown", tooth: "16" } : o.note),
+    loadNote: async (id) => (o.note === undefined ? { id, serviceId: "svc-crown", tooth: "16", ledgerId: "g1", cost: 4500 } : o.note),
     loadPlans: async () => {
       if (o.loadFails) throw new Error("denied");
       return o.plans ?? [{ id: "P", data: linkPlan() }];
@@ -257,7 +304,7 @@ await acheck("link-ask: a hand-saved crown on a planned tooth asks once; yes lin
   assert.equal(LINK_ASK_WORDS.question("Upper work").en, `It's in Plan "Upper work" — mark it done there?`);
   assert.equal(LINK_ASK_WORDS.question("Upper work").ar, 'ده موجود في خطة "Upper work" — نعلّمه هناك؟');
   // A full-mouth line matches a full-mouth save.
-  const clean = world({ note: { id: "n2", serviceId: "svc-clean", tooth: "Gen" } });
+  const clean = world({ note: { id: "n2", serviceId: "svc-clean", tooth: "Gen", ledgerId: "g2", cost: 600 } });
   assert.equal(await askLinkCore("pt", "n2", clean.deps), "linked");
   assert.equal((clean.calls.link[0] as { lineId: string }).lineId, "clean");
 });
@@ -283,7 +330,10 @@ await acheck("link-ask: never asked without an Active v2 plan or without a match
   await none({ plans: [{ id: "P", data: linkPlan({ planStatus: "finished" }) }] }, "a finished plan");
   await none({ note: { id: "n1", serviceId: "svc-other", tooth: "16" } }, "another treatment");
   await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "26" } }, "another tooth");
-  await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "16", planId: "P" } }, "already in a plan");
+  await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "16", planId: "P", ledgerId: "g1", cost: 4500 } }, "already in a plan");
+  await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "16" } }, "saved with no charge of its own");
+  await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "16", ledgerId: "g1", cost: 0 } }, "a 0 price");
+  await none({ note: { id: "n1", serviceId: "svc-crown", tooth: "16", ledgerId: "g1", cost: 4500, isContinued: true, continuedFromNoteId: "n0" } }, "a continued visit");
   await none({ note: null }, "note gone");
   await none({ notes: [N("x", "crown", 1, "Planned", { ledgerId: "g" })] }, "the line is already charged");
   await none({ loadFails: true }, "plans cannot be read");
@@ -310,6 +360,22 @@ check("link-ask wiring: asked only after a NEW hand save (never a repeat or an e
   assert.ok(booking.includes("for (const noteId of saved) await askLinkToPlan(patientId, noteId)"), "one question at a time");
   assert.ok(lib.includes("linkProcedureToPlan(id,"));
   for (const word of ["createProcedure", "chargePlanJob", "createPayment", "/api/"]) assert.ok(!lib.includes(word), `planLinkAsk must not use ${word}`);
+});
+
+check("the link question has its own dialog, never the shared confirm slot, one question at a time", () => {
+  const lib = src("src/lib/planLinkAsk.ts");
+  const dlg = src("src/lib/planLinkAskDialog.tsx");
+  assert.ok(!lib.includes("askConfirm") && lib.includes("askInOwnDialog({"));
+  assert.ok(dlg.includes("const turn = queue.then(() => showOne(text))") && dlg.includes("createRoot(host)"));
+  assert.ok(!dlg.includes('from "@/lib/confirmBridge"') && !dlg.includes('from "@/context/UIContext"'), "imports neither shared prompt");
+  assert.ok(!/text-accent(?![-\w])/.test(dlg), "yellow is a fill only");
+});
+
+check("Close the day: Bill takes payments through the same door and says once when they went to another day", () => {
+  const b = src("src/components/patients/plan-v2/PlanBuilder.tsx");
+  assert.ok(b.includes("if (placed.movedFromClosedDay) moved = placed;"));
+  assert.ok(b.includes("tellIfMovedToNextDay(moved);"));
+  assert.ok(b.includes("const placed = await createPayment({"));
 });
 
 console.log(`plan actions ui: ${passed} passed`);

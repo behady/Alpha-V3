@@ -342,10 +342,12 @@ export function newOption(s: BuilderState, lang: Lang): BuilderState {
 /**
  * "Choose this option": the patient agreed. A Draft plan becomes Active. Nothing is charged.
  * An option with no treatments cannot be chosen (the plan would turn Active with nothing in it).
+ * `blocked` (part 8): why it may not be chosen now — the chosen option already has charged jobs.
  */
-export function chooseOption(s: BuilderState, optionId: string, lang: Lang = "en"): BuilderState {
+export function chooseOption(s: BuilderState, optionId: string, lang: Lang = "en", blocked?: { en: string; ar: string } | null): BuilderState {
   const o = s.plan.options.find((x) => x.id === optionId);
   if (!o || !o.lines.some(isLiveLine)) return say(s, NEEDS_A_LINE[lang], "error");
+  if (blocked) return say(s, blocked[lang], "error");
   return {
     ...s,
     plan: { ...s.plan, chosenOptionId: optionId, planStatus: s.plan.planStatus === "draft" ? "active" : s.plan.planStatus },

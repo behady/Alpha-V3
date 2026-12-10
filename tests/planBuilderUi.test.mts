@@ -302,7 +302,7 @@ check("money only through lib/moneyApi: no note or ledger written directly, no r
   assert.ok(!/(addDoc|setDoc|updateDoc|deleteDoc|writeBatch)\(\s*getClinic(Collection|Doc)\("(clinical_notes|ledger)"/.test(all), "no clinical note or ledger row written from the browser");
   assert.ok(!/addDoc\(getClinicCollection\("clinical_notes"\)/.test(all), "no clinical note is created");
   const b = src(`${dir}/PlanBuilder.tsx`);
-  for (const fn of ["chargePlanJob(", "continuePlanJob(", "setProcedureStatus(", "deleteProcedure(", "createPayment("]) assert.ok(b.includes(fn), fn);
+  for (const fn of ["chargePlanJob(", "continuePlanJob(", "setPlanJobStatus(", "cancelPlanJob(", "createPayment("]) assert.ok(b.includes(fn), fn);
 });
 
 check("look: yellow is a fill only; the filter chip is the yellow pill", () => {

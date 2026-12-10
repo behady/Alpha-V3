@@ -575,13 +575,25 @@ export type PlanJobRef = { planId: string; optionId: string; lineId: string; vis
  * from the stored plan line and charges it once: a second press answers `repeat: true` with the
  * same note; a job whose first visit another note already holds answers 409 `alreadyCharged`.
  */
-export function chargePlanJob(args: {
+export async function chargePlanJob(args: {
   patientId: string;
   plan: PlanJobRef;
   status: "Planned" | "Ongoing";
   date?: string;
   note?: string;
 }): Promise<ProcedureWriteResult & { repeat?: true }> {
+  // Another line of the same plan charged at the same moment moves the plan-discount shares; the
+  // server refuses rather than over-share (`planShareMoved`). Pressing again prices it afresh.
+  for (let tries = 0; ; tries++) {
+    try {
+      return await chargePlanJobOnce(args);
+    } catch (e) {
+      if (!(e instanceof MoneyApiError) || e.reason !== "planShareMoved" || tries >= 2) throw e;
+    }
+  }
+}
+
+function chargePlanJobOnce(args: Parameters<typeof chargePlanJob>[0]): Promise<ProcedureWriteResult & { repeat?: true }> {
   return post("/api/clinical/procedures", {
     action: "create",
     patientId: args.patientId,
@@ -603,6 +615,27 @@ export function continuePlanJob(fromNoteId: string, plan: PlanJobRef) {
     noteId: fromNoteId,
     plan,
     requestKey: `pv_${plan.planId}_${plan.lineId}_${plan.visit}`.slice(0, 100),
+  });
+}
+
+/**
+ * A plan job's visit moved on from the Plan tab (Start → In progress, Complete → Done). `fromPlan`
+ * makes the server refuse a move backwards (`planStatusBack`): a Start pressed on a screen that had
+ * not caught up never takes a Completed visit back to In progress.
+ */
+export function setPlanJobStatus(noteId: string, status: "Ongoing" | "Completed") {
+  return post<{ noteId: string; status: string }>("/api/clinical/procedures", { action: "status", noteId, status, fromPlan: true });
+}
+
+/**
+ * Cancel a plan job on the server, in one go: refused with the owner's words when it has a payment
+ * or a visit done; otherwise its notes and charge are deleted and that one line is marked cancelled.
+ */
+export function cancelPlanJob(args: { patientId: string; plan: Omit<PlanJobRef, "visit"> }) {
+  return post<{ cancelled: true; repeat?: true; deleted: Array<{ collection: string; id: string }> }>("/api/clinical/procedures", {
+    action: "cancel-plan-job",
+    patientId: args.patientId,
+    plan: { ...args.plan, visit: 1 },
   });
 }
 
