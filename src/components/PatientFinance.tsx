@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { 
   Plus, Wallet, Trash2, Printer, CreditCard, Edit2, 
   X, Save, Link as LinkIcon, ChevronDown, ChevronRight, Check, User, MessageCircle, Loader2, ScrollText, Clock, ShieldCheck,
-  AlertTriangle
+  AlertTriangle, Receipt
 } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { isDentistStaff } from "@/lib/staffRoles";
@@ -33,7 +33,7 @@ import {
   downloadDentalReceiptPdf,
 } from "@/lib/receiptPdfHtml";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
-import { printPaymentReceipt } from "@/lib/printPatientReceipt";
+import { printPaymentReceipt, printPaymentsReceipt } from "@/lib/printPatientReceipt";
 import { parseLedgerProcedureDescription } from "@/lib/ledgerProcedureParse";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import ServiceEditorDrawer from "@/components/clinical-notes/ServiceEditorDrawer";
@@ -68,6 +68,8 @@ import OrthoMoneyCard from "@/components/ortho/OrthoMoneyCard";
 import { usePatientOrthoCases } from "@/components/ortho/usePatientOrthoCases";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
 import StatementFilterBar from "@/components/finance/StatementFilterBar";
+import { preTickedPayments, printablePayments } from "@/lib/receiptPick";
+import PrintReceiptPicker from "@/components/finance/PrintReceiptPicker";
 import { NO_FILTER, applyStatementFilter, isFilterActive, servicesInRange, togglePicked, type StatementFilter } from "@/lib/statementFilter";
 function formatWhatsAppLedgerMessage(
   patientName: string,
@@ -287,6 +289,8 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   const [clinicInfo, setClinicInfo] = useState({ name: "Alpha Dental", address: "Cairo", phone: "", email: "", doctorName: "Dr. Ahmed", currency: "EGP" });
   const [patientFileNumber, setPatientFileNumber] = useState("");
   const [printingPaymentId, setPrintingPaymentId] = useState<string | null>(null);
+  /** The «طباعة إيصال» pop-up: tick the payments, print one receipt for them. */
+  const [isPickingReceipt, setIsPickingReceipt] = useState(false);
 
   const [editingItem, setEditingItem] = useState<LedgerItem | null>(null);
 
@@ -336,6 +340,8 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
     history: language === 'ar' ? "سجل المعاملات" : "Transaction History",
     print: language === 'ar' ? "طباعة كشف الحساب" : "Print statement",
     printReceipt: language === 'ar' ? "طباعة إيصال الدفعة" : "Print receipt",
+    printPaymentReceiptButton: language === 'ar' ? "طباعة إيصال" : "Print receipt",
+    noPaymentsForReceipt: language === 'ar' ? "لا توجد دفعات لطباعة إيصال لها بعد" : "No payments to print a receipt for yet",
     printPdfBusy: language === 'ar' ? "جاري الإنشاء…" : "Generating…",
     addPayment: language === 'ar' ? "إضافة دفعة" : "Add Payment",
     receivePayment: language === 'ar' ? "استلام دفعة" : "Receive Payment",
@@ -879,6 +885,28 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
       setPrintingPaymentId(null);
     }
   };
+
+  /**
+   * The «طباعة إيصال» button beside the statement: a pop-up of the same payments that carry a
+   * printer icon in the list below, today's ticked. One ticked prints exactly what that icon
+   * prints; two or more print one combined receipt.
+   */
+  const receiptChoices = useMemo(() => printablePayments(listTransactions), [listTransactions]);
+  const handleReceiptButton = () => {
+    if (receiptChoices.length === 0) {
+      showToast(txt.noPaymentsForReceipt, "info");
+      return;
+    }
+    setIsPickingReceipt(true);
+  };
+  const handlePrintPickedReceipts = async (ids: string[]) => {
+    if (ids.length === 1) {
+      await handlePrintPaymentReceipt(ids[0]);
+      return;
+    }
+    const result = await printPaymentsReceipt(patientId, ids, { fallbackName: patientName, language, orthoOn });
+    if (!result.ok) showToast(result.message, "error");
+  };
   const handleSendLedgerWhatsApp = async (item: LedgerItem) => {
     const u = auth.currentUser;
     if (!u) {
@@ -1148,7 +1176,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
             <h3 className="text-xs font-black text-gray-400 uppercase tracking-widest flex items-center gap-2 min-w-0">
             <Wallet size={16} className="text-blue-600"/> {txt.history}
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex gap-2 w-full lg:w-auto min-w-0">
+            <div className={`grid grid-cols-2 ${readOnly ? '' : 'sm:grid-cols-3'} lg:flex gap-2 w-full lg:w-auto min-w-0`}>
             <button
               type="button"
               onClick={() => void handlePrintReceipt()}
@@ -1156,6 +1184,15 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
             >
               <Printer size={16} className="shrink-0"/>
               <span className="min-w-0 break-words">{txt.print}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReceiptButton}
+              aria-haspopup="dialog"
+              className="min-w-0 justify-center text-xs font-bold text-slate-700 hover:text-ink flex items-center gap-2 px-3 py-2.5 hover:bg-surface-muted rounded-xl transition-colors border border-line bg-surface leading-tight whitespace-normal text-center"
+            >
+              <Receipt size={16} className="shrink-0" />
+              <span className="min-w-0 break-words">{txt.printPaymentReceiptButton}</span>
             </button>
             {!readOnly && (<>
             <button
@@ -1182,12 +1219,30 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
                 if (opening && typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches) {
                   requestAnimationFrame(() => payFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
                 }
-              }} className="min-w-0 col-span-2 sm:col-span-1 justify-center bg-green-600 text-white px-3 py-2.5 rounded-xl font-black text-xs uppercase shadow-md shadow-green-100 hover:bg-green-700 transition-all flex items-center gap-2 leading-tight whitespace-normal text-center">
+              }} className="min-w-0 col-span-2 justify-center bg-green-600 text-white px-3 py-2.5 rounded-xl font-black text-xs uppercase shadow-md shadow-green-100 hover:bg-green-700 transition-all flex items-center gap-2 leading-tight whitespace-normal text-center">
                 <Plus size={16} className="shrink-0"/> <span className="min-w-0 break-words">{txt.addPayment}</span>
             </button>
             </>)}
             </div>
         </div>
+
+        {isPickingReceipt && receiptChoices.length > 0 && (
+            <PrintReceiptPicker
+              ar={language === 'ar'}
+              currencyLabel={egp}
+              choices={receiptChoices.map((p) => ({
+                id: p.id,
+                date: p.date,
+                description: p.description,
+                methodLabel: methodText(p.method),
+                amount: Number(p.paid) || 0,
+                receiptNumber: p.receiptNumber,
+              }))}
+              initiallyTicked={preTickedPayments(receiptChoices, localYmd())}
+              onPrint={handlePrintPickedReceipts}
+              onClose={() => setIsPickingReceipt(false)}
+            />
+        )}
 
         {!readOnly && isAddingPayment && (
             <form ref={payFormRef} onSubmit={handleAddPayment} className="scroll-mt-28 bg-green-50/50 p-6 rounded-2xl border border-green-100 animate-in slide-in-from-top-2">
