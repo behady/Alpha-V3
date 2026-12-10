@@ -6,11 +6,14 @@
  * sub-lines ("Visit 1 of 3 · Cleaning", which plan visit it falls on, "+ Same visit" to join the
  * one above). Up/down arrows and drag to reorder; tick boxes for "Move to visit" and "Delete".
  *
- * Money is SHOWN only (price, discount, total). Nothing is charged here — that is part 8.
+ * Part 8: each job has its row buttons, in the prototype's order Cancel · Start · treatment, and a
+ * Bill button that turns "Paid"; ticked jobs get the quick buttons Charge / Start / Complete / Bill /
+ * Cancel. A started job is blue, a done one green, a cancelled one greyed. A charged job's treatment,
+ * teeth and money are locked here (its charge stands; it is changed in Clinical notes).
  */
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Ban, Check, GripVertical, Plus, Trash2, X } from "lucide-react";
 import LinePicker, { type PickOption } from "./LinePicker";
 import {
   addRow,
@@ -47,12 +50,29 @@ import {
   type ScheduledVisit,
 } from "@/lib/plansV2";
 import { resolveListPrice } from "@/lib/discountMath";
+import { nextAction, stateWords, type LineProgress } from "@/lib/planProgress";
+import { PLAN_JOB_WORDS, canDo, isLocked, say, type JobKind, type Words } from "./jobActions";
 
 const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
 const LOWER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
 const WAITS = [0, 7, 14, 30, 60, 90, 180];
 
 export type Person = { id: string; name: string };
+
+/** The job buttons (part 8). Absent on a screen that only builds plans. */
+export type SheetJobs = {
+  progress: ReadonlyMap<string, LineProgress>;
+  /** Why the buttons are off (unsaved plan, option not chosen); null = on. */
+  gate: Words | null;
+  can: { edit: boolean; delete: boolean; bill: boolean };
+  busy: boolean;
+  run: (kind: JobKind, lineIds: string[]) => void;
+  /** Charged notes whose line left the plan: shown, never charged again. */
+  orphans: Array<{ lineId: string; label: string }>;
+  /** The plan's dentist: a line naming none is charged to them; neither = "Pick a dentist first." */
+  planDentistId: string;
+  orphanWords: string;
+};
 export type PayerChoice = { id: string; name: string; priceListId: string; allowed: boolean };
 
 const fmt = (n: number) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -69,6 +89,7 @@ function NumberCell({
   className,
   blankZero = false,
   numeric = false,
+  disabled = false,
 }: {
   value: number;
   onCommit: (n: number) => void;
@@ -78,6 +99,8 @@ function NumberCell({
   blankZero?: boolean;
   /** Whole numbers only (minutes). */
   numeric?: boolean;
+  /** A charged job's money is locked (part 8). */
+  disabled?: boolean;
 }) {
   const [text, setText] = useState<string | null>(null);
   const idle = blankZero && !value ? "" : String(value);
@@ -85,6 +108,7 @@ function NumberCell({
     <input
       inputMode={numeric ? "numeric" : "decimal"}
       aria-label={ariaLabel}
+      disabled={disabled}
       placeholder="0"
       value={text ?? idle}
       onFocus={() => setText(idle)}
@@ -116,6 +140,7 @@ export default function PlanSheet({
   planDentistName,
   currencyLabel,
   onPlanDiscount,
+  jobs,
 }: {
   state: BuilderState;
   act: (fn: (s: BuilderState) => BuilderState) => void;
@@ -128,8 +153,18 @@ export default function PlanSheet({
   planDentistName: string;
   currencyLabel: string;
   onPlanDiscount: (value: number, mode: "pct" | "amount") => void;
+  jobs?: SheetJobs;
 }) {
   const ar = ctx.lang === "ar";
+  const lang = ctx.lang;
+  const prog = (id: string) => jobs?.progress.get(id);
+  const gateTip = jobs?.gate ? say(jobs.gate, lang) : undefined;
+  const lockTip = say(PLAN_JOB_WORDS.locked, lang);
+  // Who may press what: the procedures route's own permissions (create/status = edit; a charged
+  // job's cancel = delete) and the ledger's for Bill. Hidden when not allowed.
+  const allowed = (kind: JobKind, p: LineProgress | undefined) =>
+    !!jobs &&
+    (kind === "bill" ? jobs.can.bill : kind === "cancel" && p && p.state !== "planned" ? jobs.can.edit && jobs.can.delete : jobs.can.edit);
   const [drag, setDrag] = useState<{ id: string; over: string | null } | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const { draft, lines } = visibleLines(state);
@@ -157,8 +192,17 @@ export default function PlanSheet({
       : ar ? `${d} يوم` : `${d} days`;
   const svcName = (s: ServiceLike) => (ar && s.nameAr) || s.name;
   const ticked = state.ticked.filter((id) => option.lines.some((l) => l.id === id));
+  const tickedLines = option.lines.filter((l) => ticked.includes(l.id));
+  const quick = (kind: JobKind) => tickedLines.filter((l) => canDo(kind, prog(l.id), l) && allowed(kind, prog(l.id))).map((l) => l.id);
+  const QUICK: Array<{ kind: JobKind; en: string; ar: string }> = [
+    { kind: "charge", en: "Charge", ar: "احسب" },
+    { kind: "start", en: "Start", ar: "ابدأ" },
+    { kind: "complete", en: "Complete", ar: "خلّص" },
+    { kind: "bill", en: "Bill", ar: "ادفع" },
+    { kind: "cancel", en: "Cancel", ar: "إلغاء" },
+  ];
   const chip = state.ft.length ? filterChipText(state.ft.map(label), lines.filter(isLiveLine).length, ctx.lang) : "";
-  const grid = "grid grid-cols-[28px_58px_28px_minmax(190px,1fr)_120px_96px_100px_72px_128px_112px_96px_118px_96px_32px] items-center gap-x-2";
+  const grid = "grid grid-cols-[28px_58px_28px_28px_92px_minmax(190px,1fr)_120px_96px_100px_72px_128px_112px_96px_118px_96px_84px_32px] items-center gap-x-2";
 
   return (
     <div className="rounded-2xl border border-line bg-surface" data-tour="plan-v2-sheet">
@@ -170,6 +214,25 @@ export default function PlanSheet({
             <span className="flex h-7 items-center rounded-full bg-ink-slab px-2.5 text-[12px] font-bold text-white">
               {ar ? `${ticked.length} متعلّم` : `${ticked.length} ticked`}
             </span>
+            {jobs &&
+              QUICK.map((q) => {
+                const ids = quick(q.kind);
+                if (!ids.length) return null;
+                return (
+                  <button
+                    key={q.kind}
+                    type="button"
+                    disabled={jobs.busy || !!jobs.gate}
+                    title={gateTip}
+                    onClick={() => jobs.run(q.kind, ids)}
+                    className={`h-9 rounded-xl border px-3 text-[13px] font-bold disabled:opacity-40 ${
+                      q.kind === "cancel" ? "border-danger/30 bg-danger-tint text-danger hover:border-danger/50" : "border-ink-slab bg-ink-slab text-white hover:bg-ink-strong"
+                    }`}
+                  >
+                    {ar ? q.ar : q.en} · {ids.length}
+                  </button>
+                );
+              })}
             <span className="relative">
               <button
                 type="button"
@@ -199,7 +262,7 @@ export default function PlanSheet({
             </span>
             <button
               type="button"
-              onClick={() => act(deleteTicked)}
+              onClick={() => act((s) => deleteTicked({ ...s, ticked: s.ticked.filter((id) => !isLocked(prog(id))) }))}
               className="flex h-9 items-center gap-1.5 rounded-xl border border-danger/30 bg-danger-tint px-3 text-[13px] font-bold text-danger hover:border-danger/50"
             >
               <Trash2 size={14} aria-hidden /> {ar ? "شيل من الخطة" : "Remove from plan"}
@@ -240,7 +303,7 @@ export default function PlanSheet({
       </div>
 
       <div className="overflow-x-auto">
-        <div className="min-w-[1250px]">
+        <div className="min-w-[1420px]">
           <div className={`${grid} border-b border-line bg-surface-subtle px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-ink-muted`}>
             <input
               type="checkbox"
@@ -251,6 +314,8 @@ export default function PlanSheet({
             />
             <span />
             <span>#</span>
+            <span />
+            <span />
             <span>{ar ? "العلاج" : "Treatment"}</span>
             <span>{ar ? "الأسنان" : "Teeth"}</span>
             <span>{ar ? "الزيارات" : "Visits"}</span>
@@ -261,6 +326,7 @@ export default function PlanSheet({
             <span className="text-end">{ar ? "السعر" : "Price"}</span>
             <span>{ar ? "خصم" : "Discount"}</span>
             <span className="text-end">{ar ? "الإجمالي" : "Total"}</span>
+            <span className="text-center">{jobs?.can.bill ? (ar ? "الدفع" : "Bill") : ""}</span>
             <span />
           </div>
 
@@ -284,6 +350,13 @@ export default function PlanSheet({
             const net = lineNet(line);
             const weeks = visitOf.get(line.id) || [];
             const sel = state.sel === line.id;
+            const p = isDraft ? undefined : prog(line.id);
+            const locked = isLocked(p);
+            const cancelled = line.cancelled === true;
+            const next = p ? nextAction(p, line) : { kind: "none" as const };
+            const off = !!jobs && (jobs.busy || !!jobs.gate);
+            const tone =
+              p?.state === "started" ? "bg-info-tint" : p?.state === "done" ? "bg-ok-tint" : cancelled ? "bg-surface-subtle opacity-60" : "";
 
             const txOpts: PickOption[] = services.map((s) => ({
               key: String(s.id),
@@ -337,7 +410,7 @@ export default function PlanSheet({
                   if (drag && drag.over && drag.id !== drag.over) act((s) => dragTo(s, drag.id, drag.over as string));
                   setDrag(null);
                 }}
-                className={`border-b border-line transition-colors ${isDraft ? "bg-accent-tint" : sel ? "bg-surface-subtle" : "bg-surface"} ${
+                className={`border-b border-line transition-colors ${isDraft ? "bg-accent-tint" : tone || (sel ? "bg-surface-subtle" : "bg-surface")} ${
                   drag?.id === line.id ? "opacity-45" : ""
                 } ${drag && drag.over === line.id && drag.id !== line.id ? "shadow-[inset_0_3px_0_var(--color-ink-slab)]" : ""}`}
                 onClick={() => {
@@ -387,6 +460,48 @@ export default function PlanSheet({
                   </span>
                   <span className="text-[12px] font-bold tabular-nums text-ink-muted">{pos >= 0 ? pos + 1 : "·"}</span>
 
+                  {/* Cancel · Start (prototype order), then the treatment. */}
+                  {p && jobs && canDo("cancel", p, line) && allowed("cancel", p) ? (
+                    <button
+                      type="button"
+                      aria-label={ar ? "إلغاء العلاج ده" : "Cancel this treatment"}
+                      title={gateTip || (ar ? "إلغاء العلاج ده" : "Cancel this treatment")}
+                      disabled={off}
+                      onClick={() => jobs.run("cancel", [line.id])}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-40"
+                    >
+                      <Ban size={14} aria-hidden />
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  {p && jobs && !cancelled && (next.kind === "complete" || canDo("start", p, line)) && allowed(next.kind === "complete" ? "complete" : "start", p) ? (
+                    <button
+                      type="button"
+                      disabled={off}
+                      title={
+                        gateTip ||
+                        (next.kind === "complete"
+                          ? ar ? "علّم الزيارة دي خلصت" : "Mark this visit done"
+                          : next.kind === "continue"
+                            ? ar ? `ابدأ زيارة ${next.visit}` : `Start visit ${next.visit}`
+                            : ar ? "ابدأ: يتحسب ويتضاف للملاحظات الإكلينيكية" : "Start: charge it and add it to Clinical notes")
+                      }
+                      onClick={() => jobs.run(next.kind === "complete" ? "complete" : "start", [line.id])}
+                      className={`h-8 rounded-lg px-2 text-[12px] font-bold disabled:opacity-40 ${
+                        next.kind === "complete" ? "bg-ok text-white hover:opacity-90" : "border border-ink-slab bg-surface text-ink hover:bg-surface-subtle"
+                      }`}
+                    >
+                      {next.kind === "complete" ? (ar ? "خلّص" : "Complete") : next.kind === "continue" ? (ar ? `ابدأ ${next.visit}` : `Start ${next.visit}`) : ar ? "ابدأ" : "Start"}
+                    </button>
+                  ) : p?.state === "done" ? (
+                    <span className="flex items-center gap-1 text-[12px] font-bold text-ok">
+                      <Check size={13} aria-hidden /> {ar ? "خلص" : "Done"}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+
                   <LinePicker
                     value={line.serviceName ? (ar && svc?.nameAr) || line.serviceName : ""}
                     empty={ar ? "اختار علاج…" : "Choose a treatment…"}
@@ -401,9 +516,11 @@ export default function PlanSheet({
                     ariaLabel={ar ? "العلاج" : "Treatment"}
                     noMatch={ar ? "مفيش علاج بالاسم ده" : "No treatment by that name"}
                     wide
+                    locked={locked || cancelled}
                   />
-                  <span className="min-w-0">
+                  <span className="min-w-0" title={locked ? lockTip : undefined}>
                     <LinePicker
+                      locked={locked || cancelled}
                       value={line.teeth.length ? teethText(line.teeth) : line.serviceId ? (ar ? "الفم كله" : "Full mouth") : ""}
                       empty={ar ? "اختار أسنان" : "Pick teeth"}
                       open={isOpen(line.id, "th")}
@@ -466,6 +583,7 @@ export default function PlanSheet({
                     className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
                   />
                   <LinePicker
+                    locked={locked || cancelled}
                     value={dentistName(line.dentistId)}
                     open={isOpen(line.id, "dr")}
                     onToggle={() => toggle(line.id, "dr")}
@@ -476,6 +594,7 @@ export default function PlanSheet({
                     noMatch={ar ? "مفيش دكتور بالاسم ده" : "No dentist by that name"}
                   />
                   <LinePicker
+                    locked={locked || cancelled}
                     value={payerName(line.payerId)}
                     open={isOpen(line.id, "pa")}
                     onToggle={() => toggle(line.id, "pa")}
@@ -493,6 +612,7 @@ export default function PlanSheet({
                     align="end"
                   />
                   <NumberCell
+                    disabled={locked || cancelled}
                     ariaLabel={ar ? "السعر" : "Price"}
                     value={line.unitPrice}
                     onCommit={(n) => upd(line.id, { unitPrice: n })}
@@ -500,6 +620,7 @@ export default function PlanSheet({
                   />
                   <span className="flex items-center gap-1">
                     <NumberCell
+                      disabled={locked || cancelled}
                       blankZero
                       ariaLabel={ar ? "خصم" : "Discount"}
                       value={line.discount.value}
@@ -511,6 +632,7 @@ export default function PlanSheet({
                         <button
                           key={m}
                           type="button"
+                          disabled={locked || cancelled}
                           onClick={() => upd(line.id, { discount: { value: line.discount.value, mode: m } })}
                           className={`h-9 px-1.5 text-[11px] font-bold ${line.discount.mode === m ? "bg-ink-slab text-white" : "bg-surface text-ink-body"}`}
                         >
@@ -519,15 +641,44 @@ export default function PlanSheet({
                       ))}
                     </span>
                   </span>
-                  <span className="text-end tabular-nums">
-                    <span className="block text-[13.5px] font-black text-ink">{fmt(net)}</span>
+                  <span className="text-end tabular-nums" title={locked ? lockTip : undefined}>
+                    <span className={`block text-[13.5px] font-black ${cancelled ? "text-ink-faint line-through" : "text-ink"}`}>{fmt(net)}</span>
                     {net !== gross && <span className="block text-[11px] font-medium text-ink-faint line-through">{fmt(gross)}</span>}
+                  </span>
+                  {/* Bill → "Paid" once the job's charge is settled. Only after it is charged. */}
+                  <span className="flex justify-center">
+                    {p && jobs && allowed("bill", p) && !cancelled && (
+                      p.insurerPays ? (
+                        <span className="flex h-7 items-center rounded-full bg-surface-muted px-2.5 text-[12px] font-bold text-ink-body">{say(PLAN_JOB_WORDS.insurerPays, lang)}</span>
+                      ) : p.patientChargeRowIds.length > 0 && p.balance <= 0 ? (
+                        <span className="flex h-7 items-center gap-1 rounded-full bg-ok-tint px-2.5 text-[12px] font-bold text-ok">
+                          <Check size={12} aria-hidden /> {ar ? "اتدفع" : "Paid"}
+                        </span>
+                      ) : p.patientChargeRowIds.length > 0 ? (
+                        <button
+                          type="button"
+                          disabled={off}
+                          title={gateTip || (ar ? "خد الدفعة للعلاج ده" : "Take the payment for this treatment")}
+                          onClick={() => jobs.run("bill", [line.id])}
+                          className="flex h-8 flex-col items-center justify-center rounded-lg border border-ink-slab bg-surface px-2.5 text-[12px] font-bold leading-none text-ink hover:bg-surface-subtle disabled:opacity-40"
+                        >
+                          {ar ? "ادفع" : "Bill"}
+                          {p.paid > 0 && <span className="mt-0.5 text-[10px] font-semibold text-ink-muted">{fmt(p.balance)} {ar ? "باقي" : "left"}</span>}
+                        </button>
+                      ) : p.state === "planned" && isLiveLine(line) ? (
+                        <button type="button" disabled title={say(PLAN_JOB_WORDS.notChargedYet, lang)} className="h-8 rounded-lg border border-line px-2.5 text-[12px] font-bold text-ink-muted opacity-40">
+                          {ar ? "ادفع" : "Bill"}
+                        </button>
+                      ) : null
+                    )}
                   </span>
                   <button
                     type="button"
                     aria-label={ar ? "شيل السطر" : "Remove this line"}
+                    disabled={locked}
+                    title={locked ? lockTip : undefined}
                     onClick={() => act((s) => ({ ...deleteTicked({ ...s, ticked: [line.id] }), ticked: s.ticked.filter((x) => x !== line.id) }))}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-30 disabled:hover:bg-transparent"
                   >
                     <X size={15} aria-hidden />
                   </button>
@@ -536,6 +687,22 @@ export default function PlanSheet({
                 {/* The visits of this treatment. */}
                 {isLiveLine(line) && (
                   <div className="ps-[150px] pe-4 pb-2.5">
+                    {p && jobs && (
+                      <p
+                        className={`pb-1 text-[12px] font-bold ${
+                          p.state === "started" ? "text-info" : p.state === "done" ? "text-ok" : cancelled ? "text-danger" : "text-ink-muted"
+                        }`}
+                      >
+                        {stateWords(p, line, lang)}
+                        {locked && <span className="ms-2 font-medium text-ink-faint">· {lockTip}</span>}
+                        {/* Why it cannot be charged yet: a typed name, or nobody to do it. */}
+                        {p.state === "planned" && !line.serviceId ? (
+                          <span className="ms-2 font-medium text-ink-faint">· {say(PLAN_JOB_WORDS.pickFromList, lang)}</span>
+                        ) : p.state === "planned" && !(line.dentistId || jobs.planDentistId) ? (
+                          <span className="ms-2 font-medium text-ink-faint">· {say(PLAN_JOB_WORDS.noDentist, lang)}</span>
+                        ) : null}
+                      </p>
+                    )}
                     {Array.from({ length: Math.max(1, line.visits) }, (_, i) => (
                       <div key={i} className="flex flex-wrap items-center gap-2 border-s-2 border-line ps-3 py-1 text-[12.5px]">
                         <span className="w-[92px] shrink-0 font-semibold text-ink-body">
@@ -551,6 +718,19 @@ export default function PlanSheet({
                           placeholder={ar ? "اسم الخطوة (اختياري)" : "Step name (optional)"}
                           className="h-7 w-[200px] rounded-md border border-transparent bg-transparent px-1.5 text-[12.5px] font-medium text-ink outline-none placeholder:text-ink-faint hover:border-line focus:border-line-strong focus:bg-surface"
                         />
+                        {p?.notesByVisit.get(i + 1) && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11.5px] font-bold ${
+                              p.notesByVisit.get(i + 1)?.status === "Completed" ? "bg-ok-tint text-ok" : p.notesByVisit.get(i + 1)?.status === "Ongoing" ? "bg-info-tint text-info" : "bg-surface-muted text-ink-body"
+                            }`}
+                          >
+                            {p.notesByVisit.get(i + 1)?.status === "Completed"
+                              ? ar ? "خلصت" : "Done"
+                              : p.notesByVisit.get(i + 1)?.status === "Ongoing"
+                                ? ar ? "شغالة" : "In progress"
+                                : ar ? "اتحسبت" : "Charged"}
+                          </span>
+                        )}
                         {weeks[i] !== undefined && (
                           <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11.5px] font-bold text-ink-body">
                             {ar ? `زيارة الخطة ${weeks[i] + 1}` : `Plan visit ${weeks[i] + 1}`}
@@ -579,7 +759,18 @@ export default function PlanSheet({
         </div>
       </div>
 
-      {/* Money is shown only. Limits on discounts are checked when charging arrives (part 8). */}
+      {/* Charged work whose line left the plan: it keeps its charge and is never charged again. */}
+      {jobs && jobs.orphans.length > 0 && (
+        <div className="space-y-1 border-b border-line px-4 py-2.5">
+          {jobs.orphans.map((o) => (
+            <p key={o.lineId} className="text-[12.5px] font-semibold text-ink-body">
+              {o.label || (ar ? "علاج" : "Treatment")} <span className="font-medium text-ink-muted">· {jobs.orphanWords}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
+      {/* Totals. A job is charged when Start or Charge is pressed (with the discount limits, W7). */}
       <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2 px-4 py-3">
         <span className="text-[12.5px] font-medium text-ink-muted">
           {ar ? "قبل خصم الخطة" : "Before plan discount"} <b className="ms-1 font-black tabular-nums text-ink">{fmt(totals.sub)}</b>

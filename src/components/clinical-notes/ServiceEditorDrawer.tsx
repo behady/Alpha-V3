@@ -17,6 +17,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { logActivity } from "@/lib/logger";
 import { MoneyApiError, createProcedure, updateApprovalProcedure, updateProcedure } from "@/lib/moneyApi";
+import { askLinkToPlan } from "@/lib/planLinkAsk";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import ServiceCombobox from "@/components/shared/ServiceCombobox";
 import TeethChart, { type ToothData } from "@/components/TeethChart";
@@ -739,6 +740,9 @@ export default function ServiceEditorDrawer({
       } else {
         const result = await createProcedure(payload);
         discountRequested = !!result.discountRequested;
+        // Waiting in the patient's Active plan? Ask once to mark it there (part 8). Never charges;
+        // runs after this editor has closed, through the app's own dialog.
+        if (!result.repeat) void askLinkToPlan(patientId, result.noteId);
 
         /**
          * Offer to raise a lab order for work that needs one.

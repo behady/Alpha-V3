@@ -20,6 +20,7 @@ import {
   type PlacedOn,
 } from "@/lib/moneyApi";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
+import { askLinkToPlan } from "@/lib/planLinkAsk";
 import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
 import { labDeleteNotice } from "@/lib/labCases";
 import { printPaymentReceipt } from "@/lib/printPatientReceipt";
@@ -875,6 +876,8 @@ export default function AppointmentMoneyTab({
       });
       // A discount sent to the owner already said so (lib/moneyApi); no second, contradicting toast.
       if (!added.discountRequested) showToast(isAr ? "اتضافت الخدمة" : "Service added", "success");
+      // In the patient's Active plan? Ask once to mark it there (part 8). Never charges.
+      if (!added.repeat) void askLinkToPlan(appointment.patientId, added.noteId);
       setProcName("");
       setProcCost("");
       setProcTeeth([]);

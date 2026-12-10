@@ -511,6 +511,8 @@ export type ProcedureWriteResult = {
   /** W7: the discount was above this person's limit; the treatment saved without it and a request went to the owner. */
   discountRequested?: true;
   discountRequestId?: string;
+  /** The same save sent again (a request key already used): nothing new was written. */
+  repeat?: true;
 };
 
 export function createProcedure(args: ProcedureWriteArgs): Promise<ProcedureWriteResult> {
@@ -561,6 +563,89 @@ export function addProcedurePhotos(noteId: string, photos: Array<{ url: string; 
 /** Take one photo off a treatment. The file itself stays in Storage. */
 export function removeProcedurePhoto(noteId: string, path: string) {
   return post("/api/clinical/procedures", { action: "photos", noteId, removePath: path });
+}
+
+// --- plan jobs (dentist web part 8) ---------------------------------------------------------------
+
+/** A v2 plan line, as the procedures route names it. `visit` is 1-based. */
+export type PlanJobRef = { planId: string; optionId: string; lineId: string; visit: number };
+
+/**
+ * Charge (status Planned) or Start (status Ongoing) a plan job's FIRST visit. The server prices it
+ * from the stored plan line and charges it once: a second press answers `repeat: true` with the
+ * same note; a job whose first visit another note already holds answers 409 `alreadyCharged`.
+ */
+export async function chargePlanJob(args: {
+  patientId: string;
+  plan: PlanJobRef;
+  status: "Planned" | "Ongoing";
+  date?: string;
+  note?: string;
+}): Promise<ProcedureWriteResult & { repeat?: true }> {
+  // Another line of the same plan charged at the same moment moves the plan-discount shares; the
+  // server refuses rather than over-share (`planShareMoved`). Pressing again prices it afresh.
+  for (let tries = 0; ; tries++) {
+    try {
+      return await chargePlanJobOnce(args);
+    } catch (e) {
+      if (!(e instanceof MoneyApiError) || e.reason !== "planShareMoved" || tries >= 2) throw e;
+    }
+  }
+}
+
+function chargePlanJobOnce(args: Parameters<typeof chargePlanJob>[0]): Promise<ProcedureWriteResult & { repeat?: true }> {
+  return post("/api/clinical/procedures", {
+    action: "create",
+    patientId: args.patientId,
+    // Replaced on the server by the stored plan line; sent so the request reads as any create.
+    procedures: ["plan"],
+    selectedTeeth: [],
+    doctorId: null,
+    status: args.status,
+    ...(args.date ? { date: args.date } : {}),
+    ...(args.note ? { note: args.note } : {}),
+    plan: { ...args.plan, visit: 1 },
+  });
+}
+
+/** Start a plan job's next visit (2, 3…) from the previous visit's note, at no cost. Once per visit. */
+export function continuePlanJob(fromNoteId: string, plan: PlanJobRef) {
+  return post<{ noteId: string; repeat?: true }>("/api/clinical/procedures", {
+    action: "continue",
+    noteId: fromNoteId,
+    plan,
+    requestKey: `pv_${plan.planId}_${plan.lineId}_${plan.visit}`.slice(0, 100),
+  });
+}
+
+/**
+ * A plan job's visit moved on from the Plan tab (Start → In progress, Complete → Done). `fromPlan`
+ * makes the server refuse a move backwards (`planStatusBack`): a Start pressed on a screen that had
+ * not caught up never takes a Completed visit back to In progress.
+ */
+export function setPlanJobStatus(noteId: string, status: "Ongoing" | "Completed") {
+  return post<{ noteId: string; status: string }>("/api/clinical/procedures", { action: "status", noteId, status, fromPlan: true });
+}
+
+/**
+ * Cancel a plan job on the server, in one go: refused with the owner's words when it has a payment
+ * or a visit done; otherwise its notes and charge are deleted and that one line is marked cancelled.
+ */
+export function cancelPlanJob(args: { patientId: string; plan: Omit<PlanJobRef, "visit"> }) {
+  return post<{ cancelled: true; repeat?: true; deleted: Array<{ collection: string; id: string }> }>("/api/clinical/procedures", {
+    action: "cancel-plan-job",
+    patientId: args.patientId,
+    plan: { ...args.plan, visit: 1 },
+  });
+}
+
+/** "It's in Plan X — mark it done there?" → yes: link a saved treatment to its plan line. Never charges. */
+export function linkProcedureToPlan(noteId: string, plan: Omit<PlanJobRef, "visit">) {
+  return post<{ noteId: string; linked: true }>("/api/clinical/procedures", {
+    action: "update",
+    noteId,
+    linkPlan: { ...plan, visit: 1 },
+  });
 }
 
 /** Carry a treatment into a later visit at no extra charge. */
