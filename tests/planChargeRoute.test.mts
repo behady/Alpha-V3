@@ -328,6 +328,29 @@ await clinic.collection("treatment_plans").doc("PL4").set(
   check("Cancel on a job with a payment: refused (409), nothing removed", refused.status === 409 && !!(await note("req_pl_PL1_L1")) && !!(await row(l1.id)), refused);
 }
 
+// --- 10b. part 9: Start on a booked visit lands on that appointment --------------------------------
+{
+  await clinic.collection("treatment_plans").doc("PL5").set(
+    v2("P1", [line("R1", "S-rct", "Root canal", [36], 2400, { visits: 2 })], { value: 0, mode: "pct" }),
+  );
+  await clinic.collection("appointments").doc("AP5").set({ patientId: "P1", date: "2026-12-10", services: [] });
+  await clinic.collection("appointments").doc("AP6").set({ patientId: "P1", date: "2026-12-17", services: [] });
+  const charges = await allCharges();
+  const r = await charge("PL5", "R1", "Ongoing", { appointmentId: "AP5" });
+  const n = (await note("req_pl_PL5_R1")) as Json;
+  check("charge with appointmentId: the note sits on that appointment", r.status === 200 && n.appointmentId === "AP5" && n.planLineId === "R1", { r, n });
+  const ap5 = (await clinic.collection("appointments").doc("AP5").get()).data() as Json;
+  const entry = (ap5.services as Json[]).find((s) => s.clinicalNoteId === "req_pl_PL5_R1");
+  check("…and the appointment's services copy lists it (cost, charge, state)", !!entry && entry.cost === 2400 && entry.ledgerId === r.json.ledgerId && entry.status === "Ongoing", ap5.services);
+  check("…one charge, as always", (await allCharges()) === charges + 1 && (await chargesFor("R1")).length === 1);
+
+  const key = "pv_PL5_R1_2";
+  const c = await proc({ action: "continue", noteId: "req_pl_PL5_R1", plan: ref("PL5", "R1", 2), requestKey: key, targetAppointmentId: "AP6" });
+  const cn = (await note(c.json.noteId)) as Json;
+  check("plan continue with targetAppointmentId: visit 2 on that appointment, on its date, at no cost", c.status === 200 && c.json.noteId === `req_${key}` && cn.appointmentId === "AP6" && cn.date === "2026-12-17" && cn.planVisit === 2 && cn.cost === 0, { c, cn });
+  check("…and no new charge", (await allCharges()) === charges + 1 && (await chargesFor("R1")).length === 1);
+}
+
 // --- 11. the whole run: never two charges for one job ---------------------------------------------
 {
   const rows = (await clinic.collection("ledger").where("type", "==", "procedure").get()).docs.filter((d) => d.get("planLineId"));

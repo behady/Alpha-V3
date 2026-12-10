@@ -405,7 +405,7 @@ check("Start passes the appointment only when that job's visit is booked TODAY (
   assert.deepEqual(withTodaysBooking(stepsFor("charge", lines, prog, P.dentistId), bookedMap, TODAY), stepsFor("charge", lines, prog, P.dentistId));
 });
 
-check("Review Focus 3: a job charged earlier, booked today, Start → its note moves on, no second charge", () => {
+check("Review Focus 3: a job charged earlier, booked today, Start → its note stays on its own visit and date, no second charge", () => {
   const steps = withTodaysBooking(stepsFor("start", lines, prog, P.dentistId), bookedMap, TODAY);
   const charged = steps.filter((s) => s.lineId === "charged");
   assert.deepEqual(charged.map((s) => s.op), ["status"], "a status move, never a create");
