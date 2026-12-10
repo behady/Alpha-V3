@@ -344,6 +344,21 @@ await put("PZ", plan([line("Z1", "S-fill", "Composite filling", [47], 900), line
   check("closed day: a desk's Bill payment is placed the same way too", deskPay.status === 200 && deskPay.json.movedFromClosedDay === TODAY, deskPay.json);
 }
 
+// --- 11. ortho money stays out of plan jobs, and plan rows are never ortho ------------------------
+{
+  await clinic.collection("ledger").doc("ORTHO-PAY").set({ type: "payment", patientId: "P1", paid: 700, amount: 700, orthoCaseId: "case1", category: "Ortho payment", date: TODAY });
+  await put("PO", plan([line("O1", "S-fill", "Composite filling", [37], 900), line("O2", "S-fill", "Composite filling", [38], 900)]));
+  const a = await charge("PO", "O1");
+  const r = (await row(a.json.ledgerId)) as Json;
+  check("a plan charge carries no ortho mark", a.status === 200 && !("orthoCaseId" in r) && r.type === "procedure", r);
+  const c = await cancelJob("PO", "O1");
+  check("an ortho payment of the same patient does not block Cancel, and is left untouched", c.status === 200 && (await row("ORTHO-PAY"))?.paid === 700, c);
+  const b = await charge("PO", "O2");
+  const pay = await post(ledgerRoute, OWNER, { action: "create-payment", patientId: "P1", amount: 100, method: "Cash", procedureId: b.json.ledgerId, date: "2026-12-01" });
+  const p = (await row(pay.json.id)) as Json;
+  check("Bill's payment on a plan charge is an ordinary payment, never ortho", pay.status === 200 && !("orthoCaseId" in p), p);
+}
+
 authServer.close();
 console.log(`\nplan jobs route: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

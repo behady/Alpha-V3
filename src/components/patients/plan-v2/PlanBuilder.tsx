@@ -38,6 +38,7 @@ import {
   type PlanJobRef,
 } from "@/lib/moneyApi";
 import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
@@ -256,6 +257,7 @@ export default function PlanBuilder({
               procedureId: x.procedureId,
               payerId: x.payerId,
               claimId: x.claimId,
+              orthoCaseId: x.orthoCaseId,
               clinicalNoteId: x.clinicalNoteId,
               date: typeof x.date === "string" ? x.date : "",
             };
@@ -565,7 +567,7 @@ export default function PlanBuilder({
           const row = ledger.find((r) => r.id === chargeId);
           const charged = Number(row?.cost) || 0;
           const paid = ledger
-            .filter((r) => r.type === "payment" && r.procedureId === chargeId)
+            .filter((r) => r.type === "payment" && r.procedureId === chargeId && !isOrthoRow(r))
             .reduce((a, r) => a + (Number(r.paid) || Number(r.amount) || 0), 0);
           const balance = Math.round(Math.max(0, charged - paid) * 100) / 100;
           if (balance > 0) rows.push({ chargeId, lineId: l.id, name: lineName(l, ctx), charged, paid, balance, date: row?.date || "", order });

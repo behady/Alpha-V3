@@ -199,6 +199,21 @@ check("link-ask match: same service, ALL the line's teeth, a real charge, not ch
   assert.equal(matchPlannedLine(active, { serviceId: "fill", tooth: "16", planId: "P1", ...real }, notes), null);
 });
 
+check("ortho money stays out of plan jobs: an ortho row never counts as a plan charge or payment", () => {
+  const p = plan([L("o", "fill", [18])]);
+  const s = lineStates("P1", p, [N("no", "o", 1, "Planned", { ledgerId: "go" })], [
+    { id: "go", type: "procedure", cost: 900 },
+    // An ortho payment (orthoCaseId) — even one that names the plan charge — and an ortho work row.
+    { id: "op", type: "payment", paid: 500, procedureId: "go", orthoCaseId: "case1" },
+    { id: "ow", type: "orthoWork", cost: 3000, clinicalNoteId: "no" },
+  ]);
+  const o = s.get("o")!;
+  assert.deepEqual(o.chargeRowIds, ["go"]);
+  assert.equal(o.paid, 0);
+  assert.equal(o.balance, 900);
+  assert.equal(o.anyPayment, false);
+});
+
 check("an insurer job: the company's charge is off the patient's balance, Bill and Paid", () => {
   const p = plan([L("i", "fill", [18], { payerId: "gasco" }), L("j", "fill", [19])]);
   const s = lineStates("P1", p, [N("ni", "i", 1, "Planned", { ledgerId: "gi" }), N("nj", "j", 1, "Planned", { ledgerId: "gj" })], [

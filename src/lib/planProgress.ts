@@ -17,6 +17,7 @@
 
 import { isActiveLine, isLiveLine, planDiscountShare as shareOf, shownOption, type Lang, type PlanLine, type PlanV2 } from "@/lib/plansV2";
 import { isCompanyRow } from "@/lib/ledgerInsurer";
+import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 
 export { shareOf as planDiscountShare };
 
@@ -50,6 +51,8 @@ export type LedgerLite = {
   /** Who pays: a company (not "private") with no approval is a company row — the patient owes none of it. */
   payerId?: unknown;
   claimId?: unknown;
+  /** Ortho money (a payment tied to an ortho case, or an ortho work row): never a plan job's. */
+  orthoCaseId?: unknown;
 };
 
 export type LineState = "planned" | "charged" | "started" | "done" | "cancelled";
@@ -96,7 +99,9 @@ function notesOfPlan(planId: string, notes: readonly ClinicalNoteLite[]): Map<st
   return out;
 }
 
-function progressOf(line: PlanLine | null, list: readonly ClinicalNoteLite[], ledger: readonly LedgerLite[]): LineProgress {
+function progressOf(line: PlanLine | null, list: readonly ClinicalNoteLite[], allRows: readonly LedgerLite[]): LineProgress {
+  // Ortho rows belong to the ortho case: never a plan job's charge or payment (lib/ortho/isOrthoRow).
+  const ledger = allRows.filter((r) => !isOrthoRow(r));
   const notesByVisit = new Map<number, ClinicalNoteLite>();
   for (const n of list) {
     const v = visitOf(n);
