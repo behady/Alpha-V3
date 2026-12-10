@@ -102,6 +102,15 @@ export function planItemsForPayload(items: readonly PlanItem[], stored: readonly
   return stored.length ? [] : undefined;
 }
 
+/**
+ * What the visit holds after an autosave went through: what was sent, or (nothing sent) what it
+ * held. The pop-up compares against this, so an untick after a saved tick is still an edit and
+ * goes out as [] (the field deleted).
+ */
+export function storedAfterSave(stored: readonly PlanItem[], sent: readonly PlanItem[] | undefined): PlanItem[] {
+  return (sent ?? stored).slice();
+}
+
 /** A stable text for autosave to compare (it compares fields as text). */
 export function planItemsKeyOf(items: readonly PlanItem[]): string {
   return items.map(planItemKey).sort().join("|");

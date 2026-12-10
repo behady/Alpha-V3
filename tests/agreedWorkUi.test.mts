@@ -22,11 +22,13 @@ import {
   planItemsForPayload,
   planItemsKeyOf,
   showAgreedWork,
+  storedAfterSave,
   tickedItems,
   toggleGroup,
   toggleTick,
 } from "../src/lib/agreedWorkForm";
 import type { OfferGroup, PlanItem } from "../src/lib/planBooking";
+import { autosaveVerdict } from "../src/lib/appointmentAutosave";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 let passed = 0;
@@ -150,6 +152,42 @@ check("the box: in the wide pop-up and the one-column form; length picked by han
   assert.match(box, /AGREED_WORK_WORDS\.title/);
   // Restraint: the yellow accent is a fill, never text.
   assert.doesNotMatch(box, /text-accent\b(?!-)/);
+});
+
+check("autosave: tick, it saves, then untick: the untick saves too and deletes the field", () => {
+  // The real verdict, with the same text keys the pop-up compares.
+  const FIELDS = ["date", "time", "planItems"] as const;
+  const base = { date: "2026-12-14", time: "10:00 AM" };
+  let stored: PlanItem[] = []; // the visit held no jobs when it opened
+  const saved = () => ({ ...base, planItems: planItemsKeyOf(stored) });
+  const onForm = (items: PlanItem[]) => ({ ...base, planItems: planItemsKeyOf(items) });
+  const save = (items: PlanItem[]) => {
+    const sent = planItemsForPayload(items, stored);
+    stored = storedAfterSave(stored, sent); // what the pop-up does after onAutosave succeeds
+    return sent;
+  };
+
+  // 1. tick a job: a save that writes it
+  const ticked = [item("a")];
+  assert.equal(autosaveVerdict(saved(), onForm(ticked), { fields: FIELDS }).save, true);
+  assert.deepEqual(planItemsFields(save(ticked), "update"), { planItems: ticked });
+
+  // 2. nothing changed since: no second save
+  assert.equal(autosaveVerdict(saved(), onForm(ticked), { fields: FIELDS }).save, false);
+
+  // 3. untick it: saves again, and the field is deleted (not left holding the job)
+  assert.equal(autosaveVerdict(saved(), onForm([]), { fields: FIELDS }).save, true, "compared with what was saved, not with what opened");
+  assert.deepEqual(planItemsFields(save([]), "update"), { clear: true });
+  assert.deepEqual(stored, []);
+  assert.equal(autosaveVerdict(saved(), onForm([]), { fields: FIELDS }).save, false);
+
+  // A save that carried no plan field leaves the baseline alone.
+  assert.deepEqual(storedAfterSave([item("b")], undefined), [item("b")]);
+  // The pop-up refreshes the baseline right after a save that went through, with what it sent.
+  const at = modal.indexOf("autosaveRef.current = async");
+  const body = modal.slice(at, at + 1600);
+  assert.match(body, /const sentPlanItems = planItemsOut;/);
+  assert.match(body, /await onAutosave\([^\n]*\);\n\s*setStoredPlanItems\(\(s\) => storedAfterSave\(s, sentPlanItems\)\);\n\s*setAutosaveState\("saved"\)/);
 });
 
 console.log(`\nagreed work ui: ${passed} passed`);

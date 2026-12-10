@@ -109,6 +109,7 @@ import {
   planItemsForPayload,
   planItemsKeyOf,
   showAgreedWork,
+  storedAfterSave,
   storedExtras,
   tickedItems,
   toggleGroup,
@@ -1379,7 +1380,11 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
       // compares against is not refreshed after a save, so a treatment riding along here went out
       // again with each later edit — one filling, two charges. Treatments on an existing visit are
       // written on the spot by the Service section (AppointmentMoneyTab), once.
+      // The agreed jobs are the exception: the baseline moves to what was sent, so a tick that
+      // saved and is then unticked still counts as an edit and deletes the field.
+      const sentPlanItems = planItemsOut;
       await onAutosave({ ...buildPayload(), sessionProcedures: [] });
+      setStoredPlanItems((s) => storedAfterSave(s, sentPlanItems));
       setAutosaveState("saved");
     } catch (e) {
       console.error("Autosave failed:", e);
