@@ -461,6 +461,27 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
 - New `patient_notebook` collection: signed entries {patientId, text, uid, name, at}, written through a
   server route. Shown in the app's Notebook tab and in the website patient file's Notes tab.
 
+### W10 — as built (part 10, 2026-12-10)
+- Old records: nothing touched, no backfill. A new collection only; the Notes tab still reads and shows every
+  note it showed before (clinical, diagnosis chart, appointments, prescriptions, images, leads, profile).
+- `clinics/{c}/patient_notebook/{id}` = `{patientId, text, uid, name, role, at (server time), branchId?}`;
+  hidden entries add `hiddenAt, hiddenBy, hiddenByName` and stay for the record. Never edited.
+- `POST /api/patients/notebook {clinicId, patientId, text, branchId?}` → `{ok, id}`: any member of the clinic
+  (`requireStaffUser`, so a lapsed clinic is refused) for a patient of THIS clinic (404 otherwise); uid, name
+  and role come from the server, anything in the body is ignored; text trimmed, 1–2000 characters
+  (`empty` / `tooLong`). `DELETE /api/patients/notebook {clinicId, entryId}` hides: the writer, the Owner or
+  an Admin (`notYours` otherwise); hiding twice answers `alreadyHidden` and keeps the first who/when.
+  Server code `src/lib/server/patientNotebook.ts`; shared rules `src/lib/patientNotebook.ts`.
+- Website: "Notebook" / "الدفتر" section on top of the Notes tab (`PatientNotebook.tsx`): box + Add, entries
+  newest first with name · role · date/time, Hide (with confirm) only for the writer / Owner / Admin. Read
+  live with `where(patientId)` and sorted on the page, so no new index.
+- Rules: `patient_notebook` held out of `memberMayWrite` + its own block (read: clinic members; write:
+  false). Needs a hand rules deploy before the push (owner's yes). AI connector: server-only.
+- Recycle bin: in `PATIENT_CASCADE_COLLECTIONS` (needs `patients.delete`; "notebook notes" /
+  "ملاحظات الدفتر"): goes with a deleted patient, hidden entries too, comes back on restore, purged with it.
+- New suites: `test:notebook-ui` (CI unit), `test:notebook-route` (emulator, CI rules job); rules, mcp and
+  permissions suites extended.
+
 ### W11. "Moved from" on every reschedule
 - Manual edits and calendar drags record `previousDate` / `previousTime` like the bot already does, so the
   app can show "Moved from 1:30 PM".
