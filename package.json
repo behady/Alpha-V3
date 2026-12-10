@@ -317,6 +317,7 @@
     "test:recalls-route": "npx tsx tests/recallsRoute.test.mts",
     "test:credit-suggestions": "npx tsx tests/creditSuggestions.test.mts",
     "test:finance-excel": "npx tsx tests/financeExcel.test.mts",
+    "test:finance-pdf": "npx tsx tests/financePdfReport.test.mts",
     "test:clinic-locations": "npx tsx tests/clinicLocations.test.mts",
     "test:listmenu": "npx tsx tests/listMenu.test.mjs",
     "_comment_test_briefing": "The arithmetic behind the daily and weekly brief: double-counted revenue, lateness read on the clinic clock, absence claimed before a shift starts. No network, no emulator.",
