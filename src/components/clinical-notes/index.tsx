@@ -34,6 +34,9 @@ import { isAnyUnlocked } from "@/lib/featureCatalog";
 import NoteLabStrip from "./NoteLabStrip";
 import { getDoc } from "firebase/firestore";
 import CallReminderDialog from "@/components/calls/CallReminderDialog";
+import { splitPlanDocs, toPlanV2 } from "@/lib/plansV2";
+import { upcomingPlanVisits, type PlanDoc } from "@/lib/planBooking";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 
 export default function ClinicalNotesContainer({
   patientId,
@@ -97,6 +100,8 @@ export default function ClinicalNotesContainer({
   
   const [doctors, setDoctors] = useState<Staff[]>([]);
   const [servicesList, setServicesList] = useState<Service[]>([]);
+  /** The patient's new (v2) plans, read live: plan chips on cards and "Coming up" (part 9). */
+  const [plans, setPlans] = useState<PlanDoc[]>([]);
 
 
   /**
@@ -258,8 +263,30 @@ export default function ClinicalNotesContainer({
         setServicesList(snap.docs.map(d => ({ id: d.id, ...d.data() }) as Service).sort((a,b) => a.name.localeCompare(b.name)));
     });
 
-    return () => { unsubNotes(); unsubAppts(); };
+    // Plans (part 9): read only. Old plans (no planVersion) are left out, exactly as elsewhere.
+    const qPlans = query(getClinicCollection("treatment_plans"), where("patientId", "==", patientId));
+    const unsubPlans = onSnapshot(
+      qPlans,
+      (snap) => setPlans(splitPlanDocs(snap.docs.map((d) => ({ id: d.id, data: d.data() }))).v2.map((d) => ({ id: d.id, plan: toPlanV2(d.data) }))),
+      () => setPlans([]),
+    );
+
+    return () => { unsubNotes(); unsubAppts(); unsubPlans(); };
   }, [patientId]);
+
+  /** Plan visits still to do, with their booking — the timeline's "Coming up" (part 9, W6). */
+  const upcoming = useMemo(
+    () =>
+      plans.some((p) => p.plan.planStatus === "active")
+        ? upcomingPlanVisits(
+            plans,
+            notes.map((n) => ({ ...n, createdMs: n.createdAt?.toMillis?.() ?? 0 })),
+            appointments,
+            ymdInTimeZone(clinicTimeZone()),
+          )
+        : [],
+    [plans, notes, appointments],
+  );
 
   // Derived State
   const generalNotes = notes.filter(n => !n.appointmentId && !appointments.some(a => a.clinicalNoteId === n.id));
@@ -403,6 +430,8 @@ export default function ClinicalNotesContainer({
       onReorder={handleReorder}
       hideMoney={chair}
       canEditNote={canEditNote}
+      plans={plans}
+      upcoming={upcoming}
       renderLab={(note) => {
         const labCase = labByNote.get(note.id);
         if (!labCase) return null;

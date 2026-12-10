@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Plus, Clock, CalendarDays, Inbox, ArrowDownWideNarrow, ArrowUpNarrowWide, MoveVertical } from "lucide-react";
+import { Plus, Clock, CalendarDays, Inbox, ArrowDownWideNarrow, ArrowUpNarrowWide, MoveVertical, CalendarClock } from "lucide-react";
 import Protect from "@/components/Protect";
 import { Note, RelatedAppointment } from "./types";
 import ServiceItem from "./ServiceItem";
@@ -9,12 +9,24 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import {
   GENERAL_GROUP_KEY,
+  NO_NOTE_FILTER,
   NoteGroup,
+  comingUpWords,
+  filterNotes,
   groupNotesByVisit,
+  insurerChips,
+  isFiltering,
   moveItem,
+  notePlanChip,
   reorderedIndexes,
   sortNotes,
+  type NoteFilter,
 } from "./ordering";
+import NotesFilters from "./NotesFilters";
+import { NOT_BOOKED_WORDS, bookedWords, planVisitWords, type PlanDoc, type UpcomingVisit } from "@/lib/planBooking";
+import ToothText from "@/components/teeth/ToothText";
+import { teethLabel } from "@/lib/toothNumbering";
+import { useToothNumbering } from "@/lib/useToothNumbering";
 
 interface Props {
   services: Note[];
@@ -33,6 +45,10 @@ interface Props {
   canEditNote?: (note: Note) => boolean;
   /** The lab order strip for a treatment, if it raised one. */
   renderLab?: (note: Note) => ReactNode;
+  /** The patient's new plans: the "Plan · Visit" chip on cards from a plan job (part 9). */
+  plans?: PlanDoc[];
+  /** Plan visits still to do, shown on top as "Coming up" (part 9). */
+  upcoming?: UpcomingVisit[];
 }
 
 export default function TimelineCard({
@@ -48,13 +64,27 @@ export default function TimelineCard({
   hideMoney = false,
   canEditNote,
   renderLab,
+  plans,
+  upcoming = [],
 }: Props) {
   const { language } = useLanguage();
   const { clinicalNoteSort, clinicalNoteGrouping, clinicalNoteDensity } = useUI();
 
   const isAr = language === "ar";
+  const lang = isAr ? "ar" : "en";
   const compact = clinicalNoteDensity === "compact";
-  const manual = clinicalNoteSort === "manual";
+  const numbering = useToothNumbering();
+
+  /**
+   * Search and chips (part 9, W6): view-only, nothing saved. With no filter `shown` IS `services`,
+   * so the order and the groups are exactly today's. While filtering, manual drag is off: arranging
+   * a part of the list would rewrite every position from that part alone.
+   */
+  const [filter, setFilter] = useState<NoteFilter>(NO_NOTE_FILTER);
+  const filtering = isFiltering(filter);
+  const shown = useMemo(() => filterNotes(services, filter), [services, filter]);
+  const insurers = useMemo(() => insurerChips(services), [services]);
+  const manual = clinicalNoteSort === "manual" && !filtering;
 
   const [dragId, setDragId] = useState<string | null>(null);
 
@@ -79,12 +109,12 @@ export default function TimelineCard({
    * drag computes positions against one continuous sequence — otherwise moving a service to the
    * top of its group would collide with the indexes of the group above it.
    */
-  const orderedNotes = useMemo(() => sortNotes(services, clinicalNoteSort), [services, clinicalNoteSort]);
+  const orderedNotes = useMemo(() => sortNotes(shown, clinicalNoteSort), [shown, clinicalNoteSort]);
 
   const groups: NoteGroup[] = useMemo(() => {
-    if (clinicalNoteGrouping === "visit") return groupNotesByVisit(services, appointments, clinicalNoteSort);
+    if (clinicalNoteGrouping === "visit") return groupNotesByVisit(shown, appointments, clinicalNoteSort);
     return [{ key: "__all__", appointment: null, notes: orderedNotes, dateKey: 0 }];
-  }, [services, appointments, clinicalNoteGrouping, clinicalNoteSort, orderedNotes]);
+  }, [shown, appointments, clinicalNoteGrouping, clinicalNoteSort, orderedNotes]);
 
   const applyOrder = (next: Note[]) => {
     const changes = reorderedIndexes(next);
@@ -160,6 +190,7 @@ export default function TimelineCard({
         hideMoney={hideMoney}
         locked={canEditNote ? !canEditNote(note) : false}
         lab={renderLab?.(note)}
+        planChip={plans ? notePlanChip(note, plans, lang) ?? undefined : undefined}
         reorder={
           manual
             ? {
@@ -216,6 +247,50 @@ export default function TimelineCard({
 
       {/* Timeline Content */}
       <div className={compact ? "p-4 sm:p-5 max-md:px-0 max-md:pb-0" : "p-5 sm:p-8 max-md:px-0 max-md:pb-0"}>
+        {services.length > 0 && (
+          <NotesFilters filter={filter} onChange={setFilter} insurers={insurers} shown={shown.length} total={services.length} isAr={isAr} />
+        )}
+
+        {/* Coming up (part 9, W6): plan visits still to do, from Active plans. Hidden while filtering. */}
+        {upcoming.length > 0 && !filtering && (
+          <section className="mb-6" aria-label={isAr ? "اللي جاي" : "Coming up"}>
+            <h4 className="mb-2 flex items-center gap-2 text-[12px] font-bold uppercase tracking-wider text-ink-muted">
+              <CalendarClock size={14} aria-hidden /> {isAr ? "اللي جاي" : "Coming up"}
+            </h4>
+            <div className="overflow-hidden rounded-xl border border-line bg-surface">
+              {upcoming.map((v) => (
+                <div
+                  key={`${v.planId}:${v.visit}`}
+                  aria-label={comingUpWords(v, lang)}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-3 last:border-b-0"
+                >
+                  <span className="text-[13.5px] font-bold text-ink">{planVisitWords(v.title, v.visit, lang)}</span>
+                  <span className="min-w-0 flex-1 text-[13px] font-medium text-ink-body">
+                    {v.items.map((it, i) => (
+                      <span key={`${it.lineId}:${it.visit}`}>
+                        {i > 0 && " · "}
+                        {it.serviceName || (isAr ? "علاج" : "Treatment")}
+                        {it.teeth.length > 0 && (
+                          <span className="ms-1 text-ink-muted">
+                            <ToothText text={teethLabel(it.teeth, numbering)} system={numbering} />
+                          </span>
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
+                      v.booked ? "border border-line-strong bg-surface text-ink" : "bg-surface-muted text-ink-muted"
+                    }`}
+                  >
+                    {v.booked ? bookedWords(v.booked.date, lang) : NOT_BOOKED_WORDS[lang]}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {manual && services.length > 1 && (
           <p className="mb-4 text-[11px] font-bold text-teal-700 bg-teal-50 border border-teal-100 rounded-xl px-3 py-2 leading-relaxed">
             {txt.manualHint}
@@ -224,7 +299,9 @@ export default function TimelineCard({
 
         {orderedNotes.length === 0 ? (
           <div className="text-center py-10 bg-slate-50/50 rounded-xl border border-line border-dashed">
-            <p className="text-sm font-medium text-slate-400">{txt.emptyList}</p>
+            <p className="text-sm font-medium text-slate-400">
+              {filtering ? (isAr ? "مفيش علاجات بالبحث ده." : "No treatments match.") : txt.emptyList}
+            </p>
           </div>
         ) : clinicalNoteGrouping === "visit" ? (
           <div className="space-y-6">

@@ -1,4 +1,6 @@
 import { Note, RelatedAppointment } from "./types";
+import { buildSchedule, lineVisitIndexes, shownOption, type Lang } from "@/lib/plansV2";
+import { NOT_BOOKED_WORDS, bookedWords, planVisitWords, type PlanDoc, type UpcomingVisit } from "@/lib/planBooking";
 
 /**
  * How the services in a patient's clinical note are arranged.
@@ -165,4 +167,102 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved);
   return next;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Search and filter chips (dentist web part 9, W6). View-only: nothing here is saved. With no filter
+ * the list handed in is handed back unchanged, so sort, groups and manual order are exactly today's.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type NoteFilter = {
+  /** Words to find in the service, tooth, dentist, note text or insurer. */
+  q: string;
+  /** Planned / Ongoing / Completed; empty = all. A note with no status counts as Planned. */
+  statuses: string[];
+  /** Payer ids; empty = all. */
+  insurers: string[];
+};
+
+export const NO_NOTE_FILTER: NoteFilter = { q: "", statuses: [], insurers: [] };
+
+export const NOTE_STATUS_CHIPS = ["Planned", "Ongoing", "Completed"] as const;
+
+const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+
+/**
+ * Text folded for searching: lower case, Arabic letter forms joined (أ إ آ ٱ → ا, ة → ه, ى → ي,
+ * ؤ → و, ئ → ي), diacritics and tatweel dropped, Arabic digits as Western, spaces collapsed.
+ */
+export function foldSearch(text: unknown): string {
+  let s = String(text ?? "").toLowerCase();
+  s = s.replace(/[\u064B-\u065F\u0670\u0640]/g, "");
+  s = s.replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي");
+  s = s.replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d))).replace(/[۰-۹]/g, (d) => String(PERSIAN_DIGITS.indexOf(d)));
+  return s.replace(/\s+/g, " ").trim();
+}
+
+export function isFiltering(f: NoteFilter): boolean {
+  return !!foldSearch(f.q) || f.statuses.length > 0 || f.insurers.length > 0;
+}
+
+function noteHaystack(note: Note, extra = ""): string {
+  const procs = Array.isArray(note.procedures) ? note.procedures.join(" ") : "";
+  return foldSearch(
+    [note.procedure, procs, note.serviceName, note.tooth, note.doctor, note.note, note.title, note.payerName, extra].filter(Boolean).join(" "),
+  );
+}
+
+/**
+ * The notes that pass the filter, in the order given. No filter → the same array (not a copy).
+ * `extraText` adds what the screen shows but the note does not store (a Palmer tooth label).
+ */
+export function filterNotes(notes: Note[], f: NoteFilter, extraText?: (note: Note) => string): Note[] {
+  if (!isFiltering(f)) return notes;
+  const words = foldSearch(f.q).split(" ").filter(Boolean);
+  const statuses = new Set(f.statuses);
+  const insurers = new Set(f.insurers);
+  return notes.filter((note) => {
+    if (statuses.size && !statuses.has(note.status || "Planned")) return false;
+    if (insurers.size && !insurers.has(String(note.payerId || ""))) return false;
+    if (!words.length) return true;
+    const hay = noteHaystack(note, extraText ? extraText(note) : "");
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** One chip per insurer the notes are charged to (the patient's own payments left out), most used first. */
+export function insurerChips(notes: readonly Note[]): Array<{ id: string; name: string; count: number }> {
+  const by = new Map<string, { id: string; name: string; count: number }>();
+  for (const note of notes) {
+    const id = String(note.payerId || "");
+    if (!id || id === "private") continue;
+    const had = by.get(id);
+    if (had) had.count += 1;
+    else by.set(id, { id, name: String(note.payerName || id), count: 1 });
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * The chip on a card that came from a plan job: 'Plan "Upper" · Visit 3' — the PLAN visit the job's
+ * visit falls on. A plan deleted since, or a line removed, still reads (its own visit number).
+ * Notes with no plan fields (every old note) get none.
+ */
+export function notePlanChip(note: Note, plans: readonly PlanDoc[], lang: Lang): string | null {
+  const planId = typeof note.planId === "string" ? note.planId : "";
+  if (!planId) return null;
+  const own = Number(note.planVisit);
+  const visit = Number.isInteger(own) && own >= 1 ? own : 1;
+  const doc = plans.find((p) => p.id === planId);
+  if (!doc) return planVisitWords("", visit, lang);
+  const option = doc.plan.options.find((o) => o.id === note.planOptionId) || shownOption(doc.plan);
+  const at = option ? lineVisitIndexes(buildSchedule(option, doc.plan.dentistId)).get(String(note.planLineId || ""))?.[visit - 1] : undefined;
+  return planVisitWords(doc.plan.title, at === undefined ? visit : at + 1, lang);
+}
+
+/** One "Coming up" row: 'Plan "Upper" · Visit 2 · not booked yet' / '… · Booked · Mon 14 Dec'. */
+export function comingUpWords(v: UpcomingVisit, lang: Lang): string {
+  const tail = v.booked ? bookedWords(v.booked.date, lang) : NOT_BOOKED_WORDS[lang];
+  return `${planVisitWords(v.title, v.visit, lang)} · ${tail}`;
 }
