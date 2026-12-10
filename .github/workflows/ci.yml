@@ -84,6 +84,10 @@ jobs:
         run: npm run --silent test:phone-lookup
       - name: Patient phone index is written by every save path
         run: npm run --silent test:phone-write-paths
+      - name: Patient lookup lists are never capped (search finds every patient)
+        run: npm run --silent test:patient-list-cap
+      - name: Patient search folds Arabic letter forms and Arabic digits
+        run: npm run --silent test:patient-search-match
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
       - name: Patient broadcasts
@@ -142,6 +146,8 @@ jobs:
         run: npm run --silent test:agreed-work-ui
       - name: Clinical notes coming-up plan visits, search and filters (part 9; view-only, old order unchanged)
         run: npm run --silent test:notes-filters
+      - name: Patient notebook in the Notes tab (W10; labels, newest first, who may hide, old notes still shown, goes with the patient to the bin)
+        run: npm run --silent test:notebook-ui
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
@@ -257,6 +263,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-charge-route"
       - name: Plan jobs after review - chosen option, dentist, real-charge links, one Cancel, shares, Continue, Close the day (real handlers)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-jobs-route"
+      - name: Patient notebook - signed entries through the server, hide by writer or Owner/Admin (W10, real handler)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:notebook-route"
 
   build:
     name: Production build

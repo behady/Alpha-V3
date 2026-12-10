@@ -73,12 +73,13 @@ export default function OptionsRow({
         <span className="text-[18px] font-black text-ink">
           {ar ? `اختيار ${open.letter} ·` : `Option ${open.letter} ·`}
         </span>
+        {/* Its own line on a phone (it was squeezed to a sliver there); from 220px up beside the title. */}
         <input
           value={open.name}
           onChange={(e) => onRename(e.target.value)}
           aria-label={ar ? "اسم الاختيار" : "Name of this option"}
           placeholder={ar ? "اسم الاختيار" : "Name this option"}
-          className="min-w-0 max-w-[360px] flex-1 border-b-[1.5px] border-dashed border-line-strong bg-transparent px-1 py-1 text-[18px] font-black text-ink outline-none placeholder:text-ink-faint focus:border-ink-slab"
+          className="min-w-0 max-w-[360px] flex-1 basis-full sm:basis-[220px] border-b-[1.5px] border-dashed border-line-strong bg-transparent px-1 py-1 text-[18px] font-black text-ink outline-none placeholder:text-ink-faint focus:border-ink-slab"
         />
         <span className="text-[13px] font-medium text-ink-muted">{summaryFor(open)}</span>
         <span className="flex-1" />

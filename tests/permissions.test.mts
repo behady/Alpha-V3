@@ -158,6 +158,9 @@ const MUST_BE_EXCLUDED = [
   // Written only by /api/call-reminders, which checks who may delete one and that each is handled
   // once. The 10-minute sweep messages staff from these rows.
   "call_reminders",
+  // The patient notebook (W10): written only by /api/patients/notebook, which signs each entry with
+  // the caller's name and role from the server. A member able to write here could sign as anyone.
+  "patient_notebook",
   "ledger",
   "ledger_audit",
   "clinical_notes",

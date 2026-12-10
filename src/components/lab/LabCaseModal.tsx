@@ -295,7 +295,7 @@ export default function LabCaseModal({
     (async () => {
       try {
         const [pSnap, sSnap] = await Promise.all([
-          getDocs(query(getClinicCollection("patients"), limit(3000))),
+          getDocs(getClinicCollection("patients")),
           getDocs(query(getClinicCollection("staff"), limit(200))),
         ]);
         if (cancelled) return;

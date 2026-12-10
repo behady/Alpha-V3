@@ -238,6 +238,10 @@ service cloud.firestore {
         // Discount requests (W7): written by the two save doors and /api/discounts/decide only. A
         // client write here would approve its own discount, or erase the request the owner was asked.
         && sub != 'discount_requests'
+        // The patient notebook (W10): written by /api/patients/notebook only, which signs each entry
+        // with the writer's name and role. A client write here could sign a note as someone else,
+        // edit a colleague's words, or erase an entry hidden for the record.
+        && sub != 'patient_notebook'
         // Close the day: written by /api/finance/day-close only, in a transaction.
         && sub != 'day_closures'
         && sub != 'ledger' && sub != 'ledger_audit'
@@ -724,6 +728,14 @@ service cloud.firestore {
       // (the dashboard card, the asker's own list); written only on the Admin SDK, so approving is
       // the decide route's job alone. Excluded from memberMayWrite above, or this deny does nothing.
       match /discount_requests/{requestId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+
+      // The patient notebook (W10): signed entries about a patient, read by every member of the
+      // clinic (the Notes tab, the dentist app). Added and hidden only by /api/patients/notebook on
+      // the Admin SDK; never edited. Excluded from memberMayWrite above, or this deny does nothing.
+      match /patient_notebook/{entryId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow write: if false;
       }

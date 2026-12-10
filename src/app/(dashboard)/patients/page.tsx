@@ -78,8 +78,8 @@ export default function PatientsPage() {
       // Names and phones both filter in the browser: phones are stored "+20\u2026" but typed "01\u2026",
       // and a Firestore prefix query can match neither the other form nor digits mid-number.
       if (rawSearch) {
+          // The whole list, never a slice: a cap here hid every patient past it from search.
           qArgs.push(orderBy("name", "asc"));
-          qArgs.push(limit(2500));
       } else {
           qArgs.push(orderBy("name", "asc"));
           if (isLoadMore && currentLastVisible) qArgs.push(startAfter(currentLastVisible));

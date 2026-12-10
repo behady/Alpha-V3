@@ -1,0 +1,278 @@
+/*
+ * The plan sheet's three arrangements of ONE markup (PlanSheet.tsx), chosen by the sheet's own
+ * width (measured there, put on the sheet as .wide / .mid / .narrow). Nothing ever scrolls sideways.
+ *
+ * - wide   (sheet >= 1500px, a 1920 monitor): the one-line sheet under its header row.
+ * - mid    (1090px..1499px, laptops): line 1 = the treatment, its teeth, dentist and money; line 2,
+ *          under the treatment, = visits, wait, minutes, who pays, each with its small label.
+ * - narrow (< 1090px, tablets and phones): a card per treatment: tick · # · treatment · remove, then
+ *          labelled fields that reflow, the visits, then the buttons (40px tall to tap).
+ *
+ * Only layout lives here; colours and type stay Tailwind classes in the markup. Logical properties
+ * only (Arabic is right-to-left).
+ *
+ * Why measured and not `container-type`: a size container also contains layout, which makes it the
+ * box the open picker lists (position: fixed) are placed in, and a stacking context that would
+ * put them under the builder's tap-outside layer.
+ */
+
+/* Labels in front of / above a field: the header names them on a wide sheet. */
+.lbl,
+.lbl2,
+.tickAll {
+  display: none;
+}
+
+.tick {
+  grid-area: tick;
+}
+.order {
+  grid-area: order;
+}
+.num {
+  grid-area: num;
+}
+.cancel {
+  grid-area: cancel;
+}
+.act {
+  grid-area: act;
+}
+.tx {
+  grid-area: tx;
+  min-width: 0;
+}
+.teeth {
+  grid-area: teeth;
+}
+.visits {
+  grid-area: visits;
+}
+.wait {
+  grid-area: wait;
+}
+.min {
+  grid-area: min;
+}
+.dr {
+  grid-area: dr;
+}
+.pay {
+  grid-area: pay;
+}
+.price {
+  grid-area: price;
+}
+.disc {
+  grid-area: disc;
+}
+.total {
+  grid-area: total;
+  text-align: end;
+}
+.bill {
+  grid-area: bill;
+}
+.del {
+  grid-area: del;
+}
+.cell {
+  min-width: 0;
+}
+
+/* ---------- wide ---------- */
+
+.wide .head,
+.wide .grid {
+  display: grid;
+  align-items: center;
+  column-gap: 6px;
+  padding-inline: 12px;
+  grid-template-columns: 28px 80px 28px 28px 92px minmax(140px, 1fr) 104px 90px 90px 64px minmax(120px, 150px) 104px 88px 112px 88px 84px 32px;
+  grid-template-areas: "tick order num cancel act tx teeth visits wait min dr pay price disc total bill del";
+}
+.wide .head {
+  padding-block: 8px;
+}
+.wide .grid {
+  padding-top: 10px;
+  padding-bottom: 6px;
+}
+.wide .fields,
+.wide .extra {
+  display: contents;
+}
+.wide .strip {
+  padding-inline-start: 150px;
+  padding-inline-end: 16px;
+  padding-bottom: 10px;
+}
+
+/* ---------- mid: two lines per treatment ---------- */
+
+.mid .head,
+.mid .grid {
+  display: grid;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 6px;
+  padding-inline: 12px;
+  grid-template-columns: 28px 80px 22px 28px 84px minmax(132px, 1fr) 104px minmax(104px, 150px) 84px minmax(112px, 128px) 84px 88px 32px;
+  grid-template-areas:
+    "tick order num cancel act tx teeth dr price disc total bill del"
+    ".    .     .   .      .   l2 l2    l2 l2    l2   l2    l2   l2";
+}
+.mid .head {
+  grid-template-areas: "tick order num cancel act tx teeth dr price disc total bill del";
+  padding-block: 8px;
+}
+/* The header names line 1 only. */
+.mid .head .visits,
+.mid .head .wait,
+.mid .head .min,
+.mid .head .pay {
+  display: none;
+}
+.mid .grid {
+  padding-top: 10px;
+  padding-bottom: 6px;
+}
+.mid .fields {
+  display: contents;
+}
+.mid .extra {
+  grid-area: l2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 6px;
+  min-width: 0;
+}
+.mid .extra .cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mid .extra .lbl2 {
+  display: inline;
+  white-space: nowrap;
+}
+.mid .extra .cell > :last-child {
+  width: 118px;
+}
+.mid .extra .min > :last-child {
+  width: 64px;
+}
+.mid .extra .pay > :last-child {
+  width: 150px;
+}
+/* Under the treatment column: 12 + 28 + 80 + 22 + 28 + 84 + 5 gaps of 6. */
+.mid .strip {
+  padding-inline-start: 284px;
+  padding-inline-end: 16px;
+  padding-bottom: 10px;
+}
+
+/* ---------- narrow: a card per treatment ---------- */
+
+.narrow .head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.narrow .head > :not(.tick):not(.tickAll) {
+  display: none;
+}
+.narrow .head .tickAll {
+  display: inline;
+}
+.narrow .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 10px;
+  padding: 12px;
+}
+.narrow .grid {
+  display: contents;
+}
+.narrow .tick {
+  order: 1;
+}
+.narrow .num {
+  order: 2;
+}
+.narrow .num::before {
+  content: "#";
+}
+.narrow .tx {
+  order: 3;
+  flex: 1 1 0;
+}
+.narrow .del {
+  order: 4;
+}
+.narrow .fields {
+  order: 5;
+  flex-basis: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.narrow .extra {
+  display: contents;
+}
+/* The named areas belong to the sheet's grid; in the card's field grid they would all name the same
+   missing area and pile into one cell. */
+.narrow .fields .cell {
+  grid-area: auto;
+}
+.narrow .cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.narrow .lbl,
+.narrow .lbl2 {
+  display: block;
+}
+.narrow .total {
+  text-align: start;
+}
+.narrow .strip {
+  order: 6;
+  flex-basis: 100%;
+  min-width: 0;
+}
+.narrow .cancel {
+  order: 7;
+}
+.narrow .act {
+  order: 8;
+}
+.narrow .bill {
+  order: 9;
+}
+.narrow .order {
+  order: 10;
+  margin-inline-start: auto;
+}
+.narrow .grip {
+  display: none;
+}
+/* Empty slots take no room on the card's last line. */
+.narrow .cancel:empty,
+.narrow .act:empty,
+.narrow .bill:empty {
+  display: none;
+}
+/* Fingers, not a mouse: every button on the card's edges is at least 40px. */
+.narrow .foot button,
+.narrow button.foot {
+  min-height: 40px;
+  min-width: 40px;
+}

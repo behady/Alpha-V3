@@ -12,9 +12,10 @@
  * teeth and money are locked here (its charge stands; it is changed in Clinical notes).
  */
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Ban, Check, GripVertical, Plus, Trash2, X } from "lucide-react";
 import LinePicker, { type PickOption } from "./LinePicker";
+import css from "./PlanSheet.module.css";
 import {
   addRow,
   closeDropdown,
@@ -170,6 +171,24 @@ export default function PlanSheet({
     (kind === "bill" ? jobs.can.bill : kind === "cancel" && p && p.state !== "planned" ? jobs.can.edit && jobs.can.delete : jobs.can.edit);
   const [drag, setDrag] = useState<{ id: string; over: string | null } | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
+  // "Move to visit…" opens towards the side with room (a phone's edge is close).
+  const [moveEnd, setMoveEnd] = useState(false);
+  // The sheet's own width picks its arrangement (PlanSheet.module.css): one line, two lines, cards.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<"wide" | "mid" | "narrow">("wide");
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      setFit(w >= 1500 ? "wide" : w >= 1090 ? "mid" : "narrow");
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const { draft, lines } = visibleLines(state);
   const rows = draft ? [draft, ...lines] : lines;
   const live = option.lines.filter(isLiveLine);
@@ -205,10 +224,24 @@ export default function PlanSheet({
     { kind: "cancel", en: "Cancel", ar: "إلغاء" },
   ];
   const chip = state.ft.length ? filterChipText(state.ft.map(label), lines.filter(isLiveLine).length, ctx.lang) : "";
-  const grid = "grid grid-cols-[28px_58px_28px_28px_92px_minmax(190px,1fr)_120px_96px_100px_72px_128px_112px_96px_118px_96px_84px_32px] items-center gap-x-2";
+  // The column names: the header row on a wide sheet, the field labels on a narrow one.
+  const H = {
+    tx: ar ? "العلاج" : "Treatment",
+    teeth: ar ? "الأسنان" : "Teeth",
+    visits: ar ? "الزيارات" : "Visits",
+    wait: ar ? "استنى بعدها" : "Wait after",
+    min: ar ? "دقايق" : "Min",
+    dr: ar ? "الدكتور" : "Dentist",
+    pay: ar ? "مين يدفع" : "Who pays",
+    price: ar ? "السعر" : "Price",
+    disc: ar ? "خصم" : "Discount",
+    total: ar ? "الإجمالي" : "Total",
+  };
+  const lbl = `${css.lbl} text-[11px] font-bold uppercase tracking-wider text-ink-muted`;
+  const lbl2 = `${css.lbl2} text-[11px] font-bold uppercase tracking-wider text-ink-muted`;
 
   return (
-    <div className="rounded-2xl border border-line bg-surface" data-tour="plan-v2-sheet">
+    <div ref={boxRef} className={`rounded-2xl border border-line bg-surface ${css[fit]}`} data-tour="plan-v2-sheet">
       {/* Toolbar: ticks, the filter chip, "+ Add a treatment". */}
       <div className="flex min-h-[56px] flex-wrap items-center gap-2.5 border-b border-line px-4 py-2.5">
         <span className="text-[15px] font-black text-ink">{ar ? "العلاجات" : "Treatments"}</span>
@@ -239,14 +272,22 @@ export default function PlanSheet({
             <span className="relative">
               <button
                 type="button"
-                onClick={() => setMoveOpen((v) => !v)}
+                onClick={(e) => {
+                  // Open towards the side with room for the 176px list.
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+                  setMoveEnd(rtl ? r.right - 176 < 8 : r.left + 176 > window.innerWidth - 8);
+                  setMoveOpen((v) => !v);
+                }}
                 disabled={!schedule.length}
                 className="h-9 rounded-xl border border-line-strong bg-surface px-3 text-[13px] font-bold text-ink hover:bg-surface-subtle disabled:opacity-40"
               >
                 {ar ? "انقل لزيارة…" : "Move to visit…"}
               </button>
               {moveOpen && (
-                <span className="absolute start-0 top-full z-[60] mt-1 flex max-h-64 w-44 flex-col overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-xl">
+                <span
+                  className={`absolute ${moveEnd ? "end-0" : "start-0"} top-full z-[60] mt-1 flex max-h-64 w-44 max-w-[calc(100vw-16px)] flex-col overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-xl`}
+                >
                   {schedule.map((v) => (
                     <button
                       key={v.index}
@@ -305,32 +346,33 @@ export default function PlanSheet({
         </button>
       </div>
 
-      <div className="overflow-x-auto">
-        <div className="min-w-[1420px]">
-          <div className={`${grid} border-b border-line bg-surface-subtle px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-ink-muted`}>
-            <input
-              type="checkbox"
-              aria-label={ar ? "علّم الكل" : "Tick all"}
-              checked={live.length > 0 && live.every((l) => state.ticked.includes(l.id))}
-              onChange={(e) => act((s) => ({ ...s, ticked: e.target.checked ? lines.filter(isLiveLine).map((l) => l.id) : [] }))}
-              className="h-4 w-4 cursor-pointer rounded border-line-strong"
-            />
-            <span />
-            <span>#</span>
-            <span />
-            <span />
-            <span>{ar ? "العلاج" : "Treatment"}</span>
-            <span>{ar ? "الأسنان" : "Teeth"}</span>
-            <span>{ar ? "الزيارات" : "Visits"}</span>
-            <span>{ar ? "استنى بعدها" : "Wait after"}</span>
-            <span>{ar ? "دقايق" : "Min"}</span>
-            <span>{ar ? "الدكتور" : "Dentist"}</span>
-            <span>{ar ? "مين يدفع" : "Who pays"}</span>
-            <span className="text-end">{ar ? "السعر" : "Price"}</span>
-            <span>{ar ? "خصم" : "Discount"}</span>
-            <span className="text-end">{ar ? "الإجمالي" : "Total"}</span>
-            <span className="text-center">{jobs?.can.bill ? (ar ? "الدفع" : "Bill") : ""}</span>
-            <span />
+      {/* No sideways scroll at any width: the rows rearrange themselves instead (see the CSS module). */}
+      <div>
+        <div>
+          <div className={`${css.head} border-b border-line bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-ink-muted`}>
+            {/* A 32px place to tap around a 16px box. */}
+            <label className={`${css.tick} relative -m-2 flex h-8 w-8 cursor-pointer items-center justify-center`}>
+              <input
+                type="checkbox"
+                aria-label={ar ? "علّم الكل" : "Tick all"}
+                checked={live.length > 0 && live.every((l) => state.ticked.includes(l.id))}
+                onChange={(e) => act((s) => ({ ...s, ticked: e.target.checked ? lines.filter(isLiveLine).map((l) => l.id) : [] }))}
+                className="h-4 w-4 cursor-pointer rounded border-line-strong"
+              />
+            </label>
+            <span className={css.tickAll}>{ar ? "علّم الكل" : "Tick all"}</span>
+            <span className={css.num}>#</span>
+            <span className={css.tx}>{H.tx}</span>
+            <span className={css.teeth}>{H.teeth}</span>
+            <span className={css.visits}>{H.visits}</span>
+            <span className={css.wait}>{H.wait}</span>
+            <span className={css.min}>{H.min}</span>
+            <span className={css.dr}>{H.dr}</span>
+            <span className={css.pay}>{H.pay}</span>
+            <span className={`${css.price} text-end`}>{H.price}</span>
+            <span className={css.disc}>{H.disc}</span>
+            <span className={css.total}>{H.total}</span>
+            <span className={`${css.bill} text-center`}>{jobs?.can.bill ? (ar ? "الدفع" : "Bill") : ""}</span>
           </div>
 
           {rows.length === 0 && (
@@ -413,31 +455,33 @@ export default function PlanSheet({
                   if (drag && drag.over && drag.id !== drag.over) act((s) => dragTo(s, drag.id, drag.over as string));
                   setDrag(null);
                 }}
-                className={`border-b border-line transition-colors ${isDraft ? "bg-accent-tint" : tone || (sel ? "bg-surface-subtle" : "bg-surface")} ${
+                className={`${css.row} border-b border-line transition-colors ${isDraft ? "bg-accent-tint" : tone || (sel ? "bg-surface-subtle" : "bg-surface")} ${
                   drag?.id === line.id ? "opacity-45" : ""
                 } ${drag && drag.over === line.id && drag.id !== line.id ? "shadow-[inset_0_3px_0_var(--color-ink-slab)]" : ""}`}
                 onClick={() => {
                   if (!sel) act((s) => ({ ...s, sel: line.id }));
                 }}
               >
-                <div className={`${grid} px-3 pt-2.5 pb-1.5`}>
+                <div className={css.grid}>
                   {isLiveLine(line) ? (
-                    <input
-                      type="checkbox"
-                      aria-label={ar ? "علّم السطر" : "Tick this line"}
-                      checked={state.ticked.includes(line.id)}
-                      onChange={() => act((s) => toggleTick(s, line.id))}
-                      className="h-4 w-4 cursor-pointer rounded border-line-strong"
-                    />
+                    <label className={`${css.tick} relative -m-2 flex h-8 w-8 cursor-pointer items-center justify-center`}>
+                      <input
+                        type="checkbox"
+                        aria-label={ar ? "علّم السطر" : "Tick this line"}
+                        checked={state.ticked.includes(line.id)}
+                        onChange={() => act((s) => toggleTick(s, line.id))}
+                        className="h-4 w-4 cursor-pointer rounded border-line-strong"
+                      />
+                    </label>
                   ) : (
-                    <span />
+                    <span className={css.tick} />
                   )}
-                  <span className="flex items-center gap-0.5">
+                  <span className={`${css.order} ${css.foot} flex items-center`}>
                     <span
                       draggable={!isDraft}
                       onDragStart={() => setDrag({ id: line.id, over: line.id })}
                       onDragEnd={() => setDrag(null)}
-                      className={`flex h-7 w-5 items-center justify-center text-ink-faint ${isDraft ? "opacity-30" : "cursor-grab"}`}
+                      className={`${css.grip} flex h-8 w-4 items-center justify-center text-ink-faint ${isDraft ? "opacity-30" : "cursor-grab"}`}
                       aria-label={ar ? "اسحب عشان تغيّر الترتيب" : "Drag to reorder"}
                     >
                       <GripVertical size={14} aria-hidden />
@@ -447,7 +491,7 @@ export default function PlanSheet({
                       aria-label={ar ? "لفوق" : "Move up"}
                       disabled={isDraft || firstVisible}
                       onClick={() => act((s) => moveUpDown(s, line.id, -1))}
-                      className="flex h-7 w-6 items-center justify-center rounded-md text-ink-body hover:bg-surface-muted disabled:opacity-30"
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-ink-body hover:bg-surface-muted disabled:opacity-30"
                     >
                       <ArrowUp size={13} aria-hidden />
                     </button>
@@ -456,203 +500,234 @@ export default function PlanSheet({
                       aria-label={ar ? "لتحت" : "Move down"}
                       disabled={isDraft || lastVisible}
                       onClick={() => act((s) => moveUpDown(s, line.id, 1))}
-                      className="flex h-7 w-6 items-center justify-center rounded-md text-ink-body hover:bg-surface-muted disabled:opacity-30"
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-ink-body hover:bg-surface-muted disabled:opacity-30"
                     >
                       <ArrowDown size={13} aria-hidden />
                     </button>
                   </span>
-                  <span className="text-[12px] font-bold tabular-nums text-ink-muted">{pos >= 0 ? pos + 1 : "·"}</span>
+                  <span className={`${css.num} text-[12px] font-bold tabular-nums text-ink-muted`}>{pos >= 0 ? pos + 1 : "·"}</span>
 
                   {/* Cancel · Start (prototype order), then the treatment. */}
-                  {p && jobs && canDo("cancel", p, line) && allowed("cancel", p) ? (
-                    <button
-                      type="button"
-                      aria-label={ar ? "إلغاء العلاج ده" : "Cancel this treatment"}
-                      title={gateTip || (ar ? "إلغاء العلاج ده" : "Cancel this treatment")}
-                      disabled={off}
-                      onClick={() => jobs.run("cancel", [line.id])}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-40"
-                    >
-                      <Ban size={14} aria-hidden />
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  {p && jobs && !cancelled && (next.kind === "complete" || canDo("start", p, line)) && allowed(next.kind === "complete" ? "complete" : "start", p) ? (
-                    <button
-                      type="button"
-                      disabled={off}
-                      title={
-                        gateTip ||
-                        (next.kind === "complete"
-                          ? ar ? "علّم الزيارة دي خلصت" : "Mark this visit done"
-                          : next.kind === "continue"
-                            ? ar ? `ابدأ زيارة ${next.visit}` : `Start visit ${next.visit}`
-                            : ar ? "ابدأ: يتحسب ويتضاف للملاحظات الإكلينيكية" : "Start: charge it and add it to Clinical notes")
-                      }
-                      onClick={() => jobs.run(next.kind === "complete" ? "complete" : "start", [line.id])}
-                      className={`h-8 rounded-lg px-2 text-[12px] font-bold disabled:opacity-40 ${
-                        next.kind === "complete" ? "bg-ok text-white hover:opacity-90" : "border border-ink-slab bg-surface text-ink hover:bg-surface-subtle"
-                      }`}
-                    >
-                      {next.kind === "complete" ? (ar ? "خلّص" : "Complete") : next.kind === "continue" ? (ar ? `ابدأ ${next.visit}` : `Start ${next.visit}`) : ar ? "ابدأ" : "Start"}
-                    </button>
-                  ) : p?.state === "done" ? (
-                    <span className="flex items-center gap-1 text-[12px] font-bold text-ok">
-                      <Check size={13} aria-hidden /> {ar ? "خلص" : "Done"}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-
-                  <LinePicker
-                    value={line.serviceName ? (ar && svc?.nameAr) || line.serviceName : ""}
-                    empty={ar ? "اختار علاج…" : "Choose a treatment…"}
-                    open={isOpen(line.id, "tx")}
-                    onToggle={() => toggle(line.id, "tx")}
-                    options={txOpts}
-                    onPick={(key) => {
-                      const s2 = services.find((s) => String(s.id) === key);
-                      if (s2) act((s) => pickService(s, line.id, s2, ctx));
-                    }}
-                    searchPlaceholder={ar ? "دوّر على علاج" : "Search treatments"}
-                    ariaLabel={ar ? "العلاج" : "Treatment"}
-                    noMatch={ar ? "مفيش علاج بالاسم ده" : "No treatment by that name"}
-                    wide
-                    locked={locked || cancelled}
-                  />
-                  <span className="min-w-0" title={locked ? lockTip : undefined}>
-                    <LinePicker
-                      locked={locked || cancelled}
-                      value={line.teeth.length ? teethText(line.teeth) : line.serviceId ? (ar ? "الفم كله" : "Full mouth") : ""}
-                      empty={ar ? "اختار أسنان" : "Pick teeth"}
-                      open={isOpen(line.id, "th")}
-                      onToggle={() => toggle(line.id, "th")}
-                      options={thOpts}
-                      keepOpen
-                      onPick={(key) => act((s) => toggleLineTooth(s, line.id, key === "mouth" ? "mouth" : Number(key), ctx))}
-                      searchPlaceholder={ar ? "مثلاً UR6 أو 16" : "Search: UR6 or 16"}
-                      ariaLabel={ar ? "الأسنان" : "Teeth"}
-                      noMatch={ar ? "مفيش سنة كده" : "No such tooth"}
-                      footer={
-                        <button type="button" onClick={close} className="h-8 w-full rounded-lg bg-ink-slab text-[12.5px] font-bold text-white">
-                          {ar ? "تمام" : "Done"}
-                        </button>
-                      }
-                    />
-                    {per && (
-                      <span className="mt-1 flex items-center gap-1" title={ar ? "كام سنة في الزيارة" : "Teeth per visit"}>
-                        {[1, 2, 3, 4].map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => upd(line.id, { perVisit: n })}
-                            className={`h-6 w-6 rounded-md border text-[11px] font-bold ${
-                              line.perVisit === n ? "border-ink-slab bg-ink-slab text-white" : "border-line bg-surface text-ink"
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                        <span className="text-[10.5px] font-medium text-ink-muted">{ar ? "/زيارة" : "/visit"}</span>
+                  <div className={`${css.cancel} ${css.foot}`}>
+                    {p && jobs && canDo("cancel", p, line) && allowed("cancel", p) ? (
+                      <button
+                        type="button"
+                        aria-label={ar ? "إلغاء العلاج ده" : "Cancel this treatment"}
+                        title={gateTip || (ar ? "إلغاء العلاج ده" : "Cancel this treatment")}
+                        disabled={off}
+                        onClick={() => jobs.run("cancel", [line.id])}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-40"
+                      >
+                        <Ban size={14} aria-hidden />
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className={`${css.act} ${css.foot}`}>
+                    {p && jobs && !cancelled && (next.kind === "complete" || canDo("start", p, line)) && allowed(next.kind === "complete" ? "complete" : "start", p) ? (
+                      <button
+                        type="button"
+                        disabled={off}
+                        title={
+                          gateTip ||
+                          (next.kind === "complete"
+                            ? ar ? "علّم الزيارة دي خلصت" : "Mark this visit done"
+                            : next.kind === "continue"
+                              ? ar ? `ابدأ زيارة ${next.visit}` : `Start visit ${next.visit}`
+                              : ar ? "ابدأ: يتحسب ويتضاف للملاحظات الإكلينيكية" : "Start: charge it and add it to Clinical notes")
+                        }
+                        onClick={() => jobs.run(next.kind === "complete" ? "complete" : "start", [line.id])}
+                        className={`h-8 rounded-lg px-2 text-[12px] font-bold disabled:opacity-40 ${
+                          next.kind === "complete" ? "bg-ok text-white hover:opacity-90" : "border border-ink-slab bg-surface text-ink hover:bg-surface-subtle"
+                        }`}
+                      >
+                        {next.kind === "complete" ? (ar ? "خلّص" : "Complete") : next.kind === "continue" ? (ar ? `ابدأ ${next.visit}` : `Start ${next.visit}`) : ar ? "ابدأ" : "Start"}
+                      </button>
+                    ) : p?.state === "done" ? (
+                      <span className="flex items-center gap-1 text-[12px] font-bold text-ok">
+                        <Check size={13} aria-hidden /> {ar ? "خلص" : "Done"}
                       </span>
-                    )}
-                  </span>
-                  <LinePicker
-                    value={ar ? (line.visits === 1 ? "زيارة" : `${line.visits} زيارات`) : line.visits === 1 ? "1 visit" : `${line.visits} visits`}
-                    open={isOpen(line.id, "vi")}
-                    onToggle={() => toggle(line.id, "vi")}
-                    options={viOpts}
-                    onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { visits: Number(key) }, ctx), ctx))}
-                    searchPlaceholder={ar ? "دوّر" : "Search"}
-                    ariaLabel={ar ? "الزيارات" : "Visits"}
-                    noMatch="—"
-                  />
-                  <LinePicker
-                    value={line.waitDays ? waitWord(line.waitDays) : "—"}
-                    open={isOpen(line.id, "wa")}
-                    onToggle={() => toggle(line.id, "wa")}
-                    options={waOpts}
-                    onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { waitDays: Number(key) }, ctx), ctx))}
-                    searchPlaceholder={ar ? "دوّر" : "Search"}
-                    ariaLabel={ar ? "استنى بعدها" : "Wait after"}
-                    noMatch="—"
-                  />
-                  <NumberCell
-                    numeric
-                    ariaLabel={ar ? "دقايق الزيارة" : "Minutes per visit"}
-                    value={line.minutes}
-                    onCommit={(n) => upd(line.id, { minutes: Math.min(600, Math.round(n)) })}
-                    className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
-                  />
-                  <LinePicker
-                    locked={locked || cancelled}
-                    value={dentistName(line.dentistId)}
-                    open={isOpen(line.id, "dr")}
-                    onToggle={() => toggle(line.id, "dr")}
-                    options={drOpts}
-                    onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { dentistId: key }, ctx), ctx))}
-                    searchPlaceholder={ar ? "دوّر على دكتور" : "Search dentists"}
-                    ariaLabel={ar ? "الدكتور" : "Dentist"}
-                    noMatch={ar ? "مفيش دكتور بالاسم ده" : "No dentist by that name"}
-                  />
-                  <LinePicker
-                    locked={locked || cancelled}
-                    value={payerName(line.payerId)}
-                    open={isOpen(line.id, "pa")}
-                    onToggle={() => toggle(line.id, "pa")}
-                    options={paOpts}
-                    onPick={(key) =>
-                      act((s) => {
-                        const payerId = key === "private" ? "" : key;
-                        const priceNow = svc ? resolveListPrice(svc, ctx.listForPayer(payerId)) : line.unitPrice;
-                        return closeDropdown(updateLine(s, line.id, { payerId, unitPrice: priceNow }, ctx), ctx);
-                      })
-                    }
-                    searchPlaceholder={ar ? "دوّر" : "Search"}
-                    ariaLabel={ar ? "مين يدفع" : "Who pays"}
-                    noMatch="—"
-                    align="end"
-                  />
-                  <NumberCell
-                    disabled={locked || cancelled}
-                    ariaLabel={ar ? "السعر" : "Price"}
-                    value={line.unitPrice}
-                    onCommit={(n) => upd(line.id, { unitPrice: n })}
-                    className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
-                  />
-                  <span className="flex items-center gap-1">
-                    <NumberCell
-                      disabled={locked || cancelled}
-                      blankZero
-                      ariaLabel={ar ? "خصم" : "Discount"}
-                      value={line.discount.value}
-                      onCommit={(n) => upd(line.id, { discount: { value: n, mode: line.discount.mode } })}
-                      className="h-9 w-full min-w-0 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+                    ) : null}
+                  </div>
+
+                  <div className={css.tx}>
+                    <LinePicker
+                      value={line.serviceName ? (ar && svc?.nameAr) || line.serviceName : ""}
+                      empty={ar ? "اختار علاج…" : "Choose a treatment…"}
+                      open={isOpen(line.id, "tx")}
+                      onToggle={() => toggle(line.id, "tx")}
+                      options={txOpts}
+                      onPick={(key) => {
+                        const s2 = services.find((s) => String(s.id) === key);
+                        if (s2) act((s) => pickService(s, line.id, s2, ctx));
+                      }}
+                      searchPlaceholder={ar ? "دوّر على علاج" : "Search treatments"}
+                      ariaLabel={ar ? "العلاج" : "Treatment"}
+                      noMatch={ar ? "مفيش علاج بالاسم ده" : "No treatment by that name"}
+                      wide
+                      locked={locked || cancelled}
                     />
-                    <span className="flex overflow-hidden rounded-lg border border-line">
-                      {(["pct", "amount"] as const).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
+                  </div>
+                  {/* Teeth … Total: one cell each; on a narrow sheet they are a labelled grid of their own. */}
+                  <div className={css.fields}>
+                    <div className={`${css.cell} ${css.teeth}`} title={locked ? lockTip : undefined}>
+                      <span className={lbl}>{H.teeth}</span>
+                      <LinePicker
+                        locked={locked || cancelled}
+                        value={line.teeth.length ? teethText(line.teeth) : line.serviceId ? (ar ? "الفم كله" : "Full mouth") : ""}
+                        empty={ar ? "اختار أسنان" : "Pick teeth"}
+                        open={isOpen(line.id, "th")}
+                        onToggle={() => toggle(line.id, "th")}
+                        options={thOpts}
+                        keepOpen
+                        onPick={(key) => act((s) => toggleLineTooth(s, line.id, key === "mouth" ? "mouth" : Number(key), ctx))}
+                        searchPlaceholder={ar ? "مثلاً UR6 أو 16" : "Search: UR6 or 16"}
+                        ariaLabel={ar ? "الأسنان" : "Teeth"}
+                        noMatch={ar ? "مفيش سنة كده" : "No such tooth"}
+                        footer={
+                          <button type="button" onClick={close} className="h-8 w-full rounded-lg bg-ink-slab text-[12.5px] font-bold text-white">
+                            {ar ? "تمام" : "Done"}
+                          </button>
+                        }
+                      />
+                      {per && (
+                        <span className="mt-1 flex items-center gap-1" title={ar ? "كام سنة في الزيارة" : "Teeth per visit"}>
+                          {[1, 2, 3, 4].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => upd(line.id, { perVisit: n })}
+                              className={`h-6 w-6 rounded-md border text-[11px] font-bold ${
+                                line.perVisit === n ? "border-ink-slab bg-ink-slab text-white" : "border-line bg-surface text-ink"
+                              }`}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                          <span className="text-[10.5px] font-medium text-ink-muted">{ar ? "/زيارة" : "/visit"}</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className={`${css.cell} ${css.dr}`}>
+                      <span className={lbl}>{H.dr}</span>
+                      <LinePicker
+                        locked={locked || cancelled}
+                        value={dentistName(line.dentistId)}
+                        open={isOpen(line.id, "dr")}
+                        onToggle={() => toggle(line.id, "dr")}
+                        options={drOpts}
+                        onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { dentistId: key }, ctx), ctx))}
+                        searchPlaceholder={ar ? "دوّر على دكتور" : "Search dentists"}
+                        ariaLabel={ar ? "الدكتور" : "Dentist"}
+                        noMatch={ar ? "مفيش دكتور بالاسم ده" : "No dentist by that name"}
+                      />
+                    </div>
+                    {/* Line 2 on a laptop: visits, wait, minutes, who pays. */}
+                    <div className={css.extra}>
+                      <div className={`${css.cell} ${css.visits}`}>
+                        <span className={lbl2}>{H.visits}</span>
+                        <LinePicker
+                          value={ar ? (line.visits === 1 ? "زيارة" : `${line.visits} زيارات`) : line.visits === 1 ? "1 visit" : `${line.visits} visits`}
+                          open={isOpen(line.id, "vi")}
+                          onToggle={() => toggle(line.id, "vi")}
+                          options={viOpts}
+                          onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { visits: Number(key) }, ctx), ctx))}
+                          searchPlaceholder={ar ? "دوّر" : "Search"}
+                          ariaLabel={ar ? "الزيارات" : "Visits"}
+                          noMatch="—"
+                        />
+                      </div>
+                      <div className={`${css.cell} ${css.wait}`}>
+                        <span className={lbl2}>{H.wait}</span>
+                        <LinePicker
+                          value={line.waitDays ? waitWord(line.waitDays) : "—"}
+                          open={isOpen(line.id, "wa")}
+                          onToggle={() => toggle(line.id, "wa")}
+                          options={waOpts}
+                          onPick={(key) => act((s) => closeDropdown(updateLine(s, line.id, { waitDays: Number(key) }, ctx), ctx))}
+                          searchPlaceholder={ar ? "دوّر" : "Search"}
+                          ariaLabel={ar ? "استنى بعدها" : "Wait after"}
+                          noMatch="—"
+                        />
+                      </div>
+                      <div className={`${css.cell} ${css.min}`}>
+                        <span className={lbl2}>{H.min}</span>
+                        <NumberCell
+                          numeric
+                          ariaLabel={ar ? "دقايق الزيارة" : "Minutes per visit"}
+                          value={line.minutes}
+                          onCommit={(n) => upd(line.id, { minutes: Math.min(600, Math.round(n)) })}
+                          className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+                        />
+                      </div>
+                      <div className={`${css.cell} ${css.pay}`}>
+                        <span className={lbl2}>{H.pay}</span>
+                        <LinePicker
+                          locked={locked || cancelled}
+                          value={payerName(line.payerId)}
+                          open={isOpen(line.id, "pa")}
+                          onToggle={() => toggle(line.id, "pa")}
+                          options={paOpts}
+                          onPick={(key) =>
+                            act((s) => {
+                              const payerId = key === "private" ? "" : key;
+                              const priceNow = svc ? resolveListPrice(svc, ctx.listForPayer(payerId)) : line.unitPrice;
+                              return closeDropdown(updateLine(s, line.id, { payerId, unitPrice: priceNow }, ctx), ctx);
+                            })
+                          }
+                          searchPlaceholder={ar ? "دوّر" : "Search"}
+                          ariaLabel={ar ? "مين يدفع" : "Who pays"}
+                          noMatch="—"
+                          align="end"
+                        />
+                      </div>
+                    </div>
+                    <div className={`${css.cell} ${css.price}`}>
+                      <span className={lbl}>{H.price}</span>
+                      <NumberCell
+                        disabled={locked || cancelled}
+                        ariaLabel={ar ? "السعر" : "Price"}
+                        value={line.unitPrice}
+                        onCommit={(n) => upd(line.id, { unitPrice: n })}
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+                      />
+                    </div>
+                    <div className={`${css.cell} ${css.disc}`}>
+                      <span className={lbl}>{H.disc}</span>
+                      <span className="flex items-center gap-1">
+                        <NumberCell
                           disabled={locked || cancelled}
-                          onClick={() => upd(line.id, { discount: { value: line.discount.value, mode: m } })}
-                          className={`h-9 px-1.5 text-[11px] font-bold ${line.discount.mode === m ? "bg-ink-slab text-white" : "bg-surface text-ink-body"}`}
-                        >
-                          {m === "pct" ? "%" : currencyLabel}
-                        </button>
-                      ))}
-                    </span>
-                  </span>
-                  <span className="text-end tabular-nums" title={locked ? lockTip : undefined}>
-                    <span className={`block text-[13.5px] font-black ${cancelled ? "text-ink-faint line-through" : "text-ink"}`}>{fmt(net)}</span>
-                    {net !== gross && <span className="block text-[11px] font-medium text-ink-faint line-through">{fmt(gross)}</span>}
-                  </span>
+                          blankZero
+                          ariaLabel={ar ? "خصم" : "Discount"}
+                          value={line.discount.value}
+                          onCommit={(n) => upd(line.id, { discount: { value: n, mode: line.discount.mode } })}
+                          className="h-9 w-full min-w-0 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
+                        />
+                        <span className="flex shrink-0 overflow-hidden rounded-lg border border-line">
+                          {(["pct", "amount"] as const).map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              disabled={locked || cancelled}
+                              onClick={() => upd(line.id, { discount: { value: line.discount.value, mode: m } })}
+                              className={`h-9 px-1.5 text-[11px] font-bold ${line.discount.mode === m ? "bg-ink-slab text-white" : "bg-surface text-ink-body"}`}
+                            >
+                              {m === "pct" ? "%" : currencyLabel}
+                            </button>
+                          ))}
+                        </span>
+                      </span>
+                    </div>
+                    <div className={`${css.cell} ${css.total} tabular-nums`} title={locked ? lockTip : undefined}>
+                      <span className={lbl}>{H.total}</span>
+                      <span className={`block text-[13.5px] font-black ${cancelled ? "text-ink-faint line-through" : "text-ink"}`}>{fmt(net)}</span>
+                      {net !== gross && <span className="block text-[11px] font-medium text-ink-faint line-through">{fmt(gross)}</span>}
+                    </div>
+                  </div>
                   {/* Bill → "Paid" once the job's charge is settled. Only after it is charged. */}
-                  <span className="flex justify-center">
+                  <span className={`${css.bill} ${css.foot} flex justify-center`}>
                     {p && jobs && allowed("bill", p) && !cancelled && (
                       p.insurerPays ? (
-                        <span className="flex h-7 items-center rounded-full bg-surface-muted px-2.5 text-[12px] font-bold text-ink-body">{say(PLAN_JOB_WORDS.insurerPays, lang)}</span>
+                        <span className="flex min-h-7 items-center rounded-full bg-surface-muted px-2.5 py-0.5 text-center text-[12px] font-bold leading-tight text-ink-body">{say(PLAN_JOB_WORDS.insurerPays, lang)}</span>
                       ) : p.patientChargeRowIds.length > 0 && p.balance <= 0 ? (
                         <span className="flex h-7 items-center gap-1 rounded-full bg-ok-tint px-2.5 text-[12px] font-bold text-ok">
                           <Check size={12} aria-hidden /> {ar ? "اتدفع" : "Paid"}
@@ -681,7 +756,7 @@ export default function PlanSheet({
                     disabled={locked}
                     title={locked ? lockTip : undefined}
                     onClick={() => act((s) => ({ ...deleteTicked({ ...s, ticked: [line.id] }), ticked: s.ticked.filter((x) => x !== line.id) }))}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-30 disabled:hover:bg-transparent"
+                    className={`${css.del} ${css.foot} flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-30 disabled:hover:bg-transparent`}
                   >
                     <X size={15} aria-hidden />
                   </button>
@@ -689,7 +764,7 @@ export default function PlanSheet({
 
                 {/* The visits of this treatment. */}
                 {isLiveLine(line) && (
-                  <div className="ps-[150px] pe-4 pb-2.5">
+                  <div className={css.strip}>
                     {p && jobs && (
                       <p
                         className={`pb-1 text-[12px] font-bold ${
@@ -789,7 +864,7 @@ export default function PlanSheet({
         <span className="text-[12.5px] font-medium text-ink-muted">
           {ar ? "قبل خصم الخطة" : "Before plan discount"} <b className="ms-1 font-black tabular-nums text-ink">{fmt(totals.sub)}</b>
         </span>
-        <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-muted">
+        <span className="flex flex-wrap items-center justify-end gap-1.5 text-[12.5px] font-medium text-ink-muted">
           {ar ? "خصم على الخطة كلها" : "Discount on the whole plan"}
           <NumberCell
             blankZero
@@ -798,7 +873,7 @@ export default function PlanSheet({
             onCommit={(n) => onPlanDiscount(n, state.plan.planDiscount.mode)}
             className="h-8 w-20 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
           />
-          <span className="flex overflow-hidden rounded-lg border border-line">
+          <span className="flex shrink-0 overflow-hidden rounded-lg border border-line">
             {(["pct", "amount"] as const).map((m) => (
               <button
                 key={m}
