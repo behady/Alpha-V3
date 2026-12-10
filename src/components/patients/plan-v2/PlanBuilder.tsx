@@ -743,7 +743,7 @@ export default function PlanBuilder({
   const savedTip = saved ? undefined : ar ? "احفظ الأول" : "Save first";
   // Built when the button is pressed, from the option on screen.
   const viewed = () => printCopy(st.plan, option.id, services, openDoc?.data.status);
-  const btn = "flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-[13px] font-bold text-ink-body transition-colors hover:bg-surface-subtle disabled:opacity-40";
+  const btn = "flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-[13px] font-bold text-ink-body transition-colors hover:bg-surface-subtle disabled:opacity-40 sm:px-3.5";
 
   return (
     <div className="space-y-4" dir={isRTL ? "rtl" : "ltr"}>
@@ -762,14 +762,15 @@ export default function PlanBuilder({
         lang={lang}
       />
 
-      {/* The open plan: name, status, the plan's dentist, and the plan's buttons. */}
+      {/* The open plan: name, status, the plan's dentist, and the plan's buttons. On a phone: the
+          name on its own line, status + dentist on one, the output buttons on one, then Save. */}
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
         <input
           value={st.plan.title}
           onChange={(e) => act((s) => setPlan(s, { title: e.target.value }))}
           placeholder={ar ? "اسم الخطة (مثلاً: زرعة للسنة الناقصة)" : "Plan name (e.g. Implant for the missing tooth)"}
           aria-label={ar ? "اسم الخطة" : "Plan name"}
-          className="min-w-[220px] flex-1 border-b-[1.5px] border-dashed border-line-strong bg-transparent px-1 py-1 text-[17px] font-black text-ink outline-none placeholder:text-ink-faint focus:border-ink-slab"
+          className="min-w-0 flex-1 basis-full border-b-[1.5px] sm:min-w-[220px] sm:basis-auto border-dashed border-line-strong bg-transparent px-1 py-1 text-[17px] font-black text-ink outline-none placeholder:text-ink-faint focus:border-ink-slab"
         />
         <select
           value={st.plan.planStatus}
@@ -804,27 +805,29 @@ export default function PlanBuilder({
             <option value={st.plan.dentistId}>{st.plan.dentistName || st.plan.dentistId}</option>
           )}
         </select>
-        <span className="flex-1" />
-        {saved && pdfLangToggle(openId as string)}
-        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPrint(openId as string, viewed())}>
-          {busy && busyAction === "print" ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} aria-hidden />} {ar ? "طباعة" : "Print"}
-        </button>
-        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPdf(openId as string, viewed())}>
-          {busy && busyAction === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} aria-hidden />} PDF
-        </button>
-        {canSendPdf && (
-          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onWhatsApp(openId as string, viewed())}>
-            {busy && busyAction === "whatsapp" ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} className="text-ok" aria-hidden />} WhatsApp
+        <span className="hidden flex-1 sm:block" />
+        <span className="flex basis-full flex-wrap items-center gap-2 sm:basis-auto sm:gap-3">
+          {saved && pdfLangToggle(openId as string)}
+          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPrint(openId as string, viewed())}>
+            {busy && busyAction === "print" ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} aria-hidden />} {ar ? "طباعة" : "Print"}
           </button>
-        )}
-        <button type="button" onClick={remove} className={`${btn} hover:border-danger/40 hover:text-danger`}>
-          <Trash2 size={14} aria-hidden /> {ar ? "حذف" : "Delete"}
-        </button>
+          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPdf(openId as string, viewed())}>
+            {busy && busyAction === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} aria-hidden />} PDF
+          </button>
+          {canSendPdf && (
+            <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onWhatsApp(openId as string, viewed())}>
+              {busy && busyAction === "whatsapp" ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} className="text-ok" aria-hidden />} WhatsApp
+            </button>
+          )}
+          <button type="button" onClick={remove} className={`${btn} hover:border-danger/40 hover:text-danger`}>
+            <Trash2 size={14} aria-hidden /> {ar ? "حذف" : "Delete"}
+          </button>
+        </span>
         <button
           type="button"
           onClick={save}
           disabled={saving || (!st.dirty && openId !== NEW_ID)}
-          className="flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-[14px] font-bold text-ink-on-accent shadow-sm transition-colors hover:bg-accent-strong disabled:opacity-50"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[14px] font-bold text-ink-on-accent shadow-sm transition-colors hover:bg-accent-strong disabled:opacity-50 sm:h-10 sm:w-auto"
         >
           {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden />}
           {st.dirty || openId === NEW_ID ? (ar ? "احفظ الخطة" : "Save plan") : ar ? "محفوظة" : "Saved"}
