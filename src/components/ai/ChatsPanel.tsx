@@ -1110,10 +1110,7 @@ function Thread({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.ok === false) {
-        const serverText = typeof data?.error === "string" ? data.error.trim() : "";
-        // The server's words only when they are in the reader's language; else today's text.
-        const fits = !!serverText && /[\u0600-\u06FF]/.test(serverText) === isAr;
-        showToast(fits ? serverText : isAr ? "حصل خطأ" : "Could not update", "error");
+        showToast(isAr ? "حصل خطأ" : "Could not update", "error");
       }
     } catch (e) {
       console.error("Bot toggle failed:", e);
