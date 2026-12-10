@@ -15,6 +15,8 @@ import { RECEIPT_SETTINGS_DOC, formatReceiptNumber, normalizeReceiptSettings, re
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import { applyProcedureSync, readProcedurePayments, stampPaymentsDentist, type PaymentRowLite } from "@/lib/server/ledgerSync";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
+import { addHistoryToBatch, writeHistory } from "@/lib/server/history";
+import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { restampStaffSettlementsFor } from "@/lib/server/staffSettlementSync";
 import { afterLedgerCreate } from "@/lib/alerts/moneyAlerts";
 import { placeNewRow, readCloseDaySettings } from "@/lib/dayCloseServer";
@@ -890,6 +892,30 @@ export async function POST(req: Request) {
         if (Object.keys(learned).length) {
           tx.set(wordingRef, { [format]: stripUndefined(learned), ...stamp }, { merge: true });
         }
+        // The clinic's history, committed with the approval (its charges are recorded by the
+        // ledger audit as each is written).
+        addHistoryToBatch(tx, {
+          clinicId,
+          kind: "change",
+          action: "create",
+          area: "insurance_approval",
+          collection: CLAIMS_COLLECTION,
+          docId: claimId,
+          patientId: patientRef.id,
+          patientName: typeof claim.patientName === "string" ? claim.patientName : null,
+          label: claim.approvalNumber ? String(claim.approvalNumber) : null,
+          by: { uid: authz.uid, name: authz.name, role: authz.role },
+          via: "insurance/claims:create",
+          source: "server",
+          changes: [
+            { field: "status", from: null, to: claim.status ?? null },
+            { field: "payerId", from: null, to: payerId },
+            { field: "approvalDate", from: null, to: claim.approvalDate ?? null },
+            { field: "lines", from: null, to: Array.isArray(claim.lines) ? claim.lines.length : null },
+            { field: "approved", from: null, to: claim.totals?.approved ?? null },
+            ...(existingId ? [] : [{ field: "newPatientFile", from: null, to: true }]),
+          ],
+        });
         return { kind: "saved", charges };
       });
     } catch (err) {
@@ -1112,7 +1138,52 @@ async function applyShareDiscount(args: { clinicId: string; claimId: string; led
   return NextResponse.json({ ok: true, amount });
 }
 
+/**
+ * Every edit to an approval, one history row (record everything): the approval as it stood before
+ * and after, diffed field by field. One place for every kind of PATCH (status, lines, line state,
+ * dates, dentists, teeth, delete/restore a service, share discount, sheet month, collect share,
+ * insurer paid, patient), so a new kind cannot be forgotten. "treated -> approved" is the
+ * "not treated" press that removes the approval's treatments; those rows are recorded by the
+ * ledger audit. Written after the edit is saved and only when it succeeded; never fails it.
+ */
 export async function PATCH(req: Request) {
+  const probe = await req.clone().json().catch(() => null);
+  const clinicId = segment(probe?.clinicId);
+  const claimId = segment(probe?.claimId);
+  const ref = clinicId && claimId && req.headers.get("authorization") ? adminClinicDoc(clinicId, CLAIMS_COLLECTION, claimId) : null;
+  const before = ref ? await ref.get().then((s) => s.data() ?? null).catch(() => null) : null;
+  const res = await patchClaim(req);
+  if (ref && before && res.status === 200) {
+    try {
+      const [after, who] = await Promise.all([ref.get().then((s) => s.data() ?? null), requireStaffUser(req, clinicId)]);
+      if (after && who.ok) {
+        const number = typeof after.approvalNumber === "string" ? after.approvalNumber : "";
+        await writeHistory({
+          clinicId,
+          kind: "change",
+          action: "update",
+          area: "insurance_approval",
+          collection: CLAIMS_COLLECTION,
+          docId: claimId,
+          patientId: typeof after.patientId === "string" ? after.patientId : null,
+          patientName: typeof after.patientName === "string" ? after.patientName : null,
+          label: number ? String(number) : null,
+          by: { uid: who.uid, name: who.name, role: who.isSuperAdmin ? "superadmin" : who.role },
+          via: `insurance/claims:${Object.keys(isRecord(probe?.patch) ? probe.patch : {}).join(",").slice(0, 60) || "patch"}`,
+          source: "server",
+          before,
+          after,
+          wholeDocs: true,
+        });
+      }
+    } catch (error) {
+      reportServerError("insurance/claims: history row not written", error, { clinicId, claimId });
+    }
+  }
+  return res;
+}
+
+async function patchClaim(req: Request): Promise<Response> {
   try {
     // --- body -------------------------------------------------------------------------------
     const body = await req.json().catch(() => ({}));

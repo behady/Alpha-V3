@@ -2,6 +2,7 @@ import { NextResponse, after } from "next/server";
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
+import { actorOf, addHistoryToBatch } from "@/lib/server/history";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { holdsPermission } from "@/lib/permissions";
@@ -99,6 +100,13 @@ export async function POST(request: Request) {
       const result = applyLineChange(appointment, change);
       if (!result.ok) return { ...result, appointment };
       tx.update(ref, { ...noteFields(result.lines), noteLinesUpdatedAt: FieldValue.serverTimestamp() });
+      addHistoryToBatch(tx, {
+        clinicId, kind: "change", action: action === "add" ? "create" : action === "edit" ? "update" : "delete",
+        area: "appointment_note", collection: "appointments", docId: appointmentId,
+        patientId: str(appointment.patientId) || null, patientName: str(appointment.patientName) || null,
+        by: actorOf(staff), via: `appointments/note-lines:${action}`, source: "server",
+        changes: action === "delete" ? [] : [{ field: "note", from: null, to: text ?? null }],
+      });
       return { ...result, appointment };
     });
 

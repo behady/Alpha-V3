@@ -20,6 +20,7 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
 import { reportServerError } from "@/lib/server/reportError";
+import { addHistoryToBatch } from "@/lib/server/history";
 
 export const DISCOUNT_REQUESTS = "discount_requests";
 
@@ -124,6 +125,25 @@ export async function openDiscountRequest(clinicId: string, fields: DiscountRequ
     for (const d of older.docs) tx.update(d.ref, { status: "stale", staleAt: FieldValue.serverTimestamp(), supersededBy: ref.id });
     const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     tx.set(ref, { ...clean, status: "pending", requestedAt: FieldValue.serverTimestamp() });
+    addHistoryToBatch(tx, {
+      clinicId,
+      kind: "change",
+      action: "create",
+      area: "discount_request",
+      collection: DISCOUNT_REQUESTS,
+      docId: ref.id,
+      patientId: fields.patientId,
+      patientName: fields.patientName,
+      label: fields.description,
+      by: { uid: fields.requestedByUid, name: fields.requestedByName, role: fields.requestedByRole },
+      via: "discount-request",
+      source: "server",
+      changes: [
+        { field: "discount", from: null, to: describeAskedDiscount(fields.discount) },
+        { field: "reason", from: null, to: fields.discount.reason },
+        { field: "limit", from: null, to: fields.limit },
+      ],
+    });
   });
 
   later(() =>

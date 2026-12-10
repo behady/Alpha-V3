@@ -25,6 +25,7 @@
  *    Dentist Performance. A person's own profile is the worst place for that.
  */
 
+import { signalLater } from "@/lib/historySignalLater";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -563,6 +564,7 @@ function TeamPage() {
           import("@/lib/attendanceSheetXlsx"),
         ]);
         const wb = attendanceWorkbook({ people, start: range.start, end: range.end, isAr, team, timeZone: "Africa/Cairo" });
+        signalLater({ kind: "export", action: "attendance_xlsx", label: attendanceFileName(team ? "team" : people[0].name, range.start, range.end) });
         XLSX.writeFile(wb, attendanceFileName(team ? "team" : people[0].name, range.start, range.end), { compression: true });
       } catch (err) {
         console.error("Attendance export failed:", err);
@@ -774,6 +776,7 @@ function TeamPage() {
         insurance: insuranceWork.get(profileStaff.id) ?? NO_INSURANCE_WORK,
         isAr,
       });
+      signalLater({ kind: "export", action: "team_xlsx", label: commissionFileName(profileStaff.name, range.start, range.end) });
       XLSX.writeFile(wb, commissionFileName(profileStaff.name, range.start, range.end), { compression: true });
     } catch (err) {
       console.error("Commission export failed:", err);

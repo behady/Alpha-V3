@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { Fragment, useMemo, useRef, useState } from "react";
 import {
   Tooltip, ResponsiveContainer,
@@ -324,6 +325,7 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "report_pdf", label: "Clinic report" });
       a.download = `Clinic_Report_${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();

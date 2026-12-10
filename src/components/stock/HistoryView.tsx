@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { stockApi } from "@/lib/stock/api";
@@ -92,6 +93,7 @@ export function HistoryView({ ctx }: { ctx: StockCtx }) {
       if (ar) sheet["!views"] = [{ rightToLeft: true }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, sheet, t("Stock history", "سجل المخزون"));
+      signalLater({ kind: "export", action: "stock_xlsx", label: "Stock history" });
       XLSX.writeFile(wb, `stock-history-${localDay(Date.now())}.xlsx`, { compression: true });
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not make the Excel file.", "error");

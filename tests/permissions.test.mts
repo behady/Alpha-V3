@@ -729,6 +729,7 @@ const ALLOWED_INACTIVE = [
   "admin/wapilot-config/route.ts",        // GET: the clinic's gateway settings, read
   "admin/wapilot-config/gateway/route.ts", // GET: gateway status, read
   "finance/recovery/route.ts",            // GET: the unpaid-balances list, read
+  "history/route.ts",                     // GET: the clinic's history (owner/admin), read
   "push/register-token/route.ts",         // POST, but writes only the caller's own users/ doc
                                           // (their phone's push token) — no clinic record
   "tasks/request/route.ts",        // "Ask Alpha for a change" on the Help page. GET reads this

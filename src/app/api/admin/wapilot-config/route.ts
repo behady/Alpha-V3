@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { resolveUserClinicId } from "@/lib/adminClinicDb";
 import { clearWapilotConfigCache } from "@/lib/wapilotConfig";
 import {
@@ -150,6 +151,15 @@ export async function POST(request: Request) {
     // Merged at the nested-field level so other secrets in this document are untouched.
     await ref.set({ [WAPILOT_SECRET_FIELD]: wapilot }, { merge: true });
     clearWapilotConfigCache(clinicId);
+    // That the connection changed, and which instance — never the key itself.
+    await writeHistory({
+      clinicId, kind: "change", action: hadSecret ? "update" : "create", area: "whatsapp_line",
+      label: null, by: actorOf(authz), via: "admin/wapilot-config", source: "server",
+      changes: [
+        { field: "instanceId", from: typeof existing.instanceId === "string" ? existing.instanceId : null, to: instanceId },
+        { field: "keyReplaced", from: null, to: newToken !== existingToken },
+      ],
+    });
 
     return NextResponse.json({
       ok: true,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useHistoryOpen } from "@/lib/useHistoryOpen";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -611,6 +612,7 @@ export default function BookingModal({
   const isLinked = (claimId: string, line: number) => claimLinks.some((l) => l.claimId === claimId && l.claimLine === line);
   const [patientClaims, setPatientClaims] = useState<{ patientId: string; claims: InsuranceClaim[] }>({ patientId: "", claims: [] });
   const claimPatientId = selectedPatient && !isNewPatient ? String(selectedPatient.id) : "";
+  useHistoryOpen("booking", claimPatientId, isOpen);
   useEffect(() => {
     if (!isOpen || !claimPatientId) return;
     // Clinic members may read claims; only the server writes them. A clinic without the insurance

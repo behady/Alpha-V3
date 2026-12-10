@@ -13,6 +13,7 @@
  * sees anything of it.
  */
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { onSnapshot } from "firebase/firestore";
@@ -112,6 +113,7 @@ export default function DailySheetTab({
         branchName,
         isAr: ar,
       });
+      signalLater({ kind: "export", action: "daily_sheet_xlsx", label: dailySheetFileName(start, end) });
       XLSX.writeFile(wb, dailySheetFileName(start, end), { compression: true });
     } catch (err) {
       console.error("Daily sheet export failed:", err);

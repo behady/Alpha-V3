@@ -5,6 +5,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
 import { expandPermissions, sanitizePermissionList } from "@/lib/permissions";
 import { isOwnerRole } from "@/lib/permissions";
+import { actorOf, writeHistory } from "@/lib/server/history";
 
 const ALLOWED_KEYS = new Set(["role", "isDentist", "permissions", "staffId"]);
 
@@ -201,6 +202,38 @@ export async function POST(request: Request) {
         }
       }
     }
+
+    // The clinic's history: what this person could do before, and what they can do now.
+    const beforePermissions = (
+      ((userData.clinicPermissions as Record<string, unknown> | undefined)?.[clinicId] ?? userData.permissions) as unknown
+    );
+    const listOf = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : []);
+    const had = listOf(beforePermissions);
+    const has = patch.permissions !== undefined ? listOf(patch.permissions) : had;
+    const added = has.filter((p) => !had.includes(p)).sort();
+    const removed = had.filter((p) => !has.includes(p)).sort();
+    const changes: Array<{ field: string; from: unknown; to: unknown }> = [];
+    if (patch.role !== undefined) changes.push({ field: "role", from: targetRoles[clinicId] ?? null, to: patch.role });
+    if (patch.isDentist !== undefined) changes.push({ field: "isDentist", from: userData.isDentist === true, to: patch.isDentist });
+    if (added.length || removed.length) {
+      changes.push({ field: "permissions", from: [...had].sort().join(", "), to: [...has].sort().join(", ") });
+      if (added.length) changes.push({ field: "permissionsAdded", from: null, to: added.join(", ") });
+      if (removed.length) changes.push({ field: "permissionsRemoved", from: removed.join(", "), to: null });
+    }
+    if (patch.staffId !== undefined) changes.push({ field: "staffId", from: userData.staffId ?? null, to: patch.staffId });
+    await writeHistory({
+      clinicId,
+      kind: "change",
+      action: "update",
+      area: patch.role !== undefined || added.length || removed.length ? "permissions" : "staff",
+      collection: "users",
+      docId: userDocId,
+      label: String(userData.name || userData.displayName || userData.email || "").trim() || null,
+      by: actorOf(auth),
+      via: "admin/update-user",
+      source: "server",
+      changes,
+    });
 
     return NextResponse.json({ ok: true });
   } catch (error) {

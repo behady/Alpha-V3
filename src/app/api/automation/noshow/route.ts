@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
+import { writeHistory } from "@/lib/server/history";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { clinicNow } from "@/lib/publicBooking";
@@ -88,6 +89,11 @@ async function runForClinic(clinicId: string): Promise<{ results: Result[] }> {
         metaTemplate: { kind: "noshow", params: [clinicName] },
       });
       await d.ref.set({ noShowRecoveryAt: FieldValue.serverTimestamp() }, { merge: true });
+      await writeHistory({
+        clinicId, kind: "change", action: "send", area: "noshow_message", collection: "appointments", docId: d.id,
+        patientId, patientName, by: { uid: "system:noshow", name: "noshow", role: "system" },
+        via: "automation/noshow", source: "server",
+      });
       results.push({ appointmentId: d.id, status: delivery.mode === "auto" ? "sent" : "queued" });
     } catch (e) {
       results.push({ appointmentId: d.id, status: "failed", reason: e instanceof Error ? e.message : "send_failed" });

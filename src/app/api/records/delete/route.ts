@@ -6,6 +6,8 @@ import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { reportServerError } from "@/lib/server/reportError";
 import { recordLedgerAuditBatch } from "@/lib/server/ledgerAudit";
+import { addHistoryToBatch } from "@/lib/server/history";
+import { areaForCollection, ledgerMoney, neutralLabel, patientOfDoc } from "@/lib/history";
 import { cashChangeOnClosedDay, dayClosedRefusal } from "@/lib/dayCloseServer";
 import {
   MAX_ACTION_BYTES,
@@ -355,6 +357,28 @@ export async function POST(request: Request) {
       });
       batch.set(binPayload(entryId), { snapshot });
       batch.delete(row.ref, row.updateTime ? { lastUpdateTime: row.updateTime } : {});
+      // The clinic's history, committed with the delete. Children are counted, not listed; their
+      // money rows are recorded one by one through the ledger audit below.
+      const owner = patientOfDoc(row.item.collection, row.item.documentId, snapshot as Record<string, unknown>);
+      addHistoryToBatch(batch, {
+        clinicId,
+        kind: "change",
+        action: "delete",
+        area: areaForCollection(row.item.collection, snapshot as Record<string, unknown>),
+        collection: row.item.collection,
+        docId: row.item.documentId,
+        patientId: owner.id,
+        patientName: owner.name,
+        label: neutralLabel(row.item.collection, snapshot as Record<string, unknown>),
+        amount: row.item.collection === "ledger" ? ledgerMoney(snapshot as Record<string, unknown>) : null,
+        by: { uid: auth.uid, name: auth.name, role: auth.isSuperAdmin ? "superadmin" : auth.role },
+        via: "records/delete",
+        source: "server",
+        changes: [
+          ...(children.length ? [{ field: "linkedRecords", from: null, to: children.length }] : []),
+          ...(reason ? [{ field: "reason", from: null, to: reason }] : []),
+        ],
+      });
       // The children, binned exactly like the parent and tied to its entry, so Recently Deleted
       // holds all of them and restoring the parent brings them all back.
       const via = row.item.collection === "patients" ? "records/delete:patient" : "records/delete:approval";
@@ -423,6 +447,7 @@ export async function POST(request: Request) {
           before: l.before,
           actor: { uid: auth.uid, name: auth.name, role: auth.role },
           via: l.via,
+          history: false as const,
         })),
       );
     }

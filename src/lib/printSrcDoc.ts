@@ -1,3 +1,5 @@
+import { signalLater } from "@/lib/historySignalLater";
+
 /**
  * Getting a built HTML document (a receipt, a statement) to the printer.
  *
@@ -173,8 +175,14 @@ function printInOwnTab(srcDoc: string): void {
  * Print a self-contained HTML document the right way for this device.
  *
  * @param label  Names the document in console errors ("Receipt", "Lab order").
+ * @param history  What the clinic's history records ("receipt", and the patient). Defaults to "a page".
  */
-export async function printSrcDoc(srcDoc: string, label = "Document"): Promise<void> {
+export async function printSrcDoc(
+  srcDoc: string,
+  label = "Document",
+  history?: { action: string; patientId?: string | null; label?: string | null },
+): Promise<void> {
+  signalLater({ kind: "print", action: history?.action || "page", patientId: history?.patientId ?? null, label: history?.label ?? label });
   if (printsFromOwnTab()) {
     printInOwnTab(srcDoc);
     return;

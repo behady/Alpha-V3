@@ -9,6 +9,7 @@
 
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { historyIds, newHistoryRows, rowProblems } from "./fixtures/historyRows.fixture";
 
 const PROJECT = "demo-call-reminders-route";
 const CLINIC = "C1";
@@ -122,7 +123,11 @@ const input = {
 /* --- create ----------------------------------------------------------------------------------- */
 let firstId = "";
 {
+  const seen = await historyIds(db, CLINIC);
   const { status, json } = await post(DESK, { action: "create", branchId: "b1", ...input });
+  const rows = await newHistoryRows(db, CLINIC, seen);
+  const problems = rowProblems(rows[0], { area: "call_reminder", action: "create", byUid: DESK, label: "سعر التركيبة", patientId: "P1" });
+  check("create: one history row, the desk, the reason, the patient", rows.length === 1 && problems.length === 0, { n: rows.length, problems });
   check("create answers with the new id", status === 200 && typeof json.id === "string", json);
   firstId = json.id;
   const d = (await read(firstId)) || {};
@@ -193,8 +198,12 @@ let firstId = "";
   check("the creator can", own.status === 200 && !(await read(mine)), own.json);
 
   const other = (await post(DESK, { action: "create", ...input })).json.id;
+  const seen = await historyIds(db, CLINIC);
   const byAdmin = await post(ADMIN, { action: "delete", id: other });
   check("an admin can", byAdmin.status === 200 && !(await read(other)), byAdmin.json);
+  const rows = await newHistoryRows(db, CLINIC, seen);
+  const problems = rowProblems(rows[0], { area: "call_reminder", action: "delete", byUid: ADMIN, patientId: "P1" });
+  check("delete: one history row in the admin's name", rows.length === 1 && problems.length === 0, { n: rows.length, problems });
 }
 
 /* --- edit ------------------------------------------------------------------------------------ */

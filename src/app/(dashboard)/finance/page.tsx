@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { localYmd } from "@/lib/clinicDate";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { TrendingUp, TrendingDown, DollarSign, PieChart, Download, Plus, Edit2, Trash2, Loader2, X, Save, CalendarDays, CalendarClock, Users, ChevronLeft, ChevronRight, SlidersHorizontal, ChevronDown, ChevronUp, Wallet, FileText, FileSpreadsheet, ScanLine } from "lucide-react";
@@ -945,6 +946,7 @@ export default function FinancePage() {
         branchName: scopeBranchId ? branches.find((b) => b.id === scopeBranchId)?.name : undefined,
         isAr,
       });
+      signalLater({ kind: "export", action: "finance_sheet_xlsx", label: financeFileName(periodBounds.start, periodBounds.end) });
       XLSX.writeFile(wb, financeFileName(periodBounds.start, periodBounds.end), { compression: true });
     } catch (err) {
       console.error("Finance Excel export failed:", err);
@@ -1164,6 +1166,7 @@ export default function FinancePage() {
         const url = URL.createObjectURL(pdfBlob);
         const a = document.createElement("a");
         a.href = url;
+        signalLater({ kind: "export", action: "finance_pdf", label: fileName });
         a.download = fileName;
         document.body.appendChild(a);
         a.click();

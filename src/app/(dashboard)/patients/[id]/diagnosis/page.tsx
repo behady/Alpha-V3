@@ -1,5 +1,6 @@
 "use client";
 
+import { useHistoryOpen } from "@/lib/useHistoryOpen";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -56,6 +57,7 @@ export default function DiagnosisPage() {
 
   const rawId = (params?.id as string) || "";
   const id = rawId ? decodeURIComponent(rawId) : "";
+  useHistoryOpen("diagnosis", id);
 
   const [patient, setPatient] = useState<any>(null);
   const [loading, setLoading] = useState(true);

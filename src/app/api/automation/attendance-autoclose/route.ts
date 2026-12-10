@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
+import { addHistoryToBatch } from "@/lib/server/history";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { clinicTimeZone } from "@/lib/clinicDate";
@@ -110,6 +111,13 @@ async function runForClinic(clinicId: string, now: Date): Promise<{ closed: numb
         autoClosed: true,
         autoClosedAt: FieldValue.serverTimestamp(),
         autoCloseHours: hours,
+      });
+      addHistoryToBatch(tx, {
+        clinicId, kind: "change", action: "close", area: "attendance", collection: "attendance", docId: doc.id,
+        label: typeof log.userName === "string" && log.userName ? log.userName : null,
+        by: { uid: "system:attendance-autoclose", name: "attendance-autoclose", role: "system" },
+        via: "automation/attendance-autoclose", source: "server",
+        changes: [{ field: "durationMinutes", from: null, to: decision.durationMinutes }],
       });
       return true;
     });

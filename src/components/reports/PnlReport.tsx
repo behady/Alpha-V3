@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { Figure } from "@/components/reports/chartKit";
@@ -80,6 +81,7 @@ export default function PnlReport({ ledger, range, rangeLabel, isAr, data }: Rep
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "report_pdf", label: "Pnl report" });
       a.download = `PnL_${range.start}_${range.end}.pdf`;
       document.body.appendChild(a);
       a.click();

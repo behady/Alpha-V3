@@ -239,7 +239,7 @@ export async function printPatientReceipt(
     ...(ortho ? { ortho: orthoStatementBlock(ortho) } : {}),
   });
 
-  await downloadDentalReceiptPdf(payload, settings);
+  await downloadDentalReceiptPdf(payload, settings, patientId);
   return { ok: true };
 }
 
@@ -303,6 +303,6 @@ export async function printPaymentReceipt(
   const branchId = ctx.branchByRow.get(paymentId);
   const branch = branchId ? ctx.branches.find((b) => b.id === branchId) ?? null : null;
 
-  await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings);
+  await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings, patientId);
   return { ok: true };
 }

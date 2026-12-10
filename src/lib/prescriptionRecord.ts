@@ -1,3 +1,4 @@
+import { signalLater } from "@/lib/historySignalLater";
 import type { PrescriptionPdfPayload, RxItem } from "@/lib/prescriptionPdfHtml";
 import { doctorWithTitle } from "@/lib/rxText";
 
@@ -144,7 +145,8 @@ export function buildPrescriptionPayloadFromRecord(
 }
 
 /** Open PDF in a new tab for printing; falls back to download if pop-up is blocked. */
-export function openPrescriptionPdf(blob: Blob, filename: string) {
+export function openPrescriptionPdf(blob: Blob, filename: string, patientId?: string | null) {
+  signalLater({ kind: "print", action: "prescription", patientId: patientId || null });
   const url = URL.createObjectURL(blob);
   const opened = window.open(url, "_blank");
   if (!opened) {

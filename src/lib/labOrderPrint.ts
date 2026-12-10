@@ -1,3 +1,4 @@
+import { signalLater } from "@/lib/historySignalLater";
 /**
  * Driving the printer for a lab order.
  *
@@ -94,7 +95,8 @@ export async function loadLabOrderClinic(branchName: string): Promise<LabOrderCl
  * disconnected, and firing print() off the await chain so the caller's toast appears as the dialog
  * opens rather than after the user dismisses it.
  */
-async function printSrcDoc(srcDoc: string): Promise<void> {
+async function printSrcDoc(srcDoc: string, patientId?: string | null): Promise<void> {
+  signalLater({ kind: "print", action: "lab_order", patientId: patientId || null });
   const iframe = document.createElement("iframe");
   iframe.style.cssText = "position:absolute;width:0;height:0;border:none;visibility:hidden;";
   document.body.appendChild(iframe);
@@ -167,7 +169,7 @@ export async function printLabOrder(options: {
   });
 
   const srcDoc = buildLabOrderSrcDoc(labCase, clinic, qrDataUrl, logoHtml, language, paper);
-  await printSrcDoc(srcDoc);
+  await printSrcDoc(srcDoc, labCase.patientId);
 }
 
 const qrFor = (code: string) =>

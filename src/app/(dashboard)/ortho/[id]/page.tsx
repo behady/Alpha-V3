@@ -1,5 +1,7 @@
 "use client";
 
+import { useHistoryOpen } from "@/lib/useHistoryOpen";
+import { signalLater } from "@/lib/historySignalLater";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -75,6 +77,7 @@ function IsolatedOrthoWorkspace() {
   const { user } = useAuth();
   const { isAdmin } = useClinic();
   const id = (params?.id as string) || "";
+  useHistoryOpen("ortho_case", id);
 
   const [patientData, setPatientData] = useState<any>(null);
   const [orthoCase, setOrthoCase] = useState<OrthoCase | null>(null);
@@ -455,7 +458,10 @@ function IsolatedOrthoWorkspace() {
                     {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Changes
                   </button>
                   <button
-                    onClick={() => window.print()}
+                    onClick={() => {
+                      signalLater({ kind: "print", action: "ortho_report", patientId: id ? String(id) : null });
+                      window.print();
+                    }}
                     className="flex-1 sm:flex-none bg-surface hover:bg-surface-subtle border border-line text-ink-body px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
                   >
                     <Printer size={16} /> Print File

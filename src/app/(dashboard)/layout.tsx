@@ -18,6 +18,7 @@ import { auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
+import { SIGNED_IN_MARK, sendAppOpenOnce, sendHistorySignal } from "@/lib/historySignal";
 import { getClinicLogo } from "@/lib/clinicLogo";
 import { canAccessNavItem, canShowSettingsNavLink } from "@/lib/navAccess";
 import ReceptionSummonOverlay from "@/components/summon/ReceptionSummonOverlay";
@@ -211,6 +212,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       cancelled = true;
     };
   }, [clinicId]);
+
+  // The clinic's history: a sign-in from the login screen (marked there, sent here once the clinic
+  // is known), and the first app open of the day.
+  const historyUid = user?.uid ?? "";
+  useEffect(() => {
+    if (!historyUid || !clinicId) return;
+    try {
+      if (window.sessionStorage.getItem(SIGNED_IN_MARK) === "1") {
+        window.sessionStorage.removeItem(SIGNED_IN_MARK);
+        sendHistorySignal({ kind: "login", action: "sign_in", clinicId });
+      }
+    } catch {
+      /* private mode: the day's app open below still records the visit */
+    }
+    sendAppOpenOnce(historyUid, clinicId);
+  }, [historyUid, clinicId]);
 
 
 

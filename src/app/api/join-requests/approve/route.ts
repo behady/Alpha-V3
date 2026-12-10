@@ -2,6 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { FieldValue } from "firebase-admin/firestore";
 import { clinicPermissionsPatch, clinicPermissionsSeed, staffIdentityPatch } from "@/lib/server/clinicPermissions";
 import { expandPermissions } from "@/lib/permissions";
@@ -109,6 +110,11 @@ export async function POST(request: Request) {
     }
 
     await reqRef.set({ status: "approved", approvedAt: FieldValue.serverTimestamp() }, { merge: true });
+    await writeHistory({
+      clinicId, kind: "change", action: "approve", area: "join_request", collection: "join_requests", docId: requestId,
+      label: name, by: actorOf(authCheck), via: "join-requests/approve", source: "server",
+      changes: [{ field: "role", from: null, to: role }],
+    });
 
     return NextResponse.json({ ok: true, staffId: staffRef.id, role });
   } catch (error: unknown) {

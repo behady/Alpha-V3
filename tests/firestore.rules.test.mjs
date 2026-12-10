@@ -316,6 +316,10 @@ async function main() {
     await setDoc(doc(db, "clinic_secrets/clinicA"), {
       wapilot: { instanceId: "inst_A", apiToken: "SECRET_TOKEN_A" },
     });
+
+    // One row of the clinic's history, so the reads below are refused for the rule, not for
+    // a missing document.
+    await setDoc(doc(db, "clinic_history/clinicA/rows/x"), { kind: "change", action: "update", byName: "Faten" });
   });
 
   const admin1 = testEnv.authenticatedContext("admin1").firestore();
@@ -672,6 +676,50 @@ async function main() {
   await check(
     "an unauthenticated visitor cannot read them",
     getDoc(doc(anon, "clinic_secrets/clinicA")),
+    "deny"
+  );
+
+  console.log("clinic_history/{clinicId}/rows — the clinic's history (record everything)");
+  // A root collection no rule matches: written by the Admin SDK only, read through /api/history.
+  // Nobody may edit or delete a row, the owner included, and nobody reads it from a browser.
+  await check(
+    "a clinic's own Owner cannot read a history row",
+    getDoc(doc(owner1, "clinic_history/clinicA/rows/x")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot list the history",
+    getDocs(collection(owner1, "clinic_history/clinicA/rows")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot write a history row",
+    setDoc(doc(owner1, "clinic_history/clinicA/rows/y"), { kind: "change", byName: "Owner" }),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot edit a history row",
+    updateDoc(doc(owner1, "clinic_history/clinicA/rows/x"), { byName: "Someone else" }),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot delete a history row",
+    deleteDoc(doc(owner1, "clinic_history/clinicA/rows/x")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Admin cannot read a history row",
+    getDoc(doc(admin1, "clinic_history/clinicA/rows/x")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Admin cannot write the history's clinic document",
+    setDoc(doc(admin1, "clinic_history/clinicA"), { x: 1 }),
+    "deny"
+  );
+  await check(
+    "not even a superadmin can read the history from a client",
+    getDoc(doc(super1, "clinic_history/clinicA/rows/x")),
     "deny"
   );
 

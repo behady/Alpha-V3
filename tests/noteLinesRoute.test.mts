@@ -212,6 +212,17 @@ await check("Mona deletes her own line; notes follow", async () => {
   assert.equal(d.notes, "paid by GASCO\nbring the panoramic\nAli Samir: x-ray 36 and 37 first");
 });
 
+await check("the clinic history: one row per accepted line change, none for the refused ones", async () => {
+  const hist = (await db.collection("clinic_history/N1/rows").where("area", "==", "appointment_note").get()).docs.map((d) => d.data());
+  // Mona add, Ali add, Ali edit, Mona delete; the two refusals and the locked old note wrote none.
+  assert.deepEqual(hist.map((h) => `${h.byUid}:${h.action}`).sort(), [`${ALI}:create`, `${ALI}:update`, `${MONA}:create`, `${MONA}:delete`].sort());
+  for (const h of hist) {
+    assert.equal(h.patientId, "p1");
+    assert.equal(h.docId, "a1");
+    assert.ok(!/"undefined"/.test(JSON.stringify(h)) && h.at, "no undefined, has a time");
+  }
+});
+
 await check("text must be 1–1000 characters", async () => {
   assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a1", action: "add", text: "   " })).status, 400);
   assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a1", action: "add", text: "x".repeat(1001) })).status, 400);

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
+import { actorOf, addHistoryToBatch, writeHistory } from "@/lib/server/history";
+import { deviceLabel } from "@/lib/history";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
@@ -60,9 +62,16 @@ export async function POST(request: Request) {
     if (!staff.ok) return staff.response;
 
     const device = deviceKind(request.headers.get("user-agent"));
+    const historyDevice = deviceLabel(request.headers.get("user-agent"));
     const refuse = async (refusal: PunchRefusal, status: number, answer: Record<string, unknown>) => {
       const { action, details } = punchRefusalLog(type, refusal, device);
       await logActivityServer({ clinicId, user: { uid: staff.uid, name: staff.name, role: staff.role }, action, details, severity: "LOW", module: "attendance" });
+      await writeHistory({
+        clinicId, kind: "change", action: "refused", area: "punch", collection: "attendance",
+        label: "place" in refusal && typeof refusal.place === "string" ? refusal.place : null,
+        by: actorOf(staff), via: `attendance/punch:${type}`, source: "server", device: historyDevice,
+        changes: [{ field: "reason", from: null, to: refusal.kind }],
+      });
       return NextResponse.json({ ok: false, ...answer }, { status });
     };
 
@@ -142,6 +151,11 @@ export async function POST(request: Request) {
       const diffMins = Math.max(0, Math.round((Date.now() - toMs(open!.data()?.checkIn)) / 60000));
       await open!.ref.update({ checkOut: FieldValue.serverTimestamp(), durationMinutes: diffMins, status: "completed", ...whereOut });
       attendanceId = open!.id;
+      await writeHistory({
+        clinicId, kind: "change", action: "update", area: "punch", collection: "attendance", docId: attendanceId,
+        label: place || null, by: actorOf(staff), via: "attendance/punch:out", source: "server", device: historyDevice,
+        changes: [{ field: "durationMinutes", from: null, to: diffMins }],
+      });
     } else {
       // In a transaction, so two quick taps cannot open two shifts.
       const ref = adminClinicCollection(clinicId, "attendance").doc();
@@ -160,6 +174,10 @@ export async function POST(request: Request) {
           durationMinutes: 0,
           status: "active",
           ...whereIn,
+        });
+        addHistoryToBatch(tx, {
+          clinicId, kind: "change", action: "create", area: "punch", collection: "attendance", docId: ref.id,
+          label: place || null, by: actorOf(staff), via: "attendance/punch:in", source: "server", device: historyDevice,
         });
         return true;
       });

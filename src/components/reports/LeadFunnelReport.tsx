@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Megaphone, FileSpreadsheet, Download, ChevronDown, ChevronRight, ExternalLink, Search } from "lucide-react";
@@ -558,6 +559,7 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "report_pdf", label: "LeadFunnel report" });
       a.download = `Marketing_Funnel_${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();

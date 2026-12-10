@@ -141,7 +141,7 @@ export const SETTINGS_PANELS: Record<string, ComponentType<SettingsPanelProps>> 
   whatsapp_bot: panel(() => import("@/components/settings/hosts/WhatsAppBotHost")),
   whatsapp_ai: panel(() => import("@/components/settings/hosts/WhatsAppAiHost")),
   sms: panel(() => import("@/components/settings/SmsSettings")),
-  logs: panel(() => import("@/components/settings/ActivityLogs")),
+  logs: panel(() => import("@/components/settings/HistoryScreen")),
   ai_credits: panel(() => import("@/components/settings/AiCreditsSettings")),
   ai_connector: panel(() => import("@/components/settings/AiConnectorSettings")),
   recently_deleted: panel(() => import("@/components/settings/RecentlyDeleted")),

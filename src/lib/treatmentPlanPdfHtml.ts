@@ -41,6 +41,7 @@ export type TreatmentPlanPdfPayload = {
   language: "en" | "ar";
 };
 
+import { signalLater } from "@/lib/historySignalLater";
 import { modelTextToHtml, modelTextToInlineHtml } from "./modelTextHtml";
 
 function esc(s: string): string {
@@ -273,6 +274,8 @@ async function waitForTreatmentPlanPdfRoot(doc: Document, maxWaitMs = 4000): Pro
  * Uses document.write instead of srcdoc+onload to avoid a blank-frame race (common on slower clients).
  */
 export async function treatmentPlanSrcDocToPdfBlob(srcDoc: string): Promise<Blob> {
+  // Recorded here, not in the plan tab: the old-plan handlers there are pinned byte-for-byte.
+  signalLater({ kind: "export", action: "treatment_plan" });
   const iframe = document.createElement("iframe");
   iframe.setAttribute("title", "treatment-plan-pdf");
   iframe.setAttribute("aria-hidden", "true");
@@ -305,7 +308,8 @@ export async function treatmentPlanSrcDocToPdfBlob(srcDoc: string): Promise<Blob
 }
 
 /** Uses the browser's native print engine (same pattern as the receipt printer). */
-export function printTreatmentPlan(payload: TreatmentPlanPdfPayload): void {
+export function printTreatmentPlan(payload: TreatmentPlanPdfPayload, patientId?: string | null): void {
+  signalLater({ kind: "print", action: "treatment_plan", patientId: patientId || null });
   const srcDoc = buildTreatmentPlanSrcDoc(payload);
 
   const iframe = document.createElement("iframe");

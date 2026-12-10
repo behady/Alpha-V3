@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { stockApi } from "@/lib/stock/api";
@@ -123,6 +124,7 @@ export function CountsCompareView({ ctx }: { ctx: StockCtx }) {
       if (ar) sheet["!views"] = [{ rightToLeft: true }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, sheet, t("Count comparison", "مقارنة العدّ"));
+      signalLater({ kind: "export", action: "stock_xlsx", label: `stock-count-${result.to.date}` });
       XLSX.writeFile(wb, `stock-count-${result.to.date}.xlsx`, { compression: true });
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not make the Excel file.", "error");

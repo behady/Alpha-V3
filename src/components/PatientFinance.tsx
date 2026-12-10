@@ -866,7 +866,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   // Async since the receipt embeds the clinic's uploaded logo, which has to be fetched first.
   const handlePrintReceipt = async () => {
     const payload = buildReceiptLedgerPayload();
-    await downloadDentalReceiptPdf(payload, await loadReceiptSettings());
+    await downloadDentalReceiptPdf(payload, await loadReceiptSettings(), patientId);
   };
 
   /** The numbered receipt for one payment — what the patient is handed. */

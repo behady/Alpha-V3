@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { requireAuthedUser } from "@/lib/apiStaffAuth";
+import { addHistoryToBatch } from "@/lib/server/history";
 import { clinicPermissionsPatch, clinicPermissionsSeed, staffIdentityPatch } from "@/lib/server/clinicPermissions";
 import { expandPermissions } from "@/lib/permissions";
 import { INVITES_COLLECTION, inviteStatus, isInvitableRole, normalizeInviteCode } from "@/lib/inviteLinks";
@@ -147,6 +148,26 @@ export async function POST(request: Request) {
         usedCount: FieldValue.increment(1),
         usedBy: FieldValue.arrayUnion({ uid: auth.uid, name, email, at: new Date() }),
         lastUsedAt: FieldValue.serverTimestamp(),
+      });
+
+      // Commits with the join: the person themselves, through the clinic's invite link.
+      addHistoryToBatch(tx, {
+        clinicId,
+        kind: "change",
+        action: "create",
+        area: "staff",
+        collection: "users",
+        docId: auth.uid,
+        label: name,
+        by: { uid: auth.uid, name, role },
+        via: "invites/accept",
+        source: "server",
+        changes: [
+          { field: "email", from: null, to: email },
+          { field: "role", from: null, to: role },
+          { field: "permissions", from: null, to: [...seededPermissions].sort().join(", ") },
+          { field: "invite", from: null, to: code },
+        ],
       });
 
       return { clinicId, role: role as string, staffId: staffRef.id, clinicName: invite.clinicName ?? "" };

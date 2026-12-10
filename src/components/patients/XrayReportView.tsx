@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getBlob, ref as storageRef } from "firebase/storage";
 import {
@@ -1155,6 +1156,7 @@ function safeName(name?: string) {
 }
 
 function triggerDownload(blob: Blob, filename: string) {
+  signalLater({ kind: "export", action: "xray_report", label: filename });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

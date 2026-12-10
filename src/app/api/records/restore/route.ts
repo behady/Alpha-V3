@@ -7,6 +7,8 @@ import { COLLECTION_WRITE_PERMISSIONS, isFullAccessRole } from "@/lib/permission
 import { logActivityServer } from "@/lib/server/systemLog";
 import { reportServerError } from "@/lib/server/reportError";
 import { recordLedgerAuditBatch } from "@/lib/server/ledgerAudit";
+import { addHistoryToBatch } from "@/lib/server/history";
+import { areaForCollection, ledgerMoney, neutralLabel, patientOfDoc } from "@/lib/history";
 import { DAY_CLOSED, DAY_CLOSED_MESSAGE } from "@/lib/dayClose";
 import { cashChangeOnClosedDay } from "@/lib/dayCloseServer";
 import {
@@ -245,6 +247,25 @@ export async function POST(request: Request) {
         restoredByName: auth.name,
         expiresAt: FieldValue.delete(),
       });
+      const owner = patientOfDoc(collection, documentId, snapshot as Record<string, unknown>);
+      addHistoryToBatch(tx, {
+        clinicId,
+        kind: "change",
+        action: "restore",
+        area: areaForCollection(collection, snapshot as Record<string, unknown>),
+        collection,
+        docId: documentId,
+        patientId: owner.id,
+        patientName: owner.name,
+        label: neutralLabel(collection, snapshot as Record<string, unknown>),
+        amount: collection === "ledger" ? ledgerMoney(snapshot as Record<string, unknown>) : null,
+        by: { uid: auth.uid, name: auth.name, role: auth.isSuperAdmin ? "superadmin" : auth.role },
+        via: "records/restore",
+        source: "server",
+        changes: [
+          ...(children.length ? [{ field: "linkedRecords", from: null, to: children.length }] : []),
+        ],
+      });
       return true as const;
     });
 
@@ -277,6 +298,7 @@ export async function POST(request: Request) {
           documentId: c.targetRef.id,
           after: rows[i].data() ?? null,
           actor: { uid: auth.uid, name: auth.name, role: auth.role },
+          history: false as const,
           via: "records/restore",
         })),
       );

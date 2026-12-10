@@ -1,5 +1,6 @@
 "use client";
 
+import { useHistoryOpen } from "@/lib/useHistoryOpen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDoc, getDocs, onSnapshot, query, where } from "firebase/firestore";
@@ -98,6 +99,7 @@ export default function ChairPopup({ isOpen, onClose, patientId, appointment, me
   const [editor, setEditor] = useState<{ note: Note | null } | null>(null);
   /** One write at a time per note (or per approval line), so a double tap cannot race itself. */
   const [busyId, setBusyId] = useState("");
+  useHistoryOpen("chair", patientId, isOpen);
   /** The editor sits between the chart and the list; opening it from lower down must bring it up. */
   const editorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

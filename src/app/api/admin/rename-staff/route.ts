@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { isOwnerRole } from "@/lib/permissions";
 import {
   RENAME_SKIP_COLLECTIONS,
@@ -83,6 +84,22 @@ export async function POST(request: Request) {
         // brand-new profile, so this is not worth failing the rename over.
         reportServerError("admin/rename-staff:auth", error);
       }
+    }
+
+    if (storedName !== newName) {
+      await writeHistory({
+        clinicId,
+        kind: "change",
+        action: "update",
+        area: "staff",
+        collection: "staff",
+        docId: staffId,
+        label: newName,
+        by: actorOf(auth),
+        via: "admin/rename-staff",
+        source: "server",
+        changes: [{ field: "name", from: storedName || null, to: newName }],
+      });
     }
 
     if (!oldName || oldName === newName) {

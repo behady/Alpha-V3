@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { Fragment, useMemo, useRef, useState } from "react";
 
 import { ChevronDown, ChevronRight, Download, FileBarChart, Stethoscope, FileSpreadsheet } from "lucide-react";
@@ -217,6 +218,7 @@ export default function ServiceReport({ procedures, payments, allPatients, range
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "report_pdf", label: "Service report" });
       a.download = `Service_Report_${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();

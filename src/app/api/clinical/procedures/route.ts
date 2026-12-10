@@ -45,6 +45,7 @@ import { buildDeleteContext, evaluateDelete } from "@/lib/deletePolicy";
 import { applyProcedureSync, readProcedureCommissionBasis, readProcedurePayments, stampPaymentsDentist } from "@/lib/server/ledgerSync";
 import { restampStaffSettlementsFor } from "@/lib/server/staffSettlementSync";
 import { recordLedgerAudit, recordMoneyChange } from "@/lib/server/ledgerAudit";
+import { writeHistory } from "@/lib/server/history";
 import { isApprovalRow } from "@/lib/ledgerInsurer";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { CLAIMS_COLLECTION, applyDentistPicks, dentistRowPatch, isLineStatus, parseClaim, shareDiscountOf } from "@/lib/insurance/claims";
@@ -1733,10 +1734,28 @@ async function procedurePhotos(args: { clinicId: string; actor: Actor; body: Rec
     }
     if (next.length > MAX_NOTE_PHOTOS) throw new Error("TOO_MANY_PHOTOS");
     txn.update(noteRef, { photos: next });
-    return next;
+    return { next, patientId: snap.data()?.patientId, label: snap.data()?.procedure };
   });
 
-  return NextResponse.json({ ok: true, noteId, photos });
+  await writeHistory({
+    clinicId,
+    kind: "change",
+    action: "update",
+    area: "treatment",
+    collection: "clinical_notes",
+    docId: noteId,
+    patientId: typeof photos.patientId === "string" ? photos.patientId : null,
+    label: typeof photos.label === "string" ? photos.label : null,
+    by: actor,
+    via: "clinical/procedures:photos",
+    source: "server",
+    changes: [
+      ...(accepted.length ? [{ field: "photosAdded", from: null, to: accepted.length }] : []),
+      ...(removePath ? [{ field: "photoRemoved", from: removePath.split("/").pop() || removePath, to: null }] : []),
+    ],
+  });
+
+  return NextResponse.json({ ok: true, noteId, photos: photos.next });
 }
 
 // ---------------------------------------------------------------------------------------------

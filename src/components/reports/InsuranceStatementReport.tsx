@@ -16,6 +16,7 @@
  * which this tab links to.
  */
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, FileSpreadsheet, Loader2 } from "lucide-react";
@@ -147,6 +148,7 @@ export default function InsuranceStatementReport({ procedures, allPatients, rang
         import("xlsx-js-style"),
         import("@/lib/insuranceStatementXlsx"),
       ]);
+      signalLater({ kind: "export", action: "insurance_statement", label: statementFileName(statement) });
       XLSX.writeFile(statementToWorkbook(statement, header), statementFileName(statement), { compression: true });
     } catch {
       setError(t("failed"));

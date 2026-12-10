@@ -38,11 +38,12 @@ export async function receiptElementToPdfBlob(element: HTMLElement): Promise<Blo
  */
 export async function downloadDentalReceiptPdf(
   payload: DentalReceiptPdfPayload,
-  settingsOrFilename?: ReceiptSettings | string
+  settingsOrFilename?: ReceiptSettings | string,
+  patientId?: string | null
 ): Promise<void> {
   const settings =
     settingsOrFilename && typeof settingsOrFilename === "object" ? settingsOrFilename : DEFAULT_RECEIPT_SETTINGS;
   const logo = payload.logo ?? (await getClinicLogo());
   const srcDoc = buildDentalReceiptSrcDoc({ ...payload, logo }, settings);
-  await printSrcDoc(srcDoc, "Receipt");
+  await printSrcDoc(srcDoc, "Receipt", { action: "receipt", patientId: patientId || null, label: null });
 }

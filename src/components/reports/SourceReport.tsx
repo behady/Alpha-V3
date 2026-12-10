@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useMemo, useRef, useState } from "react";
 import { Network, ChevronDown, ChevronRight, FileSpreadsheet, Download } from "lucide-react";
 import { exportToExcel, parseMoney } from "./reportExcelUtils";
@@ -277,6 +278,7 @@ export default function SourceReport({ procedures, payments, allPatients, rangeL
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "report_pdf", label: "Source report" });
       a.download = `Source_Report_${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();

@@ -1089,7 +1089,7 @@ export default function DesktopDashboard() {
 
       const payload = buildPrescriptionPayloadFromRecord(latest, patient, clinicInfo);
       const blob = await prescriptionPayloadToPdfBlob(payload);
-      openPrescriptionPdf(blob, `Prescription-${patientId.slice(0, 8)}.pdf`);
+      openPrescriptionPdf(blob, `Prescription-${patientId.slice(0, 8)}.pdf`, patientId);
       showToast(language === "ar" ? "جاري فتح الوصفة للطباعة" : "Opening prescription to print", "success");
     } catch (err) {
       console.error(err);

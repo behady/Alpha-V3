@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { reportServerError } from "@/lib/server/reportError";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { resolveUserClinicId } from "@/lib/adminClinicDb";
 import { holdsPermission } from "@/lib/permissions";
 import { listMcpKeys, mintMcpKey, revokeMcpKey, type McpKeyScope } from "@/lib/mcp/keys";
@@ -87,6 +88,14 @@ export async function POST(request: Request) {
       createdByName: authz.name,
     });
 
+    // That a key was made and what it may do — never the key itself.
+    await writeHistory({
+      clinicId, kind: "change", action: "create", area: "ai_key",
+      label: record && typeof (record as { label?: unknown }).label === "string" ? (record as { label?: string }).label || null : null,
+      by: actorOf(authz), via: "admin/mcp-keys", source: "server",
+      changes: [{ field: "scope", from: null, to: scope }],
+    });
+
     // The only time this value ever exists outside the caller's own memory. The screen must show
     // it once and then let it go; there is no endpoint that can return it again.
     return NextResponse.json({ ok: true, key: record, secret });
@@ -115,6 +124,11 @@ export async function DELETE(request: Request) {
     if (!revoked) {
       return NextResponse.json({ ok: false, error: "No such key at this clinic." }, { status: 404 });
     }
+    await writeHistory({
+      clinicId, kind: "change", action: "delete", area: "ai_key", docId: /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null,
+      label: null, by: actorOf(authz), via: "admin/mcp-keys", source: "server",
+      changes: [{ field: "revoked", from: false, to: true }],
+    });
     return NextResponse.json({ ok: true });
   } catch (error) {
     reportServerError("api/admin/mcp-keys:DELETE", error);

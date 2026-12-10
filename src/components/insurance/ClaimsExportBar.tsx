@@ -17,6 +17,7 @@
  * leaves a clear line between what was marked and what was not.
  */
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useMemo, useState } from "react";
 import { Eye, FileSpreadsheet, Loader2, Send } from "lucide-react";
 import Protect from "@/components/Protect";
@@ -125,6 +126,7 @@ export default function ClaimsExportBar({
       if (ncStatement) {
         // NextCare: the clinic's own sheet layout (the same writer as the Reports tab), from approvals.
         const [{ default: XLSX }, { statementToWorkbook }] = await Promise.all([import("xlsx-js-style"), import("@/lib/insuranceStatementXlsx")]);
+        signalLater({ kind: "export", action: "claims_xlsx", label: `statement-${format}-${from}-${to}` });
         XLSX.writeFile(statementToWorkbook(ncStatement, header), `statement-${format}-${from}-${to}.xlsx`, { compression: true });
         return;
       }
@@ -132,6 +134,7 @@ export default function ClaimsExportBar({
         import("xlsx-js-style"),
         import("@/lib/insuranceStatementMetlifeXlsx"),
       ]);
+      signalLater({ kind: "export", action: "claims_xlsx", label: `statement-metlife-${from}-${to}` });
       XLSX.writeFile(metlifeStatementToWorkbook(statement, header), `statement-metlife-${from}-${to}.xlsx`, { compression: true });
     } catch (err) {
       console.error("MetLife statement failed", err);

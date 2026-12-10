@@ -6,6 +6,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { clinicPermissionsPatch, clinicPermissionsSeed } from "@/lib/server/clinicPermissions";
 import { expandPermissions } from "@/lib/permissions";
 import { isOwnerRole } from "@/lib/permissions";
+import { actorOf, writeHistory } from "@/lib/server/history";
 
 export async function POST(request: Request) {
   try {
@@ -107,6 +108,26 @@ export async function POST(request: Request) {
           ...clinicPermissionsPatch(clinicId, role || "Assistant", permissions),
         });
       }
+
+      // Never the password: the row says who was added, with what role and access.
+      await writeHistory({
+        clinicId,
+        kind: "change",
+        action: "create",
+        area: "staff",
+        collection: "users",
+        docId: userRecord.uid,
+        label: String(name || email || "").trim() || null,
+        by: actorOf(authCheck),
+        via: "staff/create",
+        source: "server",
+        changes: [
+          { field: "email", from: null, to: String(email).toLowerCase() },
+          { field: "role", from: null, to: role || "Assistant" },
+          { field: "isDentist", from: null, to: isDentist === true },
+          { field: "permissions", from: null, to: [...permissions].sort().join(", ") },
+        ],
+      });
     }
 
     return NextResponse.json({

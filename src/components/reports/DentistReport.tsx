@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useMemo, useRef, useState } from "react";
 import { Download, UserCheck, FileSpreadsheet } from "lucide-react";
 import { exportToExcel, parseMoney } from "./reportExcelUtils";
@@ -251,6 +252,7 @@ export default function DentistReport({ procedures, payments, allPatients, range
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "report_pdf", label: "Dentist report" });
       a.download = `Dentist_Report_${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();
@@ -335,6 +337,7 @@ export default function DentistReport({ procedures, payments, allPatients, range
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "report_pdf", label: "Dentist report" });
       a.download = `Dentist_Details_${activeDentist.name.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();
