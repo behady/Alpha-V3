@@ -8,6 +8,9 @@
  * A signed-in browser write (web SDK, mock user token) and an Admin SDK write, then what landed in
  * clinic_history. Checks the pipeline end to end and prints the authType / authId the emulator
  * delivered; see the note at the end for why it cannot check WHO.
+ *
+ * Needs WATCH_MODE "record" in functions/historyWatchCore.js: in "observe" (the default) the
+ * watcher writes nothing, so this probe finds no rows by design.
  */
 
 import { initializeApp as initAdmin } from "firebase-admin/app";
