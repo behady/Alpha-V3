@@ -164,6 +164,8 @@ jobs:
         run: npm run --silent test:past-day-lock
       - name: Close the day (rules, moved rows, owner edits)
         run: npm run --silent test:day-close
+      - name: Bot switch per chat (a hand-switched Off stays off, old pauses keep the 12-hour lapse)
+        run: npm run --silent test:bot-switch
       - name: Money on account offered to treatments
         run: npm run --silent test:credit-suggestions
       - name: Finance Excel report and payment method words
@@ -209,6 +211,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-route"
       - name: Close the day route (close, reopen, writers respect a closed day, real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:day-close-route"
+      - name: Bot switch route (staff only, own clinic, Off stays off, On hands back, real handler on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:bot-switch-route"
       - name: Teeth on an insurance approval's treatment reach the approval and the monthly sheet
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:approval-teeth-route"
       - name: Per-service done dates on an insurance approval (finish month, sent lock, delete a service)

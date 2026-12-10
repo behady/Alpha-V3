@@ -295,6 +295,8 @@
     "test:past-day-lock": "npx tsx tests/pastDayLock.test.mts",
     "test:day-close": "npx tsx tests/dayClose.test.mts",
     "test:day-close-route": "npx tsx tests/dayCloseRoute.test.mts",
+    "test:bot-switch": "npx tsx tests/botSwitch.test.mts",
+    "test:bot-switch-route": "npx tsx tests/botSwitchRoute.test.mts",
     "test:credit-suggestions": "npx tsx tests/creditSuggestions.test.mts",
     "test:finance-excel": "npx tsx tests/financeExcel.test.mts",
     "test:clinic-locations": "npx tsx tests/clinicLocations.test.mts",

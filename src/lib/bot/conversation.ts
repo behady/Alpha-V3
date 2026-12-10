@@ -6,6 +6,7 @@ import type { BotState } from "./engine";
 import { readStoredAd, type AdReferral } from "./adReferral";
 import { mergeClicks, type AdClick } from "@/lib/metaConversions";
 import { MAX_REPLIES_PER_MINUTE, REPLY_BURST_MS, repliesInLastMinute } from "./burstGuard";
+import { botPauseActive } from "./botSwitch";
 
 /**
  * What the bot remembers between one message and the next.
@@ -55,12 +56,11 @@ export const MAX_TURNS = 40;
  * marking it handled ends it early.
  */
 /**
- * How long a staff "take over" holds the thread before the bot may speak again.
- *
- * Twelve hours: long enough to cover a shift and any reasonable back-and-forth, short enough that
- * a forgotten pause does not mute a patient's number for the rest of its life.
+ * How long a staff "take over" stored without the manual flag holds the thread (12 hours). It
+ * lives in lib/bot/botSwitch — pure, so the chat list can import it — and is re-exported here for
+ * anything that already reads it from this module.
  */
-export const BOT_PAUSE_MAX_MS = 12 * 60 * 60 * 1000;
+export { BOT_PAUSE_MAX_MS } from "./botSwitch";
 
 export const HANDOFF_HOLD_MS = 24 * 60 * 60 * 1000;
 
@@ -322,9 +322,13 @@ export async function loadConversation(
    * silenced that patient's number permanently — no bot, no nudge, no SLA, because botPaused is
    * excluded from all three. It now lapses like every other claim, just far more slowly: a shift,
    * not an hour. "Hand back" still clears it instantly.
+   *
+   * Except a hand-switched Off (the bot switch route, `botPausedManual`): the owner ruled on
+   * 2026-12-10 that one stays off until somebody switches it back on. Pauses stored without the
+   * flag keep the 12-hour lapse above — see lib/bot/botSwitch.
    */
   const pausedAt = Number(d.botPausedAtMs) || Number(d.botPausedAt) || 0;
-  const paused = d.botPaused === true && (pausedAt === 0 || pausedAt > now - BOT_PAUSE_MAX_MS);
+  const paused = botPauseActive(d, now);
   const humanOwned = openHandoff || humanActiveAtMs > now - humanClaimMs || paused;
 
   /*
