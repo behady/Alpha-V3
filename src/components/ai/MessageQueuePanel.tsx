@@ -53,6 +53,7 @@ function typeLabel(type: string, isAr: boolean): string {
     edit: { en: "Appointment changed", ar: "تعديل موعد" },
     cancel: { en: "Appointment cancelled", ar: "إلغاء موعد" },
     invoice: { en: "Payment receipt", ar: "إيصال دفع" },
+    ortho_payment: { en: "Ortho payment", ar: "دفعة تقويم" },
     treatment: { en: "Treatment summary", ar: "ملخص علاج" },
     google_review: { en: "Review request", ar: "طلب تقييم" },
     reactivation: { en: "We miss you", ar: "نفتقدك" },

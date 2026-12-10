@@ -13,7 +13,9 @@ export type WhatsAppTemplateType =
   | "google_review"
   | "reactivation"
   /** The instant reply to a brand-new lead — see functions/leadWelcome.js. */
-  | "lead_welcome";
+  | "lead_welcome"
+  /** After each ortho (braces instalment) payment — clinics with the `orthoPlans` add-on only. */
+  | "ortho_payment";
 
 export interface WhatsAppMessageTemplate {
   id: string;

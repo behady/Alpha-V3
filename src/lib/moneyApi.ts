@@ -581,6 +581,8 @@ export async function chargePlanJob(args: {
   status: "Planned" | "Ongoing";
   date?: string;
   note?: string;
+  /** Today's booking of this job (part 9): the note goes on that visit. Absent = none, as before. */
+  appointmentId?: string;
 }): Promise<ProcedureWriteResult & { repeat?: true }> {
   // Another line of the same plan charged at the same moment moves the plan-discount shares; the
   // server refuses rather than over-share (`planShareMoved`). Pressing again prices it afresh.
@@ -604,15 +606,20 @@ function chargePlanJobOnce(args: Parameters<typeof chargePlanJob>[0]): Promise<P
     status: args.status,
     ...(args.date ? { date: args.date } : {}),
     ...(args.note ? { note: args.note } : {}),
+    ...(args.appointmentId ? { appointmentId: args.appointmentId } : {}),
     plan: { ...args.plan, visit: 1 },
   });
 }
 
-/** Start a plan job's next visit (2, 3…) from the previous visit's note, at no cost. Once per visit. */
-export function continuePlanJob(fromNoteId: string, plan: PlanJobRef) {
+/**
+ * Start a plan job's next visit (2, 3…) from the previous visit's note, at no cost. Once per visit.
+ * `targetAppointmentId` (part 9): today's booking of that visit, so the note lands on it.
+ */
+export function continuePlanJob(fromNoteId: string, plan: PlanJobRef, targetAppointmentId?: string) {
   return post<{ noteId: string; repeat?: true }>("/api/clinical/procedures", {
     action: "continue",
     noteId: fromNoteId,
+    ...(targetAppointmentId ? { targetAppointmentId } : {}),
     plan,
     requestKey: `pv_${plan.planId}_${plan.lineId}_${plan.visit}`.slice(0, 100),
   });

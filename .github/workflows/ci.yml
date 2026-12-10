@@ -134,6 +134,12 @@ jobs:
         run: npm run --silent test:plan-progress
       - name: Plan tab job buttons and the link-ask (part 8; money only through the procedures and ledger routes)
         run: npm run --silent test:plan-actions-ui
+      - name: Agreed plan work in bookings (part 9; booked is read from live appointments, never charged)
+        run: npm run --silent test:plan-booking
+      - name: Booking pop-up agreed work (part 9; old payloads unchanged, no money from the agreed-work path)
+        run: npm run --silent test:agreed-work-ui
+      - name: Clinical notes coming-up plan visits, search and filters (part 9; view-only, old order unchanged)
+        run: npm run --silent test:notes-filters
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
@@ -166,6 +172,8 @@ jobs:
         run: npm run --silent test:ortho-finance
       - name: Ortho payment receipts
         run: npm run --silent test:ortho-receipt
+      - name: Ortho payment WhatsApp message (wording, gates, invoice unchanged)
+        run: npm run --silent test:ortho-whatsapp
       - name: Nightly money report (account balances, payments recorded for other days)
         run: npm run --silent test:daily-finance-report
       - name: Past-day payment lock

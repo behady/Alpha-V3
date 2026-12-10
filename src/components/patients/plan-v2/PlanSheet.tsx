@@ -52,6 +52,7 @@ import {
 import { resolveListPrice } from "@/lib/discountMath";
 import { nextAction, stateWords, type LineProgress } from "@/lib/planProgress";
 import { PLAN_JOB_WORDS, canDo, isLocked, say, type JobKind, type Words } from "./jobActions";
+import { bookedWords, planItemKey, type Booking } from "@/lib/planBooking";
 
 const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
 const LOWER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -72,6 +73,8 @@ export type SheetJobs = {
   /** The plan's dentist: a line naming none is charged to them; neither = "Pick a dentist first." */
   planDentistId: string;
   orphanWords: string;
+  /** line+visit → the live appointment holding it (part 9, lib/planBooking). Read only. */
+  booked?: ReadonlyMap<string, Booking>;
 };
 export type PayerChoice = { id: string; name: string; priceListId: string; allowed: boolean };
 
@@ -731,6 +734,17 @@ export default function PlanSheet({
                                 : ar ? "اتحسبت" : "Charged"}
                           </span>
                         )}
+                        {(() => {
+                          // "Booked · Mon 14 Dec" until that visit is under way (part 9).
+                          const bk = jobs?.booked?.get(planItemKey({ lineId: line.id, visit: i + 1 }));
+                          const st = p?.notesByVisit.get(i + 1)?.status;
+                          if (!bk || cancelled || st === "Ongoing" || st === "Completed") return null;
+                          return (
+                            <span className="rounded-full border border-line-strong bg-surface px-2 py-0.5 text-[11.5px] font-bold text-ink">
+                              {bookedWords(bk.date, lang)}
+                            </span>
+                          );
+                        })()}
                         {weeks[i] !== undefined && (
                           <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11.5px] font-bold text-ink-body">
                             {ar ? `زيارة الخطة ${weeks[i] + 1}` : `Plan visit ${weeks[i] + 1}`}

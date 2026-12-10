@@ -13,6 +13,7 @@ import {
   where,
   getDocs,
   limit,
+  deleteField,
 } from "firebase/firestore";
 import { logActivity } from "@/lib/logger";
 import { phoneIndexFields } from "@/lib/patientPhone";
@@ -24,6 +25,8 @@ import { appointmentLinkFields, type ClaimLink } from "@/lib/insurance/appointme
 import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
 import { movedFromFields } from "@/lib/movedFrom";
 import { newBookingNoteFields } from "@/lib/noteLines";
+import { planItemsFields } from "@/lib/agreedWorkForm";
+import type { PlanItem } from "@/lib/planBooking";
 
 /**
  * The link fields to store, or null when the caller sent neither form (keep what is stored).
@@ -167,6 +170,12 @@ export interface BookingSavePayload {
     status?: "Planned" | "Completed";
   }>;
   discountDistribution?: "total" | "each";
+  /**
+   * Agreed plan jobs this visit is for (dentist web part 9, lib/planBooking). `undefined` = the
+   * caller did not touch them (keep what is stored; an old appointment gains no key); [] on an edit
+   * = take them off. Booking them charges nothing — "booked" is read from the appointment.
+   */
+  planItems?: PlanItem[];
 }
 
 /**
@@ -312,6 +321,8 @@ export async function saveBooking(
     const finalClinicalNoteId: string | null = data.clinicalNoteId || (prev.clinicalNoteId as string | undefined) || null;
 
     const nextStatus = data.status || (prev.status as string) || "Scheduled";
+    // Agreed plan jobs (part 9): written only when the pop-up sent them; never money.
+    const planUpd = planItemsFields(data.planItems, "update");
     const updatePayload: any = {
       patientId: data.patientId,
       patientName: data.patientName,
@@ -346,6 +357,7 @@ export async function saveBooking(
       ...(linkFieldsFrom(data) ?? {}),
       // Only when the caller decided it: an edit that never touched the picker keeps what is stored.
       ...(data.payerId !== undefined ? { payerId: data.payerId || null } : {}),
+      ...(planUpd.planItems ? { planItems: planUpd.planItems } : planUpd.clear ? { planItems: deleteField() } : {}),
       serviceId: chargeForVisit ? data.serviceId || null : null,
       serviceName: chargeForVisit ? data.serviceName || null : null,
       listPrice: chargeForVisit ? Number(data.listPrice) || 0 : null,
@@ -472,6 +484,8 @@ export async function saveBooking(
   const finalClinicalNoteId: string | null = data.clinicalNoteId || null;
   // Signed the way /api/appointments/note-lines signs: the clinic's staff-row name for this person.
   const noteSigner = String(data.notes || "").trim() ? await signerName(userCtx.uid, userCtx.name) : userCtx.name;
+  // Agreed plan jobs (part 9): the key is written only when jobs were ticked.
+  const planNew = planItemsFields(data.planItems, "create");
 
   const appRef = await addDoc(getClinicCollection("appointments"), {
     patientId: data.patientId,
@@ -497,6 +511,7 @@ export async function saveBooking(
     clinicalNoteId: finalClinicalNoteId,
     ...(linkFieldsFrom(data) ?? appointmentLinkFields([])),
     payerId: data.payerId || null,
+    ...(planNew.planItems ? { planItems: planNew.planItems } : {}),
     serviceId: chargeForVisit ? data.serviceId || null : null,
     serviceName: chargeForVisit ? data.serviceName || null : null,
     listPrice: chargeForVisit ? Number(data.listPrice) || 0 : null,

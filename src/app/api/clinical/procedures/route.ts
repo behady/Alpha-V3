@@ -93,6 +93,25 @@ class PlanRefused extends Error {
 }
 const planMiss = (m: PlanLineMiss, extra: Record<string, unknown> = {}) => new PlanRefused(m.status, { reason: m.reason, error: m.error, ...extra });
 
+/**
+ * The Firestore emulator sometimes ends a contended transaction with INVALID_ARGUMENT "Transaction
+ * is invalid or closed", which the SDK does not retry. A keyed request is idempotent (a second run
+ * finds what the first wrote and answers it as a repeat), so it gets one more run; anything else
+ * throws as before.
+ */
+function isClosedTransaction(e: unknown): boolean {
+  return String((e as { message?: unknown } | null)?.message ?? "").includes("Transaction is invalid or closed");
+}
+
+async function withOneRetry<T>(idempotent: boolean, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!idempotent || !isClosedTransaction(e)) throw e;
+    return run();
+  }
+}
+
 function bad(error: string, status = 400) {
   return NextResponse.json({ ok: false, error }, { status });
 }
@@ -618,7 +637,7 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
   if (!branch.ok) return branch.response;
 
   const notes = adminClinicCollection(clinicId, "clinical_notes");
-  const result = await adminDb().runTransaction(async (txn) => {
+  const result = await withOneRetry(!!requestKey, () => adminDb().runTransaction(async (txn) => {
     const noteRef = requestKey ? notes.doc(`req_${requestKey}`) : notes.doc();
     // A plan job: the plan's lock first, so a link or another charge on this plan waits its turn.
     if (planRef) await txn.get(planLockRef(clinicId, planRef.planId));
@@ -705,7 +724,7 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
     }
 
     return { repeat: false as const, noteId: noteRef.id, ledgerId: ledgerRef?.id || null, note, patientName };
-  });
+  }));
 
   // A repeat wrote nothing, so there is nothing to audit or alert on — just the original's ids.
   if (result.repeat) {
@@ -1581,7 +1600,7 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
     ? planRef.planId
     : String((await adminClinicDoc(clinicId, "clinical_notes", noteId).get()).data()?.planId || "");
 
-  const result = await adminDb().runTransaction(async (txn) => {
+  const result = await withOneRetry(!!planRef, () => adminDb().runTransaction(async (txn) => {
     if (sourcePlanId) await txn.get(planLockRef(clinicId, sourcePlanId));
     const keyedRef = continueKey ? notesCol.doc(`req_${continueKey}`) : null;
     const keyed = keyedRef ? await txn.get(keyedRef) : null;
@@ -1666,7 +1685,7 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
     if (sourcePlanId && nextPlanVisit > 0) txn.set(planLockRef(clinicId, sourcePlanId), planLockWrite(sourcePlanId), { merge: true });
 
     return { repeat: false as const, newNoteId: newRef.id, continued, sourceProcedure: String(source.procedure || "treatment"), planVisit: nextPlanVisit };
-  });
+  }));
   if (result.repeat) return NextResponse.json({ ok: true, noteId: result.newNoteId, repeat: true });
 
   await recordMoneyChange({

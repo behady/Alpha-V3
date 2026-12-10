@@ -12,6 +12,7 @@ import { orthoState } from "@/lib/ortho/schedule";
 import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
 import { addOrthoLabBill, changeOrthoPlan, editOrthoPayment, moveOrthoDoctor, takeOrthoPayment } from "@/lib/orthoApi";
 import { tellIfMovedToNextDay } from "@/lib/moneyApi";
+import { sendPatientOrthoPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { useUI } from "@/context/UIContext";
 import { Field, InstalmentTable, Panel, SaveButton, errorText, fmtDay, fmtMoney, inputCls, readNumber } from "./orthoUi";
 import { NoOrthoPayNote, type OrthoDoctor } from "./OrthoStartForm";
@@ -60,6 +61,11 @@ export function TakePaymentPanel({ c, remaining, suggested, doctor, ar, onPaid, 
       showToast(ar ? "الدفعة اتسجّلت" : "Payment saved", "success");
       // Close the day moved it to another day's sheet: say so, as the ledger screens do.
       tellIfMovedToNextDay(res);
+      // The patient's ortho message (its own template, never the normal receipt as well). Not
+      // awaited: the payment is saved either way; a failed send is said, as the Money tab says it.
+      void sendPatientOrthoPaymentWhatsApp({ patientId: c.patientId, ledgerId: res.id, patientName: c.patientName }).then((wa) => {
+        if (wa.error) showToast(`${ar ? "فشل إرسال واتساب" : "WhatsApp send failed"}: ${wa.error}`.trim(), "error");
+      });
       onPaid({ id: res.id, date: res.date || date, amount: n });
     } catch (err) {
       showToast(errorText(err, ar), "error");

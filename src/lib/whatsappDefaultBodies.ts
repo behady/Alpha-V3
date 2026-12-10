@@ -124,6 +124,22 @@ Hi {{patient_name}} 👋
 
 Thanks for contacting *{{clinic_name}}*. We received your enquiry and we would be glad to help.
 When is a good time to call you?`,
+
+  // After each ortho (braces instalment) payment; see lib/ortho/paymentMessage. A line carrying
+  // {{next_due_amount}} or {{next_due_date}} is left out when the plan is paid in full.
+  ortho_payment: `🦷 *Ortho payment received | استلمنا قسط التقويم* ✅
+
+أهلاً {{patient_name}} 🌟
+استلمنا {{amount}} جنيه من أقساط التقويم بتاريخ {{date}}.
+المدفوع لحد دلوقتي: {{ortho_paid}} من {{ortho_total}} جنيه
+المتبقي: {{ortho_remaining}} جنيه
+القسط الجاي: {{next_due_amount}} جنيه يوم {{next_due_date}}
+
+Hi {{patient_name}}, we received {{amount}} EGP for your braces.
+Paid so far: {{ortho_paid}} of {{ortho_total}} EGP · Remaining: {{ortho_remaining}} EGP
+Next instalment: {{next_due_amount}} EGP on {{next_due_date}}
+
+🏥 {{clinic_name}}`,
 };
 
 /**
@@ -224,6 +240,16 @@ export const WHATSAPP_ARABIC_BODIES: Record<WhatsAppTemplateType, string> = {
 
 شكراً لتواصلك مع *{{clinic_name}}*. وصلنا استفسارك وحابين نساعدك.
 امتى يكون وقت مناسب نتصل بيك؟`,
+
+  ortho_payment: `🦷 *استلمنا قسط التقويم* ✅
+
+أهلاً {{patient_name}} 🌟
+استلمنا {{amount}} جنيه من أقساط التقويم بتاريخ {{date}}.
+المدفوع لحد دلوقتي: {{ortho_paid}} من {{ortho_total}} جنيه
+المتبقي: {{ortho_remaining}} جنيه
+القسط الجاي: {{next_due_amount}} جنيه يوم {{next_due_date}}
+
+🏥 {{clinic_name}}`,
 };
 
 /** The starting bodies for one pack. */

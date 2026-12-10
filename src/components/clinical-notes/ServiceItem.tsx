@@ -34,9 +34,11 @@ interface Props {
   locked?: boolean;
   /** The lab order this treatment raised, with its one-tap next step (NoteLabStrip). */
   lab?: ReactNode;
+  /** 'Plan "Upper" · Visit 2' when the treatment came from a plan job (part 9). */
+  planChip?: string;
 }
 
-export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue, onCallReminder, compact = false, reorder, hideMoney = false, locked = false, lab }: Props) {
+export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue, onCallReminder, compact = false, reorder, hideMoney = false, locked = false, lab, planChip }: Props) {
   const { language } = useLanguage();
   const numbering = useToothNumbering();
   const isAr = language === "ar";
@@ -140,6 +142,10 @@ export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue
 
         {insurer && <InsurerBadge name={insurer} size={16} />}
 
+        {planChip && (
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface-subtle text-ink-body border border-line shrink-0">{planChip}</span>
+        )}
+
         <NotePhotoStrip note={note} compact canEdit={!locked} />
 
         {!hideMoney && Number(note.cost) > 0 && (
@@ -227,6 +233,9 @@ export default function ServiceItem({ note, onEdit, onDelete, onMove, onContinue
             <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-surface-subtle text-ink border border-line flex items-center gap-1.5">
               <InsurerBadge name={insurer} size={14} /> {insurer}
             </span>
+          )}
+          {planChip && (
+            <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-surface-subtle text-ink-body border border-line">{planChip}</span>
           )}
         </div>
 

@@ -107,9 +107,12 @@ import {
   refusalWords,
   say,
   stepsFor,
+  withTodaysBooking,
   type BillRow,
   type JobKind,
 } from "./jobActions";
+import { liveBookings, type ApptLite } from "@/lib/planBooking";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 
 export type V2Doc = { id: string; data: Record<string, unknown> };
 
@@ -124,6 +127,11 @@ const NEW_ID = "__new__";
 function createdMs(d: Record<string, unknown>): number {
   const c = d.createdAt as { toMillis?: () => number } | undefined;
   return typeof c?.toMillis === "function" ? c.toMillis() : 0;
+}
+
+/** Today in the clinic's timezone: whether a booked visit is today's (part 9). */
+function clinicToday(): string {
+  return ymdInTimeZone(clinicTimeZone());
 }
 
 /** Today on this device, as the visit's money tab dates a payment. */
@@ -193,6 +201,8 @@ export default function PlanBuilder({
   const [planNotes, setPlanNotes] = useState<Array<ClinicalNoteLite & { procedure?: string }>>([]);
   const [ledger, setLedger] = useState<Array<LedgerLite & { date?: string; description?: string }>>([]);
   const [jobBusy, setJobBusy] = useState(false);
+  /** The patient's appointments, for "Booked · day" and Start on the booked day (part 9). Read only. */
+  const [appts, setAppts] = useState<ApptLite[]>([]);
   const [bill, setBill] = useState<BillRow[] | null>(null);
   // Hidden when not allowed: the same permissions the procedures and ledger routes check.
   const can = (p: string) => isAdmin || listHoldsPermission(user?.permissions, p);
@@ -237,6 +247,18 @@ export default function PlanBuilder({
       },
     );
   }, [patientId]);
+
+  // Which plan jobs are booked: read from the patient's live appointments (nothing is written).
+  useEffect(() => {
+    if (!patientId) return;
+    const q = query(getClinicCollection("appointments"), where("patientId", "==", patientId));
+    return onSnapshot(
+      q,
+      (snap) => setAppts(snap.docs.map((d) => ({ id: d.id, date: d.data().date, status: d.data().status, planItems: d.data().planItems }))),
+      () => setAppts([]),
+    );
+  }, [patientId]);
+  const booked = useMemo(() => liveBookings(appts, { today: clinicToday() }), [appts]);
 
   // The patient's charges and payments, for Bill and "Paid" — only for someone who may take money.
   useEffect(() => {
@@ -576,7 +598,8 @@ export default function PlanBuilder({
       if (rows.length) setBill(rows);
       return;
     }
-    const steps = stepsFor(kind, lines, progress, st.plan.dentistId);
+    // Start on the day a visit is booked puts its note on that appointment (part 9).
+    const steps = withTodaysBooking(stepsFor(kind, lines, progress, st.plan.dentistId), booked, clinicToday());
     if (!steps.length) return;
     if (kind === "cancel") {
       const names = lines.filter((l) => steps.some((s) => s.lineId === l.id && s.op !== "refuse")).map((l) => lineName(l, ctx));
@@ -606,7 +629,13 @@ export default function PlanBuilder({
         if (step.op === "create") {
           let r: Awaited<ReturnType<typeof chargePlanJob>> | null = null;
           try {
-            r = await chargePlanJob({ patientId, plan: jobRef(step.lineId), status: step.status, date: localToday() });
+            r = await chargePlanJob({
+              patientId,
+              plan: jobRef(step.lineId),
+              status: step.status,
+              date: localToday(),
+              ...(step.appointmentId ? { appointmentId: step.appointmentId } : {}),
+            });
           } catch (e) {
             // Charged already from another note (a treatment saved by hand, then linked): no charge.
             if (!(e instanceof MoneyApiError && e.reason === "alreadyCharged")) throw e;
@@ -621,7 +650,7 @@ export default function PlanBuilder({
         } else if (step.op === "status") {
           await setPlanJobStatus(step.noteId, step.status);
         } else if (step.op === "continue") {
-          await continuePlanJob(step.fromNoteId, jobRef(step.lineId, step.visit));
+          await continuePlanJob(step.fromNoteId, jobRef(step.lineId, step.visit), step.appointmentId);
         } else if (step.op === "cancelJob") {
           // One server action: checks every note first, then deletes and marks that one line.
           const done = await cancelPlanJob({ patientId, plan: { planId: savedId, optionId: option.id, lineId: step.lineId } });
@@ -696,6 +725,7 @@ export default function PlanBuilder({
     orphans,
     orphanWords: say(ORPHAN_WORDS, lang),
     planDentistId: st.plan.dentistId,
+    booked,
   };
 
   const { draft } = visibleLines(st);
