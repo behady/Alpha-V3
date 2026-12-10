@@ -2204,9 +2204,9 @@ servicesList.length > 0 && (
 
 {agreedWorkBox && (
   <div className="border-t border-slate-100 px-6 py-5">
-    <label className="mb-2 block text-sm font-black uppercase tracking-wider text-indigo-900/40">
+    <p className="mb-2 block text-sm font-black uppercase tracking-wider text-indigo-900/40">
       {AGREED_WORK_WORDS.title[language === "ar" ? "ar" : "en"]}
-    </label>
+    </p>
     {agreedWorkBox}
   </div>
 )}
