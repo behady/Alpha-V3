@@ -137,7 +137,8 @@ const v2 = (patientId: string, lines: Json[], planDiscount: Json, extra: Json = 
   planDiscount, patientId, priceListId: "", options: [{ id: "A", letter: "A", name: "Implant", lines }], ...extra,
 });
 const PL1_LINES = [
-  line("L1", "S-crown", "Zirconia crown", [16], 4500, { discount: { value: 10, mode: "pct" } }), // net 4050
+  // Three visits (prep, try-in, fit): sections 6 continues it. Visits never change the money.
+  line("L1", "S-crown", "Zirconia crown", [16], 4500, { discount: { value: 10, mode: "pct" }, visits: 3 }), // net 4050
   line("L2", "S-fill", "Composite filling", [36, 37], 900), // net 1800
   line("L3", "S-rct", "Root canal", [46], 2400, { visits: 3, dentistId: "st-dr2" }), // net 2400
   line("L4", "S-scale", "Scaling", [], 600, { pricingMode: "flat" }), // net 600

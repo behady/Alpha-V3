@@ -60,15 +60,22 @@ import { fitLabCasesSafely } from "@/lib/server/labAutoFit";
 import {
   PLAN_MESSAGES,
   checkPlanLine,
+  coversLine,
   hasPlanFields,
   isMiss,
   parsePlanRef,
   planChargeKey,
   planChargeRequest,
+  planLineDentist,
+  planLockRef,
+  planLockWrite,
   planNoteFields,
+  statusRank,
   type PlanLineMiss,
   type PlanRef,
 } from "@/lib/server/planLink";
+import { listHoldsPermission } from "@/config/permissionsCatalog";
+import { isActiveLine, legacyCopy, toPlanV2 } from "@/lib/plansV2";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -553,16 +560,23 @@ async function planCreateParts(clinicId: string, body: Record<string, unknown>, 
   const planSnap = await adminClinicDoc(clinicId, "treatment_plans", ref.planId).get();
   const hit = checkPlanLine(planSnap.data(), planSnap.exists, ref, patientId);
   if (isMiss(hit)) throw planMiss(hit);
+  // A plan job is always somebody's work: the line's dentist, else the plan's (review, 2026-12-10).
+  if (!planLineDentist(hit)) throw new PlanRefused(409, { reason: "planNoDentist", error: PLAN_MESSAGES.noDentist });
   const svcSnap = await adminClinicDoc(clinicId, "services", hit.line.serviceId).get();
   const serviceName = svcSnap.exists ? String(svcSnap.data()?.name || "").trim() : "";
   if (!serviceName) throw new PlanRefused(409, { reason: "planServiceGone", error: "That treatment is no longer on the price list." });
   const held = await adminClinicCollection(clinicId, "clinical_notes").where("planId", "==", ref.planId).get();
-  const own = `req_${planChargeKey(ref)}`;
-  const alreadyShared = held.docs
-    .filter((d) => d.id !== own && Number(d.get("planVisit")) === 1)
-    .reduce((sum, d) => sum + (Number(d.get("planDiscountShare")) || 0), 0);
+  const alreadyShared = sharesHeld(held.docs, `req_${planChargeKey(ref)}`);
   const parts = await planChargeRequest({ clinicId, body, hit, serviceName, alreadyShared });
-  return { ...parts, serviceId: hit.line.serviceId };
+  return { ...parts, serviceId: hit.line.serviceId, alreadyShared };
+}
+
+/** The discount shares the plan's charged first visits hold, other than `ownId`'s (2 decimals). */
+function sharesHeld(docs: FirebaseFirestore.QueryDocumentSnapshot[], ownId: string): number {
+  const sum = docs
+    .filter((d) => d.id !== ownId && Number(d.get("planVisit")) === 1)
+    .reduce((s, d) => s + (Number(d.get("planDiscountShare")) || 0), 0);
+  return Math.round(sum * 100) / 100;
 }
 
 async function createProcedure(args: { clinicId: string; actor: Actor; body: Record<string, unknown> }) {
@@ -585,18 +599,20 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
   if (requestKey !== null && !REQUEST_KEY.test(requestKey)) return bad(PLAN_MESSAGES.badRef);
   const plan = planRef ? await planCreateParts(clinicId, body, planRef, patientId) : null;
 
-  const priced = await priceRequest(clinicId, plan ? plan.body : body, actor);
+  // A plan job reads ONLY the request built from its stored line (planChargeRequest's whitelist).
+  const sent = plan ? plan.body : body;
+  const priced = await priceRequest(clinicId, sent, actor);
   // The price list matches by name: a twin name resolving to another service is not this plan job.
   if (plan && priced.pricing.serviceIds[0] !== plan.serviceId) {
     return NextResponse.json({ ok: false, reason: "planServiceChanged", error: PLAN_MESSAGES.serviceChanged }, { status: 409 });
   }
-  const appointmentId = body.appointmentId ? String(body.appointmentId).trim() : null;
-  const addToLedger = body.addToLedger !== false;
+  const appointmentId = sent.appointmentId ? String(sent.appointmentId).trim() : null;
+  const addToLedger = sent.addToLedger !== false;
   refuseUnbillableRequest(priced, addToLedger);
 
   // The charge belongs to the branch on screen; the clinical note itself is not stamped.
   const branch = await assertBranchAllowed({
-    clinicId, uid: actor.uid, role: actor.role, branchId: body.branchId,
+    clinicId, uid: actor.uid, role: actor.role, branchId: sent.branchId,
     fallback: (branches) => automaticBranch(clinicId, branches, { appointmentId, patientId }),
   });
   if (!branch.ok) return branch.response;
@@ -604,6 +620,8 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
   const notes = adminClinicCollection(clinicId, "clinical_notes");
   const result = await adminDb().runTransaction(async (txn) => {
     const noteRef = requestKey ? notes.doc(`req_${requestKey}`) : notes.doc();
+    // A plan job: the plan's lock first, so a link or another charge on this plan waits its turn.
+    if (planRef) await txn.get(planLockRef(clinicId, planRef.planId));
     if (requestKey) {
       const already = await txn.get(noteRef);
       if (already.exists) {
@@ -624,6 +642,11 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
       const held = await txn.get(notes.where("planId", "==", planRef.planId));
       const other = held.docs.find((d) => d.id !== noteRef.id && d.get("planLineId") === planRef.lineId && Number(d.get("planVisit")) === 1);
       if (other) throw new PlanRefused(409, { reason: "alreadyCharged", error: PLAN_MESSAGES.alreadyCharged, noteId: other.id });
+      // The plan discount shares, read again here: another line charged since the price was worked
+      // out would make the shares pass the plan discount. Refused; pressing again prices it afresh.
+      if (plan && Math.abs(sharesHeld(held.docs, noteRef.id) - plan.alreadyShared) > 0.004) {
+        throw new PlanRefused(409, { reason: "planShareMoved", error: PLAN_MESSAGES.shareMoved });
+      }
     }
 
     const patientSnap = await txn.get(adminClinicDoc(clinicId, "patients", patientId));
@@ -638,7 +661,7 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
 
     const note = {
       patientId,
-      ...noteFields(priced, body, appointmentId),
+      ...noteFields(priced, sent, appointmentId),
       ...finishStamp(null, priced),
       ledgerId: ledgerRef ? ledgerRef.id : null,
       // Who typed this up, as distinct from the dentist it is attributed to.
@@ -647,9 +670,12 @@ async function createProcedure(args: { clinicId: string; actor: Actor; body: Rec
       createdByRole: actor.role,
       createdAt: FieldValue.serverTimestamp(),
       ...(requestKey ? { requestKey } : {}),
-      ...(planRef && plan ? { ...planNoteFields(planRef), planDiscountShare: plan.share } : {}),
+      // The share is stored only when the discount was actually given — not when it went to the
+      // owner as a request (W7): then the charge carries none of it.
+      ...(planRef && plan ? { ...planNoteFields(planRef), ...(!priced.asked && plan.share > 0 ? { planDiscountShare: plan.share } : {}) } : {}),
     };
     txn.set(noteRef, note);
+    if (planRef) txn.set(planLockRef(clinicId, planRef.planId), planLockWrite(planRef.planId), { merge: true });
 
     if (ledgerRef) {
       txn.set(ledgerRef, {
@@ -1016,18 +1042,31 @@ async function linkNoteToPlan(args: { clinicId: string; actor: Actor; body: Reco
   const notesCol = adminClinicCollection(clinicId, "clinical_notes");
 
   const linked = await adminDb().runTransaction(async (txn) => {
+    // The plan's lock first: a Start/Charge on this plan and this link never run side by side.
+    await txn.get(planLockRef(clinicId, ref.planId));
     const noteRef = adminClinicDoc(clinicId, "clinical_notes", noteId);
     const snap = await txn.get(noteRef);
     if (!snap.exists) throw new Error("NOT_FOUND");
     const note = snap.data() || {};
     if (isApprovalRow(note)) throw new Error("APPROVAL_NOTE");
     if (hasPlanFields(note)) throw new PlanRefused(409, { reason: "alreadyLinked", error: PLAN_MESSAGES.alreadyLinked });
+    // Only a real, full charge stands in for the job's charge: its own charge row with a price, not
+    // a continued visit, not saved off the account.
+    const ownCharge = typeof note.ledgerId === "string" && note.ledgerId.trim() ? await txn.get(adminClinicDoc(clinicId, "ledger", note.ledgerId.trim())) : null;
+    const real =
+      !!ownCharge?.exists &&
+      String(ownCharge.data()?.type) === "procedure" &&
+      (Number(ownCharge.data()?.cost) || 0) > 0 &&
+      note.isContinued !== true &&
+      !note.continuedFromNoteId;
+    if (!real) throw new PlanRefused(409, { reason: "planLinkNotCharged", error: PLAN_MESSAGES.linkNotCharged });
     const planSnap = await txn.get(adminClinicDoc(clinicId, "treatment_plans", ref.planId));
     const hit = checkPlanLine(planSnap.data(), planSnap.exists, ref, String(note.patientId || ""));
     if (isMiss(hit)) throw planMiss(hit);
     if (note.serviceId !== hit.line.serviceId && !asStringArray(note.serviceIds).includes(hit.line.serviceId)) {
       throw new PlanRefused(409, { reason: "planServiceChanged", error: PLAN_MESSAGES.serviceChanged });
     }
+    if (!coversLine(hit.line.teeth, note.tooth)) throw new PlanRefused(409, { reason: "planLinkTeeth", error: PLAN_MESSAGES.linkTeeth });
     const held = await txn.get(notesCol.where("planId", "==", ref.planId));
     const taken = held.docs.find((d) => d.id !== noteId && d.get("planLineId") === ref.lineId);
     if (taken) throw new PlanRefused(409, { reason: "alreadyCharged", error: PLAN_MESSAGES.lineTaken, noteId: taken.id });
@@ -1039,6 +1078,7 @@ async function linkNoteToPlan(args: { clinicId: string; actor: Actor; body: Reco
     const fields = planNoteFields(ref);
     txn.update(noteRef, { ...fields, updatedByUid: actor.uid, updatedByName: actor.name, updatedAt: FieldValue.serverTimestamp() });
     for (const r of charges) txn.update(r, fields);
+    txn.set(planLockRef(clinicId, ref.planId), planLockWrite(ref.planId), { merge: true });
     return { fields, procedure: String(note.procedure || "treatment") };
   });
 
@@ -1323,6 +1363,145 @@ async function deleteProcedure(args: { clinicId: string; actor: Actor; body: Rec
 }
 
 // ---------------------------------------------------------------------------------------------
+// cancel a plan job (part 8, after review)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The Plan tab's Cancel, in one go. Every note of the job is checked first — a payment, a visit
+ * already done, an insurance approval, a company sheet already sent, the branch — with the same
+ * rules the delete above uses (evaluateDelete), and nothing is touched if any of them refuses. Then
+ * one transaction re-checks the notes and their payments, deletes the job's notes and charges, and
+ * marks that ONE line `cancelled: true` on the plan as stored (never a whole plan from a screen).
+ * A job never charged only gets the mark. Cancelling a cancelled line again changes nothing.
+ */
+async function cancelPlanJob(args: { clinicId: string; actor: Actor; body: Record<string, unknown> }) {
+  const { clinicId, actor, body } = args;
+  const ref = parsePlanRef(body.plan);
+  const patientId = String(body.patientId || "").trim();
+  if (ref === null || ref === "bad" || !patientId) return bad(PLAN_MESSAGES.badRef);
+  const planRef = adminClinicDoc(clinicId, "treatment_plans", ref.planId);
+  const notesCol = adminClinicCollection(clinicId, "clinical_notes");
+
+  const first = await planRef.get();
+  const hit = checkPlanLine(first.data(), first.exists, ref, patientId, false);
+  if (isMiss(hit)) {
+    if (hit.reason === "planLineCancelled") return NextResponse.json({ ok: true, cancelled: true, repeat: true, deleted: [] });
+    throw planMiss(hit);
+  }
+
+  const jobNotes = (await notesCol.where("planId", "==", ref.planId).get()).docs.filter((d) => d.get("planLineId") === ref.lineId);
+  if (jobNotes.length && !isFullAccessRole(actor.role) && !listHoldsPermission(actor.permissions, "clinical.delete")) {
+    return bad("You do not have permission to do this (clinical.delete).", 403);
+  }
+  if (jobNotes.some((d) => d.get("status") === "Completed")) {
+    return NextResponse.json({ ok: false, reason: "planJobDone", error: PLAN_MESSAGES.jobDone }, { status: 409 });
+  }
+
+  // Each note as the delete above checks it; all of them pass before anything is removed.
+  const plans: Array<{ noteId: string; note: Record<string, unknown>; cascade: ReturnType<typeof evaluateDelete>["cascade"]; chargeIds: string[] }> = [];
+  for (const d of jobNotes) {
+    const noteId = d.id;
+    const note = d.data() || {};
+    if (isApprovalRow(note)) return bad(APPROVAL_DELETE_MESSAGE, 409);
+    const linkedSnap = await adminClinicCollection(clinicId, "ledger").where("clinicalNoteId", "==", noteId).get();
+    if (linkedSnap.docs.some((x) => isApprovalRow(x.data()))) return bad(APPROVAL_DELETE_MESSAGE, 409);
+    const charge = linkedSnap.docs.find((x) => String(x.data().type) === "procedure");
+    const gate = await assertRowBranchAllowed({
+      clinicId, uid: actor.uid, role: actor.role,
+      rowBranchId: charge ? charge.data().branchId : await linkedChargeBranch(clinicId, noteId, note),
+    });
+    if (!gate.ok) return gate.response;
+    const locked = await sentSheetRefusal(clinicId, actor, noteId, note, body);
+    if (locked) return locked;
+    const related: Array<{ id: string; type?: string; procedureId?: string | null; clinicalNoteId?: string | null }> =
+      linkedSnap.docs.map((x) => ({ id: x.id, type: String(x.data().type || ""), clinicalNoteId: noteId }));
+    const legacyLedgerId = typeof note.ledgerId === "string" ? note.ledgerId.trim() : "";
+    if (legacyLedgerId && !related.some((r) => r.id === legacyLedgerId)) {
+      const legacy = await adminClinicDoc(clinicId, "ledger", legacyLedgerId).get();
+      if (legacy.exists) related.push({ id: legacy.id, type: String(legacy.data()?.type || ""), clinicalNoteId: noteId });
+    }
+    const chargeIds = related.filter((r) => r.type === "procedure").map((r) => r.id);
+    for (const id of chargeIds) {
+      const paymentsSnap = await adminClinicCollection(clinicId, "ledger").where("procedureId", "==", id).get();
+      for (const p of paymentsSnap.docs) related.push({ id: p.id, type: String(p.data().type || ""), procedureId: id });
+    }
+    if (related.some((r) => r.procedureId)) {
+      return NextResponse.json({ ok: false, reason: "planJobPaid", error: PLAN_MESSAGES.jobPaid }, { status: 409 });
+    }
+    const verdict = evaluateDelete(
+      { kind: "clinical-note", id: noteId, ledgerIds: legacyLedgerId ? [legacyLedgerId] : [] },
+      buildDeleteContext(related),
+    );
+    if (!verdict.allowed) {
+      return NextResponse.json({ ok: false, error: verdict.message, reason: verdict.reason, blockingPaymentIds: verdict.blockingPaymentIds }, { status: 409 });
+    }
+    plans.push({ noteId, note, cascade: verdict.cascade, chargeIds });
+  }
+  const expectedIds = jobNotes.map((d) => d.id).sort().join(",");
+
+  await adminDb().runTransaction(async (txn) => {
+    await txn.get(planLockRef(clinicId, ref.planId));
+    const snap = await txn.get(planRef);
+    const again = checkPlanLine(snap.data(), snap.exists, ref, patientId, false);
+    if (isMiss(again)) throw planMiss(again);
+    // The job as it is now: the same notes, still nothing done, still no payment.
+    const held = (await txn.get(notesCol.where("planId", "==", ref.planId))).docs.filter((d) => d.get("planLineId") === ref.lineId);
+    if (held.map((d) => d.id).sort().join(",") !== expectedIds) {
+      throw new PlanRefused(409, { reason: "planJobChanged", error: PLAN_MESSAGES.jobChanged });
+    }
+    if (held.some((d) => d.get("status") === "Completed")) throw new PlanRefused(409, { reason: "planJobDone", error: PLAN_MESSAGES.jobDone });
+    for (const p of plans) {
+      for (const id of p.chargeIds) {
+        const paid = await txn.get(adminClinicCollection(clinicId, "ledger").where("procedureId", "==", id).limit(1));
+        if (!paid.empty) throw new PlanRefused(409, { reason: "planJobPaid", error: PLAN_MESSAGES.jobPaid });
+      }
+    }
+
+    // That one line, on the plan as stored: everything else on the document is left as it is,
+    // except the old-shape copy (steps, visits, total) Reports read, worked out again without it.
+    const raw = snap.data() || {};
+    const options = (Array.isArray(raw.options) ? raw.options : []).map((o: Record<string, unknown>) => ({
+      ...o,
+      lines: (Array.isArray(o.lines) ? o.lines : []).map((l: Record<string, unknown>) => (l && l.id === ref.lineId ? { ...l, cancelled: true } : l)),
+    }));
+    const after = toPlanV2({ ...raw, options });
+    const live = { ...after, options: after.options.map((o) => ({ ...o, lines: o.lines.filter(isActiveLine) })) };
+    const legacy = legacyCopy(live, raw.status);
+
+    for (const p of plans) for (const item of p.cascade) txn.delete(adminClinicDoc(clinicId, item.collection, item.id));
+    txn.update(planRef, {
+      options,
+      steps: legacy.steps,
+      visits: legacy.visits,
+      total: legacy.total,
+      translations: {},
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    txn.set(planLockRef(clinicId, ref.planId), planLockWrite(ref.planId), { merge: true });
+  });
+
+  for (const p of plans) {
+    await recordMoneyChange({
+      entry: {
+        clinicId, action: "delete", collection: "clinical_notes", documentId: p.noteId,
+        before: p.note, actor, via: "clinical/procedures:cancel-plan-job",
+      },
+      action: "Procedure Deleted",
+      details: `Cancelled plan treatment ${String(p.note.procedure || "treatment")}: removed it and ${p.cascade.length - 1} linked finance row(s)`,
+      severity: "HIGH",
+    });
+    for (const item of p.cascade) {
+      if (item.id === p.noteId) continue;
+      await recordLedgerAudit({
+        clinicId, action: "delete", collection: item.collection, documentId: item.id,
+        actor, via: "clinical/procedures:cancel-plan-job (cascade)",
+      });
+    }
+  }
+  return NextResponse.json({ ok: true, cancelled: true, deleted: plans.flatMap((p) => p.cascade) });
+}
+
+// ---------------------------------------------------------------------------------------------
 // move / continue
 // ---------------------------------------------------------------------------------------------
 
@@ -1396,7 +1575,14 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
   if (continueKey !== null && !REQUEST_KEY.test(continueKey)) return bad("Invalid request key.");
   const notesCol = adminClinicCollection(clinicId, "clinical_notes");
 
+  // The plan job a continue belongs to: named by the Plan tab, or carried by the source note (the
+  // Clinical tab's Continue). Read before the transaction only to find the plan's lock.
+  const sourcePlanId = planRef
+    ? planRef.planId
+    : String((await adminClinicDoc(clinicId, "clinical_notes", noteId).get()).data()?.planId || "");
+
   const result = await adminDb().runTransaction(async (txn) => {
+    if (sourcePlanId) await txn.get(planLockRef(clinicId, sourcePlanId));
     const keyedRef = continueKey ? notesCol.doc(`req_${continueKey}`) : null;
     const keyed = keyedRef ? await txn.get(keyedRef) : null;
     const sourceSnap = await txn.get(adminClinicDoc(clinicId, "clinical_notes", noteId));
@@ -1407,17 +1593,32 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
       return { repeat: true as const, newNoteId: keyed.id };
     }
 
-    if (planRef) {
-      if (source.planId !== planRef.planId || source.planLineId !== planRef.lineId) {
-        throw new PlanRefused(409, { reason: "planNoteMismatch", error: PLAN_MESSAGES.serviceChanged });
+    /**
+     * A plan job's next visit (part 8, after review): the highest visit the job already has + 1,
+     * never past the line's visits, never a second note for a visit. The Plan tab names the visit it
+     * expects; when that visit already has its note, that note is the answer (a repeat).
+     */
+    let nextPlanVisit = 0;
+    if (planRef && (source.planId !== planRef.planId || source.planLineId !== planRef.lineId)) {
+      throw new PlanRefused(409, { reason: "planNoteMismatch", error: PLAN_MESSAGES.serviceChanged });
+    }
+    if (planRef || (hasPlanFields(source) && source.planId === sourcePlanId && sourcePlanId)) {
+      const lineId = String(source.planLineId || "");
+      const planSnap = await txn.get(adminClinicDoc(clinicId, "treatment_plans", sourcePlanId));
+      const lineRef = { planId: sourcePlanId, optionId: String(source.planOptionId || planRef?.optionId || ""), lineId };
+      // The Plan tab: the plan and line checked in full. The Clinical tab: only "is the line known".
+      const hit = checkPlanLine(planSnap.data(), planSnap.exists, planRef ?? lineRef, String(source.patientId || ""), !!planRef);
+      if (planRef && isMiss(hit)) throw planMiss(hit);
+      const held = await txn.get(notesCol.where("planId", "==", sourcePlanId));
+      const visits = held.docs.filter((d) => d.get("planLineId") === lineId).map((d) => Number(d.get("planVisit")) || 1);
+      if (planRef) {
+        const same = held.docs.find((d) => d.get("planLineId") === lineId && Number(d.get("planVisit")) === planRef.visit);
+        if (same) return { repeat: true as const, newNoteId: same.id };
       }
-      const planSnap = await txn.get(adminClinicDoc(clinicId, "treatment_plans", planRef.planId));
-      const hit = checkPlanLine(planSnap.data(), planSnap.exists, planRef, String(source.patientId || ""));
-      if (isMiss(hit)) throw planMiss(hit);
-      // That visit already has its note: answered as a repeat, never a second one.
-      const held = await txn.get(notesCol.where("planId", "==", planRef.planId));
-      const same = held.docs.find((d) => d.get("planLineId") === planRef.lineId && Number(d.get("planVisit")) === planRef.visit);
-      if (same) return { repeat: true as const, newNoteId: same.id };
+      nextPlanVisit = Math.max(1, ...visits) + 1;
+      if (!isMiss(hit) && nextPlanVisit > Math.max(1, hit.line.visits)) {
+        throw new PlanRefused(409, { reason: "planAllVisits", error: PLAN_MESSAGES.allVisits });
+      }
     }
 
     const apptSnap = targetAppointmentId ? await txn.get(adminClinicDoc(clinicId, "appointments", targetAppointmentId)) : null;
@@ -1437,8 +1638,8 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
     delete clone.completedDate;
     // A plan job's next visit (part 8): the same plan line, one visit on, carrying no discount share
     // (only the charged first visit does). A note without plan fields gains none.
-    if (planRef || hasPlanFields(source)) {
-      clone.planVisit = planRef ? planRef.visit : (Number(source.planVisit) || 1) + 1;
+    if (nextPlanVisit > 0) {
+      clone.planVisit = nextPlanVisit;
       delete clone.planDiscountShare;
     }
     if (continueKey) clone.requestKey = continueKey;
@@ -1462,8 +1663,9 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
       createdAt: FieldValue.serverTimestamp(),
     };
     txn.set(newRef, continued);
+    if (sourcePlanId && nextPlanVisit > 0) txn.set(planLockRef(clinicId, sourcePlanId), planLockWrite(sourcePlanId), { merge: true });
 
-    return { repeat: false as const, newNoteId: newRef.id, continued, sourceProcedure: String(source.procedure || "treatment") };
+    return { repeat: false as const, newNoteId: newRef.id, continued, sourceProcedure: String(source.procedure || "treatment"), planVisit: nextPlanVisit };
   });
   if (result.repeat) return NextResponse.json({ ok: true, noteId: result.newNoteId, repeat: true });
 
@@ -1475,7 +1677,7 @@ async function continueProcedure(args: { clinicId: string; actor: Actor; body: R
     action: "Procedure Continued",
     details: targetAppointmentId
       ? `Continued ${result.sourceProcedure} into visit ${targetAppointmentId} at no extra charge`
-      : `Continued ${result.sourceProcedure} (plan visit ${planRef ? planRef.visit : ""}) at no extra charge`,
+      : `Continued ${result.sourceProcedure} (plan visit ${result.planVisit || ""}) at no extra charge`,
   });
 
   return NextResponse.json({ ok: true, noteId: result.newNoteId });
@@ -1562,6 +1764,11 @@ async function setProcedureStatus(args: { clinicId: string; actor: Actor; body: 
     const before = snap.data() || {};
     if (isApprovalRow(before)) throw new Error("APPROVAL_NOTE");
     if (String(before.status || "") === status) return { before, changed: false };
+    // From the Plan tab's buttons (part 8): a visit only ever moves on. A Start pressed on a screen
+    // that had not caught up never takes a Completed visit back to In progress.
+    if (body.fromPlan === true && statusRank(status) < statusRank(before.status)) {
+      throw new PlanRefused(409, { reason: "planStatusBack", error: PLAN_MESSAGES.statusBack });
+    }
 
     const appointmentId = typeof before.appointmentId === "string" ? before.appointmentId : null;
     const appointmentRef = appointmentId ? adminClinicDoc(clinicId, "appointments", appointmentId) : null;
@@ -1633,6 +1840,9 @@ const PERMISSION_BY_ACTION: Record<string, string> = {
   continue: "clinical.edit",
   photos: "clinical.edit",
   delete: "clinical.delete",
+  // A job never charged only gets its line marked; deleting a charged one also needs clinical.delete
+  // (checked inside cancelPlanJob).
+  "cancel-plan-job": "clinical.edit",
 };
 
 export async function POST(request: Request) {
@@ -1676,6 +1886,8 @@ export async function POST(request: Request) {
         return await continueProcedure({ clinicId, actor, body });
       case "photos":
         return await procedurePhotos({ clinicId, actor, body });
+      case "cancel-plan-job":
+        return await cancelPlanJob({ clinicId, actor, body });
       default:
         return bad("Unknown action.");
     }

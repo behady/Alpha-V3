@@ -231,6 +231,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:raise-lab-desk-route"
       - name: Plan jobs are charged once, only by Start or Charge; old notes unchanged (part 8, real handler)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-charge-route"
+      - name: Plan jobs after review - chosen option, dentist, real-charge links, one Cancel, shares, Continue, Close the day (real handlers)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-jobs-route"
 
   build:
     name: Production build
