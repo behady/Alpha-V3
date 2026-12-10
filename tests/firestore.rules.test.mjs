@@ -236,6 +236,14 @@ async function main() {
       countedCash: 150,
       difference: 0,
     });
+    // A recall answer (Recalls list): written only by /api/recalls/outcome.
+    await setDoc(doc(db, "clinics/clinicA/recall_outcomes/checkup_patA1"), {
+      outcome: "no_answer",
+      tries: 1,
+      atMs: 1765000000000,
+      by: { uid: "assistant1", name: "Desk" },
+      branchId: null,
+    });
     await setDoc(doc(db, "clinics/clinicA/appointments/apptA1"), {
       patientId: "patA1",
       date: "2026-08-20",
@@ -1051,6 +1059,17 @@ async function main() {
   await check("even the Owner cannot reopen a day from the browser", updateDoc(doc(owner1, "clinics/clinicA/day_closures/2026-12-09_main"), { status: "reopened" }), "deny");
   await check("an Admin cannot flip the Close the day switch", setDoc(doc(admin1, "clinics/clinicA/settings/dayClose"), { enabled: true }), "deny");
   await check("an Admin may still write other settings", setDoc(doc(admin1, "clinics/clinicA/settings/dayCloseNeighbour"), { x: 1 }), "allow");
+
+  // Recall answers keep the "No answer" count and hide a card for a while; a browser write could
+  // reset the count or hide a patient for ever. Members read them; only the route writes them.
+  console.log("recall answers are server-written");
+  await check("a member can read a recall answer", getDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/checkup_patA1")), "allow");
+  await check("a member cannot create a recall answer", setDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/plan_patA1"), { outcome: "not_interested", tries: 0, atMs: 1 }), "deny");
+  await check("a member cannot reset the No answer count", updateDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/checkup_patA1"), { tries: 0 }), "deny");
+  await check("a member cannot delete a recall answer", deleteDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
+  await check("even an Admin cannot write a recall answer directly", setDoc(doc(admin1, "clinics/clinicA/recall_outcomes/checkup_patA1"), { outcome: "booked" }), "deny");
+  await check("an outsider cannot read a recall answer", getDoc(doc(rando1, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
+  await check("another clinic's Admin cannot read clinic A's recall answer", getDoc(doc(adminB, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
 
   console.log("clinical notes are server-only, except the drag order");
   await check("a member can read a note", getDoc(doc(assistant1, "clinics/clinicA/clinical_notes/noteA1")), "allow");

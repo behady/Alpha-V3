@@ -233,6 +233,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:day-close-route"
       - name: Bot switch route (staff only, own clinic, Off stays off, On hands back, real handler on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:bot-switch-route"
+      - name: Recalls routes (list per group, money only with finance, branch view, answers counted and server-written, real handlers on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:recalls-route"
       - name: Teeth on an insurance approval's treatment reach the approval and the monthly sheet
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:approval-teeth-route"
       - name: Per-service done dates on an insurance approval (finish month, sent lock, delete a service)
