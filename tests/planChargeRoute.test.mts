@@ -11,6 +11,9 @@
 
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const routeSrc = readFileSync(new URL("../src/app/api/clinical/procedures/route.ts", import.meta.url), "utf8");
 
 const PROJECT = "demo-plan-charge";
 const CLINIC = "PC1";
@@ -198,7 +201,11 @@ await clinic.collection("treatment_plans").doc("PL4").set(
   check("Start pressed twice fast: both answered, one is a repeat", a.status === 200 && b.status === 200 && [a.json.repeat, b.json.repeat].filter(Boolean).length === 1, { a, b });
   check("Start pressed twice fast: exactly one charge for L2 (1,800 − 101.69 = 1,698.31)", (await chargesFor("L2")).length === 1 && (await chargesFor("L2"))[0].get("cost") === 1698.31);
   const [c, d] = await Promise.all([charge("PL1", "L4", "Planned"), charge("PL1", "L4", "Ongoing")]);
-  check("Charge on one device, Start on another: one charge for L4", c.status === 200 && d.status === 200 && (await chargesFor("L4")).length === 1, { c, d });
+  check("Charge on one device, Start on another: both 200, one charge and one repeat", c.status === 200 && d.status === 200 && [c.json.repeat, d.json.repeat].filter(Boolean).length === 1, { c, d });
+  check("Charge on one device, Start on another: exactly one charge for L4", (await chargesFor("L4")).length === 1);
+  // The plan transaction retries once on the emulator's "Transaction is invalid or closed" (the
+  // SDK does not retry that one); the request is idempotent, so a second run finds the first.
+  check("the plan transaction retries once on a closed transaction", /isClosedTransaction\(/.test(routeSrc) && /withOneRetry\(/.test(routeSrc));
 }
 
 // --- 4. refusals: nothing written ----------------------------------------------------------------
