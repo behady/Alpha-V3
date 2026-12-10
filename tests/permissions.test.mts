@@ -705,6 +705,8 @@ const ALLOWED_INACTIVE = [
                                    // records. Writes nothing. A lapsed clinic keeps reading its own
                                    // history, the same as the website's reports page does.
   "message-drafts/route.ts",       // GET: drafts, read
+  "recalls/route.ts",              // GET: the Recalls list, read. Answers (/api/recalls/outcome)
+                                   // are gated like any other write.
   "records/bin/route.ts",          // GET: what is in the bin. Seeing what you lost must never
                                    // depend on the subscription; restoring it does.
   "invites/route.ts",              // GET: the clinic's existing invite links, read. The POST that
