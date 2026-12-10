@@ -8,7 +8,13 @@
  * themselves. Everything else is a person on the web app or the phone app, and becomes one row of
  * `clinic_history/{clinicId}/rows`.
  *
- * What this file may touch: it READS `users/{uid}` (who wrote) and `clinics/{c}/patients/{p}` (a
+ * MODE: historyWatchCore WATCH_MODE. While it is "observe" (the default) the triggers write NOTHING:
+ * each event reads users/{authId} at most once and logs one line with no personal data,
+ * {"msg":"history-watch-observe", key, authType, idKind, idLen, resolved, roleKind, server, op,
+ * wouldRecord}, so what production really sends as authType / authId can be checked first.
+ * Switching to "record" is a one-word change and a redeploy.
+ *
+ * What this file may touch in "record" mode: it READS `users/{uid}` (who wrote) and `clinics/{c}/patients/{p}` (a
  * patient's name, when the record does not carry it). It WRITES only under
  * `clinic_history/{clinicId}/`: the row, and in `watch_empty/{rowId}` a small marker for a merge
  * that left nothing to show. It never writes, updates or deletes any other document. Retries are
@@ -70,6 +76,8 @@ const deps = {
     });
   },
   log: (message, extra) => console.error(message, extra || {}),
+  // Observe mode's one line per event. The object carries no personal data (historyWatchCore).
+  observe: (obj) => console.log(JSON.stringify({ msg: "history-watch-observe", ...obj })),
 };
 
 const triggers = {};

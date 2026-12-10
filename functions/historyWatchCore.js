@@ -31,6 +31,15 @@
 // 1. The port of src/lib/history.ts (buildHistoryRow and the helpers it uses). Keep in step.
 // =================================================================================================
 
+/**
+ * What the watcher does with an event.
+ *   "observe"  classify it and log ONE line through deps.observe, with no personal data; write
+ *              nothing at all, and read at most users/{authId} once. Lets the identity question
+ *              (what authType / authId production really sends) be answered with zero writes.
+ *   "record"   the only other value: write the history row (and merge), as designed.
+ */
+const WATCH_MODE = "observe";
+
 const HISTORY_ROOT = "clinic_history";
 const HISTORY_ROWS = "rows";
 const MAX_CHANGES = 40;
@@ -819,7 +828,78 @@ function noUndefined(value) {
  *   deps.log(message, extra)                -> reporting, never throws
  * Returns a short outcome string for tests and logs. NEVER throws.
  */
-async function handleWatchEvent(entry, event, deps) {
+/** The shape of an id, never the id: "none" | "service-account-email" | "other-email" | "uid-like" | "other". */
+function idKindOf(authId) {
+  if (typeof authId !== "string" || !authId) return "none";
+  const id = authId.trim();
+  if (/gserviceaccount\.com$/i.test(id)) return "service-account-email";
+  if (/^[^@\s]+@[^@\s]+$/.test(id)) return "other-email";
+  if (/^[A-Za-z0-9]{20,40}$/.test(id)) return "uid-like";
+  return "other";
+}
+
+/**
+ * Observe mode: one log line, no personal data (no ids, names, emails, clinic or document ids,
+ * field values). Never calls deps.mergeInto or deps.readPatientName; reads users/{authId} at most
+ * once, and only when the id looks like a uid.
+ */
+async function observeWatchEvent(entry, event, deps) {
+  const line = { key: entry && entry.key, authType: null, idKind: "none", idLen: 0, resolved: false, roleKind: null, server: false, op: null, wouldRecord: false };
+  try {
+    if (!event) return "observed";
+    const authType = typeof event.authType === "string" ? event.authType : null;
+    const authId = typeof event.authId === "string" && event.authId ? event.authId : null;
+    line.authType = authType;
+    line.idKind = idKindOf(authId);
+    line.idLen = authId ? authId.length : 0;
+    line.server = isServerWrite(authType, authId);
+    const params = event.params || {};
+    const beforeSnap = event.data && event.data.before;
+    const afterSnap = event.data && event.data.after;
+    const before = beforeSnap && beforeSnap.exists ? beforeSnap.data() || {} : null;
+    const after = afterSnap && afterSnap.exists ? afterSnap.data() || {} : null;
+    line.op = before && after ? "update" : after ? "create" : before ? "delete" : null;
+    const clinicIds = entry.clinics
+      ? Array.from(new Set([...(entry.clinics(after, params) || []), ...(entry.clinics(before, params) || [])])).slice(0, 10)
+      : params.clinicId
+        ? [params.clinicId]
+        : [];
+
+    let profile = null;
+    if (line.idKind === "uid-like" && deps.readUser) {
+      try {
+        profile = await deps.readUser(authId);
+      } catch {
+        profile = null;
+      }
+    }
+    line.resolved = !!profile;
+    if (profile && clinicIds.length > 0) {
+      const role = actorFrom(authId, profile, clinicIds[0]).role;
+      line.roleKind = role === "superadmin" ? "superadmin" : role ? "member" : "not-member";
+    }
+
+    if (!line.server && line.op && clinicIds.length > 0 && !(entry.skipDoc && entry.skipDoc(params))) {
+      const timeMs = Number.isFinite(Date.parse(event.time)) ? Date.parse(event.time) : Date.now();
+      line.wouldRecord = clinicIds.some(
+        (clinicId) =>
+          !!buildWatchRow({ entry, params, before, after, clinicId, actor: actorFrom(authId, profile, clinicId), authType, authId, eventId: "observe", timeMs }),
+      );
+    }
+  } catch {
+    /* the line still goes out with what was learnt */
+  }
+  try {
+    deps.observe && deps.observe(line);
+  } catch {
+    /* never */
+  }
+  return "observed";
+}
+
+async function handleWatchEvent(entry, event, deps, mode = WATCH_MODE) {
+  // Observe mode returns HERE, before any path that can write: nothing below runs.
+  if (mode !== "record") return observeWatchEvent(entry, event, deps);
   const log = (m, x) => {
     try {
       deps.log && deps.log(m, x);
@@ -905,12 +985,14 @@ module.exports = {
   MERGE_WINDOW_MS,
   NOISE_FIELDS,
   SETTINGS_NOT_WATCHED,
+  WATCH_MODE,
   WATCH_TABLE,
   actorFrom,
   buildHistoryRow,
   buildWatchRow,
   cairoDay,
   handleWatchEvent,
+  idKindOf,
   isSecretField,
   isServerWrite,
   ledgerArea,
