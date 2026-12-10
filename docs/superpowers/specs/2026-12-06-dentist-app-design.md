@@ -257,6 +257,35 @@ for a live clinic until it is used or switched on. Nothing is pushed without the
   existing route suite passes unchanged. The part 7 "no money" pin in planBuilderUi now pins money to
   lib/moneyApi; the old-plan hash pins are untouched.
 
+### W4 — after review (part 8, 2026-12-10)
+- Only the CHOSEN option of an ACTIVE plan is charged (server `checkPlanLine`, 409 `planNotChosen` /
+  `planNotActive`). Charge / Start on a Draft or an unchosen option first saves that option as chosen and
+  the plan Active (the normal plan write), then charges. Choosing another option while the chosen one has
+  charged jobs is refused: "This option has charged treatments. Cancel them first."
+- A dentist is required (line's, else the plan's): "Pick a dentist first." (server `planNoDentist`). A line
+  with no price-list treatment hides Start / Charge: "Pick a treatment from the price list first."
+- A company row (payer not private, no claim — the Money tab rule) shows "Insurer pays", never Bill /
+  Paid, and is off the patient's balance; any payment on it still blocks Cancel.
+- The priced request is built from a whitelist of the stored line; `addToLedger` is always true.
+  `planDiscountShare` is stored only when the discount was given (not when it went to a request). The
+  shares are re-read inside the transaction; a moved total refuses (`planShareMoved`, the client retries).
+- Every plan transaction reads and writes `plan_job_locks/{planId}` (server-only, no rule needed), so a
+  link and a charge on one plan never run side by side.
+- `linkPlan` needs a real full charge: same service, every tooth of the line, its own charge row with a
+  price, not a continued visit (`planLinkNotCharged` / `planLinkTeeth`). The link-ask offers only those,
+  in its own small queued dialog (`src/lib/planLinkAskDialog.tsx`), never the shared confirm slot.
+- A status change with `fromPlan` never moves a visit back (`planStatusBack`); a repeat Start moves the
+  note to In progress only while it is still Planned.
+- Cancel is one server action, `cancel-plan-job`: checks every note (payment, visit done, approval, sent
+  sheet, branch, the delete rules), then deletes the notes and charges and sets `cancelled: true` on that
+  one line, in one transaction; nothing changes when a check fails.
+- Continue on a plan note (also from the Clinical tab): highest visit + 1, never past the line's visits
+  ("All visits of this treatment are already there."), never a duplicate.
+- Close the day: plan charges and Cancel are not drawer rows and behave like hand-made ones; Bill payments
+  go through `create-payment`, so a closed day moves them to the next open day and the screen says so once.
+- Ortho: ortho payments / work rows never count on a plan line; plan rows carry no ortho mark.
+- Tests: `test:plan-jobs-route` (emulator, CI) for all of the above.
+
 ### W4 — still next
 - Booking pop-up "Agreed work" ticks (W5) put jobs into the appointment without charging.
 - Clinical-notes tab grouping by visit + filters (W6).
