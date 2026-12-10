@@ -329,6 +329,7 @@
     "test:plan-progress": "npx tsx tests/planProgress.test.mts",
     "test:plan-actions-ui": "npx tsx tests/planActionsUi.test.mts",
     "test:plan-booking": "npx tsx tests/planBooking.test.mts",
+    "test:agreed-work-ui": "npx tsx tests/agreedWorkUi.test.mts",
     "test:receipt": "npx tsx tests/receipt.test.mts",
     "test:receipt-numbers": "npx tsx tests/receiptNumbers.test.mts",
     "test:receipt-voucher": "npx tsx tests/receiptVoucher.test.mts",

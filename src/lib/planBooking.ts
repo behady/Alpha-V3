@@ -4,7 +4,7 @@
  * A booking holds the plan jobs it is for in `planItems` on the appointment:
  *   [{ planId, optionId, lineId, visit, serviceName, teeth, minutes }]
  * `visit` is the job's own visit (1 = its first, as `planVisit` on the notes). Nothing is written to
- * the plan or the ledger: booking never charges (owner, decision 6). "Booked" is READ from the
+ * the plan or the money records: booking never charges (owner, decision 6). "Booked" is READ from the
  * appointments — one that is cancelled, a no-show, rescheduled, or whose day has passed no longer
  * holds its jobs, so they are offered again by themselves (no trigger, no money).
  *

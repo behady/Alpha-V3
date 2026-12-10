@@ -136,6 +136,8 @@ jobs:
         run: npm run --silent test:plan-actions-ui
       - name: Agreed plan work in bookings (part 9; booked is read from live appointments, never charged)
         run: npm run --silent test:plan-booking
+      - name: Booking pop-up agreed work (part 9; old payloads unchanged, no money from the agreed-work path)
+        run: npm run --silent test:agreed-work-ui
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
