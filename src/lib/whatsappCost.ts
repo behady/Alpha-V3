@@ -60,6 +60,7 @@ export const CATEGORY_FOR_TEMPLATE_KIND: Record<string, MessageCategory> = {
   recall: "marketing",
   lead_followup: "marketing",
   lead_welcome: "marketing",
+  ortho_payment: "utility",
 };
 
 /**

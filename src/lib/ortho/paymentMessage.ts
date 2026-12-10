@@ -124,8 +124,30 @@ export type OrthoPaymentMessageDeps = {
   clinicName: () => Promise<string>;
   /** The clinic's calendar day, YYYY-MM-DD. */
   today: () => string;
-  deliver: (args: { phone: string; text: string; patientName: string; type: string; queueKey: string }) => Promise<PatientMessageOutcome>;
+  deliver: (args: {
+    phone: string;
+    text: string;
+    patientName: string;
+    type: string;
+    queueKey: string;
+    /** The Meta template twin, used only on the official channel (free text dies outside 24h). */
+    metaTemplate: { kind: string; params: string[] };
+  }) => Promise<PatientMessageOutcome>;
 };
+
+/**
+ * One Meta template parameter as Meta accepts it: no newlines, tabs or runs of spaces (Meta
+ * refuses those), and never empty ("-" stands in).
+ */
+export function metaTemplateParam(value: unknown): string {
+  const v = String(value ?? "").replace(/\s+/g, " ").trim();
+  return v || "-";
+}
+
+/** The `alpha_ortho_payment_ar` params, in order: amount, clinic, paid so far, total, remaining. */
+export function orthoPaymentMetaParams(values: OrthoPaymentValues): string[] {
+  return [values.amount, values.clinic_name, values.ortho_paid, values.ortho_total, values.ortho_remaining].map(metaTemplateParam);
+}
 
 /** The outbox key: one ortho message per payment row, however often the send is retried. */
 export function orthoPaymentQueueKey(ledgerId: string): string {
@@ -192,5 +214,6 @@ export async function composeAndSendOrthoPayment(
     patientName,
     type: ORTHO_PAYMENT_TEMPLATE,
     queueKey: orthoPaymentQueueKey(ledgerId),
+    metaTemplate: { kind: ORTHO_PAYMENT_TEMPLATE, params: orthoPaymentMetaParams(values) },
   });
 }

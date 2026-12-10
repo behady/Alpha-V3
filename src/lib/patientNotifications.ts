@@ -491,8 +491,8 @@ export async function sendOrthoPaymentMessage(args: {
       },
       clinicName: () => clinicDisplayName(clinicId),
       today: () => ymdInTimeZone(clinicTimeZone()),
-      deliver: ({ phone, text, patientName, type, queueKey }) =>
-        deliverPatientWhatsApp({ clinicId, patientId, patientName, phone, text, type, queueKey }),
+      deliver: ({ phone, text, patientName, type, queueKey, metaTemplate }) =>
+        deliverPatientWhatsApp({ clinicId, patientId, patientName, phone, text, type, queueKey, metaTemplate }),
     },
   );
 }

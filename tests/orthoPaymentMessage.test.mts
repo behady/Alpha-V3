@@ -140,7 +140,7 @@ ok(full && !full.nextDue && full.remaining < 0.005, "a fully paid case has no ne
 
 // --- 4. The gates ----------------------------------------------------------------------------------
 
-type Sent = { phone: string; text: string; patientName: string; type: string; queueKey: string };
+type Sent = { phone: string; text: string; patientName: string; type: string; queueKey: string; metaTemplate: { kind: string; params: string[] } };
 function world(over: {
   featureOn?: boolean;
   patient?: Record<string, unknown> | null;
@@ -174,6 +174,15 @@ const send = (w: ReturnType<typeof world>, args = { patientId: "pt1", ledgerId: 
   ok(w.sent[0].queueKey !== "p1_invoice", "happy path: never the invoice key");
   ok(w.sent[0].text.includes("استلمنا 2,000 جنيه من أقساط التقويم"), "happy path: the arabic pack wording");
   eq(w.sent[0].phone, "+201024348877", "happy path: the sendable phone");
+  eq(w.sent[0].metaTemplate.kind, "ortho_payment", "happy path: carries the ortho Meta template");
+  eq(w.sent[0].metaTemplate.params, ["2,000", "Smile Clinic", "8,000", "30,000", "22,000"], "happy path: 5 params - amount, clinic, paid, total, remaining");
+}
+{
+  // A clinic name Meta would refuse is cleaned, never sent as is.
+  const w = world();
+  w.deps.clinicName = async () => "Smile\n\tClinic    Cairo";
+  await send(w);
+  eq(w.sent[0].metaTemplate.params[1], "Smile Clinic Cairo", "meta params: clinic name cleaned");
 }
 {
   const w = world({ featureOn: false });
@@ -222,6 +231,33 @@ eq(await send(world(), { patientId: "pt1", ledgerId: "" }), { status: "skipped",
   const w = world();
   w.deps.featureOn = async () => { throw new Error("read failed"); };
   eq(await send(w), { status: "skipped", reason: "ortho_off" }, "a failed switch read counts as off");
+}
+
+// --- 5. The Meta template for the official channel -----------------------------------------------
+
+{
+  eq(pm.metaTemplateParam("a\nb"), "a b", "meta param: newline becomes a space");
+  eq(pm.metaTemplateParam("a\tb"), "a b", "meta param: tab becomes a space");
+  eq(pm.metaTemplateParam("a     b"), "a b", "meta param: run of spaces becomes one");
+  eq(pm.metaTemplateParam("  x  "), "x", "meta param: trimmed");
+  eq(pm.metaTemplateParam(""), "-", "meta param: empty becomes -");
+  eq(pm.metaTemplateParam(" \n\t "), "-", "meta param: whitespace only becomes -");
+  eq(pm.metaTemplateParam(undefined), "-", "meta param: missing becomes -");
+
+  const { META_TEMPLATE_FOR_KIND } = await import("../src/lib/metaWhatsapp");
+  eq(META_TEMPLATE_FOR_KIND.ortho_payment, { name: "alpha_ortho_payment_ar", paramCount: 5 }, "meta map: ortho_payment registered with 5 params");
+
+  const { readFileSync } = await import("node:fs");
+  const defs = JSON.parse(readFileSync(new URL("../scripts/meta-templates.json", import.meta.url), "utf8")) as Array<{
+    name: string;
+    components: Array<{ type: string; text?: string; example?: { body_text?: string[][] } }>;
+  }>;
+  const def = defs.find((d) => d.name === "alpha_ortho_payment_ar");
+  ok(def, "meta-templates.json: alpha_ortho_payment_ar defined");
+  const body = def!.components.find((c) => c.type === "BODY")!;
+  const placeholders = [...(body.text || "").matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1]).sort();
+  eq(placeholders, ["1", "2", "3", "4", "5"], "meta-templates.json: body uses exactly {{1}}..{{5}}");
+  eq(body.example?.body_text?.[0]?.length, 5, "meta-templates.json: example has 5 values");
 }
 
 console.log(`orthoPaymentMessage: ${passed} checks passed`);
