@@ -230,6 +230,32 @@ console.log("bad requests write nothing");
   check("no activity line for any of them", (await logs()).length === logCount);
 }
 
+console.log("a chat deleted between the read and the write");
+{
+  // Made deterministic by deleting the chat right after the route's own read: the route sees it
+  // exist, then its update meets a missing document — NOT_FOUND, which must be a 404, not a 500.
+  const RACE = conversationKey("+201000000099");
+  const raceRef = clinic.collection("whatsapp_conversations").doc(RACE);
+  await raceRef.set({ phone: "+201000000099", botPaused: false });
+  const logCount = (await logs()).length;
+  const proto = Object.getPrototypeOf(raceRef) as { get: (...a: unknown[]) => Promise<unknown> };
+  const realGet = proto.get;
+  proto.get = async function (this: { path: string }, ...a: unknown[]) {
+    const snap = await realGet.apply(this, a);
+    if (this.path === raceRef.path) await raceRef.delete();
+    return snap;
+  };
+  let r: Awaited<ReturnType<typeof call>>;
+  try {
+    r = await call(DESK, { clinicId: CLINIC, conversationId: RACE, on: false });
+  } finally {
+    proto.get = realGet;
+  }
+  check("404 Conversation not found", r.status === 404 && r.json.error === "Conversation not found", r);
+  check("and the chat was not brought back", !(await raceRef.get()).exists);
+  check("and no activity line", (await logs()).length === logCount);
+}
+
 await db.recursiveDelete(clinic);
 await db.recursiveDelete(otherClinic);
 await db.recursiveDelete(suspendedClinic);

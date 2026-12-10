@@ -44,6 +44,7 @@ import ChatInfoPanel, { chatAddressLabel, tagLabel, tagTone } from "./ChatInfoPa
 import { deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, startAfter, updateDoc, where } from "firebase/firestore";
 import { testCaseId, turnsFromLines } from "@/lib/bot/testCases";
 import { STAFF_QUESTION_HOLD_MS, staffQuestionAt } from "@/lib/bot/staffHold";
+import { botPauseActive } from "@/lib/bot/botSwitch";
 import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { auth, storage } from "@/lib/firebase";
 import { chatSoundEnabled, playChatChime, requestChatNotifications, setChatSoundEnabled } from "@/lib/useChatAlerts";
@@ -94,6 +95,9 @@ interface ChatRow {
   handoffReason?: string;
   severity?: "urgent" | "complaint" | "normal";
   botPaused?: boolean;
+  /** Switched off by hand (the bot switch route): stays off until switched back on — no 12-hour lapse. */
+  botPausedManual?: boolean;
+  botPausedAtMs?: number;
   humanActiveAtMs?: number;
   channel?: "meta" | "wapilot";
   optedOut?: boolean;
@@ -307,6 +311,9 @@ export default function ChatsPanel({
   const searchParams = useSearchParams();
 
   const [chats, setChats] = useState<ChatRow[]>([]);
+  // The clock the list's "Bot off" marks are read against, taken with every snapshot (render must
+  // not read the clock). An old 12-hour pause therefore drops its mark at the next change in the list.
+  const [listNow, setListNow] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
@@ -335,6 +342,7 @@ export default function ChatsPanel({
         // Staff rehearsals in Settings live in this collection too (play_<uid>); not chats.
         // Only your own rehearsal is yours to see; colleagues' play_ rows are theirs.
         const mine = playgroundIdFor(user.uid);
+        setListNow(Date.now());
         setChats(
           snap.docs
             // A staff member's own chat with the clinic number (the owner asking for a report) is
@@ -531,6 +539,7 @@ export default function ChatsPanel({
               const active = c.id === selectedId;
               const unread = (c.unreadCount || 0) > 0;
               const urgent = c.needsHuman && c.severity === "urgent";
+              const botOff = !c.isPlayground && botPauseActive(c, listNow);
               const title = c.isPlayground ? (isAr ? "جرّب البوت" : "Test the bot") : c.patientName || chatAddressLabel(c, isAr);
               return (
                 <button
@@ -604,9 +613,18 @@ export default function ChatsPanel({
                           {c.assignedTo === user?.uid ? (isAr ? "أنت" : "You") : (c.assignedName || "").split(/\s+/)[0]}
                         </span>
                       )}
+                      {/* The bot is held by a person here — the same rule the bot answers by. */}
+                      {botOff && (
+                        <span
+                          className={`${c.assignedTo || (c.tags && c.tags.length > 0) ? "" : "ms-auto"} shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded-full whitespace-nowrap`}
+                          style={{ background: WA.panel, color: "#54656f" }}
+                        >
+                          {isAr ? "البوت مقفول" : "Bot off"}
+                        </span>
+                      )}
                       {c.needsHuman && !unread && (
                         <span
-                          className={`${c.assignedTo || (c.tags && c.tags.length > 0) ? "" : "ms-auto"} shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded-full`}
+                          className={`${c.assignedTo || (c.tags && c.tags.length > 0) || botOff ? "" : "ms-auto"} shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded-full`}
                           style={{ background: "#fff4dc", color: "#9a5b00" }}
                         >
                           {isAr ? "محتاج رد" : "Needs reply"}
@@ -614,7 +632,7 @@ export default function ChatsPanel({
                       )}
                       {unread && (
                         <span
-                          className={`bg-accent dark:bg-accent ${c.assignedTo || (c.tags && c.tags.length > 0) ? "" : "ms-auto"} shrink-0 min-w-[20px] h-5 px-1.5 rounded-full text-ink text-[11px] font-black flex items-center justify-center`}
+                          className={`bg-accent dark:bg-accent ${c.assignedTo || (c.tags && c.tags.length > 0) || botOff ? "" : "ms-auto"} shrink-0 min-w-[20px] h-5 px-1.5 rounded-full text-ink text-[11px] font-black flex items-center justify-center`}
                         >
                           {c.unreadCount}
                         </span>
@@ -910,8 +928,11 @@ function Thread({
   const askedAt = chat.isPlayground ? 0 : staffQuestionAt(lines, chat.humanActiveAtMs || 0, Date.now());
   const askHoldUntil = askedAt ? askedAt + STAFF_QUESTION_HOLD_MS : 0;
   const askHold = askHoldUntil > Date.now();
-  const humanHold = chat.botPaused === true || claimUntil > Date.now() || askHold;
-  const handling = !chat.isPlayground && (chat.botPaused === true || chat.needsHuman === true || humanHold);
+  // A person's pause, by the bot's own rule (lib/bot/botSwitch): a hand-switched Off holds until
+  // switched back on; an older pause without the flag lapses after 12 hours, as the bot reads it.
+  const pausedNow = botPauseActive(chat, Date.now());
+  const humanHold = pausedNow || claimUntil > Date.now() || askHold;
+  const handling = !chat.isPlayground && (pausedNow || chat.needsHuman === true || humanHold);
 
   const post = async (payload: Record<string, unknown>) => {
     const idToken = await auth.currentUser?.getIdToken();
@@ -1073,24 +1094,26 @@ function Thread({
    * them all (zeroing humanActiveAtMs ends the question hold too) — a receptionist who answered
    * once and now wants the bot to carry on should not have to know which of them is in force.
    */
-  const botQuiet = chat.botPaused === true || humanHold || chat.needsHuman === true;
+  const botQuiet = pausedNow || humanHold || chat.needsHuman === true;
+  // Through the server (/api/whatsapp/bot-switch), so the Desk app and this screen write the same
+  // fields. On is the route's "Hand back" — every hold cleared; Off is a hand-switched pause that
+  // stays until someone switches it back on.
   const toggleBot = async () => {
     setToggling(true);
     try {
-      if (botQuiet) {
-        await updateDoc(getClinicDoc("whatsapp_conversations", chat.id), {
-          botPaused: false,
-          needsHuman: false,
-          handledAtMs: Date.now(),
-          handledBy: user?.uid || null,
-          humanActiveAtMs: 0,
-        });
-      } else {
-        await updateDoc(getClinicDoc("whatsapp_conversations", chat.id), {
-          botPaused: true,
-          botPausedBy: user?.uid || null,
-          botPausedAtMs: Date.now(),
-        });
+      const idToken = await auth.currentUser?.getIdToken();
+      const res = await fetch("/api/whatsapp/bot-switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+        // The clinic on screen, always — never the account's default clinic.
+        body: JSON.stringify({ clinicId: getGlobalClinicId(), conversationId: chat.id, on: botQuiet }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        const serverText = typeof data?.error === "string" ? data.error.trim() : "";
+        // The server's words only when they are in the reader's language; else today's text.
+        const fits = !!serverText && /[\u0600-\u06FF]/.test(serverText) === isAr;
+        showToast(fits ? serverText : isAr ? "حصل خطأ" : "Could not update", "error");
       }
     } catch (e) {
       console.error("Bot toggle failed:", e);
@@ -1140,7 +1163,7 @@ function Thread({
               ? ""
               : chat.isDraft
               ? ` · ${isAr ? "محادثة جديدة" : "new conversation"}`
-              : chat.botPaused
+              : pausedNow
               ? ` · ${isAr ? "البوت واقف" : "bot paused"}`
               : chat.needsHuman
                 ? ` · ${isAr ? "مستني رد" : "waiting for a reply"}`
@@ -1359,7 +1382,7 @@ function Thread({
                 ? isAr
                   ? "المريض طلب إيقاف الرسايل. متبعتش من هنا."
                   : "This patient asked to stop receiving messages. Do not write from here."
-                : chat.botPaused
+                : pausedNow
                   ? isAr
                     ? "🤖 البوت واقف — أنت اللي بترد على المريض ده."
                     : "🤖 Bot paused — you are the one answering this patient."

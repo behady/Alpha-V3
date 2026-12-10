@@ -54,7 +54,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Conversation not found" }, { status: 404 });
   }
 
-  await ref.update(botSwitchWrite(on, authz.uid, Date.now()));
+  try {
+    // update, not set: it refuses a missing document, so a chat deleted between the read above
+    // and this write is never brought back as a half-empty row.
+    await ref.update(botSwitchWrite(on, authz.uid, Date.now()));
+  } catch (e) {
+    // Deleted in that gap: the same answer as an unknown chat, not a 500. gRPC NOT_FOUND is 5.
+    if ((e as { code?: unknown } | null)?.code === 5) {
+      return NextResponse.json({ ok: false, error: "Conversation not found" }, { status: 404 });
+    }
+    throw e;
+  }
 
   const chat = snap.data() || {};
   const who = String(chat.patientName || chat.phone || conversationId);
