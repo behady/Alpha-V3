@@ -181,7 +181,7 @@ export default function PlanSheet({
     if (!el) return;
     const measure = () => {
       const w = el.clientWidth;
-      setFit(w >= 1620 ? "wide" : w >= 1090 ? "mid" : "narrow");
+      setFit(w >= 1500 ? "wide" : w >= 1090 ? "mid" : "narrow");
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -702,7 +702,7 @@ export default function PlanSheet({
                           onCommit={(n) => upd(line.id, { discount: { value: n, mode: line.discount.mode } })}
                           className="h-9 w-full min-w-0 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
                         />
-                        <span className="flex overflow-hidden rounded-lg border border-line">
+                        <span className="flex shrink-0 overflow-hidden rounded-lg border border-line">
                           {(["pct", "amount"] as const).map((m) => (
                             <button
                               key={m}
@@ -873,7 +873,7 @@ export default function PlanSheet({
             onCommit={(n) => onPlanDiscount(n, state.plan.planDiscount.mode)}
             className="h-8 w-20 rounded-lg border border-line bg-surface px-2 text-end text-[13px] font-semibold tabular-nums text-ink outline-none focus:border-ink-slab"
           />
-          <span className="flex overflow-hidden rounded-lg border border-line">
+          <span className="flex shrink-0 overflow-hidden rounded-lg border border-line">
             {(["pct", "amount"] as const).map((m) => (
               <button
                 key={m}

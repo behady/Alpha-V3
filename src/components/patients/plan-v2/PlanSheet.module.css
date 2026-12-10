@@ -2,8 +2,8 @@
  * The plan sheet's three arrangements of ONE markup (PlanSheet.tsx), chosen by the sheet's own
  * width (measured there, put on the sheet as .wide / .mid / .narrow). Nothing ever scrolls sideways.
  *
- * - wide   (sheet >= 1620px): today's one-line sheet under its header row.
- * - mid    (1090px..1619px, laptops): line 1 = the treatment, its teeth, dentist and money; line 2,
+ * - wide   (sheet >= 1500px, a 1920 monitor): the one-line sheet under its header row.
+ * - mid    (1090px..1499px, laptops): line 1 = the treatment, its teeth, dentist and money; line 2,
  *          under the treatment, = visits, wait, minutes, who pays, each with its small label.
  * - narrow (< 1090px, tablets and phones): a card per treatment: tick · # · treatment · remove, then
  *          labelled fields that reflow, the visits, then the buttons (40px tall to tap).
@@ -88,7 +88,7 @@
   align-items: center;
   column-gap: 6px;
   padding-inline: 12px;
-  grid-template-columns: 28px 80px 28px 28px 92px minmax(180px, 1fr) 120px 96px 100px 72px 128px 112px 96px 118px 96px 84px 32px;
+  grid-template-columns: 28px 80px 28px 28px 92px minmax(140px, 1fr) 104px 90px 90px 64px minmax(120px, 150px) 104px 88px 112px 88px 84px 32px;
   grid-template-areas: "tick order num cancel act tx teeth visits wait min dr pay price disc total bill del";
 }
 .wide .head {
@@ -117,7 +117,7 @@
   column-gap: 6px;
   row-gap: 6px;
   padding-inline: 12px;
-  grid-template-columns: 28px 80px 22px 28px 84px minmax(132px, 1fr) 104px 104px 84px 112px 84px 88px 32px;
+  grid-template-columns: 28px 80px 22px 28px 84px minmax(132px, 1fr) 104px minmax(104px, 150px) 84px minmax(112px, 128px) 84px 88px 32px;
   grid-template-areas:
     "tick order num cancel act tx teeth dr price disc total bill del"
     ".    .     .   .      .   l2 l2    l2 l2    l2   l2    l2   l2";
@@ -225,6 +225,11 @@
 }
 .narrow .extra {
   display: contents;
+}
+/* The named areas belong to the sheet's grid; in the card's field grid they would all name the same
+   missing area and pile into one cell. */
+.narrow .fields .cell {
+  grid-area: auto;
 }
 .narrow .cell {
   display: flex;
