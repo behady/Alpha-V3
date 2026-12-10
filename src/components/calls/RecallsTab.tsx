@@ -66,7 +66,8 @@ function errorText(e: unknown, isAr: boolean, loading = false): string {
   if (status === 403) return isAr ? "مش مسموحلك بده." : "You don't have permission for this.";
   if (status === 404) return isAr ? "المريض ده مش موجود." : "This patient was not found.";
   if (status === 400) return isAr ? "في حاجة مش مظبوطة، جرّب تاني." : "Something was not right. Try again.";
-  if (loading) return isAr ? "القايمة ما اتحمّلتش. جرّب تاني." : "The list did not load. Try again.";
+  // Both places that show this put a "Try again" button right beside it.
+  if (loading) return isAr ? "القايمة ما اتحمّلتش." : "The list did not load.";
   return isAr ? "ما اتحفظش. جرّب تاني." : "Not saved. Try again.";
 }
 
@@ -125,31 +126,48 @@ export default function RecallsTab() {
 
   const [data, setData] = useState<ListResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string>("");
+  /** The last failed read (kept as the error, worded at render so a language switch needs no re-read). */
+  const [loadErr, setLoadErr] = useState<unknown>(null);
   const [group, setGroup] = useState<RecallGroup>("checkup");
   const [booking, setBooking] = useState<{ card: RecallCard; target: BookingTarget } | null>(null);
   const [undo, setUndo] = useState<RecallCard | null>(null);
   const undoTimer = useRef<number | null>(null);
   const seq = useRef(0);
+  /** The branch on screen right now, so a reply (or a late re-read) for another branch is dropped. */
+  const branchNow = useRef(activeBranchId);
+  branchNow.current = activeBranchId;
 
+  /**
+   * Read the list for the branch on screen. A full load (first open, branch switch, Try again)
+   * clears the list first, so another branch's patients and money are never shown under this one;
+   * a quiet load (after an answer) keeps the cards while it reads. Either way the answers are
+   * locked until the read is back, and only the newest read for the current branch is kept.
+   */
   const load = useCallback(
     async (quiet = false) => {
+      const branch = activeBranchId;
+      if (branch !== branchNow.current) return;
       const mine = ++seq.current;
-      if (!quiet) setLoading(true);
+      setLoading(true);
+      if (!quiet) {
+        setData(null);
+        setLoadErr(null);
+      }
+      const current = () => mine === seq.current && branch === branchNow.current;
       try {
-        const next = await fetchRecalls(activeBranchId);
-        if (mine !== seq.current) return;
+        const next = await fetchRecalls(branch);
+        if (!current()) return;
         setData(next);
-        setLoadError("");
+        setLoadErr(null);
       } catch (e) {
-        if (mine !== seq.current) return;
+        if (!current()) return;
         console.error("Recalls list failed:", e);
-        setLoadError(errorText(e, isAr, true));
+        setLoadErr(e);
       } finally {
-        if (mine === seq.current) setLoading(false);
+        if (current()) setLoading(false);
       }
     },
-    [activeBranchId, isAr],
+    [activeBranchId],
   );
 
   // Read once the branch on screen is known, and again whenever it changes.
@@ -210,7 +228,9 @@ export default function RecallsTab() {
     }
   };
 
-  const countOf = (id: RecallGroup) => data?.counts[id] ?? data?.groups[id]?.length ?? 0;
+  const loadError = loadErr ? errorText(loadErr, isAr, true) : "";
+  // The cards on screen first: an answered card leaves the list before the re-read comes back.
+  const countOf = (id: RecallGroup) => data?.groups[id]?.length ?? data?.counts[id] ?? 0;
   const groupMeta = GROUPS.find((g) => g.id === current)!;
 
   return (
@@ -244,6 +264,16 @@ export default function RecallsTab() {
         </p>
       )}
 
+      {/* A re-read that failed while a list is on screen: say so, the cards may be out of date. */}
+      {data && loadError && (
+        <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-danger" role="alert">
+          {loadError}
+          <button type="button" onClick={() => void load()} className="font-bold underline">
+            {isAr ? "جرّب تاني" : "Try again"}
+          </button>
+        </p>
+      )}
+
       <section className="rounded-2xl border border-line bg-surface px-4">
         {!data && loading ? (
           <p className="flex items-center justify-center gap-2 py-10 text-sm font-semibold text-ink-muted">
@@ -269,6 +299,7 @@ export default function RecallsTab() {
                 onBook={(card) =>
                   setBooking({ card, target: { patientId: card.patientId, patientName: card.name, patientPhone: card.phone || undefined, branchId: scopeBranchId || undefined } })
                 }
+                locked={loading}
                 onAnswer={answer}
                 onNotInterested={showUndo}
               />
@@ -290,8 +321,12 @@ export default function RecallsTab() {
         onBooked={async () => {
           const card = booking?.card;
           if (!card) return;
-          await postOutcome({ patientId: card.patientId, group: card.group, outcome: "booked", ...(scopeBranchId ? { branchId: scopeBranchId } : {}) });
-          void load(true);
+          try {
+            await postOutcome({ patientId: card.patientId, group: card.group, outcome: "booked", ...(scopeBranchId ? { branchId: scopeBranchId } : {}) });
+          } finally {
+            // The visit is booked either way: re-read so the card does not keep offering Book now.
+            void load(true);
+          }
         }}
       />
 
@@ -315,6 +350,7 @@ function RecallRow({
   card,
   todayYmd,
   showMoney,
+  locked,
   onBook,
   onAnswer,
   onNotInterested,
@@ -322,6 +358,8 @@ function RecallRow({
   card: RecallCard;
   todayYmd: string;
   showMoney: boolean;
+  /** True while the list is being read: no answer may be sent against a list that is changing. */
+  locked: boolean;
   onBook: (c: RecallCard) => void;
   onAnswer: (c: RecallCard, body: Record<string, unknown>, okText: string | null) => Promise<boolean>;
   onNotInterested: (c: RecallCard) => void;
@@ -361,14 +399,18 @@ function RecallRow({
   const tries = card.answer?.tries ?? 0;
   const booked = card.answer?.outcome === "booked";
 
-  const send = async (outcome: RecallOutcome, extra: Record<string, unknown>, okText: string | null) => {
-    if (busy) return;
+  // Nothing can be sent while this card's own answer or a list read is in flight.
+  const off = busy || locked;
+
+  const send = async (outcome: RecallOutcome, extra: Record<string, unknown>, okText: string | null, onOk?: () => void) => {
+    if (off) return;
     setBusy(true);
     const ok = await onAnswer(card, { outcome, ...extra }, okText);
     setBusy(false);
     if (ok) {
       setMode("idle");
       setReason("");
+      onOk?.();
     }
   };
 
@@ -415,12 +457,17 @@ function RecallRow({
 
         {mode === "idle" && (
           <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:shrink-0 md:justify-end">
-            <button type="button" onClick={() => onBook(card)} className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-bold transition-[filter] hover:brightness-95 md:px-5 ${YELLOW}`}>
+            <button
+              type="button"
+              disabled={off}
+              onClick={() => onBook(card)}
+              className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-bold transition-[filter] hover:brightness-95 disabled:opacity-50 md:px-5 ${YELLOW}`}
+            >
               <CalendarPlus size={15} /> {isAr ? "احجز" : "Book now"}
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={off}
               onClick={() =>
                 void send("no_answer", {}, isAr ? "اتسجل إنه مردش. هيرجع يظهر بعد ساعتين." : "Saved as no answer. They come back in 2 hours.")
               }
@@ -428,10 +475,10 @@ function RecallRow({
             >
               {busy ? <Loader2 size={14} className="animate-spin" /> : <PhoneMissed size={14} className="max-md:hidden" />} {isAr ? "مردش" : "No answer"}
             </button>
-            <button type="button" onClick={() => setMode("later")} className={PILL}>
+            <button type="button" disabled={off} onClick={() => setMode("later")} className={PILL}>
               <Clock size={14} className="max-md:hidden" /> {isAr ? "كلّمه بعدين" : "Call later"}
             </button>
-            <button type="button" onClick={() => setMode("no")} className={PILL}>
+            <button type="button" disabled={off} onClick={() => setMode("no")} className={PILL}>
               <ThumbsDown size={14} className="max-md:hidden" /> {isAr ? "مش مهتم" : "Not interested"}
             </button>
             <div className="hidden md:flex">{callIcon}</div>
@@ -446,7 +493,7 @@ function RecallRow({
               {(
                 [
                   { id: "hour", en: "In 1 hour", ar: "بعد ساعة" },
-                  { id: "tomorrow", en: "Tomorrow 10:00", ar: "بكرة الساعة ١٠ الصبح" },
+                  { id: "tomorrow", en: "Tomorrow 10:00", ar: "بكرة الساعة 10 الصبح" },
                   { id: "day", en: "Pick a day", ar: "اختار يوم" },
                 ] as const
               ).map((c) => (
@@ -482,22 +529,11 @@ function RecallRow({
           <div className="flex justify-center gap-2 md:justify-start">
             <button
               type="button"
-              disabled={busy || (mode === "later" && later === "day" && !day)}
+              disabled={off || (mode === "later" && later === "day" && (!day || day < quickDate(todayYmd, "tomorrow")))}
               onClick={() =>
                 mode === "later"
                   ? void send("call_later", { laterUntilMs: laterUntil() }, isAr ? "تمام، هيرجع يظهر في الميعاد اللي اخترته." : "Done. They come back at the time you chose.")
-                  : void (async () => {
-                      const r = reason.trim();
-                      if (busy) return;
-                      setBusy(true);
-                      const ok = await onAnswer(card, { outcome: "not_interested", ...(r ? { reason: r } : {}) }, null);
-                      setBusy(false);
-                      if (ok) {
-                        setMode("idle");
-                        setReason("");
-                        onNotInterested(card);
-                      }
-                    })()
+                  : void send("not_interested", reason.trim() ? { reason: reason.trim() } : {}, null, () => onNotInterested(card))
               }
               className={`inline-flex h-10 items-center gap-1.5 rounded-full px-5 text-sm font-bold disabled:opacity-50 ${YELLOW}`}
             >
