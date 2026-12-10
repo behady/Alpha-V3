@@ -86,6 +86,8 @@ jobs:
         run: npm run --silent test:phone-write-paths
       - name: Patient lookup lists are never capped (search finds every patient)
         run: npm run --silent test:patient-list-cap
+      - name: Patient search folds Arabic letter forms and Arabic digits
+        run: npm run --silent test:patient-search-match
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
       - name: Patient broadcasts
