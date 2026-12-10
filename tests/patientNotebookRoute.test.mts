@@ -76,6 +76,7 @@ const db = adminDb();
 const notebook = (clinicId: string) => db.collection(`clinics/${clinicId}/patient_notebook`);
 
 // --- seed -----------------------------------------------------------------------------------
+for (const d of (await db.collection("deleted_records").where("clinicId", "==", "C1").get()).docs) await db.recursiveDelete(d.ref);
 for (const c of ["C1", "C2", "C3"]) await db.recursiveDelete(db.doc(`clinics/${c}`));
 await db.doc("clinics/C1").set({ status: "Active", ownerId: OWNER, name: "C1" });
 await db.doc("clinics/C2").set({ status: "Active", ownerId: "owner-2", name: "C2" });
@@ -257,6 +258,67 @@ await check("a missing entry, another clinic's admin, or another clinic's entry:
   assert.equal(noId.status, 400);
 });
 
+// --- the patient goes to the recycle bin, and comes back (Review Focus 4) ----------------------
+const { liveEntryId } = await import("../src/lib/server/recycleBinStore");
+const deleteRoute = await import("../src/app/api/records/delete/route");
+const restoreRoute = await import("../src/app/api/records/restore/route");
+const purgeRoute = await import("../src/app/api/records/purge/route");
+const bin = db.collection("deleted_records");
+async function binCall(handler: (r: Request) => Promise<Response>, body: Json): Promise<{ status: number; json: Json }> {
+  const res = await handler(
+    new Request("http://localhost/api/records", {
+      method: "POST",
+      headers: { authorization: `Bearer ${idToken(ADMIN)}`, "content-type": "application/json" },
+      body: JSON.stringify({ clinicId: "C1", ...body }),
+    }),
+  );
+  return { status: res.status, json: (await res.json()) as Json };
+}
+const deletePatient = (id: string) => binCall(deleteRoute.POST, { acknowledgeOrphans: true, items: [{ collection: "patients", documentId: id }] });
+const liveFor = async (patientId: string) => (await notebook("C1").where("patientId", "==", patientId).get()).docs;
+
+await check("a deleted patient's notebook goes to the bin with them, hidden entries too", async () => {
+  await db.doc("clinics/C1/patients/p5").set({ name: "Binned Patient" });
+  await db.doc("clinics/C1/patients/p6").set({ name: "Other Patient" });
+  const a = await add(RANIA, { clinicId: "C1", patientId: "p5", text: "First" });
+  const b = await add(FATEN, { clinicId: "C1", patientId: "p5", text: "Second" });
+  await hide(FATEN, { clinicId: "C1", entryId: b.json.id });
+  await add(RANIA, { clinicId: "C1", patientId: "p6", text: "Not this patient" });
+
+  const asked = await binCall(deleteRoute.POST, { items: [{ collection: "patients", documentId: "p5" }] });
+  assert.equal(asked.status, 409, JSON.stringify(asked.json));
+  assert.equal(asked.json.counts?.patient_notebook, 2, "the confirm prompt counts the notebook");
+
+  const { status, json } = await deletePatient("p5");
+  assert.equal(status, 200, JSON.stringify(json));
+  assert.equal(json.results?.[0]?.status, "deleted", JSON.stringify(json));
+  assert.equal((await liveFor("p5")).length, 0, "no notebook entry left live");
+  assert.equal((await liveFor("p6")).length, 1, "another patient's notebook is untouched");
+  const children = await bin.where("cascadeOf", "==", liveEntryId("C1", "patients", "p5")).get();
+  const ids = children.docs.filter((d) => d.data().collection === "patient_notebook").map((d) => d.data().documentId).sort();
+  assert.deepEqual(ids, [a.json.id, b.json.id].sort());
+
+  const back = await binCall(restoreRoute.POST, { entryId: liveEntryId("C1", "patients", "p5") });
+  assert.equal(back.status, 200, JSON.stringify(back.json));
+  const restored = Object.fromEntries((await liveFor("p5")).map((d) => [d.id, d.data()]));
+  assert.equal(restored[a.json.id]?.text, "First");
+  assert.equal(restored[a.json.id]?.name, "Dr. Rania");
+  assert.equal(restored[a.json.id]?.hiddenAt, undefined, "a shown entry comes back shown");
+  assert.equal(restored[b.json.id]?.hiddenByName, "Faten", "a hidden entry comes back hidden");
+  assert.ok(restored[b.json.id]?.hiddenAt, "with its hide time");
+});
+
+await check("a permanent delete takes the notebook with it", async () => {
+  const del = await deletePatient("p5");
+  assert.equal(del.json.results?.[0]?.status, "deleted", JSON.stringify(del.json));
+  const gone = await binCall(purgeRoute.POST, { entryId: liveEntryId("C1", "patients", "p5") });
+  assert.equal(gone.status, 200, JSON.stringify(gone.json));
+  assert.equal((await liveFor("p5")).length, 0);
+  const children = await bin.where("cascadeOf", "==", liveEntryId("C1", "patients", "p5")).get();
+  assert.equal(children.docs.filter((d) => d.data().collection === "patient_notebook" && d.data().status === "deleted").length, 0, "nothing left to restore");
+});
+
+for (const d of (await bin.where("clinicId", "==", "C1").get()).docs) await db.recursiveDelete(d.ref);
 for (const c of ["C1", "C2", "C3"]) await db.recursiveDelete(db.doc(`clinics/${c}`));
 authServer.close();
 console.log(`\npatientNotebookRoute: ${passed} passed`);

@@ -238,6 +238,7 @@
     "test:patient-money": "npx tsx tests/patientMoneyTotals.test.mts",
     "test:patient-money-route": "npx tsx tests/patientMoneyRoute.test.mts",
     "test:notebook-route": "npx tsx tests/patientNotebookRoute.test.mts",
+    "test:notebook-ui": "npx tsx tests/patientNotebookUi.test.mts",
     "test:calls": "npx tsx tests/callReminders.test.mts",
     "test:chair-popup": "npx tsx tests/chairPopup.test.mts",
     "test:service-name": "npx tsx tests/serviceName.test.mts",

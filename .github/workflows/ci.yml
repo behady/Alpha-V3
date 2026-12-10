@@ -142,6 +142,8 @@ jobs:
         run: npm run --silent test:agreed-work-ui
       - name: Clinical notes coming-up plan visits, search and filters (part 9; view-only, old order unchanged)
         run: npm run --silent test:notes-filters
+      - name: Patient notebook in the Notes tab (W10; labels, newest first, who may hide, old notes still shown, goes with the patient to the bin)
+        run: npm run --silent test:notebook-ui
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
