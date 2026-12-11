@@ -66,7 +66,7 @@ const USERS = {
 const P = (docId) => ({ clinicId: "C1", docId });
 const appt = (over = {}) => ({ patientId: "p1", patientName: "Mona Adel", date: "2026-12-11", time: "01:30 PM", status: "Scheduled", treatment: "Filling", ...over });
 
-// --- observe mode (the deployed default until the identity question is settled) -----------------
+// --- observe mode (the look-only mode the watcher ran in first; kept as the off switch) ----------
 /** A store whose write paths THROW: observe mode must never reach them. */
 function observeStore(users = USERS) {
   const lines = [];
@@ -90,8 +90,8 @@ function observeStore(users = USERS) {
 const UIDLIKE = "AbCdEfGhIjKlMnOpQrSt1234"; // 24 letters and digits, like a Firebase uid
 const OBS_USERS = { ...USERS, [UIDLIKE]: { name: "Faten", clinicRoles: { C1: "Receptionist" } }, SuperAdminUid000000000001: { name: "S", isSuperAdmin: true } };
 
-check("the deployed mode is observe", () => {
-  assert.strictEqual(WATCH_MODE, "observe");
+check("the deployed mode is record", () => {
+  assert.strictEqual(WATCH_MODE, "record");
 });
 
 check("observe: never writes, never reads a patient, reads the person at most once", async () => {
@@ -102,7 +102,7 @@ check("observe: never writes, never reads a patient, reads the person at most on
     event({ before: appt(), params: P("a1"), authType: "service_account", authId: "x@p.iam.gserviceaccount.com" }),
   ]) {
     const entryKey = ev.params.docId === "m1" ? "photos" : "appointments";
-    assert.strictEqual(await handleWatchEvent(entry(entryKey), ev, s.deps), "observed", "the default mode observes");
+    assert.strictEqual(await handleWatchEvent(entry(entryKey), ev, s.deps, "observe"), "observed", "observe mode observes");
   }
   assert.strictEqual(s.lines.length, 3, "one line per event");
   assert.deepStrictEqual(s.reads, [UIDLIKE, UIDLIKE], "one read per uid-like event, none for the server's");

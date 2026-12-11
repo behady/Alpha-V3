@@ -8,7 +8,7 @@
  * themselves. Everything else is a person on the web app or the phone app, and becomes one row of
  * `clinic_history/{clinicId}/rows`.
  *
- * MODE: historyWatchCore WATCH_MODE. While it is "observe" (the default) the triggers write NOTHING:
+ * MODE: historyWatchCore WATCH_MODE. Now "record". While it is "observe" the triggers write NOTHING:
  * each event reads users/{authId} at most once and logs one line with no personal data,
  * {"msg":"history-watch-observe", key, authType, idKind, idLen, resolved, roleKind, server, op,
  * wouldRecord}, so what production really sends as authType / authId can be checked first.
