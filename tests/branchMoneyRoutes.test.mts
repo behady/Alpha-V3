@@ -328,6 +328,62 @@ console.log("each branch numbers its own receipts");
   check("payments taken in the main test clinic never touched the clinic-wide counter either", !(await clinic.collection("settings").doc("receipt_counter").get()).exists);
 }
 
+console.log("one payment over several services: N rows, ONE receipt number");
+{
+  const rl = receiptsClinic.collection("ledger");
+  const settings = receiptsClinic.collection("settings");
+  const helLast = async () => Number((await settings.doc("receipt_counter_hel").get()).data()?.last) || 0;
+  await receiptsClinic.collection("staff").doc("sdoc").set({ name: "Dr Sample", role: "Dentist", commissionPercentage: 30 });
+  const charge = (id: string, extra: Json) => rl.doc(id).set({ type: "procedure", patientId: "RP", doctorId: "sdoc", doctorName: "Dr Sample", branchId: "hel", ...extra });
+  await charge("SP1", { description: "Endo (T: 36)", cost: 2000, amount: 2000, date: "2026-10-01" });
+  await charge("SP2", { description: "Endo (T: 46)", cost: 2000, amount: 2000, date: "2026-10-02" });
+  await charge("SP3", { description: "Composite (T: 14)", cost: 1000, amount: 1000, date: "2026-10-03" });
+  await receiptsClinic.collection("patients").doc("RQ").set({ name: "Other Sample" });
+  await rl.doc("SPX").set({ type: "procedure", patientId: "RQ", doctorName: "Dr Sample", description: "Crown", cost: 500, amount: 500, date: "2026-10-01" });
+  const split = (allocations: Json[], amount: number, extra: Json = {}) =>
+    money(ADMIN, { action: "create-payment", patientId: "RP", amount, method: "Visa", date: "2026-10-05", branchId: "hel", allocations, ...extra }, RECEIPTS_CLINIC);
+  const paymentsOf = async (procedureId: string) => (await rl.where("procedureId", "==", procedureId).where("type", "==", "payment").get()).docs.map((d) => d.data() as Json);
+
+  const before = await helLast();
+  const r = await split([{ procedureId: "SP1", amount: 2000 }, { procedureId: "SP2", amount: 2000 }, { procedureId: "SP3", amount: 200 }], 4200);
+  check("a 4200 split over three services is a 200 with three row ids", r.status === 200 && Array.isArray(r.json.ids) && r.json.ids.length === 3 && r.json.id === r.json.ids[0], r);
+  const rows = await Promise.all((r.json.ids as string[]).map((id) => row(id, rl)));
+  check("the receipt number was minted once (the counter moved by one)", (await helLast()) === before + 1 && r.json.receiptNumber === `HEL-${String(before + 1).padStart(4, "0")}`, [before, r.json.receiptNumber]);
+  check("every row carries that same number, sequence and group id", rows.every((x) => x?.receiptNumber === r.json.receiptNumber && x?.receiptSeq === before + 1 && typeof x?.receiptGroupId === "string" && x.receiptGroupId === r.json.receiptGroupId), rows);
+  check("each row settles its own service with its own share", rows.map((x) => `${x?.procedureId}:${x?.paid}`).join(",") === "SP1:2000,SP2:2000,SP3:200", rows.map((x) => [x?.procedureId, x?.paid]));
+  check("one date, one method, one collector, one branch", rows.every((x) => x?.date === "2026-10-05" && x?.method === "Visa" && x?.addedBy === "Owner Tester" && x?.branchId === "hel" && x?.type === "payment"), rows);
+  check("each row names its dentist and treatment, as a single payment does", rows.every((x) => x?.doctorName === "Dr Sample" && x?.category === "Treatment Payment" && String(x?.description).startsWith("Payment for ")), rows);
+  check("each row earns the dentist's commission on its own share", rows.map((x) => x?.doctorCommissionAmount).join(",") === "600,600,60", rows.map((x) => x?.doctorCommissionAmount));
+  check("the treatments' balances moved by their shares", (await row("SP1", rl))?.paid === 2000 && (await row("SP3", rl))?.paid === 200, [(await row("SP1", rl))?.paid, (await row("SP3", rl))?.paid]);
+
+  const extra = await split([{ procedureId: "SP3", amount: 800 }, { procedureId: null, amount: 150 }], 950);
+  const extraRows = await Promise.all(((extra.json.ids as string[]) || []).map((id) => row(id, rl)));
+  check("paid beyond the ticked service: a 200 with a linked row and an on-account row", extra.status === 200 && extraRows.length === 2 && extraRows[1]?.procedureId === null && extraRows[1]?.paid === 150 && extraRows[1]?.category === "Advance Payment", extraRows);
+  check("both rows share the one number", extraRows.every((x) => x?.receiptNumber === extra.json.receiptNumber && x?.receiptGroupId === extra.json.receiptGroupId));
+
+  const lastBefore = await helLast();
+  const over = await split([{ procedureId: "SP1", amount: 100 }, { procedureId: null, amount: 100 }], 200);
+  check("a share above what its service still owes is a 409 over_allocation", over.status === 409 && over.json.reason === "over_allocation" && over.json.remaining === 0, over);
+  check("and nothing was written: no new row, no number taken", (await paymentsOf("SP1")).length === 1 && (await helLast()) === lastBefore);
+  const sum = await split([{ procedureId: "SP2", amount: 1 }, { procedureId: null, amount: 1 }], 5);
+  check("shares that do not add up to the amount are a 400", sum.status === 400, sum);
+  const twice = await split([{ procedureId: "SP2", amount: 1 }, { procedureId: "SP2", amount: 1 }], 2);
+  check("the same service twice is a 400", twice.status === 400, twice);
+  const other = await split([{ procedureId: "SPX", amount: 100 }, { procedureId: null, amount: 100 }], 200);
+  check("another patient's treatment in the split is refused", other.status === 400 && (await paymentsOf("SPX")).length === 0 && (await helLast()) === lastBefore, other);
+
+  const single = await money(ADMIN, { action: "create-payment", patientId: "RP", amount: 50, date: "2026-10-05", branchId: "hel" }, RECEIPTS_CLINIC);
+  const singleRow = await row(single.json.id, rl);
+  check("a single payment's answer and row are as before: no ids, no group field", single.status === 200 && !("ids" in single.json) && !("receiptGroupId" in single.json) && !!singleRow && !("receiptGroupId" in singleRow), [single.json, singleRow]);
+
+  const [keep1, drop, keep2] = r.json.ids as string[];
+  const del = await money(ADMIN, { action: "delete", id: drop }, RECEIPTS_CLINIC);
+  check("deleting one row of a split works on that row alone", del.status === 200 && !(await row(drop, rl)) && !!(await row(keep1, rl)) && !!(await row(keep2, rl)), del);
+  check("the service it settled is open again; the others are untouched", (await row("SP2", rl))?.paid === 0 && (await row("SP1", rl))?.paid === 2000);
+  const edit = await money(ADMIN, { action: "update", id: keep1, patch: { paid: 1500 } }, RECEIPTS_CLINIC);
+  check("editing one row of a split changes that row alone", edit.status === 200 && (await row(keep1, rl))?.paid === 1500 && (await row(keep2, rl))?.paid === 200 && (await row(keep1, rl))?.receiptGroupId === r.json.receiptGroupId, edit);
+}
+
 console.log("a clinic with no branches still numbers from the clinic-wide counter");
 {
   const r = await money(DESK_2, { action: "create-payment", patientId: "PP", amount: 50, date: "2026-10-01" }, NO_BRANCH_CLINIC);

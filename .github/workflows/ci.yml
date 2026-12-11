@@ -90,6 +90,8 @@ jobs:
         run: npm run --silent test:patient-search-match
       - name: Print receipt button picks the payments the list shows, newest first
         run: npm run --silent test:receipt-pick
+      - name: One payment over several services (oldest first) and what the server accepts as a split
+        run: npm run --silent test:payment-split
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
       - name: Patient broadcasts

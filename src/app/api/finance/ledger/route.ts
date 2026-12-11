@@ -43,6 +43,7 @@ import {
   OVER_ALLOCATION_CODE,
   type AllocationVerdict,
 } from "@/lib/paymentAllocation";
+import { checkAllocations, type Allocation } from "@/lib/paymentSplit";
 import { buildDeleteContext, evaluateDelete, type DeleteTarget } from "@/lib/deletePolicy";
 import { applyProcedureSync, readProcedureCommissionBasis, readProcedurePayments, treatmentHasDentist } from "@/lib/server/ledgerSync";
 import { recordLedgerAudit, recordLedgerAuditBatch, recordMoneyChange } from "@/lib/server/ledgerAudit";
@@ -201,7 +202,22 @@ async function createPayment(args: {
   // Ortho money comes in only through /api/ortho, which ties it to its case.
   if (body.category === ORTHO_PAYMENT_CATEGORY || body.category === ORTHO_REFUND_CATEGORY) throw new Error("ORTHO_ROW");
 
-  const procedureId = body.procedureId ? String(body.procedureId).trim() : "";
+  // One payment, several services (lib/paymentSplit): `allocations` names each part, and every
+  // part becomes its own row under ONE receipt number. Without it the payment is the single part
+  // it always was, and its row is written exactly as before.
+  let parts: Allocation[];
+  if (body.allocations !== undefined) {
+    const checked = checkAllocations(amount, body.allocations);
+    if (!checked.ok) return bad(checked.error);
+    parts = checked.allocations;
+  } else {
+    const single = body.procedureId ? String(body.procedureId).trim() : "";
+    parts = [{ procedureId: single || null, amount }];
+  }
+  /** Two or more rows share the receipt: each carries `receiptGroupId`. One row carries nothing new. */
+  const grouped = parts.length > 1;
+  // The first service it settles: what the branch falls back to, and what the activity line names.
+  const procedureId = parts.find((p) => p.procedureId)?.procedureId ?? "";
   let date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || "")) ? String(body.date) : todayKey();
 
   // Only a date the screen chose: the default above is the server's own (UTC) day, which just
@@ -235,54 +251,68 @@ async function createPayment(args: {
   const staff = await loadStaff(clinicId);
 
   const result = await adminDb().runTransaction(async (txn) => {
-    let procedure: ProcedureLite | null = null;
-    let procedureData: Record<string, unknown> | null = null;
-    let siblings: Awaited<ReturnType<typeof readProcedurePayments>> = [];
+    // ---- reads (a transaction takes all of them before its first write) ----
+    type Part = {
+      share: number;
+      procedureId: string;
+      procedure: ProcedureLite | null;
+      procedureData: Record<string, unknown> | null;
+      siblings: Awaited<ReturnType<typeof readProcedurePayments>>;
+    };
+    const loaded: Part[] = [];
+    for (const part of parts) {
+      const partProcedureId = part.procedureId ?? "";
+      let procedure: ProcedureLite | null = null;
+      let procedureData: Record<string, unknown> | null = null;
+      let siblings: Awaited<ReturnType<typeof readProcedurePayments>> = [];
 
-    if (procedureId) {
-      const procRef = adminClinicDoc(clinicId, "ledger", procedureId);
-      const procSnap = await txn.get(procRef);
-      if (!procSnap.exists) throw new Error("NO_PROCEDURE");
-      procedureData = procSnap.data() || {};
-      if (String(procedureData.type || "") !== "procedure") throw new Error("NOT_A_PROCEDURE");
-      // One patient's money settles only their own treatment — the same rule the edit path holds.
-      // Without it a mistyped procedure id put patient A's receipt against patient B's balance.
-      if (String(procedureData.patientId || "") !== patientId) throw new Error("WRONG_PATIENT");
-      // A company's treatment (Gasco, no paper) is the company's bill, whole: the patient owes
-      // nothing on it, and their cash is credit on account. The company's money comes in through
-      // insurer-collect, never here.
-      if (isCompanyRow(procedureData)) throw new Error("COMPANY_ROW");
-      // The owner's rule: money from a patient for a treatment names the dentist who did it.
-      if (!treatmentHasDentist(procedureData)) throw new Error("NO_DENTIST");
+      if (partProcedureId) {
+        const procRef = adminClinicDoc(clinicId, "ledger", partProcedureId);
+        const procSnap = await txn.get(procRef);
+        if (!procSnap.exists) throw new Error("NO_PROCEDURE");
+        procedureData = procSnap.data() || {};
+        if (String(procedureData.type || "") !== "procedure") throw new Error("NOT_A_PROCEDURE");
+        // One patient's money settles only their own treatment — the same rule the edit path holds.
+        // Without it a mistyped procedure id put patient A's receipt against patient B's balance.
+        if (String(procedureData.patientId || "") !== patientId) throw new Error("WRONG_PATIENT");
+        // A company's treatment (Gasco, no paper) is the company's bill, whole: the patient owes
+        // nothing on it, and their cash is credit on account. The company's money comes in through
+        // insurer-collect, never here.
+        if (isCompanyRow(procedureData)) throw new Error("COMPANY_ROW");
+        // The owner's rule: money from a patient for a treatment names the dentist who did it.
+        if (!treatmentHasDentist(procedureData)) throw new Error("NO_DENTIST");
 
-      procedure = {
-        id: procedureId,
-        doctorId: typeof procedureData.doctorId === "string" ? procedureData.doctorId : null,
-        doctorName: typeof procedureData.doctorName === "string" ? procedureData.doctorName : null,
-        doctor: typeof procedureData.doctor === "string" ? procedureData.doctor : null,
-        labFee: Number(procedureData.labFee) || 0,
-        description: typeof procedureData.description === "string" ? procedureData.description : null,
-        // Carried from the treatment, never from the request. Who paid for a case is settled when
-        // the case is recorded; a payment screen must not be able to move revenue between an
-        // insurer and the clinic's own books.
-        payerId: typeof procedureData.payerId === "string" ? procedureData.payerId : null,
-        payerName: typeof procedureData.payerName === "string" ? procedureData.payerName : null,
-      };
+        procedure = {
+          id: partProcedureId,
+          doctorId: typeof procedureData.doctorId === "string" ? procedureData.doctorId : null,
+          doctorName: typeof procedureData.doctorName === "string" ? procedureData.doctorName : null,
+          doctor: typeof procedureData.doctor === "string" ? procedureData.doctor : null,
+          labFee: Number(procedureData.labFee) || 0,
+          description: typeof procedureData.description === "string" ? procedureData.description : null,
+          // Carried from the treatment, never from the request. Who paid for a case is settled when
+          // the case is recorded; a payment screen must not be able to move revenue between an
+          // insurer and the clinic's own books.
+          payerId: typeof procedureData.payerId === "string" ? procedureData.payerId : null,
+          payerName: typeof procedureData.payerName === "string" ? procedureData.payerName : null,
+        };
 
-      // Read the existing payments here, inside the transaction, rather than trusting a client
-      // flag. Whether this is the first payment decides who carries the lab fee, and a browser
-      // that raced another receptionist would get that wrong in a way nobody would notice.
-      siblings = await readProcedurePayments(txn, clinicId, procedureId);
+        // Read the existing payments here, inside the transaction, rather than trusting a client
+        // flag. Whether this is the first payment decides who carries the lab fee, and a browser
+        // that raced another receptionist would get that wrong in a way nobody would notice.
+        siblings = await readProcedurePayments(txn, clinicId, partProcedureId);
 
-      // Does this fit? Asked here, inside the transaction, against the payments actually in the
-      // database — a browser that checked against a stale list, or one of the three screens that
-      // did not check at all, is exactly how 1,200 EGP came to settle a 200 EGP consultation.
-      const verdict = checkAllocation({
-        cost: chargeAmount(procedureData),
-        otherPaymentsTotal: sumPayments(siblings),
-        amount,
-      });
-      if (!verdict.ok) throw new OverAllocationError(verdict, procedure.description ?? null);
+        // Does this fit? Asked here, inside the transaction, against the payments actually in the
+        // database — a browser that checked against a stale list, or one of the three screens that
+        // did not check at all, is exactly how 1,200 EGP came to settle a 200 EGP consultation.
+        // On a split payment each share is asked about its own treatment.
+        const verdict = checkAllocation({
+          cost: chargeAmount(procedureData),
+          otherPaymentsTotal: sumPayments(siblings),
+          amount: part.amount,
+        });
+        if (!verdict.ok) throw new OverAllocationError(verdict, procedure.description ?? null);
+      }
+      loaded.push({ share: part.amount, procedureId: partProcedureId, procedure, procedureData, siblings });
     }
 
     const patientSnap = await txn.get(adminClinicDoc(clinicId, "patients", patientId));
@@ -294,85 +324,127 @@ async function createPayment(args: {
       String(body.patientName || "") ||
       null;
 
-    const basis = procedureData
-      ? await readProcedureCommissionBasis(txn, clinicId, procedureData)
-      : { labFee: 0, commissionPct: 0 };
+    const bases: Array<{ labFee: number; commissionPct: number }> = [];
+    for (const p of loaded) {
+      bases.push(p.procedureData ? await readProcedureCommissionBasis(txn, clinicId, p.procedureData) : { labFee: 0, commissionPct: 0 });
+    }
 
     // The receipt number, minted in this transaction (see lib/server/receiptCounter). Read before
     // any write, as Firestore transactions require; the counter is claimed with the writes below.
+    // Minted ONCE: every row of a split payment carries the same number.
     const receipt = await mintReceiptNumber(txn, { clinicId, branchId: branch.branchId, branch: branch.branch, branches: branch.branches, date });
     const { receiptSeq, receiptNumber } = receipt;
+    /** Ties the rows of one split payment together; never written on a single-row payment. */
+    const receiptGroupId = grouped ? adminClinicCollection(clinicId, "ledger").doc().id : null;
 
-    const newRef = adminClinicCollection(clinicId, "ledger").doc();
+    // ---- writes ----
+    const written: Array<{ id: string; row: Record<string, unknown> }> = [];
+    loaded.forEach((p, i) => {
+      const basis = bases[i];
+      const newRef = adminClinicCollection(clinicId, "ledger").doc();
 
-    // The set as it will stand once this payment exists — a transaction cannot read its own
-    // writes, so the new row is added by hand for the rebalance below.
-    const paymentsAfter = [...siblings, { id: newRef.id, date, paid: amount, amount }];
-    const isFirst =
-      [...paymentsAfter]
-        .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || a.id.localeCompare(b.id))[0]
-        ?.id === newRef.id;
+      // The set as it will stand once this payment exists — a transaction cannot read its own
+      // writes, so the new row is added by hand for the rebalance below.
+      const paymentsAfter = [...p.siblings, { id: newRef.id, date, paid: p.share, amount: p.share }];
+      const isFirst =
+        [...paymentsAfter]
+          .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || a.id.localeCompare(b.id))[0]
+          ?.id === newRef.id;
 
-    const row = buildPaymentRow({
-      patientId,
-      patientName,
-      amount,
-      method: typeof body.method === "string" ? body.method : "Cash",
-      description: String(body.description || "").trim() || (procedure ? `Payment for ${procedure.description || "treatment"}` : "Payment on account"),
-      date,
-      procedure,
-      // The share this payment can absorb; the rebalance below settles the rest across the others.
-      appliedLabFee: isFirst ? Math.min(basis.labFee, amount) : 0,
-      staff,
-      actor: { uid: actor.uid, name: actor.name },
-      category: typeof body.category === "string" ? body.category : null,
-    });
+      const note = String(body.description || "").trim();
+      const procedure = p.procedure;
+      const row = buildPaymentRow({
+        patientId,
+        patientName,
+        amount: p.share,
+        method: typeof body.method === "string" ? body.method : "Cash",
+        // A split names each row by its own treatment; the screen's note, if any, goes on the part
+        // that settles nothing. A single payment keeps the description it was always given.
+        description: grouped
+          ? procedure ? `Payment for ${procedure.description || "treatment"}` : note || "Payment on account"
+          : note || (procedure ? `Payment for ${procedure.description || "treatment"}` : "Payment on account"),
+        date,
+        procedure,
+        // The share this payment can absorb; the rebalance below settles the rest across the others.
+        appliedLabFee: isFirst ? Math.min(basis.labFee, p.share) : 0,
+        staff,
+        actor: { uid: actor.uid, name: actor.name },
+        // A split's rows take the default for what each one is (treatment or on account).
+        category: !grouped && typeof body.category === "string" ? body.category : null,
+      });
 
-    txn.set(newRef, {
-      ...row,
-      ...(branch.branchId ? { branchId: branch.branchId } : {}),
-      ...moved,
-      receiptNumber,
-      receiptSeq,
-      createdAt: FieldValue.serverTimestamp(),
+      const stored = {
+        ...row,
+        ...(branch.branchId ? { branchId: branch.branchId } : {}),
+        ...moved,
+        receiptNumber,
+        receiptSeq,
+        ...(receiptGroupId ? { receiptGroupId } : {}),
+      };
+      txn.set(newRef, { ...stored, createdAt: FieldValue.serverTimestamp() });
+
+      if (p.procedureId) {
+        applyProcedureSync(txn, {
+          clinicId,
+          procedureLedgerId: p.procedureId,
+          payments: paymentsAfter,
+          labFee: basis.labFee,
+          commissionPct: basis.commissionPct,
+        });
+      }
+      written.push({ id: newRef.id, row: stored });
     });
     receipt.claim();
 
-    if (procedureId) {
-      applyProcedureSync(txn, {
+    return { written, patientName, receiptNumber, receiptGroupId };
+  });
+
+  const first = result.written[0];
+  if (!grouped) {
+    await recordMoneyChange({
+      entry: {
         clinicId,
-        procedureLedgerId: procedureId,
-        payments: paymentsAfter,
-        labFee: basis.labFee,
-        commissionPct: basis.commissionPct,
-      });
-    }
+        action: "create",
+        collection: "ledger",
+        documentId: first.id,
+        after: first.row,
+        actor,
+        via: "finance/ledger:create-payment",
+      },
+      action: "Payment Received",
+      details: `${amount} EGP from ${result.patientName || patientId}${procedureId ? ` toward ${procedureId}` : " (on account)"}`,
+    });
 
-    return {
-      id: newRef.id,
-      row: { ...row, ...(branch.branchId ? { branchId: branch.branchId } : {}), ...moved, receiptNumber, receiptSeq },
-      patientName,
-      receiptNumber,
-    };
-  });
+    void afterLedgerCreate(clinicId, first.row, actor);
+    // A moved payment tells the screen where it went; otherwise the answer is the one it always was.
+    return NextResponse.json({ ok: true, id: first.id, receiptNumber: result.receiptNumber, ...(movedFromClosedDay ? { date, movedFromClosedDay } : {}) });
+  }
 
-  await recordMoneyChange({
-    entry: {
-      clinicId,
-      action: "create",
-      collection: "ledger",
-      documentId: result.id,
-      after: result.row,
-      actor,
-      via: "finance/ledger:create-payment",
-    },
+  // A split payment: every row audited by its own id, one activity line and one alert for the money
+  // received, as the patient handed it over.
+  await recordLedgerAuditBatch(
+    result.written.map((w) => ({
+      clinicId, action: "create" as const, collection: "ledger" as const, documentId: w.id, after: w.row, actor, via: "finance/ledger:create-payment (split)",
+    })),
+  );
+  const linked = result.written.filter((w) => typeof w.row.procedureId === "string" && w.row.procedureId).length;
+  void logActivityServer({
+    clinicId,
+    user: actor,
     action: "Payment Received",
-    details: `${amount} EGP from ${result.patientName || patientId}${procedureId ? ` toward ${procedureId}` : " (on account)"}`,
+    details: `${amount} EGP from ${result.patientName || patientId} across ${linked} treatment${linked === 1 ? "" : "s"}${linked < result.written.length ? " and on account" : ""} (receipt ${result.receiptNumber})`,
+    severity: "MEDIUM",
+    module: "finance",
   });
-
-  void afterLedgerCreate(clinicId, result.row as Record<string, unknown>, actor);
-  // A moved payment tells the screen where it went; otherwise the answer is the one it always was.
-  return NextResponse.json({ ok: true, id: result.id, receiptNumber: result.receiptNumber, ...(movedFromClosedDay ? { date, movedFromClosedDay } : {}) });
+  void afterLedgerCreate(clinicId, { ...first.row, paid: amount, amount, description: `Payment of ${amount} across ${result.written.length} parts` }, actor);
+  return NextResponse.json({
+    ok: true,
+    id: first.id,
+    ids: result.written.map((w) => w.id),
+    receiptNumber: result.receiptNumber,
+    receiptGroupId: result.receiptGroupId,
+    ...(movedFromClosedDay ? { date, movedFromClosedDay } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
