@@ -78,3 +78,11 @@ export function orthoWeekdayNames(orthoDays: readonly number[], clinicOffDays: r
   }
   return out;
 }
+
+/**
+ * The dentist's "Ortho record" button (dentist home, chair pop-up): the patient's file on the Ortho
+ * tab, with the visit form opened for this appointment.
+ */
+export function orthoRecordHref(patientId: string, appointmentId: string): string {
+  return `/patients/${encodeURIComponent(patientId)}?tab=ortho&orthoVisit=${encodeURIComponent(appointmentId)}`;
+}

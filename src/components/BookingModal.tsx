@@ -278,6 +278,13 @@ interface Props {
    */
   preSelectedClaimLine?: ClaimLink | null;
   /**
+   * Open a NEW booking already set as an ortho visit (the Ortho tab's "Book next visit"), with this
+   * visit length when known. The dentist, date and time come from preSelectedDoctor / Date / Time.
+   * Nothing is saved until the normal confirm. Ignored in edit mode. Keep the object stable: a new
+   * one re-opens the form from scratch.
+   */
+  preSelectedOrtho?: { duration?: number } | null;
+  /**
    * The wide booking popup (desktop only): patient timeline on the left, Appointment / Service /
    * Payment / Insurance tabs on the right, every time of the day shown with taken ones in red.
    * Same form, same save — only the layout differs. Ignored inline and on small screens.
@@ -331,6 +338,7 @@ export default function BookingModal({
   preSelectedBranchId = "",
   preSelectedRoomId = "",
   preSelectedClaimLine = null,
+  preSelectedOrtho = null,
   wide = false,
   initialTab,
   quickPay = false,
@@ -1045,23 +1053,26 @@ export default function BookingModal({
       
       setDate(preSelectedDate || getLocalDate());
       setTime(preSelectedTime || "");
-      setDuration(sched.slotDuration);
-      setTreatment("");
+      // "Book next visit": opened as an ortho visit, as if the desk had ticked it (so it is saved).
+      const orthoPreset = orthoFeature && !!preSelectedOrtho;
+      const presetDuration = orthoPreset ? Number(preSelectedOrtho?.duration) : NaN;
+      setDuration(Number.isFinite(presetDuration) && presetDuration > 0 ? presetDuration : sched.slotDuration);
+      setTreatment(orthoPreset ? (language === "ar" ? "زيارة تقويم" : "Ortho visit") : "");
       setVisitNotes("");
       setAppointmentStatus("Scheduled");
       setPatientKind("");
       setWorkKind("");
       patientKindTouched.current = false;
-      setOrthoVisit(false);
+      setOrthoVisit(orthoPreset);
       setOrthoEmergency(false);
-      setOrthoTouched(false);
+      setOrthoTouched(orthoPreset);
       setBranchId("");
       setRoomId(preSelectedRoomId || "");
       setClaimLinks(preSelectedClaimLine ? [preSelectedClaimLine] : []);
       setPickedPayerId("");
       setPayerTouched(false);
     }
-  }, [isOpen, editAppointment, doctors, sched.slotDuration, preSelectedDoctor, preSelectedPatient, preSelectedDate, preSelectedTime, preSelectedClaimLine, preSelectedRoomId]);
+  }, [isOpen, editAppointment, doctors, sched.slotDuration, preSelectedDoctor, preSelectedPatient, preSelectedDate, preSelectedTime, preSelectedClaimLine, preSelectedRoomId, preSelectedOrtho, orthoFeature, language]);
 
   // A clinic with exactly one branch shouldn't have to pick it on every booking.
   useEffect(() => {

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDoc, getDocs, onSnapshot, query, where } from "firebase/firestore";
-import { Armchair, Lock, MessageCircle, Plus, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Armchair, ClipboardList, Lock, MessageCircle, Plus, X } from "lucide-react";
 import ChairNoteCard, { StatusSwitch, type NoteStatus } from "./ChairNoteCard";
 import ServiceEditorDrawer, { TeethChartSelector } from "@/components/clinical-notes/ServiceEditorDrawer";
 import type { Note, Service, Staff } from "@/components/clinical-notes/types";
@@ -25,13 +26,18 @@ import { deleteProcedure, updateApprovalProcedure, updateProcedure } from "@/lib
 import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
 import { labDeleteNotice } from "@/lib/labCases";
 import { treatmentsByTooth } from "@/lib/toothTreatments";
+import { hasFeature } from "@/lib/subscriptions";
+import { orthoRecordHref } from "@/lib/ortho/visitTag";
 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
   patientId: string;
-  /** Today's visit, when opened from one; null from the search box. */
-  appointment: { id: string; branchId?: string | null } | null;
+  /**
+   * Today's visit, when opened from one; null from the search box. `orthoTag` (orthoVisitTag of the
+   * appointment): an ortho visit or emergency gets the "Ortho record" button.
+   */
+  appointment: { id: string; branchId?: string | null; orthoTag?: "ortho" | "emergency" | null } | null;
   me: DentistIdentity;
   services: Service[];
   doctors: Staff[];
@@ -82,6 +88,9 @@ export default function ChairPopup({ isOpen, onClose, patientId, appointment, me
   const moneyFree = isChairMode({ role });
   const { showToast, confirm } = useUI();
   const insuranceOn = !!clinic && isAnyUnlocked(clinic, "insurance");
+  const router = useRouter();
+  /** An ortho visit (or emergency) opened from today's list, with the clinic's ortho switch on. */
+  const orthoRecord = hasFeature(clinic, "orthoPlans") && !!appointment?.id && !!appointment.orthoTag && !!patientId;
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -291,6 +300,20 @@ export default function ChairPopup({ isOpen, onClose, patientId, appointment, me
                 </span>
               )}
             </div>
+          )}
+
+          {/* An ortho visit: straight to the patient's Ortho tab, the visit form open for today. */}
+          {orthoRecord && appointment && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                router.push(orthoRecordHref(patientId, appointment.id));
+              }}
+              className="inline-flex min-h-12 items-center gap-2 rounded-full border border-ortho-line bg-ortho-tint px-5 text-[15px] font-bold text-ortho"
+            >
+              <ClipboardList size={18} /> {isAr ? "سجل التقويم" : "Ortho record"}
+            </button>
           )}
 
           {/* The chart: what is in the mouth, and the teeth for the next treatment. */}

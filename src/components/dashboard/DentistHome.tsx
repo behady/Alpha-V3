@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import {
   arrayUnion, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where,
 } from "firebase/firestore";
-import { Armchair, CalendarDays, Check, ChevronDown, Loader2, Plus, Search, User, X } from "lucide-react";
+import { Armchair, CalendarDays, Check, ChevronDown, ClipboardList, Loader2, Plus, Search, User, X } from "lucide-react";
+import { hasFeature } from "@/lib/subscriptions";
+import { orthoRecordHref, orthoVisitTag } from "@/lib/ortho/visitTag";
 import ChairPopup from "@/components/chair/ChairPopup";
 import VisitNoteLines from "@/components/appointments/VisitNoteLines";
 import InsurerBadge from "@/components/shared/InsurerBadge";
@@ -70,7 +72,11 @@ const SEATABLE = new Set(["Scheduled", "Confirmed", "Delayed", "Checked In", "La
 export default function DentistHome() {
   const router = useRouter();
   const { user } = useAuth();
-  const { clinicId, role } = useClinic();
+  const { clinicId, role, clinic } = useClinic();
+  /** An ortho appointment's "Ortho record" button: only while the clinic's ortho switch is on. */
+  const orthoOn = hasFeature(clinic, "orthoPlans");
+  const showOrthoRecord = (a: Row) => orthoOn && orthoVisitTag(a) !== null && !!a.patientId && !!a.id;
+  const openOrthoRecord = (a: Row) => router.push(orthoRecordHref(String(a.patientId), String(a.id)));
   // An Owner or Admin on this home keeps the full editor (discount, payer, billing); only the
   // Dentist role gets the money-free one — the same rule as the patient file.
   const moneyFree = isChairMode({ role });
@@ -315,9 +321,12 @@ export default function DentistHome() {
    */
 
   /** The chair popup: a patient, and today's visit when there is one. */
-  const [chairPop, setChairPop] = useState<{ patientId: string; appointment: { id: string; branchId?: string | null } | null } | null>(null);
+  const [chairPop, setChairPop] = useState<{ patientId: string; appointment: { id: string; branchId?: string | null; orthoTag?: "ortho" | "emergency" | null } | null } | null>(null);
   const openChairFor = (a: Row) =>
-    setChairPop({ patientId: String(a.patientId || ""), appointment: { id: String(a.id), branchId: (a.branchId as string | null | undefined) ?? null } });
+    setChairPop({
+      patientId: String(a.patientId || ""),
+      appointment: { id: String(a.id), branchId: (a.branchId as string | null | undefined) ?? null, orthoTag: orthoVisitTag(a) },
+    });
 
   /** Start: seat the patient, then straight into the chair. */
   const start = async (a: Row) => {
@@ -500,7 +509,8 @@ export default function DentistHome() {
                 )}
               </div>
             )}
-            <div className="flex gap-2.5">
+            {/* Wraps: on a phone a fourth button (Ortho record) drops to its own line instead of squeezing the others. */}
+            <div className="flex flex-wrap gap-2.5">
               {heroIsCurrent ? (
                 <button
                   type="button"
@@ -538,6 +548,15 @@ export default function DentistHome() {
               >
                 {isAr ? "الملف" : "File"}
               </button>
+              {showOrthoRecord(hero) && (
+                <button
+                  type="button"
+                  onClick={() => openOrthoRecord(hero)}
+                  className="inline-flex items-center justify-center gap-1.5 h-12 px-5 rounded-full border border-ortho-line bg-ortho-tint text-ortho text-[14px] font-bold"
+                >
+                  <ClipboardList size={16} /> {isAr ? "سجل التقويم" : "Ortho record"}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -691,6 +710,15 @@ export default function DentistHome() {
                     </div>
                   </div>
                     <div className="flex flex-col gap-1.5 pb-3 md:ps-[60px]">
+                      {showOrthoRecord(a) && (
+                        <button
+                          type="button"
+                          onClick={() => openOrthoRecord(a)}
+                          className="self-start inline-flex items-center gap-1.5 h-10 px-4 rounded-full border border-ortho-line bg-ortho-tint text-ortho text-[14px] font-bold"
+                        >
+                          <ClipboardList size={16} /> {isAr ? "سجل التقويم" : "Ortho record"}
+                        </button>
+                      )}
                       {(info.noApproval || info.patientKind || info.workKind || more) && (
                         <div className="flex flex-wrap items-center gap-1.5">
                           {info.noApproval && (

@@ -30,7 +30,7 @@ import { generalDoctorLabel } from "@/lib/generalDentist";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useChairMode } from "@/lib/useChairMode";
-import { permissionsInClinic } from "@/lib/permissions";
+import { holdsPermission, permissionsInClinic } from "@/lib/permissions";
 import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { logActivity } from "@/lib/logger";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
@@ -43,6 +43,10 @@ import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
 import OrthoDiagnosisSection from "@/components/ortho/OrthoDiagnosisSection";
 import OrthoVisitsSection from "@/components/ortho/OrthoVisitsSection";
 import { usePatientOrthoClinical } from "@/components/ortho/usePatientOrthoClinical";
+import OrthoNextVisitHost, { type OrthoNextVisitRequest } from "@/components/ortho/OrthoNextVisitHost";
+import { orthoVisitTag } from "@/lib/ortho/visitTag";
+import type { OrthoVisit } from "@/lib/ortho/clinical";
+import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { hasFeature } from "@/lib/subscriptions";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
@@ -272,6 +276,34 @@ export default function PatientProfile() {
   const canRemoveOrthoVisit = !isReadOnly && isAdmin;
   /** The ortho clinical record, read once here while the Ortho tab is open, for the Visits section. */
   const orthoClinical = usePatientOrthoClinical(id, activeTab === "ortho" && canViewOrthoTab);
+  /**
+   * "Book next visit" after a visit is recorded: only for someone who may book appointments in this
+   * clinic (appointments.add, the same right the rules check on a new booking). Otherwise the
+   * button is not offered at all.
+   */
+  const canBookOrthoNext = !isReadOnly && (isAdmin || holdsPermission(role, permissionsInClinic(user, clinicId), "appointments.add"));
+  const [orthoNext, setOrthoNext] = useState<OrthoNextVisitRequest | null>(null);
+  /**
+   * The time and length come from the patient's latest ortho visit on the book (not an emergency),
+   * taken from the appointments this page already listens to, so pressing the button reads nothing
+   * more. None: the time is left for the desk to pick.
+   */
+  const bookOrthoNext = (visit: OrthoVisit) => {
+    let last: { date: string; time: string; duration: unknown } | null = null;
+    for (const a of appointmentTimeline as { date?: unknown; time?: unknown; duration?: unknown; visitType?: unknown; orthoEmergency?: unknown }[]) {
+      if (orthoVisitTag(a) !== "ortho" || typeof a.date !== "string" || typeof a.time !== "string" || !a.time) continue;
+      const later = !last || a.date > last.date || (a.date === last.date && parseApptTimeToMinutes(a.time) > parseApptTimeToMinutes(last.time));
+      if (later) last = { date: a.date, time: a.time, duration: a.duration };
+    }
+    const minutes = Number(last?.duration);
+    setOrthoNext({
+      patientId: id,
+      patientName: String(patient?.name || ""),
+      visit,
+      time: last?.time || "",
+      duration: Number.isInteger(minutes) && minutes > 0 && minutes <= 480 ? minutes : 0,
+    });
+  };
   // ?tab=ortho on a clinic without the switch lands on the default tab, not an empty page. Waits
   // for the clinic, so a deep link is not thrown away before the switch is known.
   if (activeTab === "ortho" && clinic && !canViewOrthoTab) setActiveTab(canViewClinical ? "clinical" : "overview");
@@ -1990,6 +2022,7 @@ export default function PatientProfile() {
                   file={orthoClinical.file}
                   visits={orthoClinical.visits}
                   loading={orthoClinical.loading}
+                  {...(canBookOrthoNext ? { onBookNext: bookOrthoNext } : {})}
                 />
                 {canViewOrthoMoney && <OrthoCaseCard patientId={id} />}
             </div>
@@ -2333,6 +2366,9 @@ export default function PatientProfile() {
             source="patient"
           />
         )}
+
+        {/* The Ortho tab's "Book next visit": the booking pop-up, nothing saved until its confirm. */}
+        <OrthoNextVisitHost request={orthoNext} onClose={() => setOrthoNext(null)} />
 
         {/* --- EDIT MODAL --- */}
         {isEditModalOpen && (
