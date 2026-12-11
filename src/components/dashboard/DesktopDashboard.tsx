@@ -620,9 +620,9 @@ export default function DesktopDashboard() {
   // 2. Live lists (patients, doctors, services) so dashboard actions sync without refresh.
   useEffect(() => {
     const unsubPatients = onSnapshot(
-      // Feeds the booking picker, which filters by name in the browser. Capped like the
-      // patients screen's own name search, so it cannot grow into an unbounded read.
-      query(getClinicCollection("patients"), orderBy("name"), limit(2500)),
+      // Feeds the booking picker, which filters by name and phone in the browser. The whole
+      // list, never a slice: a cap here hid every patient past it from the picker.
+      query(getClinicCollection("patients"), orderBy("name")),
       // Allergies and history ride along for the medical-alert badge on the cards. Without them
       // `medicalAlert()` had nothing to read and the badge never appeared, on any card.
       (snap) => setPatientsList(snap.docs.map((d) => ({

@@ -25,6 +25,7 @@ import { findOption, getStatusesFromTooth } from "@/lib/diagnosisCatalog";
 import { getAppointmentStageLabel } from "@/lib/appointmentStages";
 import { STATUS_OPTIONS as NOTE_STATUS_OPTIONS } from "@/components/chair/ChairNoteCard";
 import { normalizeRxItemsFromRecord } from "@/lib/prescriptionRecord";
+import PatientNotebook from "@/components/patients/PatientNotebook";
 
 /**
  * Every place in this system where a human types free text about a patient. Notes were scattered
@@ -597,6 +598,9 @@ export default function PatientNotesTab({
 
   return (
     <div className={`space-y-6 ${isRTL ? "text-right" : ""}`}>
+      {/* The patient notebook (W10): the team's signed notes, on top. The timeline below is unchanged. */}
+      <PatientNotebook patientId={String(patientId)} />
+
       {/* Header + controls */}
       <div className="bg-surface p-5 md:p-6 rounded-2xl border border-slate-100 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

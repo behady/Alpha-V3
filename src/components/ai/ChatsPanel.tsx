@@ -1710,7 +1710,7 @@ function NewChatPicker({
 
   useEffect(() => {
     let cancelled = false;
-    getDocs(query(getClinicCollection("patients"), limit(2500)))
+    getDocs(getClinicCollection("patients"))
       .then((snap) => {
         if (cancelled) return;
         const rows = snap.docs

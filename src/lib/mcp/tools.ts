@@ -159,6 +159,8 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "discount_requests",
   // Written only by /api/call-reminders.
   "call_reminders",
+  // Patient notebook entries: signed by /api/patients/notebook with the writer's own name (W10).
+  "patient_notebook",
   // Closed days: written only by /api/finance/day-close.
   "day_closures",
 ]);
