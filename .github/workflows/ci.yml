@@ -102,6 +102,8 @@ jobs:
         run: npm run --silent test:recyclebin
       - name: Clinic history rows and their sentences (only changes, no secrets, Cairo day, EN + AR)
         run: npm run --silent test:history && npm run --silent test:history-text
+      - name: Clinic history watcher (server writes skipped, merge window, repeats, noise) and its parity with part 1's builder
+        run: npm run --silent test:history-watch && npm run --silent test:history-watch-parity
       - name: Clinic expiry gate
         run: npm run --silent test:clinicstatus
       # Paid-daily dentists: the day's share, and that no ledger writer forgets to keep it in step.

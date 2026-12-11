@@ -88,6 +88,15 @@ const AREA: Record<string, Area> = {
   join_request: { en: "the join request of", ar: "طلب انضمام", of: true },
   broadcast: { en: "a WhatsApp message to all", ar: "رسالة واتساب جماعية" },
   clinic: { en: "the clinic", ar: "العيادة" },
+  // Saved straight from the web app or the phone app, recorded by the watcher (history part 2).
+  drug: { en: "a medicine in the list", ar: "دوا في القائمة" },
+  lab_payment: { en: "a payment to the lab", ar: "دفعة للمعمل" },
+  debt_followup: { en: "the debt follow-up of", ar: "متابعة مديونية", of: true },
+  marketing_settings: { en: "the marketing settings", ar: "إعدادات التسويق" },
+  bot_answer: { en: "a ready answer of the WhatsApp assistant", ar: "رد جاهز لمساعد الواتساب" },
+  quick_reply: { en: "a quick reply", ar: "رد سريع" },
+  bot_media: { en: "a file the WhatsApp assistant sends", ar: "ملف بيبعته مساعد الواتساب" },
+  profile: { en: "the profile of", ar: "البروفايل بتاع", of: true },
   record: { en: "a record", ar: "سجل" },
   other: { en: "a record", ar: "سجل" },
 };
@@ -156,11 +165,47 @@ const JOB: Record<string, Words> = {
   "system:reminders": { en: "The reminders job", ar: "مهمة التذكيرات" },
 };
 
+/**
+ * A save the watcher saw but could not put a name to (the account was not found): said plainly,
+ * so the owner knows it is not a job of the system's own.
+ */
+const UNKNOWN_PERSON: Words = { en: "An unknown person", ar: "شخص مش معروف" };
+
 function who(row: HistoryRow, lang: Lang): string {
   if (JOB[row.byUid]) return pick(JOB[row.byUid], lang);
   if (row.byName && row.byName !== "Unknown") return row.byName;
+  if (row.source === "watcher") return pick(UNKNOWN_PERSON, lang);
   return lang === "ar" ? "غير معروف" : "Someone";
 }
+
+/**
+ * The settings pages, by the id of the document they save (the watcher's label for a settings
+ * row). An id not listed is shown as it is.
+ */
+const SETTINGS_PAGE: Record<string, Words> = {
+  clinic_info: { en: "clinic info", ar: "بيانات العيادة" },
+  clinicProfile: { en: "clinic info", ar: "بيانات العيادة" },
+  onlineBooking: { en: "online booking", ar: "الحجز أونلاين" },
+  whatsapp: { en: "WhatsApp", ar: "الواتساب" },
+  bot_playbook: { en: "the WhatsApp assistant's guide", ar: "دليل مساعد الواتساب" },
+  ai_xray: { en: "x-ray reading", ar: "قراية الأشعة" },
+  receipt: { en: "the receipt", ar: "الإيصال" },
+  payers: { en: "insurance companies", ar: "شركات التأمين" },
+  price_lists: { en: "price lists", ar: "قوائم الأسعار" },
+  discounts: { en: "discounts", ar: "الخصومات" },
+  labs: { en: "labs", ar: "المعامل" },
+  locations: { en: "branches", ar: "الفروع" },
+  recall: { en: "check-up reminders", ar: "تذكير الكشف الدوري" },
+  reactivation: { en: "patients who stopped coming", ar: "المرضى اللي بطّلوا ييجوا" },
+  sms: { en: "SMS", ar: "الرسايل القصيرة" },
+  targets: { en: "targets", ar: "الأهداف" },
+  patient_sources: { en: "patient sources", ar: "مصادر المرضى" },
+  visit_reasons: { en: "visit reasons", ar: "أسباب الزيارة" },
+  ad_sources: { en: "ad sources", ar: "مصادر الإعلانات" },
+  appearance: { en: "appearance", ar: "شكل البرنامج" },
+  lead_grading: { en: "lead grading", ar: "تقييم العملاء المحتملين" },
+  automations: { en: "automatic messages", ar: "الرسايل التلقائية" },
+};
 
 /** A stored name in quotes; a number or code (an approval number, a date) as it is. */
 function named(stored: string, lang: Lang): string {
@@ -204,6 +249,10 @@ export function historySentence(row: HistoryRow, lang: Lang): string {
       return `${name} ${verb} ${pick(thing, lang)}${forPatient(row, lang)}`;
     }
     default: {
+      const page = (row.area === "settings" || row.area === "marketing_settings") && row.label ? SETTINGS_PAGE[row.label] : undefined;
+      if (page) {
+        return lang === "ar" ? `${name} عدّل إعدادات ${page.ar}` : `${name} changed the ${page.en} settings`;
+      }
       const label = row.label || "";
       // An approval's status move is the one the owner asks about most, so it gets the button's
       // words. "treated -> approved" is the "not treated" press that removes its treatments.
