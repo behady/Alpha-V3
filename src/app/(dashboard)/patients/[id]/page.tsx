@@ -41,6 +41,8 @@ import PatientInsuranceTab from "@/components/insurance/PatientInsuranceTab";
 import PatientLabTab from "@/components/lab/PatientLabTab";
 import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
 import OrthoDiagnosisSection from "@/components/ortho/OrthoDiagnosisSection";
+import OrthoVisitsSection from "@/components/ortho/OrthoVisitsSection";
+import { usePatientOrthoClinical } from "@/components/ortho/usePatientOrthoClinical";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { hasFeature } from "@/lib/subscriptions";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
@@ -266,6 +268,10 @@ export default function PatientProfile() {
    */
   const canViewOrthoTab = hasFeature(clinic, "orthoPlans");
   const canWriteOrtho = !isReadOnly && (isAdmin || isDentistStaff({ role: role ?? undefined }));
+  /** Removing a visit is Owner / Admin only (a soft removal); the server checks it again. */
+  const canRemoveOrthoVisit = !isReadOnly && isAdmin;
+  /** The ortho clinical record, read once here while the Ortho tab is open, for the Visits section. */
+  const orthoClinical = usePatientOrthoClinical(id, activeTab === "ortho" && canViewOrthoTab);
   // ?tab=ortho on a clinic without the switch lands on the default tab, not an empty page. Waits
   // for the clinic, so a deep link is not thrown away before the switch is known.
   if (activeTab === "ortho" && clinic && !canViewOrthoTab) setActiveTab(canViewClinical ? "clinical" : "overview");
@@ -1977,7 +1983,14 @@ export default function PatientProfile() {
           {activeTab === "ortho" && canViewOrthoTab && (
             <div className="animate-in fade-in duration-300 mt-6 space-y-6">
                 <OrthoDiagnosisSection patientId={id} canWrite={canWriteOrtho} />
-                {/* ORTHO VISITS SLOT — Task 6 mounts <OrthoVisitsSection /> here. */}
+                <OrthoVisitsSection
+                  patientId={id}
+                  canWrite={canWriteOrtho}
+                  canRemove={canRemoveOrthoVisit}
+                  file={orthoClinical.file}
+                  visits={orthoClinical.visits}
+                  loading={orthoClinical.loading}
+                />
                 {canViewOrthoMoney && <OrthoCaseCard patientId={id} />}
             </div>
           )}
