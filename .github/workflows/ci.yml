@@ -261,6 +261,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:lab-autofit-route"
       - name: Lab desk alerts are sent once, only for a case in that state, only with access.lab (W9)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:raise-lab-desk-route"
+      - name: Lab case route - every desk lab action, moves re-checked, Dentist limits, photo paths, codes and remakes (Part 4, real handler)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:lab-cases-route"
       - name: Clinic history (approval status row, permissions row, signals, owner/admin-only reading)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:history-routes"
       - name: Plan jobs are charged once, only by Start or Charge; old notes unchanged (part 8, real handler)
