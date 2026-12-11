@@ -2262,7 +2262,8 @@ servicesList.length > 0 && (
         : isAr
           ? "حجز زيارة جديدة"
           : "Booking a new visit";
-    const panelHead = (title: string, withStatus: boolean) => (
+    // `subtitle` replaces the visit line for a panel that is not about this one visit (Ortho).
+    const panelHead = (title: string, withStatus: boolean, subtitle: string = visitTitle) => (
       <div
         className={
           isPhone
@@ -2272,7 +2273,7 @@ servicesList.length > 0 && (
       >
         <div>
           <h3 className={`font-figure ${isPhone ? "text-xl" : "text-2xl"} font-semibold leading-tight text-ink`}>{title}</h3>
-          <p className="mt-1 text-sm text-ink-body">{visitTitle}</p>
+          <p className="mt-1 text-sm text-ink-body">{subtitle}</p>
         </div>
         {withStatus && (
           <div className={`flex flex-wrap items-center ${isPhone ? "gap-x-4 gap-y-2.5" : "gap-x-6 gap-y-3"}`}>
@@ -2805,7 +2806,7 @@ servicesList.length > 0 && (
 
             {tab === "ortho" && orthoTabOn && (
               <>
-                {panelHead(isAr ? "التقويم" : "Ortho", false)}
+                {panelHead(isAr ? "التقويم" : "Ortho", false, isAr ? "الأقساط والمدفوعات" : "Instalments and payments")}
                 {/* The patient file's own card: case, instalments, take a payment, each with its own permission checks. */}
                 <OrthoCaseCard key={headerPatientId} patientId={headerPatientId} />
               </>

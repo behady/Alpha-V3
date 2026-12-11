@@ -193,7 +193,8 @@ export default function OrthoFinanceTab({
   const statusCls = (s: OrthoCase["status"]) =>
     s === "active" ? "bg-ortho-tint text-ortho border-ortho-line" : s === "finished" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-surface-muted text-ink-muted border-line";
   const fileHref = (patientId: string) => `/patients/${encodeURIComponent(patientId)}?tab=ortho`;
-  const signed = (kind: "payment" | "refund", amount: number) => (kind === "refund" ? `−${fmt(amount)}` : fmt(amount));
+  // A refund shows as a minus amount; the <bdi dir="ltr"> keeps the minus in front in Arabic too.
+  const signed = (kind: "payment" | "refund", amount: number) => (kind === "refund" ? <bdi dir="ltr">−{fmt(amount)}</bdi> : fmt(amount));
   const anyFilter = filters.doctorId !== "" || filters.method !== "" || filters.search.trim() !== "" || filters.month !== currentMonth;
 
   const loading = (
@@ -336,11 +337,11 @@ export default function OrthoFinanceTab({
                     ) : null}
                   </div>
                   <p className="basis-full sm:basis-auto text-xl font-black text-ink font-figure">{money(l.amount)}</p>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="basis-full sm:basis-auto flex flex-wrap items-center gap-2 sm:shrink-0">
                     <a
                       href={phone ? `tel:${phone}` : undefined}
                       aria-disabled={!phone}
-                      className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border transition-colors ${
+                      className={`grow sm:grow-0 justify-center inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border transition-colors ${
                         phone ? "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100" : "bg-surface-subtle text-slate-300 border-line cursor-not-allowed pointer-events-none"
                       }`}
                     >
@@ -351,13 +352,13 @@ export default function OrthoFinanceTab({
                       onClick={() => phone && openWhatsAppWithText(phone, reminder(l))}
                       disabled={!phone || c?.whatsappOptOut}
                       title={c?.whatsappOptOut ? (ar ? "طلب عدم المراسلة" : "Opted out of messages") : "WhatsApp"}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 disabled:bg-surface-subtle disabled:text-slate-300 disabled:border-line disabled:cursor-not-allowed transition-colors"
+                      className="grow sm:grow-0 justify-center inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 disabled:bg-surface-subtle disabled:text-slate-300 disabled:border-line disabled:cursor-not-allowed transition-colors"
                     >
                       <MessageCircle size={16} /> {ar ? "واتساب" : "WhatsApp"}
                     </button>
                     <Link
                       href={fileHref(l.patientId)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border bg-surface-subtle text-ink-body border-line hover:bg-surface-muted transition-colors"
+                      className="grow sm:grow-0 justify-center inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-xl text-sm font-black border bg-surface-subtle text-ink-body border-line hover:bg-surface-muted transition-colors"
                     >
                       {ar ? "الملف" : "File"} <ArrowUpRight size={16} />
                     </Link>
@@ -440,7 +441,7 @@ export default function OrthoFinanceTab({
               </span>
               {payTotals.refundCount > 0 && (
                 <span>
-                  {ar ? "المرتجعات" : "Refunds"} <span className="font-figure font-black text-rose-600">−{money(payTotals.refunds)}</span>
+                  {ar ? "المرتجعات" : "Refunds"} <span className="font-figure font-black text-rose-600"><bdi dir="ltr">−{fmt(payTotals.refunds)}</bdi> {unit}</span>
                   <span className="text-ink-muted"> ({ar ? "مش متخصومة من المحصّل" : "not taken off collected"})</span>
                 </span>
               )}
