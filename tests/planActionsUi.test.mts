@@ -23,6 +23,7 @@ import {
   isLocked,
   needsChoosing,
   optionSwitchBlocked,
+  autoSaveReady,
   pendingStep,
   refusalWords,
   saveThenQueue,
@@ -493,7 +494,7 @@ check("wiring: a press saves first then runs the same job; Cancel on a never-sav
   assert.ok(b.includes("run: (kind, ids) => void pressJob(kind, ids),"));
   assert.ok(b.includes("gate: buttonGate(st.plan),"));
   assert.ok(b.includes("busy: jobBusy || saving || !!pending,"), "busy while saving and while the job waits");
-  assert.ok(b.includes("const job = await saveThenQueue({ seq: jobSeq.current, kind, lineIds }, save);"));
+  assert.ok(b.includes("const job = await saveThenQueue({ seq: jobSeq.current, kind, lineIds }, () => save({ quiet: true }));"));
   assert.ok(b.includes("if (saved) return runJob(kind, lineIds);"));
   assert.ok(b.includes('if (kind === "cancel" && openId === NEW_ID) {'));
   assert.ok(b.includes("lineStates(NEW_ID, st.plan, [], [])"), "a never-saved plan's lines show as Planned");
@@ -501,6 +502,28 @@ check("wiring: a press saves first then runs the same job; Cancel on a never-sav
   assert.ok(b.includes("if (jobBusy || !savedId) return;"));
   assert.ok(b.includes("const gate = actionGate({ saved, plan: st.plan, optionId: option.id });"));
   assert.ok(b.includes("return written;"), "save answers whether it wrote the plan");
+});
+
+check("auto-save: waits for a treatment, never runs over a save or a job, never loops on a failure", () => {
+  const at = { dirty: true, hasLines: true, saving: false, busy: false, failedKey: null as string | null, key: "k1" };
+  assert.equal(autoSaveReady(at), true, "a changed plan with a treatment saves itself");
+  assert.equal(autoSaveReady({ ...at, dirty: false }), false, "nothing changed: no write");
+  assert.equal(autoSaveReady({ ...at, hasLines: false }), false, "no empty plans are stored");
+  assert.equal(autoSaveReady({ ...at, saving: true }), false, "one save at a time");
+  assert.equal(autoSaveReady({ ...at, busy: true }), false, "never while a job button runs");
+  assert.equal(autoSaveReady({ ...at, failedKey: "k1" }), false, "the plan that just failed is not retried by itself");
+  assert.equal(autoSaveReady({ ...at, failedKey: "k0" }), true, "a new change after a failure tries again");
+});
+
+check("auto-save wiring: quiet save on a timer, leaving saves first, one Updated line per sitting", () => {
+  const b = src("src/components/patients/plan-v2/PlanBuilder.tsx");
+  assert.ok(b.includes("const t = setTimeout(() => void save({ quiet: true }), AUTO_SAVE_MS);"));
+  assert.ok(b.includes("return () => clearTimeout(t);"), "the timer dies with the screen (clinic switch)");
+  assert.ok(b.includes("if (await save({ quiet: true })) return true;"), "leaving a plan saves it instead of asking");
+  assert.ok(b.includes("if (!quiet) showToast(ar ? \"تم حفظ الخطة\" : \"Plan saved\", \"success\");"));
+  assert.ok(b.includes("setFailedKey(planKey(st.plan));"), "a failed save stops the auto-save until the next change");
+  assert.ok(b.includes("if (!loggedUpdate.current.has(openDoc.id)) {"));
+  assert.ok(!b.includes("onClick={save}"), "no Save button: the status line replaces it");
 });
 
 console.log(`plan actions ui: ${passed} passed`);
