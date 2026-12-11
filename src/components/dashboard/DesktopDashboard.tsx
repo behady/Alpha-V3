@@ -81,6 +81,9 @@ import ScheduleCardDetails, { AlertBadge, ChairProgress } from "@/components/das
 import XrayCodeField from "@/components/patients/XrayCodeField";
 import UserClockWidget from "@/components/dashboard/UserClockWidget";
 import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-utils";
+import { normalizeOrthoDays } from "@/lib/ortho/orthoDays";
+import { orthoVisitFields, orthoVisitTag } from "@/lib/ortho/visitTag";
+import OrthoVisitTag from "@/components/appointments/OrthoVisitTag";
 import { syncClaimLineFromAppointment } from "@/lib/insurance/appointmentSync";
 function getLocalDateKey(): string {
   const d = new Date();
@@ -142,9 +145,13 @@ function editSnapshotOf(apt: DashboardAppointment): BookingEditSnapshot {
     patientKind?: string | null;
     workKind?: string | null;
     payerId?: string | null;
+    visitType?: unknown;
+    orthoEmergency?: unknown;
   };
   return {
     patientKind: raw.patientKind ?? null, workKind: raw.workKind ?? null, payerId: raw.payerId,
+    // The ortho visit fields, so the pop-up opens with "Ortho visit" on for an ortho appointment.
+    ...orthoVisitFields({ ortho: orthoVisitTag(raw) !== null, emergency: orthoVisitTag(raw) === "emergency" }),
     id: apt.id, patientId: String(apt.patientId), patientName: apt.patientName!,
     treatment: apt.treatment!, doctor: apt.doctor!, doctorId: raw.doctorId ?? null, date: apt.date!,
     time: apt.time!, duration: apt.duration!, clinicalNoteId: apt.clinicalNoteId ?? null,
@@ -640,7 +647,8 @@ export default function DesktopDashboard() {
         snap.docs
           .map((d) => ({ id: d.id, ...d.data() } as { id: string; name?: string; role?: string; isDentist?: boolean }))
           .filter((s) => isDentistStaff(s))
-          .map((s) => ({ id: s.id, name: s.name as string }))
+          // doesOrtho / orthoDays: the booking pop-up's ortho visit (its dentists and days).
+          .map((s) => ({ id: s.id, name: s.name as string, doesOrtho: (s as { doesOrtho?: unknown }).doesOrtho === true, orthoDays: normalizeOrthoDays((s as { orthoDays?: unknown }).orthoDays) }))
       );
     });
     const unsubServices = onSnapshot(
@@ -726,6 +734,7 @@ export default function DesktopDashboard() {
         patientKind: data.patientKind ?? null,
         workKind: data.workKind ?? null,
         payerId: data.payerId,
+        ...orthoVisitFields({ ortho: data.orthoVisit === true, emergency: data.orthoEmergency === true }),
       } as BookingEditSnapshot);
       setBookingTab("payment");
       showToast(language === "ar" ? "الحجز اتسجّل — حصّل من هنا" : "Booked — take the payment here", "success");
@@ -1843,6 +1852,7 @@ export default function DesktopDashboard() {
                                                                                 </span>
                                                                             )}
                                                                             <NoApprovalTag appointment={apt} payers={payers} isAr={language === "ar"} />
+                                                                            <OrthoVisitTag appointment={apt} isAr={language === "ar"} />
 
                                                                             {/* Only while looking at every branch at once — inside a single
                                                                                 branch the chip would repeat the same word on every card. */}

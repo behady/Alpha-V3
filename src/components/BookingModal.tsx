@@ -83,6 +83,10 @@ import InsuranceShareDue from "./appointments/booking/InsuranceShareDue";
 import AppointmentMoneyTab from "./appointments/AppointmentMoneyTab";
 import AppointmentStagePicker from "./appointments/AppointmentStagePicker";
 import VisitKindPickers from "./appointments/booking/VisitKindPickers";
+import OrthoVisitPicker from "./appointments/booking/OrthoVisitPicker";
+import { usePatientOrthoCases } from "@/components/ortho/usePatientOrthoCases";
+import { isOrthoBookable, normalizeOrthoDays } from "@/lib/ortho/orthoDays";
+import { orthoDoctorChoices, orthoVisitTag, orthoWeekdayNames } from "@/lib/ortho/visitTag";
 import { guessPatientKind, normalizePatientKind, normalizeWorkKind, type PatientKind, type WorkKind } from "@/lib/visitKind";
 import { getAppointmentStageLabel } from "@/lib/appointmentStages";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
@@ -130,6 +134,12 @@ interface AppointmentData {
   /** New/old patient and new/follow-up work (lib/visitKind). `undefined` = leave what is stored. */
   patientKind?: string | null;
   workKind?: string | null;
+  /**
+   * An ortho visit (lib/ortho/visitTag), sent only when the desk touched the "Ortho visit" choice;
+   * absent = an ordinary booking, or an edit that leaves what is stored.
+   */
+  orthoVisit?: boolean;
+  orthoEmergency?: boolean;
   /** Final amount after discount (ledger / balance) */
   cost: number;
   clinicalNoteId?: string | null;
@@ -194,6 +204,9 @@ export type BookingEditSnapshot = {
   workKind?: string | null;
   /** The stored payer; `undefined` when the opener did not carry it (the editor then leaves it alone). */
   payerId?: string | null;
+  /** The stored ortho fields (lib/ortho/visitTag), as the appointment has them; absent = ordinary. */
+  visitType?: unknown;
+  orthoEmergency?: unknown;
 };
 
 export interface SelectedService {
@@ -224,7 +237,11 @@ interface Props {
    */
   onAutosave?: (data: AppointmentData) => Promise<void>;
   patients: { id: string | number; name: string; phone?: string }[];
-  doctors: { id: string; name: string }[];
+  /**
+   * The clinic's dentists. `doesOrtho` / `orthoDays` (Team → the dentist's ortho days; 0 = Sunday …
+   * 6 = Saturday, none = every working day) are read only for an ortho visit.
+   */
+  doctors: { id: string; name: string; doesOrtho?: boolean; orthoDays?: unknown }[];
   preSelectedDate?: string;
   preSelectedTime?: string;
   preSelectedDoctor?: string;
@@ -283,7 +300,7 @@ interface Props {
  * comparing it would report a change on every render and autosave in a loop.
  */
 // Not `notes`: an existing visit's note is signed lines (VisitNoteLines), each saved on its own.
-const AUTOSAVE_FIELDS = ["date", "time", "doctor", "treatment", "duration", "status", "roomId", "patientKind", "workKind", "payerId"] as const;
+const AUTOSAVE_FIELDS = ["date", "time", "doctor", "treatment", "duration", "status", "roomId", "patientKind", "workKind", "payerId", "orthoVisit", "orthoEmergency"] as const;
 
 function dateIsClinicClosed(dateStr: string, offDays: string[]): boolean {
   if (!dateStr || !offDays.length) return false;
@@ -447,6 +464,15 @@ export default function BookingModal({
   const [workKind, setWorkKind] = useState<WorkKind | "">("");
   /** Once reception has tapped the Patient switch, the pre-filled guess never overrides them. */
   const patientKindTouched = useRef(false);
+  /**
+   * An ortho visit, and an ortho emergency (only when the clinic's ortho add-on is on). Opened from
+   * what the appointment stores. `orthoTouched`: the desk changed it in this pop-up — only then is it
+   * sent, so a visit opened and saved without touching it keeps exactly what it has.
+   */
+  const orthoFeature = hasFeature(clinic, "orthoPlans");
+  const [orthoVisit, setOrthoVisit] = useState(false);
+  const [orthoEmergency, setOrthoEmergency] = useState(false);
+  const [orthoTouched, setOrthoTouched] = useState(false);
 
   // Local State: Services/Pricing
   const [treatment, setTreatment] = useState("");
@@ -859,6 +885,80 @@ export default function BookingModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, sched.startHour, sched.startMinute, sched.endHour, sched.endMinute, sched.slotDuration, preSelectedTime]);
 
+  // --- an ortho visit ------------------------------------------------------------------------------
+  /**
+   * Live only on the wide pop-up's Appointment tab (where the visit-kind pickers are), with the
+   * clinic's ortho add-on on. Nothing ortho is read otherwise.
+   */
+  const orthoActive = orthoFeature && wide && !inlineDesktop && !quickPay && orthoVisit;
+  const orthoPatientId = selectedPatient && !isNewPatient ? String(selectedPatient.id) : "";
+  // The patient's orthodontist: the active case's dentist, else the diagnosis sheet's.
+  const orthoCases = usePatientOrthoCases(orthoPatientId, orthoActive && !!orthoPatientId);
+  const caseDoctorId = orthoCases.find((c) => c.status === "active")?.doctorId || null;
+  /** The diagnosis sheet's dentist, read ONCE per patient when Ortho visit is on (no listener). */
+  const [sheetDoctor, setSheetDoctor] = useState<{ patientId: string; doctorId: string | null } | null>(null);
+  useEffect(() => {
+    if (!orthoActive || !orthoPatientId || sheetDoctor?.patientId === orthoPatientId) return;
+    let live = true;
+    getDoc(getClinicDoc("ortho_files", orthoPatientId))
+      .then((snap) => {
+        const id = snap.exists() ? snap.data()?.doctorId : null;
+        if (live) setSheetDoctor({ patientId: orthoPatientId, doctorId: typeof id === "string" && id ? id : null });
+      })
+      .catch(() => live && setSheetDoctor({ patientId: orthoPatientId, doctorId: null }));
+    return () => {
+      live = false;
+    };
+  }, [orthoActive, orthoPatientId, sheetDoctor]);
+  const knownOrthoDoctorId = caseDoctorId || (sheetDoctor?.patientId === orthoPatientId ? sheetDoctor.doctorId : null);
+  const orthoChoices = useMemo(() => (orthoActive ? orthoDoctorChoices(doctors, knownOrthoDoctorId) : []), [orthoActive, doctors, knownOrthoDoctorId]);
+  /** Nobody is marked "Does ortho": every dentist is offered, with a hint to set it up in Team. */
+  const orthoNobody = orthoActive && orthoChoices.length === 0;
+  /**
+   * The dentist list the pop-up offers. An existing visit's own dentist stays in it even when he is
+   * no longer an orthodontist, so editing it never shows a dentist the list does not have.
+   */
+  const pickerDoctors = useMemo(() => {
+    if (!orthoActive || orthoNobody) return doctors;
+    const kept = editAppointment?.doctor ? doctors.find((d) => d.name === editAppointment.doctor) : undefined;
+    return kept && !orthoChoices.includes(kept) ? [...orthoChoices, kept] : orthoChoices;
+  }, [orthoActive, orthoNobody, doctors, orthoChoices, editAppointment?.doctor]);
+  const orthoDentist = orthoActive ? doctors.find((d) => d.name === doctorFieldFromPicker(doctor)) : undefined;
+  const orthoDentistDays = normalizeOrthoDays(orthoDentist?.orthoDays);
+  const orthoDayAllowed = orthoActive
+    ? (dateKey: string) => isOrthoBookable({ date: dateKey, orthoDays: orthoDentistDays, clinicOffDays: sched.offDays, emergency: orthoEmergency })
+    : undefined;
+  const orthoOpenDays = orthoActive ? orthoWeekdayNames(orthoEmergency ? [] : orthoDentistDays, sched.offDays, language === "ar") : [];
+  /**
+   * The chosen date is not open for this ortho visit. An existing visit opened as it is (same date,
+   * same dentist, ortho untouched) is exempt: the dentist's days may have changed since, and editing
+   * its other fields must not be refused for that.
+   */
+  const orthoKeptAsIs =
+    !!editAppointment && !orthoTouched && date === (editAppointment.date || "") && doctorFieldFromPicker(doctor) === (editAppointment.doctor || "");
+  const orthoDayBad = !!orthoDayAllowed && !!date && !orthoDayAllowed(date) && !orthoKeptAsIs;
+  // A date that stops being open (dentist switched, ortho turned on, emergency unticked): the time
+  // goes, and the line above the picker says which days are open. Never kept silently.
+  useEffect(() => {
+    if (isOpen && orthoDayBad) setTime("");
+  }, [isOpen, orthoDayBad]);
+  // Turned on: the patient's orthodontist (or the first ortho dentist) unless one of them is chosen.
+  useEffect(() => {
+    if (!orthoActive || !orthoTouched || orthoChoices.length === 0) return;
+    if (!orthoChoices.some((d) => d.name === doctorFieldFromPicker(doctor))) setDoctor(orthoChoices[0].name);
+  }, [orthoActive, orthoTouched, orthoChoices, doctor]);
+  const ORTHO_TEXTS = ["Ortho visit", "زيارة تقويم"];
+  const toggleOrthoVisit = (on: boolean) => {
+    setOrthoTouched(true);
+    setOrthoVisit(on);
+    if (!on) setOrthoEmergency(false);
+    // The reason line: filled when empty, emptied again when it still holds only that text; a
+    // reason the desk typed or picked is kept.
+    const current = treatment.trim();
+    if (on && (!current || ORTHO_TEXTS.includes(current))) setTreatment(language === "ar" ? "زيارة تقويم" : "Ortho visit");
+    if (!on && ORTHO_TEXTS.includes(current)) setTreatment("");
+  };
+
   /**
    * Keep the state honest about what the selects are showing.
    *
@@ -877,8 +977,9 @@ export default function BookingModal({
    * contradicts.
    */
   useEffect(() => {
-    if (isOpen && !time && availableTimes.length > 0) setTime(availableTimes[0]);
-  }, [isOpen, time, availableTimes]);
+    // Not on a day that is not open for this ortho visit: that time was cleared on purpose.
+    if (isOpen && !time && availableTimes.length > 0 && !orthoDayBad) setTime(availableTimes[0]);
+  }, [isOpen, time, availableTimes, orthoDayBad]);
 
   useEffect(() => {
     if (isOpen && !doctor && doctors.length > 0) setDoctor(doctors[0].name);
@@ -924,6 +1025,9 @@ export default function BookingModal({
       setAppointmentStatus(editAppointment.status || "Scheduled");
       setPatientKind(normalizePatientKind(editAppointment.patientKind) || "");
       setWorkKind(normalizeWorkKind(editAppointment.workKind) || "");
+      setOrthoVisit(orthoVisitTag(editAppointment) !== null);
+      setOrthoEmergency(orthoVisitTag(editAppointment) === "emergency");
+      setOrthoTouched(false);
       setClaimLinks(parseClaimLinks(editAppointment));
       setPickedPayerId(typeof editAppointment.payerId === "string" ? editAppointment.payerId : "");
       setPayerTouched(false);
@@ -948,6 +1052,9 @@ export default function BookingModal({
       setPatientKind("");
       setWorkKind("");
       patientKindTouched.current = false;
+      setOrthoVisit(false);
+      setOrthoEmergency(false);
+      setOrthoTouched(false);
       setBranchId("");
       setRoomId(preSelectedRoomId || "");
       setClaimLinks(preSelectedClaimLine ? [preSelectedClaimLine] : []);
@@ -1021,8 +1128,10 @@ export default function BookingModal({
     // Every visit sits in a room (the owner's rule): a branch that has rooms must have one picked.
     // A branch with no rooms set up yet cannot be asked for one.
     if (selectedBranch && selectedBranch.rooms.length > 0 && !roomId) missing.push(txt.needRoom);
+    // An ortho visit only — an ordinary booking is never held by the ortho days.
+    if (orthoDayBad) missing.push(language === "ar" ? "يوم من أيام التقويم" : "a day open for ortho");
     return missing;
-  }, [isNewPatient, newPatientName, newPatientPhone, requireOnNew, newPatientSource, language, selectedPatient, doctor, date, time, selectedBranch, roomId, txt]);
+  }, [isNewPatient, newPatientName, newPatientPhone, requireOnNew, newPatientSource, language, selectedPatient, doctor, date, time, selectedBranch, roomId, txt, orthoDayBad]);
 
   /**
    * The day's appointments, fetched once and filtered in memory.
@@ -1173,6 +1282,9 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
         // `undefined` (= leave what is stored) rather than null, which would wipe it.
         patientKind: patientKind || (editAppointment && editAppointment.patientKind === undefined ? undefined : null),
         workKind: workKind || (editAppointment && editAppointment.workKind === undefined ? undefined : null),
+        // Only when the desk changed it here (the add-on on): an untouched visit keeps what it stores,
+        // and an ordinary booking sends nothing at all.
+        ...(orthoFeature && orthoTouched ? { orthoVisit, orthoEmergency: orthoVisit && orthoEmergency } : {}),
         cost: editAppointment ? (editAppointment.cost || 0) : 0,
         clinicalNoteId: editAppointment ? editAppointment.clinicalNoteId : null,
         ...appointmentLinkFields(claimLinks),
@@ -1210,8 +1322,10 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
       date, time, doctor: doctorField, treatment: treatment.trim(), duration, status: appointmentStatus, roomId, patientKind, workKind,
       // Untouched = whatever is stored, so merely opening a visit is never an edit.
       payerId: payerIdToSave ?? String(editAppointment?.payerId ?? ""),
+      orthoVisit: orthoVisit ? "ortho" : "",
+      orthoEmergency: orthoVisit && orthoEmergency ? "yes" : "",
     }),
-    [date, time, doctorField, treatment, duration, appointmentStatus, roomId, patientKind, workKind, payerIdToSave, editAppointment]
+    [date, time, doctorField, treatment, duration, appointmentStatus, roomId, patientKind, workKind, payerIdToSave, editAppointment, orthoVisit, orthoEmergency]
   );
   const savedFields = useMemo(
     () =>
@@ -1227,6 +1341,8 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
             patientKind: normalizePatientKind(editAppointment.patientKind) || "",
             workKind: normalizeWorkKind(editAppointment.workKind) || "",
             payerId: String(editAppointment.payerId ?? ""),
+            orthoVisit: orthoVisitTag(editAppointment) ? "ortho" : "",
+            orthoEmergency: orthoVisitTag(editAppointment) === "emergency" ? "yes" : "",
           }
         : null,
     [editAppointment]
@@ -2289,6 +2405,19 @@ servicesList.length > 0 && (
               isAr={isAr}
               isPhone={isPhone}
             />
+            {orthoFeature && (
+              <OrthoVisitPicker
+                ortho={orthoVisit}
+                emergency={orthoEmergency}
+                onOrtho={toggleOrthoVisit}
+                onEmergency={(next) => {
+                  setOrthoTouched(true);
+                  setOrthoEmergency(next);
+                }}
+                isAr={isAr}
+                isPhone={isPhone}
+              />
+            )}
           </div>
         )}
       </div>
@@ -2626,6 +2755,33 @@ servicesList.length > 0 && (
                     {claimLinks.length === 1 && treatment ? ` · ${treatment}` : ""}
                   </button>
                 )}
+                {orthoActive && (
+                  <div className="mb-3 space-y-1.5 rounded-xl border border-ortho-line bg-ortho-tint px-4 py-3 text-[15px] text-ortho" role="status">
+                    <p className="font-semibold">
+                      {orthoEmergency
+                        ? isAr
+                          ? `طوارئ تقويم: أي يوم العيادة شغالة فيه${orthoDentist ? ` مع ${orthoDentist.name}` : ""}.`
+                          : `Ortho emergency: any day the clinic is open${orthoDentist ? `, with ${orthoDentist.name}` : ""}.`
+                        : isAr
+                          ? `أيام التقويم${orthoDentist ? ` مع ${orthoDentist.name}` : ""}: ${orthoOpenDays.join("، ") || "مفيش"}`
+                          : `Ortho days${orthoDentist ? ` with ${orthoDentist.name}` : ""}: ${orthoOpenDays.join(", ") || "none"}`}
+                    </p>
+                    {orthoDayBad && (
+                      <p className="font-bold text-danger">
+                        {isAr
+                          ? `اليوم ده مش من أيام التقويم، فالساعة اتشالت. اختار يوم من: ${orthoOpenDays.join("، ")}.`
+                          : `This day is not open for ortho, so the time was cleared. Pick one of: ${orthoOpenDays.join(", ")}.`}
+                      </p>
+                    )}
+                    {orthoNobody && (
+                      <p className="text-ink-body">
+                        {isAr
+                          ? "مفيش دكتور متعلّم عليه «بيعمل تقويم» — ظاهر كل الدكاترة. حدّد أيام التقويم من صفحة الفريق."
+                          : "No dentist is marked \"Does ortho\" yet, so every dentist is shown. Set ortho days in Team."}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <AvailabilityPicker
                   language={language}
                   sched={sched}
@@ -2638,7 +2794,7 @@ servicesList.length > 0 && (
                   durationOptions={durationOptions}
                   doctor={doctor}
                   setDoctor={setDoctor}
-                  doctors={doctors}
+                  doctors={pickerDoctors}
                   excludeAppointmentId={editAppointment?.id ?? null}
                   branches={branches}
                   branchId={branchId}
@@ -2649,6 +2805,7 @@ servicesList.length > 0 && (
                   roomId={roomId}
                   setRoomId={setRoomId}
                   phone={isPhone}
+                  dayAllowed={orthoDayAllowed}
                 />
                 <div className={fieldRow}>
                   <label className={fieldLabel} htmlFor="booking-reason">

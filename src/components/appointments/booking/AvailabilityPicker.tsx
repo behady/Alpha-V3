@@ -42,6 +42,13 @@ type Props = {
    * choices, same data — only the arrangement differs. The desktop popup leaves it off.
    */
   phone?: boolean;
+  /**
+   * Days that may be booked at all (an ortho visit: the orthodontist's ortho days, lib/ortho/
+   * orthoDays). A day it refuses looks like a clinic day off and cannot be picked, from the strip or
+   * the "Other day" box. Absent = every day, as before. The date already chosen stays chosen: an
+   * existing visit being edited is never moved by it.
+   */
+  dayAllowed?: (dateKey: string) => boolean;
 };
 
 /** Staff id for a picker value — the same resolution BookingModal saves with. */
@@ -77,6 +84,7 @@ export default function AvailabilityPicker({
   roomId = "",
   setRoomId,
   phone = false,
+  dayAllowed,
 }: Props) {
   const isAr = language === "ar";
   const today = todayKey();
@@ -275,7 +283,7 @@ export default function AvailabilityPicker({
               <input
                 type="date"
                 value={date}
-                onChange={(e) => e.target.value && setDate(e.target.value)}
+                onChange={(e) => e.target.value && (!dayAllowed || dayAllowed(e.target.value)) && setDate(e.target.value)}
                 data-tour="booking-date"
                 className="h-9 w-[150px] min-w-0 rounded-lg border border-line-strong bg-surface px-2 text-[13px] font-semibold text-ink outline-none focus:border-ink"
               />
@@ -289,7 +297,7 @@ export default function AvailabilityPicker({
             <input
               type="date"
               value={date}
-              onChange={(e) => e.target.value && setDate(e.target.value)}
+              onChange={(e) => e.target.value && (!dayAllowed || dayAllowed(e.target.value)) && setDate(e.target.value)}
               data-tour="booking-date"
               className="mt-1.5 block h-9 w-full max-w-[160px] rounded-lg border border-line-strong bg-surface px-2 text-[13px] font-semibold text-ink outline-none focus:border-ink"
             />
@@ -299,21 +307,26 @@ export default function AvailabilityPicker({
         <div ref={stripRef} className={phone ? "no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1" : "grid grid-cols-7 gap-2"}>
           {days.map((k) => {
             const [y, m, d] = k.split("-").map(Number);
-            const closed = isClinicOffDay(k, sched.offDays);
+            const clinicClosed = isClinicOffDay(k, sched.offDays);
+            // Not open for this kind of visit (an ortho day rule): looks closed and cannot be picked.
+            const notOpen = !clinicClosed && !!dayAllowed && !dayAllowed(k);
+            const closed = clinicClosed || notOpen;
             const n = loaded && !closed ? freeCount(k, doctor) : null;
             const selected = k === date;
+            const blocked = !!dayAllowed && !selected && !dayAllowed(k);
             return (
               <button
                 key={k}
                 type="button"
                 onClick={() => setDate(k)}
+                disabled={blocked}
                 aria-pressed={selected}
-                aria-label={`${formatDayLabel(k, isAr)}${closed ? (isAr ? "، العيادة قافلة" : ", clinic closed") : n !== null ? `, ${countLabel(n)}` : ""}`}
+                aria-label={`${formatDayLabel(k, isAr)}${clinicClosed ? (isAr ? "، العيادة قافلة" : ", clinic closed") : notOpen ? (isAr ? "، مش متاح" : ", not available") : n !== null ? `, ${countLabel(n)}` : ""}`}
                 className={`grid ${phone ? "w-[62px] shrink-0 snap-start" : "min-w-0"} justify-items-center gap-0.5 rounded-xl border py-2.5 transition-colors ${
                   selected
                     ? "border-ink-slab bg-ink-slab text-white"
                     : closed
-                      ? "border-dashed border-line bg-transparent text-ink-faint hover:border-line-strong"
+                      ? `border-dashed border-line bg-transparent text-ink-faint ${blocked ? "cursor-not-allowed" : "hover:border-line-strong"}`
                       : "border-line-strong bg-surface text-ink hover:border-ink"
                 }`}
               >
@@ -322,7 +335,7 @@ export default function AvailabilityPicker({
                 </span>
                 <span className={`font-figure ${phone ? "text-xl" : "text-2xl"} font-semibold leading-tight`}>{d}</span>
                 <span className={`text-xs font-medium ${selected ? "text-white/75" : n === 0 ? "text-danger" : "text-ink-body"}`}>
-                  {closed ? (isAr ? "قافلة" : "Closed") : n === null ? "·" : n === 0 ? (isAr ? "مليان" : "Full") : isAr ? `${n} فاضي` : `${n} free`}
+                  {clinicClosed ? (isAr ? "قافلة" : "Closed") : notOpen ? (isAr ? "مش متاح" : "Off") : n === null ? "·" : n === 0 ? (isAr ? "مليان" : "Full") : isAr ? `${n} فاضي` : `${n} free`}
                 </span>
               </button>
             );

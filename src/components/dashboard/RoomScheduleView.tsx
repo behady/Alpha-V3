@@ -23,6 +23,7 @@ import { WEEK_MIN_CARD_PX, WEEK_ROW_PX, minutesToClock, packOverlaps, weekCardTi
 import { NO_DOCTOR, NO_ROOM, doctorColumns, roomColumns, type RoomColumn } from "@/lib/roomSchedule";
 import { generalDoctorLabel } from "@/lib/generalDentist";
 import type { ClinicBranch } from "@/lib/clinicLocations";
+import OrthoVisitTag from "@/components/appointments/OrthoVisitTag";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Appt = any;
@@ -270,7 +271,10 @@ export default function RoomScheduleView({
                       >
                         <div className={`absolute inset-y-1 start-0 w-1 rounded-e-full ${styles.accent}`} />
                         <div className="relative z-10 flex h-full min-w-0 flex-col gap-0.5 overflow-hidden py-1 ps-2.5 pe-1.5">
-                          <span className="truncate text-sm font-bold leading-tight text-ink">{apt.patientName}</span>
+                          <span className="flex min-w-0 items-center gap-1">
+                            <span className="truncate text-sm font-bold leading-tight text-ink">{apt.patientName}</span>
+                            <OrthoVisitTag appointment={apt} isAr={isAr} size="xs" />
+                          </span>
                           {tier !== "name" && (
                             <span className="truncate font-figure text-[11px] font-semibold text-ink-muted">{timeRange(minutesToClock(apt.startMin), apt.dur)}</span>
                           )}

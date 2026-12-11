@@ -11,6 +11,7 @@ import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-uti
 import { saveBooking } from "@/lib/bookingService";
 import { parseClinicSchedule, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { isDentistStaff } from "@/lib/staffRoles";
+import { normalizeOrthoDays } from "@/lib/ortho/orthoDays";
 import { markCallBooked, callReminderErrorText } from "@/lib/callRemindersApi";
 import type { CallReminder } from "@/lib/callReminders";
 
@@ -39,7 +40,7 @@ export default function CallBookingHost({ reminder, onClose }: { reminder: CallR
   const { language } = useLanguage();
   const { showToast } = useUI();
   const isAr = language === "ar";
-  const [doctors, setDoctors] = useState<{ id: string; name: string }[]>([]);
+  const [doctors, setDoctors] = useState<{ id: string; name: string; doesOrtho: boolean; orthoDays: number[] }[]>([]);
   const [services, setServices] = useState<Record<string, unknown>[]>([]);
   const [config, setConfig] = useState<ClinicScheduleConfig | undefined>(undefined);
 
@@ -49,9 +50,10 @@ export default function CallBookingHost({ reminder, onClose }: { reminder: CallR
     const offStaff = onSnapshot(getClinicCollection("staff"), (snap) =>
       setDoctors(
         snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }) as { id: string; name?: string; role?: string; isDentist?: boolean })
+          .map((d) => ({ id: d.id, ...d.data() }) as { id: string; name?: string; role?: string; isDentist?: boolean; doesOrtho?: unknown; orthoDays?: unknown })
           .filter((s) => isDentistStaff(s))
-          .map((s) => ({ id: s.id, name: String(s.name || "") })),
+          // doesOrtho / orthoDays: the pop-up's ortho visit (its dentists and days).
+          .map((s) => ({ id: s.id, name: String(s.name || ""), doesOrtho: s.doesOrtho === true, orthoDays: normalizeOrthoDays(s.orthoDays) })),
       ),
     );
     const offServices = onSnapshot(getClinicCollection("services"), (snap) => setServices(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));

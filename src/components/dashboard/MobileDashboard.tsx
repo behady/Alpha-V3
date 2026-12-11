@@ -68,6 +68,9 @@ import { hasInsurers } from "@/lib/payers";
 import { weekDaysFrom, daySummary, isOffDay, countsAsVisit } from "@/lib/weekSchedule";
 import { NO_DOCTOR, NO_ROOM, doctorColumns, roomColumns } from "@/lib/roomSchedule";
 import { generalDoctorLabel } from "@/lib/generalDentist";
+import { normalizeOrthoDays } from "@/lib/ortho/orthoDays";
+import { orthoVisitFields, orthoVisitTag } from "@/lib/ortho/visitTag";
+import OrthoVisitTag from "@/components/appointments/OrthoVisitTag";
 
 /**
  * How the phone draws its calendar. The desk's switch (Timeline / Week / Rooms / Doctors / List)
@@ -144,9 +147,13 @@ function editSnapshotOf(apt: DashboardAppointment): BookingEditSnapshot {
     patientKind?: string | null;
     workKind?: string | null;
     payerId?: string | null;
+    visitType?: unknown;
+    orthoEmergency?: unknown;
   };
   return {
     patientKind: raw.patientKind ?? null, workKind: raw.workKind ?? null, payerId: raw.payerId,
+    // The ortho visit fields, so the pop-up opens with "Ortho visit" on for an ortho appointment.
+    ...orthoVisitFields({ ortho: orthoVisitTag(raw) !== null, emergency: orthoVisitTag(raw) === "emergency" }),
     id: apt.id, patientId: String(apt.patientId), patientName: apt.patientName!,
     treatment: apt.treatment!, doctor: apt.doctor!, doctorId: raw.doctorId ?? null, date: apt.date!,
     time: apt.time!, duration: apt.duration!, clinicalNoteId: apt.clinicalNoteId ?? null,
@@ -499,8 +506,15 @@ export default function MobileDashboard() {
           .map((d) => ({ id: d.id, ...d.data() } as { id: string; name?: string; role?: string; isDentist?: boolean }))
           .filter((s) => isDentistStaff(s))
           // branchIds: which branches the dentist works in, for the phone's dentist chips
-          // (absent = every branch). The booking popup reads id and name only.
-          .map((s) => ({ id: s.id, name: s.name as string, branchIds: (s as { branchIds?: unknown }).branchIds }))
+          // (absent = every branch). The booking popup reads id and name, and doesOrtho / orthoDays
+          // for an ortho visit (its dentists and days).
+          .map((s) => ({
+            id: s.id,
+            name: s.name as string,
+            branchIds: (s as { branchIds?: unknown }).branchIds,
+            doesOrtho: (s as { doesOrtho?: unknown }).doesOrtho === true,
+            orthoDays: normalizeOrthoDays((s as { orthoDays?: unknown }).orthoDays),
+          }))
       );
     });
     const unsubServices = onSnapshot(
@@ -618,6 +632,7 @@ export default function MobileDashboard() {
         patientKind: data.patientKind ?? null,
         workKind: data.workKind ?? null,
         payerId: data.payerId,
+        ...orthoVisitFields({ ortho: data.orthoVisit === true, emergency: data.orthoEmergency === true }),
       } as BookingEditSnapshot);
       setBookingTab("payment");
       showToast(language === "ar" ? "الحجز اتسجّل — حصّل من هنا" : "Booked — take the payment here", "success");
@@ -1448,6 +1463,7 @@ export default function MobileDashboard() {
                                       {getAppointmentStageLabel(apt.status, language)}
                                     </span>
                                     <NoApprovalTag appointment={apt} payers={payers} isAr={language === "ar"} />
+                                    <OrthoVisitTag appointment={apt} isAr={language === "ar"} />
                                     {aptDetail && (
                                       <span className="min-w-0 max-w-full text-[11px] font-bold text-ink-muted leading-snug line-clamp-2 break-words">{aptDetail}</span>
                                     )}
@@ -1731,6 +1747,7 @@ export default function MobileDashboard() {
                                         <h4 className="flex items-center gap-1.5 text-xs font-black text-slate-800 min-w-0">
                                           <span className="truncate">{apt.patientName}</span>
                                           <NoApprovalTag appointment={apt} payers={payers} isAr={language === "ar"} size="xs" />
+                                          <OrthoVisitTag appointment={apt} isAr={language === "ar"} size="xs" />
                                         </h4>
                                         <span className="text-[10px] font-bold text-slate-400">
                                           {normalizeTimeKey(apt.time)} — {getEndTimeStr(apt.time, apt.duration || 30)}

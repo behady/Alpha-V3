@@ -13,6 +13,7 @@ import {
   where,
   getDocs,
   limit,
+  deleteField,
 } from "firebase/firestore";
 import { logActivity } from "@/lib/logger";
 import { phoneIndexFields } from "@/lib/patientPhone";
@@ -24,6 +25,7 @@ import { appointmentLinkFields, type ClaimLink } from "@/lib/insurance/appointme
 import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
 import { movedFromFields } from "@/lib/movedFrom";
 import { newBookingNoteFields } from "@/lib/noteLines";
+import { orthoVisitEditFields, orthoVisitFields } from "@/lib/ortho/visitTag";
 
 /**
  * The link fields to store, or null when the caller sent neither form (keep what is stored).
@@ -111,6 +113,14 @@ export interface BookingSavePayload {
    */
   patientKind?: string | null;
   workKind?: string | null;
+  /**
+   * An ortho visit (lib/ortho/visitTag), from the booking pop-up's "Ortho visit" choice when the
+   * clinic's ortho add-on is on. Stored as `visitType: "ortho"` (+ `orthoEmergency: true`); an
+   * ordinary booking stores neither key. On edit, `undefined` = the caller never touched the choice
+   * (keep what is stored); false turns an ortho visit back into a normal one (both keys removed).
+   */
+  orthoVisit?: boolean;
+  orthoEmergency?: boolean;
   cost: number;
   clinicalNoteId?: string | null;
   /**
@@ -340,6 +350,9 @@ export async function saveBooking(
       // Only when the caller has the pickers: a status-only save must not wipe reception's answer.
       ...(data.patientKind !== undefined ? { patientKind: normalizePatientKind(data.patientKind) } : {}),
       ...(data.workKind !== undefined ? { workKind: normalizeWorkKind(data.workKind) } : {}),
+      // Ortho visit: set, or removed with deleteField() when turned back into a normal visit; nothing
+      // at all when the caller never touched it, so an ordinary edit adds and removes nothing.
+      ...orthoVisitEditFields(data, prev, deleteField()),
       cost: normalizedCost,
       clinicalNoteId: finalClinicalNoteId,
       // Neither form sent (a status-only save) leaves the stored links exactly as they were.
@@ -493,6 +506,9 @@ export async function saveBooking(
     ...newBookingNoteFields(data.notes, { uid: userCtx.uid, name: noteSigner, role: userCtx.role }, Date.now()),
     patientKind: normalizePatientKind(data.patientKind),
     workKind: normalizeWorkKind(data.workKind),
+    // An ortho visit only: `visitType: "ortho"` (+ `orthoEmergency: true`). An ordinary booking gets
+    // neither key, exactly as before.
+    ...orthoVisitFields({ ortho: data.orthoVisit === true, emergency: data.orthoEmergency === true }),
     cost: normalizedCost,
     clinicalNoteId: finalClinicalNoteId,
     ...(linkFieldsFrom(data) ?? appointmentLinkFields([])),

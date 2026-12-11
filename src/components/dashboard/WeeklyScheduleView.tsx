@@ -24,6 +24,7 @@ import { medicalAlert, timeRange, type PatientHistory, type VisitMoney } from "@
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import { doctorCardLabel } from "@/lib/generalDentist";
 import { AlertBadge } from "@/components/dashboard/ScheduleCardDetails";
+import OrthoVisitTag from "@/components/appointments/OrthoVisitTag";
 import {
     WEEK_MIN_CARD_PX,
     WEEK_ROW_PX,
@@ -331,6 +332,7 @@ export default function WeeklyScheduleView({
                                                             <span className="flex items-center gap-1 min-w-0">
                                                                 <span className="text-[15px] font-bold text-ink truncate leading-tight">{apt.patientName}</span>
                                                                 <AlertBadge alert={alert} isAr={isAr} />
+                                                                <OrthoVisitTag appointment={apt} isAr={isAr} size="xs" />
                                                                 {insurers.length > 0 && (
                                                                     <span className="shrink-0 inline-flex items-center gap-0.5" title={insurers.join(", ")}>
                                                                         {insurers.slice(0, 2).map((p) => <InsurerBadge key={p} name={p} size={13} />)}

@@ -11,6 +11,7 @@ import { BriefcaseMedical, DoorOpen, Globe, Stethoscope } from "lucide-react";
 import { parseApptTimeToMinutes } from "@/lib/bookingService";
 import { getAppointmentStageLabel, getAppointmentStatusStyles } from "@/lib/appointmentStages";
 import { doctorCardLabel, generalDoctorLabel } from "@/lib/generalDentist";
+import OrthoVisitTag from "@/components/appointments/OrthoVisitTag";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Appt = any;
@@ -114,6 +115,7 @@ export default function ScheduleListView({
                         <div className="flex min-w-0 items-center gap-1.5">
                           {ONLINE_SOURCES.has(apt.source) && <Globe className="h-3 w-3 shrink-0 text-ink-muted" />}
                           <span className="truncate text-sm font-extrabold text-ink">{apt.patientName}</span>
+                          <OrthoVisitTag appointment={apt} isAr={isAr} />
                         </div>
                         <p className="mt-0.5 truncate text-xs font-bold text-ink-muted">
                           {apt.claimId && (

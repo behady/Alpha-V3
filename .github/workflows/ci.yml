@@ -170,6 +170,8 @@ jobs:
         run: npm run --silent test:ortho-clinical
       - name: Ortho booking days and the next-visit date
         run: npm run --silent test:ortho-days
+      - name: Ortho visit booking (the two optional fields, card tags, dentists offered)
+        run: npm run --silent test:ortho-booking
       - name: Ortho payment receipts
         run: npm run --silent test:ortho-receipt
       - name: Ortho payment WhatsApp message (wording, gates, invoice unchanged)
