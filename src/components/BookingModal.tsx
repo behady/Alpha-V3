@@ -1499,6 +1499,33 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     go();
   };
 
+  /**
+   * The header's patient name: opens the patient's file and closes the pop-up (the dashboard does
+   * not close it on navigation). An existing visit asks only about unsaved edits, as switching
+   * visits does; a new booking is not saved at all, so it asks first rather than drop the draft.
+   */
+  const openPatientFile = async () => {
+    if (!headerPatientId) return;
+    const go = () => {
+      router.push(`/patients/${encodeURIComponent(headerPatientId)}`);
+      onClose();
+    };
+    if (editAppointment || quickPay) {
+      await leaveFor(go);
+      return;
+    }
+    const leave = await confirm(
+      language === "ar" ? "الحجز ده لسه مش متحفظ. تسيبه وتفتح ملف المريض؟" : "This booking is not saved yet. Leave it and open the patient's file?",
+      {
+        title: language === "ar" ? "حجز مش متحفظ" : "Booking not saved",
+        confirmLabel: language === "ar" ? "أيوه، افتح الملف" : "Open the file",
+        cancelLabel: language === "ar" ? "لأ" : "Stay",
+      }
+    );
+    if (!leave || !(await settleNoteDraft())) return;
+    go();
+  };
+
   if (!isOpen) return null;
 
   const patientSection = (
@@ -2383,17 +2410,12 @@ servicesList.length > 0 && (
               </div>
                   </>
                 );
-                // An existing visit: the name opens the patient's file (what the old appointment sheet's
-                // name did). Not while booking a new one — leaving would drop the draft without asking.
-                return headerPatientId && editAppointment ? (
+                // A saved patient: the name opens their file (what the old appointment sheet's name did).
+                // A new booking asks first: leaving drops its draft (openPatientFile).
+                return headerPatientId ? (
                   <button
                     type="button"
-                    onClick={() =>
-                      void leaveFor(() => {
-                        router.push(`/patients/${headerPatientId}`);
-                        onClose();
-                      })
-                    }
+                    onClick={() => void openPatientFile()}
                     aria-label={isAr ? `افتح ملف ${patientName}` : `Open ${patientName}'s patient file`}
                     className="-m-1 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-start transition-colors active:bg-white/10"
                   >
@@ -2485,7 +2507,21 @@ servicesList.length > 0 && (
             </div>
             <div className="min-w-0 space-y-0.5">
               <h2 className="truncate font-figure text-2xl font-semibold leading-tight">
-                {patientName || (editAppointment ? "" : quickPay ? (isAr ? "دفع سريع" : "Quick pay") : isAr ? "مريض جديد" : "New booking")}
+                {headerPatientId ? (
+                  // A saved patient: the name opens their file (see openPatientFile).
+                  <button
+                    type="button"
+                    onClick={() => void openPatientFile()}
+                    title={isAr ? "افتح ملف المريض" : "Open the patient's file"}
+                    aria-label={isAr ? `افتح ملف ${patientName}` : `Open ${patientName}'s patient file`}
+                    className="group inline-flex max-w-full items-center gap-1.5 rounded-lg text-start underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/60"
+                  >
+                    <span className="truncate">{patientName || (isAr ? "ملف المريض" : "Patient file")}</span>
+                    <ChevronRight size={20} className={`shrink-0 text-white/60 transition-colors group-hover:text-white ${isAr ? "rotate-180" : ""}`} aria-hidden="true" />
+                  </button>
+                ) : (
+                  patientName || (editAppointment ? "" : quickPay ? (isAr ? "دفع سريع" : "Quick pay") : isAr ? "مريض جديد" : "New booking")
+                )}
               </h2>
               {card?.fileId && (
                 <p className="text-sm text-white/70">
