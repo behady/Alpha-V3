@@ -12,8 +12,8 @@
  * teeth and money are locked here (its charge stands; it is changed in Clinical notes).
  */
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Ban, Check, GripVertical, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, ChevronUp, GripVertical, Plus, Trash2, X } from "lucide-react";
 import LinePicker, { type PickOption } from "./LinePicker";
 import css from "./PlanSheet.module.css";
 import {
@@ -54,6 +54,7 @@ import { resolveListPrice } from "@/lib/discountMath";
 import { nextAction, stateWords, type LineProgress } from "@/lib/planProgress";
 import { PLAN_JOB_WORDS, canDo, isLocked, say, type JobKind, type Words } from "./jobActions";
 import { bookedWords, planItemKey, type Booking } from "@/lib/planBooking";
+import { treatmentOptions, waitWord as waitWordIn } from "./pickOptions";
 
 const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
 const LOWER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -64,7 +65,7 @@ export type Person = { id: string; name: string };
 /** The job buttons (part 8). Absent on a screen that only builds plans. */
 export type SheetJobs = {
   progress: ReadonlyMap<string, LineProgress>;
-  /** Why the buttons are off (unsaved plan, option not chosen); null = on. */
+  /** Why the buttons are off (a Finished plan); null = on. An unsaved plan saves first when pressed. */
   gate: Words | null;
   can: { edit: boolean; delete: boolean; bill: boolean };
   busy: boolean;
@@ -145,6 +146,9 @@ export default function PlanSheet({
   currencyLabel,
   onPlanDiscount,
   jobs,
+  onFit,
+  onNarrowAdd,
+  flashId = null,
 }: {
   state: BuilderState;
   act: (fn: (s: BuilderState) => BuilderState) => void;
@@ -158,6 +162,12 @@ export default function PlanSheet({
   currencyLabel: string;
   onPlanDiscount: (value: number, mode: "pct" | "amount") => void;
   jobs?: SheetJobs;
+  /** Told when the sheet changes arrangement (a phone/tablet sheet adds differently). */
+  onFit?: (fit: "wide" | "mid" | "narrow") => void;
+  /** On a narrow sheet "Add a treatment" opens the full-screen Add screen instead of a waiting row. */
+  onNarrowAdd?: () => void;
+  /** The card just added on a narrow sheet: flashed briefly and scrolled into view. */
+  flashId?: string | null;
 }) {
   const ar = ctx.lang === "ar";
   const lang = ctx.lang;
@@ -189,6 +199,25 @@ export default function PlanSheet({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // The builder learns the arrangement (a tooth tap only marks it on a narrow sheet).
+  useEffect(() => {
+    onFit?.(fit);
+    // Only when the arrangement changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fit]);
+  const narrow = fit === "narrow";
+  // Narrow: cards are closed; a tap opens one (one at a time).
+  const [openCard, setOpenCard] = useState<string | null>(null);
+  // The card just added: brought into view (it flashes through its row colour).
+  useEffect(() => {
+    if (!flashId) return;
+    const el = boxRef.current?.querySelector(`[data-line="${CSS.escape(flashId)}"]`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [flashId]);
+  const add = () => (narrow && onNarrowAdd ? onNarrowAdd() : act(addRow));
+  const addWords = state.ft.length
+    ? ar ? `ضيف علاج لـ ${state.ft.map(ctx.toothLabel).join(" ")}` : `Add a treatment for ${state.ft.map(ctx.toothLabel).join(" ")}`
+    : ar ? "ضيف علاج" : "Add a treatment";
   const { draft, lines } = visibleLines(state);
   const rows = draft ? [draft, ...lines] : lines;
   const live = option.lines.filter(isLiveLine);
@@ -202,17 +231,7 @@ export default function PlanSheet({
   const upd = (id: string, patch: Partial<PlanLine>) => act((s) => updateLine(s, id, patch, ctx));
   const payerName = (id: string) => payers.find((p) => p.id === (id || "private"))?.name || (ar ? "خاص" : "Private");
   const dentistName = (id: string) => (id ? dentists.find((d) => d.id === id)?.name || planDentistName : planDentistName);
-  const waitWord = (d: number) =>
-    d === 0
-      ? ar ? "مفيش" : "None"
-      : d === 7 ? (ar ? "أسبوع" : "1 week")
-      : d === 14 ? (ar ? "أسبوعين" : "2 weeks")
-      : d === 30 ? (ar ? "شهر" : "1 month")
-      : d === 60 ? (ar ? "شهرين" : "2 months")
-      : d === 90 ? (ar ? "3 شهور" : "3 months")
-      : d === 180 ? (ar ? "6 شهور" : "6 months")
-      : ar ? `${d} يوم` : `${d} days`;
-  const svcName = (s: ServiceLike) => (ar && s.nameAr) || s.name;
+  const waitWord = (d: number) => waitWordIn(d, ar);
   const ticked = state.ticked.filter((id) => option.lines.some((l) => l.id === id));
   const tickedLines = option.lines.filter((l) => ticked.includes(l.id));
   const quick = (kind: JobKind) => tickedLines.filter((l) => canDo(kind, prog(l.id), l) && allowed(kind, prog(l.id))).map((l) => l.id);
@@ -333,16 +352,15 @@ export default function PlanSheet({
           </span>
         )}
         <span className="flex-1" />
+        {/* On a phone the builder also puts one right under the chart, and one under the last card. */}
         <button
           type="button"
-          onClick={() => act(addRow)}
+          onClick={add}
           data-tour="plan-v2-add"
           className="flex h-10 items-center gap-2 rounded-xl bg-ink-slab px-4 text-[14px] font-bold text-white transition-colors hover:bg-ink-strong"
         >
           <Plus size={16} aria-hidden />
-          {state.ft.length
-            ? ar ? `ضيف علاج لـ ${teethText(state.ft)}` : `Add a treatment for ${teethText(state.ft)}`
-            : ar ? "ضيف علاج" : "Add a treatment"}
+          {addWords}
         </button>
       </div>
 
@@ -402,16 +420,11 @@ export default function PlanSheet({
             const off = !!jobs && (jobs.busy || !!jobs.gate);
             const tone =
               p?.state === "started" ? "bg-info-tint" : p?.state === "done" ? "bg-ok-tint" : cancelled ? "bg-surface-subtle opacity-60" : "";
+            // Narrow: closed to one tight block until tapped (a waiting new row is always open).
+            const shut = narrow && !isDraft && openCard !== line.id;
+            const flash = flashId === line.id;
 
-            const txOpts: PickOption[] = services.map((s) => ({
-              key: String(s.id),
-              label: svcName(s),
-              sub: `${fmt(resolveListPrice(s, ctx.listForPayer(line.payerId)))} ${currencyLabel} · ${
-                lineDefaults(s).visits > 1 ? (ar ? `${lineDefaults(s).visits} زيارات` : `${lineDefaults(s).visits} visits`) : ar ? "زيارة" : "1 visit"
-              }${lineDefaults(s).waitDays ? (ar ? ` · استنى ${waitWord(lineDefaults(s).waitDays)}` : ` · then wait ${waitWord(lineDefaults(s).waitDays)}`) : ""}`,
-              on: String(s.id) === line.serviceId,
-              find: `${s.name} ${s.nameAr || ""}`,
-            }));
+            const txOpts: PickOption[] = treatmentOptions(services, ctx, line.payerId, currencyLabel, line.serviceId);
             const thOpts: PickOption[] = [
               { key: "mouth", label: ar ? "الفم كله" : "Full mouth", sub: ar ? "مش على سنة معينة" : "Not one tooth", on: line.teeth.length === 0 },
               ...[...UPPER, ...LOWER].map((t) => ({ key: String(t), label: label(t), sub: `FDI ${t}`, on: line.teeth.includes(t), find: String(t) })),
@@ -445,6 +458,7 @@ export default function PlanSheet({
             return (
               <div
                 key={line.id}
+                data-line={line.id}
                 onDragOver={(e) => {
                   if (!drag || isDraft) return;
                   e.preventDefault();
@@ -455,11 +469,16 @@ export default function PlanSheet({
                   if (drag && drag.over && drag.id !== drag.over) act((s) => dragTo(s, drag.id, drag.over as string));
                   setDrag(null);
                 }}
-                className={`${css.row} border-b border-line transition-colors ${isDraft ? "bg-accent-tint" : tone || (sel ? "bg-surface-subtle" : "bg-surface")} ${
+                className={`${css.row} ${shut ? css.shut : ""} border-b border-line transition-colors ${narrow ? "duration-700" : ""} ${isDraft || flash ? "bg-accent-tint" : tone || (sel ? "bg-surface-subtle" : "bg-surface")} ${
                   drag?.id === line.id ? "opacity-45" : ""
                 } ${drag && drag.over === line.id && drag.id !== line.id ? "shadow-[inset_0_3px_0_var(--color-ink-slab)]" : ""}`}
-                onClick={() => {
+                onClick={(e) => {
                   if (!sel) act((s) => ({ ...s, sel: line.id }));
+                  // A tap on a closed card (not on one of its buttons) opens it, and closes the other.
+                  if (shut && !(e.target as HTMLElement).closest("button, input, label, a, [role='listbox']")) {
+                    setOpenCard(line.id);
+                    if (state.dd) close();
+                  }
                 }}
               >
                 <div className={css.grid}>
@@ -506,6 +525,27 @@ export default function PlanSheet({
                     </button>
                   </span>
                   <span className={`${css.num} text-[12px] font-bold tabular-nums text-ink-muted`}>{pos >= 0 ? pos + 1 : "·"}</span>
+                  {/* A closed card on a phone: treatment, then teeth · dentist · total. Tap to open. */}
+                  <span className={`${css.sum} min-w-0`}>
+                    <span className="flex items-center gap-1">
+                      <span className={`min-w-0 flex-1 truncate text-[14px] font-bold ${cancelled ? "text-ink-faint line-through" : "text-ink"}`}>
+                        {line.serviceName ? (ar && svc?.nameAr) || line.serviceName : ar ? "اختار علاج…" : "Choose a treatment…"}
+                      </span>
+                      <ChevronDown size={15} className="shrink-0 text-ink-muted" aria-hidden />
+                    </span>
+                    <span className="block truncate text-[12.5px] font-medium text-ink-muted">
+                      {[
+                        line.teeth.length ? teethText(line.teeth) : ar ? "الفم كله" : "Full mouth",
+                        dentistName(line.dentistId) ? (ar ? `د. ${dentistName(line.dentistId)}` : `Dr ${dentistName(line.dentistId)}`) : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      {" · "}
+                      <b className="font-black tabular-nums text-ink">
+                        {fmt(net)} {currencyLabel}
+                      </b>
+                    </span>
+                  </span>
 
                   {/* Cancel · Start (prototype order), then the treatment. */}
                   <div className={`${css.cancel} ${css.foot}`}>
@@ -750,6 +790,18 @@ export default function PlanSheet({
                       ) : null
                     )}
                   </span>
+                  {/* An open card on a phone folds back to its block. */}
+                  <button
+                    type="button"
+                    aria-label={ar ? "اقفل الكارت" : "Close this card"}
+                    onClick={() => {
+                      setOpenCard(null);
+                      if (state.dd) close();
+                    }}
+                    className={`${css.fold} h-10 w-10 items-center justify-center rounded-lg text-ink-body hover:bg-surface-muted`}
+                  >
+                    <ChevronUp size={16} aria-hidden />
+                  </button>
                   <button
                     type="button"
                     aria-label={ar ? "شيل السطر" : "Remove this line"}
@@ -845,6 +897,19 @@ export default function PlanSheet({
               </div>
             );
           })}
+          {/* Phone: the next one is added from under the last card, no scrolling back up. */}
+          {narrow && rows.length > 0 && (
+            <div className="border-b border-line p-3">
+              <button
+                type="button"
+                onClick={add}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-ink-slab bg-surface px-4 text-[14px] font-bold text-ink transition-colors hover:bg-surface-subtle"
+              >
+                <Plus size={16} aria-hidden />
+                {addWords}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

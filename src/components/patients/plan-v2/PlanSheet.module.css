@@ -16,10 +16,14 @@
  * put them under the builder's tap-outside layer.
  */
 
-/* Labels in front of / above a field: the header names them on a wide sheet. */
+/* Labels in front of / above a field: the header names them on a wide sheet. The closed card's
+   summary and its fold button exist on a narrow sheet only (display: none keeps them out of the
+   wide and mid grids). */
 .lbl,
 .lbl2,
-.tickAll {
+.tickAll,
+.sum,
+.fold {
   display: none;
 }
 
@@ -275,4 +279,30 @@
 .narrow button.foot {
   min-height: 40px;
   min-width: 40px;
+}
+
+/* A closed card (owner, 2026-12-11): one tight block — tick · # · the summary (treatment, teeth ·
+   dentist · total) · remove, then its job buttons. The fields, the visits and the reorder arrows
+   show once it is tapped open; an open card folds back with its chevron. */
+.narrow .shut {
+  cursor: pointer;
+  row-gap: 8px;
+  padding-block: 10px;
+}
+/* Wide enough that the job buttons always drop to a line of their own under it. */
+.narrow .shut .sum {
+  display: block;
+  order: 3;
+  flex: 1 1 calc(100% - 140px);
+  min-width: 0;
+}
+.narrow .shut .tx,
+.narrow .shut .fields,
+.narrow .shut .strip,
+.narrow .shut .order {
+  display: none;
+}
+.narrow .row:not(.shut) .fold {
+  display: flex;
+  order: 4;
 }

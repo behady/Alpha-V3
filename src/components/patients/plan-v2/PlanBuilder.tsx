@@ -20,7 +20,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addDoc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
-import { Download, Loader2, MessageCircle, Printer, Save, Trash2 } from "lucide-react";
+import { Download, Loader2, MessageCircle, Plus, Printer, Save, Trash2 } from "lucide-react";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
@@ -62,6 +62,7 @@ import {
   hasUndefined,
   isActiveLine,
   isLiveLine,
+  newLineId,
   planSummary,
   planWritePayload,
   shownOption,
@@ -71,8 +72,11 @@ import {
   type PlanV2,
 } from "@/lib/plansV2";
 import {
+  addTreatment,
   chooseOption,
   closeDropdown,
+  deleteTicked,
+  markTooth,
   myDentistFrom,
   planKey,
   printCopy,
@@ -98,18 +102,23 @@ import PlanChart from "./PlanChart";
 import PlanSummary from "./PlanSummary";
 import PlanSheet, { type PayerChoice, type Person, type SheetJobs } from "./PlanSheet";
 import BillDialog from "./BillDialog";
+import AddPicker from "./AddPicker";
 import {
   actionGate,
   actionToast,
   allocateOldestFirst,
+  buttonGate,
   needsChoosing,
   optionSwitchBlocked,
+  pendingStep,
   refusalWords,
+  saveThenQueue,
   say,
   stepsFor,
   withTodaysBooking,
   type BillRow,
   type JobKind,
+  type PendingJob,
 } from "./jobActions";
 import { liveBookings, type ApptLite } from "@/lib/planBooking";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
@@ -132,6 +141,35 @@ function createdMs(d: Record<string, unknown>): number {
 /** Today in the clinic's timezone: whether a booked visit is today's (part 9). */
 function clinicToday(): string {
   return ymdInTimeZone(clinicTimeZone());
+}
+
+/**
+ * Runs a job pressed on an unsaved plan once the save has landed (draws nothing). A component of its
+ * own so the job runs with this render's plan, its saved id and where each job stands — never the
+ * copy from before the save. Once per job (`lastSeq`), and never when the save did not happen.
+ */
+function RunAfterSave({
+  job,
+  saved,
+  saving,
+  onRun,
+  onDrop,
+}: {
+  job: PendingJob | null;
+  saved: boolean;
+  saving: boolean;
+  onRun: (job: PendingJob) => void;
+  onDrop: () => void;
+}) {
+  const lastSeq = useRef(0);
+  useEffect(() => {
+    const step = pendingStep(job, { saved, saving, lastSeq: lastSeq.current });
+    if (step === "run" && job) {
+      lastSeq.current = job.seq;
+      onRun(job);
+    } else if (step === "drop") onDrop();
+  });
+  return null;
 }
 
 /** Today on this device, as the visit's money tab dates a payment. */
@@ -204,6 +242,14 @@ export default function PlanBuilder({
   /** The patient's appointments, for "Booked · day" and Start on the booked day (part 9). Read only. */
   const [appts, setAppts] = useState<ApptLite[]>([]);
   const [bill, setBill] = useState<BillRow[] | null>(null);
+  /** A job pressed while the plan was unsaved: it runs once the save lands (RunAfterSave). */
+  const [pending, setPending] = useState<PendingJob | null>(null);
+  const jobSeq = useRef(0);
+  /** The sheet is a phone/tablet card list: a tooth tap only marks it; Add opens the Add screen. */
+  const [narrow, setNarrow] = useState(false);
+  const [adding, setAdding] = useState(false);
+  /** The card just added on a phone, flashed for a moment. */
+  const [flashId, setFlashId] = useState<string | null>(null);
   // Hidden when not allowed: the same permissions the procedures and ledger routes check.
   const can = (p: string) => isAdmin || listHoldsPermission(user?.permissions, p);
   const canEdit = can("clinical.edit");
@@ -421,19 +467,21 @@ export default function PlanBuilder({
     ...payerStamp(payers, payerForPriceList(payers, listId).id),
   });
 
-  const save = async () => {
-    if (!st || saving) return;
+  /** Saves the plan; answers whether it was written (a job pressed on an unsaved plan waits on it). */
+  const save = async (): Promise<boolean> => {
+    if (!st || saving) return false;
     const plan: PlanV2 = { ...st.plan, title: st.plan.title.trim() || (ar ? "خطة علاج" : "Treatment plan") };
     if (!plan.options.some((o) => o.lines.some(isLiveLine))) {
       showToast(ar ? "ضيف علاج واحد على الأقل" : "Add at least one treatment", "error");
-      return;
+      return false;
     }
     const fields = fieldsFor(plan);
     if (hasUndefined(fields)) {
       showToast(ar ? "في خانة فاضية غلط — مقدرناش نحفظ" : "Something in the plan is blank — not saved", "error");
-      return;
+      return false;
     }
     setSaving(true);
+    let written = false;
     try {
       if (openId === NEW_ID) {
         const ref = await addDoc(getClinicCollection("treatment_plans"), {
@@ -446,11 +494,13 @@ export default function PlanBuilder({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        written = true;
         setSt((s) => (s ? savedAs(s, plan) : s));
         setOpenId(ref.id);
         await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, "Treatment Plan Created", `Created treatment plan "${plan.title}" for ${patient?.name || patientId}`);
       } else if (openDoc) {
         await updateDoc(getClinicDoc("treatment_plans", openDoc.id), { ...fields, updatedAt: serverTimestamp() });
+        written = true;
         setSt((s) => (s ? savedAs(s, plan) : s));
         await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, "Treatment Plan Updated", `Updated treatment plan "${plan.title}" for ${patient?.name || patientId}`);
       }
@@ -461,6 +511,7 @@ export default function PlanBuilder({
     } finally {
       setSaving(false);
     }
+    return written;
   };
 
   const remove = async () => {
@@ -518,9 +569,13 @@ export default function PlanBuilder({
 
   const dentistName = (id: string) => (id && dentists.find((d) => d.id === id)?.name) || st?.plan.dentistName || "";
 
-  // Where each job stands, from the notes (part 8). Only a saved plan has jobs.
+  // Where each job stands, from the notes (part 8). Only a saved plan has jobs; a plan never saved
+  // shows every line as Planned (nothing can be charged before it is saved), so its buttons show too.
   const savedId = openId && openId !== NEW_ID ? openId : null;
-  const progress = useMemo(() => (st && savedId ? lineStates(savedId, st.plan, planNotes, ledger) : new Map()), [st, savedId, planNotes, ledger]);
+  const progress = useMemo(
+    () => (st ? (savedId ? lineStates(savedId, st.plan, planNotes, ledger) : lineStates(NEW_ID, st.plan, [], [])) : new Map()),
+    [st, savedId, planNotes, ledger],
+  );
   const orphans = useMemo(
     () =>
       st && savedId
@@ -668,6 +723,38 @@ export default function PlanBuilder({
     }
   };
 
+  /**
+   * A job button pressed (row or toolbar). On a saved plan it runs at once. On an unsaved one
+   * (owner, 2026-12-11) the plan is saved first, then the same job runs on the same lines (their ids
+   * are kept by the save) once the saved plan is on screen — never when the save failed or was refused.
+   */
+  const pressJob = async (kind: JobKind, lineIds: string[]) => {
+    if (jobBusy || saving || pending) return;
+    if (saved) return runJob(kind, lineIds);
+    const blocked = buttonGate(st.plan);
+    if (blocked) {
+      showToast(say(blocked, lang), "error");
+      return;
+    }
+    // A plan never saved has charged nothing: Cancel just takes the line off it (as ×), no save.
+    if (kind === "cancel" && openId === NEW_ID) {
+      const ids = option.lines.filter((l) => lineIds.includes(l.id) && isLiveLine(l)).map((l) => l.id);
+      if (!ids.length) return;
+      const names = option.lines.filter((l) => ids.includes(l.id)).map((l) => lineName(l, ctx));
+      const ok = await confirm(
+        ar ? `إلغاء ${names.join("، ")}؟ لسه متحسبش — هيتشال من الخطة.` : `Cancel ${names.join(", ")}? Nothing was charged — it comes off the plan.`,
+        { title: ar ? "إلغاء العلاج" : "Cancel treatment", confirmLabel: ar ? "ألغيه" : "Cancel it", tone: "danger" },
+      );
+      if (!ok) return;
+      act((s) => ({ ...deleteTicked({ ...s, ticked: ids }), ticked: s.ticked.filter((x) => !ids.includes(x)) }));
+      showToast(actionToast("cancel", names, 0, lang), "success");
+      return;
+    }
+    jobSeq.current += 1;
+    const job = await saveThenQueue({ seq: jobSeq.current, kind, lineIds }, save);
+    if (job) setPending(job);
+  };
+
   const takePayment = async (amount: number, method: string): Promise<boolean> => {
     if (!bill) return false;
     const branchId = await requireBranchForMoney();
@@ -718,10 +805,11 @@ export default function PlanBuilder({
 
   const jobs: SheetJobs = {
     progress,
-    gate: actionGate({ saved, plan: st.plan, optionId: option.id }),
+    // Off only for a Finished plan; an unsaved one saves first when a button is pressed.
+    gate: buttonGate(st.plan),
     can: { edit: canEdit, delete: canDelete, bill: canBill },
-    busy: jobBusy,
-    run: (kind, ids) => void runJob(kind, ids),
+    busy: jobBusy || saving || !!pending,
+    run: (kind, ids) => void pressJob(kind, ids),
     orphans,
     orphanWords: say(ORPHAN_WORDS, lang),
     planDentistId: st.plan.dentistId,
@@ -731,7 +819,14 @@ export default function PlanBuilder({
   const { draft } = visibleLines(st);
   const selLine = st.sel ? option.lines.find((l) => l.id === st.sel) : null;
   const picked = st.ft.length ? st.ft : selLine ? selLine.teeth : [];
-  const hint = draft && !isLiveLine(draft)
+  const marked = st.ft.map(ctx.toothLabel).join(" ");
+  // A phone/tablet sheet: a tap only marks the tooth; "Add a treatment" does the rest.
+  const narrowHint = st.ft.length
+    ? ar ? `${marked} متعلّمة · دوس «ضيف علاج» · دوس عليها تاني تشيل العلامة` : `${marked} marked · press Add a treatment · tap again to unmark`
+    : ar ? "دوس على سنة تعلّمها، وبعدين «ضيف علاج»" : "Tap teeth to mark them, then press Add a treatment";
+  const hint = narrow && !(draft && !isLiveLine(draft))
+    ? narrowHint
+    : draft && !isLiveLine(draft)
     ? ar ? "دوس على أسنان تانية لو محتاج، وبعدين اختار العلاج" : "Tap more teeth if needed, then pick the treatment"
     : st.ft.length
       ? ar ? `بيعرض ${st.ft.map(ctx.toothLabel).join(" ")} بس · دوس عليها تاني عشان تشوف كله` : `Showing ${st.ft.map(ctx.toothLabel).join(" ")} only · tap them again to show everything`
@@ -853,12 +948,24 @@ export default function PlanBuilder({
         <PlanChart
           treatments={treatments}
           picked={picked}
-          onTap={(t) => act((s) => tapTooth(s, t, ctx))}
+          onTap={(t) => act((s) => (narrow ? markTooth(s, t, ctx) : tapTooth(s, t, ctx)))}
           hint={hint}
           hintStrong={!!draft && !isLiveLine(draft)}
           mouthChips={mouthChips}
           lang={lang}
         />
+        {/* Phone / tablet: the Add button right under the chart, naming the marked teeth. (Never in
+            the two-column layout, where it would take the summary's place; the sheet has its own.) */}
+        {narrow && (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="flex h-12 w-full items-center xl:hidden justify-center gap-2 rounded-xl bg-ink-slab px-4 text-[15px] font-bold text-white transition-colors hover:bg-ink-strong"
+          >
+            <Plus size={17} aria-hidden />
+            {st.ft.length ? (ar ? `ضيف علاج لـ ${marked}` : `Add a treatment for ${marked}`) : ar ? "ضيف علاج" : "Add a treatment"}
+          </button>
+        )}
         <PlanSummary
           title={planSummary(option, lang)}
           schedule={schedule}
@@ -882,8 +989,29 @@ export default function PlanBuilder({
         currencyLabel={currencyUnit(currency, ar)}
         onPlanDiscount={(value, mode) => act((s) => setPlan(s, { planDiscount: { value, mode } }))}
         jobs={jobs}
+        onFit={(f) => setNarrow(f === "narrow")}
+        onNarrowAdd={() => setAdding(true)}
+        flashId={flashId}
       />
-      {bill && <BillDialog rows={bill} currencyLabel={currencyUnit(currency, ar)} lang={lang} onClose={() => setBill(null)} onPay={takePayment} />}
+      {adding && (
+        <AddPicker
+          services={services}
+          ctx={ctx}
+          marked={st.ft}
+          currencyLabel={currencyUnit(currency, ar)}
+          onClose={() => setAdding(false)}
+          onAdd={(svc, teeth) => {
+            const id = newLineId();
+            act((s) => addTreatment(s, svc, teeth, ctx, id));
+            setAdding(false);
+            // The new card stays closed: it flashes for a moment and comes into view.
+            setFlashId(id);
+            window.setTimeout(() => setFlashId((f) => (f === id ? null : f)), 1200);
+          }}
+        />
+      )}
+      <RunAfterSave job={pending} saved={saved} saving={saving} onRun={(job) => { setPending(null); void runJob(job.kind, job.lineIds); }} onDrop={() => setPending(null)} />
+      {bill &&<BillDialog rows={bill} currencyLabel={currencyUnit(currency, ar)} lang={lang} onClose={() => setBill(null)} onPay={takePayment} />}
       {branchPicker}
     </div>
   );
