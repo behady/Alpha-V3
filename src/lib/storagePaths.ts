@@ -220,6 +220,16 @@ export function labShadePhotoPath(clinicId: string | null | undefined, caseId: s
   return `clinics/${requireClinic(clinicId)}/lab/${requireSegment(caseId, "lab case id")}/shade-${stamp}.${kind}`;
 }
 
+/**
+ * A photo of the lab's slip (the paper that comes back with the work), in the same lab folder as
+ * the shade photo: `clinics/{clinicId}/lab/{caseId}/slip-{ms}.{jpg|png|webp}`.
+ */
+export function labSlipPhotoPath(clinicId: string | null | undefined, caseId: string, at: number = Date.now(), ext = "jpg"): string {
+  const stamp = Math.floor(Number(at)) || Date.now();
+  const kind = ext === "png" || ext === "webp" ? ext : "jpg";
+  return `clinics/${requireClinic(clinicId)}/lab/${requireSegment(caseId, "lab case id")}/slip-${stamp}.${kind}`;
+}
+
 function sanitizeExt(ext: string): string {
   const e = (ext || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toLowerCase();
   return e || "bin";

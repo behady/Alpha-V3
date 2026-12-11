@@ -633,6 +633,8 @@ export type LabCase = {
   bridgeKind?: LabBridgeKind;
   /** W9. A photo of the shade. */
   shadePhoto?: LabShadePhoto;
+  /** Part 4. A photo of the lab's slip that came back with the work (storagePaths.labSlipPhotoPath). */
+  slipPhoto?: LabShadePhoto;
   /** W9. Changes asked for while the case is at the lab. */
   changeRequests?: LabChangeRequest[];
 
@@ -1193,23 +1195,27 @@ function num(v: unknown): number {
 const CHANGE_STATUSES = new Set(["pending", "done", "declined"]);
 
 /** W9 fields, each read only when it is there and makes sense, so an old case gains no keys. */
-function w9Fields(data: Record<string, unknown>): Pick<LabCase, "bridgeKind" | "shadePhoto" | "changeRequests"> {
-  const out: Pick<LabCase, "bridgeKind" | "shadePhoto" | "changeRequests"> = {};
+function readLabPhoto(photo: unknown): LabShadePhoto | undefined {
+  if (!photo || typeof photo !== "object") return undefined;
+  const p = photo as Record<string, unknown>;
+  if (!(typeof p.path === "string" && p.path && typeof p.url === "string" && p.url)) return undefined;
+  return {
+    path: p.path,
+    url: p.url,
+    at: typeof p.at === "string" ? p.at : "",
+    byName: typeof p.byName === "string" ? p.byName : "",
+  };
+}
+
+function w9Fields(data: Record<string, unknown>): Pick<LabCase, "bridgeKind" | "shadePhoto" | "slipPhoto" | "changeRequests"> {
+  const out: Pick<LabCase, "bridgeKind" | "shadePhoto" | "slipPhoto" | "changeRequests"> = {};
   if (typeof data.bridgeKind === "string" && BRIDGE_KINDS.some((k) => k.id === data.bridgeKind)) {
     out.bridgeKind = data.bridgeKind as LabBridgeKind;
   }
-  const photo = data.shadePhoto;
-  if (photo && typeof photo === "object") {
-    const p = photo as Record<string, unknown>;
-    if (typeof p.path === "string" && p.path && typeof p.url === "string" && p.url) {
-      out.shadePhoto = {
-        path: p.path,
-        url: p.url,
-        at: typeof p.at === "string" ? p.at : "",
-        byName: typeof p.byName === "string" ? p.byName : "",
-      };
-    }
-  }
+  const shadePhoto = readLabPhoto(data.shadePhoto);
+  if (shadePhoto) out.shadePhoto = shadePhoto;
+  const slipPhoto = readLabPhoto(data.slipPhoto);
+  if (slipPhoto) out.slipPhoto = slipPhoto;
   if (Array.isArray(data.changeRequests)) {
     const rows: LabChangeRequest[] = [];
     for (const raw of data.changeRequests as unknown[]) {

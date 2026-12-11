@@ -24,6 +24,20 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { labShadePhotoPath } from "@/lib/storagePaths";
 import { localYmd } from "@/lib/clinicDate";
 import {
+  buildLabAdvanceBody,
+  buildLabChangeRequest,
+  buildLabUpdateBody,
+  buildNewLabCasePayload,
+  buildRemakeInput,
+  cleanLabChangeText,
+  compactLabFields as compact,
+  labCaseBranchCode,
+  labCounterKey,
+  nextLabCaseNumber,
+  type CreatedLabCase,
+  type NewLabCaseInput,
+} from "@/lib/labCaseRules";
+import {
   LAB_PAYMENTS_COLLECTION,
   labPaymentExpenseAmount,
   labPaymentMethodLabel,
@@ -40,24 +54,20 @@ import {
   type DentalLab,
 } from "@/lib/dentalLabs";
 import {
-  DEFAULT_BRANCH_CODE,
   LAB_CASES_COLLECTION,
   LAB_COUNTERS_COLLECTION,
   LAB_COUNTERS_DOC,
   canAskLabChange,
   decideChangeRequest,
   formatLabCode,
-  statusFor,
   withChangeRequest,
   type LabCase,
-  type LabCaseEvent,
   type LabCaseStatus,
   type LabChangeRequest,
   type LabShadePhoto,
 } from "@/lib/labCases";
 
-/** Numbering starts here so the first printed code is a four-digit `-0001`, not `-0000`. */
-const FIRST_CASE_NUMBER = 1;
+export type { CreatedLabCase, NewLabCaseInput } from "@/lib/labCaseRules";
 
 /**
  * The clinic's calendar date, on the device's own clock.
@@ -74,22 +84,8 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-/**
- * Strip every key whose value is undefined, empty string, or NaN.
- *
- * Written as one pass rather than a spread per field because a lab case has thirty optional
- * fields and thirty conditional spreads at the call site is where one gets missed.
- */
-function compact<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v === undefined || v === null) continue;
-    if (typeof v === "string" && v.trim() === "") continue;
-    if (typeof v === "number" && !Number.isFinite(v)) continue;
-    out[k] = typeof v === "string" ? v.trim() : v;
-  }
-  return out;
-}
+// `compact` (drop undefined, empty strings and NaN) is `compactLabFields` in labCaseRules.ts,
+// shared with the server writer.
 
 /**
  * Take the next number for a branch code, atomically.
@@ -100,13 +96,12 @@ function compact<T extends Record<string, unknown>>(obj: T): Record<string, unkn
  * means they share a sequence instead — ugly in a report, harmless on a bag.
  */
 export async function mintLabCaseNumber(branchCode: string): Promise<number> {
-  const key = (branchCode || DEFAULT_BRANCH_CODE).replace(/[^A-Z0-9]/gi, "").toUpperCase() || DEFAULT_BRANCH_CODE;
+  const key = labCounterKey(branchCode);
   const ref = getClinicDoc(LAB_COUNTERS_COLLECTION, LAB_COUNTERS_DOC);
 
   return runTransaction(db, async (txn) => {
     const snap = await txn.get(ref);
-    const current = snap.exists() ? Number(snap.data()?.[key]) : NaN;
-    const next = Number.isFinite(current) && current >= FIRST_CASE_NUMBER ? current + 1 : FIRST_CASE_NUMBER;
+    const next = nextLabCaseNumber(snap.exists() ? snap.data()?.[key] : undefined);
     if (snap.exists()) {
       txn.update(ref, { [key]: next });
     } else {
@@ -347,15 +342,6 @@ export async function deleteLabCase(id: string): Promise<void> {
   await deleteDoc(getClinicDoc(LAB_CASES_COLLECTION, id));
 }
 
-export type NewLabCaseInput = Omit<
-  LabCase,
-  "id" | "code" | "codeNumber" | "events" | "createdAt" | "updatedAt" | "createdBy"
-> & {
-  createdBy?: string;
-};
-
-export type CreatedLabCase = { id: string; code: string; codeNumber: number };
-
 /**
  * Create a case and give it its code.
  *
@@ -367,71 +353,13 @@ export type CreatedLabCase = { id: string; code: string; codeNumber: number };
  * an unlabelled bag is the exact problem this feature exists to prevent.
  */
 export async function createLabCase(input: NewLabCaseInput): Promise<CreatedLabCase> {
-  const branchCode = (input.branchCode || DEFAULT_BRANCH_CODE).toUpperCase();
+  const branchCode = labCaseBranchCode(input.branchCode);
   const codeNumber = await mintLabCaseNumber(branchCode);
   const code = formatLabCode(branchCode, codeNumber, input.remakeRound);
 
-  const stamp = nowIso();
-  const firstEvent: LabCaseEvent = {
-    status: input.status,
-    at: stamp,
-    ...(input.createdBy ? { by: input.createdBy } : {}),
-  };
-
+  // The document itself is built in labCaseRules.ts, shared with the server writer.
   const payload = {
-    ...compact({
-      code,
-      codeNumber,
-      branchCode,
-      branchId: input.branchId,
-      branchName: input.branchName,
-      patientId: input.patientId,
-      patientName: input.patientName,
-      patientFirstName: input.patientFirstName,
-      patientPhone: input.patientPhone,
-      doctorId: input.doctorId,
-      doctorName: input.doctorName,
-      clinicalNoteId: input.clinicalNoteId,
-      ledgerId: input.ledgerId,
-      labId: input.labId,
-      labName: input.labName,
-      workType: input.workType,
-      workDescription: input.workDescription,
-      units: input.units,
-      bodyShade: input.bodyShade,
-      cervicalShade: input.cervicalShade,
-      gumShade: input.gumShade,
-      material: input.material,
-      implantSystem: input.implantSystem,
-      implantPlatform: input.implantPlatform,
-      abutmentType: input.abutmentType,
-      retention: input.retention,
-      guideType: input.guideType,
-      sleeveSystem: input.sleeveSystem,
-      notes: input.notes,
-      sentAt: input.sentAt,
-      dueDate: input.dueDate,
-      remakeOfId: input.remakeOfId,
-      remakeOfCode: input.remakeOfCode,
-      remakeReason: input.remakeReason,
-      remakeFault: input.remakeFault,
-      remakeRound: input.remakeRound,
-      createdBy: input.createdBy,
-      // W9: only on a bridge, and only when somebody picked a kind.
-      bridgeKind: input.bridge === true ? input.bridgeKind : undefined,
-    }),
-    // Written unconditionally: these are never absent, and `agreedPrice: 0` is a real answer
-    // (a remake the lab is redoing at its own cost) that compact() would have dropped.
-    teeth: Array.isArray(input.teeth) ? input.teeth : [],
-    // Written only on a joined order, so an order of separate crowns keeps the shape it always had.
-    ...(input.bridge === true ? { bridge: true, pontics: Array.isArray(input.pontics) ? input.pontics : [] } : {}),
-    agreedPrice: Number(input.agreedPrice) || 0,
-    sentVia: input.sentVia === "digital" ? "digital" : "driver",
-    status: input.status,
-    needsTryIn: input.needsTryIn === true,
-    events: [firstEvent],
-    createdAt: stamp,
-    updatedAt: stamp,
+    ...buildNewLabCasePayload(input, { code, codeNumber, branchCode, stamp: nowIso() }),
     createdAtServer: serverTimestamp(),
   };
 
@@ -446,21 +374,8 @@ export async function updateLabCase(
   /** Fields the caller deliberately cleared, which must be written as "" rather than omitted. */
   cleared: string[] = []
 ): Promise<void> {
-  const body: Record<string, unknown> = {
-    ...compact(patch as Record<string, unknown>),
-    updatedAt: nowIso(),
-  };
-  // compact() drops empty strings, which is right for a create and wrong for an edit: a shade the
-  // user deleted has to reach Firestore as "" or the old value survives the save.
-  for (const key of cleared) body[key] = "";
-  if (Array.isArray(patch.teeth)) body.teeth = patch.teeth;
-  // Un-joining an order has to clear its pontics too, or the paper keeps a cross on a tooth.
-  if (patch.bridge !== undefined) {
-    body.bridge = patch.bridge === true;
-    body.pontics = patch.bridge === true && Array.isArray(patch.pontics) ? patch.pontics : [];
-  }
-  if (patch.agreedPrice !== undefined) body.agreedPrice = Number(patch.agreedPrice) || 0;
-  if (patch.needsTryIn !== undefined) body.needsTryIn = patch.needsTryIn === true;
+  // compact() + the cleared fields as "" + teeth / bridge / pontics / price / try-in: labCaseRules.ts.
+  const body = buildLabUpdateBody(patch, cleared, nowIso());
 
   await updateDoc(getClinicDoc(LAB_CASES_COLLECTION, id), body);
 }
@@ -478,26 +393,13 @@ export async function advanceLabCase(
   next: LabCaseStatus,
   options?: { by?: string; note?: string; date?: string }
 ): Promise<void> {
-  const stamp = nowIso();
-  const day = options?.date || today();
-  const event: LabCaseEvent = {
-    status: next,
-    at: stamp,
-    ...(options?.by ? { by: options.by } : {}),
-    ...(options?.note ? { note: options.note } : {}),
-  };
-
-  const body: Record<string, unknown> = {
-    status: next,
-    events: [...(labCase.events || []), event],
-    updatedAt: stamp,
-  };
-
-  // Each stage owns one date, and only the first arrival at that stage sets it. Re-entering
-  // "back at clinic" after a remake must not rewrite the day the original case first came in.
-  if (statusFor(next).atLab && !labCase.sentAt) body.sentAt = day;
-  if (next === "back" && !labCase.receivedAt) body.receivedAt = day;
-  if (next === "fitted" && !labCase.fittedAt) body.fittedAt = day;
+  // The event, and the date each stage owns on its first arrival: labCaseRules.ts.
+  const body = buildLabAdvanceBody(labCase, next, {
+    stamp: nowIso(),
+    day: options?.date || today(),
+    by: options?.by,
+    note: options?.note,
+  });
 
   await updateDoc(getClinicDoc(LAB_CASES_COLLECTION, labCase.id), body);
 }
@@ -511,7 +413,7 @@ export async function advanceLabCase(
  * people asking at once both land. Refused (`NOT_AT_LAB`) once the case is no longer at the lab.
  */
 export async function askLabChange(caseId: string, text: string, by: { uid: string; name: string }): Promise<LabChangeRequest> {
-  const clean = String(text || "").trim().slice(0, 1000);
+  const clean = cleanLabChangeText(text);
   if (!clean) throw new Error("EMPTY");
   const ref = getClinicDoc(LAB_CASES_COLLECTION, caseId);
   return runTransaction(db, async (txn) => {
@@ -520,14 +422,7 @@ export async function askLabChange(caseId: string, text: string, by: { uid: stri
     const current = readLabCase(snap.id, snap.data() as Record<string, unknown>);
     if (!canAskLabChange(current.status)) throw new Error("NOT_AT_LAB");
     const at = Date.now();
-    const request: LabChangeRequest = {
-      id: `cr${at.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-      text: clean,
-      byUid: by.uid || "",
-      byName: by.name || "",
-      at,
-      status: "pending",
-    };
+    const request = buildLabChangeRequest(clean, by, at);
     txn.update(ref, { changeRequests: withChangeRequest(current.changeRequests, request), updatedAt: new Date(at).toISOString() });
     return request;
   });
@@ -630,53 +525,5 @@ export async function createRemake(
     by?: string;
   }
 ): Promise<CreatedLabCase> {
-  const round = Math.max(2, (original.remakeRound || 1) + 1);
-
-  return createLabCase({
-    branchCode: original.branchCode,
-    branchId: original.branchId,
-    branchName: original.branchName,
-    patientId: original.patientId,
-    patientName: original.patientName,
-    patientFirstName: original.patientFirstName,
-    patientPhone: original.patientPhone,
-    doctorId: original.doctorId,
-    doctorName: original.doctorName,
-    clinicalNoteId: original.clinicalNoteId,
-    ledgerId: original.ledgerId,
-    labId: original.labId,
-    labName: original.labName,
-    workType: original.workType,
-    workDescription: original.workDescription,
-    units: original.units,
-    teeth: original.teeth,
-    // A remade bridge is still a bridge.
-    bridge: original.bridge,
-    pontics: original.pontics,
-    bridgeKind: original.bridgeKind,
-    bodyShade: original.bodyShade,
-    cervicalShade: original.cervicalShade,
-    gumShade: original.gumShade,
-    material: original.material,
-    implantSystem: original.implantSystem,
-    implantPlatform: original.implantPlatform,
-    abutmentType: original.abutmentType,
-    retention: original.retention,
-    guideType: original.guideType,
-    sleeveSystem: original.sleeveSystem,
-    notes: original.notes,
-    // A remake the lab owns costs nothing; the caller decides, and 0 is a real answer.
-    agreedPrice: options.agreedPrice ?? 0,
-    sentVia: original.sentVia,
-    status: "at_lab",
-    needsTryIn: original.needsTryIn,
-    sentAt: today(),
-    dueDate: options.dueDate,
-    remakeOfId: original.id,
-    remakeOfCode: original.code,
-    remakeReason: options.reason,
-    remakeFault: options.fault,
-    remakeRound: round,
-    createdBy: options.by,
-  });
+  return createLabCase(buildRemakeInput(original, options, today()));
 }
