@@ -17,7 +17,7 @@
  *
  * Mapping rules the pure half relies on: dates stay the stored "YYYY-MM-DD" strings (people.ts
  * compares day strings; a Timestamp would sort after every day), every `createdAtMs` goes through
- * `toMs`, an empty string or null is "absent", and a grade is kept only when it is hot/warm/cold.
+ * `toMs`, and an empty string or null is "absent".
  */
 import { FieldPath, FieldValue, Timestamp, type DocumentData } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "../adminClinicDb";
@@ -29,7 +29,6 @@ import type {
   AnalysisInput,
   AppointmentRow,
   ConversationRow,
-  Grade,
   LeadRow,
   LedgerRow,
   MonthAnalysis,
@@ -67,7 +66,6 @@ export function refreshStateDocId(clinicId: string): string {
 
 // --- Firestore document → row (pure) -------------------------------------------------------------
 
-const GRADES = new Set<string>(["hot", "warm", "cold"]);
 const SPEND_DOC_PREFIX = "spend-";
 
 /**
@@ -84,7 +82,6 @@ const phoneText = (v: unknown): string => (typeof v === "number" && Number.isFin
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const record = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-const grade = (v: unknown): Grade | undefined => (typeof v === "string" && GRADES.has(v) ? (v as Grade) : undefined);
 /** The stored "YYYY-MM-DD" (a longer date-time string is cut to its day); anything else is "". */
 const dayText = (v: unknown): string => (typeof v === "string" ? v.trim().slice(0, 10) : "");
 
@@ -107,10 +104,6 @@ export function leadRowFrom(id: string, d: DocumentData): LeadRow {
   if (duplicateOf) row.duplicateOfLeadId = duplicateOf;
   const stage = text(d.stage);
   if (stage) row.stage = stage;
-  const staffGrade = grade(d.staffGrade);
-  if (staffGrade) row.staffGrade = staffGrade;
-  const aiGrade = grade(d.aiGrade);
-  if (aiGrade) row.aiGrade = aiGrade;
   const questions = finite(d.questionCount);
   if (questions !== undefined) row.questionCount = questions;
   const branchId = text(d.branchId);
@@ -320,7 +313,7 @@ export async function loadAnalysisInput(clinicId: string, fromDay: string): Prom
     await Promise.all([
       col("leads")
         .where("createdAt", ">=", fromTs)
-        .select("createdAt", "phone", "source", "patientId", "isReturningPatient", "duplicateOfLeadId", "stage", "staffGrade", "aiGrade", "questionCount", "createdBy", "meta", "branchId")
+        .select("createdAt", "phone", "source", "patientId", "isReturningPatient", "duplicateOfLeadId", "stage", "questionCount", "createdBy", "meta", "branchId")
         .get(),
       col("patients").select("name", "phone", "createdAt", "referral", "source", "referralAd", "adAttribution", "branchId").get(),
       col("appointments").where("date", ">=", fromDay).select("patientId", "date", "status").get(),

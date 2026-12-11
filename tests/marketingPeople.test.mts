@@ -346,11 +346,6 @@ eq(only(buildPeople({ ...empty, leads: [{ ...lead, questionCount: 2 }] }), "t2")
 eq(only(buildPeople({ ...empty, leads: [{ ...lead, questionCount: 0 }] }), "t3").talkedBack, false, "an ad tap alone is not talking back");
 eq(only(buildPeople({ ...empty, leads: [lead], conversations: [{ key: "1001234567", adId: "AD9" }] }), "t4").talkedBack, false, "a chat with no typed message is not talking back");
 
-// --- 13. Grade ------------------------------------------------------------------------------------
-eq(only(buildPeople({ ...empty, leads: [{ ...lead, staffGrade: "cold", aiGrade: "hot" }] }), "g1").grade, "cold", "grade: staff cold beats ai hot");
-eq(only(buildPeople({ ...empty, leads: [{ ...lead, aiGrade: "warm" }] }), "g2").grade, "warm", "ai grade when the desk gave none");
-eq("grade" in only(buildPeople({ ...empty, leads: [lead] }), "g3"), false, "no grade → the field is left out");
-
 // --- 14. Source and the Cairo day ----------------------------------------------------------------
 eq(only(buildPeople({ ...empty, leads: [{ ...lead, source: "WhatsApp", ad: { name: "Ad …123456" } }] }), "s1").source, "Meta ads", "a person with an ad is always Meta ads");
 eq(only(buildPeople({ ...empty, leads: [{ ...lead, source: "whatsapp_bot" }] }), "s2").source, "WhatsApp", "a lead's source is normalised");

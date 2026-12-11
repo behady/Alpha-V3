@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse, after } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { conversationKey, markConversationOptedOut, markHumanActive } from "@/lib/bot/conversation";
@@ -19,7 +19,6 @@ import { applyInboundOptOut } from "@/lib/optOutInbound";
 import { confirmOptOut } from "@/lib/bot/optOutConfirm";
 import { reportServerError } from "@/lib/server/reportError";
 import { readStoredAd, type AdReferral } from "@/lib/bot/adReferral";
-import { gradeLeadByPhone } from "@/lib/leads/gradeLeadServer";
 import { claimMediaTurn, joinsMediaBurst } from "@/lib/bot/burstGuard";
 import { INBOUND_DELIVERY_WINDOW_MS, claimOnce, inboundDeliveryKey } from "@/lib/bot/replyClaims";
 import { fileHistoryIntoThreads } from "@/lib/bot/threadHistory";
@@ -27,7 +26,6 @@ import { readHistoryItems, type HistoryItem } from "@/lib/bot/threadHistoryPlan"
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// Room for the after() grading call (a short wait plus one model read) once the response is out.
 // Pro AI: a Pro turn may run its full 25 s and then fall back to the standard brain's own 25 s.
 export const maxDuration = 120;
 
@@ -555,10 +553,6 @@ export async function POST(request: NextRequest) {
       mediaNote,
       ad,
     });
-
-    // The lead behind this number, re-graded on what they just said — after the response has
-    // gone back to the gateway, so it never holds the webhook. See lib/leads/gradeLeadServer.
-    if (text.trim() && phone) after(() => gradeLeadByPhone(clinicId, phone, { trigger: "inbound", delayMs: 4000 }));
 
     return NextResponse.json({ ok: true, bot: bot.status, why: bot.reason });
   } catch (error) {

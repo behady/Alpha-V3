@@ -89,8 +89,7 @@ function line(label: string, l: Ladder): string {
 console.log(`\nMarketing analysis — clinic ${CLINIC}, month ${MONTH}`);
 console.log(WRITE ? `WRITTEN: ${built.length} month summaries + settings/ad_sources (${adCount} ads)` : "DRY RUN: nothing written");
 console.log(`Currency: account ${m.currency.account ?? "—"}, rate ${m.currency.rate ?? "—"} · Meta connected: ${m.metaConnected ? "yes" : "no"}`);
-console.log(`New patients this month: ${m.all.newPatients} (no source: ${m.all.unknownSource}) · ads seen in 60 days: ${adCount}`);
-console.log(`Grades (new people): hot ${m.all.totals.hot}, warm ${m.all.totals.warm}, cold ${m.all.totals.cold}\n`);
+console.log(`New patients this month: ${m.all.newPatients} (no source: ${m.all.unknownSource}) · ads seen in 60 days: ${adCount}\n`);
 console.log(HEAD);
 console.log(line("TOTAL new people", m.all.totals));
 console.log(line("Already our patients (not in the total)", m.all.returning));

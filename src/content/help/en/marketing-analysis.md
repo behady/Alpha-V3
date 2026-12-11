@@ -23,7 +23,7 @@ Every line follows the same road:
 - **Came** — they came to the clinic.
 - **Paid** — they paid something.
 
-Each step counts the people who reached it or went further, so the numbers only go down. **Hot**, **warm** and **cold** show how promising the people looked; they are not steps.
+Each step counts the people who reached it or went further, so the numbers only go down.
 
 Someone who was already your patient before they messaged from an ad sits on a separate line, **Already our patients**. An ad never takes the credit for an old patient.
 
