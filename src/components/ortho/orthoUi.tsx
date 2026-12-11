@@ -48,7 +48,16 @@ export function fmtDay(ymd: string, ar: boolean): string {
 export function errorText(err: unknown, ar: boolean): string {
   // Only the server's own refusals are shown as written; anything else ("Failed to fetch") is not
   // a sentence for the desk.
-  const raw = err instanceof MoneyApiError ? err.message : "";
+  return refusalText(err instanceof MoneyApiError ? err.message : "", ar);
+}
+
+/**
+ * The same for a refusal that arrived as text (lib/orthoClinicalApi answers `{ ok: false, error }`
+ * instead of throwing): "English. / عربي." shows the reader's half; blank falls back to the plain
+ * sentence; any other text is shown as it is.
+ */
+export function refusalText(message: string, ar: boolean): string {
+  const raw = (message || "").trim();
   if (!raw) return ar ? "حصلت مشكلة ومفيش حاجة اتحفظت." : "Something went wrong. Nothing was saved.";
   const parts = raw.split(" / ");
   if (parts.length === 2) return (ar ? parts[1] : parts[0]).trim();

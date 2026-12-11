@@ -40,6 +40,8 @@ import { phoneIndexFields } from "@/lib/patientPhone";
 import PatientInsuranceTab from "@/components/insurance/PatientInsuranceTab";
 import PatientLabTab from "@/components/lab/PatientLabTab";
 import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
+import OrthoDiagnosisSection from "@/components/ortho/OrthoDiagnosisSection";
+import { isDentistStaff } from "@/lib/staffRoles";
 import { hasFeature } from "@/lib/subscriptions";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
 import PermissionGuard from "@/components/PermissionGuard";
@@ -193,7 +195,7 @@ export default function PatientProfile() {
   const { showToast, confirm } = useUI();
   const { t, language, isRTL } = useLanguage();
   const { user, loading: authLoading } = useAuth();
-  const { isAdmin, clinicId, clinic } = useClinic();
+  const { isAdmin, clinicId, clinic, role, isReadOnly } = useClinic();
   const { sources: sourceOptions, ads: adOptions } = usePatientSourceOptions();
   /** Chair mode: a dentist's file view has no money tabs and no balance (spec 2026-10-08). */
   const { chair } = useChairMode();
@@ -250,7 +252,6 @@ export default function PatientProfile() {
   // A hidden tab stays hidden: the overview's "full ledger" button and a ?tab=finance link used
   // to land on it anyway. Adjusted during render, not in an effect.
   if ((!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance")) setActiveTab(canViewClinical ? "clinical" : "overview");
-  if (!moneyOk && activeTab === "ortho") setActiveTab(canViewClinical ? "clinical" : "overview");
   /**
    * Ortho instalment cases (money): the clinic's switch is on and this person may see patient money
    * (moneyOk, the same check as the Finance tab). Chair mode too, for a dentist with "See patient
@@ -258,9 +259,16 @@ export default function PatientProfile() {
    * checks, so a dentist without finance.add / ortho.manage sees the case and no money buttons.
    */
   const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && moneyOk;
+  /**
+   * The Ortho tab itself (diagnosis, visits, and the money card when canViewOrthoMoney): every
+   * staff member who can open the file, once the clinic's switch is on (spec 2026-12-11 §1).
+   * Writing the clinical record is for dentists and Owner / Admin; the server checks it again.
+   */
+  const canViewOrthoTab = hasFeature(clinic, "orthoPlans");
+  const canWriteOrtho = !isReadOnly && (isAdmin || isDentistStaff({ role: role ?? undefined }));
   // ?tab=ortho on a clinic without the switch lands on the default tab, not an empty page. Waits
   // for the clinic, so a deep link is not thrown away before the switch is known.
-  if (activeTab === "ortho" && clinic && !canViewOrthoMoney) setActiveTab(canViewClinical ? "clinical" : "overview");
+  if (activeTab === "ortho" && clinic && !canViewOrthoTab) setActiveTab(canViewClinical ? "clinical" : "overview");
   const [hasSetInitialTab, setHasSetInitialTab] = useState(false);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -320,7 +328,7 @@ export default function PatientProfile() {
   const visibleTabsKey = [
     canViewClinical ? "clinical,plan" : "",
     moneyOk ? "finance" : "",
-    canViewOrthoMoney ? "ortho" : "",
+    canViewOrthoTab ? "ortho" : "",
     clinic && isAnyUnlocked(clinic, "insurance") && !chair ? "insurance" : "",
     canViewLab ? "lab" : "",
   ].join("|");
@@ -1066,7 +1074,7 @@ export default function PatientProfile() {
     { id: "clinical", label: language === "ar" ? "السجل السريري" : "Clinical", icon: Activity, show: !!canViewClinical },
     { id: "plan", label: language === "ar" ? "خطة العلاج" : "Treatment Plan", icon: ClipboardList, show: !!canViewClinical },
     { id: "finance", label: language === "ar" ? "المالية" : "Finance", icon: Wallet, show: moneyOk },
-    { id: "ortho", label: language === "ar" ? "تقويم" : "Ortho", icon: CalendarClock, show: canViewOrthoMoney },
+    { id: "ortho", label: language === "ar" ? "تقويم" : "Ortho", icon: CalendarClock, show: canViewOrthoTab },
     // Only a clinic with the insurance add-on has approvals to show; others never see the tab.
     { id: "insurance", label: language === "ar" ? "التأمين" : "Insurance", icon: ShieldCheck, show: !!clinic && isAnyUnlocked(clinic, "insurance") && !chair },
     // Lab work follows the Lab page: the add-on must be on and the person must be allowed in there.
@@ -1966,9 +1974,11 @@ export default function PatientProfile() {
             </div>
           )}
 
-          {activeTab === "ortho" && canViewOrthoMoney && (
-            <div className="animate-in fade-in duration-300 mt-6">
-                <OrthoCaseCard patientId={id} />
+          {activeTab === "ortho" && canViewOrthoTab && (
+            <div className="animate-in fade-in duration-300 mt-6 space-y-6">
+                <OrthoDiagnosisSection patientId={id} canWrite={canWriteOrtho} />
+                {/* ORTHO VISITS SLOT — Task 6 mounts <OrthoVisitsSection /> here. */}
+                {canViewOrthoMoney && <OrthoCaseCard patientId={id} />}
             </div>
           )}
 
