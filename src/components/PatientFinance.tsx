@@ -33,7 +33,7 @@ import {
   downloadDentalReceiptPdf,
 } from "@/lib/receiptPdfHtml";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
-import { printPaymentReceipt, printPaymentsReceipt } from "@/lib/printPatientReceipt";
+import { printPaymentReceipt } from "@/lib/printPatientReceipt";
 import { parseLedgerProcedureDescription } from "@/lib/ledgerProcedureParse";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import ServiceEditorDrawer from "@/components/clinical-notes/ServiceEditorDrawer";
@@ -68,8 +68,12 @@ import OrthoMoneyCard from "@/components/ortho/OrthoMoneyCard";
 import { usePatientOrthoCases } from "@/components/ortho/usePatientOrthoCases";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
 import StatementFilterBar from "@/components/finance/StatementFilterBar";
-import { preTickedPayments, printablePayments } from "@/lib/receiptPick";
-import PrintReceiptPicker from "@/components/finance/PrintReceiptPicker";
+import { receiptList } from "@/lib/receiptPick";
+import ReceiptSheet, { type ReceiptSheetState } from "@/components/finance/ReceiptSheet";
+import PayServicesPicker, { SplitPreview, type PayService } from "@/components/finance/PayServicesPicker";
+import { allocationsOf, money2, splitPaymentOldestFirst } from "@/lib/paymentSplit";
+import { receiptSummaryOf, serviceAndTeeth, type ReceiptSummary } from "@/lib/receiptShare";
+import { paymentFallbackSerial } from "@/lib/receiptRender";
 import { NO_FILTER, applyStatementFilter, isFilterActive, servicesInRange, togglePicked, type StatementFilter } from "@/lib/statementFilter";
 function formatWhatsAppLedgerMessage(
   patientName: string,
@@ -160,6 +164,8 @@ interface LedgerItem {
     doctorCommissionPercentage?: number | null;
     /** Stamped by the ledger API when the payment is created. Older rows have none. */
     receiptNumber?: string | null;
+    /** The rows of ONE payment split over several services share this (and their receipt number). */
+    receiptGroupId?: string | null;
     addedBy?: string | null;
     receivedBy?: string | null;
     /** The branch that took this row; older rows have none. */
@@ -290,7 +296,8 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   const [patientFileNumber, setPatientFileNumber] = useState("");
   const [printingPaymentId, setPrintingPaymentId] = useState<string | null>(null);
   /** The «طباعة إيصال» pop-up: tick the payments, print one receipt for them. */
-  const [isPickingReceipt, setIsPickingReceipt] = useState(false);
+  // The receipt sheet: the card after a payment is saved, or the one-row-per-receipt re-print list.
+  const [receiptSheet, setReceiptSheet] = useState<ReceiptSheetState>(null);
 
   const [editingItem, setEditingItem] = useState<LedgerItem | null>(null);
 
@@ -302,9 +309,9 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("Cash");
   const [payNote, setPayNote] = useState("");
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isAddingPaymentStateLocked, setIsAddingPaymentStateLocked] = useState(false); // Fix Scenario 1: Double submit state lock
-  const [selectedProcedureId, setSelectedProcedureId] = useState<string>("");
+  // The services this payment is for (ticked in the pay form). None = a payment on account.
+  const [payTicked, setPayTicked] = useState<string[]>([]);
   const [insurerPayingId, setInsurerPayingId] = useState<string | null>(null);
   const payFormRef = useRef<HTMLFormElement>(null);
   const payAmountRef = useRef<HTMLInputElement>(null);
@@ -518,6 +525,25 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
     });
   }, [transactions]);
 
+  /** The pay form's list: every service with something of the patient's part still unpaid. */
+  const payServices = useMemo<PayService[]>(
+    () =>
+      proceduresWithBalance
+        .filter((p) => money2(p.remaining) > 0)
+        .map((p) => {
+          const named = serviceAndTeeth(p.description);
+          return { id: p.id, name: named.service || p.description.split('(')[0].trim(), ...(named.teeth ? { teeth: named.teeth } : {}), date: p.date || "", remaining: money2(p.remaining) };
+        }),
+    [proceduresWithBalance],
+  );
+  /** Tick or untick a service; the amount follows the ticked total until the desk types its own. */
+  const togglePayService = (id: string) => {
+    const next = payTicked.includes(id) ? payTicked.filter((x) => x !== id) : [...payTicked, id];
+    setPayTicked(next);
+    const total = money2(payServices.filter((s) => next.includes(s.id)).reduce((t, s) => t + s.remaining, 0));
+    setPayAmount(total > 0 ? String(total) : "");
+  };
+
   // The filter (services picked by hand, or From/To dates). Off = everything, exactly as before.
   const filterOn = isFilterActive(statementFilter);
   const filtered = useMemo(() => applyStatementFilter(transactions, statementFilter), [transactions, statementFilter]);
@@ -581,10 +607,9 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
     if (!target) return;
     const { patient } = openParts(target, target.paidForThis);
     if (patient <= 0) return;
-    setSelectedProcedureId(procId);
+    setPayTicked([procId]);
     setPayAmount(String(patient));
     setPayNote("");
-    setIsDropdownOpen(false);
     setIsAddingPayment(true);
     requestAnimationFrame(() => {
       payFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -656,30 +681,18 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
         return;
     } // Fix Scenario 2: Negative Typo protection
 
-    // Does this fit on the charge it is being pointed at? Asked here so the receptionist finds out
-    // before the patient hands the money over — and asked again by the server, which is the one
-    // that counts. This screen was the loosest of the four that take payments: it checked nothing,
-    // which is how 1,200 EGP came to settle a 200 EGP consultation and left the patient looking
-    // owed 1,200 she had never been given.
-    if (selectedProcedureId) {
-      const target = proceduresWithBalance.find(p => p.id === selectedProcedureId);
-      if (target) {
-        const verdict = checkAllocation({
-          cost: Number(target.cost) || 0,
-          otherPaymentsTotal: target.paidForThis,
-          amount: payNum,
-        });
-        if (!verdict.ok) {
-          showToast(
-            language === 'ar'
-              ? allocationMessageAr(verdict, target.description)
-              : allocationMessage(verdict, target.description),
-            "error"
-          );
-          return;
-        }
-      }
-    }
+    // What it is for. One ticked service the money fits on is the payment it always was: one row,
+    // checked here so the receptionist finds out before the patient hands the money over (and
+    // checked again by the server, which is the one that counts). Several ticked services, or more
+    // money than the one ticked still owes, is ONE payment split over them, oldest first, anything
+    // beyond them on account — one receipt number either way (lib/paymentSplit).
+    const chosen = payServices.filter((s) => payTicked.includes(s.id));
+    const onlyOne = chosen.length === 1 ? proceduresWithBalance.find((p) => p.id === chosen[0].id) : undefined;
+    const fitsOne =
+      !!onlyOne && checkAllocation({ cost: Number(onlyOne.cost) || 0, otherPaymentsTotal: onlyOne.paidForThis, amount: payNum }).ok;
+    const allocations = chosen.length > 0 && !fitsOne ? allocationsOf(splitPaymentOldestFirst(chosen, payNum)) : [];
+    const split = allocations.length > 1;
+    const linkedId = fitsOne && onlyOne ? onlyOne.id : allocations.length === 1 ? allocations[0].procedureId : null;
 
     // Under "All branches" the money has to be told where it belongs before it is written.
     const branchId = await requireBranchForMoney();
@@ -692,9 +705,9 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
     // Description is the only thing worth composing here. The dentist, the lab fee and the
     // commission are resolved server-side from the procedure being settled — this screen used to
     // work them out itself, and the three other screens that took payments each had their own
-    // version, two of which left them out entirely.
-    if (selectedProcedureId) {
-      const linkedProc = proceduresWithBalance.find(p => p.id === selectedProcedureId);
+    // version, two of which left them out entirely. A split payment's rows are named by the server.
+    if (linkedId) {
+      const linkedProc = proceduresWithBalance.find(p => p.id === linkedId);
       if (linkedProc && !finalDescription) {
         finalDescription = `${txt.payFor} ${linkedProc.description.split('(')[0].trim()}`;
       }
@@ -708,21 +721,38 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
         amount: payNum,
         method: payMethod,
         description: finalDescription,
-        procedureId: selectedProcedureId || null,
+        procedureId: split ? null : linkedId,
+        ...(split ? { allocations } : {}),
         clinicId: clinic?.id,
         ...(branchId ? { branchId } : {}),
       });
       const paymentId = placed.id;
 
-      const wa = await sendPatientPaymentWhatsApp({ patientId, ledgerId: paymentId });
-      if (wa.error) {
-        showToast(`${txt.whatsappFail}: ${wa.error}`.trim(), "error");
+      // The automatic WhatsApp invoice speaks for one row; a split payment's receipt goes from the
+      // card's «إرسال واتساب» instead, with every service on it.
+      if (!split) {
+        const wa = await sendPatientPaymentWhatsApp({ patientId, ledgerId: paymentId });
+        if (wa.error) {
+          showToast(`${txt.whatsappFail}: ${wa.error}`.trim(), "error");
+        }
       }
+      const nameOf = (id: string | null) => {
+        const proc = id ? proceduresWithBalance.find((p) => p.id === id) : undefined;
+        return proc ? serviceAndTeeth(proc.description) : { service: "" };
+      };
+      const receipt: ReceiptSummary = {
+        paymentId,
+        receiptNumber: placed.receiptNumber || paymentFallbackSerial(paymentId),
+        date: placed.date || localYmd(),
+        amount: money2(payNum),
+        method: payMethod,
+        lines: split ? allocations.map((a) => ({ ...nameOf(a.procedureId), amount: a.amount })) : [{ ...nameOf(linkedId), amount: money2(payNum) }],
+      };
       setIsAddingPayment(false);
-      setIsDropdownOpen(false);
-      setPayAmount(""); setPayNote(""); setSelectedProcedureId("");
+      setPayAmount(""); setPayNote(""); setPayTicked([]);
       showToast(txt.paidSuccess, "success");
       tellIfMovedToNextDay(placed);
+      setReceiptSheet({ kind: "card", receipt, fresh: true });
       // A desk with a printer beside it: the receipt comes out as the payment is saved.
       const receiptSettings = await loadReceiptSettings();
       if (receiptSettings.autoPrintAfterPayment) void handlePrintPaymentReceipt(paymentId);
@@ -887,25 +917,20 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   };
 
   /**
-   * The «طباعة إيصال» button beside the statement: a pop-up of the same payments that carry a
-   * printer icon in the list below, today's ticked. One ticked prints exactly what that icon
-   * prints; two or more print one combined receipt.
+   * The «طباعة إيصال» button beside the statement: one row per receipt — one payment received,
+   * the parts of a split payment together — newest first. Picking one prints it and shows its
+   * card with the WhatsApp button. Payments are never combined into one receipt.
    */
-  const receiptChoices = useMemo(() => printablePayments(listTransactions), [listTransactions]);
+  const receiptChoices = useMemo(() => {
+    const treatments = transactions.filter((t) => t.type === 'procedure');
+    return receiptList(transactions).map((item) => receiptSummaryOf(item, treatments));
+  }, [transactions]);
   const handleReceiptButton = () => {
     if (receiptChoices.length === 0) {
       showToast(txt.noPaymentsForReceipt, "info");
       return;
     }
-    setIsPickingReceipt(true);
-  };
-  const handlePrintPickedReceipts = async (ids: string[]) => {
-    if (ids.length === 1) {
-      await handlePrintPaymentReceipt(ids[0]);
-      return;
-    }
-    const result = await printPaymentsReceipt(patientId, ids, { fallbackName: patientName, language, orthoOn });
-    if (!result.ok) showToast(result.message, "error");
+    setReceiptSheet({ kind: "list", receipts: receiptChoices });
   };
   const handleSendLedgerWhatsApp = async (item: LedgerItem) => {
     const u = auth.currentUser;
@@ -1005,8 +1030,6 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
       );
     }
   };
-
-  const selectedProcedureObj = proceduresWithBalance.find(p => p.id === selectedProcedureId);
 
   /** A payment on a phone: folded under its treatment, or standing alone when it is on account. */
   const renderPaymentCardBody = (payment: LedgerItem, standalone: boolean) => {
@@ -1214,7 +1237,6 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
             <button data-tour="finance-add-payment" onClick={() => {
                 const opening = !isAddingPayment;
                 setIsAddingPayment(opening);
-                setIsDropdownOpen(false);
                 // On a phone the form opens below the fold, so the tap looked like it did nothing.
                 if (opening && typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches) {
                   requestAnimationFrame(() => payFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -1226,93 +1248,51 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
             </div>
         </div>
 
-        {isPickingReceipt && receiptChoices.length > 0 && (
-            <PrintReceiptPicker
-              ar={language === 'ar'}
-              currencyLabel={egp}
-              choices={receiptChoices.map((p) => ({
-                id: p.id,
-                date: p.date,
-                description: p.description,
-                methodLabel: methodText(p.method),
-                amount: Number(p.paid) || 0,
-                receiptNumber: p.receiptNumber,
-              }))}
-              initiallyTicked={preTickedPayments(receiptChoices, localYmd())}
-              onPrint={handlePrintPickedReceipts}
-              onClose={() => setIsPickingReceipt(false)}
-            />
-        )}
+        <ReceiptSheet
+          state={receiptSheet}
+          onClose={() => setReceiptSheet(null)}
+          patientId={patientId}
+          patientName={patientName}
+          ar={language === 'ar'}
+          currencyLabel={egp}
+          clinicName={clinicInfo.name}
+          orthoOn={orthoOn}
+          canSend={!isReadOnly}
+        />
 
         {!readOnly && isAddingPayment && (
             <form ref={payFormRef} onSubmit={handleAddPayment} className="scroll-mt-28 bg-green-50/50 p-6 rounded-2xl border border-green-100 animate-in slide-in-from-top-2">
             <h4 className="font-black text-green-800 mb-4 flex items-center gap-2 text-sm uppercase"><CreditCard size={16}/> {txt.receivePayment}</h4>
             
-            <div className="mb-4 relative">
+            <div className="mb-4">
                 <label className="text-[10px] font-black text-green-700 uppercase mb-1 block flex items-center gap-1">
                    <LinkIcon size={12}/> {txt.linkProcedure}
                 </label>
-                
-                <button 
-                    type="button" 
-                    onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                    className={`w-full p-3.5 bg-surface border-2 rounded-xl text-sm font-bold outline-none flex justify-between items-center transition-all ${isDropdownOpen ? 'border-green-500 ring-2 ring-green-500/20' : 'border-green-200 hover:border-green-300'}`}
-                >
-                    <span className={selectedProcedureObj ? "text-gray-900" : "text-gray-500"}>
-                        {selectedProcedureObj ? selectedProcedureObj.description.split('(')[0] : txt.generalPayment}
-                    </span>
-                    <ChevronDown size={16} className={`text-gray-400 transition-transform duration-200 ${isDropdownOpen ? 'rotate-180' : ''}`}/>
-                </button>
-
-                {isDropdownOpen && (
-                    <div className="absolute top-[100%] left-0 right-0 mt-1 bg-surface border border-gray-100 rounded-xl shadow-2xl z-50 max-h-64 overflow-y-auto p-1.5 space-y-1 animate-in slide-in-from-top-2 fade-in">
-                        <button 
-                            type="button" 
-                            onClick={() => { setSelectedProcedureId(""); setPayAmount(""); setIsDropdownOpen(false); }}
-                            className={`w-full text-left p-3 rounded-lg text-sm font-bold transition-all ${!selectedProcedureId ? 'bg-green-50 text-green-700' : 'text-gray-600 hover:bg-gray-50'}`}
-                        >
-                            {txt.generalPayment}
-                        </button>
-                        
-                        {proceduresWithBalance.map(proc => (
-                            <button 
-                                key={proc.id} 
-                                type="button"
-                                disabled={proc.isPaid}
-                                onClick={() => {
-                                    setSelectedProcedureId(proc.id);
-                                    setPayAmount(proc.remaining.toString());
-                                    setIsDropdownOpen(false);
-                                }}
-                                className={`w-full flex items-center justify-between p-3 rounded-lg transition-all text-left ${
-                                    selectedProcedureId === proc.id ? 'bg-green-50 ring-1 ring-green-500/50' : 'hover:bg-gray-50 border border-transparent'
-                                } ${proc.isPaid ? 'opacity-50 cursor-not-allowed bg-gray-50' : ''}`}
-                            >
-                                <div className="text-left">
-                                    <p className={`font-black text-sm leading-tight ${proc.isPaid ? 'text-gray-500' : 'text-gray-900'}`}>
-                                        {proc.description.split('(')[0]}
-                                    </p>
-                                    <p className="text-[10px] font-bold text-gray-400 mt-1">{proc.date}</p>
-                                </div>
-                                <div className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider shrink-0 ${
-                                    proc.isPaid ? 'bg-gray-200 text-gray-500' : 'bg-red-50 text-red-600 border border-red-100'
-                                }`}>
-                                    {proc.isPaid ? txt.paidLabel : `${proc.remaining} ${egp}`}
-                                </div>
-                            </button>
-                        ))}
-                    </div>
+                {payServices.length > 0 ? (
+                  <PayServicesPicker
+                    ar={language === 'ar'}
+                    currencyLabel={egp}
+                    services={payServices}
+                    ticked={payTicked}
+                    onToggle={togglePayService}
+                    disabled={isAddingPaymentStateLocked}
+                  />
+                ) : (
+                  <p className="rounded-xl border border-green-200 bg-surface p-3.5 text-sm font-bold text-gray-500">{txt.generalPayment}</p>
                 )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
                 <div className="md:col-span-2">
                     <label className="text-[10px] font-black text-green-700 uppercase mb-1 block">{txt.descNote}</label>
-                    <input data-tour="finance-pay-note" value={payNote} onChange={e => setPayNote(e.target.value)} placeholder={selectedProcedureId ? "Auto-generated..." : txt.payAccount} className="w-full p-3.5 rounded-xl border border-green-200 text-sm font-bold focus:border-green-500 outline-none placeholder-green-700/30" />
+                    <input data-tour="finance-pay-note" value={payNote} onChange={e => setPayNote(e.target.value)} placeholder={payTicked.length ? "Auto-generated..." : txt.payAccount} className="w-full p-3.5 rounded-xl border border-green-200 text-sm font-bold focus:border-green-500 outline-none placeholder-green-700/30" />
                 </div>
                 <div>
                     <label className="text-[10px] font-black text-green-700 uppercase mb-1 block">{txt.amount}</label>
                     <input ref={payAmountRef} data-tour="finance-pay-amount" type="number" value={payAmount} onChange={e => setPayAmount(e.target.value)} placeholder="0.00" className="w-full p-3.5 rounded-xl border border-green-200 text-sm font-black focus:border-green-500 outline-none" />
+                </div>
+                <div className="md:col-span-4 md:order-last">
+                    <SplitPreview ar={language === 'ar'} currencyLabel={egp} services={payServices} ticked={payTicked} amount={Number(payAmount) || 0} />
                 </div>
                 {/* Phones: the method sits above Confirm, every choice in view, so it is picked
                     before the payment is recorded. From md up it stays in its row below. */}

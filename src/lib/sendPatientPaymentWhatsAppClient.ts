@@ -64,3 +64,30 @@ async function postPaymentMessage(kind: "invoice" | "ortho_payment", args: Payme
     return { sent: false, error: err };
   }
 }
+
+/**
+ * One receipt sent on WhatsApp by hand, from the receipt card («إرسال واتساب»): the same `receipt`
+ * message the Finance tab's statement button sends, carrying the receipt's own short text. Without
+ * a connected line the server hands the text back and WhatsApp opens with it written.
+ */
+export async function sendPatientReceiptText(args: { patientId: string; patientName?: string; text: string }): Promise<PaymentMessageResult> {
+  const u = auth.currentUser;
+  if (!u) return { sent: false, error: "not_signed_in" };
+  try {
+    const idToken = await u.getIdToken();
+    const res = await fetch("/api/whatsapp/send-patient-message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ clinicId: getGlobalClinicId(), kind: "receipt", patientId: args.patientId, message: args.text }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; manual?: boolean };
+    if (!res.ok || !data.ok) return { sent: false, error: typeof data.error === "string" ? data.error : res.statusText || "Request failed" };
+    if (data.manual) {
+      handleWhatsAppApiResult(data, args.patientName);
+      return { sent: false, manual: true };
+    }
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, error: e instanceof Error ? e.message : "Send failed" };
+  }
+}

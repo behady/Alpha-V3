@@ -17,7 +17,6 @@ import { useActiveBranch } from "@/lib/useActiveBranch";
 import { checkAllocation, allocationMessage, allocationMessageAr } from "@/lib/paymentAllocation";
 import {
   MoneyApiError, createPayment, createProcedure, deleteProcedure, tellDiscountRequested, tellIfMovedToNextDay, updateLedgerRow,
-  type PlacedOn,
 } from "@/lib/moneyApi";
 import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClient";
 import { askLinkToPlan } from "@/lib/planLinkAsk";
@@ -25,6 +24,11 @@ import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
 import { labDeleteNotice } from "@/lib/labCases";
 import { printPaymentReceipt } from "@/lib/printPatientReceipt";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
+import { receiptList } from "@/lib/receiptPick";
+import { receiptSummaryOf, serviceAndTeeth, type ReceiptSummary } from "@/lib/receiptShare";
+import { paymentFallbackSerial } from "@/lib/receiptRender";
+import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
+import ReceiptSheet, { type ReceiptSheetState } from "@/components/finance/ReceiptSheet";
 import ServiceCombobox from "@/components/shared/ServiceCombobox";
 import ServiceEditorDrawer, { TeethChartSelector } from "@/components/clinical-notes/ServiceEditorDrawer";
 import { stagedLineTotal, stagedMode, stagedUnits, toothListLabel } from "@/lib/stagedProcedures";
@@ -349,6 +353,8 @@ export default function AppointmentMoneyTab({
   // On a tab that is only about money, the receipts are the content, not a footnote.
   const [showReceipts, setShowReceipts] = useState(section === "payment");
   const [printingId, setPrintingId] = useState<string | null>(null);
+  // The receipt card after money is collected, or the one-row-per-receipt re-print list.
+  const [receiptSheet, setReceiptSheet] = useState<ReceiptSheetState>(null);
 
   const printReceipt = async (paymentId: string) => {
     if (!patientId) return;
@@ -532,6 +538,13 @@ export default function AppointmentMoneyTab({
   );
 
   const chargeById = useMemo(() => new Map(charges.map((c) => [c.id, c])), [charges]);
+
+  /** Every receipt on the account, newest first: one per payment received (lib/receiptPick). */
+  const receipts = useMemo(() => {
+    const rows = withoutOrthoRows(ledger);
+    const treatments = rows.filter((r) => r.type === "procedure");
+    return receiptList(rows).map((item) => receiptSummaryOf(item, treatments));
+  }, [ledger]);
   const noteByLedgerId = useMemo(() => {
     const m = new Map<string, Note>();
     notes.forEach((n) => {
@@ -709,29 +722,29 @@ export default function AppointmentMoneyTab({
     setCollecting(true);
     const today = new Date();
     const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().split("T")[0];
-    let taken = 0;
-    let lastPaymentId: string | null = null;
-    /** Said once for the sitting, however many rows went to tomorrow's sheet. */
-    let moved: PlacedOn | null = null;
+    // ONE payment, however many treatments it settles: one row each under one receipt number
+    // (lib/paymentSplit). A payment on one treatment, or on account, is the row it always was.
+    const split = rows.length > 1;
     try {
-      for (const row of rows) {
-        const placed = await createPayment({
-          patientId: appointment.patientId,
-          patientName: appointment.patientName,
-          amount: row.amount,
-          method: collectMethod,
-          description: row.charge ? `Payment for ${row.charge.description}` : "Payment on account",
-          procedureId: row.charge ? row.charge.id : null,
-          date: localDate,
-          ...(branchId ? { branchId } : {}),
-        });
-        const paymentId = placed.id;
-        if (placed.movedFromClosedDay) moved = placed;
-        taken = money(taken + row.amount);
-        lastPaymentId = paymentId;
+      const only = rows[0];
+      const placed = await createPayment({
+        patientId: appointment.patientId,
+        patientName: appointment.patientName,
+        amount: split ? money(rows.reduce((t, r) => t + r.amount, 0)) : only.amount,
+        method: collectMethod,
+        description: !split && only.charge ? `Payment for ${only.charge.description}` : "Payment on account",
+        procedureId: !split && only.charge ? only.charge.id : null,
+        ...(split ? { allocations: rows.map((r) => ({ procedureId: r.charge ? r.charge.id : null, amount: r.amount })) } : {}),
+        date: localDate,
+        ...(branchId ? { branchId } : {}),
+      });
+      const paymentId = placed.id;
+      const taken = money(rows.reduce((t, r) => t + r.amount, 0));
 
-        // Fire-and-forget, as everywhere else that takes money: the payment is recorded either
-        // way, and a messaging outage must not look like the payment failed.
+      // Fire-and-forget, as everywhere else that takes money: the payment is recorded either
+      // way, and a messaging outage must not look like the payment failed. The automatic message
+      // speaks for one row; a split payment's receipt is sent from its card instead.
+      if (!split) {
         void sendPatientPaymentWhatsApp({
           patientId: String(appointment.patientId),
           ledgerId: paymentId,
@@ -742,22 +755,25 @@ export default function AppointmentMoneyTab({
         isAr ? `اتسجل ${taken.toLocaleString()} ج.م` : `Recorded ${taken.toLocaleString()} EGP`,
         "success"
       );
-      tellIfMovedToNextDay(moved);
-      // One print for the sitting: "all owed" can create several rows, and a receipt per row would
-      // open the print dialog that many times over. The last row's receipt is the one handed over.
-      if (lastPaymentId) {
-        const receiptSettings = await loadReceiptSettings();
-        if (receiptSettings.autoPrintAfterPayment) void printReceipt(lastPaymentId);
-      }
+      tellIfMovedToNextDay(placed);
+      const receipt: ReceiptSummary = {
+        paymentId,
+        receiptNumber: placed.receiptNumber || paymentFallbackSerial(paymentId),
+        date: placed.date || localDate,
+        amount: taken,
+        method: collectMethod,
+        lines: rows.map((r) => ({ ...(r.charge ? serviceAndTeeth(r.charge.description) : { service: "" }), amount: r.amount })),
+      };
+      setReceiptSheet({ kind: "card", receipt, fresh: true });
+      const receiptSettings = await loadReceiptSettings();
+      if (receiptSettings.autoPrintAfterPayment) void printReceipt(paymentId);
       setCollectOpen(false);
       setCollectAmount("");
       setCollectTarget("all");
     } catch (e) {
       showToast(
         e instanceof MoneyApiError
-          ? taken > 0
-            ? `${e.message} ${isAr ? `— اتسجل ${taken.toLocaleString()} ج.م قبل الخطأ` : `— ${taken.toLocaleString()} EGP was recorded before this failed`}`
-            : e.message
+          ? e.message
           : isAr
           ? "خطأ في تسجيل الدفعة"
           : "Could not record that payment",
@@ -1782,12 +1798,23 @@ export default function AppointmentMoneyTab({
         </p>
       )}
 
+      <ReceiptSheet
+        state={receiptSheet}
+        onClose={() => setReceiptSheet(null)}
+        patientId={String(patientId || "")}
+        patientName={String(appointment?.patientName || "")}
+        ar={isAr}
+        currencyLabel={isAr ? "ج.م" : "EGP"}
+        orthoOn={hasFeature(clinic, "orthoPlans")}
+      />
+
       {/* Receipts */}
       {payments.length > 0 && section !== "service" && (
         <div>
+          <div className="flex items-center gap-2">
           <button
             onClick={() => setShowReceipts((v) => !v)}
-            className="w-full flex items-center justify-between text-xs font-black text-ink-muted uppercase tracking-widest py-2"
+            className="min-w-0 flex-1 flex items-center justify-between text-xs font-black text-ink-muted uppercase tracking-widest py-2"
           >
             <span className="flex items-center gap-1.5">
               <Receipt size={14} className="text-amber-500" />
@@ -1795,6 +1822,17 @@ export default function AppointmentMoneyTab({
             </span>
             <ChevronDown size={16} className={`transition-transform ${showReceipts ? "rotate-180" : ""}`} />
           </button>
+          {receipts.length > 0 && patientId && (
+            <button
+              type="button"
+              onClick={() => setReceiptSheet({ kind: "list", receipts })}
+              className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-black text-ink transition hover:bg-surface-muted"
+            >
+              <Printer size={14} className="text-ink-muted" />
+              {isAr ? "طباعة إيصال" : "Print receipt"}
+            </button>
+          )}
+          </div>
           {showReceipts && (
             <div className="space-y-1 max-h-[300px] overflow-y-auto pr-1 animate-in slide-in-from-top-2 duration-200">
               {payments.map((p) => (
