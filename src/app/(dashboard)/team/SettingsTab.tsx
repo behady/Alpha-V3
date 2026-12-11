@@ -11,7 +11,7 @@ import { useUI } from "@/context/UIContext";
 import { settingsText } from "@/config/settingsText";
 import { askConfirm } from "@/lib/confirmBridge";
 import type { ClinicBranch } from "@/lib/clinicLocations";
-import OrthoPaySection from "./OrthoPaySection";
+import OrthoPaySection, { type OrthoDaysSetting } from "./OrthoPaySection";
 import type { OrthoPay } from "@/lib/ortho/share";
 import { btnGhost, btnDark, DAYS_AR, DAYS_EN, fieldInput, fieldLabel, money, Section, Stat, type PayDraft, type ProfileStaff, type RateRow } from "./profileKit";
 
@@ -22,6 +22,8 @@ export type OrthoPaySetting = {
   canEdit: boolean;
   /** Write the whole setting to staff.orthoPay. Resolves true when it was saved. */
   onSave: (pay: OrthoPay) => Promise<boolean>;
+  /** "Does ortho" and the ortho weekdays (staff.doesOrtho, staff.orthoDays); absent = not shown. */
+  days?: OrthoDaysSetting | null;
 };
 
 /** The settings that produce every figure on the other tabs: shifts, pay, the linked phone, access. */
@@ -427,7 +429,7 @@ export default function SettingsTab({
 
       {/* --- what this dentist earns from ortho payments (only with Ortho instalment plans on) - */}
       {dentist && orthoPay && (
-        <OrthoPaySection current={orthoPay.current} canEdit={orthoPay.canEdit} isAr={isAr} onSave={orthoPay.onSave} />
+        <OrthoPaySection current={orthoPay.current} canEdit={orthoPay.canEdit} isAr={isAr} onSave={orthoPay.onSave} days={orthoPay.days} />
       )}
 
       {/* --- which branches they may work in --------------------------------------------------- */}
