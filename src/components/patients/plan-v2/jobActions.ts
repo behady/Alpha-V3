@@ -60,6 +60,40 @@ export function actionGate(args: { saved: boolean; plan: PlanV2; optionId: strin
   return null;
 }
 
+/**
+ * Why the sheet's job buttons are OFF (null = on). An unsaved plan is no reason any more: the buttons
+ * always show, and a press saves the plan first, then runs the job (owner, 2026-12-11 — he tested on
+ * a new plan, saw no buttons and thought they were gone). A Finished plan stays off, with its reason.
+ */
+export function buttonGate(plan: PlanV2): Words | null {
+  return plan.planStatus === "finished" ? PLAN_JOB_WORDS.finished : null;
+}
+
+/** A job pressed on an unsaved plan: it runs once the save has landed. */
+export type PendingJob = { seq: number; kind: JobKind; lineIds: string[] };
+
+/**
+ * Save, then hand back the job to run — or null when the save did not happen (refused, failed), in
+ * which case nothing runs. `save` answers whether the plan was written.
+ */
+export async function saveThenQueue(job: PendingJob, save: () => Promise<boolean>): Promise<PendingJob | null> {
+  return (await save()) ? job : null;
+}
+
+/**
+ * What to do with the waiting job on this render: run it (once: `lastSeq` is the last one run), keep
+ * waiting while the save is still answering, or drop it (the plan is unsaved again, or it already ran).
+ */
+export function pendingStep(
+  job: PendingJob | null,
+  at: { saved: boolean; saving: boolean; lastSeq: number },
+): "none" | "wait" | "run" | "drop" {
+  if (!job) return "none";
+  if (job.seq <= at.lastSeq) return "drop";
+  if (at.saving) return "wait";
+  return at.saved ? "run" : "drop";
+}
+
 /** Charge / Start on this option first make it the chosen option of an Active plan (one plan write). */
 export function needsChoosing(plan: PlanV2, optionId: string): boolean {
   return plan.planStatus === "draft" || plan.chosenOptionId !== optionId;

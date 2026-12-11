@@ -239,6 +239,51 @@ export function tapTooth(s: BuilderState, tooth: number, ctx: BuilderCtx): Build
   return withOption(s, (op) => ({ ...op, lines: [...op.lines, line] }), { ft, draftId: line.id, sel: line.id, dd: { lineId: line.id, col: "tx" } });
 }
 
+/**
+ * A tooth tapped on the chart of a PHONE or TABLET sheet (narrow): it only marks the tooth (and the
+ * sheet shows only its lines, as on a laptop). No line waits and no list opens: the dentist presses
+ * "Add a treatment for 15 14" when ready (owner, 2026-12-11). A laptop keeps `tapTooth`.
+ */
+export function markTooth(s: BuilderState, tooth: number, ctx: BuilderCtx): BuilderState {
+  // The teeth list is open on a line already in the plan: the tap edits that line (as tapTooth).
+  if (s.dd && s.dd.col === "th" && s.dd.lineId !== s.draftId) {
+    const line = currentOption(s).lines.find((l) => l.id === s.dd!.lineId);
+    if (line) return toggleLineTooth(s, line.id, tooth, ctx);
+  }
+  const ft = s.ft.includes(tooth) ? s.ft.filter((t) => t !== tooth) : sortTeeth([...s.ft, tooth]);
+  // An empty line left waiting from a wider sheet goes, as "Show all" takes it.
+  const o = currentOption(s);
+  const waiting = s.draftId ? o.lines.find((l) => l.id === s.draftId && !isLiveLine(l)) || null : null;
+  const base = { ...s, ft, dd: null, sel: null, draftId: waiting ? null : s.draftId };
+  return waiting ? removeLine(base, waiting.id) : base;
+}
+
+/** Does this treatment need teeth before it can be added (per tooth)? */
+export function serviceNeedsTeeth(svc: ServiceLike): boolean {
+  return (isPricingMode(svc.pricingMode) ? svc.pricingMode : "per_tooth") === "per_tooth";
+}
+
+/**
+ * The phone's Add screen: one treatment on these teeth, added in one step at the END of the plan
+ * with the usual toast — the same price, visits and wait as picking it in the sheet (`pickService`),
+ * and a whole-mouth treatment picked with teeth marked keeps no teeth, as on a laptop. The marked
+ * teeth clear, so the next tap starts fresh. `id`: the new line's id (the screen flashes that card).
+ * A per-tooth treatment with no teeth adds nothing (the screen asks "Which teeth?" before this).
+ */
+export function addTreatment(s: BuilderState, svc: ServiceLike, teeth: readonly number[], ctx: BuilderCtx, id?: string): BuilderState {
+  const o = currentOption(s);
+  // A waiting empty line (from a wider sheet) is replaced, never left behind.
+  const waiting = s.draftId ? o.lines.find((l) => l.id === s.draftId && !isLiveLine(l)) || null : null;
+  const start = waiting ? removeLine(s, waiting.id, { draftId: null }) : s;
+  const line = blankLine({ teeth: sortTeeth(teeth.slice()), payerId: "", ...(id ? { id } : {}) });
+  const withLine = withOption(start, (op) => ({ ...op, lines: [...op.lines, line] }), { draftId: line.id, sel: line.id, dd: null, ft: teeth.slice() });
+  const picked = pickService(withLine, line.id, svc, ctx);
+  // Still waiting for teeth (the screen asks for them first; never left half-made).
+  if (picked.draftId === line.id) return removeLine({ ...picked, dd: null, draftId: null, sel: null }, line.id);
+  // Nothing stays marked or highlighted on the chart: the next tap starts fresh.
+  return { ...picked, ft: [], dd: null, sel: null };
+}
+
 /** Add or take away one tooth on a line ("mouth" = the whole mouth, clearing the teeth). */
 export function toggleLineTooth(s: BuilderState, lineId: string, tooth: number | "mouth", ctx: BuilderCtx): BuilderState {
   const line = currentOption(s).lines.find((l) => l.id === lineId);
