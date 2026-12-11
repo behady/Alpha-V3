@@ -159,19 +159,22 @@ const names = (s: BuilderState) => {
 };
 const svc = (id: string) => services.find((x) => x.id === id)!;
 
-check("tap UR6: only UR6 lines + a new line on top with the list open; chip 'Only UR6 · 2 lines' (t5)", () => {
+check("tap UR6: only UR6 lines, nothing opens; Add makes a line on UR6 with its list SHUT; chip 'Only UR6 · 2 lines' (t5, owner 2026-12-12)", () => {
   let s = initState(demoPlan());
   s = tapTooth(s, 16, ctx());
+  assert.equal(s.draftId, null, "a tap makes no line");
+  assert.equal(s.dd, null, "a tap opens no list");
+  s = addRow(s);
   const v = visibleLines(s);
   assert.ok(v.draft && v.draft.teeth.join() === "16");
   assert.deepEqual(v.lines.map((l) => l.id), ["rct", "crown"]);
-  assert.deepEqual(s.dd, { lineId: v.draft!.id, col: "tx" });
+  assert.equal(s.dd, null, "the new line's list opens only when clicked");
   assert.equal(filterChipText(s.ft.map((t) => toothLabel(t, "palmer")), v.lines.length, "en"), "Only UR6 · 2 lines");
   assert.equal(filterChipText(s.ft.map((t) => toothLabel(t, "palmer")), v.lines.length, "ar"), "UR6 بس · سطرين");
 });
 
 check("add UR7, pick a filling: the line drops to the END with 'treatment 7 of 7' (t5)", () => {
-  let s = tapTooth(initState(demoPlan()), 16, ctx());
+  let s = addRow(tapTooth(initState(demoPlan()), 16, ctx()));
   s = tapTooth(s, 17, ctx());
   assert.deepEqual(visibleLines(s).draft!.teeth, [17, 16], "chart order");
   const draftId = s.draftId!;
@@ -189,7 +192,7 @@ check("add UR7, pick a filling: the line drops to the END with 'treatment 7 of 7
 });
 
 check("tap a tooth and close without picking: a view only; tap again clears (t5)", () => {
-  let s = tapTooth(initState(demoPlan()), 46, ctx());
+  let s = addRow(tapTooth(initState(demoPlan()), 46, ctx()));
   s = closeDropdown(s, ctx());
   assert.equal(s.draftId, null);
   assert.deepEqual(visibleLines(s).lines.map((l) => l.id), ["implant", "icrown"]);
@@ -200,7 +203,7 @@ check("tap a tooth and close without picking: a view only; tap again clears (t5)
 });
 
 check("a whole-mouth treatment picked from a tooth clears the filter so the line stays in sight (t5)", () => {
-  let s = tapTooth(initState(demoPlan()), 21, ctx());
+  let s = addRow(tapTooth(initState(demoPlan()), 21, ctx()));
   s = pickService(s, s.draftId!, svc("scale"), ctx());
   assert.deepEqual(s.ft, []);
   const last = currentOption(s).lines[currentOption(s).lines.length - 1];
@@ -565,13 +568,14 @@ check("narrow: a tooth tap only MARKS it — no waiting line, no list open; tapp
   s = markTooth(markTooth(s, 16, ctx()), 14, ctx());
   assert.deepEqual(s.ft, []);
   assert.equal(currentOption(s).lines.length, before);
-  // The laptop tap still opens its waiting line (desktop unchanged).
+  // A laptop tap only marks too (owner, 2026-12-12): no line, no list.
   const wide = tapTooth(initState(demoPlan()), 16, ctx());
-  assert.ok(wide.draftId && wide.dd?.col === "tx");
+  assert.ok(!wide.draftId && wide.dd === null);
+  assert.deepEqual(wide.ft, [16]);
 });
 
 check("narrow: a waiting empty line left by a wider sheet goes on the next tap; an open teeth list still edits its line", () => {
-  let s = tapTooth(initState(demoPlan()), 26, ctx());
+  let s = addRow(tapTooth(initState(demoPlan()), 26, ctx()));
   assert.ok(s.draftId);
   s = refreshDirty(markTooth(s, 26, ctx()));
   assert.equal(s.draftId, null);
@@ -599,7 +603,7 @@ check("narrow Add screen: one treatment on the marked teeth, at the end, with th
   assert.equal(s.dd, null);
   assert.equal(s.dirty, true);
   // The same line as the laptop's tap → pick (price, visits, wait).
-  let w = tapTooth(tapTooth(initState(demoPlan()), 15, ctx()), 14, ctx());
+  let w = tapTooth(addRow(tapTooth(initState(demoPlan()), 15, ctx())), 14, ctx());
   w = pickService(w, w.draftId!, comp, ctx());
   const wl = currentOption(w).lines[currentOption(w).lines.length - 1];
   const { id: _a, ...a } = added;
@@ -627,7 +631,7 @@ check("narrow screen wiring: the chart tap marks only on a narrow sheet; Add ope
   assert.ok(b.includes("onTap={(t) => act((s) => (narrow ? markTooth(s, t, ctx) : tapTooth(s, t, ctx)))}"));
   assert.ok(b.includes('onFit={(f) => setNarrow(f === "narrow")}'));
   assert.ok(b.includes("act((s) => addTreatment(s, svc, teeth, ctx, id));"));
-  assert.ok(sheet.includes("const add = () => (narrow && onNarrowAdd ? onNarrowAdd() : act(addRow));"), "a laptop's Add still opens the waiting row");
+  assert.ok(sheet.includes("const add = () => (narrow && onNarrowAdd ? onNarrowAdd() : act(addRow));"), "a laptop's Add makes the waiting row");
   assert.ok(sheet.includes("const shut = narrow && !isDraft && openCard !== line.id;"), "cards closed on a narrow sheet only");
   assert.ok(css.includes(".narrow .shut .fields") && css.includes(".sum,\n.fold {\n  display: none;"), "summary and fold never show on wide / mid");
   assert.ok(picker.includes("serviceNeedsTeeth(s) && marked.length === 0"), "Which teeth? only when needed and none marked");

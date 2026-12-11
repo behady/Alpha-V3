@@ -208,16 +208,19 @@ function removeLine(s: BuilderState, lineId: string, extra: Partial<BuilderState
   return withOption(s, (o) => ({ ...o, lines: o.lines.filter((l) => l.id !== lineId) }), extra);
 }
 
-/** "+ Add a treatment": a new line (on the tapped teeth) waits on top with the list open. */
+/**
+ * "+ Add a treatment": a new line (on the tapped teeth) waits on top. Its treatment list stays shut
+ * until the dentist clicks it (owner, 2026-12-12: nothing opens by itself).
+ */
 export function addRow(s: BuilderState): BuilderState {
   const o = currentOption(s);
   const waiting = s.draftId ? o.lines.find((l) => l.id === s.draftId && !isLiveLine(l)) : null;
-  if (waiting) return { ...s, dd: { lineId: waiting.id, col: "tx" }, sel: waiting.id };
+  if (waiting) return { ...s, dd: null, sel: waiting.id };
   const line = blankLine({ teeth: s.ft.slice(), payerId: "" });
-  return withOption(s, (op) => ({ ...op, lines: [...op.lines, line] }), { draftId: line.id, sel: line.id, dd: { lineId: line.id, col: "tx" } });
+  return withOption(s, (op) => ({ ...op, lines: [...op.lines, line] }), { draftId: line.id, sel: line.id, dd: null });
 }
 
-/** A tooth tapped on the chart. */
+/** A tooth tapped on the chart (laptop): marks it, or retargets the empty line already waiting. */
 export function tapTooth(s: BuilderState, tooth: number, ctx: BuilderCtx): BuilderState {
   const o = currentOption(s);
   // The teeth list is open on a line already in the plan: the tap edits that line.
@@ -235,8 +238,9 @@ export function tapTooth(s: BuilderState, tooth: number, ctx: BuilderCtx): Build
     const keepMouth = draft.pricingMode === "flat" && isLiveLine(draft) && draft.teeth.length === 0;
     return updateLine({ ...s, ft, sel: draft.id }, draft.id, { teeth: keepMouth ? draft.teeth : ft }, ctx);
   }
-  const line = blankLine({ teeth: ft });
-  return withOption(s, (op) => ({ ...op, lines: [...op.lines, line] }), { ft, draftId: line.id, sel: line.id, dd: { lineId: line.id, col: "tx" } });
+  // No line waiting: the tap only marks the tooth. "Add a treatment for …" makes the line, and its
+  // list opens only when clicked (owner, 2026-12-12).
+  return { ...s, ft, dd: null, sel: null };
 }
 
 /**
