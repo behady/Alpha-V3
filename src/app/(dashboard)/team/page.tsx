@@ -54,7 +54,7 @@ import { monthsBetween } from "@/lib/insurance/billingMonth";
 import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insurance/claims";
 import { useWording } from "@/components/insurance/useWording";
 import { presetOf, rangeFor, rangeText, getFirstDay, getToday, type DateRange, type RangePreset } from "@/lib/reportHelpers";
-import { isDentistStaff } from "@/lib/staffRoles";
+import { isDentistStaff, type StaffRoleFields } from "@/lib/staffRoles";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { rowInScope } from "@/lib/branchAccess";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
@@ -62,7 +62,7 @@ import BranchSelector from "@/components/shared/BranchSelector";
 import { settingsText } from "@/config/settingsText";
 import TeamList, { type RailPerson } from "./TeamList";
 import StaffProfile, { type PayDraft, type ProfileStaff, type RateRow, type SettlementView } from "./StaffProfile";
-import { parseTab, type ProfileTab } from "./profileKit";
+import { DAYS_EN, parseTab, type ProfileTab } from "./profileKit";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { STANDARD_LIST_ID } from "@/lib/priceLists";
@@ -70,6 +70,8 @@ import { hasFeature } from "@/lib/subscriptions";
 import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { readOrthoPay, type OrthoPay } from "@/lib/ortho/share";
 import type { OrthoPaySetting } from "./SettingsTab";
+import type { OrthoDaysSetting } from "./OrthoPaySection";
+import { normalizeOrthoDays } from "@/lib/ortho/orthoDays";
 
 type StaffDoc = { id: string } & Record<string, unknown>;
 
@@ -452,12 +454,44 @@ function TeamPage() {
     },
     [selectedDoc, canSetOrthoPay, user, showToast, isAr],
   );
-  const orthoPaySetting: OrthoPaySetting | null = useMemo(
+  // --- "Does ortho" and his ortho days (staff.doesOrtho, staff.orthoDays) ---------------------
+  // Its own write of exactly these two fields, under the same gate as Ortho pay. Turning "Does
+  // ortho" off keeps the stored days, so turning it back on brings them back.
+  const saveOrthoDays = useCallback(
+    async (doesOrtho: boolean, days: number[]): Promise<boolean> => {
+      if (!selectedDoc || !canSetOrthoPay) return false;
+      const orthoDays = normalizeOrthoDays(days);
+      try {
+        await updateDoc(getClinicDoc("staff", selectedDoc.id), { doesOrtho: doesOrtho === true, orthoDays });
+        await logActivity(
+          { uid: user?.uid, name: user?.name, role: user?.role },
+          "Staff Updated",
+          `${String(selectedDoc.name ?? "")}: ${
+            doesOrtho ? `does ortho, on ${orthoDays.length ? orthoDays.map((d) => DAYS_EN[d]).join(", ") : "every working day"}` : "does not do ortho"
+          }`,
+        );
+        showToast(isAr ? "أيام التقويم اتحفظت" : "Ortho days saved", "success");
+        return true;
+      } catch {
+        showToast(isAr ? "مقدرناش نحفظ أيام التقويم" : "Could not save ortho days", "error");
+        return false;
+      }
+    },
+    [selectedDoc, canSetOrthoPay, user, showToast, isAr],
+  );
+  const orthoPaySetting: (OrthoPaySetting & { days: OrthoDaysSetting | null }) | null = useMemo(
     () =>
       orthoOn && selectedDoc
-        ? { current: readOrthoPay(selectedDoc as Record<string, unknown>), canEdit: canSetOrthoPay, onSave: saveOrthoPay }
+        ? {
+            current: readOrthoPay(selectedDoc as Record<string, unknown>),
+            canEdit: canSetOrthoPay,
+            onSave: saveOrthoPay,
+            days: isDentistStaff(selectedDoc as StaffRoleFields)
+              ? { doesOrtho: selectedDoc.doesOrtho === true, orthoDays: normalizeOrthoDays(selectedDoc.orthoDays), onSave: saveOrthoDays }
+              : null,
+          }
         : null,
-    [orthoOn, selectedDoc, canSetOrthoPay, saveOrthoPay],
+    [orthoOn, selectedDoc, canSetOrthoPay, saveOrthoPay, saveOrthoDays],
   );
 
   const saveBranchIds = useCallback(
