@@ -1372,11 +1372,21 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     [editAppointment, storedPlanItems]
   );
 
+  /**
+   * What the last autosave sent. Once a save goes through, THIS is what the form is compared with,
+   * not the visit as it opened. Comparing with the opening copy kept one edited field looking
+   * unsaved for good, and every re-render (the save itself causes one) saved it again: one edit
+   * became a write, an activity line and an owner WhatsApp every second while the pop-up stayed open.
+   */
+  const [sentFields, setSentFields] = useState<typeof autosaveFields | null>(null);
+  useEffect(() => setSentFields(null), [editAppointment]);
+
   const autosaveRef = useRef<() => Promise<void>>(async () => {});
   autosaveRef.current = async () => {
     if (!onAutosave || !editAppointment || autosaveBusy.current || holdSave) return;
     autosaveBusy.current = true;
     setAutosaveState("saving");
+    const sending = autosaveFields;
     try {
       // Never the staged treatments. Autosave fires on every settled edit and the snapshot it
       // compares against is not refreshed after a save, so a treatment riding along here went out
@@ -1387,6 +1397,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
       const sentPlanItems = planItemsOut;
       await onAutosave({ ...buildPayload(), sessionProcedures: [] });
       setStoredPlanItems((s) => storedAfterSave(s, sentPlanItems));
+      setSentFields(sending);
       setAutosaveState("saved");
     } catch (e) {
       console.error("Autosave failed:", e);
@@ -1398,7 +1409,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
 
   useEffect(() => {
     if (!autosaveOn || !savedFields || holdSave) return;
-    const verdict = autosaveVerdict(savedFields, autosaveFields, { fields: AUTOSAVE_FIELDS });
+    const verdict = autosaveVerdict(sentFields ?? savedFields, autosaveFields, { fields: AUTOSAVE_FIELDS });
     if (!verdict.save) {
       setAutosaveState((s) => (s === "pending" ? "idle" : s));
       return;
@@ -1406,7 +1417,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     setAutosaveState("pending");
     const id = setTimeout(() => void autosaveRef.current(), verdict.delayMs);
     return () => clearTimeout(id);
-  }, [autosaveOn, savedFields, autosaveFields, holdSave]);
+  }, [autosaveOn, savedFields, sentFields, autosaveFields, holdSave]);
 
   useEffect(() => {
     if (autosaveState !== "saved") return;

@@ -187,7 +187,25 @@ check("autosave: tick, it saves, then untick: the untick saves too and deletes t
   const at = modal.indexOf("autosaveRef.current = async");
   const body = modal.slice(at, at + 1600);
   assert.match(body, /const sentPlanItems = planItemsOut;/);
-  assert.match(body, /await onAutosave\([^\n]*\);\n\s*setStoredPlanItems\(\(s\) => storedAfterSave\(s, sentPlanItems\)\);\n\s*setAutosaveState\("saved"\)/);
+  assert.match(body, /await onAutosave\([^\n]*\);\n\s*setStoredPlanItems\(\(s\) => storedAfterSave\(s, sentPlanItems\)\);\n\s*setSentFields\(sending\);\n\s*setAutosaveState\("saved"\)/);
+});
+
+check("autosave: one edit is one save, not one per re-render (the 2026-12-11 owner-alert flood)", () => {
+  // The visit opened with "Checkup"; the desk changed the reason, and it saved.
+  const FIELDS = ["date", "time", "treatment"] as const;
+  const opened = { date: "2026-12-13", time: "04:00 PM", treatment: "Checkup" };
+  const form = { ...opened, treatment: "Filling" };
+  assert.equal(autosaveVerdict(opened, form, { fields: FIELDS }).save, true);
+  // Compared with the copy it opened with, the same edit still reads as unsaved forever: the loop.
+  // Compared with what was sent, nothing is left to save until the desk edits again.
+  const sent = { ...form };
+  assert.equal(autosaveVerdict(sent, form, { fields: FIELDS }).save, false);
+  assert.equal(autosaveVerdict(sent, { ...form, treatment: "Filling + polish" }, { fields: FIELDS }).save, true);
+  // The pop-up does exactly that: what it sent becomes the baseline, and a newly opened visit clears it.
+  assert.match(modal, /autosaveVerdict\(sentFields \?\? savedFields, autosaveFields,/);
+  assert.match(modal, /const sending = autosaveFields;/);
+  assert.match(modal, /useEffect\(\(\) => setSentFields\(null\), \[editAppointment\]\);/);
+  assert.match(modal, /\[autosaveOn, savedFields, sentFields, autosaveFields, holdSave\]/);
 });
 
 console.log(`\nagreed work ui: ${passed} passed`);
