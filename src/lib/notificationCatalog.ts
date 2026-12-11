@@ -297,7 +297,7 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     rolesFixed: true,
     bell: true,
     push: true,
-    whatsapp: true,
+    whatsapp: false,
     // The time was chosen on purpose; quiet hours do not hold it back.
     ignoresQuietHours: true,
     timings: [{ key: "hour", kind: "hourOfDay", en: "Morning time (notes with no time)", ar: "ميعاد الصبح (للملاحظات من غير ساعة)", fallback: 10, min: 0, max: 23 }],
@@ -313,7 +313,7 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     roles: ["Owner", "Admin"],
     bell: true,
     push: false,
-    whatsapp: true,
+    whatsapp: false,
     timings: [{ key: "hour", kind: "hourOfDay", en: "Send at", ar: "ابعت الساعة", fallback: 21, min: 0, max: 23 }],
   },
   {
@@ -750,7 +750,7 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     rolesMax: ["Owner", "Admin"],
     bell: true,
     push: true,
-    whatsapp: true,
+    whatsapp: false,
   },
   {
     id: "eveningDigest",
