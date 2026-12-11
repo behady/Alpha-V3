@@ -5,6 +5,7 @@ import { requireAdminUser } from "@/lib/apiStaffAuth";
 import { FieldValue } from "firebase-admin/firestore";
 import { isOwnerRole } from "@/lib/permissions";
 import { staffIdentityPatch } from "@/lib/server/clinicPermissions";
+import { actorOf, writeHistory } from "@/lib/server/history";
 
 export async function POST(request: Request) {
   try {
@@ -92,6 +93,24 @@ export async function POST(request: Request) {
 
     // We intentionally do NOT delete the global Auth user (adminAuth().deleteUser(uid))
     // to preserve their access to other clinics if they have any, since this is a multi-tenant system.
+
+    const permissionsHere = ((target.clinicPermissions || {}) as Record<string, unknown>)[clinicId];
+    await writeHistory({
+      clinicId,
+      kind: "change",
+      action: "delete",
+      area: "staff",
+      collection: "users",
+      docId: String(userId),
+      label: String(target.name || target.displayName || target.email || "").trim() || null,
+      by: actorOf(authCheck),
+      via: "delete-user",
+      source: "server",
+      changes: [
+        { field: "role", from: targetRole, to: null },
+        { field: "permissions", from: Array.isArray(permissionsHere) ? [...permissionsHere].sort().join(", ") : null, to: null },
+      ],
+    });
 
     return NextResponse.json({ success: true, message: "User removed from clinic" });
   } catch (error: unknown) {

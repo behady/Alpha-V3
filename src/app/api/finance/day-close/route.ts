@@ -3,6 +3,7 @@ import { requireStaffPermission, requireStaffUser } from "@/lib/apiStaffAuth";
 import { resolveUserClinicId } from "@/lib/adminClinicDb";
 import { assertBranchAllowed } from "@/lib/server/branchAccess";
 import { isOwnerRole } from "@/lib/permissions";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { cashSummary } from "@/lib/dayClose";
 import {
   closeDay,
@@ -78,7 +79,15 @@ export async function POST(request: Request) {
   const actor: DayCloseActor = { uid: authz.uid, name: authz.name, role: authz.role };
 
   if (action === "save-settings") {
-    return answer(await saveCloseDaySettings({ clinicId, actor, enabled: body.enabled, closingTime: body.closingTime }));
+    const saved = await saveCloseDaySettings({ clinicId, actor, enabled: body.enabled, closingTime: body.closingTime });
+    if (saved.ok) {
+      await writeHistory({
+        clinicId, kind: "change", action: "update", area: "day_close_settings", collection: "settings",
+        by: actorOf(authz), via: "finance/day-close:save-settings", source: "server",
+        changes: [{ field: "enabled", from: null, to: !!saved.enabled }, { field: "closingTime", from: null, to: String(saved.closingTime ?? "") || null }],
+      });
+    }
+    return answer(saved);
   }
 
   const settings = await readCloseDaySettings(clinicId);
@@ -110,8 +119,7 @@ export async function POST(request: Request) {
       case "close": {
         if (!settings.enabled) return refuse(409, "not-enabled");
         if (date > defaultDay) return refuse(400, "future-date");
-        return answer(
-          await closeDay({
+        const closed = await closeDay({
             clinicId,
             date,
             branchId,
@@ -123,11 +131,30 @@ export async function POST(request: Request) {
             expectedCash: body.expectedCash,
             branches: branch.branches,
             actor,
-          }),
-        );
+          });
+        if (closed.ok) {
+          await writeHistory({
+            clinicId, kind: "change", action: "close", area: "day_close", collection: "day_closures", label: date,
+            by: actorOf(authz), via: "finance/day-close:close", source: "server",
+            changes: [
+              { field: "expectedCash", from: null, to: closed.closure.expectedCash ?? null },
+              { field: "countedCash", from: null, to: closed.closure.countedCash ?? null },
+              { field: "difference", from: null, to: closed.closure.difference ?? null },
+            ],
+          });
+        }
+        return answer(closed);
       }
-      case "reopen":
-        return answer(await reopenDay({ clinicId, date, branchId, actor }));
+      case "reopen": {
+        const reopened = await reopenDay({ clinicId, date, branchId, actor });
+        if (reopened.ok) {
+          await writeHistory({
+            clinicId, kind: "change", action: "reopen", area: "day_close", collection: "day_closures", label: date,
+            by: actorOf(authz), via: "finance/day-close:reopen", source: "server",
+          });
+        }
+        return answer(reopened);
+      }
       default:
         return refuse(400, "bad-action");
     }

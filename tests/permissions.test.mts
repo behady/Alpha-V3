@@ -158,6 +158,9 @@ const MUST_BE_EXCLUDED = [
   // Written only by /api/call-reminders, which checks who may delete one and that each is handled
   // once. The 10-minute sweep messages staff from these rows.
   "call_reminders",
+  // The patient notebook (W10): written only by /api/patients/notebook, which signs each entry with
+  // the caller's name and role from the server. A member able to write here could sign as anyone.
+  "patient_notebook",
   "ledger",
   "ledger_audit",
   "clinical_notes",
@@ -706,6 +709,8 @@ const ALLOWED_INACTIVE = [
                                    // records. Writes nothing. A lapsed clinic keeps reading its own
                                    // history, the same as the website's reports page does.
   "message-drafts/route.ts",       // GET: drafts, read
+  "recalls/route.ts",              // GET: the Recalls list, read. Answers (/api/recalls/outcome)
+                                   // are gated like any other write.
   "records/bin/route.ts",          // GET: what is in the bin. Seeing what you lost must never
                                    // depend on the subscription; restoring it does.
   "invites/route.ts",              // GET: the clinic's existing invite links, read. The POST that
@@ -733,6 +738,7 @@ const ALLOWED_INACTIVE = [
   "admin/wapilot-config/route.ts",        // GET: the clinic's gateway settings, read
   "admin/wapilot-config/gateway/route.ts", // GET: gateway status, read
   "finance/recovery/route.ts",            // GET: the unpaid-balances list, read
+  "history/route.ts",                     // GET: the clinic's history (owner/admin), read
   "push/register-token/route.ts",         // POST, but writes only the caller's own users/ doc
                                           // (their phone's push token) — no clinic record
   "tasks/request/route.ts",        // "Ask Alpha for a change" on the Help page. GET reads this

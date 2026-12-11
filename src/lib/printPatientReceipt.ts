@@ -3,6 +3,7 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import {
   buildDentalReceiptPayloadFromLedger,
   buildPaymentReceiptPayload,
+  buildPaymentsReceiptPayload,
   downloadDentalReceiptPdf,
   statementRowsAndTotals,
   type ReceiptLedgerTransaction,
@@ -239,7 +240,7 @@ export async function printPatientReceipt(
     ...(ortho ? { ortho: orthoStatementBlock(ortho) } : {}),
   });
 
-  await downloadDentalReceiptPdf(payload, settings);
+  await downloadDentalReceiptPdf(payload, settings, patientId);
   return { ok: true };
 }
 
@@ -303,6 +304,64 @@ export async function printPaymentReceipt(
   const branchId = ctx.branchByRow.get(paymentId);
   const branch = branchId ? ctx.branches.find((b) => b.id === branchId) ?? null : null;
 
-  await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings);
+  await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings, patientId);
+  return { ok: true };
+}
+
+/**
+ * ONE receipt for several payments ticked together (the «طباعة إيصال» pop-up on the Finance tab).
+ * One id is the single receipt above, unchanged. Like it, this reads the account fresh. Print
+ * only: nothing is written and no receipt number is minted (see buildPaymentsReceiptPayload).
+ */
+export async function printPaymentsReceipt(
+  patientId: string,
+  paymentIds: readonly string[],
+  options?: {
+    fallbackName?: string;
+    language?: "en" | "ar";
+    orthoOn?: boolean;
+  }
+): Promise<PrintReceiptResult> {
+  if (paymentIds.length === 1) return printPaymentReceipt(patientId, paymentIds[0], options);
+  const language = options?.language ?? "en";
+
+  const [ctx, settings] = await Promise.all([
+    loadReceiptContext(patientId, options?.fallbackName, language),
+    loadReceiptSettings(),
+  ]);
+
+  if (!ctx.patientExists) return notFound(language);
+
+  // The ortho aside only when none of the payments is an ortho payment; never the ortho lines.
+  const anyOrtho = paymentIds.some((id) => ctx.orthoRows.some((r) => r.id === id));
+  const aside = !anyOrtho ? orthoAsideLines(await loadOrthoSummary(patientId, ctx.orthoRows, options?.orthoOn)) : null;
+
+  const payload = buildPaymentsReceiptPayload({
+    ...ctx.clinic,
+    ...ctx.patient,
+    patientId,
+    paymentIds,
+    transactions: ctx.rows,
+    language: settings.language,
+    ...(aside ? { orthoAside: aside } : {}),
+  });
+
+  if (!payload) {
+    return {
+      ok: false,
+      reason: "payment_not_found",
+      message:
+        language === "ar"
+          ? "لم يتم العثور على إحدى هذه الدفعات في حساب المريض."
+          : "One of those payments is not on the patient's account.",
+    };
+  }
+
+  // The branch prints only when every payment was taken at the same one.
+  const branchIds = paymentIds.map((id) => ctx.branchByRow.get(id) ?? "");
+  const sameBranch = branchIds[0] && branchIds.every((b) => b === branchIds[0]) ? branchIds[0] : "";
+  const branch = sameBranch ? ctx.branches.find((b) => b.id === sameBranch) ?? null : null;
+
+  await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings, patientId);
   return { ok: true };
 }

@@ -1,4 +1,6 @@
 "use client";
+import { useHistoryOpen } from "@/lib/useHistoryOpen";
+import { signalLater } from "@/lib/historySignalLater";
 import { patientAvatarPath, patientMediaPath } from "@/lib/storagePaths";
 import { patientHeaderTotals } from "@/lib/patientLedgerBalance";
 
@@ -223,6 +225,7 @@ export default function PatientProfile() {
   // FIX: Decode the URI component to handle Arabic names correctly when used as document IDs
   const rawId = (params?.id as string) || "";
   const id = rawId ? decodeURIComponent(rawId) : "";
+  useHistoryOpen("patient_file", id);
 
   const [patient, setPatient] = useState<any>(null);
   const [balance, setBalance] = useState<number>(0);
@@ -918,6 +921,7 @@ export default function PatientProfile() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      signalLater({ kind: "export", action: "prescription", patientId: String(params.id || "") || null });
       a.download = `Prescription-${String(record.id).slice(0, 8)}.pdf`;
       document.body.appendChild(a);
       a.click();
@@ -1245,6 +1249,12 @@ export default function PatientProfile() {
                       {canViewOrtho && (
                         <button onClick={() => { setMoreOpen(false); router.push(`/ortho/${id}`); }} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-start text-sm font-semibold text-ink hover:bg-surface-subtle">
                           <Activity size={15} /> {language === 'ar' ? 'تقويم' : 'Ortho'}
+                        </button>
+                      )}
+                      {/* The clinic's history of this patient: owner, admins and the platform only (the server checks too). */}
+                      {isAdmin && (
+                        <button onClick={() => { setMoreOpen(false); router.push(`/settings/activity?patient=${encodeURIComponent(id)}`); }} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-start text-sm font-semibold text-ink hover:bg-surface-subtle">
+                          <History size={15} /> {language === 'ar' ? 'السجل' : 'History'}
                         </button>
                       )}
                       <button onClick={() => { setMoreOpen(false); void handleSendGoogleReview(); }} disabled={sendingReviewRequest} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-start text-sm font-semibold text-ink hover:bg-surface-subtle disabled:opacity-50">

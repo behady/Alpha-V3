@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
+import { writeHistory } from "@/lib/server/history";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { clinicNow } from "@/lib/publicBooking";
@@ -86,6 +87,11 @@ async function runForClinic(clinicId: string): Promise<{ results: Result[] }> {
         metaTemplate: { kind: "checkin", params: [treatment, clinicName] },
       });
       await d.ref.set({ checkinSentAt: FieldValue.serverTimestamp() }, { merge: true });
+      await writeHistory({
+        clinicId, kind: "change", action: "send", area: "checkin_message", collection: "appointments", docId: d.id,
+        patientId, patientName, by: { uid: "system:checkin", name: "checkin", role: "system" },
+        via: "automation/checkin", source: "server",
+      });
       done.add(patientId);
       results.push({ appointmentId: d.id, status: delivery.mode === "auto" ? "sent" : "queued" });
     } catch (e) {

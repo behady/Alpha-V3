@@ -9,6 +9,7 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import CallRow from "@/components/calls/CallRow";
 import CallBookingHost from "@/components/calls/CallBookingHost";
 import CallReminderDialog from "@/components/calls/CallReminderDialog";
+import RecallsTab from "@/components/calls/RecallsTab";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -37,12 +38,15 @@ import { callReminderErrorText, deleteCallReminder } from "@/lib/callRemindersAp
  * 2026-11-11; that address forwards here so links already sent keep working.
  */
 
-type Tab = "today" | "late" | "upcoming" | "done";
+type Tab = "today" | "late" | "upcoming" | "done" | "recalls";
 const TABS: { id: Tab; ar: string; en: string }[] = [
   { id: "today", ar: "النهارده", en: "Today" },
   { id: "upcoming", ar: "الجاية", en: "Upcoming" },
   { id: "late", ar: "متأخرة", en: "Late" },
   { id: "done", ar: "اتعملت", en: "Done" },
+  // The patients to phone back (Part 3). On a phone it takes its own full-width line under the
+  // four, so those keep their size; from md up it is one more tab in the row.
+  { id: "recalls", ar: "المتابعات", en: "Recalls" },
 ];
 const STATUS_WORDS: Record<CallReminder["status"], [string, string]> = {
   open: ["Planned", "مستنية"],
@@ -126,7 +130,7 @@ function NotesPageInner() {
   }, [tab, open, handled, who, kindFilter, search, from, to, isAdmin, meUid]);
 
   const counts = useMemo(() => {
-    const c: Record<Tab, number> = { today: 0, late: 0, upcoming: 0, done: 0 };
+    const c: Record<Tab, number> = { today: 0, late: 0, upcoming: 0, done: 0, recalls: 0 };
     for (const r of open) c[callsTab(r, Date.now(), today)] += 1;
     return c;
   }, [open, today]);
@@ -155,14 +159,19 @@ function NotesPageInner() {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`whitespace-nowrap rounded-xl px-1 py-2 text-[13px] font-bold transition-colors md:shrink-0 md:px-4 md:text-sm ${tab === t.id ? "bg-ink text-white" : "text-ink-muted hover:text-ink"}`}
+            className={`whitespace-nowrap rounded-xl px-1 py-2 text-[13px] font-bold transition-colors md:shrink-0 md:px-4 md:text-sm ${t.id === "recalls" ? "col-span-4" : ""} ${tab === t.id ? "bg-ink text-white" : "text-ink-muted hover:text-ink"}`}
           >
             {isAr ? t.ar : t.en}
-            {t.id !== "done" && counts[t.id] > 0 && <span className="ms-1 font-figure text-[11px] opacity-80 md:ms-1.5 md:text-sm md:opacity-100">{counts[t.id]}</span>}
+            {t.id !== "done" && t.id !== "recalls" && counts[t.id] > 0 && <span className="ms-1 font-figure text-[11px] opacity-80 md:ms-1.5 md:text-sm md:opacity-100">{counts[t.id]}</span>}
           </button>
         ))}
       </div>
 
+      {tab === "recalls" ? (
+        // Its own list, read from the server only while this tab is open.
+        <RecallsTab />
+      ) : (
+      <>
       {/* Phone: search on its own line, then person and type side by side, then the dates. */}
       <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={isAr ? "دوّر باسم المريض" : "Search patient"} className={`${FIELD} col-span-2 min-w-0 md:min-w-[14rem] md:flex-1`} />
@@ -237,6 +246,8 @@ function NotesPageInner() {
           </ul>
         )}
       </section>
+      </>
+      )}
 
       <CallBookingHost reminder={booking} onClose={() => setBooking(null)} />
       {editing && (

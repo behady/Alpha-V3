@@ -84,6 +84,12 @@ jobs:
         run: npm run --silent test:phone-lookup
       - name: Patient phone index is written by every save path
         run: npm run --silent test:phone-write-paths
+      - name: Patient lookup lists are never capped (search finds every patient)
+        run: npm run --silent test:patient-list-cap
+      - name: Patient search folds Arabic letter forms and Arabic digits
+        run: npm run --silent test:patient-search-match
+      - name: Print receipt button picks the payments the list shows, newest first
+        run: npm run --silent test:receipt-pick
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
       - name: Patient broadcasts
@@ -94,6 +100,10 @@ jobs:
         run: npm run --silent test:attendance-sheet
       - name: Recycle bin boundaries
         run: npm run --silent test:recyclebin
+      - name: Clinic history rows and their sentences (only changes, no secrets, Cairo day, EN + AR)
+        run: npm run --silent test:history && npm run --silent test:history-text
+      - name: Clinic history watcher (server writes skipped, merge window, repeats, noise) and its parity with part 1's builder
+        run: npm run --silent test:history-watch && npm run --silent test:history-watch-parity
       - name: Clinic expiry gate
         run: npm run --silent test:clinicstatus
       # Paid-daily dentists: the day's share, and that no ledger writer forgets to keep it in step.
@@ -134,6 +144,14 @@ jobs:
         run: npm run --silent test:plan-progress
       - name: Plan tab job buttons and the link-ask (part 8; money only through the procedures and ledger routes)
         run: npm run --silent test:plan-actions-ui
+      - name: Agreed plan work in bookings (part 9; booked is read from live appointments, never charged)
+        run: npm run --silent test:plan-booking
+      - name: Booking pop-up agreed work (part 9; old payloads unchanged, no money from the agreed-work path)
+        run: npm run --silent test:agreed-work-ui
+      - name: Clinical notes coming-up plan visits, search and filters (part 9; view-only, old order unchanged)
+        run: npm run --silent test:notes-filters
+      - name: Patient notebook in the Notes tab (W10; labels, newest first, who may hide, old notes still shown, goes with the patient to the bin)
+        run: npm run --silent test:notebook-ui
       - name: Clinic scoping on money writes
         run: npm run --silent test:clinicscope
       - name: Misplaced record detection
@@ -182,6 +200,12 @@ jobs:
         run: npm run --silent test:past-day-lock
       - name: Close the day (rules, moved rows, owner edits)
         run: npm run --silent test:day-close
+      - name: Bot switch per chat (a hand-switched Off stays off, old pauses keep the 12-hour lapse)
+        run: npm run --silent test:bot-switch
+      - name: Recalls work-list (four groups, branch view, call answers hide and come back)
+        run: npm run --silent test:recall-list
+      - name: Lab case rules (one set for the browser and the server; moves, first dates, dentist fields, photo paths)
+        run: npm run --silent test:lab-rules
       - name: Money on account offered to treatments
         run: npm run --silent test:credit-suggestions
       - name: Finance Excel report and payment method words
@@ -229,6 +253,10 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-clinical-route"
       - name: Close the day route (close, reopen, writers respect a closed day, real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:day-close-route"
+      - name: Bot switch route (staff only, own clinic, Off stays off, On hands back, real handler on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:bot-switch-route"
+      - name: Recalls routes (list per group, money only with finance, branch view, answers counted and server-written, real handlers on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:recalls-route"
       - name: Teeth on an insurance approval's treatment reach the approval and the monthly sheet
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:approval-teeth-route"
       - name: Per-service done dates on an insurance approval (finish month, sent lock, delete a service)
@@ -245,10 +273,16 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:lab-autofit-route"
       - name: Lab desk alerts are sent once, only for a case in that state, only with access.lab (W9)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:raise-lab-desk-route"
+      - name: Lab case route - every desk lab action, moves re-checked, Dentist limits, photo paths, codes and remakes (Part 4, real handler)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:lab-cases-route"
+      - name: Clinic history (approval status row, permissions row, signals, owner/admin-only reading)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:history-routes"
       - name: Plan jobs are charged once, only by Start or Charge; old notes unchanged (part 8, real handler)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-charge-route"
       - name: Plan jobs after review - chosen option, dentist, real-charge links, one Cancel, shares, Continue, Close the day (real handlers)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-jobs-route"
+      - name: Patient notebook - signed entries through the server, hide by writer or Owner/Admin (W10, real handler)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:notebook-route"
 
   build:
     name: Production build

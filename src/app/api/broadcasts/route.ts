@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { reportServerError } from "@/lib/server/reportError";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import {
   BroadcastError,
@@ -65,12 +66,22 @@ export async function POST(request: Request) {
           versions: cleanVersions(body.versions),
           dailyLimit: Number(body.dailyLimit) || 0,
         });
+        // Who and how many, never the list of people.
+        await writeHistory({
+          clinicId, kind: "change", action: "create", area: "broadcast", collection: "broadcasts", docId: broadcast.id,
+          label: broadcast.name || null, by: actorOf(authz), via: "broadcasts:create", source: "server",
+          changes: [{ field: "recipients", from: null, to: broadcast.total }],
+        });
         return NextResponse.json({ ok: true, broadcast });
       }
       case "pause":
       case "resume":
       case "cancel": {
         const broadcast = await steerBroadcast(clinicId, String(body.id || ""), body.action);
+        await writeHistory({
+          clinicId, kind: "change", action: body.action, area: "broadcast", collection: "broadcasts", docId: broadcast.id,
+          label: broadcast.name || null, by: actorOf(authz), via: `broadcasts:${body.action}`, source: "server",
+        });
         return NextResponse.json({ ok: true, broadcast });
       }
       case "test": {

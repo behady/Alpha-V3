@@ -17,6 +17,7 @@ import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/li
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { buildManualEntryRow } from "@/lib/ledgerWrite";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
+import { addHistoryToBatch } from "@/lib/server/history";
 import { placeNewRow, readCloseDaySettings } from "@/lib/dayCloseServer";
 import { logActivityServer } from "@/lib/server/systemLog";
 import {
@@ -936,13 +937,35 @@ async function recordPatientUse(args: { clinicId: string; actor: Actor; body: Bo
  * server's own clock. A failure here is reported and swallowed: the action itself has already
  * been saved, and telling the person "nothing was changed" would be a lie.
  */
-async function recordEvents(clinicId: string, actor: Actor, drafts: StockEventDraft[]): Promise<void> {
+async function recordEvents(clinicId: string, actor: Actor, drafts: StockEventDraft[], action = ""): Promise<void> {
   if (!drafts.length) return;
   const now = Date.now();
   const date = todayKey();
   const coll = adminClinicCollection(clinicId, "stock_events");
   for (let start = 0; start < drafts.length; start += 400) {
     const batch = adminDb().batch();
+    // The clinic's history: one row for the whole action, with the item quantities it moved.
+    if (start === 0) {
+      const first = drafts[0];
+      addHistoryToBatch(batch, {
+        clinicId,
+        kind: "change",
+        action: /deleted|removed|write-off/.test(first.type) ? "delete" : /added|setup|delivery/.test(first.type) ? "create" : "update",
+        area: "stock",
+        collection: "stock_events",
+        patientName: first.patientName ?? null,
+        // The item's stored name and drawer code; several lines are counted by the sentence.
+        label: drafts.length === 1 ? [first.itemEn || first.itemAr, first.drawerCode].filter(Boolean).join(" · ") || null : null,
+        by: actor,
+        via: `stock:${action || first.type}`,
+        source: "server",
+        changes: drafts.slice(0, 40).map((d) => ({
+          field: [d.itemEn || d.itemAr, d.drawerCode].filter(Boolean).join(" · ") || "stock",
+          from: d.qtyBefore ?? null,
+          to: d.qtyAfter ?? d.qty ?? d.toDrawerCode ?? d.text ?? null,
+        })),
+      });
+    }
     drafts.slice(start, start + 400).forEach((draft, k) => {
       const doc: Body = { atMs: now, seq: start + k, at: FieldValue.serverTimestamp(), date, byUid: actor.uid, byName: actor.name, byRole: actor.role };
       // Firestore refuses `undefined`; an absent field is simply left out.
@@ -1225,7 +1248,7 @@ export async function POST(request: Request) {
       let result: Body = {};
       try {
         result = (await response.clone().json()) as Body;
-        if (result.snapshot) await recordEvents(clinicId, actor, deriveEvents(action, body, before, result.snapshot as StockSnapshot, result));
+        if (result.snapshot) await recordEvents(clinicId, actor, deriveEvents(action, body, before, result.snapshot as StockSnapshot, result), action);
       } catch (e) {
         reportServerError("stock history failed", e, { action });
       }

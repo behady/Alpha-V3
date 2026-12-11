@@ -1,5 +1,7 @@
 "use client";
 
+import { useHistoryOpen } from "@/lib/useHistoryOpen";
+import { signalLater } from "@/lib/historySignalLater";
 import { useState, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -81,6 +83,7 @@ function PrescriptionStudio() {
   const params = useParams();
   const router = useRouter();
   const id = (params?.id as string) || "";
+  useHistoryOpen("prescription", id);
   const { showToast } = useUI();
   const { user } = useAuth();
   const { clinic, clinicId } = useClinic();
@@ -298,6 +301,7 @@ function PrescriptionStudio() {
       showToast(t("rxNeedDrugPrint"), "error");
       return;
     }
+    signalLater({ kind: "print", action: "prescription", patientId: String(params.id || "") || null });
     setIsPrinting(true);
     setTimeout(() => {
       window.print();

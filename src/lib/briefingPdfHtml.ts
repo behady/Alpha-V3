@@ -1,3 +1,4 @@
+import { signalLater } from "@/lib/historySignalLater";
 import type { Briefing } from "@/lib/automation/briefing/types";
 
 /**
@@ -937,6 +938,7 @@ export function buildBriefingSrcDoc(payload: BriefingPdfPayload): string {
  * what keeps a table of figures crisp and selectable in the saved PDF.
  */
 export function printBriefing(payload: BriefingPdfPayload): void {
+  signalLater({ kind: "print", action: "briefing" });
   const srcDoc = buildBriefingSrcDoc(payload);
 
   const iframe = document.createElement("iframe");

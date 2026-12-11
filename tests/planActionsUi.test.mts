@@ -24,6 +24,7 @@ import {
   optionSwitchBlocked,
   refusalWords,
   stepsFor,
+  withTodaysBooking,
   type BillRow,
 } from "../src/components/patients/plan-v2/jobActions";
 import { chooseOption, initState } from "../src/components/patients/plan-v2/builderState";
@@ -376,6 +377,55 @@ check("Close the day: Bill takes payments through the same door and says once wh
   assert.ok(b.includes("if (placed.movedFromClosedDay) moved = placed;"));
   assert.ok(b.includes("tellIfMovedToNextDay(moved);"));
   assert.ok(b.includes("const placed = await createPayment({"));
+});
+
+/* ------------------------------------------------------------------ 4. part 9: booked visits, Start on the booked day */
+
+const TODAY = "2026-12-10";
+const bookedMap = new Map([
+  ["planned:1", { appointmentId: "appt-today", date: TODAY }],
+  ["charged:1", { appointmentId: "appt-today", date: TODAY }],
+  ["multi:2", { appointmentId: "appt-today", date: TODAY }],
+]);
+
+check("Start passes the appointment only when that job's visit is booked TODAY (create and continue)", () => {
+  const steps = withTodaysBooking(stepsFor("start", lines, prog, P.dentistId), bookedMap, TODAY);
+  const create = steps.find((s) => s.lineId === "planned") as { op: string; appointmentId?: string };
+  const cont = steps.find((s) => s.lineId === "multi") as { op: string; appointmentId?: string; visit: number };
+  assert.equal(create.op, "create");
+  assert.equal(create.appointmentId, "appt-today");
+  assert.equal(cont.op, "continue");
+  assert.equal(cont.appointmentId, "appt-today");
+  // Booked another day: Start works exactly as in part 8 (no appointment).
+  const later = new Map([["planned:1", { appointmentId: "appt-later", date: "2026-12-14" }]]);
+  const plain = withTodaysBooking(stepsFor("start", lines, prog, P.dentistId), later, TODAY);
+  assert.deepEqual(plain, stepsFor("start", lines, prog, P.dentistId));
+  assert.ok(plain.every((s) => !("appointmentId" in s)), "never an undefined appointmentId key");
+  // Charge never takes one: only Start lands on today's visit.
+  assert.deepEqual(withTodaysBooking(stepsFor("charge", lines, prog, P.dentistId), bookedMap, TODAY), stepsFor("charge", lines, prog, P.dentistId));
+});
+
+check("Review Focus 3: a job charged earlier, booked today, Start → its note stays on its own visit and date, no second charge", () => {
+  const steps = withTodaysBooking(stepsFor("start", lines, prog, P.dentistId), bookedMap, TODAY);
+  const charged = steps.filter((s) => s.lineId === "charged");
+  assert.deepEqual(charged.map((s) => s.op), ["status"], "a status move, never a create");
+  assert.ok(!("appointmentId" in charged[0]), "the charged note is not moved (that would re-date its charge)");
+});
+
+check("Plan tab: booked visits read from live appointments; the sheet shows 'Booked · day'; Start sends the appointment", () => {
+  const b = src("src/components/patients/plan-v2/PlanBuilder.tsx");
+  const sheet = src("src/components/patients/plan-v2/PlanSheet.tsx");
+  const money = src("src/lib/moneyApi.ts");
+  assert.ok(b.includes('query(getClinicCollection("appointments"), where("patientId", "==", patientId))'));
+  assert.ok(b.includes("liveBookings(appts, { today: clinicToday() })"));
+  assert.ok(b.includes("withTodaysBooking(stepsFor(kind, lines, progress, st.plan.dentistId), booked, clinicToday())"));
+  assert.ok(b.includes("...(step.appointmentId ? { appointmentId: step.appointmentId } : {})"));
+  assert.ok(b.includes("continuePlanJob(step.fromNoteId, jobRef(step.lineId, step.visit), step.appointmentId)"));
+  assert.ok(sheet.includes("bookedWords(bk.date, lang)"));
+  assert.ok(money.includes("...(args.appointmentId ? { appointmentId: args.appointmentId } : {}),"));
+  assert.ok(money.includes("...(targetAppointmentId ? { targetAppointmentId } : {}),"));
+  // Nothing is written to an appointment from the Plan tab.
+  assert.ok(!/updateDoc\(getClinicDoc\("appointments"/.test(b) && !/addDoc\(getClinicCollection\("appointments"/.test(b));
 });
 
 console.log(`plan actions ui: ${passed} passed`);

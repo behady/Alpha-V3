@@ -1,5 +1,6 @@
 "use client";
 
+import { signalLater } from "@/lib/historySignalLater";
 import Link from "next/link";
 import { deleteRecord, RecycleBinError } from "@/lib/recycleBinApi";
 import { useState, useEffect, useMemo } from "react";
@@ -1006,6 +1007,7 @@ export default function AttendancePage() {
           foot: [['', '', '', '', 'TOTAL PAYROLL:', `${Math.floor(grandTotal).toLocaleString()} EGP`]],
           footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' }
       });
+      signalLater({ kind: "export", action: "payroll", label: `Payroll ${startDate} to ${endDate}` });
       doc.save(`Alpha_Payroll_${startDate}_to_${endDate}.pdf`);
       showToast("Payroll Invoice Downloaded!", "success");
   };
@@ -1114,6 +1116,7 @@ export default function AttendancePage() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           a.href = url;
+          signalLater({ kind: "export", action: "payroll", label: `Commission ${startDate} to ${endDate}` });
           a.download = `Commission_Details_${startDate}_to_${endDate}.pdf`;
           document.body.appendChild(a);
           a.click();

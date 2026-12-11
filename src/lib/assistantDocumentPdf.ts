@@ -1,4 +1,5 @@
 // src/lib/assistantDocumentPdf.ts
+import { signalLater } from "@/lib/historySignalLater";
 import { modelTextToHtml } from "./modelTextHtml";
 
 /**
@@ -24,6 +25,7 @@ export function printAssistantDocument(opts: {
   ar?: boolean;
   clinicName?: string;
 }): void {
+  signalLater({ kind: "print", action: "assistant_document", label: String(opts.title || "").slice(0, 120) || null });
   if (typeof document === "undefined") return;
 
   const ar = opts.ar === true;

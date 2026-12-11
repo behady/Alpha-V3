@@ -145,7 +145,7 @@ export default function PrescriptionPrintFinderModal({
 
       const payload = buildPrescriptionPayloadFromRecord(record, patient, clinicInfo);
       const blob = await prescriptionPayloadToPdfBlob(payload);
-      openPrescriptionPdf(blob, `Prescription-${record.id.slice(0, 8)}.pdf`);
+      openPrescriptionPdf(blob, `Prescription-${record.id.slice(0, 8)}.pdf`, patientId);
       showToast(txt.opening, "success");
     } catch (e) {
       console.error(e);

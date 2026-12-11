@@ -30,6 +30,7 @@ import { assertBranchAllowed } from "@/lib/server/branchAccess";
 import { buildManualEntryRow } from "@/lib/ledgerWrite";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
 import { logActivityServer } from "@/lib/server/systemLog";
+import { addHistoryToBatch } from "@/lib/server/history";
 import { isSettlementKind, SETTLEMENTS_COLLECTION } from "@/lib/staffSettlement";
 import { restampStaffSettlements } from "@/lib/server/staffSettlementSync";
 import { setNewSettlement } from "@/lib/server/staffSettlementWrite";
@@ -181,6 +182,14 @@ async function create(args: { clinicId: string; actor: Actor; body: Record<strin
       ...moved,
     });
     if (ledgerRef && row) tx.set(ledgerRef, { ...row, ...moved, createdAt: FieldValue.serverTimestamp() });
+    // A payout's money row is recorded by the ledger audit; a deduction has none, so it is here.
+    if (!ledgerRef) {
+      addHistoryToBatch(tx, {
+        clinicId, kind: "change", action: "create", area: "settlement", collection: SETTLEMENTS_COLLECTION,
+        docId: settlementRef.id, label: staffName, by: actor, via: "staff/settlements:create", source: "server",
+        after: { kind, amount, date, note },
+      });
+    }
   });
 
   if (ledgerRef && row) {
@@ -244,6 +253,12 @@ async function update(args: { clinicId: string; actor: Actor; body: Record<strin
       if (patch.method !== undefined) rowPatch.method = patch.method;
       tx.update(ledgerRef, rowPatch);
       ledgerAfter = { ...ledgerBefore, ...rowPatch };
+    } else {
+      addHistoryToBatch(tx, {
+        clinicId, kind: "change", action: "update", area: "settlement", collection: SETTLEMENTS_COLLECTION,
+        docId: id, label: String(before.staffName || "") || null, by: actor, via: "staff/settlements:update", source: "server",
+        before, after: patch,
+      });
     }
     return { staffId: String(before.staffId || ""), staffName: String(before.staffName || ""), ledgerId, ledgerBefore, ledgerAfter };
   });
@@ -283,6 +298,12 @@ async function remove(args: { clinicId: string; actor: Actor; body: Record<strin
     if (ledgerRef && ledgerSnap?.exists) {
       ledgerBefore = ledgerSnap.data() || {};
       tx.delete(ledgerRef);
+    } else {
+      addHistoryToBatch(tx, {
+        clinicId, kind: "change", action: "delete", area: "settlement", collection: SETTLEMENTS_COLLECTION,
+        docId: id, label: String(before.staffName || "") || null, by: actor, via: "staff/settlements:delete", source: "server",
+        before: { kind: before.kind ?? null, amount: before.amount ?? null, date: before.date ?? null, note: before.note ?? null }, after: null,
+      });
     }
     return { staffId: String(before.staffId || ""), staffName: String(before.staffName || ""), amount: Number(before.amount) || 0, ledgerId, ledgerBefore };
   });

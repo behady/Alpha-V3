@@ -107,9 +107,12 @@ import {
   refusalWords,
   say,
   stepsFor,
+  withTodaysBooking,
   type BillRow,
   type JobKind,
 } from "./jobActions";
+import { liveBookings, type ApptLite } from "@/lib/planBooking";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 
 export type V2Doc = { id: string; data: Record<string, unknown> };
 
@@ -124,6 +127,11 @@ const NEW_ID = "__new__";
 function createdMs(d: Record<string, unknown>): number {
   const c = d.createdAt as { toMillis?: () => number } | undefined;
   return typeof c?.toMillis === "function" ? c.toMillis() : 0;
+}
+
+/** Today in the clinic's timezone: whether a booked visit is today's (part 9). */
+function clinicToday(): string {
+  return ymdInTimeZone(clinicTimeZone());
 }
 
 /** Today on this device, as the visit's money tab dates a payment. */
@@ -193,6 +201,8 @@ export default function PlanBuilder({
   const [planNotes, setPlanNotes] = useState<Array<ClinicalNoteLite & { procedure?: string }>>([]);
   const [ledger, setLedger] = useState<Array<LedgerLite & { date?: string; description?: string }>>([]);
   const [jobBusy, setJobBusy] = useState(false);
+  /** The patient's appointments, for "Booked · day" and Start on the booked day (part 9). Read only. */
+  const [appts, setAppts] = useState<ApptLite[]>([]);
   const [bill, setBill] = useState<BillRow[] | null>(null);
   // Hidden when not allowed: the same permissions the procedures and ledger routes check.
   const can = (p: string) => isAdmin || listHoldsPermission(user?.permissions, p);
@@ -237,6 +247,18 @@ export default function PlanBuilder({
       },
     );
   }, [patientId]);
+
+  // Which plan jobs are booked: read from the patient's live appointments (nothing is written).
+  useEffect(() => {
+    if (!patientId) return;
+    const q = query(getClinicCollection("appointments"), where("patientId", "==", patientId));
+    return onSnapshot(
+      q,
+      (snap) => setAppts(snap.docs.map((d) => ({ id: d.id, date: d.data().date, status: d.data().status, planItems: d.data().planItems }))),
+      () => setAppts([]),
+    );
+  }, [patientId]);
+  const booked = useMemo(() => liveBookings(appts, { today: clinicToday() }), [appts]);
 
   // The patient's charges and payments, for Bill and "Paid" — only for someone who may take money.
   useEffect(() => {
@@ -576,7 +598,8 @@ export default function PlanBuilder({
       if (rows.length) setBill(rows);
       return;
     }
-    const steps = stepsFor(kind, lines, progress, st.plan.dentistId);
+    // Start on the day a visit is booked puts its note on that appointment (part 9).
+    const steps = withTodaysBooking(stepsFor(kind, lines, progress, st.plan.dentistId), booked, clinicToday());
     if (!steps.length) return;
     if (kind === "cancel") {
       const names = lines.filter((l) => steps.some((s) => s.lineId === l.id && s.op !== "refuse")).map((l) => lineName(l, ctx));
@@ -606,7 +629,13 @@ export default function PlanBuilder({
         if (step.op === "create") {
           let r: Awaited<ReturnType<typeof chargePlanJob>> | null = null;
           try {
-            r = await chargePlanJob({ patientId, plan: jobRef(step.lineId), status: step.status, date: localToday() });
+            r = await chargePlanJob({
+              patientId,
+              plan: jobRef(step.lineId),
+              status: step.status,
+              date: localToday(),
+              ...(step.appointmentId ? { appointmentId: step.appointmentId } : {}),
+            });
           } catch (e) {
             // Charged already from another note (a treatment saved by hand, then linked): no charge.
             if (!(e instanceof MoneyApiError && e.reason === "alreadyCharged")) throw e;
@@ -621,7 +650,7 @@ export default function PlanBuilder({
         } else if (step.op === "status") {
           await setPlanJobStatus(step.noteId, step.status);
         } else if (step.op === "continue") {
-          await continuePlanJob(step.fromNoteId, jobRef(step.lineId, step.visit));
+          await continuePlanJob(step.fromNoteId, jobRef(step.lineId, step.visit), step.appointmentId);
         } else if (step.op === "cancelJob") {
           // One server action: checks every note first, then deletes and marks that one line.
           const done = await cancelPlanJob({ patientId, plan: { planId: savedId, optionId: option.id, lineId: step.lineId } });
@@ -696,6 +725,7 @@ export default function PlanBuilder({
     orphans,
     orphanWords: say(ORPHAN_WORDS, lang),
     planDentistId: st.plan.dentistId,
+    booked,
   };
 
   const { draft } = visibleLines(st);
@@ -713,7 +743,7 @@ export default function PlanBuilder({
   const savedTip = saved ? undefined : ar ? "احفظ الأول" : "Save first";
   // Built when the button is pressed, from the option on screen.
   const viewed = () => printCopy(st.plan, option.id, services, openDoc?.data.status);
-  const btn = "flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-[13px] font-bold text-ink-body transition-colors hover:bg-surface-subtle disabled:opacity-40";
+  const btn = "flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-[13px] font-bold text-ink-body transition-colors hover:bg-surface-subtle disabled:opacity-40 sm:px-3.5";
 
   return (
     <div className="space-y-4" dir={isRTL ? "rtl" : "ltr"}>
@@ -732,14 +762,15 @@ export default function PlanBuilder({
         lang={lang}
       />
 
-      {/* The open plan: name, status, the plan's dentist, and the plan's buttons. */}
+      {/* The open plan: name, status, the plan's dentist, and the plan's buttons. On a phone: the
+          name on its own line, status + dentist on one, the output buttons on one, then Save. */}
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
         <input
           value={st.plan.title}
           onChange={(e) => act((s) => setPlan(s, { title: e.target.value }))}
           placeholder={ar ? "اسم الخطة (مثلاً: زرعة للسنة الناقصة)" : "Plan name (e.g. Implant for the missing tooth)"}
           aria-label={ar ? "اسم الخطة" : "Plan name"}
-          className="min-w-[220px] flex-1 border-b-[1.5px] border-dashed border-line-strong bg-transparent px-1 py-1 text-[17px] font-black text-ink outline-none placeholder:text-ink-faint focus:border-ink-slab"
+          className="min-w-0 flex-1 basis-full border-b-[1.5px] sm:min-w-[220px] sm:basis-auto border-dashed border-line-strong bg-transparent px-1 py-1 text-[17px] font-black text-ink outline-none placeholder:text-ink-faint focus:border-ink-slab"
         />
         <select
           value={st.plan.planStatus}
@@ -774,27 +805,29 @@ export default function PlanBuilder({
             <option value={st.plan.dentistId}>{st.plan.dentistName || st.plan.dentistId}</option>
           )}
         </select>
-        <span className="flex-1" />
-        {saved && pdfLangToggle(openId as string)}
-        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPrint(openId as string, viewed())}>
-          {busy && busyAction === "print" ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} aria-hidden />} {ar ? "طباعة" : "Print"}
-        </button>
-        <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPdf(openId as string, viewed())}>
-          {busy && busyAction === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} aria-hidden />} PDF
-        </button>
-        {canSendPdf && (
-          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onWhatsApp(openId as string, viewed())}>
-            {busy && busyAction === "whatsapp" ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} className="text-ok" aria-hidden />} WhatsApp
+        <span className="hidden flex-1 sm:block" />
+        <span className="flex basis-full flex-wrap items-center gap-2 sm:basis-auto sm:gap-3">
+          {saved && pdfLangToggle(openId as string)}
+          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPrint(openId as string, viewed())}>
+            {busy && busyAction === "print" ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} aria-hidden />} {ar ? "طباعة" : "Print"}
           </button>
-        )}
-        <button type="button" onClick={remove} className={`${btn} hover:border-danger/40 hover:text-danger`}>
-          <Trash2 size={14} aria-hidden /> {ar ? "حذف" : "Delete"}
-        </button>
+          <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onPdf(openId as string, viewed())}>
+            {busy && busyAction === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} aria-hidden />} PDF
+          </button>
+          {canSendPdf && (
+            <button type="button" className={btn} disabled={!saved || busy} title={savedTip} onClick={() => onWhatsApp(openId as string, viewed())}>
+              {busy && busyAction === "whatsapp" ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} className="text-ok" aria-hidden />} WhatsApp
+            </button>
+          )}
+          <button type="button" onClick={remove} className={`${btn} hover:border-danger/40 hover:text-danger`}>
+            <Trash2 size={14} aria-hidden /> {ar ? "حذف" : "Delete"}
+          </button>
+        </span>
         <button
           type="button"
           onClick={save}
           disabled={saving || (!st.dirty && openId !== NEW_ID)}
-          className="flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-[14px] font-bold text-ink-on-accent shadow-sm transition-colors hover:bg-accent-strong disabled:opacity-50"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[14px] font-bold text-ink-on-accent shadow-sm transition-colors hover:bg-accent-strong disabled:opacity-50 sm:h-10 sm:w-auto"
         >
           {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden />}
           {st.dirty || openId === NEW_ID ? (ar ? "احفظ الخطة" : "Save plan") : ar ? "محفوظة" : "Saved"}

@@ -1,3 +1,4 @@
+import { planItemsPayload, toPlanItems } from "@/lib/planBooking";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
@@ -5,6 +6,8 @@ import { buildPaymentRow } from "@/lib/ledgerWrite";
 import { DAY_CLOSED_MESSAGE } from "@/lib/dayClose";
 import { cashChangeOnClosedDay, placeNewRow, readCloseDaySettings, sentDateOf } from "@/lib/dayCloseServer";
 import { logAiAction } from "@/lib/serverLogger";
+import { writeHistory } from "@/lib/server/history";
+import { areaForCollection } from "@/lib/history";
 import { syncDailyPayFor, touchedByRows } from "@/lib/server/dailyPaySync";
 import { sendWhatsApp } from "@/lib/whatsapp";
 import { applyPatientOptOutFooter, resolveWhatsappDeliveryMode } from "@/lib/whatsappDelivery";
@@ -433,7 +436,37 @@ export type ResolveResult =
  * could be actioned from another's session — and the action must still be pending, so a
  * double-submit cannot delete twice.
  */
-export async function resolvePendingAiAction(args: {
+/**
+ * Approving an assistant's staged action. One history row per approved change, written after it,
+ * in the approver's name ("via the assistant"); a refusal changed nothing and writes none.
+ */
+export async function resolvePendingAiAction(args: Parameters<typeof resolvePendingAiActionInner>[0]): Promise<ResolveResult> {
+  const result = await resolvePendingAiActionInner(args);
+  if (result.ok && result.status === "approved") {
+    try {
+      const pending = (await adminClinicDoc(args.clinicId, "ai_pending_actions", args.actionId).get()).data() || {};
+      const payload = (pending.payload || {}) as Record<string, unknown>;
+      const kind = String(result.kind || pending.kind || "");
+      const collection = String(result.collection || pending.collection || "");
+      const action = kind === "delete" ? "delete" : kind === "whatsapp" ? "send" : kind.endsWith("_update") ? "update" : "create";
+      await writeHistory({
+        clinicId: args.clinicId, kind: "change", action,
+        area: kind === "whatsapp" ? "whatsapp_message" : kind === "payment" ? "payment" : areaForCollection(collection),
+        collection, docId: String(result.documentId || "") || null,
+        patientId: typeof payload.patientId === "string" && payload.patientId ? payload.patientId : null,
+        patientName: typeof payload.patientName === "string" && payload.patientName ? payload.patientName : null,
+        amount: kind === "payment" && typeof payload.amount === "number" ? payload.amount : null,
+        by: { uid: args.userId, name: args.userName ?? null, role: args.userRole ?? null },
+        via: `assistant:${kind}`, source: "server",
+      });
+    } catch {
+      /* writeHistory never throws; the read above may, and must not undo an approved action */
+    }
+  }
+  return result;
+}
+
+async function resolvePendingAiActionInner(args: {
   clinicId: string;
   actionId: string;
   decision: "approve" | "reject";
@@ -671,6 +704,10 @@ export async function resolvePendingAiAction(args: {
       await adminDb().runTransaction(async (tx) => {
         const fresh = (await tx.get(ref)).data() || current;
         Object.assign(newAppointment, noteFields([...linesOf(fresh), systemLine(forwardTraceLine, now.getTime())]));
+        // Agreed plan jobs (part 9) move with the visit: the old booking turns Rescheduled and no
+        // longer holds them. Only when it had some — a booking without them gains no key.
+        const jobs = planItemsPayload(toPlanItems(fresh.planItems));
+        if (jobs.length) newAppointment.planItems = jobs;
         tx.set(newRef, newAppointment);
         tx.update(ref, {
           status: "Rescheduled",

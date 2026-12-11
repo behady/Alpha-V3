@@ -1,3 +1,4 @@
+import { signalLater } from "@/lib/historySignalLater";
 import {
   DIAGNOSIS_CATEGORIES,
   findCategory,
@@ -324,6 +325,7 @@ export async function generateDiagnosisReport(input: DiagnosisReportInput): Prom
     const a = document.createElement("a");
     a.href = url;
     const safeName = (patient.name || "patient").replace(/[^wu0600-u06FF -]/g, "").trim() || "patient";
+    signalLater({ kind: "export", action: "diagnosis_report", patientId: patient.id || null });
     a.download = `Diagnosis_${safeName}_${new Date().toISOString().slice(0, 10)}.pdf`;
     document.body.appendChild(a);
     a.click();

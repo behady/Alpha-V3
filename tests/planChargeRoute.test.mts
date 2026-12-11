@@ -11,6 +11,9 @@
 
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const routeSrc = readFileSync(new URL("../src/app/api/clinical/procedures/route.ts", import.meta.url), "utf8");
 
 const PROJECT = "demo-plan-charge";
 const CLINIC = "PC1";
@@ -198,7 +201,11 @@ await clinic.collection("treatment_plans").doc("PL4").set(
   check("Start pressed twice fast: both answered, one is a repeat", a.status === 200 && b.status === 200 && [a.json.repeat, b.json.repeat].filter(Boolean).length === 1, { a, b });
   check("Start pressed twice fast: exactly one charge for L2 (1,800 − 101.69 = 1,698.31)", (await chargesFor("L2")).length === 1 && (await chargesFor("L2"))[0].get("cost") === 1698.31);
   const [c, d] = await Promise.all([charge("PL1", "L4", "Planned"), charge("PL1", "L4", "Ongoing")]);
-  check("Charge on one device, Start on another: one charge for L4", c.status === 200 && d.status === 200 && (await chargesFor("L4")).length === 1, { c, d });
+  check("Charge on one device, Start on another: both 200, one charge and one repeat", c.status === 200 && d.status === 200 && [c.json.repeat, d.json.repeat].filter(Boolean).length === 1, { c, d });
+  check("Charge on one device, Start on another: exactly one charge for L4", (await chargesFor("L4")).length === 1);
+  // The plan transaction retries once on the emulator's "Transaction is invalid or closed" (the
+  // SDK does not retry that one); the request is idempotent, so a second run finds the first.
+  check("the plan transaction retries once on a closed transaction", /isClosedTransaction\(/.test(routeSrc) && /withOneRetry\(/.test(routeSrc));
 }
 
 // --- 4. refusals: nothing written ----------------------------------------------------------------
@@ -319,6 +326,29 @@ await clinic.collection("treatment_plans").doc("PL4").set(
   check("a payment on L1's charge", pay.status === 200, pay);
   const refused = await proc({ action: "delete", noteId: "req_pl_PL1_L1" });
   check("Cancel on a job with a payment: refused (409), nothing removed", refused.status === 409 && !!(await note("req_pl_PL1_L1")) && !!(await row(l1.id)), refused);
+}
+
+// --- 10b. part 9: Start on a booked visit lands on that appointment --------------------------------
+{
+  await clinic.collection("treatment_plans").doc("PL5").set(
+    v2("P1", [line("R1", "S-rct", "Root canal", [36], 2400, { visits: 2 })], { value: 0, mode: "pct" }),
+  );
+  await clinic.collection("appointments").doc("AP5").set({ patientId: "P1", date: "2026-12-10", services: [] });
+  await clinic.collection("appointments").doc("AP6").set({ patientId: "P1", date: "2026-12-17", services: [] });
+  const charges = await allCharges();
+  const r = await charge("PL5", "R1", "Ongoing", { appointmentId: "AP5" });
+  const n = (await note("req_pl_PL5_R1")) as Json;
+  check("charge with appointmentId: the note sits on that appointment", r.status === 200 && n.appointmentId === "AP5" && n.planLineId === "R1", { r, n });
+  const ap5 = (await clinic.collection("appointments").doc("AP5").get()).data() as Json;
+  const entry = (ap5.services as Json[]).find((s) => s.clinicalNoteId === "req_pl_PL5_R1");
+  check("…and the appointment's services copy lists it (cost, charge, state)", !!entry && entry.cost === 2400 && entry.ledgerId === r.json.ledgerId && entry.status === "Ongoing", ap5.services);
+  check("…one charge, as always", (await allCharges()) === charges + 1 && (await chargesFor("R1")).length === 1);
+
+  const key = "pv_PL5_R1_2";
+  const c = await proc({ action: "continue", noteId: "req_pl_PL5_R1", plan: ref("PL5", "R1", 2), requestKey: key, targetAppointmentId: "AP6" });
+  const cn = (await note(c.json.noteId)) as Json;
+  check("plan continue with targetAppointmentId: visit 2 on that appointment, on its date, at no cost", c.status === 200 && c.json.noteId === `req_${key}` && cn.appointmentId === "AP6" && cn.date === "2026-12-17" && cn.planVisit === 2 && cn.cost === 0, { c, cn });
+  check("…and no new charge", (await allCharges()) === charges + 1 && (await chargesFor("R1")).length === 1);
 }
 
 // --- 11. the whole run: never two charges for one job ---------------------------------------------

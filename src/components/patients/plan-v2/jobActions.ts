@@ -19,6 +19,7 @@
 
 import { nextAction, type LineProgress } from "@/lib/planProgress";
 import type { Lang, PlanLine, PlanV2 } from "@/lib/plansV2";
+import { planItemKey, type Booking } from "@/lib/planBooking";
 
 export type JobKind = "charge" | "start" | "complete" | "bill" | "cancel";
 
@@ -42,9 +43,10 @@ export const PLAN_JOB_WORDS = {
 } satisfies Record<string, Words>;
 
 export type JobStep =
-  | { op: "create"; lineId: string; status: "Planned" | "Ongoing" }
+  /** `appointmentId` (part 9): set only when Start lands on today's booking of that visit. */
+  | { op: "create"; lineId: string; status: "Planned" | "Ongoing"; appointmentId?: string }
   | { op: "status"; lineId: string; noteId: string; status: "Ongoing" | "Completed" }
-  | { op: "continue"; lineId: string; fromNoteId: string; visit: number }
+  | { op: "continue"; lineId: string; fromNoteId: string; visit: number; appointmentId?: string }
   | { op: "cancelJob"; lineId: string; charged: boolean }
   | { op: "refuse"; lineId: string; words: Words };
 
@@ -178,6 +180,21 @@ export function stepsFor(
     else out.push({ op: "cancelJob", lineId: line.id, charged: true });
   }
   return out;
+}
+
+/**
+ * Start on the day a job's visit is booked (part 9): the new note goes on that appointment. Only a
+ * Start that makes a note (create Ongoing = visit 1, continue = visit N) takes it, and only when the
+ * booking is TODAY; anything else is returned exactly as it was (no key added). A job charged
+ * earlier keeps its note where it is — moving it would re-date its charge — and is never charged twice.
+ */
+export function withTodaysBooking(steps: readonly JobStep[], booked: ReadonlyMap<string, Booking>, today: string): JobStep[] {
+  return steps.map((s) => {
+    const visit = s.op === "create" && s.status === "Ongoing" ? 1 : s.op === "continue" ? s.visit : 0;
+    if (!visit) return s;
+    const b = booked.get(planItemKey({ lineId: s.lineId, visit }));
+    return b && b.appointmentId && b.date === today ? { ...s, appointmentId: b.appointmentId } : s;
+  });
 }
 
 export type BillRow = { chargeId: string; lineId: string; name: string; charged: number; paid: number; balance: number; date: string; order: number };

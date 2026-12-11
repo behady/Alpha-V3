@@ -40,6 +40,11 @@ export interface Note {
    * needs to see the same sequence, not their own.
    */
   sortIndex?: number;
+  /** A plan job's note (part 8): which plan, option, line and the job's own visit (1-based). */
+  planId?: string;
+  planOptionId?: string;
+  planLineId?: string;
+  planVisit?: number;
 }
 
 export interface RelatedAppointment {
@@ -55,6 +60,8 @@ export interface RelatedAppointment {
   status?: string;
   treatment?: string;
   createdAt?: { toMillis?: () => number, toDate?: () => Date };
+  /** Agreed plan jobs this visit holds (part 9, lib/planBooking). Read only here. */
+  planItems?: unknown;
 }
 
 export interface Staff { id: string; name: string; role: string; commissionPercentage?: number; }

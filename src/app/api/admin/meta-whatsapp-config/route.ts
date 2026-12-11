@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { resolveUserClinicId } from "@/lib/adminClinicDb";
 import {
   META_WA_SECRET_FIELD,
@@ -123,6 +124,16 @@ export async function POST(request: Request) {
     // arrive and cannot be matched to a clinic. Written on every save so a corrected id heals it.
     await indexMetaPhoneNumber(clinicId, phoneNumberId);
     clearMetaWhatsappConfigCache(clinicId);
+    // That the official line's connection changed — never the access key itself.
+    await writeHistory({
+      clinicId, kind: "change", action: existingToken ? "update" : "create", area: "official_whatsapp",
+      label: null, by: actorOf(authz), via: "admin/meta-whatsapp-config", source: "server",
+      changes: [
+        { field: "phoneNumberId", from: typeof existing.phoneNumberId === "string" ? existing.phoneNumberId : null, to: phoneNumberId },
+        { field: "wabaId", from: typeof existing.wabaId === "string" ? existing.wabaId : null, to: wabaId || null },
+        { field: "keyReplaced", from: null, to: token !== existingToken },
+      ],
+    });
 
     // Subscribe the app to the WABA's webhooks, when a WABA id was given. Without this call the
     // callback URL verifies and then never receives a message — a silence indistinguishable from

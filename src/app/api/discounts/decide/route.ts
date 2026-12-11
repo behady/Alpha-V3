@@ -10,6 +10,7 @@ import { DISCOUNTS_DOC, parseDiscountSettings } from "@/lib/priceLists";
 import { DiscountRefusedError, procedureDiscountEdit } from "@/lib/procedureDiscountEdit";
 import { discountRequestRef, rowChangedSince, tellTheAsker } from "@/lib/server/discountRequests";
 import { recordMoneyChange } from "@/lib/server/ledgerAudit";
+import { addHistoryToBatch } from "@/lib/server/history";
 import { sentSheetGate } from "@/lib/server/companySheetLock";
 import { reportServerError } from "@/lib/server/reportError";
 
@@ -38,6 +39,35 @@ class Refusal extends Error {
   constructor(readonly status: number, readonly reason: string, message: string) {
     super(message);
   }
+}
+
+/** The clinic history row for an answered discount request (the charge itself is in the ledger audit). */
+function discountDecisionRow(
+  clinicId: string,
+  actor: { uid: string; name: string; role?: string | null },
+  requestId: string,
+  asked: Record<string, unknown>,
+  status: "approved" | "declined",
+) {
+  const discount = (asked.discount || {}) as Record<string, unknown>;
+  return {
+    clinicId,
+    kind: "change" as const,
+    action: "update",
+    area: "discount_request",
+    collection: "discount_requests",
+    docId: requestId,
+    patientId: str(asked.patientId) || null,
+    patientName: str(asked.patientName) || null,
+    label: str(asked.description) || null,
+    by: actor,
+    via: `discounts/decide:${status === "approved" ? "approve" : "decline"}`,
+    source: "server" as const,
+    changes: [
+      { field: "status", from: "pending", to: status },
+      { field: "discount", from: null, to: `${String(discount.value ?? "")}${discount.mode === "percent" ? "%" : ""}`.trim() || null },
+    ],
+  };
 }
 
 export async function POST(request: Request) {
@@ -72,6 +102,7 @@ export async function POST(request: Request) {
         const snap = await tx.get(reqRef);
         if (snap.data()?.status !== "pending") throw new Refusal(409, "notPending", "This request was already answered.");
         tx.update(reqRef, { status: "declined", ...decided });
+        addHistoryToBatch(tx, discountDecisionRow(clinicId, actor, requestId, asked, "declined"));
       });
       tellTheAsker(clinicId, asked, requestId, false);
       return NextResponse.json({ ok: true, status: "declined" });
@@ -120,6 +151,7 @@ export async function POST(request: Request) {
         tx.update(rowRef, { ...update, updatedAt: FieldValue.serverTimestamp(), updatedByUid: actor.uid, updatedByName: actor.name });
       }
       tx.update(reqRef, { status: "approved", ...decided });
+      addHistoryToBatch(tx, discountDecisionRow(clinicId, actor, requestId, asked, "approved"));
       return { gone: false as const, changed: false as const, before, update };
     });
 

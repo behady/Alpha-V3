@@ -1,4 +1,5 @@
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
+import { writeHistory } from "@/lib/server/history";
 import { findStaffByPhone, respondToStaffMessage } from "@/lib/bot/staffLine";
 import { FieldValue } from "firebase-admin/firestore";
 import {
@@ -1322,6 +1323,12 @@ export async function respondToPatientMessage(args: {
           },
           { merge: true }
         );
+        await writeHistory({
+          clinicId, kind: "change", action: "update", area: "appointment", collection: "appointments", docId: appt.id,
+          label: `${appt.date} ${appt.time}`.trim() || null, patientId: patient?.id ?? null, patientName: ctx.patientName || null,
+          by: { uid: "system:bot", name: "bot", role: "system" }, via: "whatsapp-bot:cancel", source: "server",
+          changes: [{ field: "status", from: appt.status || null, to: "Cancelled" }],
+        });
         appointmentCancelled = true;
         replyText = [
           "تمام، ألغيت الميعاد ✅",
@@ -1418,6 +1425,12 @@ ${urgentCallLine(ctx.clinicPhone)}`;
             { status: "Confirmed", confirmedAt: FieldValue.serverTimestamp(), confirmedVia: "whatsapp_reply" },
             { merge: true }
           );
+          await writeHistory({
+            clinicId, kind: "change", action: "update", area: "appointment", collection: "appointments", docId: appt.id,
+            label: `${appt.date} ${appt.time}`.trim() || null, patientId: patient?.id ?? null, patientName: ctx.patientName || null,
+            by: { uid: "system:bot", name: "bot", role: "system" }, via: "whatsapp-bot:confirm", source: "server",
+            changes: [{ field: "status", from: appt.status || null, to: "Confirmed" }],
+          });
           reason = "ack_confirmed";
         } else {
           reason = "ack";

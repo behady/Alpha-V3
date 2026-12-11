@@ -9,6 +9,7 @@
 
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { historyIds, newHistoryRows, rowProblems } from "./fixtures/historyRows.fixture";
 
 const PROJECT = "demo-company-sheet";
 const CLINIC = "C1";
@@ -114,8 +115,15 @@ await clinic.collection("appointments").doc("A1").set({ date: "2026-11-03", serv
 
 console.log("the drawer: finish date, undo, mark finished");
 {
+  const seen = await historyIds(db, CLINIC);
   let r = await post({ action: "finishDate", noteId: "N1", date: "2026-11-07" });
   check("changing a finish date is accepted", r.status === 200 && r.json.ok === true, r);
+  {
+    const rows = await newHistoryRows(db, CLINIC, seen);
+    const problems = rowProblems(rows[0], { area: "treatment", action: "update", byUid: UID, patientId: "p1" });
+    const line = (rows[0]?.changes as { field: string; from: unknown; to: unknown }[] | undefined)?.find((c) => c.field === "completedDate");
+    check("one history row: the treatment, the person, finish date old -> new", rows.length === 1 && problems.length === 0 && line?.from === "2026-11-05" && line?.to === "2026-11-07", { n: rows.length, problems, line });
+  }
   let n = await note("N1");
   check("the card carries the new day", n.completedDate === "2026-11-07", n.completedDate);
   check("and one log line saying who and from what", n.finishLog?.length === 1 && n.finishLog[0].kind === "date" && n.finishLog[0].from === "2026-11-05" && n.finishLog[0].to === "2026-11-07" && n.finishLog[0].byName === "Dr Tester" && /^\d{4}-\d{2}-\d{2}$/.test(n.finishLog[0].day), n.finishLog);

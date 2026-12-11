@@ -14,6 +14,7 @@
  * stopped) still lives in one place.
  */
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onSnapshot, orderBy, query } from "firebase/firestore";
 import { Plus, Star, X } from "lucide-react";
@@ -151,6 +152,7 @@ export default function PricesHost() {
         ws["!cols"] = [{ wch: 36 }, { wch: 22 }, { wch: 14 }, { wch: 16 }];
         XLSX.utils.book_append_sheet(book, ws, sheet.name);
       }
+      signalLater({ kind: "export", action: "price_list" });
       XLSX.writeFile(book, `prices-${new Date().toISOString().slice(0, 10)}.xlsx`);
     } catch (error) {
       console.error("price sheet download failed", error);

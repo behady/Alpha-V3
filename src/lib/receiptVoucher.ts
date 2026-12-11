@@ -59,6 +59,11 @@ const V = {
   orthoRemaining: { ar: "المتبقي على التقويم", en: "Remaining on the ortho case" },
   orthoNextDue: { ar: "القسط القادم", en: "Next instalment" },
   orthoLate: { ar: "أقساط متأخرة", en: "Late instalments" },
+  partsCount: { ar: "عدد", en: "" },
+  payments: { ar: "دفعات", en: "payments" },
+  from: { ar: "من", en: "from" },
+  to: { ar: "إلى", en: "to" },
+  balanceLast: { ar: "رصيد الحساب بعد آخر دفعة", en: "Account balance after the last payment" },
 } as const;
 
 type VKey = keyof typeof V;
@@ -125,9 +130,49 @@ function voucherCss(s: ReceiptSettings, fontCss: string): string {
   `;
 }
 
+/**
+ * A combined slip's «وذلك عن» line. Every part as "description amount" when that fits the one or
+ * two lines the slip has room for; otherwise "N payments" with their dates (or, for many, the
+ * first and last date). Measured in characters: the slip's line holds about 70 at 14.5px.
+ */
+const PARTS_LINE_MAX = 110;
+function partsForLine(
+  parts: NonNullable<NonNullable<DentalReceiptPdfPayload["payment"]>["parts"]>,
+  en: boolean,
+  kit: VoucherKit,
+): string {
+  const { esc, money } = kit;
+  const sep = en ? ", " : " ، ";
+  const plain = parts.map((x) => `${(x.description || "").trim() || "—"} ${money(x.amount)}`);
+  if (parts.length <= 4 && plain.join(sep).length <= PARTS_LINE_MAX) {
+    return parts
+      .map((x) => `${esc((x.description || "").trim() || "—")} <small>${money(x.amount)}</small>`)
+      .join(sep);
+  }
+  const one = (key: VKey) => (en ? V[key].en : V[key].ar);
+  // Arabic counts 3-10 take the plural; 11 and up the singular (عدد ١٢ دفعة).
+  const count = en
+    ? `${parts.length} ${one("payments")}`
+    : `${one("partsCount")} ${parts.length} ${parts.length > 10 ? "دفعة" : one("payments")}`;
+  const day = (v: string) => `<span class="ltr">${esc(slipDate(v))}</span>`;
+  const dates =
+    parts.length <= 4
+      ? parts.map((x) => day(x.date)).join(sep)
+      : `${one("from")} ${day(parts[0].date)} ${one("to")} ${day(parts[parts.length - 1].date)}`;
+  return `${count} <small>(${dates})</small>`;
+}
+
 export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSettings, kit: VoucherKit): string {
   const { esc, money } = kit;
   const pay = p.payment!;
+  // Several payments on one slip (ticked together on the Finance tab). Absent: the single slip, unchanged.
+  const parts = pay.parts && pay.parts.length > 1 ? pay.parts : null;
+  // A combined slip's list (numbers, methods) wraps only between items, never inside "R-2026-0101".
+  const unbroken = (text: string) =>
+    text
+      .split(" ")
+      .map((w) => `<span style="white-space:nowrap;font-family:inherit !important;">${esc(w)}</span>`)
+      .join(" ");
   const charge = pay.charge;
   const show = s.show;
   const en = s.language === "en";
@@ -152,7 +197,9 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
       <div class="vmid">
         <div class="vtitle">${one("title")}</div>
         ${both ? `<div class="vtitle2">${V.title.en}</div>` : ""}
-        <div class="vno">${esc(p.receiptSerial)}</div>
+        ${parts
+          ? `<div class="vno" style="font-size:${p.receiptSerial.length > 40 ? 10 : 12}px;letter-spacing:0;white-space:normal;max-width:62mm;margin-inline:auto;line-height:1.4;">${unbroken(p.receiptSerial)}</div>`
+          : `<div class="vno">${esc(p.receiptSerial)}</div>`}
       </div>
       ${endSide}
     </div>`;
@@ -161,7 +208,9 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   const words = en ? amountInEnglishWords(pay.amount, currency) : amountInArabicWords(pay.amount, currency);
   const teeth = charge && show.teeth && charge.teeth?.trim() ? charge.teeth.trim() : "";
   const teethText = /^gen$/i.test(teeth) ? "" : teeth;
-  const forHtml = charge
+  const forHtml = parts
+    ? partsForLine(parts, en, kit)
+    : charge
     ? `${esc(charge.description)}${teethText ? ` <small>(${one("teeth")}: <span class="ltr">${esc(teethText)}</span>)</small>` : ""}`
     : pay.ortho
       ? one("orthoFor")
@@ -173,7 +222,17 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   if (show.patientFileNumber && p.patientFileNumber?.trim())
     rowCells.push(`<div>${label("file")}<span class="vv"><span class="ltr">${esc(p.patientFileNumber.trim())}</span></span></div>`);
   // The method in the slip's own language: a payment stored as "Cash" prints كاش on an Arabic slip.
-  if (show.paymentMethod) rowCells.push(`<div>${label("method")}<span class="vv">${esc(paymentMethodLabel(pay.method, !en) || one("cash"))}</span></div>`);
+  if (show.paymentMethod) {
+    // A combined slip: each part's method in the slip's language, distinct ones joined with « + ».
+    const methodHtml = parts
+      ? parts
+          .map((x) => paymentMethodLabel(x.method, !en) || one("cash"))
+          .filter((m, i, all) => all.indexOf(m) === i)
+          .map((m, i) => `<span style="white-space:nowrap;">${i ? "+ " : ""}${esc(m)}</span>`)
+          .join(" ")
+      : esc(paymentMethodLabel(pay.method, !en) || one("cash"));
+    rowCells.push(`<div>${label("method")}<span class="vv">${methodHtml}</span></div>`);
+  }
 
   const notes: string[] = [];
   if (charge && show.chargeProgress) {
@@ -191,7 +250,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   } else if (show.accountBalance) {
     const due = p.balance > 0.005;
     const credit = p.balance < -0.005;
-    notes.push(`${one(credit ? "credit" : "balance")}: <b>${due ? money(p.balance) : credit ? money(-p.balance) : one("settled")}</b>`);
+    notes.push(`${one(credit ? "credit" : parts ? "balanceLast" : "balance")}: <b>${due ? money(p.balance) : credit ? money(-p.balance) : one("settled")}</b>`);
   }
   // A normal payment for a patient whose ortho case still has money to pay: one note for the case.
   const aside = !pay.ortho ? pay.orthoAside : undefined;

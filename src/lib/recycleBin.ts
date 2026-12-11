@@ -118,6 +118,9 @@ export const PATIENT_CASCADE_COLLECTIONS = [
   "ortho_plans",
   // Calls the desk planned to make: nothing should be sent about a patient in the bin.
   "call_reminders",
+  // The patient notebook (W10): the team's signed notes about this patient, hidden ones included,
+  // go and come back with the file.
+  "patient_notebook",
 ] as const;
 
 /**
@@ -141,6 +144,7 @@ const CASCADE_DELETE_PERMISSION: Record<string, string> = {
   patient_media: "patients.edit",
   insurance_claims: "patients.edit",
   call_reminders: "patients.delete",
+  patient_notebook: "patients.delete",
 };
 
 /** May this person move (or bring back) a patient's file holding these records? */
@@ -224,6 +228,7 @@ const LINKED_NAMES: Record<string, [string, string]> = {
   ortho_sessions: ["ortho visits", "زيارات تقويم"],
   ortho_plans: ["ortho instalment case", "خطة أقساط تقويم"],
   call_reminders: ["planned calls", "مكالمات"],
+  patient_notebook: ["notebook notes", "ملاحظات الدفتر"],
 };
 
 /**

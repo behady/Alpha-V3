@@ -2,6 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { isOwnerRole } from "@/lib/permissions";
 
 /**
@@ -88,6 +89,21 @@ export async function POST(request: Request) {
     }
 
     await adminAuth().updateUser(uid, { password: newPassword });
+
+    // That it was set, and for whom. Never the password itself.
+    const target = userSnap.data() || {};
+    await writeHistory({
+      clinicId,
+      kind: "change",
+      action: "update",
+      area: "password",
+      collection: "users",
+      docId: String(uid),
+      label: String(target.name || target.displayName || target.email || "").trim() || null,
+      by: actorOf(authCheck),
+      via: "staff/reset-password",
+      source: "server",
+    });
 
     return NextResponse.json({
       success: true,

@@ -4,6 +4,7 @@ import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { CLINIC_INACTIVE_CODE, clinicActivity } from "@/lib/clinicStatus";
 import { isFullAccessRole, isOwnerRole } from "@/lib/permissions";
 import { fallbackClinicIdFor } from "@/lib/adminClinicDb";
+import { noteSuperAdmin } from "@/lib/server/superAdmins";
 
 /**
  * Resolves the effective role for a user in one clinic.
@@ -132,6 +133,7 @@ export async function requireStaffUser(request: Request, clinicId?: string, opti
       "Staff";
     // `clinicId` is the clinic every answer above was given for: the one named, or the fallback
     // when none was. Null only for a superadmin with no clinic of their own in view.
+    noteSuperAdmin(decoded.uid, isSuperAdmin);
     return { ok: true as const, uid: decoded.uid, role, permissions, name, isSuperAdmin, clinicId: effectiveClinicId };
   } catch (error) {
     console.error("requireStaffUser verifyIdToken failed", error);

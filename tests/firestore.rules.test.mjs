@@ -239,6 +239,14 @@ async function main() {
       countedCash: 150,
       difference: 0,
     });
+    // A recall answer (Recalls list): written only by /api/recalls/outcome.
+    await setDoc(doc(db, "clinics/clinicA/recall_outcomes/checkup_patA1"), {
+      outcome: "no_answer",
+      tries: 1,
+      atMs: 1765000000000,
+      by: { uid: "assistant1", name: "Desk" },
+      branchId: null,
+    });
     await setDoc(doc(db, "clinics/clinicA/appointments/apptA1"), {
       patientId: "patA1",
       date: "2026-08-20",
@@ -290,6 +298,14 @@ async function main() {
       percent: 30,
       limit: 20,
     });
+    // A patient notebook entry (W10): written only by /api/patients/notebook, signed by the server.
+    await setDoc(doc(db, "clinics/clinicA/patient_notebook/nbA1"), {
+      patientId: "patA1",
+      text: "Allergic to penicillin",
+      uid: "assistant1",
+      name: "Assistant",
+      role: "Assistant",
+    });
     await setDoc(doc(db, "clinics/clinicA/ai_deletion_log/delA1"), {
       collection: "ledger",
       documentId: "ledA1",
@@ -319,6 +335,10 @@ async function main() {
     await setDoc(doc(db, "clinic_secrets/clinicA"), {
       wapilot: { instanceId: "inst_A", apiToken: "SECRET_TOKEN_A" },
     });
+
+    // One row of the clinic's history, so the reads below are refused for the rule, not for
+    // a missing document.
+    await setDoc(doc(db, "clinic_history/clinicA/rows/x"), { kind: "change", action: "update", byName: "Faten" });
   });
 
   const admin1 = testEnv.authenticatedContext("admin1").firestore();
@@ -678,6 +698,50 @@ async function main() {
     "deny"
   );
 
+  console.log("clinic_history/{clinicId}/rows — the clinic's history (record everything)");
+  // A root collection no rule matches: written by the Admin SDK only, read through /api/history.
+  // Nobody may edit or delete a row, the owner included, and nobody reads it from a browser.
+  await check(
+    "a clinic's own Owner cannot read a history row",
+    getDoc(doc(owner1, "clinic_history/clinicA/rows/x")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot list the history",
+    getDocs(collection(owner1, "clinic_history/clinicA/rows")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot write a history row",
+    setDoc(doc(owner1, "clinic_history/clinicA/rows/y"), { kind: "change", byName: "Owner" }),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot edit a history row",
+    updateDoc(doc(owner1, "clinic_history/clinicA/rows/x"), { byName: "Someone else" }),
+    "deny"
+  );
+  await check(
+    "a clinic's own Owner cannot delete a history row",
+    deleteDoc(doc(owner1, "clinic_history/clinicA/rows/x")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Admin cannot read a history row",
+    getDoc(doc(admin1, "clinic_history/clinicA/rows/x")),
+    "deny"
+  );
+  await check(
+    "a clinic's own Admin cannot write the history's clinic document",
+    setDoc(doc(admin1, "clinic_history/clinicA"), { x: 1 }),
+    "deny"
+  );
+  await check(
+    "not even a superadmin can read the history from a client",
+    getDoc(doc(super1, "clinic_history/clinicA/rows/x")),
+    "deny"
+  );
+
   console.log("clinic_secrets/{clinicId}/meta_conversion_events — Meta Conversions API log + queue");
   // Server-only like the doc above it: click ids, request bodies and Meta's answers, written by
   // the queue trigger and the cron. A browser that could write here could forge "sent" rows or
@@ -764,6 +828,54 @@ async function main() {
   await check(
     "an outsider cannot read the discount requests",
     getDoc(doc(rando1, "clinics/clinicA/discount_requests/drA1")),
+    "deny"
+  );
+  // The patient notebook (W10): entries are signed by the server with the writer's name and role,
+  // so a browser that could write here could sign a note as someone else, edit what a colleague
+  // wrote, or erase a hidden entry kept for the record.
+  await check(
+    "staff can read the patient notebook",
+    getDoc(doc(limited1, "clinics/clinicA/patient_notebook/nbA1")),
+    "allow"
+  );
+  await check(
+    "staff can list the patient notebook",
+    getDocs(collection(assistant1, "clinics/clinicA/patient_notebook")),
+    "allow"
+  );
+  await check(
+    "a member cannot write a notebook entry from the browser",
+    setDoc(doc(assistant1, "clinics/clinicA/patient_notebook/forged1"), { patientId: "patA1", text: "x", uid: "owner1", name: "Owner", role: "Owner" }),
+    "deny"
+  );
+  await check(
+    "the writer cannot edit her own notebook entry from the browser",
+    updateDoc(doc(assistant1, "clinics/clinicA/patient_notebook/nbA1"), { text: "edited" }),
+    "deny"
+  );
+  await check(
+    "not even the Owner hides or deletes a notebook entry from the browser",
+    updateDoc(doc(owner1, "clinics/clinicA/patient_notebook/nbA1"), { hiddenAt: 1 }),
+    "deny"
+  );
+  await check(
+    "nobody deletes a notebook entry from the browser",
+    deleteDoc(doc(admin1, "clinics/clinicA/patient_notebook/nbA1")),
+    "deny"
+  );
+  await check(
+    "another clinic's Admin cannot read clinic A's notebook",
+    getDoc(doc(adminB, "clinics/clinicA/patient_notebook/nbA1")),
+    "deny"
+  );
+  await check(
+    "another clinic's Admin cannot list clinic A's notebook",
+    getDocs(collection(adminB, "clinics/clinicA/patient_notebook")),
+    "deny"
+  );
+  await check(
+    "an outsider cannot read the notebook",
+    getDoc(doc(rando1, "clinics/clinicA/patient_notebook/nbA1")),
     "deny"
   );
   await check(
@@ -1020,6 +1132,17 @@ async function main() {
   await check("even the Owner cannot reopen a day from the browser", updateDoc(doc(owner1, "clinics/clinicA/day_closures/2026-12-09_main"), { status: "reopened" }), "deny");
   await check("an Admin cannot flip the Close the day switch", setDoc(doc(admin1, "clinics/clinicA/settings/dayClose"), { enabled: true }), "deny");
   await check("an Admin may still write other settings", setDoc(doc(admin1, "clinics/clinicA/settings/dayCloseNeighbour"), { x: 1 }), "allow");
+
+  // Recall answers keep the "No answer" count and hide a card for a while; a browser write could
+  // reset the count or hide a patient for ever. Members read them; only the route writes them.
+  console.log("recall answers are server-written");
+  await check("a member can read a recall answer", getDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/checkup_patA1")), "allow");
+  await check("a member cannot create a recall answer", setDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/plan_patA1"), { outcome: "not_interested", tries: 0, atMs: 1 }), "deny");
+  await check("a member cannot reset the No answer count", updateDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/checkup_patA1"), { tries: 0 }), "deny");
+  await check("a member cannot delete a recall answer", deleteDoc(doc(assistant1, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
+  await check("even an Admin cannot write a recall answer directly", setDoc(doc(admin1, "clinics/clinicA/recall_outcomes/checkup_patA1"), { outcome: "booked" }), "deny");
+  await check("an outsider cannot read a recall answer", getDoc(doc(rando1, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
+  await check("another clinic's Admin cannot read clinic A's recall answer", getDoc(doc(adminB, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
 
   console.log("clinical notes are server-only, except the drag order");
   await check("a member can read a note", getDoc(doc(assistant1, "clinics/clinicA/clinical_notes/noteA1")), "allow");

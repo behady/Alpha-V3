@@ -26,6 +26,7 @@
  * on the Insurance page, where their claim lives.
  */
 
+import { signalLater } from "@/lib/historySignalLater";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, FileSpreadsheet, Loader2 } from "lucide-react";
@@ -286,6 +287,7 @@ export default function InsurerTab({
         const count = Number(row.unitsCount) || 0;
         if (count > 1 && text(row.pricingMode) !== "flat") units.set(c.id, count);
       }
+      signalLater({ kind: "export", action: "insurance_statement", label: "Company statement" });
       XLSX.writeFile(
         gascoStatementToWorkbook(statement, header, units),
         gascoFileName(payerName, statementPeriod.start, statementPeriod.end),

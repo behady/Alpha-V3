@@ -3,9 +3,11 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
 import { logActivityServer } from "@/lib/server/systemLog";
+import { writeHistory } from "@/lib/server/history";
+import { areaForCollection, patientOfDoc, neutralLabel } from "@/lib/history";
 import { reportServerError } from "@/lib/server/reportError";
 import { checkNotCascadeChild, logModuleFor } from "@/lib/recycleBin";
-import { binCollection, binEntry, closeEntries } from "@/lib/server/recycleBinStore";
+import { binCollection, binEntry, binPayload, closeEntries } from "@/lib/server/recycleBinStore";
 
 /**
  * "Delete permanently" — the answer to an erasure request.
@@ -74,6 +76,13 @@ export async function POST(request: Request) {
       });
     }
 
+    // The saved copy, read before it goes, so the history can say whose record it was.
+    const purged = (await binPayload(entryId)
+      .get()
+      .then((s) => (s.data()?.snapshot ?? null) as Record<string, unknown> | null)
+      .catch(() => null)) ?? {};
+    const purgedCollection = String(entry.collection || "");
+
     // Children and parent in one commit: a purge that stopped halfway would strand children no
     // screen lists and no route will take on their own.
     await closeEntries(
@@ -81,6 +90,22 @@ export async function POST(request: Request) {
       "purged",
       { purgedByUid: auth.uid },
     );
+
+    await writeHistory({
+      clinicId,
+      kind: "change",
+      action: "purge",
+      area: areaForCollection(purgedCollection, purged),
+      collection: purgedCollection || null,
+      docId: String(entry.documentId || "") || null,
+      patientId: patientOfDoc(purgedCollection, String(entry.documentId || ""), purged).id,
+      patientName: patientOfDoc(purgedCollection, String(entry.documentId || ""), purged).name,
+      label: neutralLabel(purgedCollection, purged),
+      by: { uid: auth.uid, name: auth.name, role: auth.isSuperAdmin ? "superadmin" : auth.role },
+      via: "records/purge",
+      source: "server",
+      changes: children.length ? [{ field: "linkedRecords", from: children.length, to: null }] : [],
+    });
 
     await logActivityServer({
       clinicId,

@@ -26,6 +26,9 @@ import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
 import { movedFromFields } from "@/lib/movedFrom";
 import { newBookingNoteFields } from "@/lib/noteLines";
 import { orthoVisitEditFields, orthoVisitFields } from "@/lib/ortho/visitTag";
+import { planItemsFields } from "@/lib/agreedWorkForm";
+import { changedFields } from "@/lib/appointmentAutosave";
+import type { PlanItem } from "@/lib/planBooking";
 
 /**
  * The link fields to store, or null when the caller sent neither form (keep what is stored).
@@ -177,6 +180,12 @@ export interface BookingSavePayload {
     status?: "Planned" | "Completed";
   }>;
   discountDistribution?: "total" | "each";
+  /**
+   * Agreed plan jobs this visit is for (dentist web part 9, lib/planBooking). `undefined` = the
+   * caller did not touch them (keep what is stored; an old appointment gains no key); [] on an edit
+   * = take them off. Booking them charges nothing — "booked" is read from the appointment.
+   */
+  planItems?: PlanItem[];
 }
 
 /**
@@ -263,6 +272,9 @@ async function writeSessionProcedures(
   void userCtx; // attribution is resolved server-side from doctorId
 }
 
+/** What an "appointment changed" owner alert is about: the visit as the clinic sees it. */
+export const OWNER_EDIT_ALERT_FIELDS = ["date", "time", "doctor", "status", "treatment", "duration", "roomId"] as const;
+
 export async function saveBooking(
   data: BookingSavePayload & { existingAppointmentId?: string | null; status?: string },
   userCtx: BookingUserContext,
@@ -322,6 +334,8 @@ export async function saveBooking(
     const finalClinicalNoteId: string | null = data.clinicalNoteId || (prev.clinicalNoteId as string | undefined) || null;
 
     const nextStatus = data.status || (prev.status as string) || "Scheduled";
+    // Agreed plan jobs (part 9): written only when the pop-up sent them; never money.
+    const planUpd = planItemsFields(data.planItems, "update");
     const updatePayload: any = {
       patientId: data.patientId,
       patientName: data.patientName,
@@ -359,6 +373,7 @@ export async function saveBooking(
       ...(linkFieldsFrom(data) ?? {}),
       // Only when the caller decided it: an edit that never touched the picker keeps what is stored.
       ...(data.payerId !== undefined ? { payerId: data.payerId || null } : {}),
+      ...(planUpd.planItems ? { planItems: planUpd.planItems } : planUpd.clear ? { planItems: deleteField() } : {}),
       serviceId: chargeForVisit ? data.serviceId || null : null,
       serviceName: chargeForVisit ? data.serviceName || null : null,
       listPrice: chargeForVisit ? Number(data.listPrice) || 0 : null,
@@ -408,7 +423,9 @@ export async function saveBooking(
       `Updated ${data.patientName} appointment ${aid}`
     );
 
-    void fireOwnerWhatsAppAlert(
+    // Only a save that changed something the owner would see. A save that wrote the visit back as
+    // it was (an autosave repeat, a second press of Save) used to send "appointment changed" anyway.
+    if (changedFields(prev, updatePayload, OWNER_EDIT_ALERT_FIELDS).length > 0) void fireOwnerWhatsAppAlert(
       "appointment_edit",
       userCtx.language === "ar"
         ? `تعديل موعد: ${data.patientName} — ${normalizedDate || data.date} ${normalizedTime || data.time}`
@@ -485,6 +502,8 @@ export async function saveBooking(
   const finalClinicalNoteId: string | null = data.clinicalNoteId || null;
   // Signed the way /api/appointments/note-lines signs: the clinic's staff-row name for this person.
   const noteSigner = String(data.notes || "").trim() ? await signerName(userCtx.uid, userCtx.name) : userCtx.name;
+  // Agreed plan jobs (part 9): the key is written only when jobs were ticked.
+  const planNew = planItemsFields(data.planItems, "create");
 
   const appRef = await addDoc(getClinicCollection("appointments"), {
     patientId: data.patientId,
@@ -513,6 +532,7 @@ export async function saveBooking(
     clinicalNoteId: finalClinicalNoteId,
     ...(linkFieldsFrom(data) ?? appointmentLinkFields([])),
     payerId: data.payerId || null,
+    ...(planNew.planItems ? { planItems: planNew.planItems } : {}),
     serviceId: chargeForVisit ? data.serviceId || null : null,
     serviceName: chargeForVisit ? data.serviceName || null : null,
     listPrice: chargeForVisit ? Number(data.listPrice) || 0 : null,

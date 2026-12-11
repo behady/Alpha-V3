@@ -212,6 +212,17 @@ await check("Mona deletes her own line; notes follow", async () => {
   assert.equal(d.notes, "paid by GASCO\nbring the panoramic\nAli Samir: x-ray 36 and 37 first");
 });
 
+await check("the clinic history: one row per accepted line change, none for the refused ones", async () => {
+  const hist = (await db.collection("clinic_history/N1/rows").where("area", "==", "appointment_note").get()).docs.map((d) => d.data());
+  // Mona add, Ali add, Ali edit, Mona delete; the two refusals and the locked old note wrote none.
+  assert.deepEqual(hist.map((h) => `${h.byUid}:${h.action}`).sort(), [`${ALI}:create`, `${ALI}:update`, `${MONA}:create`, `${MONA}:delete`].sort());
+  for (const h of hist) {
+    assert.equal(h.patientId, "p1");
+    assert.equal(h.docId, "a1");
+    assert.ok(!/"undefined"/.test(JSON.stringify(h)) && h.at, "no undefined, has a time");
+  }
+});
+
 await check("text must be 1–1000 characters", async () => {
   assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a1", action: "add", text: "   " })).status, 400);
   assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a1", action: "add", text: "x".repeat(1001) })).status, 400);
@@ -284,6 +295,28 @@ await check("an assistant reschedule: the signed lines travel to the new booking
   assert.deepEqual(moved.noteLines.slice(0, 2), old.noteLines!.slice(0, 2), "the lines travel with the visit, signatures intact");
   assert.equal(moved.noteLines[2].text, "Rescheduled from 2026-12-08 10:00 AM (via assistant).");
   assert.equal(moved.noteLines[2].kind, "system");
+});
+
+await check("an assistant reschedule carries the agreed plan jobs (part 9); a booking without them gains no key", async () => {
+  const items = [{ planId: "PL", optionId: "A", lineId: "L1", visit: 2, serviceName: "Root canal", teeth: [36], minutes: 60 }];
+  await db.doc("clinics/N1/appointments/a5").set({ patientId: "p5", patientName: "Mai", doctor: "Dr Ali", doctorId: "st-ali", date: "2026-12-09", time: "10:00 AM", status: "Scheduled", planItems: items });
+  await db.doc("clinics/N1/appointments/a6").set({ patientId: "p6", patientName: "Nada", doctor: "Dr Ali", doctorId: "st-ali", date: "2026-12-09", time: "11:00 AM", status: "Scheduled" });
+  const move = async (appointmentId: string) => {
+    const staged = await createPendingAppointmentUpdate({
+      clinicId: "N1", appointmentId, updates: { time: "04:00 PM" }, title: "Move appointment", userId: OWNER, userName: "The Owner", userRole: "Owner",
+    });
+    assert.ok(staged.ok);
+    const done = await resolvePendingAiAction({ clinicId: "N1", actionId: (staged as { preview: { id: string } }).preview.id, decision: "approve", userId: OWNER, userName: "The Owner", userRole: "Owner" });
+    assert.ok(done.ok, JSON.stringify(done));
+    return (await db.doc(`clinics/N1/appointments/${(done as { newAppointmentId?: string }).newAppointmentId}`).get()).data() as Record<string, unknown>;
+  };
+  const withJobs = await move("a5");
+  assert.deepEqual(withJobs.planItems, items, "the new booking holds the jobs; the old one (Rescheduled) gives them up");
+  const old5 = (await db.doc("clinics/N1/appointments/a5").get()).data() as Record<string, unknown>;
+  assert.equal(old5.status, "Rescheduled");
+  assert.deepEqual(old5.planItems, items, "the old booking is left as it was");
+  const without = await move("a6");
+  assert.ok(!("planItems" in without), "an old booking with no jobs: no planItems key on the new one");
 });
 
 await check("an assistant booking's note is a System line", async () => {

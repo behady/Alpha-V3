@@ -196,6 +196,17 @@ await check("400 m away: refused, nothing written, the refusal is in the activit
   assert.equal((await db.doc("clinics/P1/staff/st-faten").get()).data()?.registeredDeviceId, undefined, "a refused punch registers no phone");
 });
 
+await check("the clinic history: one row for the clock-in, one for the clock-out, one for the refusal", async () => {
+  const hist = (await db.collection("clinic_history/P1/rows").where("area", "==", "punch").get()).docs.map((d) => d.data());
+  const sohila = hist.filter((h) => h.byUid === SOHILA);
+  assert.deepEqual(sohila.map((h) => h.action).sort(), ["create", "update"], JSON.stringify(sohila.map((h) => h.action)));
+  const faten = hist.filter((h) => h.byUid === FATEN);
+  assert.equal(faten.length, 1);
+  assert.equal(faten[0].action, "refused");
+  assert.equal(faten[0].changes?.[0]?.to, "outside");
+  for (const h of hist) assert.ok(!/"undefined"/.test(JSON.stringify(h)) && h.at, "no undefined, has a time");
+});
+
 await check("another phone, once Sohila's is registered: refused", async () => {
   const res = await call(SOHILA, { clinicId: "P1", type: "in", ...near, deviceId: "dev-B" });
   assert.equal(res.status, 403);

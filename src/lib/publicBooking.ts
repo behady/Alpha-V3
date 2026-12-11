@@ -17,6 +17,10 @@
 
 import { adminDb } from "@/lib/firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
+import { writeHistory } from "@/lib/server/history";
+
+/** Bookings the WhatsApp assistant writes, in the clinic's history under the assistant's name. */
+const BOT_ACTOR = { uid: "system:bot", name: "bot", role: "system" } as const;
 import { parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
 import { clinicDayBoundsMinutes, parseClinicSchedule, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
@@ -390,7 +394,7 @@ export async function createPatientBooking(args: {
   if (!free.includes(time)) return { ok: false, reason: "slot_taken" };
 
   const branch = branchId ? profile.branches[0] : null;
-  await appointmentsRef.add({
+  const added = await appointmentsRef.add({
     patientId,
     patientName,
     patientPhone: phone,
@@ -409,6 +413,10 @@ export async function createPatientBooking(args: {
     // The sentence is the system's, not a person's: a locked "System" line, rebuilt into `notes`.
     ...systemNoteFields("WhatsApp assistant booking", Date.now()),
     createdAt: FieldValue.serverTimestamp(),
+  });
+  await writeHistory({
+    clinicId, kind: "change", action: "create", area: "appointment", collection: "appointments", docId: added.id,
+    label: `${dateKey} ${time}`, patientId, patientName, by: BOT_ACTOR, via: `booking:${source}`, source: "server",
   });
 
   return { ok: true, dateKey, time };
@@ -467,5 +475,14 @@ export async function movePatientBooking(args: {
     },
     { merge: true }
   );
+  await writeHistory({
+    clinicId, kind: "change", action: "update", area: "appointment", collection: "appointments", docId: appointmentId,
+    label: `${dateKey} ${time}`, patientId: String(current.patientId || "") || null, patientName: String(current.patientName || "") || null,
+    by: BOT_ACTOR, via: "booking:whatsapp_bot:reschedule", source: "server",
+    changes: [
+      { field: "date", from: String(current.date || "") || null, to: dateKey },
+      { field: "time", from: String(current.time || "") || null, to: time },
+    ],
+  });
   return { ok: true, dateKey, time };
 }

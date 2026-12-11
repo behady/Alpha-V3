@@ -14,6 +14,7 @@
 
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { historyIds, newHistoryRows, rowProblems } from "./fixtures/historyRows.fixture";
 
 delete process.env.ANTHROPIC_API_KEY;
 
@@ -352,8 +353,15 @@ console.log("a patient's treatments");
 console.log("the currency rate");
 {
   const settingsDoc = col(CLINIC, "settings").doc("marketing_analysis");
+  const seen = await historyIds(db, CLINIC);
   const saved = await setRate(ADMIN, CLINIC, 50);
   check("the Admin saves 50", saved.status === 200 && saved.json.currencyRate === 50, saved.json);
+  {
+    const rows = await newHistoryRows(db, CLINIC, seen);
+    const problems = rowProblems(rows[0], { area: "marketing_rate", action: "update", byUid: ADMIN, label: null });
+    const line = (rows[0]?.changes as { field: string; to: unknown }[] | undefined)?.find((c) => c.field === "currencyRate");
+    check("one history row: the rate, the Admin, the new value", rows.length === 1 && problems.length === 0 && line?.to === 50, { n: rows.length, problems, line });
+  }
   const doc = (await settingsDoc.get()).data();
   check("stored on settings/marketing_analysis, with who set it", doc?.currencyRate === 50 && doc?.updatedBy === ADMIN, doc);
   // Ruling 34: the save rebuilds the summaries before answering, so the warning clears at once.

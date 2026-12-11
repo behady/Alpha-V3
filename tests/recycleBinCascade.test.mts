@@ -15,6 +15,7 @@
 
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { historyIds, newHistoryRows, rowProblems } from "./fixtures/historyRows.fixture";
 import { SAMPLE_RAW } from "./fixtures/insuranceMetlife.fixture";
 
 const PROJECT = "demo-bin-cascade";
@@ -185,7 +186,13 @@ console.log("deleting the patient without permission to delete money");
 const LINKED = 7 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 1; // ledger, notes, appointment, rx, media, plan, ortho, approval, call
 console.log("deleting the patient: confirmed");
 {
+  const seen = await historyIds(db, CLINIC);
   const { status, json } = await deletePatient("P1", true);
+  {
+    const rows = await newHistoryRows(db, CLINIC, seen);
+    const problems = rowProblems(rows[0], { area: "patient", action: "delete", byUid: UID, patientId: "P1" });
+    check("one history row for the patient and everything that went with them", rows.length === 1 && problems.length === 0, { n: rows.length, problems, areas: rows.map((r) => r.area) });
+  }
   const item = json.results?.[0];
   check("the patient is deleted", status === 200 && item?.status === "deleted", json);
   check("and says how many records went with them", item?.linked === LINKED, item);
@@ -230,8 +237,14 @@ console.log("saving the same paper while the patient is deleted");
 
 console.log("restoring the patient");
 {
+  const seen = await historyIds(db, CLINIC);
   const { status, json } = await restore(entryOf("patients", "P1"));
   check("the patient comes back", status === 200 && json.ok === true, json);
+  {
+    const rows = await newHistoryRows(db, CLINIC, seen);
+    const problems = rowProblems(rows[0], { area: "patient", action: "restore", byUid: UID, patientId: "P1" });
+    check("one history row for the restore", rows.length === 1 && problems.length === 0, { n: rows.length, problems, areas: rows.map((r) => r.area) });
+  }
   check("with every charge and payment", (await countFor("ledger", "P1")) === 7);
   check("with the approval, the visit and the ortho case", (await exists("insurance_claims", CLAIM)) && (await exists("appointments", "A1")) && (await exists("ortho_cases", "P1")));
   check("and the planned call", await exists("call_reminders", "CR1"));
@@ -265,8 +278,14 @@ console.log("the trap from before this change: a second copy saved while the fir
   check("and says to delete the old copy permanently", /permanently/.test(item?.error ?? ""));
   check("nothing moved", (await exists("patients", "P1")) && (await countFor("ledger", "P1")) === 2 && (await exists("insurance_claims", CLAIM)));
 
+  const seenPurge = await historyIds(db, CLINIC);
   const cleared = await purge(entryOf("insurance_claims", CLAIM));
   check("an admin clears the old copy", cleared.status === 200, cleared.json);
+  {
+    const rows = await newHistoryRows(db, CLINIC, seenPurge);
+    const problems = rowProblems(rows[0], { area: "insurance_approval", action: "purge", byUid: UID, label: "D6000001", patientId: "P1" });
+    check("one history row for the purge, named by the approval number", rows.length === 1 && problems.length === 0, { n: rows.length, problems, label: rows[0]?.label });
+  }
   check("its treatment rows leave the bin with it", (await bin.where("cascadeOf", "==", entryOf("insurance_claims", CLAIM)).get()).empty);
   const retry = await deletePatient("P1", true);
   check("then the patient deletes", retry.json.results?.[0]?.status === "deleted", retry.json);

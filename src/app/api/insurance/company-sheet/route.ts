@@ -13,6 +13,7 @@ import { isApprovalRow } from "@/lib/ledgerInsurer";
 import { toYmd } from "@/lib/reports/patientStats";
 import { reportServerError } from "@/lib/server/reportError";
 import { logActivityServer } from "@/lib/server/systemLog";
+import { addHistoryToBatch, writeHistory } from "@/lib/server/history";
 import { loadCompanySheetInputs, monthsDocId, sentDocId } from "@/lib/server/companySheetData";
 import {
   buildCompanySheets,
@@ -217,6 +218,12 @@ export async function POST(req: Request) {
             .update({ finishLog: FieldValue.arrayUnion({ ...stamp, kind: "month", from: was, to: picked ?? "" }) })
             .catch(() => {});
         }
+        await writeHistory({
+          clinicId, kind: "change", action: "update", area: "company_sheet", collection: "ledger", docId: chargeId,
+          patientId: text(charge.patientId) || null, patientName: text(charge.patientName) || null,
+          label: `${payer.name}: ${procedure}`, by: actor, via: "insurance/company-sheet:pickMonth", source: "server",
+          changes: [{ field: "sheetMonth", from: was || null, to: picked }],
+        });
         void logActivityServer({
           clinicId,
           user: actor,
@@ -362,6 +369,15 @@ export async function POST(req: Request) {
               });
             }
           }
+          addHistoryToBatch(tx, {
+            clinicId, kind: "change", action: "update", area: "treatment", collection: "clinical_notes", docId: noteId,
+            patientId: text(note.patientId) || null, patientName: text(owned[0].patientName) || null,
+            label: text(note.procedure) || null, by: actor, via: `insurance/company-sheet:${action}`, source: "server",
+            changes: [
+              ...(status ? [{ field: "status", from: stateless ? null : String(note.status), to: status }] : []),
+              { field: "completedDate", from: was || null, to: to || null },
+            ],
+          });
           return { procedure: text(note.procedure) || "treatment", patient: text(owned[0].patientName) || text(owned[0].patientId), from: was, to };
         });
       } catch (err) {
@@ -408,6 +424,11 @@ export async function POST(req: Request) {
         if (isAlreadyExists(err)) return fail(409, "That month is already sent.", { reason: "already_sent" });
         throw err;
       }
+      await writeHistory({
+        clinicId, kind: "change", action: "create", area: "company_sheet", collection: "settings", docId: sentDocId(payerId, month),
+        label: `${payer.name} ${month}`, by: actor, via: "insurance/company-sheet:send", source: "server",
+        changes: [{ field: "sent", from: false, to: true }, { field: "patients", from: null, to: sheet.printed.length }],
+      });
       void logActivityServer({
         clinicId,
         user: actor,
@@ -423,6 +444,11 @@ export async function POST(req: Request) {
     const refusal = unsendRefusal(sheets, month);
     if (refusal) return fail(409, "That month cannot be marked not sent.", { reason: refusal });
     await sentRef.delete();
+    await writeHistory({
+      clinicId, kind: "change", action: "delete", area: "company_sheet", collection: "settings", docId: sentDocId(payerId, month),
+      label: `${payer.name} ${month}`, by: actor, via: "insurance/company-sheet:unsend", source: "server",
+      changes: [{ field: "sent", from: true, to: false }],
+    });
     void logActivityServer({
       clinicId,
       user: actor,

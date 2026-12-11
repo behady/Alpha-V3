@@ -1,5 +1,6 @@
 "use client";
 
+import { SIGNED_IN_MARK } from "@/lib/historySignal";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mail, Lock, ArrowRight, Loader2, ShieldCheck, KeyRound, AlertCircle, CheckCircle2, Building2, User, Eye, EyeOff } from "lucide-react";
@@ -262,6 +263,15 @@ export default function LoginPage() {
     return true;
   };
 
+  /** The clinic's history records the sign-in once the dashboard knows the clinic. */
+  const markSignedIn = () => {
+    try {
+      sessionStorage.setItem(SIGNED_IN_MARK, "1");
+    } catch {
+      /* private mode: nothing recorded, nothing broken */
+    }
+  };
+
   const handleGoogleLogin = async () => {
     setErrorMsg("");
     setLoading(true);
@@ -270,6 +280,7 @@ export default function LoginPage() {
       const provider = new GoogleAuthProvider();
       const cred = await signInWithPopup(auth, provider);
       if (!(await applyClinicSelection(cred.user.uid))) return;
+      markSignedIn();
       afterAuth(); // the invite they came with, or the dashboard
     } catch (error: any) {
       console.error("Google sign-in failed:", error?.code, error);
@@ -287,6 +298,7 @@ export default function LoginPage() {
     try {
       const cred = await signInWithEmailAndPassword(auth, email, password);
       if (!(await applyClinicSelection(cred.user.uid))) return;
+      markSignedIn();
       afterAuth();
     } catch (error: any) {
       console.error(error);

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { actorOf, writeHistory } from "@/lib/server/history";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { rebuildClinic } from "@/lib/marketing/analysisServer";
 import { reportServerError } from "@/lib/server/reportError";
@@ -53,6 +54,12 @@ export async function PUT(request: Request) {
     reportServerError("[MarketingAnalysis] currency rate save failed", error, { clinicId });
     return NextResponse.json({ ok: false, error: "Could not save the rate" }, { status: 500 });
   }
+
+  await writeHistory({
+    clinicId, kind: "change", action: "update", area: "marketing_rate", collection: "settings", docId: "marketing_analysis",
+    label: null, by: actorOf(authz), via: "marketing/analysis/settings", source: "server",
+    changes: [{ field: "currencyRate", from: null, to: rate }],
+  });
 
   let rebuilt = true;
   try {

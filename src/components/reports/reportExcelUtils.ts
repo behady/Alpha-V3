@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { signalLater } from "@/lib/historySignalLater";
 
 export const CHART_COLORS = [
   "#60d297",
@@ -31,7 +32,12 @@ export function setExportBranchLabel(label: string | null): void {
  * @param filename Name of the file (without .xlsx extension)
  * @param isAr Boolean indicating if the report is in Arabic (sets RTL)
  */
-export function exportToExcel(data: Record<string, any>[], filename: string, isAr: boolean = false) {
+export function exportToExcel(
+  data: Record<string, any>[],
+  filename: string,
+  isAr: boolean = false,
+  history?: { action: string; patientId?: string | null },
+) {
   if (data.length === 0) {
     console.warn("No data to export");
     return;
@@ -53,4 +59,5 @@ export function exportToExcel(data: Record<string, any>[], filename: string, isA
   XLSX.utils.book_append_sheet(workbook, worksheet, "Report");
   
   XLSX.writeFile(workbook, `${filename}.xlsx`);
+  signalLater({ kind: "export", action: history?.action || "report_xlsx", patientId: history?.patientId ?? null, label: filename });
 }

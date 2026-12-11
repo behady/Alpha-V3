@@ -2,6 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAuthedUser } from "@/lib/apiStaffAuth";
+import { addHistoryToBatch } from "@/lib/server/history";
 import { FieldValue } from "firebase-admin/firestore";
 import { OWNER_ROLE } from "@/lib/permissions";
 import { isValidSignupKey, pickExistingClinic } from "@/lib/onboardingSignup";
@@ -126,6 +127,14 @@ export async function POST(request: Request) {
     const policy = await readTrialPolicy(db);
     const expiresAt = trialExpiryFrom(new Date(), policy);
 
+    // The owner's name for the clinic's first history row; a failed read only leaves it blank.
+    const ownerName = await userRef
+      .get()
+      .then((s) => {
+        const u = s.data() || {};
+        return String(u.displayName || u.name || u.email || "").trim().slice(0, 80) || null;
+      })
+      .catch(() => null);
     await db.runTransaction(async (tx) => {
       tx.set(clinicRef, {
         name: clinicName,
@@ -182,6 +191,11 @@ export async function POST(request: Request) {
         clinicName,
         currency: "EGP",
         createdAt: new Date().toISOString(),
+      });
+      // The clinic's first history row: who opened it.
+      addHistoryToBatch(tx, {
+        clinicId, kind: "change", action: "create", area: "clinic", collection: "clinics", docId: clinicId,
+        label: clinicName, by: { uid, name: ownerName, role: OWNER_ROLE }, via: "onboarding/create-clinic", source: "server",
       });
     });
 

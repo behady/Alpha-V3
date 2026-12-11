@@ -12,6 +12,7 @@
  */
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { historyIds, newHistoryRows, rowProblems } from "./fixtures/historyRows.fixture";
 
 const PROJECT = process.env.GCLOUD_PROJECT || "demo-stock";
 const CLINIC = "clinic-stock";
@@ -149,8 +150,14 @@ check("lookup now finds the clinic's own brand", r.json.variant?.id === sept!.id
 
 console.log("\n4. an implant goes into a patient");
 const impLine = line("C1-B4", "implant");
+const seenBeforeUse = await historyIds(db, CLINIC);
 r = await post({ action: "use-on-patient", variantId: impLine.variantId, drawerId: impLine.drawerId, patientName: "Mariam Hassan", lot: "DSL-2409-17", date: "2026-11-10" });
 check("recorded", r.status === 200, r.json);
+{
+  const rows = await newHistoryRows(db, CLINIC, seenBeforeUse);
+  const problems = rowProblems(rows[0], { area: "stock", action: "update", byUid: ASSISTANT });
+  check("one history row: stock, the assistant, the item and drawer named, the patient", rows.length === 1 && problems.length === 0 && String(rows[0].label).includes("C1-B4") && rows[0].patientName === "Mariam Hassan", { n: rows.length, problems, label: rows[0]?.label });
+}
 snap = r.json.snapshot;
 check("implants 6 → 5", line("C1-B4", "implant").qty === 5);
 check("use is on the record with the lot", snap.uses.length === 1 && snap.uses[0].lot === "DSL-2409-17" && snap.uses[0].patientName === "Mariam Hassan");

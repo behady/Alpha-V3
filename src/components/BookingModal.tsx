@@ -1,5 +1,6 @@
 "use client";
 
+import { useHistoryOpen } from "@/lib/useHistoryOpen";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -105,6 +106,25 @@ import XrayCodeField from "@/components/patients/XrayCodeField";
 import { useToothNumbering } from "@/lib/useToothNumbering";
 import { isolateTeeth } from "@/lib/toothNumbering";
 import ToothText from "@/components/teeth/ToothText";
+import AgreedWorkBox from "@/components/appointments/booking/AgreedWorkBox";
+import { agreedWorkOffer, toPlanItems, type ApptLite, type PlanDoc, type PlanItem } from "@/lib/planBooking";
+import {
+  AGREED_WORK_WORDS,
+  autoDuration,
+  durationChoices,
+  initialTicks,
+  planItemsForPayload,
+  planItemsKeyOf,
+  showAgreedWork,
+  storedAfterSave,
+  storedExtras,
+  tickedItems,
+  toggleGroup,
+  toggleTick,
+} from "@/lib/agreedWorkForm";
+import { splitPlanDocs, toPlanV2 } from "@/lib/plansV2";
+import type { ClinicalNoteLite } from "@/lib/planProgress";
+import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 
 interface AppointmentData {
   patientId: string;
@@ -172,6 +192,8 @@ interface AppointmentData {
    * did not.
    */
   sessionProcedures?: { id?: string; serviceId?: string | null; name: string; cost: number; addToLedger: boolean; priceListId?: string | null; teeth?: string[]; pricingMode?: string | null }[];
+  /** Agreed plan jobs (part 9). Absent = not touched; never charged. See lib/agreedWorkForm. */
+  planItems?: PlanItem[];
 }
 
 export type BookingEditSnapshot = {
@@ -305,7 +327,8 @@ interface Props {
  * comparing it would report a change on every render and autosave in a loop.
  */
 // Not `notes`: an existing visit's note is signed lines (VisitNoteLines), each saved on its own.
-const AUTOSAVE_FIELDS = ["date", "time", "doctor", "treatment", "duration", "status", "roomId", "patientKind", "workKind", "payerId", "orthoVisit", "orthoEmergency"] as const;
+// `planItems` (part 9) is compared as a key text and is quiet: ticking agreed work messages nobody.
+const AUTOSAVE_FIELDS = ["date", "time", "doctor", "treatment", "duration", "status", "roomId", "patientKind", "workKind", "payerId", "planItems", "orthoVisit", "orthoEmergency"] as const;
 
 function dateIsClinicClosed(dateStr: string, offDays: string[]): boolean {
   if (!dateStr || !offDays.length) return false;
@@ -463,6 +486,12 @@ export default function BookingModal({
   const [date, setDate] = useState(preSelectedDate || getLocalDate());
   const [time, setTime] = useState(preSelectedTime || "");
   const [duration, setDuration] = useState(sched.slotDuration);
+  /** The desk picked a length by hand: the agreed work's minutes no longer set it (part 9). */
+  const durationTouched = useRef(false);
+  const setDurationByHand = (n: number) => {
+    durationTouched.current = true;
+    setDuration(n);
+  };
   const [appointmentStatus, setAppointmentStatus] = useState("Scheduled");
   /** New/old patient and new/follow-up work, beside the status. "" = not answered. */
   const [patientKind, setPatientKind] = useState<PatientKind | "">("");
@@ -629,6 +658,7 @@ export default function BookingModal({
   const isLinked = (claimId: string, line: number) => claimLinks.some((l) => l.claimId === claimId && l.claimLine === line);
   const [patientClaims, setPatientClaims] = useState<{ patientId: string; claims: InsuranceClaim[] }>({ patientId: "", claims: [] });
   const claimPatientId = selectedPatient && !isNewPatient ? String(selectedPatient.id) : "";
+  useHistoryOpen("booking", claimPatientId, isOpen);
   useEffect(() => {
     if (!isOpen || !claimPatientId) return;
     // Clinic members may read claims; only the server writes them. A clinic without the insurance
@@ -1060,6 +1090,8 @@ export default function BookingModal({
       setDate(editAppointment.date || getLocalDate());
       setTime(editAppointment.time || "");
       setDuration(editAppointment.duration || sched.slotDuration);
+      // A stored visit keeps its length: ticking agreed work on it never changes it by itself.
+      durationTouched.current = true;
       setTreatment(editAppointment.treatment || "");
       setVisitNotes(editAppointment.notes || "");
       setAppointmentStatus(editAppointment.status || "Scheduled");
@@ -1091,6 +1123,7 @@ export default function BookingModal({
       const orthoPreset = orthoFeature && !!preSelectedOrtho;
       const presetDuration = orthoPreset ? Number(preSelectedOrtho?.duration) : NaN;
       setDuration(Number.isFinite(presetDuration) && presetDuration > 0 ? presetDuration : sched.slotDuration);
+      durationTouched.current = false;
       // The language at open time (a ref): switching language must not reset the form.
       setTreatment(orthoPreset ? (languageRef.current === "ar" ? "زيارة تقويم" : "Ortho visit") : "");
       setVisitNotes("");
@@ -1137,7 +1170,113 @@ export default function BookingModal({
 
   
 
-  const durationOptions = [
+  /**
+   * Agreed work (dentist web part 9, W5): the patient's Active plan jobs not booked yet, as tick
+   * boxes. Ticked jobs ride on the appointment as `planItems`; nothing is charged. Read once when
+   * the pop-up opens (plans first — a patient with no Active new plan costs one read and shows no
+   * box). An existing visit also reads its own stored jobs.
+   */
+  const [agreedData, setAgreedData] = useState<{ plans: PlanDoc[]; notes: ClinicalNoteLite[]; appts: ApptLite[] }>({ plans: [], notes: [], appts: [] });
+  const [storedPlanItems, setStoredPlanItems] = useState<PlanItem[]>([]);
+  const [agreedReady, setAgreedReady] = useState(false);
+  const [agreedTicks, setAgreedTicks] = useState<Set<string>>(() => new Set());
+  const agreedTicksInit = useRef(false);
+  const editAppointmentId = editAppointment?.id || null;
+  useEffect(() => {
+    setAgreedData({ plans: [], notes: [], appts: [] });
+    setStoredPlanItems([]);
+    setAgreedReady(false);
+    setAgreedTicks(new Set());
+    agreedTicksInit.current = false;
+    if (!isOpen || quickPay) return;
+    let live = true;
+    (async () => {
+      const stored = editAppointmentId
+        ? toPlanItems((await getDoc(getClinicDoc("appointments", editAppointmentId))).data()?.planItems)
+        : [];
+      let data: { plans: PlanDoc[]; notes: ClinicalNoteLite[]; appts: ApptLite[] } = { plans: [], notes: [], appts: [] };
+      if (claimPatientId) {
+        const planSnap = await getDocs(query(getClinicCollection("treatment_plans"), where("patientId", "==", claimPatientId)));
+        const plans = splitPlanDocs(planSnap.docs.map((d) => ({ id: d.id, data: d.data() })))
+          .v2.map((d) => ({ id: d.id, plan: toPlanV2(d.data) }))
+          .filter((p) => p.plan.planStatus === "active");
+        if (plans.length) {
+          const [noteSnap, apptSnap] = await Promise.all([
+            getDocs(query(getClinicCollection("clinical_notes"), where("patientId", "==", claimPatientId))),
+            getDocs(query(getClinicCollection("appointments"), where("patientId", "==", claimPatientId))),
+          ]);
+          data = {
+            plans,
+            notes: noteSnap.docs.map((d) => {
+              const x = d.data() as Record<string, unknown>;
+              const c = x.createdAt as { toMillis?: () => number } | undefined;
+              return {
+                id: d.id,
+                planId: x.planId,
+                planOptionId: x.planOptionId,
+                planLineId: x.planLineId,
+                planVisit: x.planVisit,
+                status: x.status,
+                createdMs: typeof c?.toMillis === "function" ? c.toMillis() : 0,
+              };
+            }),
+            appts: apptSnap.docs.map((d) => ({ id: d.id, date: d.data().date, status: d.data().status, planItems: d.data().planItems })),
+          };
+        }
+      }
+      if (!live) return;
+      // The opening ticks in the same render as the data, so autosave never sees a half state:
+      // a new booking's next plan visit; an existing visit's own jobs, and nothing else.
+      const offer = agreedWorkOffer(data.plans, data.notes, data.appts, ymdInTimeZone(clinicTimeZone()), { excludeAppointmentId: editAppointmentId });
+      setAgreedTicks(initialTicks(offer, stored, !!editAppointmentId));
+      agreedTicksInit.current = true;
+      setStoredPlanItems(stored);
+      setAgreedData(data);
+      setAgreedReady(true);
+    })().catch((e) => {
+      // Unreadable: no box, and the save carries no planItems (what is stored stays as it is).
+      console.error("Agreed work could not be read", e);
+    });
+    return () => {
+      live = false;
+    };
+  }, [isOpen, quickPay, editAppointmentId, claimPatientId]);
+
+  const agreedOffer = useMemo(
+    () =>
+      agreedReady
+        ? agreedWorkOffer(agreedData.plans, agreedData.notes, agreedData.appts, ymdInTimeZone(clinicTimeZone()), { excludeAppointmentId: editAppointmentId })
+        : [],
+    [agreedReady, agreedData, editAppointmentId],
+  );
+  const agreedExtras = useMemo(() => storedExtras(agreedOffer, storedPlanItems), [agreedOffer, storedPlanItems]);
+  const agreedShown = agreedReady && showAgreedWork(agreedOffer, storedPlanItems);
+  const agreedItems = useMemo(() => tickedItems(agreedOffer, storedPlanItems, agreedTicks), [agreedOffer, storedPlanItems, agreedTicks]);
+  const agreedKey = planItemsKeyOf(agreedItems);
+  /** What the payload carries: undefined (no key — an old record saves as before), the items, or [] to clear. */
+  const planItemsOut = agreedReady ? planItemsForPayload(agreedItems, storedPlanItems) : undefined;
+
+  // A new booking's length follows the ticked jobs until the desk picks one by hand.
+  useEffect(() => {
+    if (!isOpen || editAppointmentId || !agreedShown || !agreedTicksInit.current) return;
+    const next = autoDuration({ touched: durationTouched.current, items: agreedItems, fallback: sched.slotDuration });
+    if (next !== null) setDuration(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- agreedKey stands for agreedItems
+  }, [isOpen, editAppointmentId, agreedShown, agreedKey, sched.slotDuration]);
+
+  const agreedWorkBox = agreedShown ? (
+    <AgreedWorkBox
+      offer={agreedOffer}
+      extras={agreedExtras}
+      ticked={agreedTicks}
+      onToggle={(k) => setAgreedTicks((t) => toggleTick(t, k))}
+      onToggleGroup={(g) => setAgreedTicks((t) => toggleGroup(t, g))}
+      lang={language === "ar" ? "ar" : "en"}
+      numbering={numbering}
+    />
+  ) : null;
+
+  const durationOptionsBase = [
     { label: language === "ar" ? "15 دقيقة" : "15 min", value: 15 },
     { label: language === "ar" ? "30 دقيقة" : "30 min", value: 30 },
     { label: language === "ar" ? "45 دقيقة" : "45 min", value: 45 },
@@ -1145,6 +1284,8 @@ export default function BookingModal({
     { label: language === "ar" ? "1.5 ساعة" : "1.5 hr", value: 90 },
     { label: language === "ar" ? "ساعتين" : "2 hr", value: 120 },
   ];
+  // A length from the agreed work that is not a button gets its own, so the picker shows it.
+  const durationOptions = durationChoices(durationOptionsBase, agreedShown ? Number(duration) : 0, language === "ar" ? "ar" : "en");
 
   const filteredPatients = useMemo(() => {
     if (!searchTerm.trim()) return [];
@@ -1349,6 +1490,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
         discountAmount: editAppointment ? (editAppointment.discountAmount || 0) : 0,
         sessionProcedures,
         discountDistribution: "total" as any,
+        ...(planItemsOut !== undefined ? { planItems: planItemsOut } : {}),
 
         existingAppointmentId: editAppointment?.id ?? null,
         status: appointmentStatus,
@@ -1374,8 +1516,9 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
       payerId: payerIdToSave ?? String(editAppointment?.payerId ?? ""),
       orthoVisit: orthoVisit ? "ortho" : "",
       orthoEmergency: orthoVisit && orthoEmergency ? "yes" : "",
+      planItems: planItemsKeyOf(agreedItems),
     }),
-    [date, time, doctorField, treatment, duration, appointmentStatus, roomId, patientKind, workKind, payerIdToSave, editAppointment, orthoVisit, orthoEmergency]
+    [date, time, doctorField, treatment, duration, appointmentStatus, roomId, patientKind, workKind, payerIdToSave, editAppointment, orthoVisit, orthoEmergency, agreedItems]
   );
   const savedFields = useMemo(
     () =>
@@ -1393,10 +1536,21 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
             payerId: String(editAppointment.payerId ?? ""),
             orthoVisit: orthoVisitTag(editAppointment) ? "ortho" : "",
             orthoEmergency: orthoVisitTag(editAppointment) === "emergency" ? "yes" : "",
+            // What the visit holds as read when it opened; equal to the ticks until one changes.
+            planItems: planItemsKeyOf(storedPlanItems),
           }
         : null,
-    [editAppointment]
+    [editAppointment, storedPlanItems]
   );
+
+  /**
+   * What the last autosave sent. Once a save goes through, THIS is what the form is compared with,
+   * not the visit as it opened. Comparing with the opening copy kept one edited field looking
+   * unsaved for good, and every re-render (the save itself causes one) saved it again: one edit
+   * became a write, an activity line and an owner WhatsApp every second while the pop-up stayed open.
+   */
+  const [sentFields, setSentFields] = useState<typeof autosaveFields | null>(null);
+  useEffect(() => setSentFields(null), [editAppointment]);
 
   const autosaveRef = useRef<() => Promise<void>>(async () => {});
   // Read when a waiting autosave fires, so one queued before the day became refused writes nothing.
@@ -1407,12 +1561,18 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     if (!onAutosave || !editAppointment || autosaveBusy.current || holdSave || orthoDayBadRef.current) return;
     autosaveBusy.current = true;
     setAutosaveState("saving");
+    const sending = autosaveFields;
     try {
       // Never the staged treatments. Autosave fires on every settled edit and the snapshot it
       // compares against is not refreshed after a save, so a treatment riding along here went out
       // again with each later edit — one filling, two charges. Treatments on an existing visit are
       // written on the spot by the Service section (AppointmentMoneyTab), once.
+      // The agreed jobs are the exception: the baseline moves to what was sent, so a tick that
+      // saved and is then unticked still counts as an edit and deletes the field.
+      const sentPlanItems = planItemsOut;
       await onAutosave({ ...buildPayload(), sessionProcedures: [] });
+      setStoredPlanItems((s) => storedAfterSave(s, sentPlanItems));
+      setSentFields(sending);
       setAutosaveState("saved");
     } catch (e) {
       console.error("Autosave failed:", e);
@@ -1429,7 +1589,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
       setAutosaveState((s) => (s === "pending" ? "idle" : s));
       return;
     }
-    const verdict = autosaveVerdict(savedFields, autosaveFields, { fields: AUTOSAVE_FIELDS });
+    const verdict = autosaveVerdict(sentFields ?? savedFields, autosaveFields, { fields: AUTOSAVE_FIELDS });
     if (!verdict.save) {
       setAutosaveState((s) => (s === "pending" ? "idle" : s));
       return;
@@ -1437,7 +1597,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     setAutosaveState("pending");
     const id = setTimeout(() => void autosaveRef.current(), verdict.delayMs);
     return () => clearTimeout(id);
-  }, [autosaveOn, savedFields, autosaveFields, holdSave, orthoDayBad]);
+  }, [autosaveOn, savedFields, sentFields, autosaveFields, holdSave, orthoDayBad]);
 
   useEffect(() => {
     if (autosaveState !== "saved") return;
@@ -2275,6 +2435,15 @@ servicesList.length > 0 && (
   </div>
 )}
 
+{agreedWorkBox && (
+  <div className="border-t border-slate-100 px-6 py-5">
+    <p className="mb-2 block text-sm font-black uppercase tracking-wider text-indigo-900/40">
+      {AGREED_WORK_WORDS.title[language === "ar" ? "ar" : "en"]}
+    </p>
+    {agreedWorkBox}
+  </div>
+)}
+
 {editAppointment ? (
   // An existing visit records a treatment the moment it is confirmed, as the pop-up and the phone
   // do. Staging it here meant it only reached the books on some later save — and with autosave on,
@@ -2308,7 +2477,7 @@ servicesList.length > 0 && (
             roomId={roomId}
             setRoomId={setRoomId}
             duration={duration}
-            setDuration={setDuration}
+            setDuration={setDurationByHand}
             durationOptions={durationOptions}
             appointmentStatus={appointmentStatus}
             setAppointmentStatus={setAppointmentStatus}
@@ -2859,7 +3028,7 @@ servicesList.length > 0 && (
                   time={time}
                   setTime={setTime}
                   duration={duration}
-                  setDuration={setDuration}
+                  setDuration={setDurationByHand}
                   durationOptions={durationOptions}
                   doctor={doctor}
                   setDoctor={pickDoctor}
@@ -2891,6 +3060,12 @@ servicesList.length > 0 && (
                     ))}
                   </select>
                 </div>
+                {agreedWorkBox && (
+                  <div className={fieldRow}>
+                    <span className={fieldLabel}>{AGREED_WORK_WORDS.title[isAr ? "ar" : "en"]}</span>
+                    {agreedWorkBox}
+                  </div>
+                )}
                 {clinicHasInsurers && (
                   <div className={fieldRow}>
                     <label className={fieldLabel} htmlFor="booking-payer">

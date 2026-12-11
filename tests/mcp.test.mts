@@ -162,8 +162,9 @@ for (const collection of ["ledger", "clinical_notes", "staff_settlements", "ai_u
 // Discount requests are decided only by /api/discounts/decide (Owner/Admin, applies the discount
 // through the ledger) and call reminders only by /api/call-reminders. The rules hold both out of
 // every browser, but this connector writes with the Admin SDK, so it must refuse them itself: no
-// key may forge, approve or erase a discount request or a call reminder.
-for (const collection of ["discount_requests", "call_reminders"]) {
+// key may forge, approve or erase a discount request or a call reminder. The patient notebook (W10)
+// is signed by /api/patients/notebook with the writer's own name: a key could sign as anyone.
+for (const collection of ["discount_requests", "call_reminders", "patient_notebook"]) {
   for (const verb of ["create", "update", "delete"] as const) {
     for (const role of ["Owner", "Admin", "Receptionist", null]) {
       check(mcpWriteRefusal(collection, verb, role) !== null, `the connector must refuse to ${verb} "${collection}" (role ${role})`);

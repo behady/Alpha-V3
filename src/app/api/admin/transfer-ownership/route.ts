@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireClinicOwner } from "@/lib/apiStaffAuth";
+import { actorOf, addHistoryToBatch } from "@/lib/server/history";
 import { OWNER_ROLE, expandPermissions } from "@/lib/permissions";
 
 export const runtime = "nodejs";
@@ -101,6 +102,23 @@ export async function POST(request: Request) {
 
       // The other half of the fact, in the same transaction so the two can never disagree.
       tx.update(clinicRef, { ownerId: targetUid, updatedAt: FieldValue.serverTimestamp() });
+
+      addHistoryToBatch(tx, {
+        clinicId,
+        kind: "change",
+        action: "update",
+        area: "ownership",
+        collection: "clinics",
+        docId: clinicId,
+        label: String(targetData.name || targetData.email || "").trim() || null,
+        by: actorOf(auth),
+        via: "admin/transfer-ownership",
+        source: "server",
+        changes: [
+          { field: "ownerId", from: auth.uid, to: targetUid },
+          { field: "owner", from: auth.name, to: String(targetData.name || targetData.email || targetUid) },
+        ],
+      });
     });
 
     /**
