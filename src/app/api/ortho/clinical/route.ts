@@ -19,7 +19,7 @@ import { reportServerError } from "@/lib/server/reportError";
 
 import { NextResponse } from "next/server";
 import { FieldValue, type DocumentSnapshot } from "firebase-admin/firestore";
-import { adminDb } from "@/lib/firebaseAdmin";
+import { adminBucketName, adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { hasFeature } from "@/lib/subscriptions";
@@ -245,25 +245,49 @@ async function saveVisit(clinicId: string, actor: Actor, writer: Writer, patient
 
   // Create: the doctor is the caller when the caller is a dentist, else the dentist the body names.
   const doctor = writer.dentist ?? (await readDentist(clinicId, docId(body.doctorId)));
-  const emergency = visit.emergency || (await appointmentIsEmergency(clinicId, sentAppointmentId, patient.id));
+  // The appointment is always checked to be this patient's, also when the form already says
+  // emergency (never short-circuited).
+  const appointmentEmergency = await appointmentIsEmergency(clinicId, sentAppointmentId, patient.id);
+  const emergency = visit.emergency || appointmentEmergency;
   const plans = await adminClinicCollection(clinicId, PLANS).where("patientId", "==", patient.id).get();
   const caseId = plans.docs.find((d) => d.data().status === "active")?.id ?? "";
-  const ref = adminClinicCollection(clinicId, VISITS).doc();
-  await ref.set({
-    patientId: patient.id,
-    caseId,
-    appointmentId: sentAppointmentId,
-    ...visit,
-    emergency,
-    doctorId: doctor.id,
-    doctorName: doctor.name,
-    photos: [],
-    removed: false,
-    ...created(actor),
-    ...stamp(actor),
+  const fresh = adminClinicCollection(clinicId, VISITS).doc();
+  // One record per appointment: when a live (not removed) visit already carries this appointment,
+  // the save goes into that visit instead of making a second one (two quick saves from two screens).
+  // Read and written in one transaction, so two saves at once cannot both create.
+  const result = await adminDb().runTransaction(async (txn) => {
+    if (sentAppointmentId) {
+      const same = await txn.get(adminClinicCollection(clinicId, VISITS).where("appointmentId", "==", sentAppointmentId));
+      const live = same.docs.find((d) => d.data().removed !== true);
+      if (live) {
+        if (live.data().patientId !== patient.id) {
+          throw refuse(409, "APPOINTMENT_TAKEN", "That appointment already has a visit for another patient. / الميعاد ده عليه زيارة لمريض تاني.");
+        }
+        txn.update(live.ref, { ...visit, emergency, ...stamp(actor) });
+        return { visitId: live.id, reused: true };
+      }
+    }
+    txn.set(fresh, {
+      patientId: patient.id,
+      caseId,
+      appointmentId: sentAppointmentId,
+      ...visit,
+      emergency,
+      doctorId: doctor.id,
+      doctorName: doctor.name,
+      photos: [],
+      removed: false,
+      ...created(actor),
+      ...stamp(actor),
+    });
+    return { visitId: fresh.id, reused: false };
   });
-  await logLine(clinicId, actor, "Ortho Visit Recorded", `${patient.name || patient.id}: visit of ${visit.date} with ${doctor.name || doctor.id}${emergency ? " (emergency)" : ""}`);
-  return NextResponse.json({ ok: true, visitId: ref.id });
+  if (result.reused) {
+    await logLine(clinicId, actor, "Ortho Visit Edited", `${patient.name || patient.id}: visit of ${visit.date} edited (same appointment)`);
+  } else {
+    await logLine(clinicId, actor, "Ortho Visit Recorded", `${patient.name || patient.id}: visit of ${visit.date} with ${doctor.name || doctor.id}${emergency ? " (emergency)" : ""}`);
+  }
+  return NextResponse.json({ ok: true, visitId: result.visitId });
 }
 
 async function removeVisit(clinicId: string, actor: Actor, body: Body) {
@@ -313,8 +337,9 @@ async function addPhotos(clinicId: string, actor: Actor, patient: { id: string; 
   const raw = Array.isArray(body.photos) ? body.photos : [];
   if (raw.length === 0) throw badInput("Choose a photo. / اختار صورة.");
   const accepted: { url: string; path: string }[] = [];
+  const bucket = adminBucketName();
   for (const r of raw) {
-    const p = acceptOrthoPhoto(t.folder, r);
+    const p = acceptOrthoPhoto(t.folder, r, bucket);
     if (!p) throw refuse(400, "BAD_PHOTO", "That photo was not uploaded for this record. Upload it again. / الصورة دي مش مرفوعة للملف ده. ارفعها تاني.");
     if (!accepted.some((a) => a.path === p.path)) accepted.push(p);
   }

@@ -47,6 +47,9 @@ const authPort = (authServer.address() as { port: number }).port;
 process.env.FIREBASE_PROJECT_ID = PROJECT;
 process.env.FIREBASE_CLIENT_EMAIL = `sa@${PROJECT}.iam.gserviceaccount.com`;
 process.env.FIREBASE_PRIVATE_KEY = PEM;
+// This project's own Storage bucket: a photo link must point into it.
+const BUCKET = `${PROJECT}.appspot.com`;
+process.env.FIREBASE_STORAGE_BUCKET = BUCKET;
 process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8085";
 process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${authPort}`;
 
@@ -102,7 +105,7 @@ const fileOf = async (patientId: string) => (await files.doc(patientId).get()).d
 const visitOf = async (id: string) => (await visits.doc(id).get()).data() as Json | undefined;
 
 /** A Firebase download link for `path`, the way getDownloadURL returns it. */
-const urlFor = (path: string) => `https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/${encodeURIComponent(path)}?alt=media&token=t`;
+const urlFor = (path: string, bucket = BUCKET) => `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(path)}?alt=media&token=t`;
 const photo = (path: string) => ({ url: urlFor(path), path });
 
 /** Collects every key anywhere in a stored value. */
@@ -142,6 +145,8 @@ await clinic.collection("ortho_plans").doc("live-case").set({ patientId: "P1", s
 await clinic.collection("appointments").doc("A-emerg").set({ patientId: "P1", date: "2026-12-10", orthoEmergency: true, visitType: "ortho" });
 await clinic.collection("appointments").doc("A-plain").set({ patientId: "P1", date: "2026-12-11", visitType: "ortho" });
 await clinic.collection("appointments").doc("A-gone").set({ patientId: "P1", date: "2026-12-12", visitType: "ortho" });
+await clinic.collection("appointments").doc("A-p2").set({ patientId: "P2", date: "2026-12-13", visitType: "ortho" });
+await clinic.collection("appointments").doc("A-twice").set({ patientId: "P1", date: "2026-12-14", visitType: "ortho" });
 
 const RAW_FILE = {
   findings: { chiefComplaint: "Crowded front teeth", molarRight: "class_2", overjetMm: "6", evil: "x" },
@@ -286,6 +291,32 @@ let visitId = "";
   check("  and the update keeps the stored appointment (the sent one is ignored)", vg?.appointmentId === "A-gone" && vg?.emergency === false, vg);
   const emergEdit = await call(DENT1, "save-visit", { patientId: "P1", visitId: emerg.json.visitId, visit: { ...VISIT, emergency: false } });
   check("an update takes emergency from the input", emergEdit.status === 200 && (await visitOf(emerg.json.visitId))?.emergency === false, emergEdit);
+
+  // The appointment is always checked, also when the form already says emergency.
+  const countBefore = (await visits.get()).size;
+  const otherPatientsAppt = await call(DENT1, "save-visit", { patientId: "P1", visit: { ...VISIT, emergency: true }, appointmentId: "A-p2" });
+  check("an emergency visit on another patient's appointment is a 400", otherPatientsAppt.status === 400, otherPatientsAppt);
+  const missingAppt = await call(DENT1, "save-visit", { patientId: "P1", visit: { ...VISIT, emergency: true }, appointmentId: "no-such-appt" });
+  check("an emergency visit on an appointment that does not exist is a 400", missingAppt.status === 400, missingAppt);
+  check("  and neither wrote a visit", (await visits.get()).size === countBefore);
+
+  // One record per appointment.
+  const plainAgain = await call(DENT2, "save-visit", { patientId: "P1", visit: { ...VISIT, note: "Second save, same appointment" }, appointmentId: "A-plain" });
+  const plainLive = (await visits.where("appointmentId", "==", "A-plain").get()).docs.filter((d) => d.data().removed !== true);
+  check("a second save for the same appointment returns the same visit", plainAgain.status === 200 && plainAgain.json.visitId === plain.json.visitId, [plainAgain, plain.json.visitId]);
+  check("  and the appointment still has one live visit, holding the new text", plainLive.length === 1 && plainLive[0].data().note === "Second save, same appointment", plainLive.map((d) => d.data().note));
+  check("  its maker and doctor stay as they were", plainLive[0]?.data().createdBy === DENT1 && plainLive[0]?.data().doctorId === "s-dent1" && plainLive[0]?.data().updatedByName === "Dr Two", plainLive[0]?.data());
+
+  const both = await Promise.all([
+    call(DENT1, "save-visit", { patientId: "P1", visit: { ...VISIT, note: "Screen one" }, appointmentId: "A-twice" }),
+    call(DENT2, "save-visit", { patientId: "P1", visit: { ...VISIT, note: "Screen two" }, appointmentId: "A-twice" }),
+  ]);
+  const twiceLive = (await visits.where("appointmentId", "==", "A-twice").get()).docs.filter((d) => d.data().removed !== true);
+  check("two saves at once for one appointment make one visit", both.every((b) => b.status === 200) && twiceLive.length === 1 && both[0].json.visitId === both[1].json.visitId, [both, twiceLive.length]);
+
+  const removed = await call(ADMIN, "remove-visit", { visitId: plain.json.visitId });
+  const afterRemoved = await call(DENT1, "save-visit", { patientId: "P1", visit: VISIT, appointmentId: "A-plain" });
+  check("once that visit is removed, a new save makes a new visit", removed.status === 200 && afterRemoved.status === 200 && afterRemoved.json.visitId !== plain.json.visitId, afterRemoved);
 }
 
 console.log("removing a visit");
@@ -321,6 +352,9 @@ console.log("visit photos");
   await refused("a path containing ..", [photo(`${folder}../${visitId}/a.jpg`)]);
   await refused("a file name containing ..", [photo(`${folder}..a.jpg`)]);
   await refused("a URL that is not the download link for the path", [{ url: urlFor(`${folder}other.jpg`), path: `${folder}a.jpg` }]);
+  await refused("a link in another project's bucket at the same path", [{ url: urlFor(`${folder}a.jpg`, "other-project.appspot.com"), path: `${folder}a.jpg` }]);
+  await refused("a link in a bucket whose name only starts like ours", [{ url: urlFor(`${folder}a.jpg`, `${BUCKET}x`), path: `${folder}a.jpg` }]);
+  await refused("a link with the path tucked into another bucket's query", [{ url: `https://firebasestorage.googleapis.com/v0/b/other-project.appspot.com/o/x?y=/v0/b/${BUCKET}/o/${encodeURIComponent(`${folder}a.jpg`)}?`, path: `${folder}a.jpg` }]);
   await refused("a good photo sent with a bad one", [photo(`${folder}good.jpg`), photo(`clinics/${OFF_CLINIC}/x/a.jpg`)]);
 
   const six = [1, 2, 3, 4, 5, 6].map((n) => photo(`${folder}p${n}.jpg`));

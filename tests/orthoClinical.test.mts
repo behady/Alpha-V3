@@ -227,4 +227,18 @@ function noUndefined(v: unknown, path: string) {
   eq(c.ORTHO_VISIT_MAX_PHOTOS, 6, "photos: visit cap");
 }
 
+// --- Photo links: pinned to this project's own bucket ------------------------------------------------
+
+{
+  const { acceptOrthoPhoto } = await import("../src/lib/ortho/clinicalPhotos");
+  const folder = "clinics/C1/ortho_visits/V1/";
+  const path = `${folder}a.jpg`;
+  const link = (bucket: string, p = path) => `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(p)}?alt=media&token=t`;
+  eq(acceptOrthoPhoto(folder, { url: link("own-project.appspot.com"), path }, "own-project.appspot.com"), { url: link("own-project.appspot.com"), path }, "photo: own bucket, own folder is accepted");
+  eq(acceptOrthoPhoto(folder, { url: link("other-project.appspot.com"), path }, "own-project.appspot.com"), null, "photo: the same path in another bucket is refused");
+  eq(acceptOrthoPhoto(folder, { url: link("own-project.appspot.comx"), path }, "own-project.appspot.com"), null, "photo: a bucket that only starts like ours is refused");
+  eq(acceptOrthoPhoto(folder, { url: link("own-project.appspot.com"), path }, ""), null, "photo: no bucket configured refuses every photo");
+  eq(acceptOrthoPhoto(folder, { url: `https://firebasestorage.googleapis.com/v0/b/other/o/x?q=/v0/b/own-project.appspot.com/o/${encodeURIComponent(path)}?`, path }, "own-project.appspot.com"), null, "photo: our bucket and path tucked into another link's query is refused");
+}
+
 console.log(`${passed} checks passed`);

@@ -62,6 +62,15 @@ export function adminAuth() {
   return getAuth(getAdminApp());
 }
 
+/**
+ * This project's own Storage bucket NAME, the same one `adminBucket()` and the Admin app use, without
+ * starting the Admin app. "" when the project is not configured.
+ */
+export function adminBucketName(): string {
+  const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+  return projectId ? resolveStorageBucket(projectId) : "";
+}
+
 /** Resolves the same bucket as Admin app init (explicit env or projectId.appspot.com). */
 export function adminBucket() {
   const app = getAdminApp();

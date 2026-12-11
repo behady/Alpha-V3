@@ -144,6 +144,14 @@ for (const featureOn of [false, true])
   );
   // (The autosave comparison's `orthoVisit: orthoVisit ? "ortho" : ""` is a label, not a payload key.)
   ok(!/\borthoVisit\s*:\s*orthoVisit\s*[,}]/.test(modal) && !/\borthoVisit,\s*orthoEmergency\s*:/.test(modal), "guard: BookingModal never builds the ortho keys by hand");
+  // An existing visit keeps its time on a refused ortho day: only a new booking's time is cleared,
+  // so the fill effect can never put the clinic's first slot into an existing visit and autosave it.
+  const orthoIsNewBooking = modal.indexOf("const orthoIsNewBooking = !editAppointment;");
+  ok(orthoIsNewBooking > 0, "guard: the refused-day clear knows whether this is a new booking");
+  ok(
+    modal.includes('if (isOpen && orthoDayBad && orthoIsNewBooking) setTime("");') && !modal.includes('if (isOpen && orthoDayBad) setTime("");'),
+    "guard: a refused ortho day clears the time of a new booking only, never of an existing visit"
+  );
 }
 
 console.log(`${passed} checks passed`);

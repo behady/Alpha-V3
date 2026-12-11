@@ -1011,9 +1011,14 @@ export default function BookingModal({
   // A date that stops being open (dentist switched, ortho turned on, emergency unticked): the time
   // goes, the time buttons lock, autosave holds, and the line above the picker says which days are
   // open. Never kept silently, never saved.
+  // An existing visit keeps its own time: the buttons are locked and autosave is held while the day
+  // is refused, so when the refusal clears (Emergency ticked, Ortho off, dentist switched back) the
+  // visit still holds the time it had and nothing is saved as a move. Clearing it here would let the
+  // fill effect below put the clinic's first slot in and autosave would move the visit.
+  const orthoIsNewBooking = !editAppointment;
   useEffect(() => {
-    if (isOpen && orthoDayBad) setTime("");
-  }, [isOpen, orthoDayBad]);
+    if (isOpen && orthoDayBad && orthoIsNewBooking) setTime("");
+  }, [isOpen, orthoDayBad, orthoIsNewBooking]);
   const ORTHO_TEXTS = ["Ortho visit", "زيارة تقويم"];
   const toggleOrthoVisit = (on: boolean) => {
     setOrthoTouched(true);
