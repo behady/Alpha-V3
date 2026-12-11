@@ -205,7 +205,7 @@ check("autosave: one edit is one save, not one per re-render (the 2026-12-11 own
   assert.match(modal, /autosaveVerdict\(sentFields \?\? savedFields, autosaveFields,/);
   assert.match(modal, /const sending = autosaveFields;/);
   assert.match(modal, /useEffect\(\(\) => setSentFields\(null\), \[editAppointment\]\);/);
-  assert.match(modal, /\[autosaveOn, savedFields, sentFields, autosaveFields, holdSave\]/);
+  assert.match(modal, /\[autosaveOn, savedFields, sentFields, autosaveFields, holdSave(, orthoDayBad)?\]/);
 });
 
 console.log(`\nagreed work ui: ${passed} passed`);
