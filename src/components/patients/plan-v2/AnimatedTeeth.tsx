@@ -325,6 +325,8 @@ const Q3 = [31, 32, 33, 34, 35, 36, 37, 38];
 
 /** Room under which the word chips ("Crown", "حشو") no longer fit their tooth; the drawing says it. */
 const WORDS_FROM_PX = 600;
+/** Chart width under which "Patient's right" / "Patient's left" no longer fit on one line. */
+const COMPACT_UNDER_PX = 480;
 
 const KIND_WORD: Record<Kind, { en: string; ar: string }> = {
   done: { en: "done", ar: "اتعمل" },
@@ -361,6 +363,8 @@ export default function AnimatedTeeth({
     return () => ro.disconnect();
   }, []);
   const roomy = width >= WORDS_FROM_PX;
+  /** Under this the side pills say only "R" and "L". */
+  const compact = width < COMPACT_UNDER_PX;
 
   const stateWord = (s: TreatmentStateId) => (ar ? TREATMENT_STATES[s].labelAr : TREATMENT_STATES[s].labelEn);
 
@@ -402,7 +406,9 @@ export default function AnimatedTeeth({
         aria-pressed={on}
         title={name}
         onClick={() => onTap(fdi)}
-        className={`${css.tooth} block w-full min-w-0 cursor-pointer rounded-md border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink`}
+        // The whole column is the target, drawing AND number (about 20 x 45px on a phone); the
+        // padding keeps the drawing the size it had when the columns had gaps between them.
+        className={`${css.tooth} flex w-full min-w-0 cursor-pointer ${upper ? "flex-col" : "flex-col-reverse"} rounded-md border-0 bg-transparent px-[0.5px] py-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink sm:px-px`}
       >
         <svg viewBox="0 -14 80 124" width="100%" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
           <g transform={upper ? "translate(0 96) scale(1 -1)" : undefined}>
@@ -421,11 +427,13 @@ export default function AnimatedTeeth({
             ))}
           </g>
         </svg>
+        {number(fdi, upper)}
       </button>
     );
   };
 
-  const number = (fdi: number) => {
+  /** The number on the bite line, inside its tooth's button: under an upper tooth, over a lower one. */
+  const number = (fdi: number, upper: boolean) => {
     const on = picked.includes(fdi);
     const x = info(fdi);
     const cls = on
@@ -437,9 +445,8 @@ export default function AnimatedTeeth({
           : "text-ink-faint";
     return (
       <span
-        key={fdi}
         aria-hidden
-        className={`block overflow-hidden text-center font-figure font-bold tabular-nums leading-4 whitespace-nowrap ${numbering === "palmer" && !roomy ? "text-[9px]" : "text-[10.5px] sm:text-[11px]"} ${cls}`}
+        className={`block w-full overflow-hidden ${upper ? "pb-0.5 pt-1" : "pb-1 pt-0.5"} text-center font-figure font-bold tabular-nums leading-4 whitespace-nowrap ${numbering === "palmer" && !roomy ? "text-[9px]" : "text-[10.5px] sm:text-[11px]"} ${cls}`}
       >
         {label(fdi)}
       </span>
@@ -466,32 +473,44 @@ export default function AnimatedTeeth({
   };
 
   /** Two halves of eight, a gap on the midline: the prototype's grid. */
-  const row = (right: number[], left: number[], cell: (fdi: number) => ReactNode, extra = "") => (
-    <div className={`grid grid-cols-2 gap-x-1.5 sm:gap-x-3.5 ${extra}`}>
-      <div className="grid grid-cols-8 gap-px sm:gap-0.5">{right.map(cell)}</div>
-      <div className="grid grid-cols-8 gap-px sm:gap-0.5">{left.map(cell)}</div>
-    </div>
-  );
+  const row = (right: number[], left: number[], cell: (fdi: number) => ReactNode, extra = "", touching = false) => {
+    // Teeth rows have no gap between columns, so the buttons meet and every pixel is a target.
+    const cols = `grid grid-cols-8 ${touching ? "" : "gap-px sm:gap-0.5"}`;
+    return (
+      <div className={`grid grid-cols-2 gap-x-1.5 sm:gap-x-3.5 ${extra}`}>
+        <div className={cols}>{right.map(cell)}</div>
+        <div className={cols}>{left.map(cell)}</div>
+      </div>
+    );
+  };
 
   const hasWords = (teeth: number[]) => roomy && teeth.some((t) => info(t).word);
 
   return (
     // Always left-to-right: the patient's right stays on the viewer's left in Arabic too.
     <div ref={boxRef} dir="ltr" className={`${css.chart} mx-auto flex w-full max-w-[880px] flex-col gap-0.5 sm:px-2`}>
+      {/* On a narrow chart the side pills shrink to "R" / "L" (the words wrapped into two lines).
+          Until the chart is measured it is treated as narrow, so a phone never shows the wrap. */}
       <div className="flex items-center justify-between gap-2 pb-1 text-[11px] font-bold text-ink">
-        <span className="rounded-full border border-line-strong bg-surface px-2 py-0.5 sm:px-2.5">
-          {ar ? "يمين المريض" : "Patient's right"} <span className="font-figure text-ink-muted">R</span>
+        <span
+          className="whitespace-nowrap rounded-full border border-line-strong bg-surface px-2 py-0.5 sm:px-2.5"
+          title={ar ? "يمين المريض" : "Patient's right"}
+        >
+          {!compact && <>{ar ? "يمين المريض" : "Patient's right"} </>}
+          <span className="font-figure text-ink-muted">R</span>
         </span>
-        <span className="text-ink-muted">{ar ? "الفك العلوي" : "Upper jaw"}</span>
-        <span className="rounded-full border border-line-strong bg-surface px-2 py-0.5 sm:px-2.5">
-          <span className="font-figure text-ink-muted">L</span> {ar ? "شمال المريض" : "Patient's left"}
+        <span className="whitespace-nowrap text-ink-muted">{ar ? "الفك العلوي" : "Upper jaw"}</span>
+        <span
+          className="whitespace-nowrap rounded-full border border-line-strong bg-surface px-2 py-0.5 sm:px-2.5"
+          title={ar ? "شمال المريض" : "Patient's left"}
+        >
+          <span className="font-figure text-ink-muted">L</span>
+          {!compact && <> {ar ? "شمال المريض" : "Patient's left"}</>}
         </span>
       </div>
       {hasWords([...Q1, ...Q2]) && row(Q1, Q2, wordChip, "pb-0.5")}
-      {row(Q1, Q2, tooth)}
-      {row(Q1, Q2, number, "border-b border-dashed border-line py-0.5")}
-      {row(Q4, Q3, number, "py-0.5")}
-      {row(Q4, Q3, tooth)}
+      {row(Q1, Q2, tooth, "border-b border-dashed border-line", true)}
+      {row(Q4, Q3, tooth, "", true)}
       {hasWords([...Q4, ...Q3]) && row(Q4, Q3, wordChip, "pt-0.5")}
       <span className="pt-0.5 text-center text-[11px] font-bold text-ink-muted">{ar ? "الفك السفلي" : "Lower jaw"}</span>
     </div>

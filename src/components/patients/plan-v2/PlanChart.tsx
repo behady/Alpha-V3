@@ -32,7 +32,7 @@ export default function PlanChart({
 }) {
   const ar = lang === "ar";
   return (
-    <div className="relative z-[45] flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-surface p-3 sm:p-4" data-tour="plan-v2-chart">
+    <div className="relative z-[45] flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-surface p-2.5 sm:p-4" data-tour="plan-v2-chart">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">{ar ? "الأسنان" : "Teeth"}</span>
         <span className={`text-[12.5px] ${hintStrong ? "font-semibold text-accent-ink" : "font-medium text-ink-muted"}`}>{hint}</span>
