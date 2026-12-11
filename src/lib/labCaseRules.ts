@@ -18,6 +18,7 @@
 import {
   BRIDGE_KINDS,
   DEFAULT_BRANCH_CODE,
+  LAB_CASE_STATUSES,
   nextStatuses,
   statusFor,
   type LabCase,
@@ -282,6 +283,35 @@ export function buildLabAdvanceBody(
   return body;
 }
 
+/**
+ * The sent day a new case is written with on the server: a case created at the lab was sent today
+ * (the caller's valid day, else the clinic's today), as the case window stamps it; a case created
+ * in any other stage has not been sent, so it carries none.
+ */
+export function labCreateSentAt(status: unknown, sentAt: unknown, today: string): string | undefined {
+  return status === "at_lab" ? labDayOr(sentAt, today) : undefined;
+}
+
+/** A stage-move note: trimmed, at most 500 characters. Undefined when there is none. */
+export function cleanLabNote(note: unknown): string | undefined {
+  const clean = typeof note === "string" ? note.trim().slice(0, 500).trim() : "";
+  return clean || undefined;
+}
+
+/**
+ * The stages the Lab page offers Remake from: the work is out or back, and the case is not closed
+ * (fitted, cancelled), not a draft and not a desk order. Same test as the page's button.
+ */
+export function canRemakeFrom(status: unknown): boolean {
+  const s = String(status || "");
+  return LAB_CASE_STATUSES.some((x) => x.id === s && !x.closed) && s !== "draft" && s !== "requested";
+}
+
+/** A usable document id: non-empty, no "/", not "." or "..". */
+export function isLabDocId(id: unknown): id is string {
+  return typeof id === "string" && id.trim() === id && id !== "" && !id.includes("/") && id !== "." && id !== ".." && id.length <= 700;
+}
+
 /** A `yyyy-mm-dd` the caller sent, or the fallback when it is missing or malformed. */
 export function labDayOr(date: unknown, fallback: string): string {
   const d = typeof date === "string" ? date.trim() : "";
@@ -347,7 +377,8 @@ export function pickLabEditableFields(patch: Record<string, unknown> | null | un
   }
   if (typeof src.bridgeKind === "string" && BRIDGE_KINDS.some((b) => b.id === src.bridgeKind)) out.bridgeKind = src.bridgeKind;
   if (typeof src.units === "number" && Number.isFinite(src.units)) out.units = src.units;
-  if (src.agreedPrice !== undefined && src.agreedPrice !== null) out.agreedPrice = Number(src.agreedPrice) || 0;
+  const price = labPriceOrNull(src.agreedPrice);
+  if (price !== null) out.agreedPrice = price;
   const teeth = toothList(src.teeth);
   if (teeth) out.teeth = teeth;
   if (typeof src.bridge === "boolean") {
@@ -358,6 +389,18 @@ export function pickLabEditableFields(patch: Record<string, unknown> | null | un
   if (typeof src.needsTryIn === "boolean") out.needsTryIn = src.needsTryIn;
   if (src.sentVia === "digital" || src.sentVia === "driver") out.sentVia = src.sentVia;
   return out as Partial<LabCase>;
+}
+
+/**
+ * A lab fee sent from outside: a finite number of 0 or more, or a plain numeric string ("1200",
+ * "99.5"). Anything else (empty, "1,200", "abc", negative) is null: the field is left alone,
+ * never turned into 0, because a blank price box must not wipe the fee the lab balance runs on.
+ * Server only; the website's own writer keeps its `Number(x) || 0`.
+ */
+export function labPriceOrNull(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+  if (typeof v === "string" && /^\s*\d+(\.\d+)?\s*$/.test(v)) return Number(v);
+  return null;
 }
 
 /** The cleared-field list, kept to the fields an edit may clear. */

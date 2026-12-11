@@ -25,13 +25,18 @@ import {
   buildRemakeInput,
   canAdvance,
   canCreateWithStatus,
+  canRemakeFrom,
   cleanLabChangeText,
+  cleanLabNote,
   compactLabFields,
+  isLabDocId,
   isLabPhotoPathFor,
   labCaseBranchCode,
   labCounterKey,
+  labCreateSentAt,
   labDayOr,
   labPhotoField,
+  labPriceOrNull,
   needsLabToAdvance,
   nextLabCaseNumber,
   pickLabClearable,
@@ -662,6 +667,94 @@ check("toLabCase reads slipPhoto like shadePhoto; an old case gains no key", () 
   assert.equal("slipPhoto" in toLabCase("case-2", { status: "back" }), false);
   assert.equal("slipPhoto" in toLabCase("case-3", { slipPhoto: { path: "", url: "x" } }), false);
   assert.deepEqual(toLabCase("case-4", { slipPhoto: { path: "p", url: "u" } }).slipPhoto, { path: "p", url: "u", at: "", byName: "" });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1 (review of Task 1)
+// ---------------------------------------------------------------------------
+
+const serverSrc = readFileSync(new URL("../src/lib/server/labCaseServer.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+check("server create: a case sent to the lab gets the caller's day or the clinic's today; others carry none", () => {
+  assert.equal(labCreateSentAt("at_lab", "2026-12-09", DAY), "2026-12-09");
+  assert.equal(labCreateSentAt("at_lab", undefined, DAY), DAY, "the website stamps today; so does the server");
+  assert.equal(labCreateSentAt("at_lab", "", DAY), DAY);
+  assert.equal(labCreateSentAt("at_lab", "yesterday", DAY), DAY, "a junk day is never written");
+  assert.equal(labCreateSentAt("at_lab", "2026-12-09T10:00:00Z", DAY), DAY);
+  for (const status of ["draft", "requested", "back", undefined]) {
+    assert.equal(labCreateSentAt(status, "2026-12-09", DAY), undefined, String(status));
+  }
+  assert.match(serverSrc, /const sentAt = labCreateSentAt\(input\.status, input\.sentAt, clinicDay\(\)\);\n\s*if \(sentAt\) clean\.sentAt = sentAt;\n\s*else delete clean\.sentAt;/);
+  // And what is then written: the day is on a case sent now, absent on a draft.
+  const sentNow = sharedCreatePayload({ ...crownOrder, sentAt: labCreateSentAt("at_lab", undefined, DAY) }, 1, STAMP);
+  assert.equal(sentNow.sentAt, DAY);
+  const draft = sharedCreatePayload({ ...separateCrownsWithKind, sentAt: labCreateSentAt("draft", "2026-12-09", DAY) }, 1, STAMP);
+  assert.equal("sentAt" in draft, false);
+});
+
+check("server edit: a bad price is dropped, never turned into 0; a real price (or 0) is kept", () => {
+  for (const bad of ["", "   ", "abc", "1,200", "-5", -5, Number.NaN, Infinity, null, undefined, true, {}, [], "12abc", "1e3"]) {
+    assert.equal(labPriceOrNull(bad), null, String(bad));
+    assert.equal("agreedPrice" in pickLabEditableFields({ agreedPrice: bad, notes: "x" }), false, String(bad));
+  }
+  assert.equal(labPriceOrNull(0), 0);
+  assert.equal(labPriceOrNull("0"), 0);
+  assert.equal(labPriceOrNull(1200), 1200);
+  assert.equal(labPriceOrNull("1200"), 1200);
+  assert.equal(labPriceOrNull(" 99.5 "), 99.5);
+  assert.equal(pickLabEditableFields({ agreedPrice: "1200" }).agreedPrice, 1200);
+  // An edit with only a blank price writes nothing about the price.
+  const body = buildLabUpdateBody(pickLabEditableFields({ agreedPrice: "", bodyShade: "A1" }), [], STAMP);
+  assert.equal("agreedPrice" in body, false);
+});
+
+check("the website's writer is untouched by the stricter price: it never uses the server picker", () => {
+  const write = readFileSync(new URL("../src/lib/labCaseWrite.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(write, /pickLabEditableFields|labPriceOrNull/);
+  // Its own coercion is still the old `Number(x) || 0` (pinned against the legacy copy above too).
+  assert.equal(buildLabUpdateBody({ agreedPrice: "" as unknown as number }, [], STAMP).agreedPrice, 0);
+  assert.deepEqual(
+    buildLabUpdateBody({ agreedPrice: "abc" as unknown as number }, [], STAMP),
+    legacyUpdateBody({ agreedPrice: "abc" as unknown as number }, [], STAMP)
+  );
+});
+
+check("the advance note is trimmed and capped at 500", () => {
+  assert.equal(cleanLabNote("  Driver late  "), "Driver late");
+  assert.equal(cleanLabNote("x".repeat(800))?.length, 500);
+  assert.equal(cleanLabNote("   "), undefined);
+  assert.equal(cleanLabNote(undefined), undefined);
+  assert.equal(cleanLabNote(42), undefined);
+  assert.match(serverSrc, /note: cleanLabNote\(options\?\.note\)/);
+});
+
+check("remake: only from the stages the Lab page offers it on, and only with a lab", () => {
+  for (const s of LAB_CASE_STATUSES) {
+    const page = !statusFor(s.id).closed && s.id !== "draft" && s.id !== "requested";
+    assert.equal(canRemakeFrom(s.id), page, s.id);
+  }
+  assert.deepEqual(LAB_CASE_STATUSES.filter((s) => canRemakeFrom(s.id)).map((s) => s.id), ["at_lab", "tryin_back", "returned_to_lab", "back"]);
+  assert.equal(canRemakeFrom("nonsense"), false);
+  assert.equal(canRemakeFrom(undefined), false);
+  assert.equal(needsLabToAdvance("at_lab", ""), true, "a remake is sent at_lab, so an original with no lab is refused");
+  assert.match(serverSrc, /if \(!canRemakeFrom\(original\.status\)\) refuse\("BAD_MOVE"\);\n\s*if \(needsLabToAdvance\("at_lab", original\.labName\)\) refuse\("NO_LAB"\);/);
+});
+
+check("an empty or slashed case id is NOT_FOUND, never a raw SDK error", () => {
+  for (const bad of ["", " case-1", "case-1 ", "a/b", ".", "..", undefined, null, 7, "x".repeat(701)]) {
+    assert.equal(isLabDocId(bad), false, String(bad));
+  }
+  assert.equal(isLabDocId("case-1"), true);
+  assert.equal(isLabDocId("AbC123xyz"), true);
+  assert.match(serverSrc, /function caseRef\(clinicId: string, caseId: unknown\) \{\n\s*if \(!isLabDocId\(caseId\)\) refuse\("NOT_FOUND"\);/);
+  // Every lab_cases document goes through caseRef: one raw adminClinicDoc on the collection, inside it.
+  assert.equal(serverSrc.match(/adminClinicDoc\(clinicId, LAB_CASES_COLLECTION/g)?.length, 1);
+  for (const fn of ["serverAdvanceLabCase", "serverUpdateLabCase", "serverAskLabChange", "serverDecideLabChange", "serverSetLabPhoto"]) {
+    const rest = serverSrc.slice(serverSrc.indexOf(`export async function ${fn}(`));
+    const body = rest.slice(rest.indexOf("> {\n") + 2);
+    assert.match(body, /^\{\n\s*const ref = caseRef\(clinicId, caseId\);/, `${fn} checks the id first`);
+  }
+  assert.match(serverSrc, /const snap = await caseRef\(clinicId, originalId\)\.get\(\);/);
 });
 
 console.log(`\n${checks} checks passed`);

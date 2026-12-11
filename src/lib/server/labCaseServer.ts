@@ -8,8 +8,9 @@
  * stored case inside a transaction, and a refusal is an `Error` whose message is a short code the
  * route turns into a status and a bilingual sentence:
  *
- *   NOT_FOUND          no such case (or no such original for a remake)
- *   BAD_MOVE           a stage move the case cannot make, or a create in a stage that is not a start
+ *   NOT_FOUND          no such case (or no such original for a remake), or an id that is not one
+ *   BAD_MOVE           a stage move the case cannot make, a create in a stage that is not a start,
+ *                      or a remake of a case the Lab page offers no Remake on
  *   NO_LAB             sending to the lab with no lab named
  *   NOT_AT_LAB         a change asked for while the case is not at the lab
  *   AT_LAB_ASK_CHANGE  a details edit refused while the case is at the lab (Dentists ask instead)
@@ -50,10 +51,14 @@ import {
   buildRemakeInput,
   canAdvance,
   canCreateWithStatus,
+  canRemakeFrom,
   cleanLabChangeText,
+  cleanLabNote,
+  isLabDocId,
   isLabPhotoPathFor,
   labCaseBranchCode,
   labCounterKey,
+  labCreateSentAt,
   labDayOr,
   labPhotoField,
   needsLabToAdvance,
@@ -67,6 +72,12 @@ import {
 
 function refuse(code: string): never {
   throw new Error(code);
+}
+
+/** The case document, or NOT_FOUND for an id that cannot be one (empty, slashed). */
+function caseRef(clinicId: string, caseId: unknown) {
+  if (!isLabDocId(caseId)) refuse("NOT_FOUND");
+  return adminClinicDoc(clinicId, LAB_CASES_COLLECTION, caseId);
 }
 
 function nowIso(): string {
@@ -114,6 +125,10 @@ export async function serverCreateLabCase(clinicId: string, input: NewLabCaseInp
   if (needsLabToAdvance(input.status, input.labName)) refuse("NO_LAB");
   const clean: Record<string, unknown> = { ...input };
   for (const k of REMAKE_FIELDS) delete clean[k];
+  // Sent today when it goes straight to the lab (as the case window stamps it); otherwise unsent.
+  const sentAt = labCreateSentAt(input.status, input.sentAt, clinicDay());
+  if (sentAt) clean.sentAt = sentAt;
+  else delete clean.sentAt;
   return writeNewCase(clinicId, clean as NewLabCaseInput);
 }
 
@@ -128,7 +143,7 @@ export async function serverAdvanceLabCase(
   next: LabCaseStatus,
   options?: { by?: string; note?: string; date?: string }
 ): Promise<{ from: LabCaseStatus; to: LabCaseStatus; code: string }> {
-  const ref = adminClinicDoc(clinicId, LAB_CASES_COLLECTION, caseId);
+  const ref = caseRef(clinicId, caseId);
   const day = clinicDay(options?.date);
   return adminDb().runTransaction(async (txn) => {
     const snap = await txn.get(ref);
@@ -143,7 +158,7 @@ export async function serverAdvanceLabCase(
       stamp: nowIso(),
       day,
       by: options?.by,
-      note: String(options?.note || "").trim() || undefined,
+      note: cleanLabNote(options?.note),
     });
     txn.update(ref, body);
     return { from: current.status, to: next, code: current.code };
@@ -163,10 +178,10 @@ export async function serverUpdateLabCase(
   cleared: string[] = [],
   options?: { refuseWhileAtLab?: boolean }
 ): Promise<void> {
+  const ref = caseRef(clinicId, caseId);
   const fields = pickLabEditableFields(patch);
   const clear = pickLabClearable(cleared).filter((k) => !(k in fields) || String((fields as Record<string, unknown>)[k] ?? "").trim() === "");
   if (Object.keys(fields).length === 0 && clear.length === 0) refuse("EMPTY");
-  const ref = adminClinicDoc(clinicId, LAB_CASES_COLLECTION, caseId);
   await adminDb().runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     if (!snap.exists) refuse("NOT_FOUND");
@@ -182,9 +197,9 @@ export async function serverAskLabChange(
   text: string,
   by: { uid: string; name: string }
 ): Promise<LabChangeRequest> {
+  const ref = caseRef(clinicId, caseId);
   const clean = cleanLabChangeText(text);
   if (!clean) refuse("EMPTY");
-  const ref = adminClinicDoc(clinicId, LAB_CASES_COLLECTION, caseId);
   return adminDb().runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     if (!snap.exists) refuse("NOT_FOUND");
@@ -205,7 +220,7 @@ export async function serverDecideLabChange(
   decision: "done" | "declined",
   byName: string
 ): Promise<LabChangeRequest> {
-  const ref = adminClinicDoc(clinicId, LAB_CASES_COLLECTION, caseId);
+  const ref = caseRef(clinicId, caseId);
   return adminDb().runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     if (!snap.exists) refuse("NOT_FOUND");
@@ -229,10 +244,10 @@ export async function serverSetLabPhoto(
   kind: LabPhotoKind,
   input: { path: string; url: string; byName?: string }
 ): Promise<LabShadePhoto> {
+  const ref = caseRef(clinicId, caseId);
   if (!isLabPhotoPathFor(clinicId, caseId, kind, input.path)) refuse("BAD_PATH");
   const url = typeof input.url === "string" ? input.url.trim() : "";
   if (!/^https?:\/\//i.test(url)) refuse("BAD_PATH");
-  const ref = adminClinicDoc(clinicId, LAB_CASES_COLLECTION, caseId);
   const at = nowIso();
   const photo: LabShadePhoto = { path: input.path, url, at, byName: String(input.byName || "").trim() };
   await adminDb().runTransaction(async (txn) => {
@@ -259,9 +274,11 @@ export async function serverCreateRemake(
     date?: string;
   }
 ): Promise<CreatedLabCase> {
-  const snap = await adminClinicDoc(clinicId, LAB_CASES_COLLECTION, originalId).get();
+  const snap = await caseRef(clinicId, originalId).get();
   if (!snap.exists) refuse("NOT_FOUND");
   const original = toLabCase(snap.id, snap.data() || {});
+  if (!canRemakeFrom(original.status)) refuse("BAD_MOVE");
+  if (needsLabToAdvance("at_lab", original.labName)) refuse("NO_LAB");
   const { date, ...rest } = options;
   return writeNewCase(clinicId, buildRemakeInput(original, rest, clinicDay(date)));
 }
