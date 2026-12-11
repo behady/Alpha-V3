@@ -294,6 +294,7 @@
     "test:ortho-route": "npx tsx tests/orthoRoute.test.mts",
     "test:ortho-finance": "npx tsx tests/orthoFinanceSummary.test.mts",
     "test:ortho-finance-list": "npx tsx tests/orthoFinanceList.test.mts",
+    "test:ortho-clinical": "npx tsx tests/orthoClinical.test.mts",
     "test:daily-finance-report": "npx tsx tests/dailyFinanceReport.test.mts",
     "test:past-day-lock": "npx tsx tests/pastDayLock.test.mts",
     "test:day-close": "npx tsx tests/dayClose.test.mts",
