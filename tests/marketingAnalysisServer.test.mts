@@ -71,11 +71,10 @@ eq(
     phone: "+201001234567",
     fromForm: false,
     stage: "new",
-    aiGrade: "warm",
     questionCount: 1,
     ad: { id: "120210000000123456", name: "Implant offer" },
   },
-  "a bot lead: nulls are absent, the ad comes from meta, only a real grade is kept",
+  "a bot lead: nulls are absent, the ad comes from meta, an old grade on the record is not carried",
 );
 eq(undefinedPaths(botLead), [], "a lead row holds no undefined");
 eq(leadRowFrom("L2", { source: "Meta ads", patientId: "", duplicateOfLeadId: "", createdBy: "meta-webhook" }).fromForm, true, "a webhook lead is a form lead");
@@ -83,8 +82,7 @@ eq(leadRowFrom("L3", { source: "Meta ads", meta: { leadgenId: "99" } }).fromForm
 eq(leadRowFrom("L4", { source: "Meta ads" }).createdAtMs, null, "no createdAt: null, never a crash");
 eq(leadRowFrom("L5", { createdAt: "2026-11-05T10:00:00Z" }).createdAtMs, Date.parse("2026-11-05T10:00:00Z"), "a string createdAt is read");
 eq(leadRowFrom("L6", { createdAt: { _seconds: 1_800_000_000, _nanoseconds: 0 } }).createdAtMs, 1_800_000_000_000, "a serialized Timestamp is read");
-eq(leadRowFrom("L7", { staffGrade: "HOT", aiGrade: "lukewarm" }).staffGrade, undefined, "a grade that is not hot/warm/cold is dropped");
-eq(leadRowFrom("L8", { staffGrade: "cold" }).staffGrade, "cold", "a desk grade is kept");
+eq("staffGrade" in leadRowFrom("L8", { staffGrade: "cold" }), false, "lead grading is gone: an old desk grade is not read");
 eq(leadRowFrom("L9", { source: "WhatsApp", meta: { adName: "Implant offer", sourceId: "1" } }).ad, undefined, "a WhatsApp lead keeps its own source, no ad");
 eq(leadRowFrom("L10", { source: "Meta ads", meta: { sourceId: "120210000000654321" } }).ad, { id: "120210000000654321", name: "Ad …654321" }, "an ad with only an id is named by its last digits");
 eq(leadRowFrom("L11", { patientId: "P1", duplicateOfLeadId: "L1", branchId: "b1", isReturningPatient: true }), {

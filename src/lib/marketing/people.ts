@@ -22,7 +22,7 @@ import { hasAttended } from "../appointmentStages";
 import { phoneMatchKey } from "../patientPhone";
 import { ledgerCashValue } from "../reportHelpers";
 import { dayMinus, usageDay } from "../usage";
-import type { AnalysisInput, AppointmentRow, Grade, LeadRow, LedgerRow, PatientRow, Person } from "./analysisTypes";
+import type { AnalysisInput, AppointmentRow, LeadRow, LedgerRow, PatientRow, Person } from "./analysisTypes";
 import { META_ADS_SOURCE, WHATSAPP_SOURCE, type ReferralAd } from "./patientSource";
 
 export const UNKNOWN_SOURCE = "Unknown";
@@ -252,7 +252,6 @@ export function buildPeople(input: AnalysisInput): Person[] {
           branchId: p?.branchId || first.branchId,
           patientId: p?.id,
           patientName: p?.name,
-          grade: d.leads.find((l) => l.staffGrade)?.staffGrade ?? d.leads.find((l) => l.aiGrade)?.aiGrade,
         },
       ),
     );
@@ -286,8 +285,8 @@ export function buildPeople(input: AnalysisInput): Person[] {
   return people.sort((a, b) => a.arrivedMs - b.arrivedMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
-type CoreFields = Omit<Person, "month" | "paid" | "ad" | "branchId" | "patientId" | "patientName" | "grade">;
-type ExtraFields = { ad?: ReferralAd; branchId?: string; patientId?: string; patientName?: string; grade?: Grade };
+type CoreFields = Omit<Person, "month" | "paid" | "ad" | "branchId" | "patientId" | "patientName">;
+type ExtraFields = { ad?: ReferralAd; branchId?: string; patientId?: string; patientName?: string };
 
 /** A person with optional fields left out rather than set to undefined (Firestore rejects undefined). */
 function makePerson(base: CoreFields, extra: ExtraFields): Person {
@@ -296,6 +295,5 @@ function makePerson(base: CoreFields, extra: ExtraFields): Person {
   if (extra.branchId) person.branchId = extra.branchId;
   if (extra.patientId) person.patientId = extra.patientId;
   if (extra.patientName) person.patientName = extra.patientName;
-  if (extra.grade) person.grade = extra.grade;
   return person;
 }
