@@ -50,10 +50,8 @@ import { usePatientSourceOptions } from "@/lib/marketing/usePatientSourceOptions
 import { sourceFields, applySourceHint, type ReferralAd } from "@/lib/marketing/patientSource";
 import { fetchSourceHint } from "@/lib/marketing/fetchSourceHint";
 import { useUI } from "@/context/UIContext";
-import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { hasFeature } from "@/lib/subscriptions";
-import { permissionsInClinic, seesPatientMoney } from "@/lib/permissions";
 import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
 import Protect from "@/components/Protect";
 import { isDentistStaff } from "@/lib/staffRoles";
@@ -347,8 +345,7 @@ export default function BookingModal({
   // How this clinic reads a tooth ("16" or "UR6"). Labels only; staged teeth stay FDI codes.
   const numbering = useToothNumbering();
   const { showToast, confirm } = useUI();
-  const { user } = useAuth();
-  const { clinic, clinicId, role: clinicRole } = useClinic();
+  const { clinic } = useClinic();
   const router = useRouter();
 
   /**
@@ -1469,11 +1466,12 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
   const headerPatientId = selectedPatient && !isNewPatient ? String(selectedPatient.id) : "";
   /**
    * The Ortho tab (the patient's instalment case, to take a payment without opening the file): the
-   * clinic's ortho add-on is on, a saved patient is picked, and this person may see patient money
-   * (finance.see, the Finance page's Ortho tab check). Otherwise the tab does not exist and the
-   * card is never mounted, so no ortho data is read.
+   * clinic's ortho add-on is on and a saved patient is picked — the same as the Payment tab, which
+   * has no money-permission gate either. This pop-up does not change with "See patient money"
+   * (tests/dentistMoneySwitch). Otherwise the tab does not exist and the card is never mounted, so
+   * no ortho data is read.
    */
-  const orthoTabOn = hasFeature(clinic, "orthoPlans") && seesPatientMoney(clinicRole, permissionsInClinic(user, clinicId)) && !!headerPatientId;
+  const orthoTabOn = hasFeature(clinic, "orthoPlans") && !!headerPatientId;
   // Quick Pay: the moment a patient is picked, the money is what the desk came for.
   useEffect(() => {
     if (quickPay && isOpen) setWideTab(headerPatientId ? "payment" : "appointment");
