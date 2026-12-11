@@ -462,17 +462,12 @@ export default function FinancePage() {
     const last = new Date(y, m, 0).getDate();
     return { start: `${today.slice(0, 7)}-01`, end: `${today.slice(0, 7)}-${String(last).padStart(2, "0")}` };
   }, [today]);
-  /** The month's ortho figures and late list, for the cases on the branch on screen. */
+  /** The ortho cases on the branch on screen. */
+  const orthoScopedCases = useMemo(() => orthoCases.filter((c) => rowInScope(c, scopeBranchId)), [orthoCases, scopeBranchId]);
+  /** The month's ortho figures and late list, for the cases on the branch on screen (the Clinic tab's "Ortho late" line). */
   const orthoSummary = useMemo(
-    () =>
-      orthoFinanceSummary(
-        orthoCases.filter((c) => rowInScope(c, scopeBranchId)),
-        orthoMoney.paymentsByCase,
-        orthoMoney.refundsByCase,
-        orthoMonth,
-        today,
-      ),
-    [orthoCases, orthoMoney, orthoMonth, today, scopeBranchId],
+    () => orthoFinanceSummary(orthoScopedCases, orthoMoney.paymentsByCase, orthoMoney.refundsByCase, orthoMonth, today),
+    [orthoScopedCases, orthoMoney, orthoMonth, today],
   );
 
   /**
@@ -1636,7 +1631,7 @@ export default function FinancePage() {
               period={periodBounds}
             />
           ) : orthoTab ? (
-            <OrthoFinanceTab summary={orthoSummary} monthStart={orthoMonth.start} isLoading={!orthoRead.plans || !orthoRead.money} />
+            <OrthoFinanceTab cases={orthoScopedCases} rows={orthoMoneyRows} today={today} isLoading={!orthoRead.plans || !orthoRead.money} />
           ) : sheetTab ? (
             <DailySheetTab
               rows={sheetRows}

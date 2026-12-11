@@ -13,17 +13,27 @@ export type OrthoWorkRow = { id: string; type: "orthoWork"; orthoCaseId: string;
 export const ORTHO_PAYMENT_CATEGORY = "Ortho Payment";
 export const ORTHO_REFUND_CATEGORY = "Ortho Refund";
 
-/** The orthodontist on the case on `date`: the latest move on or before it, else the current one. */
-function doctorOn(c: OrthoCase, date: string): string {
+/**
+ * The orthodontist (id and name) on the case on `date`: the latest move on or before it, else the
+ * current one. Work and the Finance Ortho tab's payment lists attribute money by this.
+ */
+export function orthoDoctorOn(c: OrthoCase, date: string): { doctorId: string; doctorName: string } {
   let id = "";
+  let name = "";
   let from = "";
   for (const h of c.doctorHistory || []) {
     if (h.from <= date && h.from >= from) {
       id = h.doctorId;
+      name = h.doctorName;
       from = h.from;
     }
   }
-  return id || c.doctorId;
+  return id ? { doctorId: id, doctorName: name || (id === c.doctorId ? c.doctorName : "") } : { doctorId: c.doctorId, doctorName: c.doctorName };
+}
+
+/** The orthodontist's id on the case on `date` (see `orthoDoctorOn`). */
+function doctorOn(c: OrthoCase, date: string): string {
+  return orthoDoctorOn(c, date).doctorId;
 }
 
 /** Cases already reported as unreadable, so a live screen does not log them on every redraw. */

@@ -164,6 +164,8 @@ jobs:
         run: npm run --silent test:ortho-work
       - name: Ortho finance tab figures
         run: npm run --silent test:ortho-finance
+      - name: Ortho finance tab lists, filters and Excel rows
+        run: npm run --silent test:ortho-finance-list
       - name: Ortho payment receipts
         run: npm run --silent test:ortho-receipt
       - name: Ortho payment WhatsApp message (wording, gates, invoice unchanged)
