@@ -168,6 +168,8 @@ jobs:
         run: npm run --silent test:ortho-finance-list
       - name: Ortho diagnosis sheet and visit records (clean input, read back, labels)
         run: npm run --silent test:ortho-clinical
+      - name: Ortho booking days and the next-visit date
+        run: npm run --silent test:ortho-days
       - name: Ortho payment receipts
         run: npm run --silent test:ortho-receipt
       - name: Ortho payment WhatsApp message (wording, gates, invoice unchanged)
