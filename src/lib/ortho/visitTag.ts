@@ -41,6 +41,26 @@ export function orthoVisitEditFields<D>(
   return out;
 }
 
+/**
+ * What the booking pop-up sends about the ortho choice: nothing at all unless the clinic's ortho
+ * add-on is on AND the desk changed the choice in this pop-up. So an ordinary booking, and a visit
+ * opened and saved without touching it, carry no ortho key and keep exactly what is stored.
+ */
+export function orthoSavePart(args: { featureOn: boolean; touched: boolean; ortho: boolean; emergency: boolean }): { orthoVisit?: boolean; orthoEmergency?: boolean } {
+  if (args.featureOn !== true || args.touched !== true) return {};
+  const ortho = args.ortho === true;
+  return { orthoVisit: ortho, orthoEmergency: ortho && args.emergency === true };
+}
+
+/**
+ * The patient's orthodontist, as a dentist still on the clinic's list: the active case's dentist,
+ * else the diagnosis sheet's (a case dentist who left does not hide the sheet's), else null.
+ */
+export function orthoKnownDoctorId(doctors: readonly { id: string }[], caseDoctorId: string | null, sheetDoctorId: string | null): string | null {
+  for (const id of [caseDoctorId, sheetDoctorId]) if (id && doctors.some((d) => d.id === id)) return id;
+  return null;
+}
+
 /** The tag an appointment card shows: an emergency wins; nothing for an ordinary visit. */
 export function orthoVisitTag(appt: { visitType?: unknown; orthoEmergency?: unknown } | null | undefined): "ortho" | "emergency" | null {
   if (!appt || appt.visitType !== "ortho") return null;

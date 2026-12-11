@@ -15,6 +15,15 @@ const NONE: OrthoCase[] = [];
  * here; the Ortho tab is where a failure is shown.
  */
 export function usePatientOrthoCases(patientId: string, enabled: boolean): OrthoCase[] {
+  return usePatientOrthoCasesRead(patientId, enabled).cases;
+}
+
+/**
+ * The same, plus whether the first answer for this patient has arrived (`loaded`; a failed read
+ * counts as arrived, with no case). The booking pop-up waits for it before choosing the patient's
+ * orthodontist, so it never picks someone else for a moment and then switches.
+ */
+export function usePatientOrthoCasesRead(patientId: string, enabled: boolean): { cases: OrthoCase[]; loaded: boolean } {
   // Kept with the patient they belong to, so another patient's cases never show for a moment.
   const [state, setState] = useState<{ patientId: string; cases: OrthoCase[] }>({ patientId: "", cases: NONE });
   useEffect(() => {
@@ -28,5 +37,6 @@ export function usePatientOrthoCases(patientId: string, enabled: boolean): Ortho
       },
     );
   }, [patientId, enabled]);
-  return enabled && state.patientId === patientId ? state.cases : NONE;
+  const loaded = enabled && state.patientId === patientId;
+  return { cases: loaded ? state.cases : NONE, loaded };
 }

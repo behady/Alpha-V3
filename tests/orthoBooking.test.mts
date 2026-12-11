@@ -94,7 +94,38 @@ eq(v.orthoWeekdayNames([6, 0, 2], ["saturday"], false), ["Sunday", "Tuesday"], "
 eq(v.orthoWeekdayNames([], ["friday"], false), ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Saturday"], "days: no ortho days → every working day");
 eq(v.orthoWeekdayNames([0, 1], [], true), ["الأحد", "الاتنين"], "days: Egyptian Arabic names");
 
-// --- 6. Source guards: bookingService stays on these helpers ------------------------------------------
+// --- 6. What the pop-up sends ------------------------------------------------------------------------
+
+for (const featureOn of [false, true])
+  for (const touched of [false, true])
+    for (const ortho of [false, true])
+      for (const emergency of [false, true]) {
+        const got = v.orthoSavePart({ featureOn, touched, ortho, emergency });
+        const want = featureOn && touched ? { orthoVisit: ortho, orthoEmergency: ortho && emergency } : {};
+        eq(got, want, `send: featureOn=${featureOn} touched=${touched} ortho=${ortho} emergency=${emergency}`);
+      }
+{
+  const plain = v.orthoSavePart({ featureOn: true, touched: false, ortho: false, emergency: false }) as Record<string, unknown>;
+  ok(!("orthoVisit" in plain) && !("orthoEmergency" in plain), "send: an untouched (ordinary) booking carries neither key");
+  // And bookingService turns what was sent into stored fields: nothing for an ordinary booking.
+  const sent = v.orthoSavePart({ featureOn: false, touched: true, ortho: true, emergency: true });
+  eq(v.orthoVisitFields({ ortho: sent.orthoVisit === true, emergency: sent.orthoEmergency === true }), {}, "send: add-on off → stored nothing even if toggled");
+  const off = v.orthoSavePart({ featureOn: true, touched: true, ortho: false, emergency: true });
+  eq(v.orthoVisitFields({ ortho: off.orthoVisit === true, emergency: off.orthoEmergency === true }), {}, "send: toggled on then off → stored nothing");
+}
+
+// --- 7. The patient's orthodontist ----------------------------------------------------------------------
+
+{
+  const docs = [{ id: "a" }, { id: "s" }];
+  eq(v.orthoKnownDoctorId(docs, "a", "s"), "a", "known: the active case's dentist first");
+  eq(v.orthoKnownDoctorId(docs, "gone", "s"), "s", "known: a case dentist who left → the diagnosis sheet's");
+  eq(v.orthoKnownDoctorId(docs, null, "s"), "s", "known: no case → the sheet's");
+  eq(v.orthoKnownDoctorId(docs, "gone", "gone2"), null, "known: both left → nobody");
+  eq(v.orthoKnownDoctorId(docs, null, null), null, "known: nothing on file → nobody");
+}
+
+// --- 8. Source guards: bookingService stays on these helpers ------------------------------------------
 
 {
   const src = fs.readFileSync(path.join(process.cwd(), "src/lib/bookingService.ts"), "utf8");
@@ -105,10 +136,14 @@ eq(v.orthoWeekdayNames([0, 1], [], true), ["الأحد", "الاتنين"], "day
   ok(createBlock.includes("...orthoVisitFields({ ortho: data.orthoVisit === true, emergency: data.orthoEmergency === true })"), "guard: the create payload spreads orthoVisitFields and nothing else ortho");
   ok(!/\bvisitType\s*:/.test(createBlock) && !/\borthoEmergency\s*:/.test(createBlock.replace(/emergency: data\.orthoEmergency === true/, "")), "guard: the create payload never writes visitType/orthoEmergency by hand");
   ok(src.includes("...orthoVisitEditFields(data, prev, deleteField())"), "guard: the edit payload goes through orthoVisitEditFields with deleteField()");
-  // The ordinary booking: what the create spread adds for a payload without orthoVisit.
-  const ordinary: { orthoVisit?: boolean; orthoEmergency?: boolean } = {};
-  const added = v.orthoVisitFields({ ortho: ordinary.orthoVisit === true, emergency: ordinary.orthoEmergency === true });
-  eq(Object.keys(added), [], "guard: an ordinary booking's create payload gets neither key");
+  // The pop-up's real gate: it sends the ortho answer only through orthoSavePart.
+  const modal = fs.readFileSync(path.join(process.cwd(), "src/components/BookingModal.tsx"), "utf8");
+  ok(
+    modal.includes("...orthoSavePart({ featureOn: orthoFeature, touched: orthoTouched, ortho: orthoVisit, emergency: orthoEmergency })"),
+    "guard: BookingModal's payload sends the ortho answer through orthoSavePart"
+  );
+  // (The autosave comparison's `orthoVisit: orthoVisit ? "ortho" : ""` is a label, not a payload key.)
+  ok(!/\borthoVisit\s*:\s*orthoVisit\s*[,}]/.test(modal) && !/\borthoVisit,\s*orthoEmergency\s*:/.test(modal), "guard: BookingModal never builds the ortho keys by hand");
 }
 
 console.log(`${passed} checks passed`);

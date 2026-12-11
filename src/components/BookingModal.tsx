@@ -82,9 +82,9 @@ import AppointmentMoneyTab from "./appointments/AppointmentMoneyTab";
 import AppointmentStagePicker from "./appointments/AppointmentStagePicker";
 import VisitKindPickers from "./appointments/booking/VisitKindPickers";
 import OrthoVisitPicker from "./appointments/booking/OrthoVisitPicker";
-import { usePatientOrthoCases } from "@/components/ortho/usePatientOrthoCases";
+import { usePatientOrthoCasesRead } from "@/components/ortho/usePatientOrthoCases";
 import { isOrthoBookable, normalizeOrthoDays } from "@/lib/ortho/orthoDays";
-import { orthoDoctorChoices, orthoVisitTag, orthoWeekdayNames } from "@/lib/ortho/visitTag";
+import { orthoDoctorChoices, orthoKnownDoctorId, orthoSavePart, orthoVisitTag, orthoWeekdayNames } from "@/lib/ortho/visitTag";
 import { guessPatientKind, normalizePatientKind, normalizeWorkKind, type PatientKind, type WorkKind } from "@/lib/visitKind";
 import { getAppointmentStageLabel } from "@/lib/appointmentStages";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
@@ -478,6 +478,16 @@ export default function BookingModal({
   const [orthoVisit, setOrthoVisit] = useState(false);
   const [orthoEmergency, setOrthoEmergency] = useState(false);
   const [orthoTouched, setOrthoTouched] = useState(false);
+  /**
+   * The one automatic dentist choice for a NEW ortho booking: armed when "Ortho visit" is turned on
+   * (or the pop-up opens as one with no dentist given), it waits for the patient's case and sheet,
+   * picks once, and never again after the desk picks a dentist itself. Never on an existing visit.
+   */
+  const [orthoAutoArmed, setOrthoAutoArmed] = useState(false);
+  const orthoAuto = useRef<{ manual: boolean; done: boolean; lastKnown: string | null }>({ manual: false, done: false, lastKnown: null });
+  /** The language at open time, for the preset reason text — a language switch must not reset the form. */
+  const languageRef = useRef(language);
+  languageRef.current = language;
 
   // Local State: Services/Pricing
   const [treatment, setTreatment] = useState("");
@@ -898,7 +908,7 @@ export default function BookingModal({
   const orthoActive = orthoFeature && wide && !inlineDesktop && !quickPay && orthoVisit;
   const orthoPatientId = selectedPatient && !isNewPatient ? String(selectedPatient.id) : "";
   // The patient's orthodontist: the active case's dentist, else the diagnosis sheet's.
-  const orthoCases = usePatientOrthoCases(orthoPatientId, orthoActive && !!orthoPatientId);
+  const { cases: orthoCases, loaded: orthoCasesLoaded } = usePatientOrthoCasesRead(orthoPatientId, orthoActive && !!orthoPatientId);
   const caseDoctorId = orthoCases.find((c) => c.status === "active")?.doctorId || null;
   /** The diagnosis sheet's dentist, read ONCE per patient when Ortho visit is on (no listener). */
   const [sheetDoctor, setSheetDoctor] = useState<{ patientId: string; doctorId: string | null } | null>(null);
@@ -915,19 +925,44 @@ export default function BookingModal({
       live = false;
     };
   }, [orthoActive, orthoPatientId, sheetDoctor]);
-  const knownOrthoDoctorId = caseDoctorId || (sheetDoctor?.patientId === orthoPatientId ? sheetDoctor.doctorId : null);
+  const sheetDoctorId = sheetDoctor?.patientId === orthoPatientId ? sheetDoctor.doctorId : null;
+  // A case dentist who left the clinic does not hide the diagnosis sheet's dentist.
+  const knownOrthoDoctorId = orthoKnownDoctorId(doctors, caseDoctorId, sheetDoctorId);
+  /** Both reads for this patient have answered (or there is no saved patient to read). */
+  const orthoReadsReady = !orthoPatientId || (orthoCasesLoaded && sheetDoctor?.patientId === orthoPatientId);
   const orthoChoices = useMemo(() => (orthoActive ? orthoDoctorChoices(doctors, knownOrthoDoctorId) : []), [orthoActive, doctors, knownOrthoDoctorId]);
   /** Nobody is marked "Does ortho": every dentist is offered, with a hint to set it up in Team. */
   const orthoNobody = orthoActive && orthoChoices.length === 0;
   /**
-   * The dentist list the pop-up offers. An existing visit's own dentist stays in it even when he is
-   * no longer an orthodontist, so editing it never shows a dentist the list does not have.
+   * The dentist list the pop-up offers. The dentist on screen stays in it even when he is not an
+   * orthodontist (an existing visit's own dentist, one given by the caller), so the list always has
+   * the chosen dentist and any dentist in it is a valid choice.
    */
   const pickerDoctors = useMemo(() => {
     if (!orthoActive || orthoNobody) return doctors;
-    const kept = editAppointment?.doctor ? doctors.find((d) => d.name === editAppointment.doctor) : undefined;
-    return kept && !orthoChoices.includes(kept) ? [...orthoChoices, kept] : orthoChoices;
-  }, [orthoActive, orthoNobody, doctors, orthoChoices, editAppointment?.doctor]);
+    const current = doctors.find((d) => d.name === doctorFieldFromPicker(doctor));
+    return current && !orthoChoices.includes(current) ? [...orthoChoices, current] : orthoChoices;
+  }, [orthoActive, orthoNobody, doctors, orthoChoices, doctor]);
+  const knownOrthoDoctor = knownOrthoDoctorId ? doctors.find((d) => d.id === knownOrthoDoctorId) : undefined;
+  /** A NEW booking waiting for the patient's case and sheet before its one automatic dentist choice. */
+  const orthoAutoWaiting = orthoActive && !editAppointment && orthoAutoArmed && !orthoReadsReady;
+  // The one automatic choice (see orthoAutoArmed). Re-runs only to switch to the patient's own
+  // orthodontist when he becomes known later (the patient was changed), and only if the desk has not
+  // picked a dentist itself. An Emergency tick changes none of this.
+  useEffect(() => {
+    if (!orthoActive || editAppointment || !orthoAutoArmed || !orthoReadsReady) return;
+    const a = orthoAuto.current;
+    if (a.manual || (a.done && a.lastKnown === knownOrthoDoctorId)) return;
+    a.done = true;
+    a.lastKnown = knownOrthoDoctorId;
+    const target = knownOrthoDoctor ?? (orthoChoices.some((d) => d.name === doctorFieldFromPicker(doctor)) ? undefined : orthoChoices[0]);
+    if (target && target.name !== doctorFieldFromPicker(doctor)) setDoctor(target.name);
+  }, [orthoActive, editAppointment, orthoAutoArmed, orthoReadsReady, knownOrthoDoctorId, knownOrthoDoctor, orthoChoices, doctor]);
+  /** The dentist picker's own choice: the desk picked, so nothing automatic moves it again. */
+  const pickDoctor = (value: string) => {
+    if (orthoVisit) orthoAuto.current.manual = true;
+    setDoctor(value);
+  };
   const orthoDentist = orthoActive ? doctors.find((d) => d.name === doctorFieldFromPicker(doctor)) : undefined;
   const orthoDentistDays = normalizeOrthoDays(orthoDentist?.orthoDays);
   const orthoDayAllowed = orthoActive
@@ -937,26 +972,26 @@ export default function BookingModal({
   /**
    * The chosen date is not open for this ortho visit. An existing visit opened as it is (same date,
    * same dentist, ortho untouched) is exempt: the dentist's days may have changed since, and editing
-   * its other fields must not be refused for that.
+   * its other fields must not be refused for that. Not judged while the dentist is still being
+   * chosen, so the calendar-slot time the desk started from is not thrown away for a passing dentist.
    */
   const orthoKeptAsIs =
     !!editAppointment && !orthoTouched && date === (editAppointment.date || "") && doctorFieldFromPicker(doctor) === (editAppointment.doctor || "");
-  const orthoDayBad = !!orthoDayAllowed && !!date && !orthoDayAllowed(date) && !orthoKeptAsIs;
+  const orthoDayBad = !!orthoDayAllowed && !orthoAutoWaiting && !!date && !orthoDayAllowed(date) && !orthoKeptAsIs;
   // A date that stops being open (dentist switched, ortho turned on, emergency unticked): the time
-  // goes, and the line above the picker says which days are open. Never kept silently.
+  // goes, the time buttons lock, autosave holds, and the line above the picker says which days are
+  // open. Never kept silently, never saved.
   useEffect(() => {
     if (isOpen && orthoDayBad) setTime("");
   }, [isOpen, orthoDayBad]);
-  // Turned on: the patient's orthodontist (or the first ortho dentist) unless one of them is chosen.
-  useEffect(() => {
-    if (!orthoActive || !orthoTouched || orthoChoices.length === 0) return;
-    if (!orthoChoices.some((d) => d.name === doctorFieldFromPicker(doctor))) setDoctor(orthoChoices[0].name);
-  }, [orthoActive, orthoTouched, orthoChoices, doctor]);
   const ORTHO_TEXTS = ["Ortho visit", "زيارة تقويم"];
   const toggleOrthoVisit = (on: boolean) => {
     setOrthoTouched(true);
     setOrthoVisit(on);
     if (!on) setOrthoEmergency(false);
+    // A new booking: the one automatic dentist choice, made once the patient's reads are in.
+    orthoAuto.current = { manual: false, done: false, lastKnown: null };
+    setOrthoAutoArmed(on && !editAppointment);
     // The reason line: filled when empty, emptied again when it still holds only that text; a
     // reason the desk typed or picked is kept.
     const current = treatment.trim();
@@ -1033,6 +1068,8 @@ export default function BookingModal({
       setOrthoVisit(orthoVisitTag(editAppointment) !== null);
       setOrthoEmergency(orthoVisitTag(editAppointment) === "emergency");
       setOrthoTouched(false);
+      setOrthoAutoArmed(false);
+      orthoAuto.current = { manual: false, done: false, lastKnown: null };
       setClaimLinks(parseClaimLinks(editAppointment));
       setPickedPayerId(typeof editAppointment.payerId === "string" ? editAppointment.payerId : "");
       setPayerTouched(false);
@@ -1054,7 +1091,8 @@ export default function BookingModal({
       const orthoPreset = orthoFeature && !!preSelectedOrtho;
       const presetDuration = orthoPreset ? Number(preSelectedOrtho?.duration) : NaN;
       setDuration(Number.isFinite(presetDuration) && presetDuration > 0 ? presetDuration : sched.slotDuration);
-      setTreatment(orthoPreset ? (language === "ar" ? "زيارة تقويم" : "Ortho visit") : "");
+      // The language at open time (a ref): switching language must not reset the form.
+      setTreatment(orthoPreset ? (languageRef.current === "ar" ? "زيارة تقويم" : "Ortho visit") : "");
       setVisitNotes("");
       setAppointmentStatus("Scheduled");
       setPatientKind("");
@@ -1063,13 +1101,16 @@ export default function BookingModal({
       setOrthoVisit(orthoPreset);
       setOrthoEmergency(false);
       setOrthoTouched(orthoPreset);
+      // Opened as an ortho visit with no dentist given: the one automatic choice, as when ticked.
+      setOrthoAutoArmed(orthoPreset && !preSelectedDoctor);
+      orthoAuto.current = { manual: false, done: false, lastKnown: null };
       setBranchId("");
       setRoomId(preSelectedRoomId || "");
       setClaimLinks(preSelectedClaimLine ? [preSelectedClaimLine] : []);
       setPickedPayerId("");
       setPayerTouched(false);
     }
-  }, [isOpen, editAppointment, doctors, sched.slotDuration, preSelectedDoctor, preSelectedPatient, preSelectedDate, preSelectedTime, preSelectedClaimLine, preSelectedRoomId, preSelectedOrtho, orthoFeature, language]);
+  }, [isOpen, editAppointment, doctors, sched.slotDuration, preSelectedDoctor, preSelectedPatient, preSelectedDate, preSelectedTime, preSelectedClaimLine, preSelectedRoomId, preSelectedOrtho, orthoFeature]);
 
   // A clinic with exactly one branch shouldn't have to pick it on every booking.
   useEffect(() => {
@@ -1138,8 +1179,9 @@ export default function BookingModal({
     if (selectedBranch && selectedBranch.rooms.length > 0 && !roomId) missing.push(txt.needRoom);
     // An ortho visit only — an ordinary booking is never held by the ortho days.
     if (orthoDayBad) missing.push(language === "ar" ? "يوم من أيام التقويم" : "a day open for ortho");
+    if (orthoAutoWaiting) missing.push(language === "ar" ? "لحظة، بندوّر على دكتور التقويم بتاع المريض" : "a moment, finding the patient's orthodontist");
     return missing;
-  }, [isNewPatient, newPatientName, newPatientPhone, requireOnNew, newPatientSource, language, selectedPatient, doctor, date, time, selectedBranch, roomId, txt, orthoDayBad]);
+  }, [isNewPatient, newPatientName, newPatientPhone, requireOnNew, newPatientSource, language, selectedPatient, doctor, date, time, selectedBranch, roomId, txt, orthoDayBad, orthoAutoWaiting]);
 
   /**
    * The day's appointments, fetched once and filtered in memory.
@@ -1292,7 +1334,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
         workKind: workKind || (editAppointment && editAppointment.workKind === undefined ? undefined : null),
         // Only when the desk changed it here (the add-on on): an untouched visit keeps what it stores,
         // and an ordinary booking sends nothing at all.
-        ...(orthoFeature && orthoTouched ? { orthoVisit, orthoEmergency: orthoVisit && orthoEmergency } : {}),
+        ...orthoSavePart({ featureOn: orthoFeature, touched: orthoTouched, ortho: orthoVisit, emergency: orthoEmergency }),
         cost: editAppointment ? (editAppointment.cost || 0) : 0,
         clinicalNoteId: editAppointment ? editAppointment.clinicalNoteId : null,
         ...appointmentLinkFields(claimLinks),
@@ -1357,8 +1399,12 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
   );
 
   const autosaveRef = useRef<() => Promise<void>>(async () => {});
+  // Read when a waiting autosave fires, so one queued before the day became refused writes nothing.
+  const orthoDayBadRef = useRef(orthoDayBad);
+  orthoDayBadRef.current = orthoDayBad;
   autosaveRef.current = async () => {
-    if (!onAutosave || !editAppointment || autosaveBusy.current || holdSave) return;
+    // Never an ortho visit on a day it is not open for (the line above the picker says why).
+    if (!onAutosave || !editAppointment || autosaveBusy.current || holdSave || orthoDayBadRef.current) return;
     autosaveBusy.current = true;
     setAutosaveState("saving");
     try {
@@ -1378,6 +1424,11 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
 
   useEffect(() => {
     if (!autosaveOn || !savedFields || holdSave) return;
+    // Held, not written, while an ortho visit sits on a day it is not open for.
+    if (orthoDayBad) {
+      setAutosaveState((s) => (s === "pending" ? "idle" : s));
+      return;
+    }
     const verdict = autosaveVerdict(savedFields, autosaveFields, { fields: AUTOSAVE_FIELDS });
     if (!verdict.save) {
       setAutosaveState((s) => (s === "pending" ? "idle" : s));
@@ -1386,7 +1437,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     setAutosaveState("pending");
     const id = setTimeout(() => void autosaveRef.current(), verdict.delayMs);
     return () => clearTimeout(id);
-  }, [autosaveOn, savedFields, autosaveFields, holdSave]);
+  }, [autosaveOn, savedFields, autosaveFields, holdSave, orthoDayBad]);
 
   useEffect(() => {
     if (autosaveState !== "saved") return;
@@ -2789,6 +2840,15 @@ servicesList.length > 0 && (
                           : "No dentist is marked \"Does ortho\" yet, so every dentist is shown. Set ortho days in Team."}
                       </p>
                     )}
+                    {orthoAutoWaiting && (
+                      <p className="text-ink-body">{isAr ? "بندوّر على دكتور التقويم بتاع المريض…" : "Finding the patient's orthodontist…"}</p>
+                    )}
+                    {/* Said, never done by itself: on an existing visit the dentist is only changed by the desk. */}
+                    {!orthoAutoWaiting && knownOrthoDoctor && knownOrthoDoctor.name !== doctorFieldFromPicker(doctor) && (
+                      <p className="font-semibold">
+                        {isAr ? `دكتور التقويم بتاع المريض: ${knownOrthoDoctor.name}` : `The patient's orthodontist is ${knownOrthoDoctor.name}.`}
+                      </p>
+                    )}
                   </div>
                 )}
                 <AvailabilityPicker
@@ -2802,8 +2862,10 @@ servicesList.length > 0 && (
                   setDuration={setDuration}
                   durationOptions={durationOptions}
                   doctor={doctor}
-                  setDoctor={setDoctor}
+                  setDoctor={pickDoctor}
                   doctors={pickerDoctors}
+                  doctorBusy={orthoAutoWaiting}
+                  timesLocked={orthoDayBad}
                   excludeAppointmentId={editAppointment?.id ?? null}
                   branches={branches}
                   branchId={branchId}

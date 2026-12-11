@@ -49,6 +49,10 @@ type Props = {
    * existing visit being edited is never moved by it.
    */
   dayAllowed?: (dateKey: string) => boolean;
+  /** The dentist is still being chosen (an ortho visit waiting for the patient's orthodontist): the dentist box waits. */
+  doctorBusy?: boolean;
+  /** The chosen day is not open for this visit: its times cannot be picked (the pop-up says why). */
+  timesLocked?: boolean;
 };
 
 /** Staff id for a picker value — the same resolution BookingModal saves with. */
@@ -85,6 +89,8 @@ export default function AvailabilityPicker({
   setRoomId,
   phone = false,
   dayAllowed,
+  doctorBusy = false,
+  timesLocked = false,
 }: Props) {
   const isAr = language === "ar";
   const today = todayKey();
@@ -189,9 +195,11 @@ export default function AvailabilityPicker({
           <select
             value={doctor}
             onChange={(e) => setDoctor(e.target.value)}
+            disabled={doctorBusy}
+            aria-busy={doctorBusy || undefined}
             data-tour="booking-doctor"
             aria-label={isAr ? "الدكتور" : "Dentist"}
-            className={`${selectClass} max-w-md`}
+            className={`${selectClass} max-w-md disabled:cursor-wait disabled:opacity-60`}
           >
             {doctorOptions.map((o) => (
               <option key={o.value} value={o.value}>
@@ -397,9 +405,10 @@ export default function AvailabilityPicker({
                             key={s.time}
                             type="button"
                             onClick={() => setTime(s.time)}
+                            disabled={timesLocked}
                             aria-pressed={selected}
                             title={s.busy ? (isAr ? "محجوز — لو اخترته هيسألك قبل الحفظ" : "Booked — saving will ask before double-booking") : undefined}
-                            className={`flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-1.5 font-figure text-[15px] font-medium tabular-nums transition-colors ${
+                            className={`flex min-h-12 flex-col disabled:cursor-not-allowed disabled:opacity-40 items-center justify-center rounded-xl border px-2 py-1.5 font-figure text-[15px] font-medium tabular-nums transition-colors ${
                               selected
                                 ? `border-accent bg-accent font-bold text-ink-on-accent shadow-sm ${s.busy ? "ring-2 ring-danger ring-offset-1" : ""}`
                                 : s.busy
