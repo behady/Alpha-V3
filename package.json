@@ -59,6 +59,7 @@
     "test:phone-write-paths": "npx tsx tests/patientPhoneWritePaths.test.mts",
     "test:patient-list-cap": "npx tsx tests/patientListCap.test.mts",
     "test:patient-search-match": "npx tsx tests/patientSearchMatch.test.mts",
+    "test:receipt-pick": "npx tsx tests/receiptPick.test.mts",
     "test:pro-tools": "npx tsx tests/botProTools.test.mts",
     "test:pro-prompt": "npx tsx tests/botProPrompt.test.mts",
     "test:pro-answer": "npx tsx tests/botProAnswer.test.mts",

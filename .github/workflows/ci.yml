@@ -88,6 +88,8 @@ jobs:
         run: npm run --silent test:patient-list-cap
       - name: Patient search folds Arabic letter forms and Arabic digits
         run: npm run --silent test:patient-search-match
+      - name: Print receipt button picks the payments the list shows, newest first
+        run: npm run --silent test:receipt-pick
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
       - name: Patient broadcasts

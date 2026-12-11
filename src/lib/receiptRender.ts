@@ -77,6 +77,20 @@ export type ReceiptPdfPaymentRow = {
   amount: number;
 };
 
+/**
+ * One payment inside a combined receipt (several payments ticked on the Finance tab, one sheet).
+ * `receiptSerial` is the payment's own stored number, or the same P-… fallback a single receipt uses.
+ */
+export type ReceiptPaymentPart = {
+  ledgerId: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  description: string;
+  method: string;
+  amount: number;
+  receiptSerial: string;
+};
+
 /** The one payment a payment receipt is for. */
 export type ReceiptPdfSinglePayment = {
   ledgerId: string;
@@ -110,6 +124,12 @@ export type ReceiptPdfSinglePayment = {
    * so a patient with no ortho case prints exactly as before.
    */
   orthoAside?: ReceiptOrthoLines;
+  /**
+   * A combined receipt only (two or more payments, oldest first). Then `amount` is their sum,
+   * `date` the newest one's, `method` the distinct methods joined, and there is no `charge`.
+   * Absent on a single payment's receipt, which prints exactly as it always did.
+   */
+  parts?: ReceiptPaymentPart[];
 };
 
 /** An ortho case after a payment, as its receipt prints it. */
@@ -248,6 +268,10 @@ const LABELS = {
   orthoLate: { ar: "متأخر", en: "Late" },
   orthoLateInstalments: { ar: "أقساط متأخرة", en: "Late instalments" },
   orthoPayments: { ar: "دفعات التقويم", en: "Ortho payments" },
+  partsHeading: { ar: "الدفعات المشمولة في هذا الإيصال", en: "Payments on this receipt" },
+  partsCount: { ar: "عدد الدفعات", en: "Number of payments" },
+  partsTotal: { ar: "إجمالي المستلم", en: "Total received" },
+  accountBalanceAfterLast: { ar: "رصيد الحساب بعد آخر دفعة", en: "Account balance after the last payment" },
 } as const;
 
 type LabelKey = keyof typeof LABELS;
@@ -626,8 +650,16 @@ export function buildDentalReceiptSrcDoc(
     : "";
 
   const title = kind === "payment" ? L("titlePayment") : L("titleStatement");
+  // A combined receipt's number is every payment's own number: it wraps between them, not inside one.
+  const combined = kind === "payment" && (p.payment?.parts?.length ?? 0) > 1;
+  const numberHtml = combined
+    ? `<div class="meta" style="white-space:normal;">${L("number")}: <span class="mono strong" style="white-space:normal;">${p.receiptSerial
+        .split(" ")
+        .map((w) => `<span style="white-space:nowrap;font-family:inherit !important;">${esc(w)}</span>`)
+        .join(" ")}</span></div>`
+    : `<div class="meta">${L("number")}: <span class="mono strong">${esc(p.receiptSerial)}</span></div>`;
   const metaHtml = `
-    <div class="meta">${L("number")}: <span class="mono strong">${esc(p.receiptSerial)}</span></div>
+    ${numberHtml}
     <div class="meta">${L("date")}: <span>${esc(fmtDateTime(p.printedAtIso, s.language))}</span></div>`;
 
   const headerHtml = thermal
@@ -753,6 +785,8 @@ export function buildDentalReceiptSrcDoc(
         <table><thead><tr><th>${L("date")}</th><th>${L("description")}</th>${show.paymentMethod ? `<th>${L("method")}</th>` : ""}<th class="num" style="width:100px;">${L("paid")}</th></tr></thead>
         <tbody>${payRows}</tbody></table>`;
     }
+  } else if (p.payment && p.payment.parts && p.payment.parts.length > 1) {
+    itemsHtml = combinedPaymentItemsHtml(p, p.payment, p.payment.parts, { L, money, show, en, eta, language: s.language });
   } else if (p.payment) {
     const pay = p.payment;
     const charge = pay.charge;
@@ -903,6 +937,70 @@ export function buildDentalReceiptSrcDoc(
     : `<div class="keep">${totalsHtml}${sigHtml}${footerHtml}</div>`}
 </div></body>
 </html>`;
+}
+
+/**
+ * The body of a combined receipt (classic / modern / minimal / thermal): the big received line with
+ * the sum, a compact table of the payments it covers with a total line, then method, collector and
+ * the account balance after the newest of them. No single-charge progress block: the payments may
+ * settle different treatments.
+ */
+function combinedPaymentItemsHtml(
+  p: DentalReceiptPdfPayload,
+  pay: ReceiptPdfSinglePayment,
+  parts: ReceiptPaymentPart[],
+  ctx: {
+    L: ReturnType<typeof makeLabel>;
+    money: ReturnType<typeof makeMoney>;
+    show: ReceiptSettings["show"];
+    en: boolean;
+    eta: boolean;
+    language: ReceiptSettings["language"];
+  },
+): string {
+  const { L, money, show, en } = ctx;
+  const payHtml = `<div class="pay">
+      <div>
+        <div class="lbl muted">${L("received")}</div>
+        <div class="strong" style="font-size:13px;margin-top:4px;">${L("partsCount")}: ${parts.length.toLocaleString(en ? "en-US" : "ar-EG")}</div>
+      </div>
+      <div class="big">${money(pay.amount)}</div>
+    </div>`;
+  const rows = parts
+    .map(
+      (part) => `<tr>
+            <td class="muted" style="white-space:nowrap;font-size:10.5px;">${esc(part.date || "—")}</td>
+            <td><div class="strong">${esc(part.description || "—")}</div><div class="muted mono" style="font-size:9.5px;margin-top:2px;">${esc(part.receiptSerial)}</div></td>
+            ${show.paymentMethod ? `<td class="muted">${esc(part.method || (en ? "Cash" : "نقدي"))}</td>` : ""}
+            <td class="num strong">${money(part.amount)}</td>
+          </tr>`,
+    )
+    .join("");
+  const cols = show.paymentMethod ? 4 : 3;
+  const tableHtml = `<h4>${L("partsHeading")}</h4>
+      <table><thead><tr><th>${L("date")}</th><th>${L("description")}</th>${show.paymentMethod ? `<th>${L("method")}</th>` : ""}<th class="num" style="width:100px;">${L("amount")}</th></tr></thead>
+      <tbody>${rows}<tr><td colspan="${cols - 1}" class="strong">${L("partsTotal")}</td><td class="num strong">${money(pay.amount)}</td></tr></tbody></table>`;
+
+  const detailRows: string[] = [];
+  if (show.paymentMethod) detailRows.push(`<div class="row"><span class="muted">${L("method")}</span><span class="strong">${esc(pay.method || (en ? "Cash" : "نقدي"))}</span></div>`);
+  if (show.collectedBy && pay.collectedBy) detailRows.push(`<div class="row"><span class="muted">${L("collectedBy")}</span><span class="strong">${esc(pay.collectedBy)}</span></div>`);
+  if (show.accountBalance) {
+    const due = p.balance > 0.005;
+    const credit = p.balance < -0.005;
+    detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L("accountBalanceAfterLast")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
+  }
+  const aside = pay.orthoAside;
+  if (aside && aside.remaining > 0.005) {
+    detailRows.push(`<div class="row"><span class="muted">${L("orthoRemaining")}</span><span class="strong">${money(aside.remaining)}</span></div>`);
+    if (aside.nextDue) {
+      detailRows.push(`<div class="row"><span class="muted">${L("orthoNextDue")}</span><span>${orthoDayHtml(aside.nextDue.date, ctx.language)} · <b>${money(aside.nextDue.amount)}</b></span></div>`);
+    }
+    const late = orthoLateRow(aside, L, money);
+    if (late) detailRows.push(late);
+  }
+  return `${payHtml}
+      ${tableHtml}
+      ${detailRows.length ? `<div class="tt"><div class="box">${detailRows.join("")}</div></div>` : ""}`;
 }
 
 /**
@@ -1147,7 +1245,7 @@ export function buildPaymentReceiptPayload(options: {
     clinicAddress: options.clinicAddress,
     clinicEmail: options.clinicEmail,
     leadDoctorName: options.leadDoctorName,
-    receiptSerial: payment.receiptNumber?.trim() || options.fallbackSerial || `P-${payment.id.slice(-8).toUpperCase()}`,
+    receiptSerial: payment.receiptNumber?.trim() || options.fallbackSerial || paymentFallbackSerial(payment.id),
     printedAtIso: new Date().toISOString(),
     patientName: options.patientName,
     patientPhone: options.patientPhone,
@@ -1171,6 +1269,108 @@ export function buildPaymentReceiptPayload(options: {
       charge: chargeBlock,
       ...(options.ortho && isOrthoRow(payment) ? { ortho: options.ortho } : {}),
       ...(options.orthoAside && !isOrthoRow(payment) && options.orthoAside.remaining > 0.005 ? { orthoAside: options.orthoAside } : {}),
+    },
+  };
+}
+
+/** What a payment row without a stored receipt number prints as its number. */
+export function paymentFallbackSerial(paymentId: string): string {
+  return `P-${paymentId.slice(-8).toUpperCase()}`;
+}
+
+/**
+ * The one place a combined receipt's list is joined: its number (every part's own number, oldest
+ * first) and its collectors. Arabic and bilingual sheets use the Arabic comma, English a comma.
+ * No new number is minted for a combined receipt; it is print-only.
+ */
+export function joinReceiptList(items: readonly string[], language: ReceiptSettings["language"]): string {
+  return items.join(language === "en" ? ", " : " ، ");
+}
+
+/** Distinct non-empty values, first seen first. */
+function distinctInOrder(values: readonly (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const v of values) {
+    const t = String(v ?? "").trim();
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * ONE receipt for SEVERAL payments of the same patient (ticked together on the Finance tab).
+ *
+ * - amount: their sum; date: the newest one's; method: the distinct methods joined with « + »
+ *   (oldest payment first); collectedBy: the distinct collectors joined, or absent.
+ * - number: each payment's own number (or its P-… fallback), oldest first, joined in one place
+ *   (`joinReceiptList`). Nothing is written and no number is minted.
+ * - balance: the account balance after the NEWEST of them, worked out exactly as a single receipt
+ *   for that payment does.
+ * - no charge block; no ortho lines; the ortho aside only when none of the payments is ortho.
+ *
+ * Returns null when any id is not a live payment on the account. With a single id it is the
+ * single receipt, unchanged.
+ */
+export function buildPaymentsReceiptPayload(options: Omit<Parameters<typeof buildPaymentReceiptPayload>[0], "paymentId" | "ortho" | "fallbackSerial"> & {
+  paymentIds: readonly string[];
+  /** The receipt's language (settings), for how the numbers and collectors are joined. */
+  language?: ReceiptSettings["language"];
+}): DentalReceiptPdfPayload | null {
+  const ids = distinctInOrder(options.paymentIds);
+  if (ids.length === 0) return null;
+  const { paymentIds: _ids, language: _lang, ...rest } = options;
+  void _ids;
+  void _lang;
+  if (ids.length === 1) return buildPaymentReceiptPayload({ ...rest, paymentId: ids[0] });
+
+  const active = options.transactions.filter((t) => t.status !== "deleted" && t.status !== "cancelled");
+  const chosen: ReceiptLedgerTransaction[] = [];
+  for (const id of ids) {
+    const row = active.find((t) => t.id === id && t.type === "payment");
+    if (!row) return null;
+    chosen.push(row);
+  }
+  // Oldest first, ties by id: the order the single receipt's "before" and balance use.
+  chosen.sort((a, b) => {
+    const da = a.date || "";
+    const db = b.date || "";
+    if (da !== db) return da.localeCompare(db);
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  const newest = chosen[chosen.length - 1];
+  const anyOrtho = chosen.some((t) => isOrthoRow(t));
+  const base = buildPaymentReceiptPayload({
+    ...rest,
+    paymentId: newest.id,
+    ...(!anyOrtho && options.orthoAside ? { orthoAside: options.orthoAside } : {}),
+  });
+  if (!base || !base.payment) return null;
+  if (anyOrtho) delete base.payment.orthoAside;
+
+  const language = options.language ?? "ar";
+  const parts: ReceiptPaymentPart[] = chosen.map((t) => ({
+    ledgerId: t.id,
+    date: t.date || "",
+    description: t.description || "",
+    method: t.method || "",
+    amount: Number(t.paid) || 0,
+    receiptSerial: t.receiptNumber?.trim() || paymentFallbackSerial(t.id),
+  }));
+  const amount = Math.round(parts.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  const collectors = distinctInOrder(chosen.map((t) => t.addedBy));
+
+  return {
+    ...base,
+    receiptSerial: joinReceiptList(parts.map((x) => x.receiptSerial), language),
+    payment: {
+      ledgerId: newest.id,
+      amount,
+      method: distinctInOrder(parts.map((x) => x.method)).join(" + "),
+      description: parts.map((x) => x.description).filter(Boolean).join(" · "),
+      date: newest.date || "",
+      ...(collectors.length ? { collectedBy: joinReceiptList(collectors, language) } : {}),
+      ...(base.payment.orthoAside ? { orthoAside: base.payment.orthoAside } : {}),
+      parts,
     },
   };
 }
