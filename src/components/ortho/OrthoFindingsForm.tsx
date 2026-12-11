@@ -23,20 +23,31 @@ function SelectField({ value, onChange, opts }: { value: string; onChange: (v: s
   );
 }
 
+export type FindingsGroup = "general" | "bite" | "space" | "face";
+
 export default function OrthoFindingsForm({
   value,
   onChange,
   onSave,
   saving,
-  dirty,
+  dirty = false,
   ar,
+  group,
+  readOnly = false,
 }: {
   value: OrthoClinicalFindings;
   onChange: (next: OrthoClinicalFindings) => void;
-  onSave: () => void;
-  saving: boolean;
-  dirty: boolean;
+  onSave?: () => void;
+  saving?: boolean;
+  dirty?: boolean;
   ar: boolean;
+  /**
+   * One of the spec's four exam groups only (the patient's Ortho tab, 2026-12-11): large text, no
+   * card, no Save — the sheet around it saves. Without it the form renders as it always has.
+   */
+  group?: FindingsGroup;
+  /** Group mode only: the values as text, no inputs. */
+  readOnly?: boolean;
 }) {
   const set = <K extends keyof OrthoClinicalFindings>(key: K, v: OrthoClinicalFindings[K]) => onChange({ ...value, [key]: v });
   const numVal = (v: number | null) => (v === null ? "" : String(v));
@@ -86,6 +97,8 @@ export default function OrthoFindingsForm({
   const field = FIELD;
   const label = LABEL;
 
+  if (group) return <FindingsGroupView group={group} value={value} set={set} readOnly={readOnly} ar={ar} L={L} classOpts={classOpts} habitLabel={habitLabel} opt={opt} />;
+
   return (
     <div className="bg-surface-subtle rounded-2xl border border-line p-4 md:p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -98,7 +111,7 @@ export default function OrthoFindingsForm({
         </div>
         <button
           type="button"
-          onClick={onSave}
+          onClick={() => onSave?.()}
           disabled={!dirty || saving}
           className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-100 disabled:text-slate-400 text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-all"
         >
@@ -233,6 +246,173 @@ export default function OrthoFindingsForm({
         <label className={label}>{L.notes}</label>
         <textarea value={value.notes} onChange={(e) => set("notes", e.target.value)} className={`${field} min-h-[70px] resize-y`} placeholder={ar ? "أي حاجة تانية لاحظتها…" : "Anything else you noticed…"} />
       </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------
+// Group mode: one exam group, large and calm (body text >= 14px, fields 16px, 48px tap targets).
+// ------------------------------------------------------------------------------------------------
+
+const G_FIELD =
+  "w-full min-h-12 rounded-xl border border-line-strong bg-surface px-4 text-[16px] font-bold text-ink outline-none focus:border-ink focus:ring-2 focus:ring-accent/40";
+const G_LABEL = "mb-1.5 block text-sm font-bold text-ink-strong";
+
+type Opt = { v: string; label: string };
+
+function FindingsGroupView({
+  group,
+  value,
+  set,
+  readOnly,
+  ar,
+  L,
+  classOpts,
+  habitLabel,
+  opt,
+}: {
+  group: FindingsGroup;
+  value: OrthoClinicalFindings;
+  set: <K extends keyof OrthoClinicalFindings>(key: K, v: OrthoClinicalFindings[K]) => void;
+  readOnly: boolean;
+  ar: boolean;
+  L: Record<string, string>;
+  classOpts: Opt[];
+  habitLabel: Record<(typeof ORTHO_HABITS)[number], string>;
+  opt: (v: string, en: string, arL: string) => Opt;
+}) {
+  const blank = opt("", "—", "—");
+  const opts: Record<string, Opt[]> = {
+    dentition: [blank, opt("primary", "Primary", "لبني"), opt("mixed", "Mixed", "مختلط"), opt("permanent", "Permanent", "دائم")],
+    growth: [blank, opt("growing", "Growing", "في مرحلة نمو"), opt("nearly_complete", "Nearly complete", "شبه مكتمل"), opt("complete", "Complete", "مكتمل")],
+    oralHygiene: [blank, opt("good", "Good", "جيدة"), opt("fair", "Fair", "متوسطة"), opt("poor", "Poor", "ضعيفة")],
+    profile: [blank, opt("straight", "Straight", "مستقيم"), opt("convex", "Convex", "محدب"), opt("concave", "Concave", "مقعر")],
+    lips: [blank, opt("competent", "Competent", "منطبقة"), opt("incompetent", "Incompetent", "غير منطبقة")],
+    midline: [blank, opt("coincident", "Coincident", "متطابق"), opt("upper_left", "Upper shifted left", "العلوي لليسار"), opt("upper_right", "Upper shifted right", "العلوي لليمين"), opt("lower_left", "Lower shifted left", "السفلي لليسار"), opt("lower_right", "Lower shifted right", "السفلي لليمين")],
+    crossbite: [blank, opt("none", "None", "لا يوجد"), opt("anterior", "Anterior", "أمامية"), opt("posterior_unilateral", "Posterior, one side", "خلفية من جهة"), opt("posterior_bilateral", "Posterior, both sides", "خلفية من الجهتين"), opt("anterior_and_posterior", "Anterior and posterior", "أمامية وخلفية")],
+    molarRight: classOpts,
+    molarLeft: classOpts,
+    canineRight: classOpts,
+    canineLeft: classOpts,
+  };
+  const mmUnit = ar ? "مم" : "mm";
+  const gums = ar ? "اللثة" : "Gums";
+  const jaw = ar ? "المفصل الفكي" : "Jaw joint";
+
+  type Key = keyof OrthoClinicalFindings;
+  type Item = { key: Key; label: string; kind: "select" | "number" | "text" | "long" | "habits"; placeholder?: string };
+  const items: Record<FindingsGroup, Item[]> = {
+    general: [
+      { key: "chiefComplaint", label: L.chief, kind: "text", placeholder: ar ? "«أسناني بارزة»، «مش عاجبني ضحكتي»…" : "“My teeth stick out”, “I don't like my smile”…" },
+      { key: "dentition", label: L.dentition, kind: "select" },
+      { key: "growth", label: L.growth, kind: "select" },
+      { key: "oralHygiene", label: L.hygiene, kind: "select" },
+      { key: "periodontal", label: gums, kind: "text", placeholder: ar ? "التهاب لثة، جيوب…" : "gingivitis, pockets…" },
+      { key: "tmj", label: jaw, kind: "text", placeholder: ar ? "طقطقة، ألم…" : "clicking, pain…" },
+      { key: "notes", label: L.notes, kind: "long", placeholder: ar ? "أي حاجة تانية لاحظتها…" : "Anything else you noticed…" },
+    ],
+    bite: [
+      { key: "molarRight", label: `${L.molar} — ${L.right}`, kind: "select" },
+      { key: "molarLeft", label: `${L.molar} — ${L.left}`, kind: "select" },
+      { key: "canineRight", label: `${L.canine} — ${L.right}`, kind: "select" },
+      { key: "canineLeft", label: `${L.canine} — ${L.left}`, kind: "select" },
+      { key: "overjetMm", label: L.overjet, kind: "number" },
+      { key: "overbiteMm", label: L.overbite, kind: "number" },
+      { key: "crossbite", label: L.crossbite, kind: "select" },
+      { key: "midline", label: L.midline, kind: "select" },
+    ],
+    space: [
+      { key: "crowdingUpperMm", label: L.crowdU, kind: "number" },
+      { key: "crowdingLowerMm", label: L.crowdL, kind: "number" },
+      { key: "missingTeeth", label: L.missing, kind: "text", placeholder: "15, 25…" },
+      { key: "impactedTeeth", label: L.impacted, kind: "text", placeholder: "13, 23…" },
+    ],
+    face: [
+      { key: "profile", label: L.profile, kind: "select" },
+      { key: "lips", label: L.lips, kind: "select" },
+      { key: "habits", label: L.habits, kind: "habits" },
+    ],
+  };
+  const list = items[group];
+
+  if (readOnly) {
+    const shown = list
+      .map((it) => {
+        const v = value[it.key];
+        let text = "";
+        if (it.kind === "habits") text = value.habits.map((h) => habitLabel[h as (typeof ORTHO_HABITS)[number]] ?? h).join(ar ? "، " : ", ");
+        else if (it.kind === "number") text = typeof v === "number" ? `${v} ${mmUnit}` : "";
+        else if (it.kind === "select") text = v ? opts[it.key]?.find((o) => o.v === v)?.label ?? String(v) : "";
+        else text = typeof v === "string" ? v : "";
+        return { label: it.label, text, long: it.kind === "long" };
+      })
+      .filter((r) => r.text);
+    if (shown.length === 0) return <p className="text-[15px] text-ink-faint">{ar ? "فاضي" : "Not filled"}</p>;
+    return (
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-[15px] sm:grid-cols-2">
+        {shown.map((r) => (
+          <div key={r.label} className={r.long ? "sm:col-span-2" : ""}>
+            <dt className="text-sm font-bold text-ink-muted">{r.label}</dt>
+            <dd className={`text-ink ${r.long ? "whitespace-pre-wrap" : ""}`}>{r.text}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+
+  const numVal = (v: unknown) => (typeof v === "number" ? String(v) : "");
+  const num = (s: string) => (s.trim() === "" ? null : Number.isFinite(Number(s)) ? Number(s) : null);
+
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {list.map((it) => {
+        const v = value[it.key];
+        const wide = it.kind === "long" || it.kind === "habits" || it.key === "chiefComplaint";
+        return (
+          <div key={it.key} className={wide ? "sm:col-span-2" : ""}>
+            {it.kind === "habits" ? (
+              <>
+                <span className={G_LABEL}>{it.label}</span>
+                <div className="flex flex-wrap gap-2">
+                  {ORTHO_HABITS.map((h) => {
+                    const on = value.habits.includes(h);
+                    return (
+                      <button
+                        key={h}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => set("habits", on ? value.habits.filter((x) => x !== h) : [...value.habits, h])}
+                        className={`min-h-12 rounded-xl border px-4 text-[15px] font-bold transition-colors ${on ? "border-ortho-line bg-ortho-tint text-ortho" : "border-line-strong bg-surface text-ink-body hover:bg-surface-subtle"}`}
+                      >
+                        {habitLabel[h]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <label className="block">
+                <span className={G_LABEL}>{it.label}</span>
+                {it.kind === "select" ? (
+                  <select value={String(v ?? "")} onChange={(e) => set(it.key, e.target.value as never)} className={G_FIELD}>
+                    {(opts[it.key] ?? []).map((o) => (
+                      <option key={o.v} value={o.v}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : it.kind === "number" ? (
+                  <input type="number" inputMode="decimal" step="0.5" dir="ltr" value={numVal(v)} onChange={(e) => set(it.key, num(e.target.value) as never)} className={G_FIELD} placeholder="—" />
+                ) : it.kind === "long" ? (
+                  <textarea value={String(v ?? "")} onChange={(e) => set(it.key, e.target.value as never)} className={`${G_FIELD} min-h-24 resize-y py-3 font-normal`} placeholder={it.placeholder} />
+                ) : (
+                  <input value={String(v ?? "")} onChange={(e) => set(it.key, e.target.value as never)} className={G_FIELD} placeholder={it.placeholder} />
+                )}
+              </label>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
