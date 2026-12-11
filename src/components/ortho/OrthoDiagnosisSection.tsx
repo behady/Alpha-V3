@@ -10,6 +10,9 @@
  * refusal keeps what was typed. Photos attach on their own, straight away, and are not part of the Save.
  *
  * Readers (anyone who may open the file) see the same sheet as text, with no Save.
+ *
+ * The page reads the record once (usePatientOrthoClinical) and hands down the sheet, the old record
+ * and the loading flag — one live read for this section and the Visits section together.
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -28,7 +31,7 @@ import { ORTHO_APPLIANCES, ORTHO_FILE_MAX_PHOTOS, orthoApplianceLabel, type Orth
 import OrthoFindingsForm, { type FindingsGroup } from "./OrthoFindingsForm";
 import OrthoPhotos, { uploadOrthoPhotoFiles } from "./OrthoPhotos";
 import OrthoOldRecord from "./OrthoOldRecord";
-import { usePatientOrthoClinical } from "./usePatientOrthoClinical";
+import type { OldOrthoRecord } from "./usePatientOrthoClinical";
 import { Field, inputCls, NBSP, ORTHO_LABEL, refusalText } from "./orthoUi";
 
 /** What the form edits. Numbers stay as typed text until the server cleans them. */
@@ -75,12 +78,24 @@ const hasSheet = (f: OrthoFile) => !!(f.updatedAt || f.updatedByName || f.patien
 
 type Group = "general" | "bite" | "space" | "face" | "ceph" | "problems" | "plan" | "records";
 
-export default function OrthoDiagnosisSection({ patientId, canWrite }: { patientId: string; canWrite: boolean }) {
+export default function OrthoDiagnosisSection({
+  patientId,
+  canWrite,
+  file,
+  oldRecord,
+  loading,
+}: {
+  patientId: string;
+  canWrite: boolean;
+  /** The sheet, the old (pre-2026-12) record and the loading flag: the page's one usePatientOrthoClinical read. */
+  file: OrthoFile;
+  oldRecord: OldOrthoRecord | null;
+  loading: boolean;
+}) {
   const ar = useLanguage().language === "ar";
   const { user } = useAuth();
   const { clinicId } = useClinic();
   const { showToast } = useUI();
-  const { file, oldRecord, loading } = usePatientOrthoClinical(patientId, true);
 
   const base = useMemo(() => draftFrom(file), [file]);
   /** null = nothing typed; the sheet shows the stored values (and follows live changes). */

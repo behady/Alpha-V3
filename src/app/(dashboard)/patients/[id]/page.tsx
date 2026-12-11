@@ -274,7 +274,7 @@ export default function PatientProfile() {
   const canWriteOrtho = !isReadOnly && (isAdmin || isDentistStaff({ role: role ?? undefined }));
   /** Removing a visit is Owner / Admin only (a soft removal); the server checks it again. */
   const canRemoveOrthoVisit = !isReadOnly && isAdmin;
-  /** The ortho clinical record, read once here while the Ortho tab is open, for the Visits section. */
+  /** The ortho clinical record, read once here while the Ortho tab is open, for the Diagnosis and Visits sections. */
   const orthoClinical = usePatientOrthoClinical(id, activeTab === "ortho" && canViewOrthoTab);
   /**
    * "Book next visit" after a visit is recorded: only for someone who may book appointments in this
@@ -2014,7 +2014,13 @@ export default function PatientProfile() {
 
           {activeTab === "ortho" && canViewOrthoTab && (
             <div className="animate-in fade-in duration-300 mt-6 space-y-6">
-                <OrthoDiagnosisSection patientId={id} canWrite={canWriteOrtho} />
+                <OrthoDiagnosisSection
+                  patientId={id}
+                  canWrite={canWriteOrtho}
+                  file={orthoClinical.file}
+                  oldRecord={orthoClinical.oldRecord}
+                  loading={orthoClinical.loading}
+                />
                 <OrthoVisitsSection
                   patientId={id}
                   canWrite={canWriteOrtho}
