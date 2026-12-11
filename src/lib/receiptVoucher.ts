@@ -149,6 +149,8 @@ function partsForLine(
   en: boolean,
   showTeeth: boolean,
   kit: VoucherKit,
+  /** One payment split over services: every service named with its share of the money. */
+  withShares = false,
 ): { html: string; fontPx: number | null } {
   const { esc } = kit;
   const one = (key: VKey) => (en ? V[key].en : V[key].ar);
@@ -162,14 +164,24 @@ function partsForLine(
     if (x.service?.trim()) {
       const service = x.service.trim();
       const t = showTeeth && x.teeth?.trim() && !/^gen$/i.test(x.teeth.trim()) ? x.teeth.trim() : "";
-      key = `s|${service}|${t}`;
+      key = withShares ? `p|${x.ledgerId}` : `s|${service}|${t}`;
       html = `${esc(service)}${t ? ` <small>(${one("teeth")}: <span class="ltr">${esc(t)}</span>)</small>` : ""}`;
       chars = service.length + (t ? one("teeth").length + t.length + 5 : 0);
+    } else if (withShares) {
+      // The part of a split payment that settles no treatment.
+      key = `p|${x.ledgerId}`;
+      html = one("onAccount");
+      chars = html.length;
     } else if ((x.description || "").trim()) {
       const own = (x.description || "").trim();
       key = `d|${own}`;
       html = esc(own);
       chars = own.length;
+    }
+    if (key && withShares) {
+      const share = kit.money(x.amount);
+      html += ` <b style="white-space:nowrap;">${share}</b>`;
+      chars += share.replace(/<[^>]+>/g, "").length + 1;
     }
     if (key && !items.some((it) => it.key === key)) items.push({ key, html, chars });
   }
@@ -208,6 +220,8 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   const pay = p.payment!;
   // Several payments on one slip (ticked together on the Finance tab). Absent: the single slip, unchanged.
   const parts = pay.parts && pay.parts.length > 1 ? pay.parts : null;
+  // ONE payment split over services: one number in the box, each service with its share.
+  const grouped = !!parts && pay.grouped === true;
   // A combined slip's number box: smaller and wider as the list of numbers grows, so a dozen
   // numbers take four short lines instead of pushing the slip onto a second page.
   const serialLen = p.receiptSerial.length;
@@ -244,7 +258,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
       <div class="vmid">
         <div class="vtitle">${one("title")}</div>
         ${both ? `<div class="vtitle2">${V.title.en}</div>` : ""}
-        ${parts
+        ${parts && !grouped
           ? `<div class="vno" style="font-size:${serialPx}px;letter-spacing:0;white-space:normal;max-width:${serialWide ? 92 : 62}mm;margin-inline:auto;line-height:${serialWide ? 1.25 : 1.4};">${unbroken(p.receiptSerial)}</div>`
           : `<div class="vno">${esc(p.receiptSerial)}</div>`}
       </div>
@@ -255,7 +269,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   const words = en ? amountInEnglishWords(pay.amount, currency) : amountInArabicWords(pay.amount, currency);
   const teeth = charge && show.teeth && charge.teeth?.trim() ? charge.teeth.trim() : "";
   const teethText = /^gen$/i.test(teeth) ? "" : teeth;
-  const partsLine = parts ? partsForLine(parts, en, show.teeth, kit) : null;
+  const partsLine = parts ? partsForLine(parts, en, show.teeth, kit, grouped) : null;
   const forHtml = partsLine
     ? partsLine.html
     : charge
@@ -298,7 +312,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   } else if (show.accountBalance) {
     const due = p.balance > 0.005;
     const credit = p.balance < -0.005;
-    notes.push(`${one(credit ? "credit" : parts ? "balanceLast" : "balance")}: <b>${due ? money(p.balance) : credit ? money(-p.balance) : one("settled")}</b>`);
+    notes.push(`${one(credit ? "credit" : parts && !grouped ? "balanceLast" : "balance")}: <b>${due ? money(p.balance) : credit ? money(-p.balance) : one("settled")}</b>`);
   }
   // A normal payment for a patient whose ortho case still has money to pay: one note for the case.
   const aside = !pay.ortho ? pay.orthoAside : undefined;
