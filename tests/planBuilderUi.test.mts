@@ -18,12 +18,14 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import {
   addRow,
+  addTreatment,
   chooseOption,
   closeDropdown,
   currentOption,
   deleteTicked,
   dragTo,
   initState,
+  markTooth,
   moveTickedToVisit,
   moveUpDown,
   pickService,
@@ -31,6 +33,7 @@ import {
   parseNumberInput,
   printCopy,
   refreshDirty,
+  serviceNeedsTeeth,
   setStatus,
   showAll,
   tapTooth,
@@ -473,6 +476,94 @@ check("diagnosis chart: shows done and planned work, a 'Diagnosis only' switch h
   // Read only: the page adds no writes of its own.
   assert.equal((page.match(/updateDoc\(/g) || []).length, 1);
   assert.ok(!/addDoc|setDoc|deleteDoc/.test(page));
+});
+
+/* ------------------------------------------------------------------ 5. phone / tablet sheet (owner, 2026-12-11) */
+
+check("narrow: a tooth tap only MARKS it — no waiting line, no list open; tapping again unmarks", () => {
+  let s = initState(demoPlan());
+  const before = currentOption(s).lines.length;
+  s = refreshDirty(markTooth(s, 16, ctx()));
+  assert.deepEqual(s.ft, [16]);
+  assert.equal(s.draftId, null, "no line waits");
+  assert.equal(s.dd, null, "no list opens");
+  assert.equal(currentOption(s).lines.length, before, "no line is made");
+  assert.equal(s.dirty, false, "marking is not a change to the plan");
+  // It filters the sheet as a laptop tap does.
+  assert.deepEqual(visibleLines(s).lines.map((l) => l.id), ["rct", "crown"]);
+  s = markTooth(s, 14, ctx());
+  assert.deepEqual(s.ft, [16, 14], "chart order");
+  s = markTooth(markTooth(s, 16, ctx()), 14, ctx());
+  assert.deepEqual(s.ft, []);
+  assert.equal(currentOption(s).lines.length, before);
+  // The laptop tap still opens its waiting line (desktop unchanged).
+  const wide = tapTooth(initState(demoPlan()), 16, ctx());
+  assert.ok(wide.draftId && wide.dd?.col === "tx");
+});
+
+check("narrow: a waiting empty line left by a wider sheet goes on the next tap; an open teeth list still edits its line", () => {
+  let s = tapTooth(initState(demoPlan()), 26, ctx());
+  assert.ok(s.draftId);
+  s = refreshDirty(markTooth(s, 26, ctx()));
+  assert.equal(s.draftId, null);
+  assert.equal(currentOption(s).lines.length, demoPlan().options[0].lines.length);
+  assert.equal(s.dirty, false);
+  s = { ...initState(demoPlan()), dd: { lineId: "fill", col: "th" } };
+  s = markTooth(s, 38, ctx());
+  assert.deepEqual(currentOption(s).lines.find((l) => l.id === "fill")!.teeth, [36, 37, 38]);
+  assert.deepEqual(s.ft, []);
+});
+
+check("narrow Add screen: one treatment on the marked teeth, at the end, with the toast; the marks clear", () => {
+  const comp = services.find((x) => x.id === "comp")!;
+  let s = markTooth(markTooth(initState(demoPlan()), 15, ctx()), 14, ctx());
+  s = refreshDirty(addTreatment(s, comp, s.ft, ctx(), "new1"));
+  const lines = currentOption(s).lines;
+  const added = lines[lines.length - 1];
+  assert.equal(added.id, "new1");
+  assert.deepEqual(added.teeth, [15, 14]);
+  assert.equal(added.serviceId, "comp");
+  assert.equal(added.unitPrice, 900, "the price list's price, as the sheet's own pick");
+  assert.equal(s.toast, "Composite filling UR5 UR4 added as treatment 7 of 7");
+  assert.deepEqual(s.ft, [], "the next tap starts fresh");
+  assert.equal(s.draftId, null);
+  assert.equal(s.dd, null);
+  assert.equal(s.dirty, true);
+  // The same line as the laptop's tap → pick (price, visits, wait).
+  let w = tapTooth(tapTooth(initState(demoPlan()), 15, ctx()), 14, ctx());
+  w = pickService(w, w.draftId!, comp, ctx());
+  const wl = currentOption(w).lines[currentOption(w).lines.length - 1];
+  const { id: _a, ...a } = added;
+  const { id: _b, ...b } = wl;
+  void _a;
+  void _b;
+  assert.deepEqual(a, b);
+  // A whole-mouth treatment picked with teeth marked keeps no teeth (as on a laptop).
+  const scale = services.find((x) => x.id === "scale")!;
+  const m = addTreatment(markTooth(initState(demoPlan()), 16, ctx()), scale, [16], ctx());
+  assert.deepEqual(currentOption(m).lines.at(-1)!.teeth, []);
+  // A per-tooth treatment with no teeth is never added half-made (the screen asks for teeth first).
+  const none = addTreatment(initState(demoPlan()), comp, [], ctx());
+  assert.equal(currentOption(none).lines.length, demoPlan().options[0].lines.length);
+  assert.equal(serviceNeedsTeeth(comp), true);
+  assert.equal(serviceNeedsTeeth(scale), false);
+  assert.equal(serviceNeedsTeeth({ id: "x", name: "X" }), true, "no pricing mode = per tooth");
+});
+
+check("narrow screen wiring: the chart tap marks only on a narrow sheet; Add opens the Add screen; desktop keeps its tap", () => {
+  const b = src(`${dir}/PlanBuilder.tsx`);
+  const sheet = src(`${dir}/PlanSheet.tsx`);
+  const css = src(`${dir}/PlanSheet.module.css`);
+  const picker = src(`${dir}/AddPicker.tsx`);
+  assert.ok(b.includes("onTap={(t) => act((s) => (narrow ? markTooth(s, t, ctx) : tapTooth(s, t, ctx)))}"));
+  assert.ok(b.includes('onFit={(f) => setNarrow(f === "narrow")}'));
+  assert.ok(b.includes("act((s) => addTreatment(s, svc, teeth, ctx, id));"));
+  assert.ok(sheet.includes("const add = () => (narrow && onNarrowAdd ? onNarrowAdd() : act(addRow));"), "a laptop's Add still opens the waiting row");
+  assert.ok(sheet.includes("const shut = narrow && !isDraft && openCard !== line.id;"), "cards closed on a narrow sheet only");
+  assert.ok(css.includes(".narrow .shut .fields") && css.includes(".sum,\n.fold {\n  display: none;"), "summary and fold never show on wide / mid");
+  assert.ok(picker.includes("serviceNeedsTeeth(s) && marked.length === 0"), "Which teeth? only when needed and none marked");
+  assert.ok(picker.includes("treatmentOptions(services, ctx, \"\", currencyLabel)") && sheet.includes("treatmentOptions(services, ctx, line.payerId, currencyLabel, line.serviceId)"), "the same rows as the sheet");
+  assert.ok(/z-\[2\d\d\]/.test(picker), "above the tap-outside layer (z-40) and the cell lists (z-60)");
 });
 
 console.log(`plan builder ui: ${passed} passed`);

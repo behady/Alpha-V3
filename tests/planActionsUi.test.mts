@@ -18,18 +18,22 @@ import {
   actionGate,
   actionToast,
   allocateOldestFirst,
+  buttonGate,
   canDo,
   isLocked,
   needsChoosing,
   optionSwitchBlocked,
+  pendingStep,
   refusalWords,
+  saveThenQueue,
   stepsFor,
   withTodaysBooking,
   type BillRow,
+  type PendingJob,
 } from "../src/components/patients/plan-v2/jobActions";
 import { chooseOption, initState } from "../src/components/patients/plan-v2/builderState";
 import { lineStates, type ClinicalNoteLite, type LedgerLite } from "../src/lib/planProgress";
-import { blankLine, planWritePayload, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
+import { blankLine, planWritePayload, toPlanV2, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
 import { LINK_ASK_WORDS, askLinkCore, resetLinkAsk, type LinkAskDeps } from "../src/lib/planLinkAsk";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -426,6 +430,77 @@ check("Plan tab: booked visits read from live appointments; the sheet shows 'Boo
   assert.ok(money.includes("...(targetAppointmentId ? { targetAppointmentId } : {}),"));
   // Nothing is written to an appointment from the Plan tab.
   assert.ok(!/updateDoc\(getClinicDoc\("appointments"/.test(b) && !/addDoc\(getClinicCollection\("appointments"/.test(b));
+});
+
+/* ------------------------------------------------------------------ 5. buttons on an unsaved plan (owner, 2026-12-11) */
+
+check("an unsaved plan shows every live line's buttons (all Planned); only a Finished plan turns them off", () => {
+  const lines = [L("a"), L("b", { serviceId: "", serviceName: "Typed name" }), L("c", { cancelled: true }), blankLine({ id: "blank" })];
+  const p = plan(lines, { planStatus: "draft", chosenOptionId: "" });
+  // A plan never saved: no notes can belong to it, so every live line reads Planned.
+  const shown = lineStates("__new__", p, [], []);
+  assert.equal(shown.get("a")!.state, "planned");
+  assert.equal(shown.get("c")!.state, "cancelled");
+  assert.equal(shown.has("blank"), false, "an empty row has no buttons");
+  assert.equal(canDo("start", shown.get("a"), lines[0]), true);
+  assert.equal(canDo("cancel", shown.get("a"), lines[0]), true);
+  assert.equal(canDo("start", shown.get("b"), lines[1]), false, "a typed name still shows why instead");
+  assert.equal(canDo("bill", shown.get("a"), lines[0]), false, "nothing to bill yet");
+  assert.equal(buttonGate(p), null, "unsaved is no reason to turn them off");
+  assert.deepEqual(buttonGate({ ...p, planStatus: "finished" }), PLAN_JOB_WORDS.finished);
+  // The job itself still refuses an unsaved plan: it only ever runs after the save.
+  assert.deepEqual(actionGate({ saved: false, plan: p, optionId: "A" }), PLAN_JOB_WORDS.saveFirst);
+});
+
+await acheck("a job pressed on an unsaved plan runs ONCE after a successful save, never after a failed one", async () => {
+  const runs: string[] = [];
+  // The screen: the job waits in `pending`; each render asks pendingStep what to do with it.
+  const render = (pending: PendingJob | null, at: { saved: boolean; saving: boolean }, last: { seq: number }) => {
+    const step = pendingStep(pending, { ...at, lastSeq: last.seq });
+    if (step === "run" && pending) {
+      last.seq = pending.seq;
+      runs.push(`${pending.kind}:${pending.lineIds.join(",")}`);
+    }
+    return step === "wait" ? pending : null;
+  };
+  const last = { seq: 0 };
+  // Saved: queued, then run on the next render, once.
+  let pending = await saveThenQueue({ seq: 1, kind: "start", lineIds: ["a"] }, async () => true);
+  assert.ok(pending);
+  pending = render(pending, { saved: true, saving: false }, last);
+  assert.deepEqual(runs, ["start:a"]);
+  assert.equal(pending, null);
+  render({ seq: 1, kind: "start", lineIds: ["a"] }, { saved: true, saving: false }, last);
+  assert.deepEqual(runs, ["start:a"], "the same job never runs twice");
+  // The save failed or was refused ("Add at least one treatment"): nothing is queued, nothing runs.
+  assert.equal(await saveThenQueue({ seq: 2, kind: "complete", lineIds: ["a"] }, async () => false), null);
+  assert.equal(pendingStep(null, { saved: true, saving: false, lastSeq: last.seq }), "none");
+  // Still saving: it waits; unsaved again by the time it would run: dropped, not run later.
+  assert.equal(pendingStep({ seq: 3, kind: "cancel", lineIds: ["a"] }, { saved: true, saving: true, lastSeq: 1 }), "wait");
+  assert.equal(pendingStep({ seq: 3, kind: "cancel", lineIds: ["a"] }, { saved: false, saving: false, lastSeq: 1 }), "drop");
+  assert.deepEqual(runs, ["start:a"]);
+});
+
+check("line ids survive the save, so the waiting job finds the same lines", () => {
+  const p = plan([L("ln_x1"), L("ln_x2")], { planStatus: "draft", chosenOptionId: "" });
+  const back = toPlanV2(planWritePayload(p));
+  assert.deepEqual(back.options[0].lines.map((l) => l.id), ["ln_x1", "ln_x2"]);
+  assert.equal(back.options[0].id, "A");
+});
+
+check("wiring: a press saves first then runs the same job; Cancel on a never-saved plan only takes the line off", () => {
+  const b = src("src/components/patients/plan-v2/PlanBuilder.tsx");
+  assert.ok(b.includes("run: (kind, ids) => void pressJob(kind, ids),"));
+  assert.ok(b.includes("gate: buttonGate(st.plan),"));
+  assert.ok(b.includes("busy: jobBusy || saving || !!pending,"), "busy while saving and while the job waits");
+  assert.ok(b.includes("const job = await saveThenQueue({ seq: jobSeq.current, kind, lineIds }, save);"));
+  assert.ok(b.includes("if (saved) return runJob(kind, lineIds);"));
+  assert.ok(b.includes('if (kind === "cancel" && openId === NEW_ID) {'));
+  assert.ok(b.includes("lineStates(NEW_ID, st.plan, [], [])"), "a never-saved plan's lines show as Planned");
+  // runJob itself is unchanged: it still refuses an unsaved plan and charges only through moneyApi.
+  assert.ok(b.includes("if (jobBusy || !savedId) return;"));
+  assert.ok(b.includes("const gate = actionGate({ saved, plan: st.plan, optionId: option.id });"));
+  assert.ok(b.includes("return written;"), "save answers whether it wrote the plan");
 });
 
 console.log(`plan actions ui: ${passed} passed`);
