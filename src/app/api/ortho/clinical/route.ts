@@ -18,7 +18,7 @@ import { reportServerError } from "@/lib/server/reportError";
  */
 
 import { NextResponse } from "next/server";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, type DocumentSnapshot } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
@@ -26,7 +26,6 @@ import { hasFeature } from "@/lib/subscriptions";
 import type { Clinic } from "@/types/saas";
 import { isFullAccessRole } from "@/lib/permissions";
 import { isDentistStaff } from "@/lib/staffRoles";
-import { myStaffRow } from "@/lib/server/myStaffRow";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { orthoFilePhotoFolder, orthoVisitPhotoFolder } from "@/lib/storagePaths";
 import { acceptOrthoPhoto } from "@/lib/ortho/clinicalPhotos";
@@ -63,10 +62,17 @@ const refuse = (status: number, reason: string, text: string) => new ClinicalRef
 const badInput = (text: string) => refuse(400, "BAD_INPUT", text);
 
 const idOf = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-/** A document id from the body: blank when absent, a 400 when it could not be one (a "/" in it). */
+/**
+ * A document id from the body: blank when absent or blank (the callers that need one refuse a blank
+ * one), a 400 when it could not be a Firestore id: a "/", "." or "..", a reserved `__x__` name, or
+ * over 200 characters. Without this the Admin SDK throws and the caller would see a 500.
+ */
 function docId(v: unknown): string {
   const id = idOf(v);
-  if (id.includes("/")) throw badInput("That record id is not valid. / رقم السجل ده مش صحيح.");
+  if (!id) return "";
+  if (id.includes("/") || id === "." || id === ".." || /^__.*__$/.test(id) || id.length > 200) {
+    throw badInput("That record id is not valid. / رقم السجل ده مش صحيح.");
+  }
   return id;
 }
 
@@ -82,15 +88,36 @@ function logLine(clinicId: string, actor: Actor, action: string, details: string
 // Reads shared by the actions
 // ---------------------------------------------------------------------------------------------
 
-/** Is the caller allowed to write here at all? Their staff row a dentist's, or the Owner / an Admin. */
+/**
+ * The caller's own staff row, read-only: the row whose `uid` is theirs, else the row whose id is
+ * their uid (unless it is linked to someone else). Never by email: the email on a users doc is
+ * self-editable, so matching on it would let anyone claim an unlinked dentist's row. Nothing is
+ * written here (unlike `myStaffRow`, which links rows for clock-in).
+ */
+async function linkedStaffRow(clinicId: string, uid: string): Promise<DocumentSnapshot | null> {
+  const staff = adminClinicCollection(clinicId, "staff");
+  const byUid = await staff.where("uid", "==", uid).limit(1).get();
+  if (!byUid.empty) return byUid.docs[0];
+  const byId = await staff.doc(uid).get();
+  if (!byId.exists) return null;
+  const linked = byId.data()?.uid;
+  if (typeof linked === "string" && linked.trim() && linked !== uid) return null;
+  return byId;
+}
+
+/**
+ * Is the caller allowed to write here at all? Decided from server-side data only: the role from
+ * `clinicRoles` (Owner / Admin / Dentist), or a staff row linked to them that is a dentist's.
+ * `dentist` is that row when there is one, so a visit they record carries them as its doctor.
+ */
 async function writerFor(clinicId: string, actor: Actor): Promise<Writer> {
-  const row = await myStaffRow(clinicId, actor.uid);
+  const row = await linkedStaffRow(clinicId, actor.uid);
   const data = row?.data();
   if (row && data && isDentistStaff(data)) {
     const name = typeof data.name === "string" && data.name.trim() ? data.name.trim() : actor.name;
     return { dentist: { id: row.id, name } };
   }
-  if (isFullAccessRole(actor.role)) return { dentist: null };
+  if (isFullAccessRole(actor.role) || isDentistStaff({ role: actor.role })) return { dentist: null };
   throw refuse(403, "NOT_A_DENTIST", "Only a dentist can write the ortho record. / الطبيب بس هو اللي يكتب في ملف التقويم.");
 }
 
@@ -132,7 +159,11 @@ function assertVisitOpen(data: Record<string, unknown> | undefined, patientId: s
 // ---------------------------------------------------------------------------------------------
 
 async function saveFile(clinicId: string, actor: Actor, patient: { id: string; name: string }, body: Body) {
-  const file = cleanOrthoFileInput(body.file);
+  // The stage and tray belong to set-stage: a save never changes them, and a new sheet starts at
+  // "records" with no tray, whatever the form sent.
+  const { stage: _stage, currentTray: _tray, ...file } = cleanOrthoFileInput(body.file);
+  void _stage;
+  void _tray;
   const doctorId = docId(body.doctorId);
   const doctor = doctorId ? await readDentist(clinicId, doctorId) : null;
   const ref = adminClinicDoc(clinicId, FILES, patient.id);
@@ -147,10 +178,10 @@ async function saveFile(clinicId: string, actor: Actor, patient: { id: string; n
     const snap = await txn.get(ref);
     // The photos are added and removed by their own actions; a save never touches them.
     if (snap.exists) txn.update(ref, fields);
-    else txn.set(ref, { ...fields, photos: [], ...created(actor) });
+    else txn.set(ref, { ...fields, stage: "records", currentTray: null, photos: [], ...created(actor) });
     return !snap.exists;
   });
-  await logLine(clinicId, actor, "Ortho Diagnosis Saved", `${patient.name || patient.id}: diagnosis sheet ${isNew ? "started" : "updated"} (stage ${file.stage})`);
+  await logLine(clinicId, actor, "Ortho Diagnosis Saved", `${patient.name || patient.id}: diagnosis sheet ${isNew ? "started" : "updated"}`);
   return NextResponse.json({ ok: true, patientId: patient.id });
 }
 
@@ -199,15 +230,14 @@ async function saveVisit(clinicId: string, actor: Actor, writer: Writer, patient
   const sentAppointmentId = docId(body.appointmentId);
 
   if (visitId) {
-    // Update: the visit must exist, be this patient's and not be removed. Who made it, its doctor
-    // and its case stay as they were.
+    // Update: the visit must exist, be this patient's and not be removed. Who made it, its doctor,
+    // its case and its appointment stay as they were (a sent appointmentId is ignored, and the
+    // stored one is never re-checked: the appointment may since have been deleted). `emergency`
+    // is what the form says.
     const ref = adminClinicDoc(clinicId, VISITS, visitId);
-    const first = assertVisitOpen((await ref.get()).data(), patient.id);
-    const appointmentId = sentAppointmentId || idOf(first.appointmentId);
-    const emergency = visit.emergency || (await appointmentIsEmergency(clinicId, appointmentId, patient.id));
     await adminDb().runTransaction(async (txn) => {
       assertVisitOpen((await txn.get(ref)).data(), patient.id);
-      txn.update(ref, { ...visit, emergency, appointmentId, ...stamp(actor) });
+      txn.update(ref, { ...visit, ...stamp(actor) });
     });
     await logLine(clinicId, actor, "Ortho Visit Edited", `${patient.name || patient.id}: visit of ${visit.date} edited`);
     return NextResponse.json({ ok: true, visitId });
@@ -247,9 +277,12 @@ async function removeVisit(clinicId: string, actor: Actor, body: Body) {
     const snap = await txn.get(ref);
     if (!snap.exists) throw refuse(404, "NOT_FOUND", "That visit no longer exists. Refresh and try again. / الزيارة دي مش موجودة. حدّث الصفحة وحاول تاني.");
     const data = snap.data() || {};
+    // Already removed: nothing to do, and who removed it first stays on the record.
+    if (data.removed === true) return null;
     txn.update(ref, { removed: true, removedBy: actor.uid, removedAt: FieldValue.serverTimestamp(), ...stamp(actor) });
     return { patientId: idOf(data.patientId), date: idOf(data.date) };
   });
+  if (!result) return NextResponse.json({ ok: true, visitId });
   await logLine(clinicId, actor, "Ortho Visit Removed", `Visit ${visitId} of ${result.date || "?"} for patient ${result.patientId || "?"} removed`);
   return NextResponse.json({ ok: true, visitId });
 }

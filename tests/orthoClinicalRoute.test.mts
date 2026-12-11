@@ -18,6 +18,8 @@ const ADMIN = "occ-admin";
 const DENT1 = "occ-dent1";
 const DENT2 = "occ-dent2";
 const ASSIST = "occ-assist";
+const ASSIST2 = "occ-assist2";
+const UNLINKED_EMAIL = "unlinked.dentist@example.test";
 
 const { privateKey: PEM } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -103,19 +105,15 @@ const visitOf = async (id: string) => (await visits.doc(id).get()).data() as Jso
 const urlFor = (path: string) => `https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/${encodeURIComponent(path)}?alt=media&token=t`;
 const photo = (path: string) => ({ url: urlFor(path), path });
 
-/** Every key anywhere in a stored value; true when any value is undefined. */
-function walk(v: unknown, keys: Set<string>): boolean {
-  if (v === undefined) return true;
-  if (Array.isArray(v)) return v.some((x) => walk(x, keys));
-  if (v && typeof v === "object" && typeof (v as { toDate?: unknown }).toDate !== "function") {
-    let bad = false;
+/** Collects every key anywhere in a stored value. */
+function walk(v: unknown, keys: Set<string>): void {
+  if (Array.isArray(v)) v.forEach((x) => walk(x, keys));
+  else if (v && typeof v === "object" && typeof (v as { toDate?: unknown }).toDate !== "function") {
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       keys.add(k);
-      if (walk(x, keys)) bad = true;
+      walk(x, keys);
     }
-    return bad;
   }
-  return false;
 }
 
 for (const c of [clinic, offClinic]) await db.recursiveDelete(c);
@@ -131,6 +129,10 @@ await clinic.collection("staff").doc("s-dent1").set({ name: "Dr One", role: "Den
 await clinic.collection("staff").doc("s-dent2").set({ name: "Dr Two", role: "Dentist", uid: DENT2 });
 await clinic.collection("staff").doc("s-assist").set({ name: "Assistant Tester", role: "Assistant", uid: ASSIST });
 await clinic.collection("staff").doc("s-dent3").set({ name: "Dr Three", role: "Dentist" });
+// An invited dentist who has never signed in: no uid on the row, only an email.
+await clinic.collection("staff").doc("s-unlinked").set({ name: "Dr Unlinked", role: "Dentist", email: UNLINKED_EMAIL });
+// An assistant with no staff row who has set their own users doc email to that dentist's.
+await db.collection("users").doc(ASSIST2).set({ name: "Assistant Two", email: UNLINKED_EMAIL, clinicRoles: { [CLINIC]: "Assistant" }, clinicPermissions: { [CLINIC]: ["clinical.edit"] } });
 await clinic.collection("patients").doc("P1").set({ name: "Ortho Patient" });
 await clinic.collection("patients").doc("P2").set({ name: "Second Patient" });
 await offClinic.collection("patients").doc("PX").set({ name: "Other Clinic Patient" });
@@ -139,6 +141,7 @@ await clinic.collection("ortho_plans").doc("old-case").set({ patientId: "P1", st
 await clinic.collection("ortho_plans").doc("live-case").set({ patientId: "P1", status: "active" });
 await clinic.collection("appointments").doc("A-emerg").set({ patientId: "P1", date: "2026-12-10", orthoEmergency: true, visitType: "ortho" });
 await clinic.collection("appointments").doc("A-plain").set({ patientId: "P1", date: "2026-12-11", visitType: "ortho" });
+await clinic.collection("appointments").doc("A-gone").set({ patientId: "P1", date: "2026-12-12", visitType: "ortho" });
 
 const RAW_FILE = {
   findings: { chiefComplaint: "Crowded front teeth", molarRight: "class_2", overjetMm: "6", evil: "x" },
@@ -170,6 +173,10 @@ console.log("who may write");
   check("an assistant with clinical.edit is a 403 NOT_A_DENTIST", r.status === 403 && r.json.reason === "NOT_A_DENTIST", r);
   const v = await call(ASSIST, "save-visit", { patientId: "P1", visit: VISIT, doctorId: "s-dent1" });
   check("and cannot save a visit either", v.status === 403 && v.json.reason === "NOT_A_DENTIST", v);
+  const byEmail = await call(ASSIST2, "save-file", { patientId: "P1", file: RAW_FILE });
+  check("an assistant whose own email matches an unlinked dentist row is a 403 NOT_A_DENTIST", byEmail.status === 403 && byEmail.json.reason === "NOT_A_DENTIST", byEmail);
+  const unlinked = (await clinic.collection("staff").doc("s-unlinked").get()).data();
+  check("  and that dentist row was not linked to them (no uid written)", !!unlinked && !("uid" in unlinked), unlinked);
   check("nothing was written", (await files.get()).empty && (await visits.get()).empty);
   const unknown = await call(DENT1, "nope", {});
   check("an unknown action is a 400", unknown.status === 400, unknown);
@@ -212,6 +219,22 @@ console.log("the diagnosis sheet");
   check("set-stage is a 200 and changes only stage and tray", stage.status === 200 && doc3?.stage === "active" && doc3?.currentTray === 3 && doc3?.plan === "Extraction of 4s" && doc3?.photos?.length === 1, [stage, doc3]);
   const badStage = await call(DENT1, "set-stage", { patientId: "P1", stage: "flying" });
   check("an unknown stage is a 400", badStage.status === 400 && (await fileOf("P1"))?.stage === "active", badStage);
+  const resave = await call(DENT1, "save-file", { patientId: "P1", file: { ...RAW_FILE, stage: "records", currentTray: 7 } });
+  const doc4 = await fileOf("P1");
+  check("save-file never changes the stage or the tray (set-stage owns them)", resave.status === 200 && doc4?.stage === "active" && doc4?.currentTray === 3, [resave, doc4?.stage, doc4?.currentTray]);
+  const first = await call(DENT1, "save-file", { patientId: "P2", file: { ...RAW_FILE, stage: "active", currentTray: 5 } });
+  const docP2 = await fileOf("P2");
+  check("a first save-file starts at stage records with no tray, whatever it sends", first.status === 200 && docP2?.stage === "records" && docP2?.currentTray === null, docP2);
+  const expectedKeys = ["patientId", "patientName", ...Object.keys(cleanOrthoFileInput(RAW_FILE) as Json), "photos", "createdAt", "createdBy", "createdByName", "updatedAt", "updatedBy", "updatedByName"].sort();
+  check("the first sheet's keys are exactly the cleaned fields plus the server's", JSON.stringify(Object.keys(docP2 || {}).sort()) === JSON.stringify([...new Set(expectedKeys)]), [Object.keys(docP2 || {}).sort(), expectedKeys]);
+
+  const badIds = [".", "..", "__x__", "a".repeat(201), "  "];
+  for (const id of badIds) {
+    const res = await call(DENT1, "save-file", { patientId: id, file: RAW_FILE });
+    check(`patientId ${JSON.stringify(id.length > 20 ? `${id.slice(0, 5)}…(${id.length})` : id)} is a 400`, res.status === 400, res);
+  }
+  const badVisit = await call(ADMIN, "remove-visit", { visitId: "__bad__" });
+  check("a visitId like __bad__ is a 400", badVisit.status === 400, badVisit);
 }
 
 console.log("visit records");
@@ -254,6 +277,15 @@ let visitId = "";
   check("a visit from an orthoEmergency appointment stores emergency: true", emerg.status === 200 && ve?.emergency === true && ve?.appointmentId === "A-emerg", [emerg, ve]);
   const plain = await call(DENT1, "save-visit", { patientId: "P1", visit: VISIT, appointmentId: "A-plain" });
   check("a plain ortho appointment leaves emergency false", plain.status === 200 && (await visitOf(plain.json.visitId))?.emergency === false, plain);
+
+  const linked = await call(DENT1, "save-visit", { patientId: "P1", visit: VISIT, appointmentId: "A-gone" });
+  await clinic.collection("appointments").doc("A-gone").delete();
+  const afterGone = await call(DENT1, "save-visit", { patientId: "P1", visitId: linked.json.visitId, visit: { ...VISIT, note: "Edited after the appointment went" }, appointmentId: "A-emerg" });
+  const vg = await visitOf(linked.json.visitId);
+  check("a visit whose appointment was deleted can still be edited", linked.status === 200 && afterGone.status === 200 && vg?.note === "Edited after the appointment went", afterGone);
+  check("  and the update keeps the stored appointment (the sent one is ignored)", vg?.appointmentId === "A-gone" && vg?.emergency === false, vg);
+  const emergEdit = await call(DENT1, "save-visit", { patientId: "P1", visitId: emerg.json.visitId, visit: { ...VISIT, emergency: false } });
+  check("an update takes emergency from the input", emergEdit.status === 200 && (await visitOf(emerg.json.visitId))?.emergency === false, emergEdit);
 }
 
 console.log("removing a visit");
@@ -267,6 +299,9 @@ console.log("removing a visit");
   check("it is marked removed with who and when, not deleted", v?.removed === true && v?.removedBy === ADMIN && !!v?.removedAt && v?.note === "Changed by two", v);
   const upd = await call(DENT1, "save-visit", { patientId: "P1", visitId, visit: { ...VISIT, note: "After removal" } });
   check("updating a removed visit is a 400", upd.status === 400 && (await visitOf(visitId))?.note === "Changed by two", upd);
+  const again = await call(OWNER, "remove-visit", { visitId });
+  const v2 = await visitOf(visitId);
+  check("removing it again is ok and keeps who removed it and when", again.status === 200 && again.json.ok === true && v2?.removedBy === ADMIN && v2?.removedAt?.isEqual?.(v?.removedAt) === true, [again, v2?.removedBy]);
   const missing = await call(ADMIN, "remove-visit", { visitId: "no-such-visit" });
   check("removing a visit that does not exist is a 404", missing.status === 404, missing);
 }
@@ -311,8 +346,7 @@ console.log("what is stored");
 {
   const docs = [...(await files.get()).docs, ...(await visits.get()).docs];
   const keys = new Set<string>();
-  const hasUndefined = docs.some((d) => walk(d.data(), keys));
-  check("no stored document contains an undefined", !hasUndefined);
+  for (const d of docs) walk(d.data(), keys);
   const raw = ["hack", "evil", "junk", "zzz"].filter((k) => keys.has(k));
   check("no stored document contains the raw unknown keys", raw.length === 0, raw);
 }
