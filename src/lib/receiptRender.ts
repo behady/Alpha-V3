@@ -89,6 +89,10 @@ export type ReceiptPaymentPart = {
   method: string;
   amount: number;
   receiptSerial: string;
+  /** The treatment this payment settles (its procedure line), parsed as a single receipt does. Absent when unlinked. */
+  service?: string;
+  /** That treatment's teeth, as stored ("26", "gen"…). Absent when unlinked or none. */
+  teeth?: string;
 };
 
 /** The one payment a payment receipt is for. */
@@ -655,6 +659,7 @@ export function buildDentalReceiptSrcDoc(
   const numberHtml = combined
     ? `<div class="meta" style="white-space:normal;">${L("number")}: <span class="mono strong" style="white-space:normal;">${p.receiptSerial
         .split(" ")
+        .reduce<string[]>((acc, w) => (w === "،" && acc.length ? [...acc.slice(0, -1), `${acc[acc.length - 1]} ${w}`] : [...acc, w]), [])
         .map((w) => `<span style="white-space:nowrap;font-family:inherit !important;">${esc(w)}</span>`)
         .join(" ")}</span></div>`
     : `<div class="meta">${L("number")}: <span class="mono strong">${esc(p.receiptSerial)}</span></div>`;
@@ -966,11 +971,20 @@ function combinedPaymentItemsHtml(
       </div>
       <div class="big">${money(pay.amount)}</div>
     </div>`;
+  // A part linked to a treatment leads with that treatment (and its teeth when they print); the
+  // payment's own words follow small, only when they say something the treatment name does not.
+  const partDescriptionHtml = (part: ReceiptPaymentPart) => {
+    const own = (part.description || "").trim();
+    if (!part.service) return `<div class="strong">${esc(own || "—")}</div>`;
+    const teeth = show.teeth && part.teeth ? ` <span class="muted" style="font-size:10.5px;font-weight:600;">(${L("teeth")}: ${esc(fmtTeethLabel(part.teeth, en))})</span>` : "";
+    const extra = own && own !== part.service ? `<div class="muted" style="font-size:10px;margin-top:2px;">${esc(own)}</div>` : "";
+    return `<div class="strong">${esc(part.service)}${teeth}</div>${extra}`;
+  };
   const rows = parts
     .map(
       (part) => `<tr>
             <td class="muted" style="white-space:nowrap;font-size:10.5px;">${esc(part.date || "—")}</td>
-            <td><div class="strong">${esc(part.description || "—")}</div><div class="muted mono" style="font-size:9.5px;margin-top:2px;">${esc(part.receiptSerial)}</div></td>
+            <td>${partDescriptionHtml(part)}<div class="muted mono" style="font-size:9.5px;margin-top:2px;">${esc(part.receiptSerial)}</div></td>
             ${show.paymentMethod ? `<td class="muted">${esc(part.method || (en ? "Cash" : "نقدي"))}</td>` : ""}
             <td class="num strong">${money(part.amount)}</td>
           </tr>`,
@@ -1348,14 +1362,21 @@ export function buildPaymentsReceiptPayload(options: Omit<Parameters<typeof buil
   if (anyOrtho) delete base.payment.orthoAside;
 
   const language = options.language ?? "ar";
-  const parts: ReceiptPaymentPart[] = chosen.map((t) => ({
-    ledgerId: t.id,
-    date: t.date || "",
-    description: t.description || "",
-    method: t.method || "",
-    amount: Number(t.paid) || 0,
-    receiptSerial: t.receiptNumber?.trim() || paymentFallbackSerial(t.id),
-  }));
+  const parts: ReceiptPaymentPart[] = chosen.map((t) => {
+    // The treatment it settles, named exactly as the single receipt names it.
+    const charge = t.procedureId ? active.find((r) => r.id === t.procedureId && r.type === "procedure") : undefined;
+    const parsed = charge ? parseLedgerProcedureDescription(charge.description) : null;
+    return {
+      ledgerId: t.id,
+      date: t.date || "",
+      description: t.description || "",
+      method: t.method || "",
+      amount: Number(t.paid) || 0,
+      receiptSerial: t.receiptNumber?.trim() || paymentFallbackSerial(t.id),
+      ...(parsed && parsed.procedureLine?.trim() ? { service: parsed.procedureLine.trim() } : {}),
+      ...(parsed && parsed.teeth?.trim() ? { teeth: parsed.teeth.trim() } : {}),
+    };
+  });
   const amount = Math.round(parts.reduce((s, x) => s + x.amount, 0) * 100) / 100;
   const collectors = distinctInOrder(chosen.map((t) => t.addedBy));
 
