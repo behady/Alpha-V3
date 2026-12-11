@@ -94,6 +94,26 @@ export function pendingStep(
   return at.saved ? "run" : "drop";
 }
 
+/** How long after the last change a plan saves itself. */
+export const AUTO_SAVE_MS = 1000;
+
+/**
+ * Plans save themselves (owner, 2026-12-11): shortly after the last change, once the plan holds a
+ * treatment (no empty plans are stored). Never while a save or a job is running, and never again for
+ * the very plan that just failed to save — no retry loop; the person presses "Save again".
+ */
+export function autoSaveReady(at: {
+  dirty: boolean;
+  hasLines: boolean;
+  saving: boolean;
+  busy: boolean;
+  failedKey: string | null;
+  key: string;
+}): boolean {
+  if (!at.dirty || !at.hasLines || at.saving || at.busy) return false;
+  return at.failedKey !== at.key;
+}
+
 /** Charge / Start on this option first make it the chosen option of an Active plan (one plan write). */
 export function needsChoosing(plan: PlanV2, optionId: string): boolean {
   return plan.planStatus === "draft" || plan.chosenOptionId !== optionId;

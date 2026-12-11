@@ -6,8 +6,9 @@
  * PLANS row → OPTIONS row → the tooth chart and the plan summary → the sheet. Only plans saved with
  * `planVersion: 2` open here; old plans stay in the old list underneath, untouched.
  *
- * Saves are explicit ("Save plan"), like the old editor: one write per press, so an autosave can
- * never replay a stale copy over somebody else's edit. Each save writes the v2 fields AND the old
+ * The plan saves itself (owner, 2026-12-11) a moment after this person's last change, once it holds a
+ * treatment. It writes only when THIS screen changed something: an untouched screen follows the saved
+ * copy instead, so it never replays a stale copy over somebody else's edit. Each save writes the v2 fields AND the old
  * shape (lib/plansV2 `planWritePayload`), so Reports, the marketing audience, print / PDF / WhatsApp
  * and the AI translation read a v2 plan as they read any plan.
  *
@@ -20,7 +21,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addDoc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
-import { Download, Loader2, MessageCircle, Plus, Printer, Save, Trash2 } from "lucide-react";
+import { Check, Download, Loader2, MessageCircle, Plus, Printer, Save, Trash2 } from "lucide-react";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
@@ -104,9 +105,11 @@ import PlanSheet, { type PayerChoice, type Person, type SheetJobs } from "./Plan
 import BillDialog from "./BillDialog";
 import AddPicker from "./AddPicker";
 import {
+  AUTO_SAVE_MS,
   actionGate,
   actionToast,
   allocateOldestFirst,
+  autoSaveReady,
   buttonGate,
   needsChoosing,
   optionSwitchBlocked,
@@ -234,6 +237,10 @@ export default function PlanBuilder({
   const [st, setSt] = useState<BuilderState | null>(null);
   const [listId, setListId] = useState("");
   const [saving, setSaving] = useState(false);
+  /** `planKey` of the plan whose last save failed: the auto-save does not retry it (no loop). */
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  /** Plans whose "Updated" activity line was written this sitting: one line, not one per auto-save. */
+  const loggedUpdate = useRef(new Set<string>());
   const [notes, setNotes] = useState<TreatmentSourceNote[]>([]);
   /** The same notes with their plan fields: where each plan job stands (part 8). */
   const [planNotes, setPlanNotes] = useState<Array<ClinicalNoteLite & { procedure?: string }>>([]);
@@ -424,6 +431,8 @@ export default function PlanBuilder({
 
   const leaveIfClean = async (): Promise<boolean> => {
     if (!st?.dirty) return true;
+    // Saves itself first; asks only when that could not happen (no treatment yet, or the save failed).
+    if (await save({ quiet: true })) return true;
     return confirm(ar ? "في تعديلات مش محفوظة على الخطة دي. تسيبها؟" : "This plan has changes that are not saved. Leave them?", {
       title: ar ? "تعديلات مش محفوظة" : "Unsaved changes",
       confirmLabel: ar ? "سيبها" : "Leave them",
@@ -467,16 +476,21 @@ export default function PlanBuilder({
     ...payerStamp(payers, payerForPriceList(payers, listId).id),
   });
 
-  /** Saves the plan; answers whether it was written (a job pressed on an unsaved plan waits on it). */
-  const save = async (): Promise<boolean> => {
+  /**
+   * Saves the plan; answers whether it was written (a job pressed on an unsaved plan waits on it).
+   * `quiet`: the auto-save — no "saved" toast and no "add a treatment" nag; a failure still says so.
+   */
+  const save = async (opts?: { quiet?: boolean }): Promise<boolean> => {
     if (!st || saving) return false;
+    const quiet = !!opts?.quiet;
     const plan: PlanV2 = { ...st.plan, title: st.plan.title.trim() || (ar ? "خطة علاج" : "Treatment plan") };
     if (!plan.options.some((o) => o.lines.some(isLiveLine))) {
-      showToast(ar ? "ضيف علاج واحد على الأقل" : "Add at least one treatment", "error");
+      if (!quiet) showToast(ar ? "ضيف علاج واحد على الأقل" : "Add at least one treatment", "error");
       return false;
     }
     const fields = fieldsFor(plan);
     if (hasUndefined(fields)) {
+      setFailedKey(planKey(st.plan));
       showToast(ar ? "في خانة فاضية غلط — مقدرناش نحفظ" : "Something in the plan is blank — not saved", "error");
       return false;
     }
@@ -502,17 +516,34 @@ export default function PlanBuilder({
         await updateDoc(getClinicDoc("treatment_plans", openDoc.id), { ...fields, updatedAt: serverTimestamp() });
         written = true;
         setSt((s) => (s ? savedAs(s, plan) : s));
-        await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, "Treatment Plan Updated", `Updated treatment plan "${plan.title}" for ${patient?.name || patientId}`);
+        if (!loggedUpdate.current.has(openDoc.id)) {
+          loggedUpdate.current.add(openDoc.id);
+          await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, "Treatment Plan Updated", `Updated treatment plan "${plan.title}" for ${patient?.name || patientId}`);
+        }
       }
-      showToast(ar ? "تم حفظ الخطة" : "Plan saved", "success");
+      setFailedKey(null);
+      if (!quiet) showToast(ar ? "تم حفظ الخطة" : "Plan saved", "success");
     } catch (e) {
       console.error(e);
+      setFailedKey(planKey(st.plan));
       showToast(ar ? "فشل حفظ الخطة" : "Failed to save the plan", "error");
     } finally {
       setSaving(false);
     }
     return written;
   };
+
+  // The plan saves itself shortly after the last change (owner, 2026-12-11). Each change restarts the
+  // wait; the timer dies with the screen, so a clinic switch never carries a save into another clinic.
+  const liveKey = st ? planKey(st.plan) : "";
+  const hasLines = !!st?.plan.options.some((o) => o.lines.some(isLiveLine));
+  const autoReady = !!st && autoSaveReady({ dirty: st.dirty, hasLines, saving, busy: jobBusy || !!pending, failedKey, key: liveKey });
+  useEffect(() => {
+    if (!autoReady) return;
+    const t = setTimeout(() => void save({ quiet: true }), AUTO_SAVE_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoReady, liveKey]);
 
   const remove = async () => {
     if (!openId) return;
@@ -751,7 +782,7 @@ export default function PlanBuilder({
       return;
     }
     jobSeq.current += 1;
-    const job = await saveThenQueue({ seq: jobSeq.current, kind, lineIds }, save);
+    const job = await saveThenQueue({ seq: jobSeq.current, kind, lineIds }, () => save({ quiet: true }));
     if (job) setPending(job);
   };
 
@@ -835,7 +866,7 @@ export default function PlanBuilder({
         : ar ? "دوس على سنة عشان تضيف لها علاج" : "Tap a tooth to add a treatment for it";
   const mouthChips = option.lines.filter((l) => isActiveLine(l) && l.teeth.length === 0).map((l) => lineName(l, ctx));
   const busy = busyPlanId === openId;
-  const savedTip = saved ? undefined : ar ? "احفظ الأول" : "Save first";
+  const savedTip = saved ? undefined : ar ? "استنى لحد ما الخطة تتحفظ" : "Wait for the plan to save";
   // Built when the button is pressed, from the option on screen.
   const viewed = () => printCopy(st.plan, option.id, services, openDoc?.data.status);
   const btn = "flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-[13px] font-bold text-ink-body transition-colors hover:bg-surface-subtle disabled:opacity-40 sm:px-3.5";
@@ -918,15 +949,28 @@ export default function PlanBuilder({
             <Trash2 size={14} aria-hidden /> {ar ? "حذف" : "Delete"}
           </button>
         </span>
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving || (!st.dirty && openId !== NEW_ID)}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[14px] font-bold text-ink-on-accent shadow-sm transition-colors hover:bg-accent-strong disabled:opacity-50 sm:h-10 sm:w-auto"
-        >
-          {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden />}
-          {st.dirty || openId === NEW_ID ? (ar ? "احفظ الخطة" : "Save plan") : ar ? "محفوظة" : "Saved"}
-        </button>
+        {/* The plan saves itself: this only says where it stands, and offers "Save again" after a failure. */}
+        {saving || (st.dirty && hasLines && failedKey !== liveKey) ? (
+          <span role="status" className={`flex h-11 w-full items-center justify-center gap-1.5 text-[13px] font-semibold sm:h-10 sm:w-auto text-ink-muted`}>
+            <Loader2 size={14} className="animate-spin" aria-hidden /> {ar ? "بتتحفظ…" : "Saving…"}
+          </span>
+        ) : st.dirty && hasLines && failedKey === liveKey ? (
+          <button
+            type="button"
+            onClick={() => void save()}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[14px] font-bold text-ink-on-accent shadow-sm transition-colors hover:bg-accent-strong sm:h-10 sm:w-auto"
+          >
+            <Save size={15} aria-hidden /> {ar ? "احفظ تاني" : "Save again"}
+          </button>
+        ) : !hasLines ? (
+          <span role="status" className={`flex h-11 w-full items-center justify-center gap-1.5 text-[13px] font-semibold sm:h-10 sm:w-auto text-ink-muted`}>
+            {ar ? "ضيف علاج والخطة هتتحفظ لوحدها" : "Add a treatment — the plan saves itself"}
+          </span>
+        ) : (
+          <span role="status" className={`flex h-11 w-full items-center justify-center gap-1.5 text-[13px] font-semibold sm:h-10 sm:w-auto text-ok`}>
+            <Check size={15} aria-hidden /> {ar ? "اتحفظت" : "Saved"}
+          </span>
+        )}
       </div>
 
       <OptionsRow
