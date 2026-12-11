@@ -11,7 +11,9 @@
  *   NOT_FOUND          no such case (or no such original for a remake), or an id that is not one
  *   BAD_MOVE           a stage move the case cannot make, a create in a stage that is not a start,
  *                      or a remake of a case the Lab page offers no Remake on
- *   NO_LAB             sending to the lab with no lab named
+ *   NO_LAB             sending to the lab with no lab named, or no lab directory id (labId)
+ *   DESK_ONLY          a Dentist moving a case any way but Back at clinic → Fitted
+ *   PHOTO_LOCKED       a shade photo once the order has left (the website offers it only before)
  *   NOT_AT_LAB         a change asked for while the case is not at the lab
  *   AT_LAB_ASK_CHANGE  a details edit refused while the case is at the lab (Dentists ask instead)
  *   NOT_PENDING        a change request already answered, or gone
@@ -19,7 +21,9 @@
  *   EMPTY              nothing to write (an empty change request, an edit with no fields)
  *
  * Nothing here decides WHO may write (access.lab, Dentist limits): that is the route's job, and
- * `stripDeskOnlyFields` in the rules is what it uses.
+ * `stripDeskOnlyFields` in the rules is what it uses. The one Dentist rule that needs the stored
+ * stage (only Back → Fitted) is checked here, inside the move's transaction, when the route says
+ * the caller is a Dentist (`dentist: true`).
  */
 
 import { FieldValue } from "firebase-admin/firestore";
@@ -31,6 +35,7 @@ import {
   LAB_COUNTERS_COLLECTION,
   LAB_COUNTERS_DOC,
   canAskLabChange,
+  shadePhotoAllowed,
   decideChangeRequest,
   formatLabCode,
   statusFor,
@@ -61,7 +66,8 @@ import {
   labCreateSentAt,
   labDayOr,
   labPhotoField,
-  needsLabToAdvance,
+  labMissingForStage,
+  dentistMayAdvance,
   nextLabCaseNumber,
   pickLabClearable,
   pickLabEditableFields,
@@ -122,7 +128,7 @@ async function writeNewCase(clinicId: string, input: NewLabCaseInput): Promise<C
  */
 export async function serverCreateLabCase(clinicId: string, input: NewLabCaseInput): Promise<CreatedLabCase> {
   if (!canCreateWithStatus(input.status)) refuse("BAD_MOVE");
-  if (needsLabToAdvance(input.status, input.labName)) refuse("NO_LAB");
+  if (labMissingForStage(input.status, input.labId, input.labName)) refuse("NO_LAB");
   const clean: Record<string, unknown> = { ...input };
   for (const k of REMAKE_FIELDS) delete clean[k];
   // Sent today when it goes straight to the lab (as the case window stamps it); otherwise unsent.
@@ -141,7 +147,7 @@ export async function serverAdvanceLabCase(
   clinicId: string,
   caseId: string,
   next: LabCaseStatus,
-  options?: { by?: string; note?: string; date?: string }
+  options?: { by?: string; note?: string; date?: string; dentist?: boolean }
 ): Promise<{ from: LabCaseStatus; to: LabCaseStatus; code: string }> {
   const ref = caseRef(clinicId, caseId);
   const day = clinicDay(options?.date);
@@ -150,8 +156,10 @@ export async function serverAdvanceLabCase(
     if (!snap.exists) refuse("NOT_FOUND");
     const data = snap.data() || {};
     const current = toLabCase(snap.id, data);
+    // A Dentist only marks Fitted (ruling I2): checked first, so any other move is theirs to ask for.
+    if (options?.dentist && !dentistMayAdvance(current.status, next)) refuse("DESK_ONLY");
     if (!canAdvance(current.status, next, current.needsTryIn)) refuse("BAD_MOVE");
-    if (needsLabToAdvance(next, current.labName)) refuse("NO_LAB");
+    if (labMissingForStage(next, current.labId, current.labName)) refuse("NO_LAB");
     // The stored events are kept exactly as they are; one is appended.
     const events = (Array.isArray(data.events) ? data.events : []) as LabCaseEvent[];
     const body = buildLabAdvanceBody({ ...current, events }, next, {
@@ -253,6 +261,8 @@ export async function serverSetLabPhoto(
   await adminDb().runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     if (!snap.exists) refuse("NOT_FOUND");
+    // As the case window: the shade photo is taken before the order leaves, never swapped later.
+    if (kind === "shade" && !shadePhotoAllowed(String(snap.data()?.status ?? "") || null)) refuse("PHOTO_LOCKED");
     txn.update(ref, { [labPhotoField(kind)]: photo, updatedAt: at });
   });
   return photo;
@@ -278,7 +288,7 @@ export async function serverCreateRemake(
   if (!snap.exists) refuse("NOT_FOUND");
   const original = toLabCase(snap.id, snap.data() || {});
   if (!canRemakeFrom(original.status)) refuse("BAD_MOVE");
-  if (needsLabToAdvance("at_lab", original.labName)) refuse("NO_LAB");
+  if (labMissingForStage("at_lab", original.labId, original.labName)) refuse("NO_LAB");
   const { date, ...rest } = options;
   return writeNewCase(clinicId, buildRemakeInput(original, rest, clinicDay(date)));
 }

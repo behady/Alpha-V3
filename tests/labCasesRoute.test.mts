@@ -170,6 +170,14 @@ await otherClinic.collection("lab_cases").doc("x_case").set({
   workType: "crown", teeth: [11], agreedPrice: 900, sentVia: "driver", status: "at_lab", needsTryIn: false, events: [],
 });
 
+// Cases written before lab ids existed (name only): the route may not send them to a lab (I1).
+const LEGACY = { branchCode: "MAD", branchId: "A", branchName: "Maadi", labName: "Old Lab", workType: "crown", teeth: [36], agreedPrice: 700, sentVia: "driver", needsTryIn: false };
+await cases.doc("legacy_draft").set({ ...LEGACY, code: "MAD-9001", codeNumber: 9001, status: "draft", events: [] });
+await cases.doc("legacy_back").set({ ...LEGACY, code: "MAD-9002", codeNumber: 9002, status: "back", sentAt: "2026-11-01", receivedAt: "2026-11-10", events: [] });
+// A case back at the clinic, with its lab, for the Dentist's one move (I2).
+await cases.doc("dent_back").set({ ...LEGACY, labId: "lab-1", labName: "Nile Dental Lab", code: "MAD-9003", codeNumber: 9003, status: "back", sentAt: "2026-11-01", receivedAt: "2026-11-10", events: [] });
+await cases.doc("dent_atlab").set({ ...LEGACY, labId: "lab-1", labName: "Nile Dental Lab", code: "MAD-9004", codeNumber: 9004, status: "at_lab", sentAt: "2026-11-01", events: [] });
+
 const CROWN = {
   workType: "crown",
   labId: "lab-1",
@@ -202,7 +210,11 @@ console.log("who may write");
   const noClinic = await post(OWNER, { action: "create", branchId: "A", case: { ...CROWN, status: "at_lab" } });
   check("no clinicId: 400", noClinic.status === 400 && noClinic.json.code === "BAD_BODY", noClinic.json);
   const badJson = await post(OWNER, {}, "{not json");
-  check("a body that is not JSON: 400 or 403, never a write", badJson.status === 400 || badJson.status === 403, badJson.json);
+  check("a body that is not JSON: 400 BAD_BODY", refusedWith(badJson, 400, "BAD_BODY"), badJson.json);
+  for (const action of ["advance", "update", "ask_change", "decide_change", "photo", "remake"]) {
+    const noCase = await act(OWNER, action, { next: "back", patch: { notes: "x" }, text: "x", requestId: "r", decision: "done", kind: "slip", path: "p", url: "https://x.test/a.jpg", fault: "lab" });
+    check(`${action} with no caseId: 400 BAD_BODY`, refusedWith(noCase, 400, "BAD_BODY"), noCase.json);
+  }
   const unknown = await act(OWNER, "delete", { caseId: "x" });
   check("an unknown action: 400 BAD_BODY", refusedWith(unknown, 400, "BAD_BODY"), unknown.json);
   check("nothing written in this clinic", (await snapshotAll()) === before);
@@ -247,6 +259,10 @@ console.log("create: refusals write nothing");
   const beforeCounters = JSON.stringify(await counters());
   const noLabSent = await act(DESK, "create", { branchId: "A", case: { ...CROWN, labId: "", labName: "", status: "at_lab" } });
   check("sent with no lab: 409 NO_LAB", refusedWith(noLabSent, 409, "NO_LAB"), noLabSent.json);
+  const nameOnly = await act(DESK, "create", { branchId: "A", case: { ...CROWN, labId: "", status: "at_lab" } });
+  check("sent with a lab name but no lab id: 409 NO_LAB (I1)", refusedWith(nameOnly, 409, "NO_LAB"), nameOnly.json);
+  const draftNameOnly = await act(DESK, "create", { branchId: "A", case: { ...CROWN, labId: undefined, status: "draft" } });
+  check("a draft with a lab name but no lab id: 409 NO_LAB", refusedWith(draftNameOnly, 409, "NO_LAB"), draftNameOnly.json);
   const noLabDraft = await act(DESK, "create", { branchId: "A", case: { ...CROWN, labId: "", labName: "", status: "draft" } });
   check("a draft with no lab: 409 NO_LAB (as the case window)", refusedWith(noLabDraft, 409, "NO_LAB"), noLabDraft.json);
   const fitted = await act(DESK, "create", { branchId: "A", case: { ...CROWN, status: "fitted" } });
@@ -254,8 +270,14 @@ console.log("create: refusals write nothing");
   const cases400: Array<[string, Record<string, unknown>]> = [
     ["teeth as text", { teeth: "11,21" }],
     ["teeth with a word", { teeth: [11, "x"] }],
-    ["units 0", { units: 0 }],
+    ["units 0 on a new case", { units: 0 }],
+    ["units 1.5", { units: 1.5 }],
     ["units as text", { units: "2" }],
+    ["a lab name that is a number", { labName: 123 }],
+    ["notes that are not text", { notes: { x: 1 } }],
+    ["a patient name that is a number", { patientName: 5 }],
+    ["sent by plane", { sentVia: "plane" }],
+    ["an unknown bridge kind", { bridgeKind: "floating" }],
     ["due date not yyyy-mm-dd", { dueDate: "20/01/2027" }],
     ["patientId a number", { patientId: 5 }],
     ["patientId a path", { patientId: "a/b" }],
@@ -337,6 +359,38 @@ console.log("advance (Review Focus 1)");
   check("sending stamps the sent day", (await doc(draftId))?.sentAt === "2026-12-06");
   const noLab = await act(DESK, "advance", { caseId: requestedId, next: "at_lab" });
   check("a desk order with no lab cannot be sent: 409 NO_LAB", refusedWith(noLab, 409, "NO_LAB"), noLab.json);
+  const legacyBefore = JSON.stringify([await doc("legacy_draft"), await doc("legacy_back")]);
+  const legacySend = await act(DESK, "advance", { caseId: "legacy_draft", next: "at_lab" });
+  check("a case with a lab name but no lab id cannot be sent: 409 NO_LAB (I1)", refusedWith(legacySend, 409, "NO_LAB"), legacySend.json);
+  const legacyReturn = await act(DESK, "advance", { caseId: "legacy_back", next: "returned_to_lab" });
+  check("nor sent back to the lab: 409 NO_LAB", refusedWith(legacyReturn, 409, "NO_LAB"), legacyReturn.json);
+  check("nothing written on either", JSON.stringify([await doc("legacy_draft"), await doc("legacy_back")]) === legacyBefore);
+  const legacyRemake = await act(DESK, "remake", { caseId: "legacy_back", fault: "lab" });
+  check("nor remade (a remake goes to the lab): 409 NO_LAB", refusedWith(legacyRemake, 409, "NO_LAB"), legacyRemake.json);
+}
+
+console.log("advance: a Dentist only marks Fitted (I2)");
+{
+  const before = JSON.stringify([await doc("dent_atlab"), await doc("dent_back"), await doc("legacy_draft")]);
+  const moves: Array<[string, string, string]> = [
+    ["at the lab → back", "dent_atlab", "back"],
+    ["at the lab → cancelled", "dent_atlab", "cancelled"],
+    ["at the lab → fitted (also a bad move)", "dent_atlab", "fitted"],
+    ["back → back to the lab", "dent_back", "returned_to_lab"],
+    ["a draft → at the lab", "legacy_draft", "at_lab"],
+    ["a draft → cancelled", "legacy_draft", "cancelled"],
+  ];
+  for (const [label, id, next] of moves) {
+    const r = await act(DENT, "advance", { caseId: id, next });
+    check(`a Dentist: ${label}: 403 DESK_ONLY`, refusedWith(r, 403, "DESK_ONLY"), r.json);
+  }
+  check("nothing written", JSON.stringify([await doc("dent_atlab"), await doc("dent_back"), await doc("legacy_draft")]) === before);
+  const fit = await act(DENT, "advance", { caseId: "dent_back", next: "fitted", date: "2026-12-11" });
+  check("a Dentist: back → fitted: 200", fit.status === 200 && fit.json.code === "MAD-9003", fit.json);
+  const fd = await doc("dent_back");
+  check("fitted that day, signed by the dentist, received day kept", fd?.status === "fitted" && fd?.fittedAt === "2026-12-11" && fd?.receivedAt === "2026-11-10" && fd?.events?.at(-1)?.by === "Dr Test Dentist", fd);
+  const missing = await act(DENT, "advance", { caseId: "nope", next: "fitted" });
+  check("a Dentist on an unknown case: 404", refusedWith(missing, 404, "NOT_FOUND"), missing.json);
 }
 
 console.log("from cancelled: only Reopen");
@@ -394,8 +448,14 @@ console.log("update: the desk edits details");
   const before = JSON.stringify(await doc(draftId));
   const onlyStatus = await act(DESK, "update", { caseId: draftId, patch: { status: "fitted" } });
   check("an edit of the status alone: 400 EMPTY", refusedWith(onlyStatus, 400, "EMPTY"), onlyStatus.json);
-  const badUnits = await act(DESK, "update", { caseId: draftId, patch: { units: 0 } });
-  check("units 0: 400 BAD_BODY", refusedWith(badUnits, 400, "BAD_BODY"), badUnits.json);
+  const badUnits = await act(DESK, "update", { caseId: draftId, patch: { units: 1.5 } });
+  check("units 1.5: 400 BAD_BODY", refusedWith(badUnits, 400, "BAD_BODY"), badUnits.json);
+  const negUnits = await act(DESK, "update", { caseId: draftId, patch: { units: -1 } });
+  check("units -1: 400 BAD_BODY", refusedWith(negUnits, 400, "BAD_BODY"), negUnits.json);
+  const badText = await act(DESK, "update", { caseId: draftId, patch: { notes: ["x"] } });
+  check("notes that are not text: 400 BAD_BODY, not dropped", refusedWith(badText, 400, "BAD_BODY"), badText.json);
+  const badVia = await act(DESK, "update", { caseId: draftId, patch: { sentVia: "pigeon" } });
+  check("sent by pigeon: 400 BAD_BODY", refusedWith(badVia, 400, "BAD_BODY"), badVia.json);
   const badTeeth = await act(DESK, "update", { caseId: draftId, patch: { teeth: "11" } });
   check("teeth as text: 400 BAD_BODY", refusedWith(badTeeth, 400, "BAD_BODY"), badTeeth.json);
   const badDue = await act(DESK, "update", { caseId: draftId, patch: { dueDate: "soon" } });
@@ -411,6 +471,8 @@ console.log("update: the desk edits details");
   check("an unknown case: 404", refusedWith(missing, 404, "NOT_FOUND"), missing.json);
   const sideways = await act(DESK, "update", { caseId: "x_case", patch: { agreedPrice: 1 } });
   check("another clinic's case: 404, theirs untouched", refusedWith(sideways, 404, "NOT_FOUND") && (await doc("x_case", otherClinic.collection("lab_cases")))?.agreedPrice === 900, sideways.json);
+  const zero = await act(DESK, "update", { caseId: draftId, patch: { units: 0 } });
+  check("units 0 clears the count, as the case window: 200", zero.status === 200 && (await doc(draftId))?.units === 0, zero.json);
 }
 
 console.log("update: a Dentist (Review Focus 3)");
@@ -419,7 +481,7 @@ console.log("update: a Dentist (Review Focus 3)");
   const before = await doc(requestedId);
   const r = await act(DENT, "update", {
     caseId: requestedId,
-    patch: { agreedPrice: 1, labId: "evil-lab", labName: "Evil Lab", dueDate: "2027-02-02", notes: "Shade A3 please", bodyShade: "A3" },
+    patch: { agreedPrice: 1, labId: "evil-lab", labName: "Evil Lab", dueDate: "2027-02-02", sentVia: "digital", notes: "Shade A3 please", bodyShade: "A3" },
     cleared: ["dueDate", "gumShade"],
   });
   check("200", r.status === 200, r.json);
@@ -428,13 +490,13 @@ console.log("update: a Dentist (Review Focus 3)");
   check("the fee is not written", d?.agreedPrice === before?.agreedPrice, [before?.agreedPrice, d?.agreedPrice]);
   check("the lab is not written", !("labId" in (d ?? {})) && !("labName" in (d ?? {})), d);
   check("the due date is neither written nor cleared", !("dueDate" in (d ?? {})), d?.dueDate);
+  check("how the work travels is not written", d?.sentVia === "driver", d?.sentVia);
   const onlyDesk = await act(DENT, "update", { caseId: requestedId, patch: { agreedPrice: 5, labName: "Evil Lab" } });
   check("an edit of desk fields only: 400 EMPTY, nothing written", refusedWith(onlyDesk, 400, "EMPTY"), onlyDesk.json);
 
-  const atLabBefore = JSON.stringify(await doc(sentId)); // returned try-in, not at the lab
+  // sentId is back for try-in (tryin_back), not at the lab.
   const tryinEdit = await act(DENT, "update", { caseId: sentId, patch: { notes: "Tighter contact" } });
   check("a case back for try-in may be edited by a Dentist", tryinEdit.status === 200, tryinEdit.json);
-  void atLabBefore;
   const out = await act(DESK, "advance", { caseId: sentId, next: "returned_to_lab" });
   check("back to the lab: 200", out.status === 200, out.json);
   const frozen = JSON.stringify(await doc(sentId));
@@ -481,14 +543,23 @@ console.log("ask_change / decide_change");
 
 console.log("photo (Review Focus 4)");
 {
+  // requestedId is a draft again (reopened): the shade photo is still allowed.
+  const draftShade = labShadePhotoPath(CLINIC, requestedId, 1765400000000, "jpg");
+  const shade = await act(DENT, "photo", { caseId: requestedId, kind: "shade", path: draftShade, url: "https://storage.example.test/shade.jpg" });
+  check("a shade photo on a draft, in this case's folder: 200", shade.status === 200, shade.json);
+  const d = await doc(requestedId);
+  check("shadePhoto written with path, url, day and name", d?.shadePhoto?.path === draftShade && d?.shadePhoto?.url === "https://storage.example.test/shade.jpg" && Boolean(d?.shadePhoto?.at) && d?.shadePhoto?.byName === "Dr Test Dentist", d?.shadePhoto);
+
   const shadePath = labShadePhotoPath(CLINIC, sentId, 1765400000000, "jpg");
-  const shade = await act(DENT, "photo", { caseId: sentId, kind: "shade", path: shadePath, url: "https://storage.example.test/shade.jpg" });
-  check("a shade photo in this case's folder: 200", shade.status === 200, shade.json);
-  const d = await doc(sentId);
-  check("shadePhoto written with path, url, day and name", d?.shadePhoto?.path === shadePath && d?.shadePhoto?.url === "https://storage.example.test/shade.jpg" && Boolean(d?.shadePhoto?.at) && d?.shadePhoto?.byName === "Dr Test Dentist", d?.shadePhoto);
   const slipPath = labSlipPhotoPath(CLINIC, sentId, 1765400000001, "png");
+  const lockedBefore = JSON.stringify(await doc(sentId));
+  const locked = await act(DESK, "photo", { caseId: sentId, kind: "shade", path: shadePath, url: "https://storage.example.test/shade.jpg" });
+  check("a shade photo once the order has left: 409 PHOTO_LOCKED", refusedWith(locked, 409, "PHOTO_LOCKED"), locked.json);
+  const dentSlip = await act(DENT, "photo", { caseId: sentId, kind: "slip", path: slipPath, url: "https://storage.example.test/slip.png" });
+  check("a Dentist's slip photo: 403 DESK_ONLY", refusedWith(dentSlip, 403, "DESK_ONLY"), dentSlip.json);
+  check("nothing written", JSON.stringify(await doc(sentId)) === lockedBefore);
   const slip = await act(DESK, "photo", { caseId: sentId, kind: "slip", path: slipPath, url: "https://storage.example.test/slip.png" });
-  check("a slip photo: 200, kept as slipPhoto", slip.status === 200 && (await doc(sentId))?.slipPhoto?.path === slipPath, slip.json);
+  check("the desk's slip photo at any stage: 200, kept as slipPhoto", slip.status === 200 && (await doc(sentId))?.slipPhoto?.path === slipPath && (await doc(sentId))?.slipPhoto?.byName === "Desk Tester", slip.json);
 
   const before = JSON.stringify(await doc(sentId));
   const bad: Array<[string, Record<string, unknown>]> = [

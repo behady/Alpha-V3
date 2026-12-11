@@ -29,12 +29,14 @@ import {
   cleanLabChangeText,
   cleanLabNote,
   compactLabFields,
+  dentistMayAdvance,
   isLabDocId,
   isLabPhotoPathFor,
   labCaseBranchCode,
   labCounterKey,
   labCreateSentAt,
   labDayOr,
+  labMissingForStage,
   labPhotoField,
   labPriceOrNull,
   needsLabToAdvance,
@@ -470,6 +472,22 @@ check("sending needs a lab named", () => {
   assert.equal(needsLabToAdvance("draft", ""), false);
 });
 
+check("the server path: a lab stage needs the lab id as well as the name (I1)", () => {
+  for (const s of LAB_CASE_STATUSES) {
+    assert.equal(labMissingForStage(s.id, "lab-1", "Sample Lab"), false, s.id);
+    assert.equal(labMissingForStage(s.id, "", "Sample Lab"), s.atLab, `${s.id} name only`);
+    assert.equal(labMissingForStage(s.id, "lab-1", " "), s.atLab, `${s.id} id only`);
+    assert.equal(labMissingForStage(s.id, undefined, undefined), s.atLab, `${s.id} none`);
+  }
+});
+
+check("a Dentist's only move is back → fitted (I2)", () => {
+  for (const a of LAB_CASE_STATUSES) {
+    for (const b of LAB_CASE_STATUSES) assert.equal(dentistMayAdvance(a.id, b.id), a.id === "back" && b.id === "fitted", `${a.id}→${b.id}`);
+  }
+  assert.equal(dentistMayAdvance(null, "fitted"), false);
+});
+
 // ---------------------------------------------------------------------------
 // Review Focus 2: first dates are kept
 // ---------------------------------------------------------------------------
@@ -736,8 +754,8 @@ check("remake: only from the stages the Lab page offers it on, and only with a l
   assert.deepEqual(LAB_CASE_STATUSES.filter((s) => canRemakeFrom(s.id)).map((s) => s.id), ["at_lab", "tryin_back", "returned_to_lab", "back"]);
   assert.equal(canRemakeFrom("nonsense"), false);
   assert.equal(canRemakeFrom(undefined), false);
-  assert.equal(needsLabToAdvance("at_lab", ""), true, "a remake is sent at_lab, so an original with no lab is refused");
-  assert.match(serverSrc, /if \(!canRemakeFrom\(original\.status\)\) refuse\("BAD_MOVE"\);\n\s*if \(needsLabToAdvance\("at_lab", original\.labName\)\) refuse\("NO_LAB"\);/);
+  assert.equal(labMissingForStage("at_lab", "", "Sample Lab"), true, "a remake is sent at_lab, so an original with no lab id is refused");
+  assert.match(serverSrc, /if \(!canRemakeFrom\(original\.status\)\) refuse\("BAD_MOVE"\);\r?\n\s*if \(labMissingForStage\("at_lab", original\.labId, original\.labName\)\) refuse\("NO_LAB"\);/);
 });
 
 check("an empty or slashed case id is NOT_FOUND, never a raw SDK error", () => {

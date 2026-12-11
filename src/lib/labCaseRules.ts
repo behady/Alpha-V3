@@ -249,6 +249,23 @@ export function needsLabToAdvance(next: string | null | undefined, labName: stri
 }
 
 /**
+ * The server twin of `needsLabToAdvance`, stricter: a case at a lab stage needs the lab directory
+ * id as well as the name, because the lab balance, statement and payable list key on `labId`. The
+ * case window always resolves one (`resolveLab`); a write from the apps must send it.
+ */
+export function labMissingForStage(next: string | null | undefined, labId: string | null | undefined, labName: string | null | undefined): boolean {
+  return statusFor(next).atLab && (!String(labId || "").trim() || !String(labName || "").trim());
+}
+
+/**
+ * The one move a Dentist makes through the route: Back at clinic → Fitted (the work is in the
+ * mouth). Every other move (sending, marking back, cancelling) is the desk's (W9, ruling I2).
+ */
+export function dentistMayAdvance(current: string | null | undefined, next: string | null | undefined): boolean {
+  return current === "back" && next === "fitted";
+}
+
+/**
  * The write for one stage move: the new status, the event log with one event appended, and the
  * date this stage owns, set only on the first arrival.
  *
