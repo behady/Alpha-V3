@@ -5,21 +5,25 @@ process.env.TZ = "UTC"; // the receipt prints its date in local time; pinned byt
  *
  * Dec 2026: an owner chose the cash-voucher receipt, pressed Print statement and got the classic
  * sheet, because a statement never uses the voucher. The per-payment receipt was only behind a
- * small printer icon on each payment row. The new button opens a pop-up of the payments with
- * checkboxes (today's ticked, else the newest); one ticked prints that payment's own receipt, two
- * or more print ONE combined receipt (sum, each payment's own number, no new number minted).
+ * small printer icon on each payment row. The button opens a list of the receipts.
+ *
+ * Dec 2026, the owner's rule: a receipt is ONE payment received — one number, one date, one
+ * amount. One payment may cover several services (rows sharing a receiptGroupId, one number); it
+ * is listed once and prints once with its one number. Payments are never combined any more.
  *
  * Run: npx tsx tests/receiptPick.test.mts
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { preTickedPayments, printablePayments } from "../src/lib/receiptPick";
+import { printablePayments, receiptList } from "../src/lib/receiptPick";
+import { receiptServicesShort, receiptSummaryOf, receiptWhatsAppText } from "../src/lib/receiptShare";
 import {
   buildDentalReceiptSrcDoc,
   buildPaymentReceiptPayload,
   buildPaymentsReceiptPayload,
   joinReceiptList,
+  receiptGroupRowIds,
   type ReceiptLedgerTransaction,
 } from "../src/lib/receiptRender";
 import { normalizeReceiptSettings } from "../src/lib/receiptSettings";
@@ -83,33 +87,61 @@ test("an empty account gives an empty list, and the input is not reordered", () 
   assert.deepEqual(rows.map((r) => r.id), ["a", "b"]);
 });
 
-test("pre-ticked: every payment dated today", () => {
-  const choices = [
-    { id: "c", date: "2026-12-10" },
-    { id: "b", date: "2026-12-10" },
-    { id: "a", date: "2026-12-01" },
+test("receipt list: a split payment is ONE receipt; others stand alone; newest first", () => {
+  const rows = [
+    { id: "t1", type: "procedure", date: "2026-11-01", description: "Endo (T: 36)" },
+    { id: "t2", type: "procedure", date: "2026-11-05", description: "Composite (T: 14)" },
+    { id: "old", type: "payment", date: "2026-11-02", paid: 300, procedureId: "t1" },
+    { id: "g1", type: "payment", date: "2026-12-10", paid: 2000, procedureId: "t1", receiptNumber: "R-0007", receiptGroupId: "G" },
+    { id: "g2", type: "payment", date: "2026-12-10", paid: 200, procedureId: "t2", receiptNumber: "R-0007", receiptGroupId: "G" },
+    { id: "g3", type: "payment", date: "2026-12-10", paid: 50, procedureId: null, receiptNumber: "R-0007", receiptGroupId: "G" },
+    { id: "gone", type: "payment", date: "2026-12-11", paid: 9, status: "deleted" },
   ];
-  assert.deepEqual(preTickedPayments(choices, "2026-12-10"), ["c", "b"]);
+  const list = receiptList(rows);
+  assert.deepEqual(list.map((x) => x.key), ["G", "old"]);
+  assert.equal(list[0].amount, 2250);
+  assert.equal(list[0].receiptNumber, "R-0007");
+  assert.equal(list[0].rows.length, 3);
+  assert.equal(list[1].receiptNumber, null, "an old row with no number");
+  const card = receiptSummaryOf(list[0], rows.filter((r) => r.type === "procedure"));
+  assert.deepEqual(card.lines, [
+    { service: "Endo", teeth: "36", amount: 2000 },
+    { service: "Composite", teeth: "14", amount: 200 },
+    { service: "", amount: 50 },
+  ]);
+  assert.equal(receiptServicesShort(card.lines, false), "Endo (36), Composite (14), On account");
+  assert.equal(receiptSummaryOf(list[1], []).receiptNumber, "P-OLD", "no stored number: the fallback the paper prints");
 });
 
-test("pre-ticked: none today means the newest alone; none at all means nothing", () => {
-  const choices = [
-    { id: "b", date: "2026-12-05" },
-    { id: "a", date: "2026-12-01" },
+test("receipt list: one row of a split deleted leaves the receipt with fewer parts", () => {
+  const rows = [
+    { id: "g1", type: "payment", date: "2026-12-10", paid: 100, receiptGroupId: "G", receiptNumber: "R-1" },
+    { id: "g2", type: "payment", date: "2026-12-10", paid: 200, receiptGroupId: "G", receiptNumber: "R-1", status: "deleted" },
   ];
-  assert.deepEqual(preTickedPayments(choices, "2026-12-10"), ["b"]);
-  assert.deepEqual(preTickedPayments([], "2026-12-10"), []);
+  const list = receiptList(rows);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].amount, 100);
 });
 
-test("the Finance tab has the button, the pick and the pop-up", () => {
+test("WhatsApp receipt text: clinic, number, date, amount and each service with its share", () => {
+  const r = { paymentId: "g1", receiptNumber: "R-0007", date: "2026-12-10", amount: 2250, method: "Cash", lines: [{ service: "Endo", teeth: "36", amount: 2000 }, { service: "", amount: 250 }] };
+  const en = receiptWhatsAppText(r, { clinicName: "Sample Clinic", patientName: "Sample Patient", ar: false, currencyLabel: "EGP" });
+  for (const bit of ["Sample Clinic", "R-0007", "10/12/2026", "2,250 EGP", "Endo (tooth 36)", "2,000 EGP", "Payment on account", "250 EGP"]) assert.ok(en.includes(bit), bit);
+  const ar = receiptWhatsAppText(r, { clinicName: "عيادة تجربة", patientName: "مريض تجربة", ar: true, currencyLabel: "ج.م" });
+  for (const bit of ["عيادة تجربة", "R-0007", "١٠/١٢/٢٠٢٦", "٢,٢٥٠ ج.م", "سن 36", "دفعة تحت الحساب"]) assert.ok(ar.includes(bit), bit);
+  assert.ok(!/رصيد|balance/i.test(ar + en), "no balance: it is the receipt for this payment only");
+});
+
+test("the Finance tab lists receipts one per payment and never combines payments", () => {
   const src = readFileSync(new URL("../src/components/PatientFinance.tsx", import.meta.url), "utf8");
   assert.ok(src.includes("txt.printPaymentReceiptButton"), "button label key in use");
-  assert.ok(src.includes("printablePayments("), "button uses printablePayments");
-  assert.ok(src.includes("preTickedPayments(receiptChoices, localYmd())"), "today's payments are pre-ticked");
+  assert.ok(src.includes("receiptList(transactions)"), "one row per receipt");
   assert.ok(src.includes("from \"@/lib/receiptPick\""), "imports the pick module");
-  assert.ok(src.includes("<PrintReceiptPicker"), "opens the pop-up");
-  assert.ok(/ids\.length === 1\)\s*\{\s*await handlePrintPaymentReceipt\(ids\[0\]\)/.test(src), "one ticked = the row icon's own receipt");
-  assert.ok(src.includes("printPaymentsReceipt(patientId, ids"), "two or more = the combined receipt");
+  assert.ok(src.includes("<ReceiptSheet"), "opens the receipt sheet");
+  assert.ok(!src.includes("printPaymentsReceipt") && !src.includes("PrintReceiptPicker"), "the combining path is gone");
+  const money = readFileSync(new URL("../src/components/appointments/AppointmentMoneyTab.tsx", import.meta.url), "utf8");
+  assert.ok(money.includes("<ReceiptSheet") && money.includes("receiptList(rows)"), "the booking pop-up has the same list");
+  assert.ok(!/for \(const row of rows\) \{\s*const placed = await createPayment/.test(money), "collect writes one payment, not one per treatment");
 });
 
 // --- The combined receipt -----------------------------------------------------------------------
@@ -260,6 +292,62 @@ test("combined classic table: service and tooth lead, the payment's own note fol
   ];
   const sameText = textOf(buildDentalReceiptSrcDoc(fixed(buildPaymentsReceiptPayload({ ...clinic, transactions: same, paymentIds: ["s2", "s3"], language: "ar" })!), normalizeReceiptSettings({ template: "classic", language: "ar" })));
   assert.equal(sameText.split("Cleaning").length - 1, 2, "a note equal to the service name is not repeated under it");
+});
+
+// --- One payment over several services (one receipt number) ----------------------------------
+
+const split: ReceiptLedgerTransaction[] = [
+  { id: "s1", date: "2026-10-01", description: "Endo (T: 36)", type: "procedure", cost: 2000, paid: 2000, doctorName: "Dr. Test Doctor" },
+  { id: "s2", date: "2026-10-02", description: "Endo (T: 46)", type: "procedure", cost: 2000, paid: 2000 },
+  { id: "s3", date: "2026-10-03", description: "Composite (T: 14)", type: "procedure", cost: 1000, paid: 200 },
+  // Written in one transaction; ids in no particular order. Shares: 2000 + 2000 + 200 = 4200.
+  { id: "zz", date: "2026-10-05", description: "Payment for Endo (T: 36)", type: "payment", cost: 0, paid: 2000, method: "Cash", procedureId: "s1", receiptNumber: "R-2026-0042", receiptGroupId: "GRP", addedBy: "Desk One" },
+  { id: "aa", date: "2026-10-05", description: "Payment for Composite (T: 14)", type: "payment", cost: 0, paid: 200, method: "Cash", procedureId: "s3", receiptNumber: "R-2026-0042", receiptGroupId: "GRP", addedBy: "Desk One" },
+  { id: "mm", date: "2026-10-05", description: "Payment for Endo (T: 46)", type: "payment", cost: 0, paid: 2000, method: "Cash", procedureId: "s2", receiptNumber: "R-2026-0042", receiptGroupId: "GRP", addedBy: "Desk One" },
+];
+
+test("split: any row of it finds the whole receipt; a plain payment finds itself", () => {
+  assert.deepEqual(receiptGroupRowIds(split, "aa").sort(), ["aa", "mm", "zz"]);
+  assert.deepEqual(receiptGroupRowIds(ledger, "a1"), ["a1"]);
+  assert.deepEqual(receiptGroupRowIds(split, "s1"), [], "a treatment is not a receipt");
+  const oneGone = split.map((t) => (t.id === "mm" ? { ...t, status: "deleted" } : t));
+  assert.deepEqual(receiptGroupRowIds(oneGone, "zz").sort(), ["aa", "zz"], "a deleted part drops out");
+});
+
+test("split: ONE number (not a list), one date, the total, services oldest first", () => {
+  const p = buildPaymentsReceiptPayload({ ...clinic, transactions: split, paymentIds: receiptGroupRowIds(split, "aa"), language: "ar" })!;
+  assert.equal(p.receiptSerial, "R-2026-0042");
+  assert.equal(p.payment?.grouped, true);
+  assert.equal(p.payment?.amount, 4200);
+  assert.equal(p.payment?.date, "2026-10-05");
+  assert.equal(p.payment?.method, "Cash");
+  assert.equal(p.payment?.collectedBy, "Desk One");
+  assert.deepEqual(p.payment?.parts?.map((x) => [x.service, x.teeth, x.amount]), [["Endo", "36", 2000], ["Endo", "46", 2000], ["Composite", "14", 200]]);
+});
+
+test("split classic sheet: one number, 'services' wording, each service with tooth and share", () => {
+  const p = fixed(buildPaymentsReceiptPayload({ ...clinic, transactions: split, paymentIds: ["zz", "aa", "mm"], language: "ar" })!);
+  const html = buildDentalReceiptSrcDoc(p, normalizeReceiptSettings({ template: "classic", language: "ar" }));
+  const text = textOf(html);
+  assert.ok(html.includes("الخدمات المسددة بهذا الإيصال") && html.includes("عدد الخدمات"), "services wording");
+  assert.ok(!html.includes("الدفعات المشمولة"), "not 'payments'");
+  assert.equal(text.split("R-2026-0042").length - 1, 1, "the number printed once");
+  assert.ok(text.includes("Endo (الأسنان: 36)") && text.includes("Composite (الأسنان: 14)"));
+  assert.ok(!text.includes("Payment for"), "the server's row names add nothing under the service");
+  assert.ok(html.includes("رصيد الحساب بعد الدفعة"), "balance after this payment");
+  const en = buildDentalReceiptSrcDoc(fixed(buildPaymentsReceiptPayload({ ...clinic, transactions: split, paymentIds: ["zz", "aa", "mm"], language: "en" })!), normalizeReceiptSettings({ template: "modern", language: "en" }));
+  assert.ok(en.includes("Services paid on this receipt") && en.includes("Number of services"));
+});
+
+test("split voucher: the one number in the box, each service with its share on the 'being for' line", () => {
+  const p = fixed(buildPaymentsReceiptPayload({ ...clinic, transactions: split, paymentIds: ["zz", "aa", "mm"], language: "ar" })!);
+  const html = buildDentalReceiptSrcDoc(p, normalizeReceiptSettings({ template: "voucher", language: "ar" }));
+  const line = voucherFor(p);
+  assert.equal(line.split("Endo").length - 1, 2, "two endos on two teeth are two services");
+  assert.ok(line.includes("36") && line.includes("46") && line.includes("14"), line);
+  assert.ok(line.includes("٢٠٠") || line.includes("200"), "shares shown");
+  assert.ok(!html.includes("رصيد الحساب بعد آخر دفعة"), "no 'last payment' wording");
+  assert.equal(textOf(html).split("R-2026-0042").length - 1, 1, "one number");
 });
 
 test("a single payment's receipt is byte-for-byte what it was (every template, language, paper)", () => {

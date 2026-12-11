@@ -5,6 +5,7 @@ import {
   buildPaymentReceiptPayload,
   buildPaymentsReceiptPayload,
   downloadDentalReceiptPdf,
+  receiptGroupRowIds,
   statementRowsAndTotals,
   type ReceiptLedgerTransaction,
   type ReceiptOrthoLines,
@@ -122,6 +123,8 @@ async function loadReceiptContext(
         insurerPaidAt: typeof data.insurerPaidAt === "string" ? data.insurerPaidAt : null,
         // Carried so the balances can leave ortho rows out (an ortho payment is still found by id).
         orthoCaseId: typeof data.orthoCaseId === "string" && data.orthoCaseId.trim() ? data.orthoCaseId : null,
+        // The rows of one payment split over several services: one receipt (lib/paymentSplit).
+        receiptGroupId: typeof data.receiptGroupId === "string" && data.receiptGroupId.trim() ? data.receiptGroupId : null,
         addedBy:
           typeof data.receivedBy === "string"
             ? data.receivedBy
@@ -279,15 +282,29 @@ export async function printPaymentReceipt(
   const isOrthoPayment = ctx.orthoRows.some((r) => r.id === paymentId);
   const aside = !isOrthoPayment && !options?.ortho ? orthoAsideLines(await loadOrthoSummary(patientId, ctx.orthoRows, options?.orthoOn)) : null;
 
-  const payload = buildPaymentReceiptPayload({
-    ...ctx.clinic,
-    ...ctx.patient,
-    patientId,
-    paymentId,
-    transactions: ctx.rows,
-    ...(options?.ortho ? { ortho: options.ortho } : {}),
-    ...(aside ? { orthoAside: aside } : {}),
-  });
+  // One payment split over several services is ONE receipt: whichever of its rows was picked, the
+  // whole payment prints, under its one number. A payment never split prints exactly as before.
+  const groupIds = receiptGroupRowIds(ctx.rows, paymentId);
+  const payload =
+    groupIds.length > 1
+      ? buildPaymentsReceiptPayload({
+          ...ctx.clinic,
+          ...ctx.patient,
+          patientId,
+          paymentIds: groupIds,
+          transactions: ctx.rows,
+          language: settings.language,
+          ...(aside ? { orthoAside: aside } : {}),
+        })
+      : buildPaymentReceiptPayload({
+          ...ctx.clinic,
+          ...ctx.patient,
+          patientId,
+          paymentId,
+          transactions: ctx.rows,
+          ...(options?.ortho ? { ortho: options.ortho } : {}),
+          ...(aside ? { orthoAside: aside } : {}),
+        });
 
   if (!payload) {
     return {
@@ -303,64 +320,6 @@ export async function printPaymentReceipt(
   // The branch that took this payment, from the row itself; a payment with none prints as before.
   const branchId = ctx.branchByRow.get(paymentId);
   const branch = branchId ? ctx.branches.find((b) => b.id === branchId) ?? null : null;
-
-  await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings, patientId);
-  return { ok: true };
-}
-
-/**
- * ONE receipt for several payments ticked together (the «طباعة إيصال» pop-up on the Finance tab).
- * One id is the single receipt above, unchanged. Like it, this reads the account fresh. Print
- * only: nothing is written and no receipt number is minted (see buildPaymentsReceiptPayload).
- */
-export async function printPaymentsReceipt(
-  patientId: string,
-  paymentIds: readonly string[],
-  options?: {
-    fallbackName?: string;
-    language?: "en" | "ar";
-    orthoOn?: boolean;
-  }
-): Promise<PrintReceiptResult> {
-  if (paymentIds.length === 1) return printPaymentReceipt(patientId, paymentIds[0], options);
-  const language = options?.language ?? "en";
-
-  const [ctx, settings] = await Promise.all([
-    loadReceiptContext(patientId, options?.fallbackName, language),
-    loadReceiptSettings(),
-  ]);
-
-  if (!ctx.patientExists) return notFound(language);
-
-  // The ortho aside only when none of the payments is an ortho payment; never the ortho lines.
-  const anyOrtho = paymentIds.some((id) => ctx.orthoRows.some((r) => r.id === id));
-  const aside = !anyOrtho ? orthoAsideLines(await loadOrthoSummary(patientId, ctx.orthoRows, options?.orthoOn)) : null;
-
-  const payload = buildPaymentsReceiptPayload({
-    ...ctx.clinic,
-    ...ctx.patient,
-    patientId,
-    paymentIds,
-    transactions: ctx.rows,
-    language: settings.language,
-    ...(aside ? { orthoAside: aside } : {}),
-  });
-
-  if (!payload) {
-    return {
-      ok: false,
-      reason: "payment_not_found",
-      message:
-        language === "ar"
-          ? "لم يتم العثور على إحدى هذه الدفعات في حساب المريض."
-          : "One of those payments is not on the patient's account.",
-    };
-  }
-
-  // The branch prints only when every payment was taken at the same one.
-  const branchIds = paymentIds.map((id) => ctx.branchByRow.get(id) ?? "");
-  const sameBranch = branchIds[0] && branchIds.every((b) => b === branchIds[0]) ? branchIds[0] : "";
-  const branch = sameBranch ? ctx.branches.find((b) => b.id === sameBranch) ?? null : null;
 
   await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings, patientId);
   return { ok: true };
