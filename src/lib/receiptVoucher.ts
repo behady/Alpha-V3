@@ -131,25 +131,66 @@ function voucherCss(s: ReceiptSettings, fontCss: string): string {
 }
 
 /**
- * A combined slip's «وذلك عن» line. Every part as "description amount" when that fits the one or
- * two lines the slip has room for; otherwise "N payments" with their dates (or, for many, the
- * first and last date). Measured in characters: the slip's line holds about 70 at 14.5px.
+ * A combined slip's «وذلك عن» line: what the money was for.
+ *
+ * One item per distinct treatment, in the payments' order, named and toothed exactly like the
+ * single slip (service, then "(الأسنان: 26)" when teeth print). A payment that settles no treatment
+ * gives its own words instead. No per-payment amounts: the slip's figure box carries the total.
+ *
+ * The line may wrap to three lines (a little smaller from the second line on). Measured in
+ * characters, checked on A5 landscape and A4: one line holds about 70 at 14.5px, a line at 13px
+ * about 95 (270 characters is kept as the three-line budget). Past three lines it names what fits and ends with «وأخرى». Only when nothing at all
+ * can be named does it say "N payments" with their dates.
  */
-const PARTS_LINE_MAX = 110;
+const FOR_ONE_LINE = 70;
+const FOR_THREE_LINES = 270;
 function partsForLine(
   parts: NonNullable<NonNullable<DentalReceiptPdfPayload["payment"]>["parts"]>,
   en: boolean,
+  showTeeth: boolean,
   kit: VoucherKit,
-): string {
-  const { esc, money } = kit;
-  const sep = en ? ", " : " ، ";
-  const plain = parts.map((x) => `${(x.description || "").trim() || "—"} ${money(x.amount)}`);
-  if (parts.length <= 4 && plain.join(sep).length <= PARTS_LINE_MAX) {
-    return parts
-      .map((x) => `${esc((x.description || "").trim() || "—")} <small>${money(x.amount)}</small>`)
-      .join(sep);
-  }
+): { html: string; fontPx: number | null } {
+  const { esc } = kit;
   const one = (key: VKey) => (en ? V[key].en : V[key].ar);
+  const sep = en ? ", " : " ، ";
+
+  const items: { key: string; html: string; chars: number }[] = [];
+  for (const x of parts) {
+    let key = "";
+    let html = "";
+    let chars = 0;
+    if (x.service?.trim()) {
+      const service = x.service.trim();
+      const t = showTeeth && x.teeth?.trim() && !/^gen$/i.test(x.teeth.trim()) ? x.teeth.trim() : "";
+      key = `s|${service}|${t}`;
+      html = `${esc(service)}${t ? ` <small>(${one("teeth")}: <span class="ltr">${esc(t)}</span>)</small>` : ""}`;
+      chars = service.length + (t ? one("teeth").length + t.length + 5 : 0);
+    } else if ((x.description || "").trim()) {
+      const own = (x.description || "").trim();
+      key = `d|${own}`;
+      html = esc(own);
+      chars = own.length;
+    }
+    if (key && !items.some((it) => it.key === key)) items.push({ key, html, chars });
+  }
+
+  if (items.length) {
+    const total = items.reduce((n, it) => n + it.chars, 0) + sep.length * (items.length - 1);
+    if (total <= FOR_ONE_LINE) return { html: items.map((it) => it.html).join(sep), fontPx: null };
+    const others = en ? "and others" : "وأخرى";
+    if (total <= FOR_THREE_LINES) return { html: items.map((it) => it.html).join(sep), fontPx: 13 };
+    // Name what fits in three lines, then «وأخرى». The first item always prints, whatever its length.
+    const kept: string[] = [];
+    let used = others.length + sep.length;
+    for (const it of items) {
+      if (kept.length && used + it.chars + sep.length > FOR_THREE_LINES) break;
+      kept.push(it.html);
+      used += it.chars + sep.length;
+    }
+    return { html: `${kept.join(sep)}${sep}${others}`, fontPx: 13 };
+  }
+
+  // Nothing to name: say how many payments, and when.
   // Arabic counts 3-10 take the plural; 11 and up the singular (عدد ١٢ دفعة).
   const count = en
     ? `${parts.length} ${one("payments")}`
@@ -159,7 +200,7 @@ function partsForLine(
     parts.length <= 4
       ? parts.map((x) => day(x.date)).join(sep)
       : `${one("from")} ${day(parts[0].date)} ${one("to")} ${day(parts[parts.length - 1].date)}`;
-  return `${count} <small>(${dates})</small>`;
+  return { html: `${count} <small>(${dates})</small>`, fontPx: null };
 }
 
 export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSettings, kit: VoucherKit): string {
@@ -167,10 +208,16 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   const pay = p.payment!;
   // Several payments on one slip (ticked together on the Finance tab). Absent: the single slip, unchanged.
   const parts = pay.parts && pay.parts.length > 1 ? pay.parts : null;
+  // A combined slip's number box: smaller and wider as the list of numbers grows, so a dozen
+  // numbers take four short lines instead of pushing the slip onto a second page.
+  const serialLen = p.receiptSerial.length;
+  const serialWide = serialLen > 80;
+  const serialPx = serialWide ? 9 : serialLen > 40 ? 10 : 12;
   // A combined slip's list (numbers, methods) wraps only between items, never inside "R-2026-0101".
   const unbroken = (text: string) =>
     text
       .split(" ")
+      .reduce<string[]>((acc, w) => (w === "،" && acc.length ? [...acc.slice(0, -1), `${acc[acc.length - 1]} ${w}`] : [...acc, w]), [])
       .map((w) => `<span style="white-space:nowrap;font-family:inherit !important;">${esc(w)}</span>`)
       .join(" ");
   const charge = pay.charge;
@@ -198,7 +245,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
         <div class="vtitle">${one("title")}</div>
         ${both ? `<div class="vtitle2">${V.title.en}</div>` : ""}
         ${parts
-          ? `<div class="vno" style="font-size:${p.receiptSerial.length > 40 ? 10 : 12}px;letter-spacing:0;white-space:normal;max-width:62mm;margin-inline:auto;line-height:1.4;">${unbroken(p.receiptSerial)}</div>`
+          ? `<div class="vno" style="font-size:${serialPx}px;letter-spacing:0;white-space:normal;max-width:${serialWide ? 92 : 62}mm;margin-inline:auto;line-height:${serialWide ? 1.25 : 1.4};">${unbroken(p.receiptSerial)}</div>`
           : `<div class="vno">${esc(p.receiptSerial)}</div>`}
       </div>
       ${endSide}
@@ -208,8 +255,9 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   const words = en ? amountInEnglishWords(pay.amount, currency) : amountInArabicWords(pay.amount, currency);
   const teeth = charge && show.teeth && charge.teeth?.trim() ? charge.teeth.trim() : "";
   const teethText = /^gen$/i.test(teeth) ? "" : teeth;
-  const forHtml = parts
-    ? partsForLine(parts, en, kit)
+  const partsLine = parts ? partsForLine(parts, en, show.teeth, kit) : null;
+  const forHtml = partsLine
+    ? partsLine.html
     : charge
     ? `${esc(charge.description)}${teethText ? ` <small>(${one("teeth")}: <span class="ltr">${esc(teethText)}</span>)</small>` : ""}`
     : pay.ortho
@@ -263,7 +311,7 @@ export function buildVoucherSrcDoc(p: DentalReceiptPdfPayload, s: ReceiptSetting
   const bodyHtml = `<div class="vbody">
       <div class="vl">${label("receivedFrom")}<span class="vv">${esc(p.patientName)}</span></div>
       <div class="vl">${label("amountOf")}<span class="vv">${esc(words)}</span><span class="vfig">${money(pay.amount)}</span></div>
-      <div class="vl">${label("amountFor")}<span class="vv">${forHtml}</span></div>
+      <div class="vl">${label("amountFor")}<span class="vv"${partsLine?.fontPx ? ` style="font-size:${partsLine.fontPx}px;line-height:1.5;"` : ""}>${forHtml}</span></div>
       <div class="vl vrow">${rowCells.join("")}</div>
       ${notes.length ? `<div class="vnote">${notes.join(" &nbsp;·&nbsp; ")}</div>` : ""}
     </div>`;

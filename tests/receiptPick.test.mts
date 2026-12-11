@@ -189,13 +189,77 @@ test("combined: voucher slip carries the sum, its words, the parts and the joine
   const html = buildDentalReceiptSrcDoc(p, normalizeReceiptSettings({ template: "voucher", language: "ar" }));
   assert.ok(html.includes('class="r voucher"'));
   assert.ok(html.includes("فقط ألفان وخمسمائة جنيه لا غير"), "amount in words = the sum");
-  assert.ok(html.includes("First part") && html.includes("Second part"), "parts on the 'being for' line");
+  const forLine = textOf(html.split("وذلك عن")[1].split("</div>")[0]);
+  assert.ok(forLine.includes("Crown") && forLine.includes("26"), "the treatment and its tooth on the 'being for' line");
+  assert.equal(forLine.split("Crown").length - 1, 1, "two payments for one crown name it once");
+  assert.ok(!forLine.includes("First part") && !forLine.includes("ج.م"), "no payment notes or per-payment amounts there");
   assert.ok(textOf(html).includes("كاش + فيزا"), "methods joined in the slip's language");
   assert.ok(textOf(html).includes("R-2026-0101 ، R-2026-0102"), "joined number in the box");
   assert.ok(html.includes("رصيد الحساب بعد آخر دفعة"));
-  const many = buildPaymentsReceiptPayload({ ...clinic, transactions: ledger, paymentIds: ["a1", "a2", "a3", "a9"], language: "ar" })!;
-  const longSlip = buildDentalReceiptSrcDoc(fixed({ ...many, payment: { ...many.payment!, parts: many.payment!.parts!.map((x) => ({ ...x, description: `${x.description} with a much longer description` })) } }), normalizeReceiptSettings({ template: "voucher", language: "ar" }));
-  assert.ok(longSlip.includes("عدد 4 دفعات"), "too long: falls back to the count with dates");
+});
+
+/** The «وذلك عن» line of a voucher, as text. */
+const voucherFor = (p: Parameters<typeof buildDentalReceiptSrcDoc>[0], show?: Record<string, boolean>) =>
+  textOf(buildDentalReceiptSrcDoc(fixed(p as never), normalizeReceiptSettings({ template: "voucher", language: "ar", ...(show ? { show: show as never } : {}) })).split("وذلك عن")[1].split("</div>")[0]);
+
+test("combined: parts carry the linked treatment's name and tooth; unlinked parts carry neither", () => {
+  const p = buildPaymentsReceiptPayload({ ...clinic, transactions: ledger, paymentIds: ["a1", "a3", "a9"], language: "ar" })!;
+  const byId = Object.fromEntries(p.payment!.parts!.map((x) => [x.ledgerId, x]));
+  assert.equal(byId.a1.service, "Crown");
+  assert.equal(byId.a1.teeth, "26");
+  assert.equal(byId.a3.service, "Filling");
+  assert.equal(byId.a3.teeth, "14");
+  assert.equal(byId.a9.service, undefined);
+  assert.equal(byId.a9.teeth, undefined);
+});
+
+test("combined voucher: two treatments with teeth, then an unlinked payment's own words", () => {
+  const line = voucherFor(buildPaymentsReceiptPayload({ ...clinic, transactions: ledger, paymentIds: ["a1", "a2", "a3", "a9"], language: "ar" })!);
+  assert.ok(line.includes("Crown") && line.includes("26") && line.includes("Filling") && line.includes("14"), line);
+  assert.ok(line.includes("Later one"), "unlinked: its description");
+  assert.ok(line.indexOf("Crown") < line.indexOf("Filling") && line.indexOf("Filling") < line.indexOf("Later one"), "in the parts' order");
+});
+
+test("combined voucher: the teeth switch off hides the tooth", () => {
+  const line = voucherFor(buildPaymentsReceiptPayload({ ...clinic, transactions: ledger, paymentIds: ["a1", "a3"], language: "ar" })!, { teeth: false });
+  assert.ok(line.includes("Crown") && !line.includes("26") && !line.includes("الأسنان"), line);
+});
+
+test("combined voucher: nothing nameable says how many payments and when; never an empty line", () => {
+  const bare: ReceiptLedgerTransaction[] = [
+    { id: "n1", date: "2026-11-28", description: "", type: "payment", cost: 0, paid: 100, method: "Cash" },
+    { id: "n2", date: "2026-12-10", description: "  ", type: "payment", cost: 0, paid: 200, method: "Cash" },
+  ];
+  const line = voucherFor(buildPaymentsReceiptPayload({ ...clinic, transactions: bare, paymentIds: ["n1", "n2"], language: "ar" })!);
+  assert.ok(line.includes("عدد 2 دفعات") && line.includes("28/11/2026") && line.includes("10/12/2026"), line);
+});
+
+test("combined voucher: a long list names what fits and ends with «وأخرى»", () => {
+  const rows: ReceiptLedgerTransaction[] = [];
+  for (let i = 1; i <= 12; i++) {
+    rows.push({ id: `tt${i}`, date: `2026-11-${String(i).padStart(2, "0")}`, description: `Long sample treatment number ${i} (T: ${10 + i})`, type: "procedure", cost: 1000, paid: 0 });
+    rows.push({ id: `pp${i}`, date: `2026-11-${String(i).padStart(2, "0")}`, description: "", type: "payment", cost: 0, paid: 100, method: "Cash", procedureId: `tt${i}` });
+  }
+  const line = voucherFor(buildPaymentsReceiptPayload({ ...clinic, transactions: rows, paymentIds: rows.filter((r) => r.type === "payment").map((r) => r.id), language: "ar" })!);
+  assert.ok(line.trim().endsWith("وأخرى"), line);
+  assert.ok(line.includes("number 1") && !line.includes("number 12"), "the first ones named, the rest folded");
+});
+
+test("combined classic table: service and tooth lead, the payment's own note follows only when it adds something", () => {
+  const p = fixed(buildPaymentsReceiptPayload({ ...clinic, transactions: ledger, paymentIds: ["a1", "a3", "a9"], language: "ar" })!);
+  const text = textOf(buildDentalReceiptSrcDoc(p, normalizeReceiptSettings({ template: "classic", language: "ar" })));
+  assert.ok(text.includes("Crown (الأسنان: 26)"), "service + tooth");
+  assert.ok(text.includes("First part"), "the payment's own note kept small under it");
+  assert.ok(text.includes("Later one"), "an unlinked part prints as before");
+  const noTeeth = textOf(buildDentalReceiptSrcDoc(p, normalizeReceiptSettings({ template: "classic", language: "ar", show: { teeth: false } as never })));
+  assert.ok(noTeeth.includes("Crown") && !noTeeth.includes("(الأسنان: 26)"), "teeth switch respected");
+  const same: ReceiptLedgerTransaction[] = [
+    { id: "s1", date: "2026-11-01", description: "Cleaning", type: "procedure", cost: 500, paid: 0 },
+    { id: "s2", date: "2026-11-01", description: "Cleaning", type: "payment", cost: 0, paid: 200, method: "Cash", procedureId: "s1" },
+    { id: "s3", date: "2026-11-02", description: "Cleaning", type: "payment", cost: 0, paid: 300, method: "Cash", procedureId: "s1" },
+  ];
+  const sameText = textOf(buildDentalReceiptSrcDoc(fixed(buildPaymentsReceiptPayload({ ...clinic, transactions: same, paymentIds: ["s2", "s3"], language: "ar" })!), normalizeReceiptSettings({ template: "classic", language: "ar" })));
+  assert.equal(sameText.split("Cleaning").length - 1, 2, "a note equal to the service name is not repeated under it");
 });
 
 test("a single payment's receipt is byte-for-byte what it was (every template, language, paper)", () => {
