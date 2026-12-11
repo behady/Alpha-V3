@@ -313,6 +313,8 @@
     "test:day-close-route": "npx tsx tests/dayCloseRoute.test.mts",
     "test:bot-switch": "npx tsx tests/botSwitch.test.mts",
     "test:bot-switch-route": "npx tsx tests/botSwitchRoute.test.mts",
+    "test:recall-list": "npx tsx tests/recallList.test.mts",
+    "test:recalls-route": "npx tsx tests/recallsRoute.test.mts",
     "test:credit-suggestions": "npx tsx tests/creditSuggestions.test.mts",
     "test:finance-excel": "npx tsx tests/financeExcel.test.mts",
     "test:clinic-locations": "npx tsx tests/clinicLocations.test.mts",

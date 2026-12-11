@@ -249,3 +249,81 @@ Firestore rules: no client read or write of `day_closures` or `settings/dayClose
 ### Task 3: CI
 
 Add `test:bot-switch` (unit job) and `test:bot-switch-route` (emulator job) to `.github/workflows/ci.yml` and package.json.
+
+---
+
+## Part 3 — Recalls work-list
+
+**Goal:** one server list of the patients the desk should call back, in 4 groups, with call answers that hide a card for a while; shown on the website as a **Recalls tab on the Notes page** (owner ruling 2026-12-10) and used by the Desk app later.
+
+**Owner rulings 2026-12-10:** the list lives in a "Recalls" tab next to the Notes tabs, no new menu item.
+
+**Rulings (Fable, 2026-12-10)** — record any change in the ledger:
+- **Check-up due:** last *attended* visit (appointment status Checked In / In Chair / Checking Out / Completed after `normalizeAppointmentStatus`, or a `clinical_notes` date) older than the clinic's months; never-visited patients are skipped. Months = `settings/recall.intervalMonths`, else `settings/whatsapp.recallAfterMonths`, else **6**.
+- **Unfinished plan:** a treatment plan the patient **agreed** to (legacy `status === "accepted"`, or v2 `planStatus === "active"`), not finished (`isFinishedV2Plan`), not deleted.
+- **Missed, not rebooked:** the patient's latest appointment with status `No Show` or `Cancelled` is dated in the last 90 days and at least 7 days ago, and no appointment dated after it has any other status except `Rescheduled` / `No Show` / `Cancelled`.
+- Groups 1–3 skip a patient who has an upcoming appointment (date ≥ today in clinic zone, status not Cancelled / No Show / Rescheduled).
+- **Owes money:** `buildRecoveryList` from `src/lib/paymentRecovery.ts` (same numbers as Recover Payments), with ledger rows limited to the branch on screen (`rowInScope`). Shown only to users who hold `access.finance` (or full-access roles); others never receive the group from the server.
+- **Branch:** "" / all → every patient. A branch → a patient belongs to it when their most recent appointment's `branchId` is that branch, else their patient doc's `branchId`; money group filters ledger rows instead.
+- A patient can sit in more than one group; each group has its own card and its own answer.
+- **Answers** (one doc per patient + group, `clinics/{c}/recall_outcomes/{group}_{patientId}`):
+  - `not_interested` → hidden 90 days; optional reason (≤ 200 chars); **Undo** deletes the doc.
+  - `call_later` → hidden until the chosen time (1 hour / tomorrow 10:00 clinic time / a picked day).
+  - `no_answer` → `tries + 1`, hidden 2 hours; the card shows "No answer ×N".
+  - `booked` → stored for the record only; the booking itself removes the card from groups 1–3.
+  - Every write also keeps `by {uid, name}`, `atMs`, `branchId|null`. Written only by the route (held out of the member write grant like `call_reminders`; members may read).
+- **WhatsApp on the cards (ready message, bulk send) is NOT in Part 3** — it needs the paid-template path; it becomes its own part.
+- No new switch: the tab is added for every clinic (additive, no existing behaviour changes); the server reads only when the tab is opened.
+
+**Global constraints:** as Part 1–2 (new worktree from origin/main, no push without the owner's yes, all CI suites, no `undefined` in writes, bilingual EN / Egyptian Arabic, clinicId of the clinic on screen in every authed call, CRLF repo). Reads are capped like the existing scans (limit 4000 per collection, `truncated` flag shown as a small note).
+
+**Review Focus:**
+1. A Dentist / Receptionist without `access.finance` → the response has no Owes money group at all (not just hidden in the UI).
+2. A patient who no-showed 3 days ago → not in Missed yet; 8 days ago with a new booking made after → not in Missed.
+3. "Not interested" on Check-up due → hidden from that group only, back after 90 days; Undo brings it back at once.
+4. Clinic with two branches → branch A view never shows branch B's patients or B's money.
+5. A clinic user sending another clinic's patient id → 403/404, nothing written.
+
+### Task 1: Pure list rules
+
+**Files:** create `src/lib/recalls/recallList.ts`; test `tests/recallList.test.mts` (`npm run test:recall-list`).
+
+**Interfaces (produces):**
+- `type RecallGroup = "checkup" | "plan" | "missed" | "owes"`
+- `type RecallOutcome = "booked" | "call_later" | "not_interested" | "no_answer"`
+- `buildRecallList(input: { patients; appointments; notes; plans; ledger; outcomes; settings: { intervalMonths: number }; todayKey: string; nowMs: number; branchId: string; includeMoney: boolean }): { groups: Record<RecallGroup, RecallCard[]>; counts: Record<RecallGroup, number> }` — `owes` is `[]` and count 0 when `includeMoney` is false.
+- `RecallCard = { patientId, name, phone, whatsappOptOut: boolean, group, detail: { lastVisitDate?, daysOverdue?, planId?, planTitle?, planTotal?, missedDate?, missedStatus?, balance? }, answer?: { outcome, tries, atMs, byName } }`, sorted most urgent first (checkup by days overdue, missed by date, owes by balance, plan by total).
+- `outcomeWrite(prev: OutcomeDoc | null, outcome, opts: { nowMs, laterUntilMs?, reason?, by, branchId }): OutcomeDoc` and `isHidden(doc, nowMs): boolean`.
+- `recallMonths(recallSettings, whatsappSettings): number` (the 6-month fallback chain).
+
+**Tests (exact cases):** each Review Focus line 2–4 as data; check-up at 5.9 vs 6.1 months; plan accepted vs presented vs finished v2; upcoming Cancelled booking does not hide; `no_answer` twice → tries 2; `call_later` hidden until its time then back; owes excluded when `includeMoney` false; output contains no `undefined` values in `outcomeWrite`.
+
+**Commit:** `Recalls: one list of four groups and the call answers (pure)`
+
+### Task 2: Routes + rules
+
+**Files:** create `src/app/api/recalls/route.ts` (GET list) and `src/app/api/recalls/outcome/route.ts` (POST); create `src/lib/recalls/recallList.server.ts` (reads, limit 4000 each, then `buildRecallList`); modify `firestore.rules` (hold `recall_outcomes` out of the member write grant next to `call_reminders`, add a read-only match block); tests `tests/recallsRoute.test.mts` (emulator, pattern of `tests/botSwitchRoute.test.mts`, `npm run test:recalls-route`) and add cases to `tests/firestore.rules.test.mjs`.
+
+- GET `?clinicId&branchId` → `requireStaffPermission(…, "access.patients")`; `assertBranchAllowed`; money included only for full-access roles or `access.finance`. Returns `{ ok, groups, counts, months, truncated }`.
+- POST `{ clinicId, patientId, group, outcome, laterUntilMs?, reason?, undo?: true }` → same permission (+ `access.finance` for group `owes`); 400 bad body; 404 unknown patient; `undo` deletes the doc; write in a transaction so `tries` never loses a count.
+
+**Tests:** list shape per group; no `owes` key content for a receptionist without finance; outcome writes + undo; other clinic → 403; bad group/outcome → 400; rules: a member can read but not write `recall_outcomes`.
+
+**Commit:** `Recalls: list and answer routes; answers are server-written`
+
+### Task 3: Recalls tab on the Notes page
+
+**Files:** modify `src/app/(dashboard)/notes/page.tsx` (5th tab "Recalls" / "المتابعات"); create `src/components/calls/RecallsTab.tsx`.
+
+- Chips with counts per group: Check-up due «ميعاد كشف» · Unfinished plan «خطة مكملتش» · Missed, not rebooked «فوّت ومحجزش» · Owes money «عليه فلوس» (chip absent when the server sent no money group).
+- Card: name, the group's one-line detail, **Call** (tel: link), and the answers Booked / Call later / Not interested / No answer; "No answer ×N" tag; Not interested shows an Undo toast.
+- **Book now** opens the same booking pop-up the Notes page already uses for call reminders (`CallBookingHost`); a saved booking records `booked`.
+- Reads only when the tab is opened; refreshes after each answer. Uses the branch on screen. Yellow is a fill only; follow the Notes page look.
+
+**Tests:** `npx tsc --noEmit`, lint baseline, build (CI env), a headless check on the emulator login with seeded patients for each group (screenshots EN + AR, phone + desktop).
+
+**Commit:** `Notes: Recalls tab`
+
+### Task 4: CI
+
+Add `test:recall-list` (unit job) and `test:recalls-route` (emulator job) to package.json and `.github/workflows/ci.yml`.

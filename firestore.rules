@@ -233,6 +233,8 @@ service cloud.firestore {
         // Call reminders are written only by /api/call-reminders (who may delete, handled once);
         // the 10-minute sweep messages staff from them.
         && sub != 'call_reminders'
+        // Recall answers: written only by /api/recalls/outcome, in a transaction (members read).
+        && sub != 'recall_outcomes'
         // Discount requests (W7): written by the two save doors and /api/discounts/decide only. A
         // client write here would approve its own discount, or erase the request the owner was asked.
         && sub != 'discount_requests'
@@ -877,6 +879,13 @@ service cloud.firestore {
       // Read live by the desk's card, the Calls page and the patient file; written only by
       // /api/call-reminders (held out of memberMayWrite above).
       match /call_reminders/{reminderId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow create, update, delete: if false;
+      }
+
+      // The desk's answers on the Recalls list. Read by the list's members; written only by
+      // /api/recalls/outcome (held out of memberMayWrite above), which keeps the "No answer" count.
+      match /recall_outcomes/{outcomeId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow create, update, delete: if false;
       }
