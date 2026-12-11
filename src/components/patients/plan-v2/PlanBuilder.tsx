@@ -581,14 +581,23 @@ export default function PlanBuilder({
   const lineById = useMemo(() => new Map((option?.lines || []).map((l) => [l.id, l])), [option]);
 
   const treatments = useMemo(() => {
-    const categoryById = new Map(services.map((s) => [String(s.id), s.category]));
+    // A service the price list never gave a type (the setup wizard's own list has none) is read by
+    // its catalogue name, as a plan line already is — else work started or done from a plan never
+    // reached the chart. A name that names nothing ("other") stays off it. Every service, not only
+    // this list's menu: a note may come from another list.
+    const typeOf = (s: (typeof allServices)[number]) => {
+      if (typeof s.category === "string" && s.category) return s.category;
+      const guess = suggestCategory(String(s.name || ""));
+      return guess && guess !== "other" ? guess : undefined;
+    };
+    const categoryById = new Map(allServices.map((s) => [String(s.id), typeOf(s)]));
     const cat = (id: string) => categoryById.get(id) || undefined;
     const done = treatmentsByTooth(notes, cat, (n) => suggestCategory(n));
     // Planned: the open plan's open option only (owner, round 5). Done work comes from every plan.
     // Cancelled lines are off the chart (part 8).
     const mine = (option?.lines || []).filter(isActiveLine);
     return mergeTreatments(done, plannedFromPlanLines(mine, cat, (n) => suggestCategory(n)));
-  }, [notes, services, option]);
+  }, [notes, allServices, option]);
 
   const payerChoices: PayerChoice[] = useMemo(
     () =>

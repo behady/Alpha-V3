@@ -635,4 +635,11 @@ check("narrow screen wiring: the chart tap marks only on a narrow sheet; Add ope
   assert.ok(/z-\[2\d\d\]/.test(picker), "above the tap-outside layer (z-40) and the cell lists (z-60)");
 });
 
+
+check("chart: a service with no type on the price list is read by its name, so started work shows as ongoing", () => {
+  const b = readFileSync(new URL("../src/components/patients/plan-v2/PlanBuilder.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.ok(b.includes("const guess = suggestCategory(String(s.name || \"\"));"));
+  assert.ok(b.includes("return guess && guess !== \"other\" ? guess : undefined;"), "a name that names nothing stays off the chart");
+  assert.ok(b.includes("const categoryById = new Map(allServices.map((s) => [String(s.id), typeOf(s)]));"), "every service, not only the open list");
+});
 console.log(`plan builder ui: ${passed} passed`);
