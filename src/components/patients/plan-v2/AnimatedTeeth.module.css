@@ -1,0 +1,41 @@
+/*
+ * The Plan tab's animated teeth (AnimatedTeeth.tsx): the colours the drawing uses, named once.
+ *
+ * Every colour comes from the app's theme tokens (globals.css). Three have no token and stay as the
+ * owner-approved prototype drew them: the ivory of a crown and the two pinks of a root canal.
+ * SVG paths read these through `style` (fill / stroke), never through presentation attributes,
+ * because `var()` does not work in an SVG attribute.
+ */
+
+.chart {
+  --tc-ink: var(--ink);
+  --tc-paper: var(--surface);
+  --tc-cap-line: var(--ink-body);
+  --tc-gum: var(--ink-faint);
+  --tc-ghost: var(--line-strong);
+  --tc-pick-fill: var(--accent-tint);
+  --tc-pick-line: var(--accent);
+  --tc-handle: var(--accent);
+  --tc-fill: var(--info);
+  --tc-fill-soft: color-mix(in srgb, var(--info) 42%, var(--surface));
+  --tc-cure: color-mix(in srgb, var(--info) 82%, var(--surface));
+  --tc-veneer: var(--tone-personal);
+  --tc-veneer-soft: color-mix(in srgb, var(--tone-personal) 26%, var(--surface));
+  --tc-implant: var(--tone-clinic);
+  --tc-implant-soft: color-mix(in srgb, var(--tone-clinic) 18%, var(--surface));
+  --tc-perio: var(--ok);
+  --tc-tool: var(--ink-muted);
+  --tc-ext: var(--ink-strong);
+  --tc-treated: var(--ink-muted);
+  --tc-ongoing: var(--info);
+  /* No theme token for these three: ceramic ivory, root-canal pink and its pale track. */
+  --tc-crown: #EDE7DC;
+  --tc-canal: #EF7F95;
+  --tc-canal-soft: #FBD5DC;
+}
+
+/* The tooth drawings reach a little past their box (the selection frame, the file handle). */
+.tooth svg {
+  display: block;
+  overflow: visible;
+}
