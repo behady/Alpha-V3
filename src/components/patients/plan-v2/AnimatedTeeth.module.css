@@ -1,8 +1,10 @@
 /*
- * The Plan tab's animated teeth (AnimatedTeeth.tsx): the colours the drawing uses, named once.
+ * The Plan tab's animated teeth (AnimatedTeeth.tsx): the colours the drawing uses, named once, and
+ * the motions of work under way.
  *
- * Every colour comes from the app's theme tokens (globals.css). Three have no token and stay as the
- * owner-approved prototype drew them: the ivory of a crown and the two pinks of a root canal.
+ * Every colour comes from the app's theme tokens (globals.css). Five have no token and stay as the
+ * owner-approved prototype drew them: the ivory of a crown, the two pinks of a root canal and the
+ * two cyans of a gum treatment (the colour toothTreatments gives "perio").
  * SVG paths read these through `style` (fill / stroke), never through presentation attributes,
  * because `var()` does not work in an SVG attribute.
  */
@@ -23,19 +25,127 @@
   --tc-veneer-soft: color-mix(in srgb, var(--tone-personal) 26%, var(--surface));
   --tc-implant: var(--tone-clinic);
   --tc-implant-soft: color-mix(in srgb, var(--tone-clinic) 18%, var(--surface));
-  --tc-perio: var(--ok);
   --tc-tool: var(--ink-muted);
   --tc-ext: var(--ink-strong);
   --tc-treated: var(--ink-muted);
   --tc-ongoing: var(--info);
-  /* No theme token for these three: ceramic ivory, root-canal pink and its pale track. */
+  /* The grey seal on a root-filled tooth, an implant's metal abutment, the healing ring's track. */
+  --tc-seal: var(--line-strong);
+  --tc-metal: var(--ink-faint);
+  --tc-track: var(--line);
+  /* No theme token for these five: ceramic ivory, root-canal pink and its pale track, gum cyan and its pale track. */
   --tc-crown: #EDE7DC;
   --tc-canal: #EF7F95;
   --tc-canal-soft: #FBD5DC;
+  --tc-perio: #0891B2;
+  --tc-perio-soft: #A5F3FC;
 }
 
 /* The tooth drawings reach a little past their box (the selection frame, the file handle). */
 .tooth svg {
   display: block;
   overflow: visible;
+}
+
+/*
+ * Work under way moves the way the Dentist app's chart language draws it (board "Chart language —
+ * procedures"): same keyframes, timings and easing. Each motion runs on its own path or group, in
+ * that drawing's own coordinates, so on an upper tooth (drawn flipped) the file still goes INTO the
+ * root and the crown still comes down from the bite side.
+ */
+.file,
+.fillup,
+.cure,
+.settle,
+.lift,
+.threads,
+.heal,
+.gumflow,
+.breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.file {
+  animation: file 1s ease-in-out infinite;
+}
+/* At rest (motion off) the canal shows part-filled, not finished. */
+.fillup {
+  stroke-dashoffset: 18;
+  animation: fillup 3s ease-in-out infinite;
+}
+.cure {
+  opacity: 0.45;
+  animation: cure 1.4s ease-in-out infinite;
+}
+.settle {
+  animation: settle 2.8s ease-in-out infinite;
+}
+.lift {
+  animation: lift 2.6s ease-in infinite;
+}
+.threads {
+  animation: flow 1.2s linear infinite;
+}
+/* At rest the healing ring shows part-way round. */
+.heal {
+  stroke-dashoffset: 25;
+  animation: heal 4s ease-out infinite;
+}
+.gumflow {
+  animation: flow 1s linear infinite;
+}
+.breathe {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes file {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(18px); }
+}
+@keyframes fillup {
+  0%, 15% { stroke-dashoffset: 46; }
+  70%, 100% { stroke-dashoffset: 18; }
+}
+@keyframes cure {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 0.7; }
+}
+@keyframes settle {
+  0%, 20% { transform: translateY(-16px); }
+  60%, 80% { transform: translateY(-1px); }
+  100% { transform: translateY(-16px); }
+}
+@keyframes lift {
+  0% { transform: translateY(0); opacity: 1; }
+  70% { transform: translateY(-20px); opacity: 0.25; }
+  100% { transform: translateY(-20px); opacity: 0; }
+}
+@keyframes flow {
+  to { stroke-dashoffset: -24; }
+}
+@keyframes heal {
+  from { stroke-dashoffset: 50; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes breathe {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+/* The tools (file, curing light) only while things move; the "in progress" dot only when they don't. */
+.still {
+  display: none;
+}
+
+/* Motion off: nothing moves at all, and ongoing work stands still with its yellow dot. */
+@media (prefers-reduced-motion: reduce) {
+  .chart * {
+    animation: none !important;
+  }
+  .moving {
+    display: none;
+  }
+  .still {
+    display: inline;
+  }
 }

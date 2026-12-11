@@ -44,7 +44,8 @@ import {
   type ServiceLike,
 } from "../src/components/patients/plan-v2/builderState";
 import { blankLine, buildSchedule, filterChipText, legacyCopy, lineVisitIndexes, plannedLinesForChart, planWritePayload, splitPlanDocs, toPlanLine, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
-import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments } from "../src/lib/toothTreatments";
+import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments, type TreatmentStateId } from "../src/lib/toothTreatments";
+import { MOTIONS, toothLayers, type Layer } from "../src/components/patients/plan-v2/toothLayers";
 import { toothLabel } from "../src/lib/toothNumbering";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -271,6 +272,74 @@ check("chart: the open plan's lines are planned (dashed) work and never repaint 
   assert.ok(chart.includes("hasPlannedWork={pending.some((t) => t.source === \"plan\")}"));
   assert.ok(chart.includes("hasPendingTreatment={pending.some((t) => t.source !== \"plan\")}"), "other charts are unchanged");
   assert.ok(src("src/components/teeth/ToothSVG.tsx").includes("border-dashed"));
+});
+
+/*
+ * The animated teeth move the way the Dentist app's chart language draws ongoing work (owner-approved
+ * board, 2026-12), with CSS keyframes, not the old SMIL opacity loops.
+ */
+const tt = (state: TreatmentStateId, status: "Planned" | "Ongoing" | "Completed") => ({ state, noteId: `n-${state}`, procedure: state, status, date: "2026-01-01" });
+const motionsOf = (layers: Layer[]) => layers.flatMap((l) => l.motion ?? []);
+
+check("animated teeth: each ongoing procedure gets its own motion; done and planned never move", () => {
+  for (const fdi of [16, 11, 23, 45, 37]) {
+    // Root canal: the file works the canal (with its flutes and handle) while the canal fills from the tip.
+    const rct = toothLayers([tt("root_canal", "Ongoing")], false, fdi);
+    assert.equal(rct.filter((l) => l.motion?.includes("file")).length, 3, `file, flutes, handle on ${fdi}`);
+    assert.ok(rct.filter((l) => l.motion?.includes("file")).every((l) => l.when === "moving"), "the tool hides when motion is off");
+    assert.equal(rct.filter((l) => l.motion?.includes("fillup")).length, 1);
+    // Filling: the curing light blinks over a white cavity.
+    const fill = toothLayers([tt("filled", "Ongoing")], false, fdi);
+    assert.deepEqual(motionsOf(fill), ["cure"]);
+    // Crown: the cap settles onto the prepared stump.
+    const crown = toothLayers([tt("crowned", "Ongoing")], false, fdi);
+    assert.deepEqual(motionsOf(crown), ["settle"]);
+    assert.equal(crown.find((l) => l.motion?.includes("settle"))!.fo, 0.85);
+    // Extraction: the tooth lifts out with everything on it; the gum line stays.
+    const ext = toothLayers([tt("extracted", "Ongoing"), tt("filled", "Completed")], true, fdi);
+    const lifting = ext.filter((l) => l.motion?.[0] === "lift");
+    assert.equal(lifting.length, 2, "the tooth and its filling lift");
+    assert.equal(ext[0].motion, undefined, "the pick frame never lifts");
+    assert.ok(!ext.some((l) => l.dash === "6 6"), "no planned cross while it is coming out");
+    // Gum treatment flows; a veneer breathes; other work under way breathes.
+    assert.deepEqual(motionsOf(toothLayers([tt("perio", "Ongoing")], false, fdi)), ["gumflow"]);
+    assert.deepEqual(motionsOf(toothLayers([tt("veneered", "Ongoing")], false, fdi)), ["breathe", "breathe"]);
+    assert.deepEqual(motionsOf(toothLayers([tt("treated", "Ongoing")], false, fdi)), ["breathe"]);
+    // Every ongoing drawing carries the still "in progress" dot for when motion is off.
+    for (const s of ["root_canal", "filled", "crowned", "extracted", "perio", "veneered", "treated", "implant"] as const) {
+      const ls = toothLayers([tt(s, "Ongoing")], false, fdi);
+      assert.equal(ls.filter((l) => l.when === "still").length, 1, `${s} dot on ${fdi}`);
+    }
+    // Done and planned stand still, and planned work is dashed.
+    for (const s of ["root_canal", "filled", "crowned", "extracted", "perio", "veneered", "treated", "implant"] as const) {
+      assert.deepEqual(motionsOf(toothLayers([tt(s, "Completed")], false, fdi)), [], `${s} done`);
+      const p = toothLayers([tt(s, "Planned")], false, fdi);
+      assert.deepEqual(motionsOf(p), [], `${s} planned`);
+      assert.ok(!p.some((l) => l.when), `${s} planned has no dot`);
+      if (s !== "extracted") assert.ok(p.some((l) => l.dash), `${s} planned is dashed`);
+    }
+  }
+  // Implant in a gap: the threads turn while the ring fills where the crown will go…
+  const gap = toothLayers([tt("extracted", "Completed"), tt("implant", "Ongoing")], false, 36);
+  assert.deepEqual(motionsOf(gap), ["threads", "heal"]);
+  // …and once its crown is under way, the crown settles instead of the ring.
+  const gapCrown = toothLayers([tt("extracted", "Completed"), tt("implant", "Ongoing"), tt("crowned", "Ongoing")], false, 36);
+  assert.deepEqual(motionsOf(gapCrown), ["threads", "settle"]);
+  // A done root canal is sealed; a done crown has its gloss; a done implant its abutment.
+  assert.equal(toothLayers([tt("root_canal", "Completed")], false, 16).filter((l) => l.fill === "var(--tc-seal)").length, 1);
+  assert.equal(toothLayers([tt("implant", "Completed")], false, 16).filter((l) => l.fill === "var(--tc-metal)").length, 1);
+});
+
+check("animated teeth: CSS keyframes for every motion, none under reduced motion, no SMIL left", () => {
+  const sheet = src("src/components/patients/plan-v2/AnimatedTeeth.module.css");
+  const view = src("src/components/patients/plan-v2/AnimatedTeeth.tsx");
+  for (const m of MOTIONS) assert.ok(new RegExp(`\\.${m}\\s*[,{]`).test(sheet), `.${m} class`);
+  for (const k of ["file", "fillup", "cure", "settle", "lift", "flow", "heal", "breathe"]) assert.ok(sheet.includes(`@keyframes ${k} {`), `@keyframes ${k}`);
+  assert.ok(sheet.includes("transform-box: fill-box;"));
+  assert.ok(/@media \(prefers-reduced-motion: reduce\) \{\s*\.chart \* \{\s*animation: none !important;/.test(sheet), "no motion at all when the reader asks");
+  assert.ok(/\.still \{\s*display: none;/.test(sheet) && /\.moving \{\s*display: none;/.test(sheet), "tools hide and the dot shows when motion is off");
+  assert.ok(!view.includes("<animate") && !view.includes("MOTION["), "no SMIL loops");
+  assert.ok(view.includes("toothLayers(x.list, on, fdi).map(drawLayer)"));
 });
 
 const dir = "src/components/patients/plan-v2";
