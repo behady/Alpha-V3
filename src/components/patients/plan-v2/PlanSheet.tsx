@@ -556,9 +556,10 @@ export default function PlanSheet({
                         title={gateTip || (ar ? "إلغاء العلاج ده" : "Cancel this treatment")}
                         disabled={off}
                         onClick={() => jobs.run("cancel", [line.id])}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-40"
+                        className={`${css.cancelBtn} flex h-7 w-7 items-center justify-center gap-1.5 rounded-lg text-ink-faint hover:bg-danger-tint hover:text-danger disabled:opacity-40`}
                       >
                         <Ban size={14} aria-hidden />
+                        <span className={css.cancelWord}>{ar ? "إلغاء" : "Cancel"}</span>
                       </button>
                     ) : null}
                   </div>

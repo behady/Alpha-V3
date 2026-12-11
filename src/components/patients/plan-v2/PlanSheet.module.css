@@ -306,3 +306,19 @@
   display: flex;
   order: 4;
 }
+
+/* On a card the Cancel icon carries its word: an icon alone reads as "no cancel button". */
+.cancelWord {
+  display: none;
+}
+.narrow .cancelWord {
+  display: inline;
+}
+.narrow .cancelBtn {
+  width: auto;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--danger);
+}
