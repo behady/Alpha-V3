@@ -269,6 +269,10 @@ service cloud.firestore {
         // Ortho instalment plans. Written only by the ortho API routes alongside the ledger rows
         // they split; a client that could write here could rewrite what a patient owes.
         && sub != 'ortho_plans'
+        // The ortho diagnosis sheet and visit records. Written only by /api/ortho/clinical, which
+        // checks the writer is a dentist (or the Owner / an Admin) and that every photo sits in
+        // this clinic's own folder for that record.
+        && sub != 'ortho_files' && sub != 'ortho_visits'
         // Payouts to staff and deductions held back from them. Written only by
         // /api/staff/settlements, which posts the payout's expense row in the same transaction.
         // Its block below says `allow write: if false`, but that did nothing while this name was
@@ -656,6 +660,18 @@ service cloud.firestore {
       // ledger; written only by the ortho API routes, which keep the plan and its ledger rows in
       // step. Excluded from the blanket member-write grant above, or this deny would do nothing.
       match /ortho_plans/{planId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+
+      // Ortho clinical records: the diagnosis sheet (one per patient) and the adjustment visits.
+      // Read by the clinic; written only by /api/ortho/clinical. Both are excluded from the
+      // blanket member-write grant above, or these denies would do nothing.
+      match /ortho_files/{patientId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /ortho_visits/{visitId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow write: if false;
       }

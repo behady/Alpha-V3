@@ -197,6 +197,10 @@ const MUST_BE_EXCLUDED = [
   // Ortho instalment plans: the schedule every ortho payment is split against. Written only by
   // the ortho API routes; a member who could edit one could rewrite what a patient owes.
   "ortho_plans",
+  // The ortho diagnosis sheet and visit records. Written only by /api/ortho/clinical, which checks
+  // the writer is a dentist (or the Owner / an Admin) and that each photo is in this clinic's folder.
+  "ortho_files",
+  "ortho_visits",
   // Written by /api/staff/settlements together with the payout's ledger row. Its block said
   // `allow write: if false` for weeks while this exclusion was missing, so a dentist could delete
   // the deduction against him from the browser.

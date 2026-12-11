@@ -223,6 +223,8 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:branch-money-routes"
       - name: Ortho case routes (real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-route"
+      - name: Ortho diagnosis sheet and visit records route (real handler on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-clinical-route"
       - name: Close the day route (close, reopen, writers respect a closed day, real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:day-close-route"
       - name: Teeth on an insurance approval's treatment reach the approval and the monthly sheet

@@ -101,6 +101,28 @@ export function clinicalNotePhotoFolder(clinicId: string | null | undefined, not
   return `clinics/${requireClinic(clinicId)}/clinical_notes/${requireSegment(noteId, "note id")}/`;
 }
 
+/** The folder every photo of one ortho visit sits in, trailing slash included. */
+export function orthoVisitPhotoFolder(clinicId: string | null | undefined, visitId: string): string {
+  return `clinics/${requireClinic(clinicId)}/ortho_visits/${requireSegment(visitId, "visit id")}/`;
+}
+
+/** One photo of an ortho visit. /api/ortho/clinical accepts it only inside that visit's folder. */
+export function orthoVisitPhotoPath(clinicId: string | null | undefined, visitId: string, ext = "jpg"): string {
+  const name = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${sanitizeExt(ext)}`;
+  return `${orthoVisitPhotoFolder(clinicId, visitId)}${name}`;
+}
+
+/** The folder every case photograph of one patient's ortho diagnosis sheet sits in, trailing slash included. */
+export function orthoFilePhotoFolder(clinicId: string | null | undefined, patientId: string): string {
+  return `clinics/${requireClinic(clinicId)}/ortho_files/${requireSegment(patientId, "patient id")}/`;
+}
+
+/** One case photograph on a patient's ortho diagnosis sheet. Accepted only inside that patient's folder. */
+export function orthoFilePhotoPath(clinicId: string | null | undefined, patientId: string, ext = "jpg"): string {
+  const name = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${sanitizeExt(ext)}`;
+  return `${orthoFilePhotoFolder(clinicId, patientId)}${name}`;
+}
+
 /** The clinic's own logo. */
 export function clinicLogoPath(clinicId: string | null | undefined, filename: string): string {
   // Slashes alone cannot escape once they are stripped, but a run of dots has no legitimate use in

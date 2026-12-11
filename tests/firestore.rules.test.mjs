@@ -227,6 +227,9 @@ async function main() {
       type: "payment",
       paid: 400,
     });
+    // An ortho diagnosis sheet and visit, so the update / delete denials hit real documents.
+    await setDoc(doc(db, "clinics/clinicA/ortho_files/patA1"), { patientId: "patA1", stage: "records", photos: [] });
+    await setDoc(doc(db, "clinics/clinicA/ortho_visits/visitA1"), { patientId: "patA1", date: "2026-12-01", note: "Wire change", photos: [] });
     // A closed day, so the day-close denials below are judged against a real document.
     await setDoc(doc(db, "clinics/clinicA/day_closures/2026-12-09_main"), {
       date: "2026-12-09",
@@ -993,6 +996,20 @@ async function main() {
   await check("even a clinic Admin cannot edit an ortho plan directly", setDoc(doc(admin1, "clinics/clinicA/ortho_plans/planA1"), { totalFee: 1 }), "deny");
   await check("even a clinic Admin cannot delete an ortho plan directly", deleteDoc(doc(admin1, "clinics/clinicA/ortho_plans/planA1")), "deny");
   await check("another clinic's Admin cannot read clinic A's ortho plan", getDoc(doc(adminB, "clinics/clinicA/ortho_plans/planA1")), "deny");
+
+  // Ortho clinical: the diagnosis sheet (ortho_files) and the visit records (ortho_visits). Read by
+  // the clinic; written only by /api/ortho/clinical, which checks the writer is a dentist (or the
+  // Owner / an Admin) and that every photo sits in this clinic's own folder.
+  console.log("ortho clinical");
+  for (const [coll, id] of [["ortho_files", "patA1"], ["ortho_visits", "visitA1"]]) {
+    await check(`a member can read ${coll}`, getDoc(doc(assistant1, `clinics/clinicA/${coll}/${id}`)), "allow");
+    for (const [who, db] of [["admin1", admin1], ["owner1", owner1], ["assistant1", assistant1]]) {
+      await check(`${who} cannot create in ${coll}`, setDoc(doc(db, `clinics/clinicA/${coll}/forged_${who}`), { note: "x" }), "deny");
+      await check(`${who} cannot update in ${coll}`, setDoc(doc(db, `clinics/clinicA/${coll}/${id}`), { note: "x" }, { merge: true }), "deny");
+      await check(`${who} cannot delete in ${coll}`, deleteDoc(doc(db, `clinics/clinicA/${coll}/${id}`)), "deny");
+    }
+    await check(`another clinic's Admin cannot read clinic A's ${coll}`, getDoc(doc(adminB, `clinics/clinicA/${coll}/${id}`)), "deny");
+  }
 
   // Close the day lives behind /api/finance/day-close: the Owner-only reopen and the "already
   // closed" transaction mean nothing if a browser can write the closure or flip the switch.
