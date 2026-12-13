@@ -34,6 +34,7 @@ const NEEDS_OTHER_EMULATORS = {
   "tests/migration.test.mts": "needs the Auth and Storage emulators",
   "tests/backupImport.test.mts": "needs the Auth and Storage emulators",
   "tests/storage.rules.test.mjs": "needs the Storage emulator",
+  "tests/fixPaidDailyEhabRehearsal.test.mts": "rehearses a one-off repair script that reads the laptop's .env.local; cannot run on CI",
   "tests/historyWatchEmulator.test.mts": "needs the Functions emulator (Firestore triggers)",
 };
 
