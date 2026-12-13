@@ -43,7 +43,6 @@ const KNOWN_RED = {
   // Failing on main today; the product is what disagrees with the test.
   "tests/reportSuite.test.mts": "failing on main: receivables case, owner ruled the product stays as is",
   "tests/scenarios/payments.test.mts": "failing on main: case P08, owner ruled the product stays as is",
-  "tests/mcp.test.mts": "failing on main since 99e23857: printed_receipts is held out of the member grant in firestore.rules but the AI connector has no write policy for it",
   // Stale tests: they pin something the product deliberately changed.
   "tests/callReminders.test.mts": "stale test: pins `reminder.patientId` in CallBookingHost; b4ecf9c1 renamed it `who.patientId` (same check)",
   "tests/reportDocuments.test.mts": "stale test: expects P&L net to subtract commissions; since 057c9fef they are a sub-line paid under Salary expenses",
