@@ -48,10 +48,14 @@ function eq<T>(actual: T, expected: T, message: string) {
 
 // --- 1. The resolver ---------------------------------------------------------------------------
 {
-  // Off by default everywhere: WhatsApp follows a person home and has to be asked for.
+  // Off by default: WhatsApp follows a person home and has to be asked for. Three alerts are on
+  // from the start, by the owner's ruling (2026-12-13): a note that is due, notes not done today,
+  // and the day being closed. A fourth turning on by itself must fail here.
+  const ON_BY_DEFAULT = new Set(["callReminderDue", "callRemindersMissed", "dayClosed"]);
   for (const e of NOTIFY_EVENTS) {
     const r = resolveNotify(e.id, {});
-    ok(r && r.whatsapp === false, `"${e.id}" is on WhatsApp for a clinic that never opened the page`);
+    if (ON_BY_DEFAULT.has(e.id)) ok(r && r.whatsapp === true, `"${e.id}" should be on WhatsApp by default and is not`);
+    else ok(r && r.whatsapp === false, `"${e.id}" is on WhatsApp for a clinic that never opened the page`);
   }
 
   // Saved on, on an alert the server raises: on.

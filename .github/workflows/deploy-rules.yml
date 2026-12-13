@@ -52,6 +52,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history, so the storage step can see whether this push changed storage.rules.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -109,8 +112,26 @@ jobs:
       #
       # `always()` so a red Firestore step does not skip this one silently; the job's conclusion
       # still reflects both.
-      - name: Deploy Storage rules
+      # Did this push change storage.rules? A push that only touches firestore.rules has nothing
+      # new to send to Storage, and sending it anyway turned every Firestore rules deploy red on a
+      # bucket permission that had nothing to do with it (owner ruling 2026-12-13). The "Run
+      # workflow" button, and any push where the comparison cannot be made, still deploy.
+      - name: Did storage.rules change
+        id: storage_changed
         if: ${{ always() }}
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          changed=true
+          if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- storage.rules; then changed=false; fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "storage.rules changed in this push: $changed"
+
+      - name: Deploy Storage rules
+        if: ${{ always() && steps.storage_changed.outputs.changed != 'false' }}
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ env.GOOGLE_APPLICATION_CREDENTIALS }}
           FIREBASE_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}

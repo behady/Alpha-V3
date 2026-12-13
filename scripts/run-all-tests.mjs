@@ -49,7 +49,6 @@ const KNOWN_RED = {
   "tests/reportDocuments.test.mts": "stale test: expects P&L net to subtract commissions; since 057c9fef they are a sub-line paid under Salary expenses",
   "tests/sales.test.mts": "stale test: expects a bare digit to mean the menu in AI mode; since d284e19c that needs menuShown",
   "tests/scheduleCard.test.mts": "stale test: pins `where(\"date\", \"==\", scheduleViewDate)`; 33f4ab60 made it a day/week range on the same date",
-  "tests/staffReports.test.mts": "stale test: expects every alert off WhatsApp by default; callReminderDue, callRemindersMissed and dayClosed are catalogued on",
   "tests/translations.test.mjs": "stale test: superadmin page uses its own useSuperAdminText() dictionary, which the test does not recognise",
 };
 
