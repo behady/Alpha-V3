@@ -81,6 +81,8 @@ export type ReceiptShowFlags = {
   chargeProgress: boolean;
   /** On a single-payment receipt: the patient's overall balance after this payment. */
   accountBalance: boolean;
+  /** On a receipt for other work: the patient's braces case still owed (left, next instalment). */
+  orthoReminder: boolean;
   /** On a statement: the payments table. */
   paymentsHistory: boolean;
   /** A line under the totals for a handwritten signature. Off by default — the footer says no signature is needed. */
@@ -165,6 +167,7 @@ export const DEFAULT_RECEIPT_SHOW: ReceiptShowFlags = {
   collectedBy: true,
   chargeProgress: true,
   accountBalance: true,
+  orthoReminder: true,
   paymentsHistory: true,
   signatureLine: false,
   footer: true,

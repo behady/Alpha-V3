@@ -450,6 +450,7 @@ export const SETTINGS_TEXT = {
     showCollectedBy: { en: "Who collected it", ar: "مين استلم" },
     showChargeProgress: { en: "Paid so far and remaining on the treatment", ar: "المدفوع والمتبقي على العلاج" },
     showAccountBalance: { en: "Account balance after this payment", ar: "رصيد الحساب بعد الدفعة" },
+    showOrthoReminder: { en: "Braces balance reminder", ar: "تذكير بباقي التقويم" },
     showPaymentsHistory: { en: "Payments table on the statement", ar: "جدول الدفعات في كشف الحساب" },
     showSignatureLine: { en: "Signature line", ar: "سطر للتوقيع" },
     showFooter: { en: "Footer line", ar: "سطر التذييل" },

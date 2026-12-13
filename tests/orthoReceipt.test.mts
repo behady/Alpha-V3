@@ -243,6 +243,17 @@ const orthoLines = { totalPaid: 12000, remaining: 18000, nextDue: { date: "2027-
   ok(voucher.includes("Remaining on the ortho case") && voucher.includes("Next instalment"), "voucher: the ortho line prints as a note");
   const noNext = buildDentalReceiptSrcDoc({ ...printed, payment: { ...printed.payment!, orthoAside: { ...aside, nextDue: null } } }, normalizeReceiptSettings({ language: "en" }));
   ok(noNext.includes("Remaining on the ortho case") && !noNext.includes("Next instalment"), "EN: no next instalment line when there is none");
+
+  // The clinic's own switch: «تذكير بباقي التقويم» off hides the line on every template.
+  for (const template of ["classic", "voucher", "modern", "minimal", "thermal"] as const) {
+    const off = buildDentalReceiptSrcDoc(printed, normalizeReceiptSettings({ language: "en", template, show: { orthoReminder: false } }));
+    ok(!off.includes("Remaining on the ortho case") && !off.includes("Next instalment"), `${template}: the switch off hides the ortho reminder`);
+  }
+  const offAr = buildDentalReceiptSrcDoc(printed, normalizeReceiptSettings({ template: "voucher", show: { orthoReminder: false } }));
+  ok(!offAr.includes("المتبقي على التقويم"), "AR voucher: the switch off hides the ortho reminder");
+  ok(normalizeReceiptSettings({}).show.orthoReminder === true, "an old settings doc keeps the reminder on");
+  const orthoOff = buildDentalReceiptSrcDoc({ ...onOrtho, printedAtIso: PRINTED }, normalizeReceiptSettings({ language: "en", show: { orthoReminder: false } }));
+  ok(orthoOff.includes("Orthodontic treatment"), "a braces payment keeps its own lines with the switch off");
 }
 
 // --- 7. The figures from the patient's case --------------------------------------------------

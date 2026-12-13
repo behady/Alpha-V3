@@ -509,7 +509,7 @@ export default function ReceiptHost({ canEdit }: { canEdit: boolean }) {
                 [txt.showClinicHeading, ["clinicPhone", "clinicAddress", "clinicEmail", "leadDoctor"]],
                 [txt.showPatientHeading, ["patientPhone", "patientAddress", "patientAgeSex", "patientFileNumber"]],
                 [txt.showItemsHeading, ["teeth", "pricingBreakdown", "doctorPerItem", "discounts", "paymentsHistory"]],
-                [txt.showPaymentHeading, ["paymentMethod", "collectedBy", "chargeProgress", "accountBalance"]],
+                [txt.showPaymentHeading, ["paymentMethod", "collectedBy", "chargeProgress", "accountBalance", "orthoReminder"]],
                 [txt.showOtherHeading, ["signatureLine", "footer"]],
               ] as [string, (keyof ReceiptShowFlags)[]][]
             ).map(([heading, keys]) => (

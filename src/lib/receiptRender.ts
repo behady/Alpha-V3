@@ -857,7 +857,7 @@ export function buildDentalReceiptSrcDoc(
       const credit = p.balance < -0.005;
       detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L("accountBalance")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
     }
-    const aside = !ortho ? pay.orthoAside : undefined;
+    const aside = !ortho && show.orthoReminder ? pay.orthoAside : undefined;
     if (aside && aside.remaining > 0.005) {
       // A normal payment for a patient with an ortho case still running: one line for the case,
       // kept apart from the account balance above it (which never includes ortho).
@@ -1015,7 +1015,7 @@ function combinedPaymentItemsHtml(
     const credit = p.balance < -0.005;
     detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L(grouped ? "accountBalance" : "accountBalanceAfterLast")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
   }
-  const aside = pay.orthoAside;
+  const aside = show.orthoReminder ? pay.orthoAside : undefined;
   if (aside && aside.remaining > 0.005) {
     detailRows.push(`<div class="row"><span class="muted">${L("orthoRemaining")}</span><span class="strong">${money(aside.remaining)}</span></div>`);
     if (aside.nextDue) {
