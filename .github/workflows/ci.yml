@@ -92,6 +92,8 @@ jobs:
         run: npm run --silent test:receipt-pick
       - name: One payment over several services (oldest first) and what the server accepts as a split
         run: npm run --silent test:payment-split
+      - name: Printed receipts (a split payment is one tick, two or more get a new number, printed marks per payment and service)
+        run: npm run --silent test:printed-receipts
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
       - name: Patient broadcasts
@@ -241,6 +243,8 @@ jobs:
         run: npm run --silent test:rules
       - name: Branch money routes (ledger, settlements, insurance claims and the daily briefing, real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:branch-money-routes"
+      - name: Printed receipts route (server sums the money, new number only when combined, same print is one record, real handler on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:printed-receipts-route"
       - name: Ortho case routes (real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-route"
       - name: Close the day route (close, reopen, writers respect a closed day, real handlers on the emulator)

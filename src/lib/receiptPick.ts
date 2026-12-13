@@ -2,9 +2,10 @@
  * Which receipts the «طباعة إيصال» (Print receipt) button on a patient's Finance tab — and the
  * receipts list in the booking pop-up — offer for printing again.
  *
- * The owner's rule: a receipt is ONE payment received (one number, one date, one amount). One
- * payment split over several services is several ledger rows sharing a `receiptGroupId`, and it
- * is listed ONCE. Payments are never combined into one receipt here. Pure: no React, no Firebase.
+ * One payment split over several services is several ledger rows sharing a `receiptGroupId`, and
+ * it is listed ONCE (one tick). Staff tick any of these and print ONE receipt: one ticked keeps its
+ * own number; two or more get a new number from the server (lib/printedReceipts). Pure: no React,
+ * no Firebase.
  */
 
 export interface ReceiptPickRow {
@@ -93,4 +94,15 @@ export function receiptList<T extends ReceiptListRow>(rows: readonly T[]): Recei
     if (group) byGroup.set(group, item);
   }
   return out;
+}
+
+/**
+ * Which receipts are ticked when the «طباعة إيصال» pop-up opens: every one dated `today` (the
+ * clinic's local day, YYYY-MM-DD, passed in); if there is none today, the newest alone; none for
+ * none. `choices` is newest first (`receiptList`'s order).
+ */
+export function preTickedPayments(choices: readonly { id: string; date?: string | null }[], today: string): string[] {
+  const todays = choices.filter((r) => (r.date || "") === today).map((r) => r.id);
+  if (todays.length) return todays;
+  return choices.length ? [choices[0].id] : [];
 }

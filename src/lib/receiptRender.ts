@@ -1441,6 +1441,35 @@ export function buildPaymentsReceiptPayload(options: Omit<Parameters<typeof buil
   };
 }
 
+/**
+ * A saved receipt (lib/printedReceipts) printed from its record: its own number and its chosen
+ * date put on the payload the builders above made from the ledger.
+ *
+ * - `receiptNumber`: a combined receipt's NEW number (minted by /api/finance/receipts); it replaces
+ *   the list of the payments' own numbers. Each payment keeps its own number in the parts table.
+ * - `date` (YYYY-MM-DD): the receipt's date as chosen. When it is the payment's own date the
+ *   payload is returned untouched, so a single payment's receipt prints byte for byte as before.
+ *   Otherwise the sheet's date (the header stamp keeps the time of printing; the voucher's date
+ *   line) moves to that day.
+ * Neither changes any money.
+ */
+export function withReceiptOverrides(
+  payload: DentalReceiptPdfPayload,
+  overrides: { receiptNumber?: string | null; date?: string | null },
+  now: Date = new Date(),
+): DentalReceiptPdfPayload {
+  let out = payload;
+  const number = String(overrides.receiptNumber ?? "").trim();
+  if (number && number !== out.receiptSerial) out = { ...out, receiptSerial: number };
+  const date = String(overrides.date ?? "").trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (m && out.payment && out.payment.date !== date) {
+    const stamp = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), now.getHours(), now.getMinutes(), now.getSeconds());
+    out = { ...out, printedAtIso: stamp.toISOString(), payment: { ...out.payment, date } };
+  }
+  return out;
+}
+
 /** Sample data for the settings screen's live preview. Never printed for a real patient. */
 export function sampleReceiptPayload(kind: "payment" | "statement", clinic: {
   clinicName: string;

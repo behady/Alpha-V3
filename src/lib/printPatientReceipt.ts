@@ -7,6 +7,7 @@ import {
   downloadDentalReceiptPdf,
   receiptGroupRowIds,
   statementRowsAndTotals,
+  withReceiptOverrides,
   type ReceiptLedgerTransaction,
   type ReceiptOrthoLines,
 } from "@/lib/receiptPdfHtml";
@@ -267,6 +268,11 @@ export async function printPaymentReceipt(
      * money to pay gets one more line, "Remaining on the ortho case".
      */
     orthoOn?: boolean;
+    /**
+     * A saved receipt (lib/printedReceipts): its chosen date. Left out, or the payment's own date,
+     * prints exactly as before.
+     */
+    receiptDate?: string;
   }
 ): Promise<PrintReceiptResult> {
   const language = options?.language ?? "en";
@@ -321,6 +327,83 @@ export async function printPaymentReceipt(
   const branchId = ctx.branchByRow.get(paymentId);
   const branch = branchId ? ctx.branches.find((b) => b.id === branchId) ?? null : null;
 
-  await downloadDentalReceiptPdf(branch ? { ...payload, branch } : payload, settings, patientId);
+  const dated = options?.receiptDate ? withReceiptOverrides(payload, { date: options.receiptDate }) : payload;
+  await downloadDentalReceiptPdf(branch ? { ...dated, branch } : dated, settings, patientId);
+  return { ok: true };
+}
+
+/**
+ * ONE receipt for several receipts ticked together (the «طباعة إيصال» pop-up), printed from its
+ * saved record (lib/printedReceipts): the record's NEW number, its chosen date, and the payments
+ * on it, each with its own number in the list. Reads the account fresh, like the single receipt.
+ *
+ * The amount is the record's (summed by the server). The sheet's own sum, from the rows read here,
+ * must agree with it; if a payment changed in between, nothing is printed.
+ */
+export async function printPaymentsReceipt(
+  patientId: string,
+  paymentIds: readonly string[],
+  options: {
+    fallbackName?: string;
+    language?: "en" | "ar";
+    orthoOn?: boolean;
+    receiptNumber: string;
+    receiptDate?: string;
+    expectedAmount: number;
+    branchId?: string | null;
+  }
+): Promise<PrintReceiptResult> {
+  const language = options.language ?? "en";
+
+  const [ctx, settings] = await Promise.all([
+    loadReceiptContext(patientId, options.fallbackName, language),
+    loadReceiptSettings(),
+  ]);
+
+  if (!ctx.patientExists) return notFound(language);
+
+  // The ortho aside only when none of the payments is an ortho payment; never the ortho lines.
+  const anyOrtho = paymentIds.some((id) => ctx.orthoRows.some((r) => r.id === id));
+  const aside = !anyOrtho ? orthoAsideLines(await loadOrthoSummary(patientId, ctx.orthoRows, options.orthoOn)) : null;
+
+  const payload = buildPaymentsReceiptPayload({
+    ...ctx.clinic,
+    ...ctx.patient,
+    patientId,
+    paymentIds,
+    transactions: ctx.rows,
+    language: settings.language,
+    ...(aside ? { orthoAside: aside } : {}),
+  });
+
+  if (!payload || !payload.payment) {
+    return {
+      ok: false,
+      reason: "payment_not_found",
+      message:
+        language === "ar"
+          ? "إحدى الدفعات في هذا الإيصال لم تعد في حساب المريض (اتمسحت أو اتعدلت)."
+          : "One of the payments on this receipt is no longer on the patient's account.",
+    };
+  }
+  if (Math.abs(payload.payment.amount - (Number(options.expectedAmount) || 0)) > 0.005) {
+    return {
+      ok: false,
+      reason: "payment_not_found",
+      message:
+        language === "ar"
+          ? "مبلغ إحدى الدفعات اتغير بعد حفظ الإيصال، فلم تتم الطباعة. حدّث الصفحة."
+          : "A payment on this receipt changed after it was saved, so nothing was printed. Refresh the page.",
+    };
+  }
+
+  // The branch the record was numbered at; else the one every payment was taken at, if they share one.
+  const branchIds = paymentIds.map((id) => ctx.branchByRow.get(id) ?? "");
+  const sameBranch = branchIds[0] && branchIds.every((b) => b === branchIds[0]) ? branchIds[0] : "";
+  const branchId = options.branchId || sameBranch;
+  const branch = branchId ? ctx.branches.find((b) => b.id === branchId) ?? null : null;
+
+  const final = withReceiptOverrides(payload, { receiptNumber: options.receiptNumber, date: options.receiptDate });
+  await downloadDentalReceiptPdf(branch ? { ...final, branch } : final, settings, patientId);
   return { ok: true };
 }
