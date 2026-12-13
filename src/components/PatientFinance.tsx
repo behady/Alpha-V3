@@ -33,7 +33,7 @@ import {
   downloadDentalReceiptPdf,
 } from "@/lib/receiptPdfHtml";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
-import { printPaymentReceipt } from "@/lib/printPatientReceipt";
+import { recordAndPrintReceipt } from "@/lib/receiptRecordClient";
 import { parseLedgerProcedureDescription } from "@/lib/ledgerProcedureParse";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import ServiceEditorDrawer from "@/components/clinical-notes/ServiceEditorDrawer";
@@ -68,11 +68,15 @@ import OrthoMoneyCard from "@/components/ortho/OrthoMoneyCard";
 import { usePatientOrthoCases } from "@/components/ortho/usePatientOrthoCases";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
 import StatementFilterBar from "@/components/finance/StatementFilterBar";
-import { receiptList } from "@/lib/receiptPick";
+import { preTickedPayments, receiptList } from "@/lib/receiptPick";
+import PrintReceiptPicker, { type PrintReceiptChoice } from "@/components/finance/PrintReceiptPicker";
+import { usePrintedReceipts } from "@/components/finance/usePrintedReceipts";
+import { PaymentPrintedChip, ServicePrintedChip } from "@/components/finance/PrintedMarks";
+import { printedByPayment, printedNumbersOf, servicePrintStatus } from "@/lib/printedReceipts";
 import ReceiptSheet, { type ReceiptSheetState } from "@/components/finance/ReceiptSheet";
 import PayServicesPicker, { SplitPreview, type PayService } from "@/components/finance/PayServicesPicker";
 import { allocationsOf, money2, splitPaymentOldestFirst } from "@/lib/paymentSplit";
-import { receiptSummaryOf, serviceAndTeeth, type ReceiptSummary } from "@/lib/receiptShare";
+import { receiptServicesShort, receiptSummaryOf, serviceAndTeeth, type ReceiptSummary } from "@/lib/receiptShare";
 import { paymentFallbackSerial } from "@/lib/receiptRender";
 import { NO_FILTER, applyStatementFilter, isFilterActive, servicesInRange, togglePicked, type StatementFilter } from "@/lib/statementFilter";
 function formatWhatsAppLedgerMessage(
@@ -295,8 +299,9 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   const [clinicInfo, setClinicInfo] = useState({ name: "Alpha Dental", address: "Cairo", phone: "", email: "", doctorName: "Dr. Ahmed", currency: "EGP" });
   const [patientFileNumber, setPatientFileNumber] = useState("");
   const [printingPaymentId, setPrintingPaymentId] = useState<string | null>(null);
-  /** The «طباعة إيصال» pop-up: tick the payments, print one receipt for them. */
-  // The receipt sheet: the card after a payment is saved, or the one-row-per-receipt re-print list.
+  /** The «طباعة إيصال» pop-up: tick the receipts, print ONE receipt for them (lib/printedReceipts). */
+  const [isPickingReceipt, setIsPickingReceipt] = useState(false);
+  // The receipt sheet: the card after a payment is saved.
   const [receiptSheet, setReceiptSheet] = useState<ReceiptSheetState>(null);
 
   const [editingItem, setEditingItem] = useState<LedgerItem | null>(null);
@@ -905,32 +910,81 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
     await downloadDentalReceiptPdf(payload, await loadReceiptSettings(), patientId);
   };
 
-  /** The numbered receipt for one payment — what the patient is handed. */
+  /**
+   * The numbered receipt for one payment — what the patient is handed. Saved first (the Receipts
+   * tab), on the payment's own date, so it prints exactly as it always did (lib/receiptRecordClient).
+   */
   const handlePrintPaymentReceipt = async (paymentId: string) => {
     setPrintingPaymentId(paymentId);
     try {
-      const result = await printPaymentReceipt(patientId, paymentId, { fallbackName: patientName, language, orthoOn });
+      const own = transactions.find((t) => t.id === paymentId);
+      const result = await recordAndPrintReceipt({
+        patientId,
+        paymentIds: [paymentId],
+        receiptCount: 1,
+        date: own?.date || undefined,
+        options: { fallbackName: patientName, language, orthoOn },
+      });
       if (!result.ok) showToast(result.message, "error");
+      else if (!result.recorded) showToast(result.message, "info");
     } finally {
       setPrintingPaymentId(null);
     }
   };
 
+  /** Payment row id → the saved receipts it is printed on (the «مطبوع» marks). */
+  const { receipts: printedReceipts } = usePrintedReceipts(patientId);
+  const printedMarks = useMemo(() => printedByPayment(printedReceipts), [printedReceipts]);
+  const printedOn = (paymentId: string) => printedNumbersOf(printedMarks, paymentId);
+  const serviceStatus = (procedureId: string) => servicePrintStatus(procedureId, transactions, printedMarks);
+
   /**
    * The «طباعة إيصال» button beside the statement: one row per receipt — one payment received,
-   * the parts of a split payment together — newest first. Picking one prints it and shows its
-   * card with the WhatsApp button. Payments are never combined into one receipt.
+   * the parts of a split payment together (one tick) — newest first. Tick any; one prints under its
+   * own number, two or more print ONE receipt with a new number from the server.
    */
-  const receiptChoices = useMemo(() => {
+  const receiptChoices = useMemo<PrintReceiptChoice[]>(() => {
     const treatments = transactions.filter((t) => t.type === 'procedure');
-    return receiptList(transactions).map((item) => receiptSummaryOf(item, treatments));
-  }, [transactions]);
+    return receiptList(transactions).map((item) => {
+      const summary = receiptSummaryOf(item, treatments);
+      const ids = item.rows.map((r) => r.id);
+      const printed: string[] = [];
+      for (const id of ids) for (const n of printedNumbersOf(printedMarks, id)) if (!printed.includes(n)) printed.push(n);
+      return {
+        id: item.paymentId,
+        paymentIds: ids,
+        date: item.date,
+        description: receiptServicesShort(summary.lines, language === 'ar'),
+        methodLabel: methodText(item.method),
+        amount: item.amount,
+        receiptNumber: summary.receiptNumber,
+        printedNumbers: printed,
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, printedMarks, language]);
   const handleReceiptButton = () => {
     if (receiptChoices.length === 0) {
       showToast(txt.noPaymentsForReceipt, "info");
       return;
     }
-    setReceiptSheet({ kind: "list", receipts: receiptChoices });
+    setIsPickingReceipt(true);
+  };
+  /** The pop-up's Print: save the receipt (the server sums it and numbers a combined one), then print. */
+  const handlePrintPicked = async (picked: PrintReceiptChoice[], date: string): Promise<boolean> => {
+    const result = await recordAndPrintReceipt({
+      patientId,
+      paymentIds: picked.flatMap((c) => c.paymentIds),
+      receiptCount: picked.length,
+      date,
+      options: { fallbackName: patientName, language, orthoOn },
+    });
+    if (!result.ok) {
+      showToast(result.message, "error");
+      return false;
+    }
+    if (!result.recorded) showToast(result.message, "info");
+    return true;
   };
   const handleSendLedgerWhatsApp = async (item: LedgerItem) => {
     const u = auth.currentUser;
@@ -1067,6 +1121,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
               <User size={10} className="text-emerald-600" /> {txt.collectedBy} {payUser}
             </span>
           )}
+          <PaymentPrintedChip numbers={printedOn(payment.id)} ar={language === 'ar'} />
           <div className="ms-auto flex items-center gap-1">
             <button
               type="button"
@@ -1247,6 +1302,18 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
             </>)}
             </div>
         </div>
+
+        {isPickingReceipt && receiptChoices.length > 0 && (
+          <PrintReceiptPicker
+            ar={language === 'ar'}
+            currencyLabel={egp}
+            choices={receiptChoices}
+            initiallyTicked={preTickedPayments(receiptChoices, localYmd())}
+            today={localYmd()}
+            onPrint={handlePrintPicked}
+            onClose={() => setIsPickingReceipt(false)}
+          />
+        )}
 
         <ReceiptSheet
           state={receiptSheet}
@@ -1528,6 +1595,11 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
                           )}
                         </div>
                       )}
+                      {item.linkedPayments.length > 0 && (
+                        <div className="mt-2">
+                          <ServicePrintedChip status={serviceStatus(item.id)} ar={language === 'ar'} />
+                        </div>
+                      )}
 
                       {Number(item.discountAmount) > 0 && Number(item.listPrice) > 0 && (
                         <div className="mt-2 rounded-lg border border-amber-100 bg-amber-50/90 px-2 py-1.5 text-[10px] font-bold leading-relaxed text-amber-900">
@@ -1700,6 +1772,11 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
                                                 </td>
                                                 <td className="p-4 font-black text-gray-900 w-full">
                                                    <div className="leading-snug">{item.description}</div>
+                                                   {item.linkedPayments.length > 0 && (
+                                                     <div className="mt-1.5">
+                                                       <ServicePrintedChip status={serviceStatus(item.id)} ar={language === 'ar'} />
+                                                     </div>
+                                                   )}
                                                    {Number(item.discountAmount) > 0 && Number(item.listPrice) > 0 && (
                                                        <div className="mt-1.5 rounded-lg border border-amber-100 bg-amber-50/90 px-2 py-1.5 text-[10px] font-bold leading-relaxed text-amber-900 w-fit">
                                                          {language === "ar" ? (
@@ -1849,6 +1926,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
                                                                     {language === "ar" ? "المحصل:" : "Collected by:"} {payUser}
                                                                 </span>
                                                             )}
+                                                            <PaymentPrintedChip numbers={printedOn(payment.id)} ar={language === 'ar'} />
                                                         </div>
                                                     </td>
                                                     <td className="no-print" /><td className="p-4 text-center"><span className="px-2 py-1 rounded-lg text-[10px] font-black uppercase bg-green-50 text-green-600">{txt.typePayment}</span></td>
@@ -1909,6 +1987,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
                                                            {language === "ar" ? "المحصل:" : "Collected by:"} {payUser}
                                                        </span>
                                                    )}
+                                                   <PaymentPrintedChip numbers={printedOn(payment.id)} ar={language === 'ar'} />
                                                </div>
                                             </td>
                                             <td className="no-print" /><td className="p-4 text-center"><span className="px-2 py-1 rounded-lg text-[10px] font-black uppercase bg-green-50 text-green-600">{txt.typePayment}</span></td>

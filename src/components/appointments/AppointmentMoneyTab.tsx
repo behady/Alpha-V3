@@ -22,10 +22,15 @@ import { sendPatientPaymentWhatsApp } from "@/lib/sendPatientPaymentWhatsAppClie
 import { askLinkToPlan } from "@/lib/planLinkAsk";
 import { cancelLabCasesOfDeletedTreatment } from "@/lib/labCaseWrite";
 import { labDeleteNotice } from "@/lib/labCases";
-import { printPaymentReceipt } from "@/lib/printPatientReceipt";
+import { recordAndPrintReceipt } from "@/lib/receiptRecordClient";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
-import { receiptList } from "@/lib/receiptPick";
-import { receiptSummaryOf, serviceAndTeeth, type ReceiptSummary } from "@/lib/receiptShare";
+import { preTickedPayments, receiptList } from "@/lib/receiptPick";
+import { receiptServicesShort, receiptSummaryOf, serviceAndTeeth, type ReceiptSummary } from "@/lib/receiptShare";
+import PrintReceiptPicker, { type PrintReceiptChoice } from "@/components/finance/PrintReceiptPicker";
+import { usePrintedReceipts } from "@/components/finance/usePrintedReceipts";
+import { PaymentPrintedChip } from "@/components/finance/PrintedMarks";
+import { printedByPayment, printedNumbersOf } from "@/lib/printedReceipts";
+import { localYmd } from "@/lib/clinicDate";
 import { paymentFallbackSerial } from "@/lib/receiptRender";
 import { withoutOrthoRows } from "@/lib/ortho/isOrthoRow";
 import ReceiptSheet, { type ReceiptSheetState } from "@/components/finance/ReceiptSheet";
@@ -353,15 +358,26 @@ export default function AppointmentMoneyTab({
   // On a tab that is only about money, the receipts are the content, not a footnote.
   const [showReceipts, setShowReceipts] = useState(section === "payment");
   const [printingId, setPrintingId] = useState<string | null>(null);
-  // The receipt card after money is collected, or the one-row-per-receipt re-print list.
+  // The receipt card after money is collected.
   const [receiptSheet, setReceiptSheet] = useState<ReceiptSheetState>(null);
+  /** The «طباعة إيصال» pop-up: tick the receipts, print ONE receipt (lib/printedReceipts). */
+  const [pickingReceipt, setPickingReceipt] = useState(false);
 
+  /** One payment's receipt, saved first (the Receipts tab), on its own date: prints as it always did. */
   const printReceipt = async (paymentId: string) => {
     if (!patientId) return;
     setPrintingId(paymentId);
     try {
-      const result = await printPaymentReceipt(patientId, paymentId, { fallbackName: appointment?.patientName, language, orthoOn: hasFeature(clinic, "orthoPlans") });
+      const own = ledger.find((r) => r.id === paymentId);
+      const result = await recordAndPrintReceipt({
+        patientId,
+        paymentIds: [paymentId],
+        receiptCount: 1,
+        date: typeof own?.date === "string" && own.date ? own.date : undefined,
+        options: { fallbackName: appointment?.patientName, language, orthoOn: hasFeature(clinic, "orthoPlans") },
+      });
       if (!result.ok) showToast(result.message, "error");
+      else if (!result.recorded) showToast(result.message, "info");
     } finally {
       setPrintingId(null);
     }
@@ -539,12 +555,49 @@ export default function AppointmentMoneyTab({
 
   const chargeById = useMemo(() => new Map(charges.map((c) => [c.id, c])), [charges]);
 
-  /** Every receipt on the account, newest first: one per payment received (lib/receiptPick). */
-  const receipts = useMemo(() => {
+  /** Payment row id → the saved receipts it is printed on (the «مطبوع» marks). */
+  const { receipts: printedReceipts } = usePrintedReceipts(String(patientId || ""), !!patientId);
+  const printedMarks = useMemo(() => printedByPayment(printedReceipts), [printedReceipts]);
+
+  /** Every receipt on the account, newest first: one per payment received, a split one once (lib/receiptPick). */
+  const receipts = useMemo<PrintReceiptChoice[]>(() => {
     const rows = withoutOrthoRows(ledger);
     const treatments = rows.filter((r) => r.type === "procedure");
-    return receiptList(rows).map((item) => receiptSummaryOf(item, treatments));
-  }, [ledger]);
+    return receiptList(rows).map((item) => {
+      const summary = receiptSummaryOf(item, treatments);
+      const ids = item.rows.map((r) => r.id);
+      const printed: string[] = [];
+      for (const id of ids) for (const n of printedNumbersOf(printedMarks, id)) if (!printed.includes(n)) printed.push(n);
+      const method = METHODS.find((m) => m.id === item.method);
+      return {
+        id: item.paymentId,
+        paymentIds: ids,
+        date: item.date,
+        description: receiptServicesShort(summary.lines, isAr),
+        methodLabel: method ? (isAr ? method.ar : method.en) : item.method,
+        amount: item.amount,
+        receiptNumber: summary.receiptNumber,
+        printedNumbers: printed,
+      };
+    });
+  }, [ledger, printedMarks, isAr]);
+  /** The pop-up's Print: save (the server sums it and numbers a combined one), then print. */
+  const printPicked = async (picked: PrintReceiptChoice[], date: string): Promise<boolean> => {
+    if (!patientId) return false;
+    const result = await recordAndPrintReceipt({
+      patientId,
+      paymentIds: picked.flatMap((c) => c.paymentIds),
+      receiptCount: picked.length,
+      date,
+      options: { fallbackName: appointment?.patientName, language, orthoOn: hasFeature(clinic, "orthoPlans") },
+    });
+    if (!result.ok) {
+      showToast(result.message, "error");
+      return false;
+    }
+    if (!result.recorded) showToast(result.message, "info");
+    return true;
+  };
   const noteByLedgerId = useMemo(() => {
     const m = new Map<string, Note>();
     notes.forEach((n) => {
@@ -1808,6 +1861,18 @@ export default function AppointmentMoneyTab({
         orthoOn={hasFeature(clinic, "orthoPlans")}
       />
 
+      {pickingReceipt && receipts.length > 0 && patientId && (
+        <PrintReceiptPicker
+          ar={isAr}
+          currencyLabel={isAr ? "ج.م" : "EGP"}
+          choices={receipts}
+          initiallyTicked={preTickedPayments(receipts, localYmd())}
+          today={localYmd()}
+          onPrint={printPicked}
+          onClose={() => setPickingReceipt(false)}
+        />
+      )}
+
       {/* Receipts */}
       {payments.length > 0 && section !== "service" && (
         <div>
@@ -1825,7 +1890,7 @@ export default function AppointmentMoneyTab({
           {receipts.length > 0 && patientId && (
             <button
               type="button"
-              onClick={() => setReceiptSheet({ kind: "list", receipts })}
+              onClick={() => setPickingReceipt(true)}
               className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-black text-ink transition hover:bg-surface-muted"
             >
               <Printer size={14} className="text-ink-muted" />
@@ -1846,6 +1911,11 @@ export default function AppointmentMoneyTab({
                       {p.date} · {p.method}
                       {p.branchName && <span className="ms-1 text-slate-500">· {p.branchName}</span>}
                     </p>
+                    {printedNumbersOf(printedMarks, p.id).length > 0 && (
+                      <p className="mt-1">
+                        <PaymentPrintedChip numbers={printedNumbersOf(printedMarks, p.id)} ar={isAr} />
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm font-black text-emerald-600">

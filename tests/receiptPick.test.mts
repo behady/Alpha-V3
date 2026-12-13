@@ -9,14 +9,19 @@ process.env.TZ = "UTC"; // the receipt prints its date in local time; pinned byt
  *
  * Dec 2026, the owner's rule: a receipt is ONE payment received — one number, one date, one
  * amount. One payment may cover several services (rows sharing a receiptGroupId, one number); it
- * is listed once and prints once with its one number. Payments are never combined any more.
+ * is listed once and prints once with its one number.
+ *
+ * Dec 2026, later (the owner's final decisions): the tick-several pop-up is back. Staff tick ANY
+ * receipts of one patient (a split payment is one tick) and print ONE receipt; one ticked keeps
+ * its own number, two or more get a NEW number minted by the server; the date can be chosen; every
+ * print is saved (lib/printedReceipts, /api/finance/receipts) and listed in the Receipts tab.
  *
  * Run: npx tsx tests/receiptPick.test.mts
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { printablePayments, receiptList } from "../src/lib/receiptPick";
+import { preTickedPayments, printablePayments, receiptList } from "../src/lib/receiptPick";
 import { receiptServicesShort, receiptSummaryOf, receiptWhatsAppText } from "../src/lib/receiptShare";
 import {
   buildDentalReceiptSrcDoc,
@@ -24,6 +29,7 @@ import {
   buildPaymentsReceiptPayload,
   joinReceiptList,
   receiptGroupRowIds,
+  withReceiptOverrides,
   type ReceiptLedgerTransaction,
 } from "../src/lib/receiptRender";
 import { normalizeReceiptSettings } from "../src/lib/receiptSettings";
@@ -132,16 +138,38 @@ test("WhatsApp receipt text: clinic, number, date, amount and each service with 
   assert.ok(!/رصيد|balance/i.test(ar + en), "no balance: it is the receipt for this payment only");
 });
 
-test("the Finance tab lists receipts one per payment and never combines payments", () => {
-  const src = readFileSync(new URL("../src/components/PatientFinance.tsx", import.meta.url), "utf8");
+test("pre-ticked: every receipt dated today; else the newest alone; none for none", () => {
+  const choices = [
+    { id: "c", date: "2026-12-10" },
+    { id: "b", date: "2026-12-10" },
+    { id: "a", date: "2026-12-01" },
+  ];
+  assert.deepEqual(preTickedPayments(choices, "2026-12-10"), ["c", "b"]);
+  assert.deepEqual(preTickedPayments(choices, "2026-12-11"), ["c"]);
+  assert.deepEqual(preTickedPayments([], "2026-12-10"), []);
+});
+
+test("the Finance tab and the booking pop-up tick several receipts and print through the one helper", () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  const src = read("../src/components/PatientFinance.tsx");
   assert.ok(src.includes("txt.printPaymentReceiptButton"), "button label key in use");
-  assert.ok(src.includes("receiptList(transactions)"), "one row per receipt");
-  assert.ok(src.includes("from \"@/lib/receiptPick\""), "imports the pick module");
-  assert.ok(src.includes("<ReceiptSheet"), "opens the receipt sheet");
-  assert.ok(!src.includes("printPaymentsReceipt") && !src.includes("PrintReceiptPicker"), "the combining path is gone");
-  const money = readFileSync(new URL("../src/components/appointments/AppointmentMoneyTab.tsx", import.meta.url), "utf8");
-  assert.ok(money.includes("<ReceiptSheet") && money.includes("receiptList(rows)"), "the booking pop-up has the same list");
+  assert.ok(src.includes("receiptList(transactions)"), "one row per receipt (a split payment is one tick)");
+  assert.ok(src.includes("<PrintReceiptPicker"), "opens the tick-several pop-up");
+  assert.ok(src.includes("preTickedPayments(receiptChoices, localYmd())"), "today's receipts are pre-ticked");
+  assert.ok(src.includes("receiptCount: picked.length"), "how many receipts are combined decides the new number");
+  const money = read("../src/components/appointments/AppointmentMoneyTab.tsx");
+  assert.ok(money.includes("<PrintReceiptPicker") && money.includes("receiptList(rows)"), "the booking pop-up has the same pop-up");
   assert.ok(!/for \(const row of rows\) \{\s*const placed = await createPayment/.test(money), "collect writes one payment, not one per treatment");
+  // Every print path records first: none of them calls the printer directly any more.
+  for (const [name, text] of [
+    ["PatientFinance", src],
+    ["AppointmentMoneyTab", money],
+    ["ReceiptSheet", read("../src/components/finance/ReceiptSheet.tsx")],
+    ["PatientReceiptsTab", read("../src/components/finance/PatientReceiptsTab.tsx")],
+  ] as const) {
+    assert.ok(!/printPaymentReceipt\(|printPaymentsReceipt\(/.test(text), `${name} prints only through lib/receiptRecordClient`);
+    assert.ok(text.includes("@/lib/receiptRecordClient"), `${name} uses the record-then-print helper`);
+  }
 });
 
 // --- The combined receipt -----------------------------------------------------------------------
@@ -348,6 +376,46 @@ test("split voucher: the one number in the box, each service with its share on t
   assert.ok(line.includes("٢٠٠") || line.includes("200"), "shares shown");
   assert.ok(!html.includes("رصيد الحساب بعد آخر دفعة"), "no 'last payment' wording");
   assert.equal(textOf(html).split("R-2026-0042").length - 1, 1, "one number");
+});
+
+// --- A saved receipt printed from its record (its new number, its chosen date) -----------------
+
+test("overrides: the payment's own date and no number leave the payload untouched (byte for byte)", () => {
+  const p = fixed(buildPaymentReceiptPayload({ ...clinic, transactions: ledger, paymentId: "a2" })!);
+  assert.equal(withReceiptOverrides(p, { date: "2026-12-10" }), p, "same object: nothing changed");
+  assert.equal(withReceiptOverrides(p, {}), p);
+  assert.equal(withReceiptOverrides(p, { date: "not a date" }), p);
+  for (const template of ["classic", "voucher", "thermal"] as const) {
+    const s = normalizeReceiptSettings({ template, language: "ar" });
+    assert.equal(buildDentalReceiptSrcDoc(withReceiptOverrides(p, { date: "2026-12-10" }), s), buildDentalReceiptSrcDoc(p, s), template);
+  }
+});
+
+test("overrides: a chosen date moves the sheet's date and the voucher's date line; money untouched", () => {
+  const p = fixed(buildPaymentReceiptPayload({ ...clinic, transactions: ledger, paymentId: "a2" })!);
+  const q = withReceiptOverrides(p, { date: "2026-12-15" }, new Date(2026, 11, 20, 9, 30, 0));
+  assert.equal(q.payment?.date, "2026-12-15");
+  assert.equal(q.printedAtIso, new Date(2026, 11, 15, 9, 30, 0).toISOString(), "the chosen day, at the time of printing");
+  assert.equal(q.payment?.amount, p.payment?.amount);
+  assert.equal(q.balance, p.balance);
+  assert.equal(q.receiptSerial, p.receiptSerial, "one receipt keeps its own number");
+  const v = buildDentalReceiptSrcDoc(q, normalizeReceiptSettings({ template: "voucher", language: "ar" }));
+  assert.ok(v.includes("15/12/2026"), "voucher date line");
+  assert.equal(p.payment?.date, "2026-12-10", "the original payload is not changed");
+});
+
+test("combined with its own new number: one number on the sheet, each payment's own number in the list", () => {
+  const p = fixed(buildPaymentsReceiptPayload({ ...clinic, transactions: ledger, paymentIds: ["a2", "a1", "a3"], language: "ar" })!);
+  const q = withReceiptOverrides(p, { receiptNumber: "R-2026-0500", date: "2026-12-12" });
+  assert.equal(q.receiptSerial, "R-2026-0500");
+  assert.equal(q.payment?.amount, 3400.5, "the sum of the ticked payments");
+  assert.equal(q.payment?.date, "2026-12-12");
+  const html = buildDentalReceiptSrcDoc(q, normalizeReceiptSettings({ template: "classic", language: "ar" }));
+  const text = textOf(html);
+  assert.equal(text.split("R-2026-0500").length - 1, 1, "the new number printed once");
+  for (const own of ["R-2026-0101", "R-2026-0102", "P-A3"]) assert.ok(text.includes(own), `part ${own} listed`);
+  const voucher = buildDentalReceiptSrcDoc(q, normalizeReceiptSettings({ template: "voucher", language: "ar" }));
+  assert.ok(textOf(voucher).includes("R-2026-0500") && voucher.includes("12/12/2026"));
 });
 
 test("a single payment's receipt is byte-for-byte what it was (every template, language, paper)", () => {

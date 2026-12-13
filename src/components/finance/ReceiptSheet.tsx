@@ -4,8 +4,10 @@
  * The receipt, on screen: after a payment is saved it slides out like paper from a till (under a
  * second, still for anyone who asked for reduced motion), then offers «طباعة» and «إرسال واتساب».
  *
- * The same sheet is the re-print list: one row per receipt — one payment received, never several
- * combined (lib/receiptPick). Picking a row prints it and shows its card with the WhatsApp button.
+ * Printing or sending from the card saves the receipt first (the patient's Receipts tab), on the
+ * payment's own date, through the one record-then-print helper (lib/receiptRecordClient). Printing
+ * it again the same day counts a reprint of the same saved receipt; nothing new is made.
+ * (The re-print list that lived here is the tick-several pop-up now: PrintReceiptPicker.)
  *
  * Portalled to the body at z-[300]: above the booking pop-up (z-[200]) and its editors (z-[260]).
  * A bottom sheet on a phone, a centred card from sm up. Escape and the backdrop close it.
@@ -16,14 +18,11 @@ import { createPortal } from "react-dom";
 import { Loader2, MessageCircle, Printer, Receipt, X } from "lucide-react";
 import { useUI } from "@/context/UIContext";
 import { useClinic } from "@/context/ClinicContext";
-import { printPaymentReceipt } from "@/lib/printPatientReceipt";
+import { recordAndPrintReceipt, saveReceipt } from "@/lib/receiptRecordClient";
 import { sendPatientReceiptText } from "@/lib/sendPatientPaymentWhatsAppClient";
-import { receiptServicesShort, receiptWhatsAppText, type ReceiptSummary } from "@/lib/receiptShare";
+import { receiptWhatsAppText, type ReceiptSummary } from "@/lib/receiptShare";
 
-export type ReceiptSheetState =
-  | { kind: "card"; receipt: ReceiptSummary; fresh: boolean }
-  | { kind: "list"; receipts: ReceiptSummary[] }
-  | null;
+export type ReceiptSheetState = { kind: "card"; receipt: ReceiptSummary; fresh: boolean } | null;
 
 const fmt = (n: number, ar: boolean) => (Number(n) || 0).toLocaleString(ar ? "ar-EG" : "en-US", { maximumFractionDigits: 2 });
 const slipDate = (v: string) => {
@@ -116,8 +115,15 @@ export default function ReceiptSheet({
     if (printing) return;
     setPrinting(true);
     try {
-      const result = await printPaymentReceipt(patientId, r.paymentId, { fallbackName: patientName, language: ar ? "ar" : "en", orthoOn });
+      const result = await recordAndPrintReceipt({
+        patientId,
+        paymentIds: [r.paymentId],
+        receiptCount: 1,
+        date: r.date || undefined,
+        options: { fallbackName: patientName, language: ar ? "ar" : "en", orthoOn },
+      });
       if (!result.ok) showToast(result.message, "error");
+      else if (!result.recorded) showToast(result.message, "info");
     } finally {
       setPrinting(false);
     }
@@ -127,6 +133,12 @@ export default function ReceiptSheet({
     if (sending) return;
     setSending(true);
     try {
+      // Sent on WhatsApp is handed over too: saved like a print (the same receipt again is not a new one).
+      try {
+        await saveReceipt({ patientId, paymentIds: [r.paymentId], date: r.date || undefined });
+      } catch {
+        showToast(ar ? "الإيصال لم يُحفظ في تبويب الإيصالات، لكنه سيُرسل." : "The receipt was not saved to the Receipts tab, but it will be sent.", "info");
+      }
       const text = receiptWhatsAppText(r, {
         clinicName: clinicName?.trim() || clinic?.name || (ar ? "العيادة" : "The clinic"),
         patientName,
@@ -144,17 +156,7 @@ export default function ReceiptSheet({
 
   if (!mounted || !view) return null;
 
-  const pick = (r: ReceiptSummary) => {
-    setView({ kind: "card", receipt: r, fresh: false });
-    void print(r);
-  };
-
-  const title =
-    view.kind === "list"
-      ? ar ? "طباعة إيصال" : "Print a receipt"
-      : view.fresh
-        ? ar ? "اتسجّلت الدفعة" : "Payment saved"
-        : ar ? "الإيصال" : "Receipt";
+  const title = view.fresh ? (ar ? "اتسجّلت الدفعة" : "Payment saved") : ar ? "الإيصال" : "Receipt";
 
   return createPortal(
     <div
@@ -188,35 +190,6 @@ export default function ReceiptSheet({
           </button>
         </div>
 
-        {view.kind === "list" ? (
-          <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-3">
-            {view.receipts.length === 0 && (
-              <li className="py-8 text-center text-sm font-semibold text-ink-muted">{ar ? "مفيش إيصالات لسه" : "No receipts yet"}</li>
-            )}
-            {view.receipts.map((r) => (
-              <li key={r.paymentId}>
-                <button
-                  type="button"
-                  onClick={() => pick(r)}
-                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 text-start transition-colors hover:bg-surface-muted"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-x-2 text-[11px] font-bold text-ink-muted">
-                      <span className="font-mono tabular-nums text-ink" dir="ltr">#{r.receiptNumber}</span>
-                      <span className="tabular-nums">{slipDate(r.date)}</span>
-                    </span>
-                    <span className="mt-0.5 block truncate text-sm font-bold text-ink-body">{receiptServicesShort(r.lines, ar)}</span>
-                  </span>
-                  <span className="shrink-0 text-end">
-                    <span className="block text-sm font-black tabular-nums text-ink">{fmt(r.amount, ar)}</span>
-                    <span className="block text-[10px] font-bold text-ink-muted">{currencyLabel}</span>
-                  </span>
-                  <Printer size={16} className="shrink-0 text-ink-muted" aria-hidden />
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
           <ReceiptCard
             receipt={view.receipt}
             fresh={view.fresh}
@@ -230,7 +203,6 @@ export default function ReceiptSheet({
             onSend={() => void send(view.receipt)}
             onClose={onClose}
           />
-        )}
       </div>
     </div>,
     document.body,
