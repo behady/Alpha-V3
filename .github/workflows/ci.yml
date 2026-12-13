@@ -1,3 +1,9 @@
+# THE COMPLETE ONE: the "All tests" job runs every test file under tests/ (scripts/run-all-tests.mjs)
+# against one Firestore emulator. The hand-listed steps in the other two jobs cover only about a
+# third of the files; they stay for now and can be pruned once "All tests" has been green a while.
+# Files it skips (they need other emulators) and files known to be red are listed, each with its
+# reason, at the top of scripts/run-all-tests.mjs.
+#
 # Every push gets the same inspection the go-live got by hand: the unit suites, the Firestore
 # rules against a real emulator, the typecheck, a production build, and the lint baseline.
 #
@@ -279,6 +285,24 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-jobs-route"
       - name: Patient notebook - signed entries through the server, hide by writer or Owner/Admin (W10, real handler)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:notebook-route"
+
+  all-tests:
+    name: All tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Every test file, one Firestore emulator (summary line at the end)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:all"
 
   build:
     name: Production build

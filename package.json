@@ -20,6 +20,8 @@
     "ios:sync": "cap sync ios",
     "ios:open": "cap open ios",
     "_comment_test_rules": "Pinned to firebase-tools 13: version 14+ requires JDK 21, and this machine has JDK 11. Install a JDK 21+ and you can drop the @13 to track latest.",
+    "_comment_test_all": "Runs EVERY tests/**/*.test.* file, several at once, with a short report. Needs FIRESTORE_EMULATOR_HOST pointing at a running Firestore emulator (CI wraps it in emulators:exec). Flags: --only <text>, --list, --jobs N, --timeout SEC. Skipped and known-red files are listed with reasons inside scripts/run-all-tests.mjs.",
+    "test:all": "node scripts/run-all-tests.mjs",
     "test:rules": "npx firebase-tools@13 emulators:exec --only firestore \"node tests/firestore.rules.test.mjs\"",
     "_comment_test_permissions": "Catalogue hygiene (ids are storage keys), a drift check that every permission the code enforces is one an admin can actually grant, and a check that firestore.rules has not lost a collection from its blanket-write exclusion chain. No emulator needed.",
     "test:permissions": "npx tsx tests/permissions.test.mts",
