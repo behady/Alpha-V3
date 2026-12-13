@@ -393,7 +393,7 @@ function briefing(over: Partial<Briefing> = {}): Briefing {
   ok(/staffLine !== true/.test(read("src/components/ai/ChatsPanel.tsx")), "the Chats inbox shows staff-line conversations to the whole desk");
   ok(/needsHuman: false/.test(read("src/lib/bot/staffLine.ts")), "an owner's old handoff row keeps paging staff about a waiting patient");
   const respond = read("src/lib/bot/respond.ts");
-  ok(respond.indexOf("findStaffByPhone(") < respond.indexOf("if (!settings.enabled)"), "the staff check runs after the patient gates — the owner is a patient again when the bot is off");
+  ok(respond.indexOf("findStaffByPhone(") < respond.indexOf("if (!settings.enabled"), "the staff check runs after the patient gates — the owner is a patient again when the bot is off");
 
   // The regression the owner hit: every free question came back as the morning brief, because the
   // report branch caught everything that was not a greeting. Only the three report words may.
@@ -551,8 +551,9 @@ function briefing(over: Partial<Briefing> = {}): Briefing {
   const vercel = JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] };
   ok(vercel.crons.some((c) => c.path === "/api/automation/alert-sweep" && c.schedule === "*/10 * * * *"), "the alert sweep is not scheduled every ten minutes");
   const ledger = read("src/app/api/finance/ledger/route.ts");
-  // create-payment, create-entry and insurer-collect.
-  ok((ledger.match(/afterLedgerCreate\(/g) || []).length === 3 && ledger.includes("afterLedgerUpdate(") && ledger.includes("afterLedgerDelete("), "a ledger write path has no money-alert hook");
+  // create-payment (single, and the summary of one split across parts), create-entry,
+  // create-receipt-entries and insurer-collect.
+  ok((ledger.match(/afterLedgerCreate\(/g) || []).length === 5 && ledger.includes("afterLedgerUpdate(") && ledger.includes("afterLedgerDelete("), "a ledger write path has no money-alert hook");
   ok(read("src/app/api/clinical/procedures/route.ts").includes("afterChargeCreate("), "a discounted charge from the clinical route raises nothing");
   const svc = read("src/lib/bookingService.ts");
   ok(svc.includes('"appointment_no_show"') && svc.includes('"appointment_same_day_cancel"') && svc.includes('"appointment_walk_in"'), "the booking service does not raise the flow alerts");
