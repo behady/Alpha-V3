@@ -143,6 +143,8 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "ai_deletion_log",
   "ai_pending_actions",
   "xray_reports",
+  // Printed receipts: written only by /api/finance/receipts, which sums the money server-side.
+  "printed_receipts",
   "insurance_claims",
   "insurance_docs",
   "ortho_ai_reports",

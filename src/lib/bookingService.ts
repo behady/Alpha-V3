@@ -26,6 +26,7 @@ import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
 import { movedFromFields } from "@/lib/movedFrom";
 import { newBookingNoteFields } from "@/lib/noteLines";
 import { planItemsFields } from "@/lib/agreedWorkForm";
+import { changedFields } from "@/lib/appointmentAutosave";
 import type { PlanItem } from "@/lib/planBooking";
 
 /**
@@ -262,6 +263,9 @@ async function writeSessionProcedures(
   void userCtx; // attribution is resolved server-side from doctorId
 }
 
+/** What an "appointment changed" owner alert is about: the visit as the clinic sees it. */
+export const OWNER_EDIT_ALERT_FIELDS = ["date", "time", "doctor", "status", "treatment", "duration", "roomId"] as const;
+
 export async function saveBooking(
   data: BookingSavePayload & { existingAppointmentId?: string | null; status?: string },
   userCtx: BookingUserContext,
@@ -407,7 +411,9 @@ export async function saveBooking(
       `Updated ${data.patientName} appointment ${aid}`
     );
 
-    void fireOwnerWhatsAppAlert(
+    // Only a save that changed something the owner would see. A save that wrote the visit back as
+    // it was (an autosave repeat, a second press of Save) used to send "appointment changed" anyway.
+    if (changedFields(prev, updatePayload, OWNER_EDIT_ALERT_FIELDS).length > 0) void fireOwnerWhatsAppAlert(
       "appointment_edit",
       userCtx.language === "ar"
         ? `تعديل موعد: ${data.patientName} — ${normalizedDate || data.date} ${normalizedTime || data.time}`

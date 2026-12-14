@@ -204,6 +204,9 @@ const MUST_BE_EXCLUDED = [
   // `allow write: if false` for weeks while this exclusion was missing, so a dentist could delete
   // the deduction against him from the browser.
   "staff_settlements",
+  // Printed receipts: written only by /api/finance/receipts, which sums the money from the ledger
+  // and mints a combined receipt's number. A member able to write here could forge a receipt.
+  "printed_receipts",
 ];
 
 const rules = readFileSync(join(REPO, "firestore.rules"), "utf8");

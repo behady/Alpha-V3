@@ -145,6 +145,35 @@ const row = (extra: Partial<Parameters<typeof buildHistoryRow>[0]>) =>
   eq(historySentence(close, "ar"), "القفل التلقائي للحضور قفل حضور Hagar", "auto-close ar");
 }
 
+// History part 2: rows the watcher writes for what people save straight from the app.
+{
+  const watched = (extra: Partial<Parameters<typeof buildHistoryRow>[0]>) => row({ source: "watcher", via: "client", ...extra });
+  eq(historySentence(watched({ area: "settings", label: "whatsapp", changes: [{ field: "botEnabled", from: false, to: true }] }), "en"), "Faten changed the WhatsApp settings", "a settings page by its name");
+  eq(historySentence(watched({ area: "settings", label: "clinic_info" }), "ar"), "Faten عدّل إعدادات بيانات العيادة", "settings page ar");
+  eq(historySentence(watched({ area: "marketing_settings", label: "automations" }), "ar"), "Faten عدّل إعدادات الرسايل التلقائية", "marketing settings ar");
+  eq(historySentence(watched({ area: "settings", label: "some_new_page" }), "en"), "Faten changed the settings “some_new_page”", "an unlisted settings page as it is");
+  eq(historySentence(watched({ action: "create", area: "drug", label: "Augmentin" }), "en"), "Faten added a medicine in the list “Augmentin”", "drug");
+  eq(historySentence(watched({ action: "create", area: "drug", label: "Augmentin" }), "ar"), "Faten أضاف دوا في القائمة «Augmentin»", "drug ar");
+  eq(historySentence(watched({ action: "create", area: "lab_payment", label: "Smile Lab", amount: 1500 }), "en"), "Faten added a payment to the lab “Smile Lab” (1,500 EGP)", "lab payment");
+  eq(historySentence(watched({ action: "update", area: "debt_followup", patientName: "Mona" }), "ar"), "Faten عدّل متابعة مديونية Mona", "debt follow-up ar");
+  eq(historySentence(watched({ action: "update", area: "bot_answer", label: "Do you work Fridays?" }), "ar"), "Faten عدّل رد جاهز لمساعد الواتساب «Do you work Fridays?»", "bot answer ar");
+  eq(historySentence(watched({ action: "delete", area: "quick_reply", label: "Address" }), "en"), "Faten deleted a quick reply “Address”", "quick reply");
+  eq(historySentence(watched({ action: "create", area: "bot_media", label: "Price list" }), "ar"), "Faten أضاف ملف بيبعته مساعد الواتساب «Price list»", "bot media ar");
+  eq(historySentence(watched({ area: "profile", label: "Faten Ali" }), "en"), "Faten changed the profile of Faten Ali", "profile");
+  eq(historySentence(watched({ area: "profile", label: "Faten Ali" }), "ar"), "Faten عدّل البروفايل بتاع Faten Ali", "profile ar");
+  const teeth = { ...watched({ area: "patient", label: "Mona Adel" }), changes: [{ field: "teeth", from: null, to: null, keys: ["16", "26"] }] };
+  eq(historySentence(teeth, "en"), "Faten changed the file of Mona Adel", "teeth chart edit");
+  eq(changeLines(teeth, "en")[0], { field: "Teeth", from: "", to: "changed: 16, 26" }, "the teeth that changed");
+  eq(changeLines(teeth, "ar")[0], { field: "الأسنان", from: "", to: "اتغير: 16, 26" }, "the teeth that changed ar");
+  eq(historySentence(watched({ action: "create", area: "punch" }), "en"), "Faten clocked in", "a clock-in from the page");
+  eq(historySentence(watched({ action: "update", area: "attendance", label: "Hagar" }), "ar"), "Faten عدّل حضور Hagar", "an admin fixing a shift ar");
+  const nobody = buildHistoryRow({ clinicId: "C1", kind: "change", action: "update", area: "price", label: "Scaling", by: { uid: "x-1", name: null, role: null }, via: "client", source: "watcher" });
+  eq(historySentence(nobody, "en"), "An unknown person changed the price of Scaling", "an unknown person");
+  eq(historySentence(nobody, "ar"), "شخص مش معروف عدّل سعر Scaling", "an unknown person ar");
+  const serverNobody = buildHistoryRow({ clinicId: "C1", kind: "change", action: "update", area: "price", label: "Scaling", by: {}, via: "x", source: "server" });
+  eq(historySentence(serverNobody, "en"), "Someone changed the price of Scaling", "part 1's wording unchanged");
+}
+
 // The type filter has both languages for every kind.
 {
   for (const o of HISTORY_KIND_OPTIONS) ok(o.en && o.ar, `kind option ${o.id} labelled`);

@@ -268,6 +268,21 @@ console.log("(h) a superadmin's rows: recorded, shown to superadmins, hidden fro
   check("the rows are still stored", stored === 2, stored);
 }
 
+console.log("(i) the watcher's diagnostic field reaches superadmins only");
+{
+  await rows.doc("w_test_watch_field").set({
+    clinicId: CLINIC, day: "2026-12-10", kind: "change", action: "update", area: "watch_probe", collection: "services", docId: "s1",
+    patientId: null, patientName: null, label: "Scaling", amount: null, byUid: TARGET, byName: "Hagar", byRole: "Receptionist",
+    via: "client", source: "watcher", changes: [{ field: "price", from: 300, to: 350 }], changesCut: false, device: null,
+    watch: { authType: "unknown", authId: "fake-auth-id@example.test", events: ["e1"] }, at: new Date(),
+  });
+  const url = `/api/history?clinicId=${CLINIC}&area=watch_probe`;
+  const asOwner = await call(readRoute.GET, OWNER, "GET", url);
+  check("an owner sees the row without `watch`", asOwner.status === 200 && asOwner.json.rows.length === 1 && !("watch" in asOwner.json.rows[0]) && asOwner.json.rows[0].label === "Scaling", asOwner.json.rows);
+  const asSuper = await call(readRoute.GET, SUPER, "GET", url);
+  check("a superadmin sees `watch`", asSuper.status === 200 && asSuper.json.rows.length === 1 && asSuper.json.rows[0].watch?.authType === "unknown", asSuper.json.rows);
+}
+
 authServer.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

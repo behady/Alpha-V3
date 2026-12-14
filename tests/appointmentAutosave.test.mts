@@ -151,4 +151,18 @@ const blank = { patientId: "", doctor: "", date: "", time: "", treatment: "" };
   ok(v.save && !v.loud, "once it exists, a quiet edit on it is as quiet as anywhere else");
 }
 
+// The owner's "appointment changed" WhatsApp goes out only when the visit really changed.
+{
+  const { readFileSync } = await import("node:fs");
+  const svc = readFileSync(new URL("../src/lib/bookingService.ts", import.meta.url), "utf8");
+  const m = svc.match(/OWNER_EDIT_ALERT_FIELDS = (\[[^\]]*\])/);
+  ok(m, "bookingService names the fields the owner alert is about");
+  const fields = JSON.parse(m![1]) as string[];
+  const stored = { date: "2026-12-13", time: "04:00 PM", doctor: "Dr. Test", status: "Scheduled", treatment: "Checkup", duration: 30, roomId: "" };
+  eq(changedFields(stored, { ...stored, time: "4:00 PM", duration: "30" }, fields), [], "the visit saved back as it was: no alert");
+  eq(changedFields(stored, { ...stored, treatment: "Filling" }, fields), ["treatment"], "a real edit still alerts");
+  eq(changedFields(stored, { ...stored, status: "Checked In" }, fields), ["status"], "a status change still alerts");
+  ok(/if \(changedFields\(prev, updatePayload, OWNER_EDIT_ALERT_FIELDS\)\.length > 0\) void fireOwnerWhatsAppAlert\(\s*"appointment_edit"/.test(svc), "the alert is behind that check");
+}
+
 console.log(`appointmentAutosave: ${checks} checks passed`);

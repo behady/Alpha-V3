@@ -108,7 +108,10 @@ export async function GET(request: Request) {
         // A superadmin's own rows are for superadmins only; a skipped row never fills the page.
         if (!visibleToCaller(data, callerIsSuperAdmin)) continue;
         const at = data.at as Timestamp | undefined;
-        rows.push({ ...data, id: doc.id, at: at?.toMillis?.() ?? null });
+        // The watcher's diagnostic field (raw authType / authId, event ids) is for the platform,
+        // never for a clinic.
+        const { watch, ...shown } = data;
+        rows.push({ ...(callerIsSuperAdmin && watch !== undefined ? { watch } : {}), ...shown, id: doc.id, at: at?.toMillis?.() ?? null });
         if (rows.length >= PAGE) {
           more = i < page.docs.length - 1 || page.docs.length === SCAN;
           break scan;

@@ -18,7 +18,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 // build step to a suite that is otherwise plain node.
 const source = readFileSync(join(REPO, "src/lib/arabicCount.ts"), "utf8");
 const body = source
-  .replace(/export type CountedForms = \{[\s\S]*?\n\};\n/, "")
+  .replace(/export type CountedForms = \{[\s\S]*?\r?\n\};\r?\n/, "")
   .replace(/export function countedNoun\(n: number, isAr: boolean, forms: CountedForms\): string/,
            "export function countedNoun(n, isAr, forms)");
 const { countedNoun } = await import(

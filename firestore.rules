@@ -235,6 +235,10 @@ service cloud.firestore {
         && sub != 'call_reminders'
         // Recall answers: written only by /api/recalls/outcome, in a transaction (members read).
         && sub != 'recall_outcomes'
+        // Printed receipts (the patient's Receipts tab): written only by /api/finance/receipts, which
+        // sums the money from the ledger and mints a combined receipt's number. A client write here
+        // could forge a receipt for money never taken, or change one already handed to a patient.
+        && sub != 'printed_receipts'
         // Discount requests (W7): written by the two save doors and /api/discounts/decide only. A
         // client write here would approve its own discount, or erase the request the owner was asked.
         && sub != 'discount_requests'
@@ -886,6 +890,14 @@ service cloud.firestore {
       // The desk's answers on the Recalls list. Read by the list's members; written only by
       // /api/recalls/outcome (held out of memberMayWrite above), which keeps the "No answer" count.
       match /recall_outcomes/{outcomeId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow create, update, delete: if false;
+      }
+
+      // Every receipt (إيصال) printed from a patient's Finance tab: its number, date, amount and the
+      // payments on it. Read by the clinic (the Receipts tab, the printed marks); written only by
+      // /api/finance/receipts (held out of memberMayWrite above), which sums the money server-side.
+      match /printed_receipts/{receiptId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow create, update, delete: if false;
       }

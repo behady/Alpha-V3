@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { 
     X, Search, Check, Wallet, Loader2, 
     AlertCircle, Receipt, PiggyBank
@@ -25,6 +25,12 @@ import { MoneyApiError, createPayment, tellIfMovedToNextDay } from "@/lib/moneyA
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import { printPaymentReceipt } from "@/lib/printPatientReceipt";
+import { localYmd } from "@/lib/clinicDate";
+import { allocationsOf, money2, splitPaymentOldestFirst } from "@/lib/paymentSplit";
+import { serviceAndTeeth, type ReceiptSummary } from "@/lib/receiptShare";
+import { paymentFallbackSerial } from "@/lib/receiptRender";
+import { SplitPreview, type PayService } from "@/components/finance/PayServicesPicker";
+import ReceiptSheet, { type ReceiptSheetState } from "@/components/finance/ReceiptSheet";
 
 const GENERAL_PAYMENT = {
     id: 'general_payment',
@@ -74,9 +80,14 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
     const [selectedPatient, setSelectedPatient] = useState<any>(null);
     const [unpaidProcedures, setUnpaidProcedures] = useState<any[]>([]);
     
-    // Payment States
+    // Payment States. `selectedProcedure` is GENERAL_PAYMENT, or the first ticked treatment; the
+    // ticks are every treatment this one payment is for (oldest first fills first).
     const [selectedProcedure, setSelectedProcedure] = useState<any>(null);
+    const [ticked, setTicked] = useState<string[]>([]);
     const [payAmount, setPayAmount] = useState<number | "">("");
+    // The receipt card shown once the payment is saved; it outlives this pop-up closing.
+    const [receiptSheet, setReceiptSheet] = useState<ReceiptSheetState>(null);
+    const [receiptFor, setReceiptFor] = useState<{ id: string; name: string } | null>(null);
     const [patientStats, setPatientStats] = useState<{ totalOwed: number, totalPaid: number, balance: number } | null>(null);
 
     useEffect(() => {
@@ -93,6 +104,7 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
         setSearchQuery("");
         setUnpaidProcedures([]);
         setSelectedProcedure(null);
+        setTicked([]);
         setPayAmount("");
         setPatientStats(null);
     };
@@ -101,6 +113,7 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
         setSelectedPatient(patient);
         setLoading(true);
         setSelectedProcedure(null);
+        setTicked([]);
         setPayAmount("");
         
         try {
@@ -150,9 +163,31 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
         }
     };
 
+    /** The ticked treatments in the shape the split works on. */
+    const payServices = useMemo<PayService[]>(
+        () =>
+            unpaidProcedures.map((p) => {
+                const named = serviceAndTeeth(p.description);
+                return { id: p.id, name: named.service || String(p.description || ""), ...(named.teeth ? { teeth: named.teeth } : {}), date: p.date || "", remaining: money2(p.remaining) };
+            }),
+        [unpaidProcedures],
+    );
+    const tickedTotal = money2(payServices.filter((s) => ticked.includes(s.id)).reduce((sum, s) => sum + s.remaining, 0));
+
+    /** General payment: clears the ticks. A treatment: ticks or unticks it, so one payment can cover several. */
     const handleSelectProcedure = (proc: any) => {
-        setSelectedProcedure(proc);
-        setPayAmount(proc.remaining === Infinity ? "" : proc.remaining);
+        if (proc.id === 'general_payment') {
+            setTicked([]);
+            setSelectedProcedure(proc);
+            setPayAmount("");
+            return;
+        }
+        const next = ticked.includes(proc.id) ? ticked.filter((x) => x !== proc.id) : [...ticked, proc.id];
+        setTicked(next);
+        const first = unpaidProcedures.find((p) => next.includes(p.id)) ?? null;
+        setSelectedProcedure(first);
+        const total = money2(payServices.filter((s) => next.includes(s.id)).reduce((sum, s) => sum + s.remaining, 0));
+        setPayAmount(total > 0 ? total : "");
     };
 
     const handleConfirmPayment = async () => {
@@ -160,15 +195,25 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
         
         const amountToPay = Number(payAmount);
         
-        // The one rule, shared with the patient ledger, the appointment side panel and the server.
-        // This screen already refused an overpayment; the other two did not, and the server never
-        // asked at all — so what the books could say was decided by whichever screen was loosest.
-        if (selectedProcedure.id !== 'general_payment') {
-            const verdict = checkAllocation({
+        // One ticked treatment the money fits on is the payment it always was: one row, checked
+        // here (the one rule, shared with the patient ledger, the appointment side panel and the
+        // server). Several ticked, or more money than the one ticked owes, is ONE payment split over
+        // them oldest first, anything beyond on account, under one receipt number (lib/paymentSplit).
+        const isGeneral = selectedProcedure.id === 'general_payment' || ticked.length === 0;
+        const chosen = payServices.filter((s) => ticked.includes(s.id));
+        const fitsOne =
+            !isGeneral && chosen.length === 1 &&
+            checkAllocation({
                 cost: Number(selectedProcedure.cost) || 0,
                 otherPaymentsTotal: Number(selectedProcedure.paid) || 0,
                 amount: amountToPay,
-            });
+            }).ok;
+        const allocations = !isGeneral && !fitsOne ? allocationsOf(splitPaymentOldestFirst(chosen, amountToPay)) : [];
+        const split = allocations.length > 1;
+        const linkedId = isGeneral ? null : fitsOne ? selectedProcedure.id : allocations[0]?.procedureId ?? null;
+        const linked = linkedId ? unpaidProcedures.find((p) => p.id === linkedId) : null;
+        if (!isGeneral && !split && !linked) {
+            const verdict = checkAllocation({ cost: Number(selectedProcedure.cost) || 0, otherPaymentsTotal: Number(selectedProcedure.paid) || 0, amount: amountToPay });
             if (!verdict.ok) {
                 showToast(
                     language === 'ar'
@@ -186,7 +231,7 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
 
         setLoading(true);
         try {
-            const isGeneral = selectedProcedure.id === 'general_payment';
+            const onAccount = !linked && !split;
 
             // The dentist, their percentage, the lab fee and whether this is the first payment are
             // all resolved server-side from the procedure being settled. This screen used to look
@@ -197,37 +242,55 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
                 patientName: selectedPatient.name,
                 amount: amountToPay,
                 method: "Cash",
-                description: isGeneral
+                description: onAccount || split
                     ? (language === 'ar' ? GENERAL_PAYMENT.descriptionAr : GENERAL_PAYMENT.description)
-                    : `${language === 'ar' ? 'تسديد دفعة لـ' : 'Payment for'}: ${selectedProcedure.description}`,
-                procedureId: isGeneral ? null : selectedProcedure.id,
-                category: isGeneral ? 'Advance Payment' : 'Treatment Payment',
+                    : `${language === 'ar' ? 'تسديد دفعة لـ' : 'Payment for'}: ${linked?.description ?? ""}`,
+                procedureId: split || onAccount ? null : linked?.id ?? null,
+                ...(split ? { allocations } : { category: onAccount ? 'Advance Payment' : 'Treatment Payment' }),
                 ...(branchId ? { branchId } : {}),
             });
             const paymentId = placed.id;
             tellIfMovedToNextDay(placed);
 
             // Fire-and-forget: the payment is recorded either way, and a messaging outage must
-            // not make it look like the money was not taken.
-            void sendPatientPaymentWhatsApp({ patientId: String(selectedPatient.id), ledgerId: paymentId });
+            // not make it look like the money was not taken. A split payment's receipt is sent
+            // from its card instead (the automatic message speaks for one row).
+            if (!split) void sendPatientPaymentWhatsApp({ patientId: String(selectedPatient.id), ledgerId: paymentId });
 
+            const what = split
+                ? `split over ${allocations.length} parts`
+                : onAccount ? "general payment" : `toward "${linked?.description ?? ""}"`;
             await logActivity(
                 { uid: user?.uid, name: user?.name, role: user?.role },
                 "Payment Received",
-                isGeneral
-                    ? `General payment received from ${selectedPatient.name}: ${amountToPay} EGP`
-                    : `Treatment payment for ${selectedPatient.name}: ${amountToPay} EGP toward "${selectedProcedure.description}"`
+                `Payment from ${selectedPatient.name}: ${amountToPay} EGP, ${what}`
             );
+
+            const nameOf = (id: string | null) => {
+                const proc = id ? unpaidProcedures.find((p) => p.id === id) : null;
+                return proc ? serviceAndTeeth(proc.description) : { service: "" };
+            };
+            const receipt: ReceiptSummary = {
+                paymentId,
+                receiptNumber: placed.receiptNumber || paymentFallbackSerial(paymentId),
+                date: placed.date || localYmd(),
+                amount: money2(amountToPay),
+                method: "Cash",
+                lines: split ? allocations.map((a) => ({ ...nameOf(a.procedureId), amount: a.amount })) : [{ ...nameOf(linkedId), amount: money2(amountToPay) }],
+            };
+            const patientRef = { id: String(selectedPatient.id), name: String(selectedPatient.name || "") };
 
             onSave();
             onClose();
+            setReceiptFor(patientRef);
+            setReceiptSheet({ kind: "card", receipt, fresh: true });
 
             // The receipt, if the clinic wants it printed as the money is taken. After onClose so
             // the modal is gone before the print dialog covers the screen.
             const receiptSettings = await loadReceiptSettings();
             if (receiptSettings.autoPrintAfterPayment) {
-                void printPaymentReceipt(String(selectedPatient.id), paymentId, {
-                    fallbackName: selectedPatient.name,
+                void printPaymentReceipt(patientRef.id, paymentId, {
+                    fallbackName: patientRef.name,
                     language,
                     orthoOn: hasFeature(clinic, "orthoPlans"),
                 }).then((r) => {
@@ -242,7 +305,19 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
         }
     };
 
-    if (!isOpen) return null;
+    const receiptCard = receiptFor ? (
+        <ReceiptSheet
+            state={receiptSheet}
+            onClose={() => { setReceiptSheet(null); setReceiptFor(null); }}
+            patientId={receiptFor.id}
+            patientName={receiptFor.name}
+            ar={language === 'ar'}
+            currencyLabel={t.currency}
+            orthoOn={hasFeature(clinic, "orthoPlans")}
+        />
+    ) : null;
+
+    if (!isOpen) return receiptCard;
 
     return (
         <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" dir={isRTL ? "rtl" : "ltr"}>
@@ -361,7 +436,8 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
                                                         <button 
                                                             key={proc.id} 
                                                             onClick={() => handleSelectProcedure(proc)}
-                                                            className={`w-full text-start p-4 rounded-2xl border-2 transition-all ${selectedProcedure?.id === proc.id ? 'bg-orange-50 border-orange-500 shadow-md' : 'bg-surface border-slate-100 hover:border-orange-200'}`}
+                                                            aria-pressed={ticked.includes(proc.id)}
+                                                            className={`w-full text-start p-4 rounded-2xl border-2 transition-all ${ticked.includes(proc.id) ? 'bg-orange-50 border-orange-500 shadow-md' : 'bg-surface border-slate-100 hover:border-orange-200'}`}
                                                         >
                                                             <div className="flex justify-between items-start mb-2">
                                                                 <span className="font-bold text-sm text-ink line-clamp-2">{proc.description}</span>
@@ -384,9 +460,9 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
                                                 
                                                 <div className="mb-6 pb-4 border-b border-slate-100">
                                                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{t.payingToward}</p>
-                                                    <p className="font-bold text-ink text-sm">{selectedProcedure.id === 'general_payment' && language === 'ar' ? GENERAL_PAYMENT.descriptionAr : selectedProcedure.description}</p>
+                                                    <p className="font-bold text-ink text-sm">{selectedProcedure.id === 'general_payment' ? (language === 'ar' ? GENERAL_PAYMENT.descriptionAr : GENERAL_PAYMENT.description) : ticked.length > 1 ? (language === 'ar' ? `${ticked.length} خدمات — الإجمالي ${tickedTotal} ${t.currency}` : `${ticked.length} services — ${tickedTotal} ${t.currency} in all`) : selectedProcedure.description}</p>
                                                     
-                                                    {selectedProcedure.id !== 'general_payment' && (
+                                                    {selectedProcedure.id !== 'general_payment' && ticked.length === 1 && (
                                                         <div className="flex gap-4 mt-3">
                                                             <div>
                                                                 <p className="text-[9px] font-black text-slate-400 uppercase">{t.totalCost}</p>
@@ -412,9 +488,10 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
                                                             className={`w-full bg-surface-subtle border rounded-xl py-4 ps-14 pe-4 text-2xl font-black outline-none focus:ring-4 transition-all ${selectedProcedure.id === 'general_payment' ? 'focus:border-emerald-500 focus:ring-emerald-500/10 text-emerald-600 border-line' : 'focus:border-orange-500 focus:ring-orange-500/10 text-orange-600 border-line'}`}
                                                         />
                                                     </div>
-                                                    {selectedProcedure.id !== 'general_payment' && Number(payAmount) > selectedProcedure.remaining && (
-                                                        <p className="text-xs font-bold text-red-500 mt-2 flex items-center gap-1"><AlertCircle size={14}/> {t.cannotExceed} {selectedProcedure.remaining} {t.currency}</p>
+                                                    {selectedProcedure.id !== 'general_payment' && Number(payAmount) > tickedTotal && (
+                                                        <p className="text-xs font-bold text-amber-700 mt-2 flex items-center gap-1"><AlertCircle size={14}/> {language === 'ar' ? `الزيادة عن ${tickedTotal} ${t.currency} هتتسجّل دفعة تحت الحساب` : `Anything over ${tickedTotal} ${t.currency} is kept on account`}</p>
                                                     )}
+                                                    <SplitPreview ar={language === 'ar'} currencyLabel={t.currency} services={payServices} ticked={ticked} amount={Number(payAmount) || 0} />
                                                 </div>
                                             </div>
                                         ) : (
@@ -434,7 +511,7 @@ export default function QuickPaymentModal({ isOpen, onClose, onSave, patients, p
                 <div className="p-6 border-t border-slate-100 bg-white shrink-0">
                     <button 
                         onClick={handleConfirmPayment}
-                        disabled={loading || !selectedProcedure || !payAmount || Number(payAmount) <= 0 || (selectedProcedure.id !== 'general_payment' && Number(payAmount) > selectedProcedure?.remaining)}
+                        disabled={loading || !selectedProcedure || !payAmount || Number(payAmount) <= 0}
                         className={`w-full text-white py-4 rounded-2xl font-black text-lg flex items-center justify-center gap-2 active:scale-95 transition-all shadow-lg disabled:opacity-40 disabled:active:scale-100 ${selectedProcedure?.id === 'general_payment' ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20' : 'bg-slate-900 hover:bg-slate-800 shadow-slate-900/20'}`}
                     >
                         {loading ? <Loader2 className="animate-spin" /> : <Check size={20} />}

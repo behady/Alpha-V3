@@ -619,8 +619,9 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
 {
   const onDisk = readFileSync(CATALOG_TARGET_PATH, "utf8");
   eq(
-    onDisk,
-    expectedCatalogModule(),
+    // Line endings differ between a Windows and a Linux checkout; the content is what must match.
+    onDisk.replace(/\r\n/g, "\n"),
+    expectedCatalogModule().replace(/\r\n/g, "\n"),
     "functions/notificationCatalog.js is not the current output of src/lib/notificationCatalog.ts — run: npm run gen:notify-catalog"
   );
   ok(/DO NOT EDIT/.test(onDisk), "the generated copy lost its do-not-edit header, which is the only thing stopping hand edits");

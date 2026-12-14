@@ -432,6 +432,9 @@ exports.appointmentNotices = require("./appointmentNotices").appointmentNotices;
 // Queues Meta ad-conversion events (booked / confirmed / visited); inert unless a clinic turns
 // metaCapi on. The web cron does the sending — see metaConversions.js.
 exports.onAppointmentConversion = require("./metaConversions").onAppointmentConversion;
+// History, part 2: one trigger per watched path (historyWatchCore.js WATCH_TABLE), deployed as
+// historyWatch-<key>. Records what people save straight from the browser or the phone app.
+exports.historyWatch = require("./historyWatch").historyWatch;
 
 const { handleMetaWebhook, retryPendingLeadEvents } = require("./metaLeads");
 

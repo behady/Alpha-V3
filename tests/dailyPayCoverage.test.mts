@@ -23,6 +23,7 @@ const CANNOT_MOVE_A_SHARE: Record<string, string> = {
   "src/lib/server/ledgerAuditWrite.ts": "writes the audit collection, not the ledger",
   "src/lib/server/ledgerSync.ts": "re-spreads a treatment's lab fee and paid total; only called from routes that audit that treatment, and its dentist is re-worked whole",
   // Named "ledger" only to READ it; the write calls the scan saw are on other collections or Sets/Maps.
+  "src/app/api/finance/receipts/route.ts": "reads ledger to sum a printed receipt; writes printed_receipts only",
   "src/app/api/admin/find-misplaced-records/route.ts": "reads ledger to report misplaced rows; writes nothing",
   "src/app/api/whatsapp/send-patient-message/route.ts": "reads ledger for a receipt; writes whatsapp_logs",
   "src/lib/automation/briefing/data.ts": "reads ledger for the owner's briefing",

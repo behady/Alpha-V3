@@ -24,6 +24,11 @@ type ServiceRow = StatementRow & { description?: string };
 const control =
   "bg-surface-subtle border border-line rounded-xl px-3 py-2.5 text-sm font-bold text-slate-700 outline-none focus:border-accent-soft min-w-0";
 
+// Phone browsers give a date box a fixed natural width that ignores flex shrinking, so two of them
+// side by side spill out of the card. A two-column grid plus w-full / appearance-none keeps each one
+// inside its half, and a fixed height stops an empty date box from collapsing.
+const dateControl = `${control} block w-full h-11 appearance-none text-start`;
+
 export default function StatementFilterBar({
   services,
   filter,
@@ -56,8 +61,8 @@ export default function StatementFilterBar({
 
   return (
     <div className="bg-surface rounded-2xl border border-gray-200 shadow-sm p-3 space-y-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 flex-1 min-w-[130px]">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex flex-col gap-1 min-w-0">
           <span className="text-[11px] font-black text-ink-muted flex items-center gap-1">
             <CalendarRange size={13} /> {isAr ? "من تاريخ" : "From"}
           </span>
@@ -66,24 +71,27 @@ export default function StatementFilterBar({
             value={filter.from}
             max={filter.to || undefined}
             onChange={(e) => onChange({ ...filter, from: e.target.value })}
-            className={control}
+            className={dateControl}
           />
         </label>
-        <label className="flex flex-col gap-1 flex-1 min-w-[130px]">
+        <label className="flex flex-col gap-1 min-w-0">
           <span className="text-[11px] font-black text-ink-muted">{isAr ? "إلى تاريخ" : "To"}</span>
           <input
             type="date"
             value={filter.to}
             min={filter.from || undefined}
             onChange={(e) => onChange({ ...filter, to: e.target.value })}
-            className={control}
+            className={dateControl}
           />
         </label>
+      </div>
+
+      <div className="flex items-stretch gap-2">
         <button
           type="button"
           onClick={() => setListOpen((o) => !o)}
           aria-expanded={listOpen}
-          className={`${control} flex-1 min-w-[160px] flex items-center justify-between gap-2 cursor-pointer ${filter.picked ? "border-ink text-ink" : ""}`}
+          className={`${control} h-11 flex-1 flex items-center justify-between gap-2 cursor-pointer ${filter.picked ? "border-ink text-ink" : ""}`}
         >
           <span className="truncate">{servicesLabel}</span>
           <ChevronDown size={16} className={`shrink-0 transition-transform ${listOpen ? "rotate-180" : ""}`} />
@@ -95,7 +103,7 @@ export default function StatementFilterBar({
               onChange({ from: "", to: "", picked: null });
               setListOpen(false);
             }}
-            className="px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 border border-line hover:bg-surface-muted flex items-center gap-1"
+            className="shrink-0 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 border border-line hover:bg-surface-muted flex items-center gap-1"
           >
             <X size={15} /> {isAr ? "عرض الكل" : "Show all"}
           </button>

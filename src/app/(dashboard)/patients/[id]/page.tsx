@@ -14,7 +14,7 @@ import {
   ChevronDown, MessageCircle, AlertCircle, Wallet, LayoutDashboard, Users, History, CreditCard,
   PhoneForwarded, CheckCircle2, UserX, Globe, MessageCircleOff, MessageSquare, MessageSquareOff, ScrollText,
   BellPlus, Star, Printer, Pill, Check, Calendar, Camera, UploadCloud, FilePlus, Eye, Download, StickyNote, ClipboardList, ShieldCheck, MoreHorizontal, Plus,
-  ChevronLeft, ChevronRight, FlaskConical, Megaphone, CalendarClock
+  ChevronLeft, ChevronRight, FlaskConical, Megaphone, CalendarClock, Receipt
 } from "lucide-react";
 import { auth, db, storage } from "@/lib/firebase";
 import { doc, onSnapshot, updateDoc, deleteDoc, collection, query, where, limit, orderBy, addDoc, serverTimestamp, deleteField } from "firebase/firestore";
@@ -41,6 +41,7 @@ import { readInsurance, writeInsurance, type PatientInsuranceEntry } from "@/lib
 import { phoneIndexFields } from "@/lib/patientPhone";
 import PatientInsuranceTab from "@/components/insurance/PatientInsuranceTab";
 import PatientLabTab from "@/components/lab/PatientLabTab";
+import PatientReceiptsTab from "@/components/finance/PatientReceiptsTab";
 import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
 import { hasFeature } from "@/lib/subscriptions";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
@@ -249,11 +250,13 @@ export default function PatientProfile() {
   const canViewLab = !!clinic && isAnyUnlocked(clinic, "lab") && (isAdmin || !!user?.permissions?.includes("access.lab"));
 
   // Start empty so we don't flash the wrong tab during auth load
-  const [activeTab, setActiveTab] = useState<"overview" | "clinical" | "plan" | "finance" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes" | "">("");
+  const [activeTab, setActiveTab] = useState<"overview" | "clinical" | "plan" | "finance" | "receipts" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes" | "">("");
   // A hidden tab stays hidden: the overview's "full ledger" button and a ?tab=finance link used
   // to land on it anyway. Adjusted during render, not in an effect.
   if ((!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance")) setActiveTab(canViewClinical ? "clinical" : "overview");
   if (!moneyOk && activeTab === "ortho") setActiveTab(canViewClinical ? "clinical" : "overview");
+  // The Receipts tab is money too: it shows wherever the Finance tab does.
+  if (!moneyOk && activeTab === "receipts") setActiveTab(canViewClinical ? "clinical" : "overview");
   /**
    * Ortho instalment cases (money): the clinic's switch is on and this person may see patient money
    * (moneyOk, the same check as the Finance tab). Chair mode too, for a dentist with "See patient
@@ -323,6 +326,7 @@ export default function PatientProfile() {
   const visibleTabsKey = [
     canViewClinical ? "clinical,plan" : "",
     moneyOk ? "finance" : "",
+    moneyOk ? "receipts" : "",
     canViewOrthoMoney ? "ortho" : "",
     clinic && isAnyUnlocked(clinic, "insurance") && !chair ? "insurance" : "",
     canViewLab ? "lab" : "",
@@ -408,7 +412,7 @@ export default function PatientProfile() {
           if (
               tabParam === "finance" || tabParam === "clinical" || tabParam === "overview" ||
               tabParam === "timeline" || tabParam === "xrays" || tabParam === "prescriptions" ||
-              tabParam === "notes" || tabParam === "plan" ||
+              tabParam === "notes" || tabParam === "plan" || tabParam === "receipts" ||
               // The Insurance tab locks itself when the add-on is off, and chair mode moves off it.
               tabParam === "insurance" || tabParam === "lab" || tabParam === "ortho"
           ) {
@@ -1066,10 +1070,11 @@ export default function PatientProfile() {
   ];
   const avatarGradient = avatarPalette[(patient.name || "").length % avatarPalette.length];
 
-  const tabs: Array<{ id: "clinical" | "overview" | "plan" | "finance" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes"; label: string; icon: any; show: boolean }> = [
+  const tabs: Array<{ id: "clinical" | "overview" | "plan" | "finance" | "receipts" | "ortho" | "insurance" | "lab" | "timeline" | "xrays" | "prescriptions" | "notes"; label: string; icon: any; show: boolean }> = [
     { id: "clinical", label: language === "ar" ? "السجل السريري" : "Clinical", icon: Activity, show: !!canViewClinical },
     { id: "plan", label: language === "ar" ? "خطة العلاج" : "Treatment Plan", icon: ClipboardList, show: !!canViewClinical },
     { id: "finance", label: language === "ar" ? "المالية" : "Finance", icon: Wallet, show: moneyOk },
+    { id: "receipts", label: language === "ar" ? "الإيصالات" : "Receipts", icon: Receipt, show: moneyOk },
     { id: "ortho", label: language === "ar" ? "تقويم" : "Ortho", icon: CalendarClock, show: canViewOrthoMoney },
     // Only a clinic with the insurance add-on has approvals to show; others never see the tab.
     { id: "insurance", label: language === "ar" ? "التأمين" : "Insurance", icon: ShieldCheck, show: !!clinic && isAnyUnlocked(clinic, "insurance") && !chair },
@@ -1973,6 +1978,13 @@ export default function PatientProfile() {
                   showOrtho={canViewOrthoMoney}
                   onOpenOrtho={canViewOrthoMoney ? () => selectTab("ortho") : undefined}
                 />
+            </div>
+          )}
+
+          {/* --- RECEIPTS TAB (every receipt printed for this patient) --- */}
+          {activeTab === "receipts" && moneyOk && (
+            <div className="animate-in fade-in duration-300 mt-6">
+                <PatientReceiptsTab patientId={id} patientName={patient.name || ""} />
             </div>
           )}
 

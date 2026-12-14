@@ -327,3 +327,49 @@ Add `test:bot-switch` (unit job) and `test:bot-switch-route` (emulator job) to `
 ### Task 4: CI
 
 Add `test:recall-list` (unit job) and `test:recalls-route` (emulator job) to package.json and `.github/workflows/ci.yml`.
+
+---
+
+## Part 4 — Lab steps on the server
+
+**Goal:** every lab-case write the Desk app (and later the Dentist app) needs goes through one website route, with the same rules the website's Lab screens follow today. The website keeps its own browser writes for now — **nothing changes for clinics**; the route has no website caller yet.
+
+**Rulings (Fable, 2026-12-11; owner said "fewer questions, keep going" 2026-12-10):**
+- One route `POST /api/lab/cases` `{ clinicId, action, … }`, actions:
+  - `create` — Send a case (same fields and code minting as `createLabCase`, incl. W9 `requested` orders and remakes are separate).
+  - `advance` — `{ caseId, next, note?, date? }`; refused unless `next` is in `nextStatuses(current.status, needsTryIn)`; stamps `sentAt` / `receivedAt` / `fittedAt` exactly as `advanceLabCase`; appends an event; in a transaction.
+  - `update` — `{ caseId, patch, cleared? }` details edit (lab, price, due date, shade, notes…), same field handling as `updateLabCase`; status is never changed here.
+  - `ask_change` / `decide_change` — same as `askLabChange` / `decideLabChange` (transactions, `NOT_AT_LAB` / `NOT_PENDING` → 409).
+  - `photo` — `{ caseId, kind: "shade" | "slip", path, url }`: the app uploads to Storage first (clinic folder, existing storage rules — no storage rules change); the route checks `path` is this clinic's lab folder for this case (`labShadePhotoPath` / new `labSlipPhotoPath` prefix) and sets `shadePhoto` / new `slipPhoto` (`{path,url,at,byName}`).
+  - `remake` — same as `createRemake` (new code `-R2`…, pointer back, original untouched).
+- **Permission:** `access.lab` (same as the rules for `lab_cases` today), clinicId required, branch checked with `assertBranchAllowed` on create.
+- **Dentists (role Dentist) — W9 split enforced on the server:** `create` only as `requested` with the clinical fields (lab / lab name / price / due date / sentVia dropped); `update` cannot touch `agreedPrice`, `labId`, `labName`, `dueDate`; while the case is at the lab they use `ask_change` instead of `update` (409 `AT_LAB_ASK_CHANGE`). `decide_change` is desk-only (not Dentist).
+- `agreedPrice` (lab fee) is never returned to a Dentist by this route (responses carry ids/codes only).
+- Shared logic: move the pure parts (payload building, event/date stamping, transition check, dentist field filter) into `src/lib/labCaseRules.ts` so the browser writer and the server writer use the same code; `labCaseWrite.ts` keeps its exported functions and behaviour byte-for-byte (its tests stay green).
+- Alerts: the route raises nothing itself; the apps call `/api/notifications/raise` after a write exactly as the website does today.
+- Delete and lab payments are NOT in Part 4 (desk app does not delete cases; payments are money writes for a later part).
+
+**Global constraints:** as Parts 1–3 (new worktree from origin/main, all CI suites, no `undefined` in writes, `localYmd()` / clinic-zone days never `toISOString().slice(0,10)`, CRLF, bilingual error text keyed by `code`, made-up names in tests).
+
+**Review Focus:**
+1. A move the case can't make (e.g. `fitted` straight from `at_lab` when try-in is needed, or anything from `cancelled`) → 409, nothing written.
+2. Two "Back at clinic" taps at once → one event each is fine, but `receivedAt` keeps the first day (transaction).
+3. A Dentist account posting `agreedPrice` / `labId` on create or update → those fields are not written.
+4. A `photo` path outside `clinics/{thisClinic}/…/{caseId}` → 400, nothing written.
+5. The website Lab page behaves exactly as before (labCaseWrite exports unchanged; `npm run test:lab` green).
+
+### Task 1: Shared rules + server writer
+
+**Files:** create `src/lib/labCaseRules.ts` (pure), `src/lib/server/labCaseServer.ts` (admin SDK writer); modify `src/lib/labCaseWrite.ts` to use the shared rules without changing behaviour; modify `src/lib/storagePaths.ts` (+ `labSlipPhotoPath`) and `src/lib/labCases.ts` (`slipPhoto?: LabShadePhoto` on the type + reader); unit tests `tests/labCaseRules.test.mts` (`npm run test:lab-rules`).
+
+**Tests:** transitions allowed/refused per Review Focus 1; date stamping keeps first dates; dentist filter strips the four fields; payload has no `undefined`; `agreedPrice: 0` survives; slip path prefix check accepts the right path and refuses another clinic / another case; existing `npm run test:lab` still green.
+
+**Commit:** `Lab: one set of case rules for the browser and the server`
+
+### Task 2: Route + emulator tests + CI
+
+**Files:** create `src/app/api/lab/cases/route.ts`; tests `tests/labCasesRoute.test.mts` (emulator, pattern of `tests/recallsRoute.test.mts`, `npm run test:lab-cases-route`); register the route wherever CI requires (`tests/permissions.test.mts` lists; MCP policy unaffected since `lab_cases` stays member-writable); add both scripts to package.json + ci.yml.
+
+**Tests:** each action happy path; 403 without `access.lab`; other clinic → 403/404; Review Focus 1–4; remake code `-R2`; code minting increments per branch code; Dentist restrictions.
+
+**Commit:** `Lab: server route for every desk lab action`

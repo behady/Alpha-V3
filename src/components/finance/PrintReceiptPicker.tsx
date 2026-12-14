@@ -1,28 +1,40 @@
 "use client";
 
 /**
- * «طباعة إيصال» on a patient's Finance tab: tick the payments, print one receipt for them.
+ * «طباعة إيصال»: tick the receipts, print ONE receipt for them (owner, Dec 2026).
  *
- * One ticked prints the same receipt as the small printer icon on that payment's row; two or more
- * print one combined receipt (the parent decides which). Opens with today's payments ticked, or the
- * newest one when nothing was paid today.
+ * Each row is one receipt: one payment, or one payment split over several services (lib/receiptPick
+ * `receiptList`), so a split payment is one tick. One ticked prints that receipt under its own
+ * number; two or more print ONE combined receipt with its own NEW number, minted by the server.
+ * The date can be changed (default today); the amount is never typed: it is the sum of what is
+ * ticked, and the server sums it again from the ledger. A receipt already printed before can be
+ * ticked again: a warning names the earlier receipt number(s).
  *
- * Portalled to the body at z-[300], like BranchPickModal: a bottom sheet on a phone, a centred
- * card from sm up. Escape and the backdrop close it; Tab stays inside it while it is open.
+ * Opens with today's receipts ticked, or the newest one when nothing was paid today. Used by the
+ * patient's Finance tab and the booking pop-up's money tab.
+ *
+ * Portalled to the body at z-[300]: above the booking pop-up (z-[200]). A bottom sheet on a phone,
+ * a centred card from sm up. Escape and the backdrop close it; Tab stays inside it while open.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, Printer, Receipt, X } from "lucide-react";
+import { AlertTriangle, Loader2, Printer, Receipt, X } from "lucide-react";
+import { PaymentPrintedChip } from "@/components/finance/PrintedMarks";
 
 export type PrintReceiptChoice = {
+  /** The receipt's key: any of its rows' id (the first). */
   id: string;
+  /** Every ledger row on this receipt (the parts of a split payment). */
+  paymentIds: string[];
   date: string;
   description: string;
-  /** Already in the screen's words (the Finance tab's method helper). */
+  /** Already in the screen's words. */
   methodLabel: string;
   amount: number;
   receiptNumber?: string | null;
+  /** The saved receipts this one is already printed on. */
+  printedNumbers: string[];
 };
 
 export default function PrintReceiptPicker({
@@ -30,6 +42,7 @@ export default function PrintReceiptPicker({
   currencyLabel,
   choices,
   initiallyTicked,
+  today,
   onPrint,
   onClose,
 }: {
@@ -38,12 +51,15 @@ export default function PrintReceiptPicker({
   /** Newest first. */
   choices: PrintReceiptChoice[];
   initiallyTicked: string[];
-  /** Resolves once the print has been handed off; the pop-up then closes. */
-  onPrint: (ids: string[]) => Promise<void>;
+  /** YYYY-MM-DD: the date field's default. */
+  today: string;
+  /** Resolves true once printed; the pop-up then closes. False keeps it open (the parent said why). */
+  onPrint: (ticked: PrintReceiptChoice[], date: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [mounted, setMounted] = useState(false);
   const [ticked, setTicked] = useState<string[]>(initiallyTicked);
+  const [date, setDate] = useState(today);
   const [busy, setBusy] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -51,16 +67,18 @@ export default function PrintReceiptPicker({
 
   const txt = {
     title: ar ? "طباعة إيصال" : "Print receipt",
-    hint: ar ? "اختر الدفعات التي تريدها في الإيصال" : "Tick the payments to include",
+    hint: ar ? "اختر الدفعات التي تريدها في إيصال واحد" : "Tick the payments to put on one receipt",
     selectAll: ar ? "تحديد الكل" : "Select all",
+    date: ar ? "تاريخ الإيصال" : "Receipt date",
     total: ar ? "الإجمالي" : "Total",
+    newNumber: ar ? "سيأخذ الإيصال رقمًا جديدًا" : "The receipt gets a new number",
+    ownNumber: ar ? "بنفس رقم الدفعة" : "Under the payment's own number",
+    printedBefore: ar ? "تنبيه: طُبع من قبل في إيصال" : "Note: already printed on receipt",
     print: ar ? "طباعة" : "Print",
     cancel: ar ? "إلغاء" : "Cancel",
     close: ar ? "إغلاق" : "Close",
   };
 
-  // Escape closes (capture phase, so a page-level Escape listener does not act on it too); Tab and
-  // Shift+Tab go round the pop-up's own controls instead of escaping to the page behind it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -89,31 +107,33 @@ export default function PrintReceiptPicker({
     return () => document.removeEventListener("keydown", onKey, true);
   }, [busy, onClose]);
 
-  // Focus moves into the pop-up when it opens and back to where it was when it closes.
   useEffect(() => {
     if (!mounted) return;
     const before = document.activeElement as HTMLElement | null;
-    panelRef.current?.querySelector<HTMLElement>("input, button")?.focus();
+    panelRef.current?.querySelector<HTMLElement>("input[type=checkbox], button")?.focus();
     return () => before?.focus?.();
   }, [mounted]);
 
   const fmt = (n: number) => (Number(n) || 0).toLocaleString(ar ? "ar-EG" : "en-US", { maximumFractionDigits: 2 });
-  const total = useMemo(
-    () => Math.round(choices.filter((c) => ticked.includes(c.id)).reduce((s, c) => s + (Number(c.amount) || 0), 0) * 100) / 100,
-    [choices, ticked],
-  );
+  const chosen = useMemo(() => choices.filter((c) => ticked.includes(c.id)), [choices, ticked]);
+  const total = useMemo(() => Math.round(chosen.reduce((s, c) => s + (Number(c.amount) || 0), 0) * 100) / 100, [chosen]);
+  const earlier = useMemo(() => {
+    const out: string[] = [];
+    for (const c of chosen) for (const n of c.printedNumbers) if (!out.includes(n)) out.push(n);
+    return out;
+  }, [chosen]);
   const allTicked = choices.length > 0 && choices.every((c) => ticked.includes(c.id));
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date);
 
   const toggle = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   const toggleAll = () => setTicked(allTicked ? [] : choices.map((c) => c.id));
 
   const print = async () => {
-    if (busy || ticked.length === 0) return;
+    if (busy || chosen.length === 0 || !dateOk) return;
     setBusy(true);
     try {
-      // Newest first, as listed.
-      await onPrint(choices.filter((c) => ticked.includes(c.id)).map((c) => c.id));
-      onClose();
+      const done = await onPrint(chosen, date);
+      if (done) onClose();
     } finally {
       setBusy(false);
     }
@@ -171,11 +191,16 @@ export default function PrintReceiptPicker({
                   <input type="checkbox" checked={on} onChange={() => toggle(c.id)} className="size-5 shrink-0 accent-[var(--color-ink-slab)]" />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-ink-muted">
-                      <span className="tabular-nums">{c.date}</span>
+                      <span className="tabular-nums" dir="ltr">{c.date}</span>
                       {c.methodLabel && <span>{c.methodLabel}</span>}
-                      {c.receiptNumber && <span className="tabular-nums" dir="ltr">#{c.receiptNumber}</span>}
+                      {c.receiptNumber && <span className="font-mono tabular-nums" dir="ltr">#{c.receiptNumber}</span>}
                     </span>
                     <span className="mt-0.5 block break-words text-sm font-bold leading-snug text-ink">{c.description || "—"}</span>
+                    {c.printedNumbers.length > 0 && (
+                      <span className="mt-1 block">
+                        <PaymentPrintedChip numbers={c.printedNumbers} ar={ar} />
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 text-end">
                     <span className="block text-sm font-black tabular-nums text-ink">{fmt(c.amount)}</span>
@@ -187,22 +212,48 @@ export default function PrintReceiptPicker({
           })}
         </ul>
 
-        <div className="shrink-0 border-t border-line bg-surface-muted/60 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="mb-3 flex items-baseline justify-between gap-3">
-            <span className="text-xs font-bold text-ink-muted">{txt.total}</span>
-            <span className="text-lg font-black tabular-nums text-ink">
-              {fmt(total)} <span className="text-xs font-bold text-ink-muted">{currencyLabel}</span>
+        <div className="shrink-0 space-y-3 border-t border-line bg-surface-muted/60 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {earlier.length > 0 && (
+            <p role="status" className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-bold leading-relaxed text-ink-body">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0 text-ink-muted" aria-hidden />
+              <span>
+                {txt.printedBefore}{" "}
+                <span className="font-mono tabular-nums" dir="ltr">
+                  {earlier.join(ar ? " ، " : ", ")}
+                </span>
+              </span>
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-xs font-bold text-ink-muted">
+              {txt.date}
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="min-h-10 rounded-lg border border-line bg-surface px-2 text-sm font-bold text-ink tabular-nums"
+                dir="ltr"
+              />
+            </label>
+            <span className="text-end">
+              <span className="block text-xs font-bold text-ink-muted">{txt.total}</span>
+              <span className="text-lg font-black tabular-nums text-ink">
+                {fmt(total)} <span className="text-xs font-bold text-ink-muted">{currencyLabel}</span>
+              </span>
             </span>
           </div>
+          {chosen.length > 0 && (
+            <p className="text-[11px] font-semibold text-ink-muted">{chosen.length >= 2 ? txt.newNumber : txt.ownNumber}</p>
+          )}
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => void print()}
-              disabled={busy || ticked.length === 0}
+              disabled={busy || chosen.length === 0 || !dateOk}
               className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-black text-ink-on-accent transition hover:bg-accent-strong disabled:opacity-40"
             >
               {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Printer size={16} aria-hidden />}
-              {txt.print} ({fmt(ticked.length)})
+              {txt.print} ({fmt(chosen.length)})
             </button>
             <button
               type="button"
