@@ -29,7 +29,7 @@ export default function LeadGradingSwitch({ className = "" }: { className?: stri
     () =>
       onSnapshot(
         getClinicDoc("settings", "lead_grading"),
-        (snap) => setEnabled(((snap.data() as { enabled?: boolean } | undefined) || {}).enabled !== false),
+        (snap) => setEnabled(((snap.data() as { enabled?: boolean } | undefined) || {}).enabled === true),
         () => setEnabled(null)
       ),
     []
