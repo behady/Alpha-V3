@@ -47,6 +47,7 @@ import { buildStockAnswer } from "../src/lib/sara/stockAnswer";
 import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockVariant } from "../src/lib/stock/types";
 import { buildPriceAnswer, nameMatches } from "../src/lib/sara/priceAnswer";
 import { clearWinner, rankTreatments } from "../src/lib/sara/treatmentSearch";
+import { screenPatientId, setScreenPatient } from "../src/lib/screenPatient";
 import { buildStaffOwedAnswer, matchStaff, owedWho, staffOwedDigest, type OwedStaff } from "../src/lib/sara/staffOwedAnswer";
 import { buildSettlement } from "../src/lib/staffSettlementView";
 import { owedBefore, settledInPeriod, settleEarnings, unpaidBefore, type StaffSettlement } from "../src/lib/staffSettlement";
@@ -610,6 +611,12 @@ ok(!buildPriceAnswer({ services: VIP_SERVICES, lists: VIP_LISTS, payers: [], ser
 const older = buildPriceAnswer({ services: VIP_SERVICES, lists: [VIP_LISTS[0], { ...VIP_LISTS[1], ownMenuOnly: undefined }], payers: [], service: "املجم", company: "vip" });
 ok(older.matches[0].companyPrice === 500 && older.matches[0].sameAsStandard === true, "an older-kind list with no own price charges the standard price, and says so");
 // 2026-12-15: by meaning, not exact words — the owner: "she needs the treatment name exactly".
+// 2026-12-15: the open patient file is the patient meant when no name is given.
+eq(screenPatientId("/patients/AbC123xyz"), "AbC123xyz", "a patient's page names its patient");
+eq(screenPatientId("/patients/AbC123xyz/diagnosis"), "AbC123xyz", "…and so do its sub-pages");
+eq(screenPatientId("/patients"), "", "the patients list is no one");
+setScreenPatient("Pop1"); eq(screenPatientId("/dashboard"), "Pop1", "an open chair pop-up names its patient"); setScreenPatient("");
+eq(screenPatientId("/dashboard"), "", "closed pop-up: no one");
 const MEANING = [
   { id: "m1", name: "حشو كومبوزيت", price: 800 }, { id: "m2", name: "حشو أملجم", price: 500 }, { id: "m3", name: "طربوش زركونيا", price: 5000 },
   { id: "m4", name: "طربوش بورسلين", price: 3000 }, { id: "m5", name: "تنظيف وتلميع", price: 600 }, { id: "m6", name: "Root Canal Treatment", price: 2000 },

@@ -1,5 +1,6 @@
 "use client";
 
+import { screenPatientId } from "@/lib/screenPatient";
 import React, { Suspense, useState, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { X, Send, Loader2, Trash2, Zap, GraduationCap, Sparkles, MessageCircle, LifeBuoy, Bug, Lightbulb, Camera, ImagePlus, FileText, PlayCircle } from "lucide-react";
@@ -520,6 +521,8 @@ export default function AiChatWidget() {
           // does not have — the model calls it, the server answers "Opened Khaled's 4 PM",
           // and nothing appears.
           client: "web-widget",
+          // The patient whose file is open, so "I did a crown" needs no name.
+          ...(screenPatientId(pathname) ? { screenPatientId: screenPatientId(pathname) } : {}),
           // The person said yes to the deeper search card. The server checks the role itself.
           ...(opts?.deep ? { deepSearch: true } : {}),
           // Which hat the assistant wears this turn — normal chat, patient trainer, or support
