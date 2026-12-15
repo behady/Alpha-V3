@@ -1077,11 +1077,11 @@ export async function POST(req: Request) {
       {
         name: "treatment_price",
         description:
-          "What a treatment costs on the clinic's price lists: the standard list, every named list the clinic made (e.g. VIP) and each company's (insurer's) list. Each answer also lists every price list's name. ALWAYS use this for 'how much is X', 'the price of X on the VIP list', 'the price of X on the AXA list', 'what is on the VIP list' / 'VIP prices', 'what does the patient pay and what does the company pay for X' — never db_read on services, and never say a list does not exist without calling this. Give `company` when a company OR a price list was named; to read a whole list give the list as `company` and leave `service` empty.",
+          "What a treatment costs on the clinic's price lists: the standard list, every named list the clinic made (e.g. VIP) and each company's (insurer's) list. Each answer also lists every price list's name. ALWAYS use this for 'how much is X', 'the price of X on the VIP list', 'the price of X on the AXA list', 'what is on the VIP list' / 'VIP prices', 'what does the patient pay and what does the company pay for X' — never db_read on services, and never say a list does not exist without calling this. Give `company` when a company OR a price list was named; to read a whole list give the list as `company` and leave `service` empty. Think about which treatment the person MEANS, however they said it (everyday Egyptian words, English, a typo): pass what they said plus up to three ways a price list may write it, separated by | (e.g. 'تلبيس زركون|طربوش زركونيا|zirconia crown', 'عصب|root canal|علاج جذور'). It finds the closest treatments by meaning when no name is exact; offer those, never say a treatment is not on the list without calling this.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
-            service: { type: SchemaType.STRING, description: "The treatment, as the person said it (e.g. zirconia crown, حشو). Empty for a whole list." },
+            service: { type: SchemaType.STRING, description: "The treatment as the person said it, then up to three other ways it may be written, separated by | (e.g. 'تلبيس|طربوش|crown'). Empty for a whole list." },
             company: { type: SchemaType.STRING, description: "The price list (e.g. VIP) or the insurance / contract company, when one was named." }
           }
         }

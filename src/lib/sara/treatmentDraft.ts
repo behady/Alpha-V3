@@ -1,5 +1,6 @@
 import { foldName } from "./patientFile";
 import { nameMatches } from "./priceAnswer";
+import { clearWinner, rankTreatments } from "./treatmentSearch";
 import { resolveListPrice } from "@/lib/discountMath";
 import { serviceMenuFilter } from "@/lib/serviceMenu";
 import { resolveActiveListId, type PriceList } from "@/lib/priceLists";
@@ -199,6 +200,13 @@ export function matchTreatment(
     }
     // The first spelling that finds anything wins, as with patient names.
     if (best.length > 0) break;
+  }
+  if (best.length === 0) {
+    // No name says it word for word: find what it MEANS («تلبيس زركون» → «طربوش زركونيا»).
+    const ranked = rankTreatments(services, said, 5);
+    const winner = clearWinner(ranked);
+    if (winner) return { row: winner, options: [] };
+    return { row: null, options: ranked.map((r) => r.row) };
   }
   if (best.length === 1) return { row: best[0].row, options: [] };
   return { row: null, options: best.map((b) => b.row).slice(0, 5) };

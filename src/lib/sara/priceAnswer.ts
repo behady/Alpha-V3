@@ -1,6 +1,7 @@
 import { foldName } from "./patientFile";
 import { serviceMenuFilter } from "../serviceMenu";
 import { STANDARD_LIST_ID, type PriceList } from "../priceLists";
+import { rankTreatments } from "./treatmentSearch";
 
 /**
  * What a treatment costs, on the standard list and on every other list: a company's (insurer's)
@@ -43,6 +44,8 @@ export type PriceAnswer = {
   listAsked: string;
   /** The whole list was asked for (no treatment named). */
   wholeList: boolean;
+  /** Nothing is named exactly that: these are the closest by meaning. */
+  closestOnly: boolean;
   /** How many treatments matched before the cap. */
   total: number;
   note: string;
@@ -125,12 +128,14 @@ export function buildPriceAnswer(args: {
   const onStandardMenu = serviceMenuFilter(lists, [], STANDARD_LIST_ID);
   const wholeList = !!targetId && asksForAll(args.service);
 
-  const all = args.services.filter((s) => {
-    const name = [text(s.name), text(s.nameAr)].join(" ");
-    if (!wholeList && !nameMatches(name, args.service)) return false;
-    if (offered && !offered(s as { id: string })) return false;
-    return true;
-  });
+  const onList = args.services.filter((s) => !offered || offered(s as { id: string }));
+  // Exact words first; then treatments that MEAN the same («تلبيس» = «طربوش», "cap" = crown, typos).
+  const spellings = text(args.service).split("|").map((x) => x.trim()).filter(Boolean);
+  const exact = wholeList ? onList : onList.filter((s) => spellings.some((sp) => nameMatches([text(s.name), text(s.nameAr)].join(" "), sp)));
+  const ranked = wholeList ? [] : rankTreatments(onList, args.service, 8).filter((r) => !exact.includes(r.row));
+  const close = exact.length > 0 ? ranked.filter((r) => r.score >= 0.6).map((r) => r.row) : ranked.slice(0, 5).map((r) => r.row);
+  const closestOnly = !wholeList && exact.length === 0 && close.length > 0;
+  const all = [...exact, ...close];
 
   const matches = all.slice(0, wholeList ? MAX_LINES : 12).map((s): PriceLine => {
     const prices = s.prices && typeof s.prices === "object" ? (s.prices as Record<string, unknown>) : {};
@@ -184,6 +189,7 @@ export function buildPriceAnswer(args: {
     lists: lists.map((l) => l.name),
     listAsked: targetName,
     wholeList,
+    closestOnly,
     total: all.length,
     note,
   };
@@ -205,9 +211,10 @@ export function priceDigest(a: PriceAnswer) {
     })),
     ...(a.companyFound ? {} : { companies: a.companies }),
     notes: [
+      ...(a.closestOnly ? ["No treatment is named exactly that, so these are the closest by meaning. Say they are the closest you found; if more than one could be it, ask which one they mean."] : []),
       a.matches.length === 0
         ? a.companyFound
-          ? "No treatment with that name on this price list. Say so and ask what it is called on the list."
+          ? "Nothing on this price list is named or means that. Say so, and ask how it is written on the list or what the treatment is for."
           : a.note
         : a.note,
       ...(a.total > a.matches.length ? [`Only the first ${a.matches.length} of ${a.total} are shown; say so and offer to look up a specific treatment.`] : []),

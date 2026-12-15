@@ -46,6 +46,7 @@ import { buildLeadsAnswer } from "../src/lib/sara/leadsAnswer";
 import { buildStockAnswer } from "../src/lib/sara/stockAnswer";
 import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockVariant } from "../src/lib/stock/types";
 import { buildPriceAnswer, nameMatches } from "../src/lib/sara/priceAnswer";
+import { clearWinner, rankTreatments } from "../src/lib/sara/treatmentSearch";
 import { buildStaffOwedAnswer, matchStaff, owedWho, staffOwedDigest, type OwedStaff } from "../src/lib/sara/staffOwedAnswer";
 import { buildSettlement } from "../src/lib/staffSettlementView";
 import { owedBefore, settledInPeriod, settleEarnings, unpaidBefore, type StaffSettlement } from "../src/lib/staffSettlement";
@@ -608,6 +609,24 @@ eq(plain.matches.find((m) => m.service === "حشو تجميلي")?.standard, nul
 ok(!buildPriceAnswer({ services: VIP_SERVICES, lists: VIP_LISTS, payers: [], service: "حشو", company: "gold" }).companyFound, "a list that does not exist is not invented");
 const older = buildPriceAnswer({ services: VIP_SERVICES, lists: [VIP_LISTS[0], { ...VIP_LISTS[1], ownMenuOnly: undefined }], payers: [], service: "املجم", company: "vip" });
 ok(older.matches[0].companyPrice === 500 && older.matches[0].sameAsStandard === true, "an older-kind list with no own price charges the standard price, and says so");
+// 2026-12-15: by meaning, not exact words — the owner: "she needs the treatment name exactly".
+const MEANING = [
+  { id: "m1", name: "حشو كومبوزيت", price: 800 }, { id: "m2", name: "حشو أملجم", price: 500 }, { id: "m3", name: "طربوش زركونيا", price: 5000 },
+  { id: "m4", name: "طربوش بورسلين", price: 3000 }, { id: "m5", name: "تنظيف وتلميع", price: 600 }, { id: "m6", name: "Root Canal Treatment", price: 2000 },
+  { id: "m7", name: "حشو كومبوزيت أطفال", price: 600 }, { id: "m8", name: "زراعة سنة", price: 15000 }, { id: "m9", name: "تبييض كافيكس 2 جلسات", price: 3000 },
+];
+const top = (q: string) => rankTreatments(MEANING, q).map((r) => r.row.name);
+eq(clearWinner(rankTreatments(MEANING, "تلبيس زركون"))?.name, "طربوش زركونيا", "«تلبيس زركون» means the zirconia crown");
+eq(clearWinner(rankTreatments(MEANING, "عصب"))?.name, "Root Canal Treatment", "«عصب» finds the English root canal");
+eq(clearWinner(rankTreatments(MEANING, "تنضيف جير"))?.name, "تنظيف وتلميع", "«تنضيف جير» means the cleaning");
+eq(clearWinner(rankTreatments(MEANING, "implant"))?.name, "زراعة سنة", "English finds the Arabic name");
+eq(clearWinner(rankTreatments(MEANING, "كمبوزيت"))?.name, "حشو كومبوزيت", "a misspelling finds it, and the plain one beats the children's");
+eq(clearWinner(rankTreatments(MEANING, "crown")), null, "a crown could be either: no guess");
+ok(top("crown").slice(0, 2).sort().join() === ["طربوش بورسلين", "طربوش زركونيا"].sort().join(), "…but both crowns are offered");
+ok(!top("crown").includes("زراعة سنة") && !top("تبيض").includes("حشو كومبوزيت"), "a different treatment is never offered as close");
+const capPrice = buildPriceAnswer({ services: MEANING, lists: [], payers: [], service: "cap" });
+ok(capPrice.closestOnly && capPrice.matches.length === 2, "a price question with no exact name answers with the closest treatments, flagged as closest");
+eq((buildTreatmentDraft({ patient: { id: "p", name: "Test", phone: "", fileId: "" }, services: MEANING, lists: [], patientListId: "", branchId: null, items: [{ treatment: "تلبيس زركون" }], note: "", date: "", today: "2026-12-15", doctorId: "", doctorName: "", showPrices: false, isAr: true }) as any).draft?.items[0].serviceName, "طربوش زركونيا", "the card fills in the right treatment from everyday words");
 for (const tool of ["lab_work", "insurance_approvals", "stock_status", "leads_waiting", "treatment_price"]) eq(outcomeOf({ tools: [tool], noAnswer: false, deep: false, acted: false }), "ready", `${tool} is logged as a ready answer`);
 
 // --- 17. How do I…: the card, who is shown what, and the opening buttons --------------------------
