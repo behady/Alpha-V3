@@ -25,6 +25,8 @@ import HowToCardView from "@/components/ai/HowToCardView";
 import { RECEPTIONIST_NAME } from "@/lib/receptionist";
 import AvatarFace from "@/components/appointments/AvatarFace";
 import AssistantMarkdown from "@/components/ai/AssistantMarkdown";
+import TreatmentDraftCard from "@/components/ai/TreatmentDraftCard";
+import type { TreatmentDraft } from "@/lib/sara/treatmentDraft";
 import { onSnapshot } from "firebase/firestore";
 
 /**
@@ -141,6 +143,10 @@ export default function AiChatWidget() {
   const [pendingActions, setPendingActions] = useState<Record<AssistantMode, PendingAction | null>>({
     normal: null, trainer: null, support: null,
   });
+  /** "Log my work": a card of editable boxes Sara filled. Nothing is saved until its Save. */
+  const [treatmentDrafts, setTreatmentDrafts] = useState<Record<AssistantMode, { id: string; draft: TreatmentDraft } | null>>({
+    normal: null, trainer: null, support: null,
+  });
   const [ticketDrafts, setTicketDrafts] = useState<Record<AssistantMode, TicketDraft | null>>({
     normal: null, trainer: null, support: null,
   });
@@ -150,6 +156,7 @@ export default function AiChatWidget() {
   const messages = threads[assistantMode];
   const pendingAction = pendingActions[assistantMode];
   const ticketDraft = ticketDrafts[assistantMode];
+  const treatmentDraft = treatmentDrafts[assistantMode];
   const isLoading = loadingMode !== null;
 
   const pushMessage = (mode: AssistantMode, msg: ChatMessage) =>
@@ -158,6 +165,8 @@ export default function AiChatWidget() {
     setPendingActions((prev) => ({ ...prev, [mode]: v }));
   const setDraftFor = (mode: AssistantMode, v: TicketDraft | null) =>
     setTicketDrafts((prev) => ({ ...prev, [mode]: v }));
+  const setTreatmentFor = (mode: AssistantMode, v: TreatmentDraft | null) =>
+    setTreatmentDrafts((prev) => ({ ...prev, [mode]: v ? { id: Date.now().toString(), draft: v } : null }));
 
   /**
    * An image staged in the composer, as a data-URL — an X-ray, a photo, a screenshot. Sent with
@@ -590,6 +599,11 @@ export default function AiChatWidget() {
         // A screenshot usually helps a bug and rarely helps a wish.
         setAttachScreenshot(data.ticketDraft.kind === "bug");
       }
+
+      // Work a dentist reported, as editable boxes. Nothing is saved until the card's Save.
+      if (typeof data.treatmentDraft?.patientId === "string" && Array.isArray(data.treatmentDraft.items)) {
+        setTreatmentFor(mode, data.treatmentDraft as TreatmentDraft);
+      }
     } catch (err: any) {
       const errorMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -693,6 +707,7 @@ export default function AiChatWidget() {
                 setThreads((prev) => ({ ...prev, [assistantMode]: [] }));
                 setPendingFor(assistantMode, null);
                 setDraftFor(assistantMode, null);
+                setTreatmentFor(assistantMode, null);
                 setPendingImage(null);
               }}
               title={isAr ? "مسح المحادثة" : "Clear chat"}
@@ -1002,6 +1017,26 @@ export default function AiChatWidget() {
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+            {/* Work a dentist reported. The boxes are what gets saved; only Save writes anything. */}
+            {treatmentDraft && (
+              <div className="flex justify-start">
+                <TreatmentDraftCard
+                  key={treatmentDraft.id}
+                  draft={treatmentDraft.draft}
+                  isAr={isAr}
+                  onDone={(message) => {
+                    const mode = assistantMode;
+                    pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content: message, timestamp: new Date() });
+                    setTreatmentFor(mode, null);
+                  }}
+                  onCancel={() => {
+                    const mode = assistantMode;
+                    pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content: isAr ? "تم الإلغاء. ماتسجلش حاجة." : "Cancelled. Nothing was saved.", timestamp: new Date() });
+                    setTreatmentFor(mode, null);
+                  }}
+                />
               </div>
             )}
             {loadingMode === assistantMode && (

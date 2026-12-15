@@ -14,6 +14,7 @@
 //  10. Lab, insurance, stock, leads and price answers that disagree with their own pages' rules.
 //  11. A how-to that teaches a screen the asker cannot open, or links to a film that does not exist.
 //  12. A "still owed to Dr X" that disagrees with the Team page, or reaches someone not allowed to hear it.
+//  13. A "log my work" card filled with a guessed treatment, a wrong patient, or a price the asker cannot see.
 //
 // Run with tsx: npm run test:sara
 import assert from "node:assert/strict";
@@ -50,6 +51,8 @@ import { buildSettlement } from "../src/lib/staffSettlementView";
 import { owedBefore, settledInPeriod, settleEarnings, unpaidBefore, type StaffSettlement } from "../src/lib/staffSettlement";
 import { commissionByStaff } from "../src/lib/staffCommission";
 import { rowInScope } from "../src/lib/branchAccess";
+import { buildTreatmentDraft, isToothCode, matchTreatment, pickDraftPatient, teethForSave, teethInText, treatmentKey } from "../src/lib/sara/treatmentDraft";
+import { parsePriceLists } from "../src/lib/priceLists";
 
 let checks = 0;
 function ok(condition: unknown, message: string) {
@@ -793,6 +796,88 @@ ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.t
 
   ok(staffOwedDigest(buildStaffOwedAnswer(TEAM[5], buildSettlement({ ...input, staff: { id: "s-desk", name: "Malak" }, ledger: [], settlements: [] }).totals, 0), false).notes[0].startsWith("Nothing earned"), "nothing recorded: she says so plainly");
   eq(outcomeOf({ tools: ["dentist_owed"], noAnswer: false, deep: false, acted: false }), "ready", "dentist_owed is logged as a ready answer");
+}
+
+// --- 13. "Log my work": what a dentist said, as an editable card (writes nothing) --------------------
+{
+  const SVC = [
+    { id: "s1", name: "Composite Filling", nameAr: "حشو كومبوزيت", price: 600 },
+    { id: "s2", name: "Amalgam Filling", nameAr: "حشو أملغم", price: 400 },
+    { id: "s3", name: "Scaling", nameAr: "تنظيف جير", price: 500 },
+    { id: "s4", name: "Root Canal Treatment", nameAr: "حشو عصب", price: 1500 },
+    { id: "s5", name: "Zirconia Crown", nameAr: "تاج زيركون", price: 3000, prices: { "list-axa": 2500 } },
+    { id: "s6", name: "AXA Checkup", price: 100, listId: "list-axa" },
+  ];
+  const pick = (said: string) => matchTreatment(SVC, said);
+
+  eq(treatmentKey("الحشو الكومبوزيت"), treatmentKey("حشو كومبوزيت"), "«الحشو» is «حشو»: the article never decides");
+  eq(pick("الحشو الكومبوزيت").row?.id, "s1", "Arabic with the article finds the Arabic name");
+  eq(pick("composite fillings").row?.id, "s1", "English, plural, finds the same row");
+  eq(pick("حشو كومبوزيت سنة 16").row?.id, "s1", "a tooth number inside the words is not part of the name");
+  eq(pick("تنضيف").row?.id, "s3", "«تنضيف» as spoken finds «تنظيف جير»");
+  eq(pick("تنضيف جير وتلميع").row?.id, "s3", "more words than the list's name still finds it");
+  eq(pick("علاج عصب|root canal").row?.id, "s4", "the second spelling is tried when the first finds nothing");
+  const tie = pick("حشو");
+  ok(tie.row === null && ["s1", "s2", "s4"].every((id) => tie.options.some((o) => o.id === id)), "«حشو» alone could be three treatments: none is guessed, all are offered");
+  const none = pick("veneer");
+  ok(none.row === null && none.options.length === 0, "a treatment not on the list matches nothing");
+
+  eq(teethInText("سنة ١٦ و17"), ["16", "17"], "Arabic and Latin digits, each tooth once");
+  eq(teethInText("tooth 19 and 36"), ["36"], "19 is not a tooth number; 36 is");
+  ok(isToothCode("75") && !isToothCode("59") && !isToothCode("10"), "milk teeth count, impossible numbers do not");
+  eq(teethForSave("16, 17"), { selectedTeeth: ["16", "17"], tooth: "" }, "tooth numbers go on the chart, so a per-tooth price counts them");
+  eq(teethForSave("16 و 17"), { selectedTeeth: ["16", "17"], tooth: "" }, "«16 و 17» is two teeth");
+  eq(teethForSave("١٦ و١٧"), { selectedTeeth: ["16", "17"], tooth: "" }, "«١٦ و١٧» in Arabic digits is the same two teeth");
+  eq(teethForSave("16 and 17"), { selectedTeeth: ["16", "17"], tooth: "" }, "'16 and 17' is two teeth");
+  eq(teethForSave("upper arch"), { selectedTeeth: [], tooth: "upper arch" }, "words stay a free label");
+
+  const PATIENTS = [
+    { id: "p1", name: "Mona Adel", phone: "+201000000001", fileId: "" },
+    { id: "p2", name: "Mona Samir", phone: "+201000000002", fileId: "" },
+    { id: "p3", name: "أحمد فاروق", phone: "+201000000003", fileId: "" },
+  ];
+  const several = pickDraftPatient(matchPatients(PATIENTS, "mona"), "mona");
+  ok(!several.ok && several.candidates?.length === 2, "two patients called Mona: both are returned to ask which one");
+  const nobody = pickDraftPatient(matchPatients(PATIENTS, "Karim"), "Karim");
+  ok(!nobody.ok && !nobody.candidates && nobody.error.startsWith("No patient"), "no match is said, never another patient");
+  const one = pickDraftPatient(matchPatients(PATIENTS, "احمد فاروق|Ahmed Farouk"), "احمد فاروق|Ahmed Farouk");
+  ok(one.ok && one.patient.id === "p3", "one patient: the card is for that one");
+
+  const base = {
+    patient: PATIENTS[2],
+    services: SVC,
+    lists: parsePriceLists({ lists: [{ id: "std", name: "Standard", isDefault: true }, { id: "list-axa", name: "AXA" }] }),
+    today: "2026-12-15",
+    doctorId: "s-omar",
+    doctorName: "Omar Khaled",
+    isAr: true,
+  };
+  const built = buildTreatmentDraft({
+    ...base,
+    items: [{ treatment: "حشو كومبوزيت", tooth: "16" }, { treatment: "تنضيف" }, { treatment: "Veneer 21", ongoing: true }],
+    note: "المريض مستعجل",
+    date: "2027-01-01",
+    showPrices: true,
+  });
+  ok(built.ok, "a draft is built");
+  if (built.ok) {
+    const [a, b, c] = built.draft.items;
+    eq([a.serviceId, a.serviceName, a.serviceLabel, a.tooth, a.price], ["s1", "Composite Filling", "حشو كومبوزيت", "16", 600], "matched: the list's key name is sent, the Arabic name is shown, the standard price");
+    eq(a.note, "المريض مستعجل", "the visit's note goes on the first treatment");
+    eq([b.serviceId, b.tooth, b.note], ["s3", "", ""], "no tooth said: none invented");
+    eq([c.serviceId, c.said, c.tooth, c.ongoing], ["", "Veneer 21", "21", true], "not on the list: kept as said, the tooth read from the words, still in progress");
+    eq(built.draft.date, "2026-12-15", "a day after today becomes today");
+    eq([built.draft.doctorId, built.draft.priceListId], ["s-omar", "std"], "the dentist asking, and the clinic's default list");
+  }
+  const axa = buildTreatmentDraft({ ...base, patientListId: "list-axa", items: [{ treatment: "zirconia crown" }, { treatment: "checkup" }], showPrices: true });
+  ok(axa.ok && axa.draft.items[0].price === 2500 && axa.draft.items[1].serviceId === "s6", "the patient's own list: its price, and its own treatments on the menu");
+  const std = buildTreatmentDraft({ ...base, items: [{ treatment: "checkup" }], showPrices: true });
+  ok(std.ok && std.draft.items[0].serviceId === "", "another list's own treatment is not on this patient's menu");
+  const noMoney = buildTreatmentDraft({ ...base, items: [{ treatment: "حشو كومبوزيت" }], date: "2026-12-14", showPrices: false });
+  ok(noMoney.ok && !("price" in noMoney.draft.items[0]) && noMoney.draft.date === "2026-12-14", "no money on their screens: no price at all; yesterday stays yesterday");
+  const empty = buildTreatmentDraft({ ...base, items: [{ treatment: "  " }], showPrices: false });
+  ok(!empty.ok, "nothing named: no card");
+  eq(outcomeOf({ tools: ["log_treatment"], noAnswer: false, deep: false, acted: false }), "action", "a prepared card is logged as an action, not a ready answer");
 }
 
 console.log(`sara: ${checks} checks passed`);

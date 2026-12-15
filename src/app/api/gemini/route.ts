@@ -60,7 +60,8 @@ import { DEBT_FILTERS, debtsDigest, debtsPdfSections, type DebtFilter } from "@/
 import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paymentChanges";
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
 import { staffOwedDigest } from "@/lib/sara/staffOwedAnswer";
-import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerStaffOwed, answerWhoOwes, findPatients } from "@/lib/sara/answers.server";
+import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerStaffOwed, answerWhoOwes, findPatients, loadTreatmentDraftInputs } from "@/lib/sara/answers.server";
+import { buildTreatmentDraft, pickDraftPatient, type SaidTreatment } from "@/lib/sara/treatmentDraft";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
@@ -387,6 +388,11 @@ export async function POST(req: Request) {
     const clientCanRunTutorials = client === "web-widget";
     /** Ticket drafts render as a card only the widget knows how to show — and send. */
     const clientCanFileTickets = client === "web-widget";
+    /**
+     * "Log my work" drafts render as an editable card with a Save button, which only the web
+     * widget has; Android, the reception panel and the WhatsApp staff line would drop it.
+     */
+    const clientCanLogTreatment = client === "web-widget" && !isReception;
 
     /**
      * The widget's three hats: normal, trainer, support.
@@ -451,6 +457,8 @@ export async function POST(req: Request) {
     const mayPatients = holdsPermission(authz.role, authz.permissions, "access.patients");
     const mayAppointments = holdsPermission(authz.role, authz.permissions, "access.appointments");
     const mayClinical = holdsPermission(authz.role, authz.permissions, "access.clinical");
+    /** The card saves through /api/clinical/procedures, whose create needs clinical.edit. */
+    const mayLogTreatment = mayPatients && holdsPermission(authz.role, authz.permissions, "clinical.edit");
     const mayLab = holdsPermission(authz.role, authz.permissions, "access.lab");
     const mayStock = holdsPermission(authz.role, authz.permissions, "access.inventory");
     // The Insurance page's own gate for the approvals list.
@@ -806,6 +814,34 @@ export async function POST(req: Request) {
             contactNumber: { type: SchemaType.STRING, description: "The phone number the user gave IN THIS CONVERSATION." },
           },
           required: ["title", "description", "contactNumber"],
+        },
+      },
+      {
+        name: "log_treatment",
+        description:
+          "PREPARES a record of treatment ALREADY DONE for one patient, e.g. «أحمد محمد عملتله حشو كومبوزيت سنة 16 وتنضيف» or 'for Mona: root canal on 36, first visit'. It shows the person a card with boxes filled from what they said; they check it and press Save themselves. It saves NOTHING. ALWAYS use this when someone reports work they did — never db_write on clinical_notes or ledger for it, and never look up prices first. Give the patient's name, phone or id as `patient` (no need to call find_patient first); when the name was written in one script, pass both spellings separated by | (e.g. 'أحمد محمد|Ahmed Mohamed'). One entry in `items` per treatment, in the person's words; you may add an English or Arabic spelling after | (e.g. 'حشو كومبوزيت|composite filling'). If several patients match, it returns them and you ask which one. When it succeeds the card is on screen: say in one short sentence to check it and press Save. Never say it was saved.",
+        parameters: {
+          type: SchemaType.OBJECT,
+          properties: {
+            patient: { type: SchemaType.STRING, description: "The patient's name, phone number, file number or id. Up to four spellings separated by |." },
+            items: {
+              type: SchemaType.ARRAY,
+              description: "Each treatment done, one entry each.",
+              items: {
+                type: SchemaType.OBJECT,
+                properties: {
+                  treatment: { type: SchemaType.STRING, description: "The treatment as said, e.g. 'حشو كومبوزيت' or 'root canal'. Up to four spellings separated by |." },
+                  tooth: { type: SchemaType.STRING, description: "The tooth number(s), e.g. '16' or '36,37', or words like 'upper arch'. Leave out when none was said." },
+                  note: { type: SchemaType.STRING, description: "Anything else said about this treatment (materials, shade, 'first visit')." },
+                  ongoing: { type: SchemaType.BOOLEAN, description: "true when it is not finished yet (a first visit of a root canal, a crown prepared but not fitted)." },
+                },
+                required: ["treatment"],
+              },
+            },
+            date: { type: SchemaType.STRING, description: "YYYY-MM-DD, only when they said another day ('yesterday'). Leave out for today." },
+            note: { type: SchemaType.STRING, description: "A note for the whole visit, if one was said." },
+          },
+          required: ["patient", "items"],
         },
       },
       {
@@ -1376,7 +1412,8 @@ ${replyLanguage}`;
       - **NEVER INVENT A MENU PATH**: when telling the user where something is, use only WHERE THINGS LIVE ON SCREEN above. If it is not listed, say you are not sure and offer to navigate or start a lesson instead.
       - **TRAINER & SUPPORT**: When the user reports that a number looks wrong ("the balance is wrong", "this doesn't add up", "the count is off"): (1) call 'audit_patient_records' for a patient figure or 'run_clinic_report' for a clinic-wide figure — NEVER recompute by hand; (2) explain what was found in plain, kind language, naming the exact records and dates; (3) say precisely how to fix each finding in the app; (4) if 'start_tutorial' is available and a lesson would stop the mistake recurring, offer it; (5) if the audit is clean, explain how that number is defined (see HOW THE MONEY SCREENS CALCULATE) and what they might have expected instead. Data-entry slips are normal — never blame.
       - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'how_to' with the closest topic if that tool is available — its card carries the steps, the lesson video, the article and the on-screen walkthrough, and beats any written description. Call 'start_tutorial' instead only when they ask to be shown on the screen right now. Describe in words only when no topic matches or the tools are absent.
-      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts and deductions → 'dentist_owed' alone (a dentist may ask about himself only). Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
+${clientCanLogTreatment && mayLogTreatment ? `      - **LOGGING WORK DONE**: when someone says what they did for a patient («عملتله حشو سنة 16», "did a root canal on 36 for Mona"), call 'log_treatment' once with the patient and every treatment they named. This REPLACES the ADD SERVICE workflow above: never db_write clinical_notes or ledger for work done. It only fills a card; tell them to check it and press Save (حفظ). Never say it is saved.
+` : ""}      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts and deductions → 'dentist_owed' alone (a dentist may ask about himself only). Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
       - **BE BRIEF**: Keep your chat responses extremely short, direct, and concise. Do not write long paragraphs.
       - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}
 ${replyLanguage}`;
@@ -1417,7 +1454,9 @@ ${replyLanguage}`;
       .filter((f) => f.name !== "open_appointment" || clientHasAppointmentPanel)
       .filter((f) => f.name !== "start_tutorial" || clientCanRunTutorials)
       .filter((f) => f.name !== "how_to" || (clientCanShowHowTo && availableHowTo.length > 0))
-      .filter((f) => (f.name !== "file_bug_report" && f.name !== "file_feature_request") || clientCanFileTickets);
+      .filter((f) => (f.name !== "file_bug_report" && f.name !== "file_feature_request") || clientCanFileTickets)
+      // Only the web widget can show the card, and only someone allowed to add a treatment may get one.
+      .filter((f) => f.name !== "log_treatment" || (clientCanLogTreatment && mayLogTreatment));
 
     const model = genAI.getGenerativeModel({
       model: CHAT_MODEL,
@@ -2404,6 +2443,62 @@ ${replyLanguage}`;
                       contactNumber: draftContact,
                    },
                 });
+             }
+          } else if (call.name === "log_treatment") {
+             /**
+              * Prepares, never saves — the ticket card's rule. The draft rides back to the widget as
+              * editable boxes; only its Save button reaches /api/clinical/procedures, which prices
+              * the treatment and pays the commission from the clinic's own records.
+              */
+             const a = call.args as any;
+             const askedPatient = String(a.patient || a.patientId || "").trim();
+             const saidItems: SaidTreatment[] = (Array.isArray(a.items) ? a.items : [])
+                .filter((i: unknown) => i && typeof i === "object")
+                .map((i: any) => ({
+                   treatment: String(i.treatment || ""),
+                   ...(i.tooth !== undefined && i.tooth !== null ? { tooth: String(i.tooth) } : {}),
+                   ...(i.note ? { note: String(i.note) } : {}),
+                   ...(i.ongoing === true ? { ongoing: true } : {}),
+                }));
+             if (!clientCanLogTreatment || !mayLogTreatment) {
+                toolResult = { success: false, error: "This person cannot add treatments from here. Tell them so plainly." };
+             } else {
+                const found = askedPatient ? await findPatients(clinicId, askedPatient) : [];
+                const pick = pickDraftPatient(found, askedPatient);
+                if (!pick.ok) {
+                   toolResult = { success: false, error: pick.error, ...(pick.candidates ? { severalMatch: pick.candidates.length, candidates: pick.candidates } : {}) };
+                } else {
+                   const inputs = await loadTreatmentDraftInputs({ clinicId, patientId: pick.patient.id, uid: userId });
+                   const built = buildTreatmentDraft({
+                      patient: pick.patient,
+                      services: inputs.services,
+                      lists: inputs.lists,
+                      patientListId: inputs.patientListId,
+                      branchId: typeof body.branchId === "string" ? body.branchId : null,
+                      items: saidItems,
+                      note: typeof a.note === "string" ? a.note : "",
+                      date: typeof a.date === "string" ? a.date : "",
+                      today: ymdInTimeZone(clinicTimeZone()),
+                      doctorId: inputs.doctorId,
+                      doctorName: inputs.doctorName,
+                      // A dentist's chair shows no prices; anyone else only if their screens show money.
+                      showPrices: mayMoney && authz.role !== "Dentist",
+                      isAr: answerLang === "ar",
+                   });
+                   if (!built.ok) {
+                      toolResult = { success: false, error: built.error };
+                   } else {
+                      await finishTurn();
+                      const unsure = built.draft.items.some((i) => !i.serviceId);
+                      return NextResponse.json({
+                         reply:
+                           answerLang === "ar"
+                             ? `جهزت شغل ${built.draft.patientName} في الكارت تحت. راجعه${unsure ? " واختار العلاج اللي مش واضح" : ""}، وبعدين دوس حفظ.`
+                             : `I've filled in ${built.draft.patientName}'s work on the card below. Check it${unsure ? ", pick the treatment where it asks" : ""}, then press Save.`,
+                         treatmentDraft: built.draft,
+                      });
+                   }
+                }
              }
           } else if (call.name === "audit_patient_records") {
              /**

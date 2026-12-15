@@ -11,6 +11,7 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { rowInScope } from "@/lib/branchAccess";
 import { LOCATIONS_DOC, parseClinicBranches } from "@/lib/clinicLocations";
 import { isFullAccessRole } from "@/lib/permissions";
+import { isDentistStaff } from "@/lib/staffRoles";
 import { allowedFor } from "@/lib/server/branchAccess";
 import { LEDGER_AUDIT_COLLECTION } from "@/lib/server/ledgerAuditWrite";
 import { buildMoneyDay, type MoneyDay } from "./cashAnswer";
@@ -432,6 +433,32 @@ export async function answerPrice(args: { clinicId: string; service: string; com
     service: args.service,
     company: args.company,
   });
+}
+
+/**
+ * What the "log my work" card needs besides the patient: the price list, the patient's own list,
+ * and whether the asker is a dentist (then the work is theirs). Reads only; the card's Save goes
+ * to /api/clinical/procedures like the procedure editor.
+ */
+export async function loadTreatmentDraftInputs(args: { clinicId: string; patientId: string; uid: string }) {
+  const { clinicId } = args;
+  const [services, listsSnap, patientSnap, meSnap] = await Promise.all([
+    adminClinicCollection(clinicId, "services").select("name", "nameAr", "price", "prices", "listId").get(),
+    adminClinicDoc(clinicId, "settings", PRICE_LISTS_DOC).get(),
+    adminClinicDoc(clinicId, "patients", args.patientId).get(),
+    adminClinicCollection(clinicId, "staff").where("uid", "==", args.uid).limit(1).get(),
+  ]);
+  const me = meSnap.docs[0];
+  const meData = (me?.data() ?? {}) as Record<string, unknown>;
+  const dentist = !!me && isDentistStaff({ role: String(meData.role || ""), isDentist: meData.isDentist === true });
+  const patientListId = String((patientSnap.data() as Record<string, unknown> | undefined)?.defaultPriceListId || "").trim();
+  return {
+    services: rows(services as Snap),
+    lists: parsePriceLists((listsSnap.data() as Record<string, unknown> | undefined) ?? null),
+    patientListId: patientListId || null,
+    doctorId: dentist ? me.id : "",
+    doctorName: dentist ? String(meData.name || "").trim() : "",
+  };
 }
 
 export type StaffOwedResult =
