@@ -1041,14 +1041,13 @@ export async function POST(req: Request) {
       {
         name: "treatment_price",
         description:
-          "What a treatment costs: its standard price and its price on each company's (insurer's) list. ALWAYS use this for 'how much is X', 'the price of X on the AXA list', 'what does the patient pay and what does the company pay for X' — never db_read on services. Give `company` when one was named.",
+          "What a treatment costs on the clinic's price lists: the standard list, every named list the clinic made (e.g. VIP) and each company's (insurer's) list. Each answer also lists every price list's name. ALWAYS use this for 'how much is X', 'the price of X on the VIP list', 'the price of X on the AXA list', 'what is on the VIP list' / 'VIP prices', 'what does the patient pay and what does the company pay for X' — never db_read on services, and never say a list does not exist without calling this. Give `company` when a company OR a price list was named; to read a whole list give the list as `company` and leave `service` empty.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
-            service: { type: SchemaType.STRING, description: "The treatment, as the person said it (e.g. zirconia crown)." },
-            company: { type: SchemaType.STRING, description: "The insurance or contract company, when one was named." }
-          },
-          required: ["service"]
+            service: { type: SchemaType.STRING, description: "The treatment, as the person said it (e.g. zirconia crown, حشو). Empty for a whole list." },
+            company: { type: SchemaType.STRING, description: "The price list (e.g. VIP) or the insurance / contract company, when one was named." }
+          }
         }
       },
       {
@@ -1251,7 +1250,6 @@ export async function POST(req: Request) {
             doctorName: { type: SchemaType.STRING, description: "Optional new dentist's display name, or \"General\" when they say any dentist / أي دكتور. Omit to keep the current dentist." },
             appointmentId: { type: SchemaType.STRING, description: "In the main chat only: the appointment's id, from `schedule` or `patient_file`. Not needed when an appointment is open on screen." },
           },
-          required: [],
         },
       },
       {
@@ -2854,10 +2852,11 @@ ${replyLanguage}`;
              }
           } else if (call.name === "treatment_price") {
              const service = String((call.args as any).service || "").trim();
-             if (!service) {
-                toolResult = { success: false, error: "Say which treatment." };
+             const company = String((call.args as any).company || "").trim();
+             if (!service && !company) {
+                toolResult = { success: false, error: "Say which treatment, or which price list." };
              } else {
-                const price = await answerPrice({ clinicId, service, company: String((call.args as any).company || "").trim() || undefined });
+                const price = await answerPrice({ clinicId, service, company: company || undefined });
                 toolResult = { success: true, ...priceDigest(price) };
              }
           } else if (call.name === "lab_work") {

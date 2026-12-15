@@ -417,17 +417,17 @@ export async function answerStock(args: { clinicId: string; filter: StockFilter;
   });
 }
 
-/** A treatment's price on the standard list and on a company's list. Four fields per treatment are read. */
+/** A treatment's price on the standard list, a company's list or a named list ("VIP"). Five fields per treatment are read. */
 export async function answerPrice(args: { clinicId: string; service: string; company?: string }): Promise<PriceAnswer> {
   const { clinicId } = args;
   const [services, listsSnap, payersSnap] = await Promise.all([
-    adminClinicCollection(clinicId, "services").select("name", "price", "prices", "listId").get(),
+    adminClinicCollection(clinicId, "services").select("name", "nameAr", "price", "prices", "listId").get(),
     adminClinicDoc(clinicId, "settings", PRICE_LISTS_DOC).get(),
     adminClinicDoc(clinicId, "settings", "payers").get(),
   ]);
   return buildPriceAnswer({
     services: rows(services as Snap),
-    lists: parsePriceLists((listsSnap.data() as Record<string, unknown> | undefined) ?? null).map((l) => ({ id: l.id, name: l.name })),
+    lists: parsePriceLists((listsSnap.data() as Record<string, unknown> | undefined) ?? null),
     payers: parsePayers(payersSnap.data() ?? null).map((p) => ({ id: p.id, name: p.name, priceListId: p.priceListId, format: p.format })),
     service: args.service,
     company: args.company,

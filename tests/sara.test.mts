@@ -584,6 +584,27 @@ ok(crown.note.includes("written on each approval"), "an insurer that works by ap
 eq(buildPriceAnswer({ services: SERVICES, lists: [], payers: PRICE_PAYERS, service: "pfm crown", company: "gasco" }).matches[0].companyPrice, null, "not priced on that company's list is said as such, never guessed");
 ok(!buildPriceAnswer({ services: SERVICES, lists: [], payers: PRICE_PAYERS, service: "crown", company: "axa" }).companyFound, "a company that is not set up is not invented");
 ok(nameMatches("Composite Filling", "fillings composite") && !nameMatches("Composite Filling", "amalgam"), "treatment names match in any word order");
+// 2026-12-15: a named list with no company behind it ("VIP") must be found, its own treatments and hidden ones respected.
+const VIP_LISTS = [
+  { id: "standard", name: "Standard", nameAr: "أسعار العيادة", generalDiscountPercent: 0, active: true, isDefault: true },
+  { id: "vip", name: "VIP", generalDiscountPercent: 0, active: true, isDefault: false, ownMenuOnly: true as const },
+];
+const VIP_SERVICES = [
+  { id: "f1", name: "حشو كومبوزيت", price: 800, prices: { vip: 1500 } },
+  { id: "f2", name: "حشو أملجم", price: 500, prices: {} },
+  { id: "f3", name: "حشو تجميلي", price: 2000, listId: "vip" },
+  { id: "w1", name: "تبييض كافيكس 2 جلسات", price: 3000, listId: "vip" },
+];
+const vip = buildPriceAnswer({ services: VIP_SERVICES, lists: VIP_LISTS, payers: [], service: "الحشو", company: "vip" });
+ok(vip.companyFound && vip.listAsked === "VIP", "a list with no company behind it is found by its name");
+eq(vip.matches.map((m) => [m.service, m.companyPrice]), [["حشو كومبوزيت", 1500], ["حشو تجميلي", 2000]], "fillings on VIP: its own price, its own treatment, and not the one it does not offer; «الحشو» finds «حشو»");
+eq(buildPriceAnswer({ services: VIP_SERVICES, lists: VIP_LISTS, payers: [], service: "", company: "VIP" }).matches.length, 3, "the whole VIP list when no treatment is named");
+const plain = buildPriceAnswer({ services: VIP_SERVICES, lists: VIP_LISTS, payers: [], service: "حشو" });
+ok(plain.lists.includes("VIP") && plain.matches.find((m) => m.service === "حشو تجميلي")?.onlyOnList === "VIP", "with no list named, every list is named and a list-only treatment says which list");
+eq(plain.matches.find((m) => m.service === "حشو تجميلي")?.standard, null, "a VIP-only treatment is never quoted as a standard price");
+ok(!buildPriceAnswer({ services: VIP_SERVICES, lists: VIP_LISTS, payers: [], service: "حشو", company: "gold" }).companyFound, "a list that does not exist is not invented");
+const older = buildPriceAnswer({ services: VIP_SERVICES, lists: [VIP_LISTS[0], { ...VIP_LISTS[1], ownMenuOnly: undefined }], payers: [], service: "املجم", company: "vip" });
+ok(older.matches[0].companyPrice === 500 && older.matches[0].sameAsStandard === true, "an older-kind list with no own price charges the standard price, and says so");
 for (const tool of ["lab_work", "insurance_approvals", "stock_status", "leads_waiting", "treatment_price"]) eq(outcomeOf({ tools: [tool], noAnswer: false, deep: false, acted: false }), "ready", `${tool} is logged as a ready answer`);
 
 // --- 17. How do I…: the card, who is shown what, and the opening buttons --------------------------
