@@ -15,6 +15,7 @@ import { branchNumbersOf } from "./ownerRules";
 import { strayDrugNames } from "./drugGuard";
 import { clinicAndPatientLayer, factLines, fixedPromptLayers, promptVersion, type AiPatientContext } from "./botPrompt";
 import { getRulebookCache } from "./rulebookCache";
+import { CLAUDE_STANDARD_TIMEOUT_MS, claudeStandardCaller, claudeStandardModel } from "./claudeStandard";
 
 /**
  * The model's voice on the clinic's WhatsApp — receptionist by default, salesperson when the
@@ -355,8 +356,18 @@ export async function answerWithAi(args: {
    * WhatsApp against seven logged API calls, all of them from elsewhere in the app. A credit is
    * a price the clinic pays; this is what it costs us, and the two need to be comparable.
    */
-  const meter = createUsageMeter(MODEL);
+  let meter = createUsageMeter(MODEL);
+  /*
+   * Claude first, for the clinics CLAUDE_STANDARD_CLINICS names ("*" = every clinic): same prompt,
+   * same reply object, same checks below — only the wire changes (claudeStandard.ts). Gemini stays
+   * behind it: a Claude failure is answered by Gemini on the same turn, as if Claude was never tried.
+   */
+  const claudeName = claudeStandardModel(clinicId, process.env);
   try {
+    // Gemini is set up only when it is needed, so a turn Claude answers makes no Google call at all.
+    const geminiBox: { ready: { model: ReturnType<GoogleGenerativeAI["getGenerativeModel"]>; cached: boolean } | null } = { ready: null };
+    const gemini = async () => {
+      if (geminiBox.ready) return geminiBox.ready;
     const genAI = new GoogleGenerativeAI(apiKey);
     // Null when caching is off or Google is unreachable; the inline path below is identical in
     // what the model reads, it just bills the rulebook at full price this once.
@@ -395,6 +406,9 @@ export async function answerWithAi(args: {
     const model = cache
       ? genAI.getGenerativeModelFromCachedContent({ name: cache.name, model: MODEL, contents: [] }, modelParams)
       : genAI.getGenerativeModel({ ...modelParams, systemInstruction: `${sharedSystem}\n${turnText}` });
+      geminiBox.ready = { model, cached: Boolean(cache) };
+      return geminiBox.ready;
+    };
 
     /*
      * Memory. Sales mode replays the real thread — every voice, including the bot's own menus
@@ -402,7 +416,7 @@ export async function answerWithAi(args: {
      * quote the price a third time. Assisted mode keeps its cheap three-exchange memory.
      */
     const thread = (args.thread || []).filter((l) => l.text?.trim());
-    const contents =
+    const baseContents =
       sales && thread.length
         ? [
             ...thread.slice(-16).map((l) => ({
@@ -422,9 +436,11 @@ export async function answerWithAi(args: {
           ];
     // Gemini requires the first turn to be the user's; a thread that opens with a bot line
     // (a reminder, a template) is trimmed to the first patient message.
-    while (contents.length && contents[0].role !== "user") contents.shift();
-    if (!contents.length) contents.push({ role: "user" as const, parts: [{ text: question }] });
-    if (cache) {
+    while (baseContents.length && baseContents[0].role !== "user") baseContents.shift();
+    if (!baseContents.length) baseContents.push({ role: "user" as const, parts: [{ text: question }] });
+    type Content = (typeof baseContents)[number];
+    const geminiPrefix = (cached: boolean): Content[] => {
+      if (!cached) return [];
       /*
        * The clinic and the patient, as the opening exchange.
        *
@@ -433,11 +449,27 @@ export async function answerWithAi(args: {
        * the system rather than the patient. A neutral model turn after it keeps the user/model
        * alternation the API expects, in the same JSON shape every other model turn has.
        */
-      contents.unshift(
+      return [
         { role: "user" as const, parts: [{ text: `(معلومات من النظام عن العيادة والمريض — مش رسالة من المريض)\n${turnText}` }] },
-        { role: "model" as const, parts: [{ text: JSON.stringify({ action: "answer", reply: "تمام." }) }] }
-      );
-    }
+        { role: "model" as const, parts: [{ text: JSON.stringify({ action: "answer", reply: "تمام." }) }] },
+      ];
+    };
+    let contents: Content[] = [];
+    /** When the Claude pass must be done by: one budget for all its attempts, so Gemini keeps its full time. */
+    let claudeUntil = 0;
+    const claudeCall = claudeName ? claudeStandardCaller((process.env.ANTHROPIC_API_KEY || "").trim(), claudeName) : null;
+    /** One model call on the engine this pass runs: the reply object as text, and its usage. */
+    const callEngine = async (engine: "claude" | "gemini"): Promise<{ raw: string; usage: unknown }> => {
+      if (engine === "claude" && claudeCall) {
+        const left = claudeUntil - Date.now();
+        if (left <= 0) throw new Error("claude_budget");
+        const r = await withTimeout(claudeCall(sharedSystem, turnText, contents, { clinical: args.clinical === true }), left);
+        return { raw: r.raw, usage: r.usage };
+      }
+      const g = await gemini();
+      const result = await withTimeout(g.model.generateContent({ contents: [...geminiPrefix(g.cached), ...contents] }), TIMEOUT_MS);
+      return { raw: result.response.text(), usage: result.response };
+    };
 
     /*
      * Every number the model may say. The price list, the clinic's facts, the coaching notes
@@ -520,12 +552,28 @@ export async function answerWithAi(args: {
     };
     let langRetries = 0;
     const ATTEMPTS = 3;
+    const engines: Array<"claude" | "gemini"> = claudeCall ? ["claude", "gemini"] : ["gemini"];
+    let engineUsed: "claude" | "gemini" = "gemini";
+    let claudeFailed = "";
+    for (const engine of engines) {
+    // Every pass starts from the same conversation and a clean slate.
+    contents = baseContents.map((c) => ({ ...c, parts: [...c.parts] }));
+    raw = "";
+    lastRaw = "";
+    modelMs = 0;
+    parsed = {};
+    strays = [];
+    namedDrugs = [];
+    langRetries = 0;
+    meter = createUsageMeter(engine === "claude" && claudeName ? claudeName : MODEL);
+    claudeUntil = Date.now() + CLAUDE_STANDARD_TIMEOUT_MS;
+    try {
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
       const t0 = Date.now();
-      const result = await withTimeout(model.generateContent({ contents }), TIMEOUT_MS);
+      const result = await callEngine(engine);
       modelMs += Date.now() - t0;
-      meter.add(result.response);
-      raw = result.response.text();
+      meter.add(result.usage);
+      raw = result.raw;
       lastRaw = raw;
       const decoded = parseModelJson(raw);
       if (!decoded) {
@@ -570,6 +618,18 @@ export async function answerWithAi(args: {
         contents.push({ role: "user" as const, parts: [{ text: `(ملاحظة من النظام: ${notes.join(" ")})` }] });
       }
     }
+    engineUsed = engine;
+    break;
+    } catch (e) {
+      // Gemini's own failure is the turn's failure, exactly as before Claude existed.
+      if (engine !== "claude") throw e;
+      claudeFailed = e instanceof Error ? e.message : "model_error";
+      await adminClinicCollection(clinicId, "ai_debug")
+        .doc(new Date().toISOString().replace(/[:.]/g, "-") + "-claude")
+        .set({ question: question.slice(0, 300), failed: claudeFailed, model: claudeName || "", raw: String(lastRaw || "").slice(0, 1200), mode: sales ? "sales" : "assisted", createdAt: FieldValue.serverTimestamp() })
+        .catch(() => {});
+    }
+    }
 
     // The flight recorder: one small doc per call, read only by debugging sessions.
     await adminClinicCollection(clinicId, "ai_debug")
@@ -578,7 +638,8 @@ export async function answerWithAi(args: {
         question: question.slice(0, 300),
         raw: raw.slice(0, 1000),
         mode: sales ? "sales" : "assisted",
-        model: MODEL,
+        model: engineUsed === "claude" && claudeName ? claudeName : MODEL,
+        ...(claudeFailed ? { after: claudeName || "", claudeFailed } : {}),
         promptVersion: promptVersion(promptInput.mode, promptInput.clinical, promptInput.canBook, args.hideDoctorNames === true, args.phoneHidden === true, exactPrices(args.brief)),
         action: String(parsed?.action || ""),
         langRetries,
@@ -588,7 +649,7 @@ export async function answerWithAi(args: {
         threadLines: thread.length,
         priceLineCount: priceLines ? priceLines.split("\n").length : 0,
         hoursGiven: Boolean(hoursText?.trim()),
-        rulebookCached: Boolean(cache),
+        rulebookCached: engineUsed === "claude" ? true : Boolean(geminiBox.ready?.cached),
         createdAt: FieldValue.serverTimestamp(),
       })
       .catch(() => {});

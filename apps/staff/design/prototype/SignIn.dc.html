@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}
+.si button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .15s ease}.si button:active{transform:scale(.97)}
+.si .m{font-family:Montserrat,sans-serif}
+.si input{font:inherit}
+@keyframes siSpin{to{transform:rotate(360deg)}}.siSpin{animation:siSpin .9s linear infinite}
+@keyframes siIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}.siIn{animation:siIn .35s ease-out both}
+@media (prefers-reduced-motion:reduce){.siSpin,.siIn{animation:none}}
+</style>
+</helmet>
+<div class="si" style="width:390px;height:844px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A;font-family:'IBM Plex Sans',system-ui,sans-serif">
+<div style="position:absolute;inset:0;overflow-y:auto;padding:56px 24px 24px;box-sizing:border-box;display:flex;flex-direction:column;gap:20px">
+
+<div style="display:flex;align-items:center;gap:12px"><span class="m" style="width:52px;height:52px;border-radius:16px;background:#111318;color:#FACC15;font-size:24px;font-weight:700;display:grid;place-items:center">A</span><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">Alpha Dental</span><span style="align-self:flex-start;height:24px;padding:0 10px;border-radius:999px;background:#FEF3C7;color:#7A5C00;font-size:13px;font-weight:600;display:flex;align-items:center">Dentist</span></div></div>
+
+<sc-if value="{{isStart}}" hint-placeholder-val="{{ true }}"><div class="siIn" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-direction:column;gap:6px"><span class="m" style="font-size:26px;font-weight:700;line-height:1.25">Sign in</span><span style="font-size:16px;color:#475569;line-height:1.5">Use the same account you use on alphadental.app.</span></div>
+<button onClick="{{google}}" style="height:56px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.5 17.6 9.5 24 9.5z"></path><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4 7.1-10 7.1-17.5z"></path><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.3.8-4.7l-7.8-6C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.8-6z"></path><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.4 0-11.7-4-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"></path></svg>Continue with Google</button>
+<div style="display:flex;align-items:center;gap:12px;color:#94A3B8;font-size:13px"><span style="flex:1;height:1px;background:#E2E8F0"></span>or with email<span style="flex:1;height:1px;background:#E2E8F0"></span></div>
+<label style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#475569">Email</span><input value="{{email}}" onChange="{{onEmail}}" type="email" autocomplete="username" inputMode="email" style="height:56px;box-sizing:border-box;padding:0 16px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:16px;color:#0F172A;outline:none"></label>
+<label style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#475569">Password</span><input value="{{pass}}" onChange="{{onPass}}" type="password" autocomplete="current-password" placeholder="Your password" style="height:56px;box-sizing:border-box;padding:0 16px;border-radius:16px;border:1px solid {{passBd}};background:#FFFFFF;font-size:16px;color:#0F172A;outline:none"></label>
+<sc-if value="{{hasErr}}" hint-placeholder-val="{{ false }}"><span role="alert" style="font-size:14px;line-height:1.5;color:#B91C1C;font-weight:600">{{err}}</span></sc-if>
+<sc-if value="{{hasInfo}}" hint-placeholder-val="{{ false }}"><span role="status" style="font-size:14px;line-height:1.5;color:#166534;font-weight:600">{{info}}</span></sc-if>
+<button onClick="{{signIn}}" disabled="{{noSignIn}}" style="height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:700;opacity:{{signOp}}">Sign in</button>
+<button onClick="{{forgot}}" style="height:44px;border:none;background:transparent;color:#475569;font-size:15px;font-weight:600">Forgot password?</button>
+</div></sc-if>
+
+<sc-if value="{{isBusy}}" hint-placeholder-val="{{ false }}"><div class="siIn" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding-bottom:80px"><svg class="siSpin" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#111318" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" opacity=".9"></path></svg><span style="font-size:16px;color:#475569">Checking your account…</span></div></sc-if>
+
+<sc-if value="{{isClinic}}" hint-placeholder-val="{{ false }}"><div class="siIn" style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:6px"><span class="m" style="font-size:24px;font-weight:700;line-height:1.25">Where are you working today?</span><span style="font-size:16px;color:#475569;line-height:1.5">You work at two clinics. You can switch any time in Me → Clinic.</span></div>
+<sc-for list="{{clinics}}" as="c" hint-placeholder-count="2"><button onClick="{{c.pick}}" style="min-height:72px;padding:12px 16px;border-radius:20px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:flex;align-items:center;gap:12px;text-align:left"><span class="m" style="width:44px;height:44px;flex:none;border-radius:14px;background:{{c.bg}};color:{{c.ink}};font-size:18px;font-weight:700;display:grid;place-items:center">{{c.mono}}</span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600">{{c.name}}</span><span style="font-size:13px;color:#64748B">{{c.sub}}</span></span><sc-if value="{{c.last}}" hint-placeholder-val="{{ false }}"><span style="height:24px;padding:0 8px;border-radius:999px;background:#F1F5F9;color:#475569;font-size:12px;font-weight:600;display:flex;align-items:center">Last time</span></sc-if></button></sc-for>
+</div></sc-if>
+
+<sc-if value="{{isNot}}" hint-placeholder-val="{{ false }}"><div class="siIn" style="display:flex;flex-direction:column;gap:14px">
+<span style="width:56px;height:56px;border-radius:18px;background:#FEF3C7;color:#7A5C00;display:grid;place-items:center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg></span>
+<span class="m" style="font-size:24px;font-weight:700;line-height:1.25">This app is for dentists</span>
+<span style="font-size:16px;color:#475569;line-height:1.55">You signed in as <b>Hoda</b>, Reception at Alpha Dental Clinic. The front-desk app comes later. For now, please use the website.</span>
+<button onClick="{{openWeb}}" style="height:56px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">Open alphadental.app</button>
+<button onClick="{{again}}" style="height:56px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">Use another account</button>
+<sc-if value="{{hasInfo}}" hint-placeholder-val="{{ false }}"><span role="status" style="font-size:14px;color:#166534;font-weight:600">{{info}}</span></sc-if>
+</div></sc-if>
+
+<sc-if value="{{isDone}}" hint-placeholder-val="{{ false }}"><div class="siIn" style="display:flex;flex-direction:column;gap:14px"><span class="m" style="font-size:24px;font-weight:700">Signed in ✓</span><span style="font-size:16px;color:#475569;line-height:1.5">{{doneText}}</span><button onClick="{{again}}" style="height:56px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">Start again</button></div></sc-if>
+
+<div style="flex:1"></div>
+<div style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:16px;border:1px dashed #CBD5E1">
+<span style="font-size:12px;font-weight:700;color:#64748B">Prototype only · sign in as</span>
+<div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{demos}}" as="d" hint-placeholder-count="4"><button onClick="{{d.pick}}" style="height:36px;padding:0 12px;border-radius:999px;border:1px solid {{d.bd}};background:{{d.bg}};color:{{d.ink}};font-size:13px;font-weight:600">{{d.label}}</button></sc-for></div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"onDone":{"editor":null},"$preview":{"width":390,"height":844}}'>
+const CLINICS = [
+  { id: 'alpha-main', name: 'Alpha Dental Clinic', sub: 'Main branch · Nasr City', mono: 'A', bg: '#111318', ink: '#FACC15', last: true },
+  { id: 'smile', name: 'Smile Care Clinic', sub: 'Heliopolis', mono: 'S', bg: '#E0F2FE', ink: '#0369A1', last: false }
+];
+const DEMOS = [['two', 'Dentist · 2 clinics'], ['one', 'Dentist · 1 clinic'], ['desk', 'Receptionist'], ['wrong', 'Wrong password']];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { step: 'start', demo: 'two', email: 'ali.samir@alphadental.app', pass: '', err: '', info: '', done: '' }; }
+  finish(id) {
+    const c = CLINICS.find((x) => x.id === id) || CLINICS[0];
+    if (this.props.onDone) { this.props.onDone(id); this.setState({ step: 'start', pass: '', err: '', info: '' }); }
+    else this.setState({ step: 'done', done: 'Today opens for ' + c.name + ' · ' + c.sub + '.' });
+  }
+  go(viaGoogle) {
+    const d = this.state.demo;
+    this.setState({ step: 'busy', err: '', info: '' });
+    setTimeout(() => {
+      if (d === 'wrong' && !viaGoogle) { this.setState({ step: 'start', pass: '', err: 'Email or password is wrong. Try again, or tap “Forgot password?”.' }); return; }
+      if (d === 'desk') { this.setState({ step: 'not' }); return; }
+      if (d === 'one') { this.finish('alpha-main'); return; }
+      this.setState({ step: 'clinic' });
+    }, 900);
+  }
+  renderVals() {
+    const st = this.state;
+    const canSign = !!st.email.trim() && !!st.pass;
+    return {
+      isStart: st.step === 'start', isBusy: st.step === 'busy', isClinic: st.step === 'clinic', isNot: st.step === 'not', isDone: st.step === 'done',
+      email: st.email, pass: st.pass,
+      onEmail: (e) => this.setState({ email: e.target.value, err: '' }), onPass: (e) => this.setState({ pass: e.target.value, err: '' }),
+      passBd: st.err ? '#FCA5A5' : '#E2E8F0',
+      hasErr: !!st.err, err: st.err, hasInfo: !!st.info, info: st.info,
+      noSignIn: !canSign, signOp: canSign ? 1 : 0.45,
+      signIn: () => { if (canSign) this.go(false); },
+      google: () => this.go(true),
+      forgot: () => this.setState({ err: '', info: st.email.trim() ? 'We sent a reset link to ' + st.email.trim() + '. It is the same password as the website.' : 'Type your email first.' }),
+      clinics: CLINICS.map((c) => Object.assign({}, c, { pick: () => this.finish(c.id) })),
+      openWeb: () => this.setState({ info: 'The website opens in the phone’s browser.' }),
+      again: () => this.setState({ step: 'start', pass: '', err: '', info: '' }),
+      doneText: st.done,
+      demos: DEMOS.map((d) => { const on = st.demo === d[0]; return { label: d[1], bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ demo: d[0], step: 'start', err: '', info: '', pass: '' }) }; })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Alpha Dental Dentist — the phone app
+
+Expo SDK 58 (React Native 0.88), Expo Router, TypeScript. Android first; iPhone is the last part.
+Plan: `docs/superpowers/plans/2026-12-16-dentist-app-roadmap.md`. Spec:
+`docs/superpowers/specs/2026-12-06-dentist-app-design.md`.
+
+## Rules
+
+- **The look is the prototype.** `design/prototype/*.dc.html` is the layout, value for value.
+- Routes live in `src/app/`. App code is imported as `~/…`; website logic as `@/lib/…`, and only files
+  listed in `shared-libs.json` (a root test checks they are pure TypeScript).
+- `src/logic/` is pure (no React, no Firebase) and is tested from the repo root: `npm run test:staff-app`.
+- Reads are live Firestore listeners (database id `default`). Every write goes through
+  `https://alphadental.app/api/...` with the Firebase ID token.
+- This folder is not an npm workspace: run `npm install` here, never from the root.
+- Firebase is on major 13 here (the website is on 12). Nothing is shared at package level.
+
+## Environment (`.env`, never committed)
+
+`EXPO_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_STORAGE_BUCKET`, `_MESSAGING_SENDER_ID`,
+`_APP_ID` (the website's public values), `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
+Checks against the emulators: `EXPO_PUBLIC_EMULATORS=1` (+ `EXPO_PUBLIC_EMULATOR_HOST`).
+
+## Commands
+
+```
+npx tsc --noEmit          # typecheck
+npx expo-doctor           # config health
+npx expo start --web      # the app in a browser (screen checks)
+```
+
+## Looking at it with made-up data (no live clinic)
+
+```
+# 1. emulators (from the repo root; its own ports, the real rules file)
+firebase emulators:start --only auth,firestore --project demo-alpha --config firebase.staff-app.json
+# 2. made-up clinics and four logins; the one test password goes to a file OUTSIDE the repo
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9096 GCLOUD_PROJECT=demo-alpha \
+  STAFF_APP_CREDS_FILE=<path outside the repo> npx tsx scripts/staff-app-seed-emulator.mts
+# 3. the app in a browser, talking only to the emulators (from apps/staff)
+EXPO_PUBLIC_EMULATORS=1 EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-alpha EXPO_PUBLIC_FIREBASE_API_KEY=demo npx expo start --web
+```
+
+Clinic "Alpha Dental Clinic" in the seed is the very day the prototype draws, so a screen can be laid
+beside its prototype board. `design/differences.md` lists every place the app differs, and why.

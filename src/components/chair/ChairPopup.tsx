@@ -1,5 +1,6 @@
 "use client";
 
+import { setScreenPatient } from "@/lib/screenPatient";
 import { useHistoryOpen } from "@/lib/useHistoryOpen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -100,6 +101,12 @@ export default function ChairPopup({ isOpen, onClose, patientId, appointment, me
   /** One write at a time per note (or per approval line), so a double tap cannot race itself. */
   const [busyId, setBusyId] = useState("");
   useHistoryOpen("chair", patientId, isOpen);
+  // Sara reads which patient is open, so a dentist can say what they did without a name.
+  useEffect(() => {
+    if (!isOpen || !patientId) return;
+    setScreenPatient(patientId);
+    return () => setScreenPatient("");
+  }, [isOpen, patientId]);
   /** The editor sits between the chart and the list; opening it from lower down must bring it up. */
   const editorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

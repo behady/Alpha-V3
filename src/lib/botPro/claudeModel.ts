@@ -147,6 +147,11 @@ export function claudeNotes(clinical: boolean, canBook = false, dentistClinic = 
   ].join("\n");
 }
 
+/** Models that refuse a forced tool_choice ("tool" / "any"): Sonnet 5.5 (400, checked 2026-12-16). */
+export function forcedToolChoiceOk(modelName: string): boolean {
+  return !/^claude-sonnet-5-5/.test(modelName.trim());
+}
+
 export function claudeProModel(apiKey: string, modelName: string): ProModel {
   // Inside the 15 s the turn gives Claude (answerWithPro): one retry of a refused or dropped call.
   const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 12_000 });
@@ -174,9 +179,13 @@ export function claudeProModel(apiKey: string, modelName: string): ProModel {
         // Every round ends in a tool call, like Gemini's mode ANY; the last round may only reply.
         // CLAUDE_PRO_TOOL_CHOICE=auto lets the model think before it picks a tool (a forced call skips
         // thinking); a turn that then answers in plain text is `no_reply_tool`, like Gemini's.
-        tool_choice: opts?.replyOnly
-          ? { type: "tool", name: "reply", disable_parallel_tool_use: true }
-          : { type: process.env.CLAUDE_PRO_TOOL_CHOICE === "auto" ? "auto" : "any", disable_parallel_tool_use: true },
+        // Sonnet 5.5 accepts only "auto" (any forced choice is a 400), so "auto" there is every round.
+        tool_choice:
+          process.env.CLAUDE_PRO_TOOL_CHOICE === "auto" || !forcedToolChoiceOk(modelName)
+            ? { type: "auto", disable_parallel_tool_use: true }
+            : opts?.replyOnly
+              ? { type: "tool", name: "reply", disable_parallel_tool_use: true }
+              : { type: "any", disable_parallel_tool_use: true },
         thinking: { type: "adaptive" },
         output_config: { effort },
         messages: toClaudeMessages(contents),

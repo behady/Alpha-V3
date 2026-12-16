@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Patient profile</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;family=IBM+Plex+Sans+Arabic:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}
+.pf button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+@keyframes pfIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.pfIn{animation:pfIn .3s ease-out}
+.hand{font-family:Caveat,cursive}
+.ruled{background:linear-gradient(to right,transparent 43px,#F4B6B6 43px,#F4B6B6 45px,transparent 45px),repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#D6E4F0 31px,#D6E4F0 32px);background-attachment:local,local}
+.holes{background:radial-gradient(circle at 12px 50%,#E2E8F0 0,#E2E8F0 4.5px,#94A3B8 5px,transparent 6px) repeat-x;background-size:28px 100%}
+@keyframes nbDim{from{opacity:0}to{opacity:1}}.nbDim{animation:nbDim .3s ease-out}
+@keyframes nbOpen{0%{opacity:0;transform:perspective(1100px) rotateX(-78deg) translateY(30px)}60%{opacity:1}100%{opacity:1;transform:none}}.nbOpen{animation:nbOpen .6s cubic-bezier(.2,.8,.2,1);transform-origin:50% 0}
+@keyframes nbInk{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}.nbInk{animation:nbInk 1.1s steps(28,end)}
+@keyframes nbPencil{0%{transform:translate(0,0) rotate(-20deg);opacity:1}90%{opacity:1}100%{transform:translate(260px,0) rotate(-20deg);opacity:0}}.nbPencil{animation:nbPencil 1.1s steps(28,end) forwards}
+@keyframes nbWiggle{0%,100%{transform:rotate(0)}50%{transform:rotate(-8deg)}}.nbWiggle{animation:nbWiggle 2.4s ease-in-out infinite;transform-origin:20% 80%}
+@media (prefers-reduced-motion:reduce){.nbOpen,.nbInk,.nbPencil,.nbWiggle,.nbDim{animation:none}}
+@keyframes pfFlash{from{opacity:.95}to{opacity:0}}.pfFlash{animation:pfFlash .45s ease-out forwards}
+@keyframes pfGlow{0%{box-shadow:0 0 0 0 rgba(250,204,21,.7)}100%{box-shadow:0 0 0 12px rgba(250,204,21,0)}}.pfGlow{animation:pfGlow 1.2s ease-out 2}
+@keyframes pfUp{from{transform:translateY(100%)}to{transform:none}}.pfUp{animation:pfUp .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes pfShim{0%{background-position:-300px 0}100%{background-position:300px 0}}.pfShim{background:linear-gradient(90deg,#F5F3FF 0,#EDE9FE 40%,#F5F3FF 80%) #F5F3FF;background-size:600px 100%;animation:pfShim 1.2s linear infinite}
+@keyframes pfSpark{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.35) rotate(20deg)}}.pfSpark{display:inline-block;animation:pfSpark .9s ease-in-out infinite}
+@keyframes pfPop{0%{transform:scale(.3);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}.pfPop{animation:pfPop .5s cubic-bezier(.2,.8,.2,1)}
+@keyframes pfTick{from{stroke-dashoffset:30}to{stroke-dashoffset:0}}.pfTick{stroke-dasharray:30;animation:pfTick .45s .35s ease-out both}
+.noBar{scrollbar-width:none}.noBar::-webkit-scrollbar{display:none}
+@keyframes pfView{from{opacity:0}to{opacity:1}}.pfView{animation:pfView .25s ease-out}
+@keyframes pfBeat{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(220,38,38,0)}30%{transform:scale(1.025);box-shadow:0 0 0 6px rgba(220,38,38,.18)}65%{transform:scale(1);box-shadow:0 0 0 12px rgba(220,38,38,0)}}.pfBeat{animation:pfBeat 1s .35s ease-out 1 both}@keyframes pfBeatI{30%{transform:scale(1.3)}}.pfBeat>svg{animation:pfBeatI 1s .35s ease-out 1}
+@keyframes pfDrop{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:none}}@keyframes pfLine{from{transform:scaleY(0)}to{transform:scaleY(1)}}.pfTl>div{animation:pfDrop .45s cubic-bezier(.2,.8,.2,1) both}.pfTl>div>span:first-child{transform-origin:top;animation:pfLine .5s ease-out both}.pfTl>div:nth-child(2){animation-delay:0.00s}.pfTl>div:nth-child(2)>span:first-child{animation-delay:0.25s}.pfTl>div:nth-child(3){animation-delay:0.12s}.pfTl>div:nth-child(3)>span:first-child{animation-delay:0.37s}.pfTl>div:nth-child(4){animation-delay:0.24s}.pfTl>div:nth-child(4)>span:first-child{animation-delay:0.49s}.pfTl>div:nth-child(5){animation-delay:0.36s}.pfTl>div:nth-child(5)>span:first-child{animation-delay:0.61s}.pfTl>div:nth-child(6){animation-delay:0.48s}.pfTl>div:nth-child(6)>span:first-child{animation-delay:0.73s}.pfTl>div:nth-child(7){animation-delay:0.60s}.pfTl>div:nth-child(7)>span:first-child{animation-delay:0.85s}.pfTl>div:nth-child(8){animation-delay:0.72s}.pfTl>div:nth-child(8)>span:first-child{animation-delay:0.97s}.pfTl>div:nth-child(9){animation-delay:0.84s}.pfTl>div:nth-child(9)>span:first-child{animation-delay:1.09s}
+@keyframes pfTooth{from{opacity:0;transform:translateY(8px) scale(.85)}to{opacity:1;transform:none}}.pfFill button svg{animation:pfTooth .35s ease-out both}.pfFill button:nth-child(1) svg{animation-delay:0.05s}.pfFill button:nth-child(2) svg{animation-delay:0.10s}.pfFill button:nth-child(3) svg{animation-delay:0.15s}.pfFill button:nth-child(4) svg{animation-delay:0.20s}.pfFill button:nth-child(5) svg{animation-delay:0.25s}.pfFill button:nth-child(6) svg{animation-delay:0.30s}.pfFill button:nth-child(7) svg{animation-delay:0.35s}.pfFill button:nth-child(8) svg{animation-delay:0.40s}.pfLift button{transition:transform .15s ease}.pfLift button:active{transform:translateY(-5px)}
+@keyframes pfScan{from{transform:translateY(-70px)}to{transform:translateY(410px)}}.pfScan{animation:pfScan 1.4s .25s ease-in-out both}@keyframes pfGrow{from{transform:scale(.35);opacity:.2}to{transform:none;opacity:1}}.pfGrow{animation:pfGrow .4s cubic-bezier(.2,.8,.2,1)}
+@keyframes pfRing{from{stroke-dashoffset:113.1}}.pfRing{animation:pfRing 1.2s .2s cubic-bezier(.2,.8,.2,1) both}
+@keyframes pfWave{0%,60%,100%{transform:rotate(0)}10%,30%{transform:rotate(18deg)}20%,40%{transform:rotate(-10deg)}}.pfWave{animation:pfWave 1.8s .4s ease-in-out 2;transform-origin:70% 80%}
+@keyframes pfCake{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}.pfCake{animation:pfCake .6s .4s ease-in-out 3}
+@keyframes pfFresh{0%{background:rgba(250,204,21,.5);box-shadow:0 0 0 0 rgba(250,204,21,.6)}100%{background:rgba(250,204,21,0);box-shadow:0 0 0 12px rgba(250,204,21,0)}}.pfFresh{animation:pfFresh 1.6s .3s ease-out 1 both;border-radius:12px}.pfFresh svg{animation:pfPop .55s .3s cubic-bezier(.2,.8,.2,1) both}
+@media (prefers-reduced-motion:reduce){.pfBeat,.pfBeat>svg,.pfTl>div,.pfTl>div>span,.pfFill button svg,.pfScan,.pfGrow,.pfRing,.pfWave,.pfCake,.pfFresh,.pfFresh svg{animation:none}}
+@keyframes ddIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}.ddIn{animation:ddIn .22s cubic-bezier(.2,.8,.2,1) both}
+</style>
+</helmet>
+<div class="pf" style="width:390px;height:844px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A;font-family:'IBM Plex Sans',system-ui,sans-serif">
+<div style="position:absolute;top:0;left:0;right:0;bottom:96px;overflow-y:auto;overflow-x:hidden">
+
+<div style="position:sticky;top:0;z-index:5;background:rgba(245,246,248,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 16px 12px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:12px">
+<button onClick="{{close}}" aria-label="Back" style="width:44px;height:44px;flex:none;border-radius:50%;border:none;background:#FFFFFF;box-shadow:0 2px 8px rgba(17,19,24,.08);color:#0F172A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1"><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700;line-height:1.2;display:flex;align-items:center;gap:6px;flex-wrap:wrap">{{name}}<sc-if value="{{showWave}}" hint-placeholder-val="{{ false }}"><span class="{{waveCls}}" role="img" aria-label="New patient" title="New patient" style="display:inline-block;font-size:20px;line-height:1">👋</span></sc-if><sc-if value="{{showCake}}" hint-placeholder-val="{{ false }}"><span class="{{cakeCls}}" role="img" aria-label="Birthday today" title="Birthday today" style="display:inline-block;font-size:20px;line-height:1">🎂</span></sc-if></span><span style="font-size:13px;color:#64748B">{{facts}}</span></div>
+</div>
+<div style="display:grid;grid-template-columns:repeat({{tabCols}},minmax(0,1fr));gap:4px;padding:4px;border-radius:16px;background:#FFFFFF;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"><button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="height:44px;border:none;border-radius:12px;background:{{t.bg}};color:{{t.ink}};font-size:13px;font-weight:600;transition:background .2s ease">{{t.label}}</button></sc-for>
+</div>
+</div>
+
+<div style="padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px">
+
+<sc-if value="{{hasAlerts}}" hint-placeholder-val="{{ true }}"><div role="alert" class="{{alertCls}}" style="display:flex;gap:12px;padding:12px 16px;border-radius:16px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M12 3l9.5 17h-19z"></path><path d="M12 10v4M12 17.5v.5"></path></svg>
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600">Medical alert</span><sc-for list="{{alerts}}" as="a" hint-placeholder-count="1"><span style="font-size:16px;font-weight:600;line-height:1.35">{{a.text}}</span></sc-for></div>
+</div></sc-if>
+
+<div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{chips}}" as="c" hint-placeholder-count="2"><span style="height:32px;padding:0 12px;border-radius:999px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;background:{{c.bg}};color:{{c.ink}}">{{c.label}}</span></sc-for></div>
+
+<button onClick="{{nbShow}}" aria-label="{{nbAria}}" style="position:relative;display:flex;flex-direction:column;gap:4px;padding:0 0 12px;border:none;border-radius:16px;background:#FFFDF5;color:#0F172A;text-align:left;box-shadow:0 1px 2px rgba(15,23,42,.06),0 6px 16px rgba(120,90,20,.08);overflow:hidden">
+<div class="holes" style="height:22px;border-bottom:1px dashed #E7DFC9"></div>
+<div style="display:flex;align-items:center;gap:8px;padding:4px 16px 0"><svg class="nbWiggle" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7A5C00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"></path><path d="M14 6l4 4"></path></svg><span class="hand" style="font-size:26px;font-weight:700;line-height:1">Notebook</span><span style="margin-left:auto;font-size:13px;font-weight:600;color:#7A5C00">{{nbCount}}</span></div>
+<span dir="auto" style="padding:0 16px;font-size:16px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{nbLast}}</span>
+<span class="hand" style="padding:0 16px;font-size:18px;color:#64748B;line-height:1.1">{{nbLastSign}}</span>
+</button>
+
+<sc-if value="{{onHistory}}" hint-placeholder-val="{{ true }}"><div class="pfIn" style="display:flex;flex-direction:column;gap:12px">
+<sc-if value="{{noVisits}}" hint-placeholder-val="{{ false }}"><div style="padding:24px 16px;border-radius:20px;background:#FFFFFF;font-size:16px;color:#475569;line-height:1.5">No visits yet. This is a new patient.</div></sc-if>
+<sc-if value="{{anyVisits}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px;height:52px;padding:0 6px 0 14px;border-radius:16px;background:#FFFFFF;border:1px solid {{hqBorder}};box-shadow:0 1px 2px rgba(15,23,42,.04)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="flex:none"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input value="{{hq}}" onInput="{{onHq}}" onChange="{{onHq}}" placeholder="Search: crown, pain, UR6, 16…" aria-label="Search this patient's history" dir="auto" style="flex:1;min-width:0;height:48px;border:none;outline:none;background:transparent;font-size:16px;color:#0F172A"><sc-if value="{{hasHq}}" hint-placeholder-val="{{ false }}"><button onClick="{{clearHq}}" aria-label="Clear search" style="width:40px;height:40px;flex:none;border-radius:50%;border:none;background:#F1F5F9;color:#0F172A;display:grid;place-items:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></sc-if></div><div class="noBar" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px"><sc-for list="{{hkChips}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" style="flex:none;height:40px;padding:0 14px;border-radius:999px;border:1px solid {{c.bd}};background:{{c.bg}};color:{{c.ink}};font-size:14px;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;box-sizing:border-box;background:{{c.dot}};border:{{c.ring}};display:{{c.dotShow}}"></span>{{c.label}}</button></sc-for></div><sc-if value="{{hasAlso}}" hint-placeholder-val="{{ false }}"><button onClick="{{goAlso}}" style="align-self:flex-start;height:40px;padding:0 12px;border-radius:12px;border:1px solid #BAE6FD;background:#F0F9FF;color:#075985;font-size:14px;font-weight:600">{{alsoText}}</button></sc-if><sc-if value="{{hqToothHint}}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;color:#075985;padding:0 4px">{{hqToothText}}</span></sc-if></div></sc-if>
+<sc-if value="{{noHits}}" hint-placeholder-val="{{ false }}"><div style="padding:24px 16px;border-radius:20px;background:#FFFFFF;display:flex;flex-direction:column;gap:12px;align-items:flex-start"><span style="font-size:16px;color:#475569;line-height:1.5">{{noHitsText}}</span><button onClick="{{clearHq}}" style="height:44px;padding:0 16px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">Show everything</button></div></sc-if>
+<sc-if value="{{hasVisits}}" hint-placeholder-val="{{ true }}"><div class="{{visitsCls}}" style="background:#FFFFFF;border-radius:20px;padding:16px 16px 0;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700;padding-bottom:16px">{{visitsTitle}}</span>
+<sc-for list="{{visits}}" as="v" hint-placeholder-count="2"><div style="position:relative;padding:0 0 20px 28px;display:flex;flex-direction:column;gap:12px"><span aria-hidden="true" style="position:absolute;left:4px;top:24px;bottom:0;width:2px;background:#E2E8F0;display:{{v.line}}"></span><span aria-hidden="true" style="position:absolute;left:0;top:5px;width:10px;height:10px;border-radius:50%;background:{{v.dot}};border:{{v.ring}};box-sizing:border-box"></span>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">{{v.date}}</span><span style="font-size:13px;color:#64748B">{{v.count}}</span></div>
+<sc-for list="{{v.rows}}" as="r" hint-placeholder-count="1"><button onClick="{{r.open}}" aria-label="{{r.aria}}" class="{{r.cls}}" style="display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0;border:none;background:transparent;color:inherit;text-align:left"><div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:none;width:48px"><span style="font-family:Montserrat,sans-serif;min-width:44px;height:28px;padding:0 8px;box-sizing:border-box;border-radius:8px;background:#FEF3C7;color:#7A5C00;font-size:13px;font-weight:700;display:grid;place-items:center">{{r.tooth}}</span><sc-if value="{{r.hasPic}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 -14 80 124" width="30" height="46" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;overflow:visible"><g transform="{{r.picFlip}}"><sc-for list="{{r.picLayers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></sc-if></div><div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:16px;line-height:1.35">{{r.name}}</span><span style="font-size:13px;color:#64748B">{{r.meta}}</span></div><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:600;white-space:nowrap">{{r.price}}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;opacity:.5"><path d="M9 6l6 6-6 6"></path></svg></button></sc-for>
+<sc-for list="{{v.notes}}" as="n" hint-placeholder-count="1"><div style="padding:4px 0 4px 12px;border-left:3px solid #E2E8F0;display:flex;flex-direction:column;gap:4px"><span style="font-size:16px;line-height:1.5">{{n.text}}</span><span style="font-size:13px;color:#64748B">{{n.sign}}</span></div></sc-for>
+<sc-if value="{{v.hasMedia}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid #EEF2F6;padding-top:12px"><span style="font-size:13px;font-weight:600;color:#64748B">{{v.mediaTitle}}</span><div style="display:flex;gap:12px;flex-wrap:wrap"><sc-for list="{{v.media}}" as="m" hint-placeholder-count="2"><button onClick="{{m.open}}" aria-label="{{m.aria}}" style="width:88px;border:none;padding:0;background:transparent;color:inherit;text-align:left;display:flex;flex-direction:column;gap:4px"><span style="width:88px;height:72px;border-radius:14px;overflow:hidden;background:{{m.bg}};display:grid;place-items:center"><svg viewBox="{{m.vb}}" width="{{m.sw}}" height="{{m.sh}}" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{m.flip}}"><sc-for list="{{m.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}"></path></sc-for></g></svg></span><span style="font-size:13px;font-weight:600;line-height:1.3">{{m.kindLabel}}</span><span style="font-size:13px;color:#64748B;line-height:1.3;margin-top:-4px">{{m.label}}</span></button></sc-for></div></div></sc-if>
+</div></sc-for>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{onTeeth}}" hint-placeholder-val="{{ false }}"><div class="pfIn" style="display:flex;flex-direction:column;gap:12px">
+<div class="{{chartCls}}" style="background:#FFFFFF;border-radius:20px;padding:16px 12px 8px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="position:relative;overflow:{{chOv}};max-height:{{chMax}};border-radius:16px;background:#F8FAFC;padding:10px 6px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-x pan-y">
+<div style="width:{{chW}};min-width:100%;position:relative">
+<div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#CBD5E1"></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{upR}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{upL}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;padding-top:4px"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numUR}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numUL}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div></div>
+<div style="height:2px;background:#CBD5E1;margin:3px 0"></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;padding-bottom:4px"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numLR}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numLL}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{loR}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{loL}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div></div>
+</div>
+<div style="position:absolute;left:10px;top:8px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">UR</div><div style="position:absolute;right:10px;top:8px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">UL</div><div style="position:absolute;left:10px;bottom:6px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">LR</div><div style="position:absolute;right:10px;bottom:6px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">LL</div>
+</div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;min-height:44px"><span style="font-size:13px;color:#475569;line-height:1.4">{{zoomHint}}</span><div style="display:flex;align-items:center;gap:6px;flex:none"><button onClick="{{zoomLess}}" disabled="{{zMin}}" aria-label="Make the chart smaller" style="width:44px;height:44px;flex:none;border-radius:50%;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:grid;place-items:center;cursor:pointer;opacity:{{zMinOp}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"></path></svg></button><span style="font-family:Montserrat,sans-serif;font-size:13px;font-weight:700;min-width:28px;text-align:center">{{zLabel}}</span><button onClick="{{zoomMore}}" disabled="{{zMax}}" aria-label="Make the chart bigger" style="width:44px;height:44px;flex:none;border-radius:50%;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:grid;place-items:center;cursor:pointer;opacity:{{zMaxOp}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12M12 6v12"></path></svg></button></div></div>
+</div>
+<div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<sc-if value="{{hasSel}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:12px"><div style="width:56px;height:76px;flex:none;border-radius:14px;background:#F8FAFC;display:grid;place-items:center"><svg viewBox="0 -14 80 124" width="40" height="62" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="overflow:visible"><g transform="{{selFlip}}"><sc-for list="{{selLayers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">{{selCode}}</span><span style="font-size:13px;color:#64748B">{{selName}}</span></div><button onClick="{{allTeeth}}" style="flex:none;height:40px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">All teeth</button></div></sc-if>
+<sc-if value="{{noSel}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:2px"><span style="font-family:Montserrat,sans-serif;font-size:18px;font-weight:700">Clinical notes</span><span style="font-size:13px;color:#64748B">Every tooth, by visit. Tap a tooth on the chart to see only that tooth.</span></div></sc-if>
+<div style="display:flex;align-items:center;gap:8px;height:48px;padding:0 6px 0 12px;border-radius:14px;background:#F8FAFC;border:1px solid {{tqBorder}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="flex:none"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input value="{{tq}}" onInput="{{onTq}}" onChange="{{onTq}}" placeholder="Search notes: crown, UR6, 16…" aria-label="Search clinical notes" dir="auto" style="flex:1;min-width:0;height:44px;border:none;outline:none;background:transparent;font-size:16px;color:#0F172A"><sc-if value="{{hasTq}}" hint-placeholder-val="{{ false }}"><button onClick="{{clearTq}}" aria-label="Clear search" style="width:36px;height:36px;flex:none;border-radius:50%;border:none;background:#E2E8F0;color:#0F172A;display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></sc-if></div>
+<div class="noBar" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px"><sc-for list="{{tkChips}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" style="flex:none;height:40px;padding:0 14px;border-radius:999px;border:1px solid {{c.bd}};background:{{c.bg}};color:{{c.ink}};font-size:14px;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:6px"><span style="width:{{c.dw}};height:{{c.dw}};border-radius:50%;box-sizing:border-box;background:{{c.dot}};border:{{c.ring}};display:{{c.dotShow}};color:#FFFFFF;font-size:8px;font-weight:800;place-items:center">{{c.mono}}</span>{{c.label}}</button></sc-for></div>
+<sc-if value="{{tEmpty}}" hint-placeholder-val="{{ false }}"><span style="font-size:16px;color:#475569;line-height:1.5">{{tEmptyText}}</span></sc-if>
+<sc-for list="{{tGroups}}" as="tg" hint-placeholder-count="2"><div style="display:flex;flex-direction:column;padding-top:8px"><div style="display:flex;align-items:center;gap:8px;padding-bottom:8px"><span style="width:10px;height:10px;flex:none;border-radius:50%;box-sizing:border-box;background:{{tg.dot}};border:{{tg.ring}}"></span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><span style="font-size:15px;font-weight:700;color:#0F172A">{{tg.title}}</span><span style="font-size:13px;color:{{tg.subInk}}">{{tg.sub}}</span></div><sc-if value="{{tg.canBook}}" hint-placeholder-val="{{ false }}"><button onClick="{{tg.book}}" style="flex:none;height:36px;padding:0 12px;border-radius:999px;border:1px solid #BAE6FD;background:#F0F9FF;color:#075985;font-size:13px;font-weight:600">See desk booking</button></sc-if></div><sc-for list="{{tg.rows}}" as="e" hint-placeholder-count="2"><button onClick="{{e.open}}" aria-label="{{e.aria}}" style="display:flex;align-items:flex-start;gap:12px;width:100%;padding:10px 0;border:none;border-top:1px solid #EEF2F6;background:transparent;color:inherit;text-align:left;opacity:{{e.op}}"><div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex:none;width:48px"><span style="font-family:Montserrat,sans-serif;min-width:44px;height:26px;padding:0 6px;box-sizing:border-box;border-radius:8px;background:#FEF3C7;color:#7A5C00;font-size:12px;font-weight:700;display:grid;place-items:center">{{e.tooth}}</span><sc-if value="{{e.hasPic}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 -14 80 124" width="26" height="40" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;overflow:visible"><g transform="{{e.picFlip}}"><sc-for list="{{e.picLayers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"></path></sc-for></g></svg></sc-if></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px"><span style="font-size:16px;line-height:1.35;text-decoration:{{e.strike}}">{{e.name}}</span><div style="display:flex;flex-wrap:wrap;gap:6px"><span style="height:24px;padding:0 8px;border-radius:999px;background:{{e.pillBg}};color:{{e.pillInk}};font-size:12px;font-weight:700;display:flex;align-items:center">{{e.pill}}</span><sc-if value="{{e.hasIns}}" hint-placeholder-val="{{ false }}"><span style="height:24px;padding:0 8px 0 3px;border-radius:999px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:12px;font-weight:600;display:flex;align-items:center;gap:4px"><span style="width:18px;height:18px;border-radius:50%;background:{{e.insBg}};color:#FFFFFF;font-size:8px;font-weight:800;display:grid;place-items:center">{{e.insMono}}</span>{{e.ins}}</span></sc-if><sc-if value="{{e.hasPlan}}" hint-placeholder-val="{{ false }}"><span style="height:24px;padding:0 8px;border-radius:8px;background:#FEF9C3;color:#854D0E;font-size:12px;font-weight:700;display:flex;align-items:center">{{e.planChip}}</span></sc-if><sc-if value="{{e.hasLab}}" hint-placeholder-val="{{ false }}"><span style="height:24px;padding:0 8px;border-radius:8px;background:{{e.labBg}};color:{{e.labInk}};font-size:12px;font-weight:700;display:flex;align-items:center">{{e.labChip}}</span></sc-if></div><sc-if value="{{e.hasMeta}}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;color:#64748B">{{e.meta}}</span></sc-if></div><span style="font-family:Montserrat,sans-serif;font-size:15px;font-weight:600;white-space:nowrap;padding-top:2px">{{e.price}}</span></button></sc-for></div></sc-for>
+</div>
+</div></sc-if>
+
+<sc-if value="{{onPhotos}}" hint-placeholder-val="{{ false }}"><div class="pfIn" style="display:flex;flex-direction:column;gap:12px">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button onClick="{{takePhoto}}" style="height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Take photo</button><button onClick="{{takeXray}}" style="height:56px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M9 8c-1 3-1 6 0 9M15 8c1 3 1 6 0 9M9 8h6"></path></svg>X-ray photo</button></div>
+<span style="font-size:13px;color:#64748B;line-height:1.5;padding:0 4px">X-ray photo: point the camera at the x-ray screen. Pictures save to this patient straight away.</span>
+<sc-if value="{{noMedia}}" hint-placeholder-val="{{ false }}"><div style="padding:24px 16px;border-radius:20px;background:#FFFFFF;font-size:16px;color:#475569;line-height:1.5">No photos or x-rays yet. Add them from Procedure notes.</div></sc-if>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{gallery}}" as="m" hint-placeholder-count="3"><button onClick="{{m.open}}" aria-label="{{m.aria}}" style="border:none;padding:0;background:transparent;color:inherit;text-align:left;display:flex;flex-direction:column;gap:6px"><span class="{{m.cls}}" style="width:100%;aspect-ratio:1;border-radius:16px;background:{{m.bg}};display:grid;place-items:center;overflow:hidden"><svg viewBox="{{m.vb}}" width="{{m.bw}}" height="{{m.bh}}" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{m.flip}}"><sc-for list="{{m.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}"></path></sc-for></g></svg></span><span style="font-size:13px;font-weight:600;line-height:1.3">{{m.label}}</span><span style="font-size:13px;color:#64748B;margin-top:-4px">{{m.date}}</span></button></sc-for></div>
+</div></sc-if>
+
+<sc-if value="{{onMoney}}" hint-placeholder-val="{{ false }}"><div class="pfIn" style="display:flex;flex-direction:column;gap:12px">
+<sc-if value="{{hasAppr}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px"><span style="font-family:Montserrat,sans-serif;font-size:17px;font-weight:700">Insurance approvals</span><span style="font-size:13px;color:#64748B">{{apNote}}</span></div>
+<sc-for list="{{apprs}}" as="ap" hint-placeholder-count="1"><div style="background:#FFFFFF;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:700">Approval {{ap.no}}</span><span style="font-size:12px;color:#64748B">{{ap.insurer}} · valid to {{ap.valid}}</span></div><span style="height:26px;padding:0 10px;border-radius:13px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:600;display:flex;align-items:center;white-space:nowrap">Approved</span></div>
+<sc-for list="{{ap.lines}}" as="al" hint-placeholder-count="2"><div style="border-radius:14px;background:#F8FAFC;padding:12px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;gap:8px"><span style="font-size:15px;font-weight:600">{{al.tx}}</span><span class="m" style="font-size:14px;font-weight:700">{{al.price}}</span></div>
+<div style="display:flex;height:8px;border-radius:4px;overflow:hidden;background:#E2E8F0"><span style="width:{{al.insW}};background:#0369A1"></span><span style="width:{{al.ptW}};background:#FACC15"></span></div>
+<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600"><span style="color:#075985">{{al.insSide}}</span><span style="color:#713F12">{{al.ptSide}}</span></div>
+<div style="display:flex;gap:8px"><button onClick="{{al.stCell.tap}}" aria-expanded="{{al.stCell.open}}" style="flex:1;min-width:0;min-height:52px;border-radius:12px;border:{{al.stCell.bd}};background:#FFFFFF;padding:6px 10px;display:flex;align-items:center;gap:6px;text-align:left;cursor:pointer;font-family:inherit"><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><span style="font-size:11px;font-weight:600;color:#64748B;letter-spacing:.02em">{{al.stCell.label}}</span><span style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="width:8px;height:8px;border-radius:50%;flex:none;background:{{al.stDot}}"></span>{{al.stCell.val}}</span></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;transition:transform .2s;transform:{{al.stCell.chev}}"><path d="M6 9l6 6 6-6"></path></svg></button><button onClick="{{al.drCell.tap}}" aria-expanded="{{al.drCell.open}}" style="flex:1;min-width:0;min-height:52px;border-radius:12px;border:{{al.drCell.bd}};background:#FFFFFF;padding:6px 10px;display:flex;align-items:center;gap:6px;text-align:left;cursor:pointer;font-family:inherit"><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><span style="font-size:11px;font-weight:600;color:#64748B;letter-spacing:.02em">{{al.drCell.label}}</span><span style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:{{al.drInk}}">{{al.drCell.val}}</span></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;transition:transform .2s;transform:{{al.drCell.chev}}"><path d="M6 9l6 6 6-6"></path></svg></button></div>
+<button onClick="{{al.visCell.tap}}" aria-expanded="{{al.visCell.open}}" style="width:100%;min-width:0;min-height:52px;border-radius:12px;border:{{al.visCell.bd}};background:#FFFFFF;padding:6px 10px;display:flex;align-items:center;gap:6px;text-align:left;cursor:pointer;font-family:inherit"><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><span style="font-size:11px;font-weight:600;color:#64748B;letter-spacing:.02em">{{al.visCell.label}}</span><span style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{al.visCell.val}}</span></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;transition:transform .2s;transform:{{al.visCell.chev}}"><path d="M6 9l6 6 6-6"></path></svg></button>
+<sc-if value="{{al.ddOpen}}" hint-placeholder-val="{{ false }}"><div class="ddIn" role="listbox" style="background:#FFFFFF;border-radius:14px;box-shadow:0 8px 24px rgba(15,23,42,.14),0 0 0 1px #E2E8F0;padding:6px;display:flex;flex-direction:column"><sc-for list="{{al.opts}}" as="ao" hint-placeholder-count="3"><button onClick="{{ao.pick}}" role="option" aria-selected="{{ao.on}}" style="min-height:46px;border:none;border-radius:10px;background:transparent;display:flex;align-items:center;gap:10px;padding:0 10px;text-align:left;font-size:15px;font-weight:500;color:#0F172A;cursor:pointer;font-family:inherit"><span style="width:10px;height:10px;border-radius:50%;flex:none;background:{{ao.dot}};border:1px solid #CBD5E1"></span><span style="flex:1">{{ao.t}}</span><sc-if value="{{ao.on}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111318" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></sc-if></button></sc-for></div></sc-if>
+<sc-if value="{{al.slotsOpen}}" hint-placeholder-val="{{ false }}"><div class="ddIn" style="background:#FFFFFF;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 0 0 1px #E2E8F0"><span style="font-size:13px;font-weight:600;color:#475569">Free times with the same dentist · tap one to book and link it</span><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{al.slots}}" as="av" hint-placeholder-count="3"><button onClick="{{av.pick}}" style="height:40px;padding:0 12px;border-radius:20px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:14px;font-weight:600;font-family:inherit">{{av.t}}</button></sc-for></div></div></sc-if>
+<sc-if value="{{al.noOff}}" hint-placeholder-val="{{ true }}"><button onClick="{{al.addOff}}" style="align-self:flex-start;height:36px;padding:0 12px;border-radius:18px;border:1px dashed #94A3B8;background:transparent;font-size:13px;font-weight:600;color:#334155;font-family:inherit">+ Discount on {{apFirst}}’s part</button></sc-if>
+<sc-if value="{{al.hasOff}}" hint-placeholder-val="{{ false }}"><div class="ddIn" style="border-radius:12px;background:#FFFFFF;box-shadow:0 0 0 1px #E2E8F0;padding:10px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;font-weight:600">Discount on {{apFirst}}’s part</span><button onClick="{{al.delOff}}" style="height:32px;padding:0 10px;border:none;background:transparent;font-size:13px;font-weight:600;color:#B91C1C;font-family:inherit">Remove</button></div>
+<div style="display:flex;gap:8px"><input value="{{al.offV}}" onInput="{{al.onOffV}}" inputmode="decimal" placeholder="Type it" aria-label="Discount amount" style="flex:1;min-width:0;height:48px;border-radius:12px;border:1px solid #E2E8F0;padding:0 12px;font-size:18px;font-weight:600;outline:none;font-family:inherit"><div style="display:flex;border-radius:12px;border:1px solid #E2E8F0;overflow:hidden;flex:none"><button onClick="{{al.setPct}}" style="width:52px;height:48px;border:none;background:{{al.pctBg}};color:{{al.pctInk}};font-size:16px;font-weight:700;font-family:inherit">%</button><button onClick="{{al.setEgp}}" style="width:60px;height:48px;border:none;background:{{al.egpBg}};color:{{al.egpInk}};font-size:14px;font-weight:700;font-family:inherit">EGP</button></div></div>
+<input value="{{al.offReason}}" onInput="{{al.onOffR}}" placeholder="Reason (optional)" aria-label="Discount reason" style="height:44px;border-radius:12px;border:1px solid #E2E8F0;padding:0 12px;font-size:15px;outline:none;font-family:inherit">
+<div style="border-radius:10px;background:{{al.offBg}};padding:8px 10px;font-size:13px;line-height:1.45">{{al.offLine}}</div>
+</div></sc-if>
+</div></sc-for>
+<span style="font-size:12px;color:#64748B">{{ap.foot}}</span>
+</div></sc-for>
+</div></sc-if>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{moneyBoxes}}" as="b" hint-placeholder-count="3"><div style="background:{{b.bg}};border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0"><span style="font-size:13px;font-weight:600;color:{{b.sub}}">{{b.label}}</span><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700;color:{{b.ink}};white-space:nowrap">{{b.value}}</span></div></sc-for></div>
+<sc-if value="{{hasSplit}}" hint-placeholder-val="{{ false }}"><div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 1px 2px rgba(15,23,42,.04);gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:4px"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">Who paid</span><span style="font-size:13px;color:#64748B">{{paidTotal}}</span></div><div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:#F1F5F9"><span style="width:{{splitPatW}};background:#111318"></span><span style="width:{{splitInsW}};background:#93C5FD"></span></div><div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:#111318"></span>Patient · {{patPaid}}</span><span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:#93C5FD"></span>{{insName}} · {{insPaid}}</span></div></div></sc-if>
+<div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 1px 2px rgba(15,23,42,.04)"><div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:4px"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">Treatments charged</span><span style="font-size:13px;color:#64748B">{{chargedCount}}</span></div><sc-if value="{{noCharged}}" hint-placeholder-val="{{ false }}"><span style="font-size:16px;color:#475569">Nothing charged yet.</span></sc-if><sc-for list="{{chargedRows}}" as="c" hint-placeholder-count="2"><div style="display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 0;border-top:{{c.line}}"><span style="font-family:Montserrat,sans-serif;min-width:48px;height:26px;padding:0 6px;box-sizing:border-box;border-radius:8px;background:{{c.tagBg}};color:{{c.tagInk}};font-size:12px;font-weight:700;display:grid;place-items:center;flex:none">{{c.tag}}</span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;line-height:1.35">{{c.name}}</span><span style="font-size:13px;color:#64748B">{{c.meta}}</span></div><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:600;white-space:nowrap;color:{{c.ink}}">{{c.amount}}</span></div></sc-for><sc-if value="{{hasCharged}}" hint-placeholder-val="{{ true }}"><div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;margin-top:4px;border-top:1px solid #E2E8F0"><span style="font-size:13px;font-weight:600;color:#64748B">Total charged</span><span style="font-family:Montserrat,sans-serif;font-size:18px;font-weight:700">{{chargedTotal}}</span></div></sc-if></div>
+<div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 1px 2px rgba(15,23,42,.04)"><div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:4px"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">Payments</span><span style="font-size:13px;color:#64748B">{{paysCount}}</span></div><sc-if value="{{noPays}}" hint-placeholder-val="{{ false }}"><span style="font-size:16px;color:#475569">No payments yet.</span></sc-if><sc-for list="{{pays}}" as="y" hint-placeholder-count="2"><div style="display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 0;border-top:{{y.line}}"><span style="font-family:Montserrat,sans-serif;min-width:48px;height:26px;padding:0 6px;box-sizing:border-box;border-radius:8px;background:{{y.tagBg}};color:{{y.tagInk}};font-size:12px;font-weight:700;display:grid;place-items:center;flex:none">{{y.tag}}</span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;line-height:1.35">{{y.name}}</span><span style="font-size:13px;color:#64748B">{{y.meta}}</span></div><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:600;white-space:nowrap;color:{{y.ink}}">{{y.amount}}</span></div></sc-for><sc-if value="{{hasPays}}" hint-placeholder-val="{{ true }}"><div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;margin-top:4px;border-top:1px solid #E2E8F0"><span style="font-size:13px;font-weight:600;color:#64748B">Total paid</span><span style="font-family:Montserrat,sans-serif;font-size:18px;font-weight:700">{{paidTotal}}</span></div></sc-if></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:14px 16px;border-radius:16px;background:{{owedBg}}"><span style="font-size:14px;font-weight:700;color:{{owedInk}}">{{owedLabel}}</span><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700;color:{{owedInk}}">{{owedValue}}</span></div>
+<sc-if value="{{hasPlan}}" hint-placeholder-val="{{ true }}"><div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 1px 2px rgba(15,23,42,.04)"><div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:4px"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">Agreed, not charged yet</span><span style="font-size:13px;color:#64748B">{{planCount}}</span></div><sc-for list="{{planMoney}}" as="q" hint-placeholder-count="2"><div style="display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 0;border-top:{{q.line}}"><span style="font-family:Montserrat,sans-serif;min-width:48px;height:26px;padding:0 6px;box-sizing:border-box;border-radius:8px;background:{{q.tagBg}};color:{{q.tagInk}};font-size:12px;font-weight:700;display:grid;place-items:center;flex:none">{{q.tag}}</span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;line-height:1.35">{{q.name}}</span><span style="font-size:13px;color:#64748B">{{q.meta}}</span></div><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:600;white-space:nowrap;color:{{q.ink}}">{{q.amount}}</span></div></sc-for><div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;margin-top:4px;border-top:1px solid #E2E8F0"><span style="font-size:13px;font-weight:600;color:#64748B">Will be charged when done</span><span style="font-family:Montserrat,sans-serif;font-size:18px;font-weight:700">{{planTotal}}</span></div></div></sc-if>
+<span style="font-size:13px;color:#64748B;line-height:1.5;padding:0 4px">Read only. Payments are taken at the desk. You see this page because the owner allowed it for you.</span>
+</div></sc-if>
+
+<sc-if value="{{onPlan}}" hint-placeholder-val="{{ false }}"><div class="pfIn" style="display:flex;flex-direction:column;gap:12px">
+<sc-if value="{{hasNext}}" hint-placeholder-val="{{ true }}"><div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:16px;background:#FEF3C7;color:#1A1206"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><rect x="3" y="5" width="18" height="16" rx="3"></rect><path d="M8 3v4M16 3v4M3 10h18"></path></svg><div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#7A5C00">Next visit · {{nextWhen}}</span><span style="font-size:16px;line-height:1.35">{{nextWhat}}</span></div></div></sc-if>
+<div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">Agreed — still to do</span><span style="font-size:13px;color:#64748B;line-height:1.5">Work the patient said yes to. Tap a job when you do it, and it moves to History.</span></div>
+<sc-if value="{{hasAgreedFrom}}" hint-placeholder-val="{{ false }}"><span style="align-self:flex-start;height:28px;padding:0 10px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:13px;font-weight:600;display:flex;align-items:center">{{agreedFrom}}</span></sc-if>
+<sc-if value="{{hasRing}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:12px;padding:4px 0"><svg width="52" height="52" viewBox="0 0 48 48" role="img" aria-label="{{ringText}}" style="flex:none"><circle cx="24" cy="24" r="18" fill="none" stroke="#EEF2F6" stroke-width="6"></circle><circle class="{{ringCls}}" cx="24" cy="24" r="18" fill="none" stroke="#16A34A" stroke-width="6" stroke-linecap="round" stroke-dasharray="113.1" style="stroke-dashoffset:{{ringOff}};transform:rotate(-90deg);transform-origin:24px 24px"></circle><text x="24" y="28.5" text-anchor="middle" style="font-family:Montserrat,sans-serif;font-size:12px;font-weight:700;fill:#0F172A">{{ringPct}}</text></svg><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:16px;font-weight:700">{{ringText}}</span><span style="font-size:13px;color:#64748B">{{ringSub}}</span></div></div></sc-if>
+<sc-if value="{{noPlan}}" hint-placeholder-val="{{ false }}"><span style="font-size:16px;color:#475569;line-height:1.5">Nothing agreed yet. Start one of the plan options below, or add a single job.</span></sc-if>
+<sc-for list="{{plan}}" as="r" hint-placeholder-count="2"><button onClick="{{r.open}}" aria-label="{{r.aria}}" style="display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:4px 0;border:none;background:transparent;color:inherit;text-align:left"><div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:none;width:48px"><span style="font-family:Montserrat,sans-serif;min-width:44px;height:28px;padding:0 8px;box-sizing:border-box;border-radius:8px;background:#FEF3C7;color:#7A5C00;font-size:13px;font-weight:700;display:grid;place-items:center">{{r.tooth}}</span><sc-if value="{{r.hasPic}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 -14 80 124" width="30" height="46" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;overflow:visible"><g transform="{{r.picFlip}}"><sc-for list="{{r.picLayers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"></path></sc-for></g></svg></sc-if></div><div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:16px;line-height:1.35">{{r.name}}</span><span style="font-size:13px;color:{{r.subInk}}">{{r.sub}}</span></div><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:600;white-space:nowrap">{{r.price}}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;opacity:.5"><path d="M9 6l6 6-6 6"></path></svg></button></sc-for>
+<button onClick="{{addPlan}}" style="height:52px;margin-top:4px;border-radius:16px;border:1.5px dashed #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add to plan</button>
+<sc-if value="{{hasPlan}}" hint-placeholder-val="{{ true }}"><div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;border-top:1px solid #E2E8F0"><span style="font-size:13px;font-weight:600;color:#64748B">Total still to do</span><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">{{planTotal}}</span></div></sc-if>
+</div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:12px 4px 0"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">Plan options</span><span style="font-size:13px;color:#64748B">{{optHint}}</span></div>
+<sc-if value="{{noOpts}}" hint-placeholder-val="{{ false }}"><div style="padding:16px;border-radius:20px;background:#FFFFFF;font-size:16px;color:#475569;line-height:1.5">No options yet. Make one, or let the AI suggest some from the chart.</div></sc-if>
+<sc-for list="{{opts}}" as="o" hint-placeholder-count="2"><button onClick="{{o.open}}" aria-label="{{o.aria}}" class="pfIn" style="display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:20px;border:{{o.border}};background:#FFFFFF;color:inherit;text-align:left;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="display:flex;align-items:center;gap:12px;width:100%"><span style="width:36px;height:36px;flex:none;border-radius:50%;background:{{o.badgeBg}};color:{{o.badgeInk}};font-family:Montserrat,sans-serif;font-size:16px;font-weight:700;display:grid;place-items:center">{{o.letter}}</span><span style="flex:1;min-width:0;font-size:16px;font-weight:600;line-height:1.3">{{o.title}}</span><span style="flex:none;height:28px;padding:0 10px;border-radius:999px;background:{{o.chipBg}};color:{{o.chipInk}};font-size:13px;font-weight:600;display:flex;align-items:center">{{o.status}}</span></div>
+<div style="display:flex;align-items:flex-end;gap:4px;width:100%"><sc-for list="{{o.teeth}}" as="t" hint-placeholder-count="2"><svg viewBox="0 -14 80 124" width="32" height="50" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="overflow:visible"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}"></path></sc-for></g></svg></sc-for><span style="flex:1"></span><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">{{o.total}}</span></div>
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-size:13px;color:#64748B">{{o.meta}}</span><sc-if value="{{o.isAi}}" hint-placeholder-val="{{ false }}"><span style="height:24px;padding:0 8px;border-radius:8px;background:#EDE9FE;color:#5B21B6;font-size:13px;font-weight:600;display:flex;align-items:center">Suggested by AI</span></sc-if></div>
+</button></sc-for>
+<sc-if value="{{aiBusy}}" hint-placeholder-val="{{ false }}"><div class="pfShim" style="height:96px;border-radius:20px;display:flex;align-items:center;justify-content:center;gap:8px;color:#5B21B6;font-size:16px;font-weight:600"><span class="pfSpark">✦</span>The AI is reading the chart…</div></sc-if>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button onClick="{{newOpt}}" style="height:52px;border-radius:16px;border:1.5px dashed #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">+ New option</button><button onClick="{{aiOpt}}" disabled="{{aiBusy}}" style="height:52px;border-radius:16px;border:1px solid #DDD6FE;background:#F5F3FF;color:#5B21B6;font-size:16px;font-weight:600">✦ Suggest with AI</button></div>
+<sc-if value="{{canShow}}" hint-placeholder-val="{{ true }}"><button onClick="{{showPatient}}" style="height:56px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"></rect><path d="M11 18h2"></path></svg>Show the options to the patient</button></sc-if>
+</div></sc-if>
+
+</div>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:96px;box-sizing:border-box;background:#FFFFFF;border-top:1px solid #E7EAF0;padding:12px 16px 28px">
+<div style="display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:8px"><button onClick="{{newLab}}" style="min-width:0;height:56px;border-radius:16px;border:1.5px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"></path></svg>Lab order</button><button onClick="{{newFollow}}" style="min-width:0;height:56px;border-radius:16px;border:1.5px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 21h4"></path></svg>Follow-up</button><button onClick="{{newProc}}" style="min-width:0;height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:14px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Procedure note</button></div>
+</div>
+
+<sc-if value="{{nbOpen}}" hint-placeholder-val="{{ false }}"><div class="nbDim" style="position:absolute;inset:0;z-index:9;background:rgba(17,19,24,.5)">
+<div class="nbOpen" style="position:absolute;top:44px;left:10px;right:10px;bottom:10px;border-radius:12px;background:#FFFDF5;box-shadow:0 24px 48px rgba(17,19,24,.35);display:flex;flex-direction:column;overflow:hidden">
+<div class="holes" style="height:26px;flex:none;border-bottom:1px dashed #E7DFC9"></div>
+<div style="display:flex;align-items:center;gap:8px;padding:8px 8px 4px 16px;flex:none"><div style="display:flex;flex-direction:column;flex:1;min-width:0"><span class="hand" style="font-size:32px;font-weight:700;line-height:1">Notebook</span><span style="font-size:13px;color:#64748B">{{nbWho}}</span></div>
+<button onClick="{{nbSound}}" aria-label="{{nbSoundAria}}" aria-pressed="{{nbSoundOn}}" style="width:44px;height:44px;border-radius:50%;border:none;background:transparent;color:#475569;display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"></path><path d="{{nbSoundPath}}"></path></svg></button>
+<button onClick="{{nbHide}}" aria-label="Close the notebook" style="width:44px;height:44px;border-radius:50%;border:none;background:#F3EEDF;color:#0F172A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<div class="ruled" style="flex:1;overflow-y:auto;padding:0 16px 32px 56px;line-height:32px">
+<sc-if value="{{nbEmpty}}" hint-placeholder-val="{{ false }}"><span class="hand" style="display:block;font-size:22px;color:#94A3B8;line-height:32px">Nothing written yet. Write the first note below.</span></sc-if>
+<sc-for list="{{nbNotes}}" as="n" hint-placeholder-count="3"><div style="position:relative;padding-top:0"><div class="{{n.cls}}" style="display:flex;flex-direction:column"><span dir="auto" style="font-size:16px;line-height:32px;color:#1E293B">{{n.text}}</span><span class="hand" style="font-size:20px;line-height:32px;color:#475569;text-align:right">{{n.sign}}</span></div><sc-if value="{{n.fresh}}" hint-placeholder-val="{{ false }}"><svg class="nbPencil" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#7A5C00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;left:-8px;top:2px"><path d="M4 20l1-5L16 4l4 4L9 19z" fill="#FACC15"></path></svg></sc-if></div></sc-for>
+</div>
+<div style="flex:none;border-top:1px dashed #E7DFC9;padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px;background:#FFFBEB">
+<textarea class="ruled" dir="auto" value="{{nbDraft}}" onInput="{{nbType}}" onChange="{{nbType}}" rows="2" placeholder="{{nbPlaceholder}}" aria-label="New note" style="width:100%;box-sizing:border-box;border:none;outline:none;resize:none;padding:0 8px 0 52px;font:inherit;font-size:16px;line-height:32px;height:64px;color:#1E293B"></textarea>
+<div style="display:flex;gap:8px"><button onClick="{{nbSpeak}}" aria-label="Speak the note" style="width:56px;height:56px;flex:none;border-radius:16px;border:1px solid #E7DFC9;background:#FFFFFF;color:#0F172A;display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button><button onClick="{{nbSave}}" disabled="{{nbNoSave}}" style="flex:1;height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:600;opacity:{{nbSaveOp}}">Save note · signed Dr Ali</button></div>
+</div>
+</div>
+</div></sc-if>
+
+<sc-if value="{{flash}}" hint-placeholder-val="{{ false }}"><div class="pfFlash" style="position:absolute;inset:0;z-index:12;background:#FFFFFF;pointer-events:none"></div></sc-if>
+
+<sc-if value="{{deskOpen}}" hint-placeholder-val="{{ false }}"><div class="nbDim" style="position:absolute;inset:0;z-index:12;background:rgba(17,19,24,.44)"><div class="pfUp" style="position:absolute;top:56px;left:0;right:0;bottom:0;border-radius:24px 24px 0 0;background:#FFFFFF;display:flex;flex-direction:column;overflow:hidden">
+<div style="padding:16px 16px 12px;display:flex;align-items:flex-start;gap:12px;border-bottom:1px solid #EEF2F6"><div style="flex:1;display:flex;flex-direction:column;gap:4px"><span style="align-self:flex-start;height:24px;padding:0 8px;border-radius:8px;background:#E0F2FE;color:#075985;font-size:12px;font-weight:700;display:flex;align-items:center">PREVIEW · what the front desk sees on the web</span><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">Book a visit · {{name}}</span></div><button onClick="{{deskClose}}" aria-label="Close" style="width:44px;height:44px;flex:none;border-radius:50%;border:none;background:#F1F5F9;color:#0F172A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<div style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:700;color:#475569">1 · Pick a time</span><div class="noBar" style="display:flex;gap:6px;overflow-x:auto"><sc-for list="{{deskSlots}}" as="d" hint-placeholder-count="3"><button onClick="{{d.pick}}" style="flex:none;height:56px;padding:0 14px;border-radius:14px;border:1px solid {{d.bd}};background:{{d.bg}};color:{{d.ink}};font-size:14px;font-weight:600;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px"><span>{{d.day}}</span><span style="font-size:12px;opacity:.75">{{d.time}}</span></button></sc-for></div></div>
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:700;color:#475569">2 · Agreed work for this visit</span><span style="font-size:13px;color:#64748B;line-height:1.5">The next plan visit is already ticked. Untick anything that won't happen this time. Ticked jobs stay "Planned" until the dentist does them.</span>
+<sc-for list="{{deskJobs}}" as="j" hint-placeholder-count="3"><button onClick="{{j.toggle}}" style="display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;border-radius:14px;border:1px solid {{j.bd}};background:{{j.bg}};color:inherit;text-align:left"><span style="width:24px;height:24px;flex:none;border-radius:7px;border:2px solid {{j.box}};background:{{j.boxBg}};display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity:{{j.tick}}"><path d="M5 12l5 5 9-10"></path></svg></span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600">{{j.tooth}} · {{j.name}}</span><span style="font-size:13px;color:#64748B">{{j.meta}}</span></div><span style="font-family:Montserrat,sans-serif;font-size:14px;font-weight:600;white-space:nowrap">{{j.price}}</span></button></sc-for></div>
+</div>
+<div style="flex:none;padding:12px 16px 24px;border-top:1px solid #E7EAF0"><button onClick="{{deskBook}}" style="width:100%;height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:700">{{deskLabel}}</button></div>
+</div></div></sc-if>
+
+<sc-if value="{{optOpen}}" hint-placeholder-val="{{ false }}"><div class="nbDim" style="position:absolute;inset:0;z-index:9;background:rgba(17,19,24,.44)"><div class="pfUp" style="position:absolute;top:40px;left:0;right:0;bottom:0;border-radius:24px 24px 0 0;background:#F5F6F8;display:flex;flex-direction:column;overflow:hidden">
+<div style="display:flex;align-items:center;gap:12px;padding:16px;flex:none;background:#FFFFFF;border-bottom:1px solid #EEF2F6"><span style="width:40px;height:40px;flex:none;border-radius:50%;background:{{opt.badgeBg}};color:{{opt.badgeInk}};font-family:Montserrat,sans-serif;font-size:18px;font-weight:700;display:grid;place-items:center">{{opt.letter}}</span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><sc-if value="{{renaming}}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:8px;align-items:center"><input value="{{nameDraft}}" onInput="{{onName}}" onChange="{{onName}}" aria-label="Option name" placeholder="Name this option" style="flex:1;min-width:0;height:44px;padding:0 12px;border-radius:12px;border:2px solid #FACC15;outline:none;font-size:16px;font-weight:600;color:#0F172A;background:#FFFBEB"><button onClick="{{saveName}}" style="height:44px;padding:0 14px;border-radius:12px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">Save</button></div></sc-if><sc-if value="{{notRenaming}}" hint-placeholder-val="{{ true }}"><button onClick="{{startName}}" aria-label="Rename this option" style="display:flex;align-items:center;gap:8px;padding:0;border:none;background:transparent;color:inherit;text-align:left;min-height:32px"><span style="font-family:Montserrat,sans-serif;font-size:18px;font-weight:700;line-height:1.2">{{opt.title}}</span><sc-if value="{{opt.canEdit}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg></sc-if></button></sc-if><span style="font-size:13px;color:#64748B">{{opt.status}} · {{opt.meta}}</span></div><button onClick="{{optClose}}" aria-label="Close the option" style="width:44px;height:44px;flex:none;border-radius:50%;border:none;background:#F1F5F9;color:#0F172A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<div style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px">
+<sc-if value="{{opt.locked}}" hint-placeholder-val="{{ false }}"><div style="padding:12px 16px;border-radius:16px;background:#DCFCE7;color:#166534;font-size:16px;line-height:1.5">The patient chose this option. Its steps are in "Still to do".</div></sc-if>
+<sc-for list="{{opt.visits}}" as="v" hint-placeholder-count="2"><div style="flex:none;background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 1px 2px rgba(15,23,42,.04)"><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">{{v.label}}</span><span style="font-size:13px;color:#64748B">{{v.when}}</span></div>
+<sc-if value="{{v.gapEdit}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px;padding:8px 0 4px"><span style="font-size:13px;font-weight:600;color:#475569">Wait before this visit</span><div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px"><sc-for list="{{v.gaps}}" as="g" hint-placeholder-count="5"><button onClick="{{g.pick}}" style="flex:none;height:40px;padding:0 12px;border-radius:999px;border:1px solid {{g.bd}};background:{{g.bg}};color:{{g.ink}};font-size:14px;font-weight:600;white-space:nowrap">{{g.label}}</button></sc-for></div><input value="{{v.why}}" onInput="{{v.onWhy}}" onChange="{{v.onWhy}}" placeholder="Why wait? (optional) e.g. healing, lab work" aria-label="Why wait before this visit" style="height:44px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;outline:none;font-size:15px;color:#0F172A;background:#F8FAFC"></div></sc-if>
+<sc-if value="{{v.hasWhy}}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;color:#475569">Why: {{v.why}}</span></sc-if>
+<sc-if value="{{v.empty}}" hint-placeholder-val="{{ false }}"><span style="font-size:16px;color:#94A3B8;padding:8px 0">No steps yet.</span></sc-if>
+<sc-for list="{{v.steps}}" as="p" hint-placeholder-count="1"><div style="display:flex;flex-direction:column;gap:8px;padding:4px 0;border-radius:14px;background:{{p.bg}}"><div style="display:flex;align-items:center;gap:4px;min-height:56px"><button onClick="{{p.move}}" aria-label="{{p.moveAria}}" style="flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:0 0 0 4px;border:none;background:transparent;color:inherit;text-align:left;min-height:56px"><span style="font-family:Montserrat,sans-serif;min-width:48px;height:28px;padding:0 8px;box-sizing:border-box;border-radius:8px;background:#FEF3C7;color:#7A5C00;font-size:13px;font-weight:700;display:grid;place-items:center;flex:none">{{p.tooth}}</span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;line-height:1.35">{{p.name}}</span><span style="font-size:13px;color:#64748B">{{p.price}}</span></span><sc-if value="{{p.canEdit}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="flex:none;color:#94A3B8;display:grid;place-items:center;width:28px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 4 4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"></path></svg></span></sc-if></button><sc-if value="{{p.canEdit}}" hint-placeholder-val="{{ true }}"><button onClick="{{p.remove}}" aria-label="{{p.aria}}" style="width:44px;height:44px;flex:none;border-radius:50%;border:none;background:transparent;color:#94A3B8;display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></sc-if></div><sc-if value="{{p.moving}}" hint-placeholder-val="{{ false }}"><div class="pfIn" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 8px 8px"><span style="font-size:13px;font-weight:600;color:#7A5C00;width:100%">Move this step to:</span><sc-for list="{{p.targets}}" as="g" hint-placeholder-count="2"><button onClick="{{g.go}}" style="height:44px;padding:0 16px;border-radius:999px;border:{{g.border}};background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">{{g.label}}</button></sc-for></div></sc-if></div></sc-for>
+<sc-if value="{{opt.canEdit}}" hint-placeholder-val="{{ true }}"><button onClick="{{v.addStep}}" style="height:48px;margin-top:4px;border-radius:14px;border:1.5px dashed #CBD5E1;background:transparent;color:#0F172A;font-size:16px;font-weight:600">+ Add a step</button></sc-if>
+</div></sc-for>
+<sc-if value="{{opt.canEdit}}" hint-placeholder-val="{{ true }}"><button onClick="{{optAddVisit}}" style="flex:none;height:52px;border-radius:16px;border:1.5px dashed #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">+ Add a visit</button></sc-if>
+<div style="flex:none;display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px;border-radius:16px;background:#FFFFFF"><span style="font-size:13px;font-weight:600;color:#64748B">Option total</span><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">{{opt.total}}</span></div>
+</div>
+<div style="flex:none;background:#FFFFFF;border-top:1px solid #E7EAF0;padding:12px 16px 24px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><sc-if value="{{opt.canEdit}}" hint-placeholder-val="{{ true }}"><button onClick="{{optStart}}" style="grid-column:1 / -1;height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>{{optStartLabel}}</button></sc-if><button onClick="{{optCopy}}" style="height:52px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">Copy as new option</button><button onClick="{{optSend}}" style="height:52px;border-radius:16px;border:none;background:#25D366;color:#FFFFFF;font-size:16px;font-weight:600">Send on WhatsApp</button><sc-if value="{{opt.canEdit}}" hint-placeholder-val="{{ true }}"><button onClick="{{optRemove}}" style="grid-column:1 / -1;height:44px;border:none;background:transparent;color:#B91C1C;font-size:16px;font-weight:600">Remove this option</button></sc-if></div>
+</div></div></sc-if>
+
+<sc-if value="{{showOpen}}" hint-placeholder-val="{{ false }}"><div class="pfView" style="position:absolute;inset:0;z-index:11;background:#F5F6F8;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:24px 16px 8px;flex:none"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:#64748B">{{name}}</span><span style="font-family:Montserrat,sans-serif;font-size:22px;font-weight:700">Your treatment options</span></div><button onClick="{{showClose}}" aria-label="Close" style="width:44px;height:44px;flex:none;border-radius:50%;border:none;background:#FFFFFF;color:#0F172A;display:grid;place-items:center;box-shadow:0 2px 8px rgba(17,19,24,.08)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<sc-if value="{{showPick}}" hint-placeholder-val="{{ true }}"><div style="flex:1;display:flex;flex-direction:column;min-height:0">
+<span style="font-size:13px;color:#64748B;padding:0 16px 8px">{{showHint}}</span>
+<div style="flex:1;min-height:0;display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 24px 24px;-webkit-overflow-scrolling:touch">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="2"><div style="flex:none;width:300px;scroll-snap-align:center;background:#FFFFFF;border-radius:28px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 32px rgba(17,19,24,.08)">
+<div style="display:flex;align-items:center;gap:12px"><span style="width:44px;height:44px;flex:none;border-radius:50%;background:{{c.badgeBg}};color:{{c.badgeInk}};font-family:Montserrat,sans-serif;font-size:20px;font-weight:700;display:grid;place-items:center">{{c.letter}}</span><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700;line-height:1.2">{{c.title}}</span></div>
+<div style="height:112px;border-radius:20px;background:#F8FAFC;display:flex;align-items:center;justify-content:center;gap:8px"><sc-for list="{{c.teeth}}" as="t" hint-placeholder-count="1"><div style="display:flex;flex-direction:column;align-items:center;gap:2px"><svg viewBox="0 -14 80 124" width="52" height="80" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="overflow:visible"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}"></path></sc-for></g></svg><span style="font-family:Montserrat,sans-serif;font-size:13px;font-weight:700;color:#64748B">{{t.code}}</span></div></sc-for></div>
+<span style="font-size:13px;color:#64748B;text-align:center;margin-top:-6px">How it will look when finished</span>
+<div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font-family:Montserrat,sans-serif;font-size:28px;font-weight:700">{{c.total}}</span><span style="font-size:13px;color:#475569">{{c.meta}}</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;overflow-y:auto"><sc-for list="{{c.lines}}" as="x" hint-placeholder-count="2"><div style="display:flex;gap:8px;font-size:16px;line-height:1.4"><span style="color:#94A3B8;flex:none;width:56px">{{x.visit}}</span><span>{{x.text}}</span></div></sc-for></div>
+<button onClick="{{c.choose}}" style="height:60px;flex:none;border-radius:18px;border:none;background:#FACC15;color:#1A1206;font-size:18px;font-weight:700">I choose this</button>
+</div></sc-for>
+</div></div></sc-if>
+<sc-if value="{{showDone}}" hint-placeholder-val="{{ false }}"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center"><span class="pfPop" style="width:96px;height:96px;border-radius:50%;background:#FACC15;display:grid;place-items:center"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#1A1206" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="pfTick" d="M5 12l5 5 9-10"></path></svg></span><span style="font-family:Montserrat,sans-serif;font-size:24px;font-weight:700">{{doneTitle}}</span><span style="font-size:16px;color:#475569;line-height:1.5">{{doneText}}</span><button onClick="{{showClose}}" style="width:100%;height:56px;margin-top:8px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">Back to the file</button></div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{viewOpen}}" hint-placeholder-val="{{ false }}"><div class="pfView" style="position:absolute;inset:0;z-index:10;background:#0B0D12;color:#F5F6F8;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:24px 16px 8px"><button onClick="{{viewClose}}" aria-label="Close" style="width:44px;height:44px;border-radius:50%;border:none;background:rgba(245,246,248,.12);color:#F5F6F8;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button><span style="font-size:13px;font-weight:600;color:rgba(245,246,248,.7)">{{viewCount}}</span></div>
+<div style="flex:1;display:grid;place-items:center;padding:16px"><div class="{{viewGrowCls}}" style="position:relative;overflow:hidden;width:300px;height:400px;border-radius:24px;background:{{view.bg}};display:grid;place-items:center"><sc-if value="{{viewScan}}" hint-placeholder-val="{{ false }}"><span class="pfScan" aria-hidden="true" style="position:absolute;left:0;right:0;top:0;height:70px;background:linear-gradient(180deg,rgba(125,211,252,0) 0,rgba(125,211,252,.35) 75%,rgba(224,242,254,.95) 100%);pointer-events:none;z-index:1"></span></sc-if><svg viewBox="{{view.vb}}" width="{{view.vw}}" height="{{view.vh}}" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{view.flip}}"><sc-for list="{{view.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}"></path></sc-for></g></svg></div></div>
+<div style="padding:8px 24px 16px;display:flex;flex-direction:column;gap:4px;text-align:center"><span style="font-size:16px;font-weight:600">{{view.label}}</span><span style="font-size:13px;color:rgba(245,246,248,.7)">{{view.date}} · pinch to zoom in the app</span></div>
+<div style="display:flex;justify-content:center;gap:16px;padding:0 16px 32px"><button onClick="{{viewPrev}}" aria-label="Previous" style="width:56px;height:56px;border-radius:50%;border:none;background:rgba(245,246,248,.12);color:#F5F6F8;display:grid;place-items:center;opacity:{{viewOp}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button><button onClick="{{viewNext}}" aria-label="Next" style="width:56px;height:56px;border-radius:50%;border:none;background:rgba(245,246,248,.12);color:#F5F6F8;display:grid;place-items:center;opacity:{{viewOp}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button></div>
+</div></sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"patient":{"editor":null},"info":{"editor":null},"tx":{"editor":null},"lines":{"editor":null},"media":{"editor":null},"marks":{"editor":null},"onClose":{"editor":null},"onEdit":{"editor":null},"onNew":{"editor":null},"labs":{"editor":null},"onLab":{"editor":null},"onFollow":{"editor":null},"notes":{"editor":null},"canMoney":{"editor":null},"money":{"editor":null},"onPlan":{"editor":null},"onAddMedia":{"editor":null},"plans":{"editor":null},"onPlanAct":{"editor":null},"aiBusy":{"editor":null},"onAddNote":{"editor":null},"fresh":{"editor":null},"fx":{"editor":null},"$preview":{"width":390,"height":844}}'>
+const TOOTH = (() => {
+const P = {
+  M: 'M14 40 C10 22 18 10 28 12 C34 13 36 18 40 18 C44 18 46 13 52 12 C62 10 70 22 66 40 C64 50 60 54 58 58 C58 76 56 92 52 102 C49 105 46 100 46 92 C45 80 44 68 40 64 C36 68 35 80 34 92 C34 100 31 105 28 102 C24 92 22 76 22 58 C20 54 16 50 14 40 Z',
+  ROOTS: 'M22 58 C22 76 24 92 28 102 C31 105 34 100 34 92 C35 80 36 68 40 64 C44 68 45 80 46 92 C46 100 49 105 52 102 C56 92 58 76 58 58 Z',
+  PC: 'M28 40 C32 35 48 35 52 40 L50 54 L30 54 Z',
+  OCC: 'M27 22 C34 27 46 27 53 22 L51 34 C45 37 35 37 29 34 Z',
+  CAP: 'M12 40 C8 20 17 6 28 8 C34 9 36 14 40 14 C44 14 46 9 52 8 C63 6 72 20 68 40 C66 52 61 57 58 60 L22 60 C19 57 14 52 12 40 Z',
+  STUMP: 'M21 44 C20 32 25 24 32 24 L48 24 C55 24 60 32 59 44 C58 51 58 55 58 58 L22 58 C22 55 22 51 21 44 Z',
+  GUM: 'M6 62 C16 56 24 66 40 60 C56 66 64 56 74 62',
+  RL: 'M30 52 C29 70 29 86 30 98 M50 52 C51 70 51 86 50 98',
+  RL1: 'M30 98 C29 86 29 70 30 52',
+  FILE: 'M50 -6 L50 70', HANDLE: 'M44 -14 h12 v12 h-12 Z',
+  LIGHT: 'M34 -2 L46 -2 L54 28 L26 28 Z', HEAD: 'M30 -14 h20 v12 h-20 Z',
+  IMPL: 'M37 64 H43 Q48 64 48 69 V99 Q48 104 43 104 H37 Q32 104 32 99 V69 Q32 64 37 64 Z',
+  IMPLT: 'M32 72 L48 76 M32 80 L48 84 M32 88 L48 92 M32 96 L48 100',
+  VEN: 'M18 16 C26 9 54 9 62 16 L63 38 C55 46 25 46 17 38 Z',
+  XX: 'M14 8 L66 100 M66 8 L14 100',
+  POST: 'M50 40 L50 86', CORE: 'M34 28 h22 v16 h-22 Z',
+  DOTS: 'M33 27 h0.1 M40 30 h0.1 M47 27 h0.1 M36 32 h0.1 M44 32 h0.1',
+  SPOT: 'M41 26 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0',
+  SEL: 'M2 -12 H78 V108 H2 Z',
+  SHINE: 'M26 20 L23 32 M32 18 L30 25',
+  CONNL: 'M-6 34 L10 34', CONNR: 'M70 34 L86 34'
+};
+const INK = '#0F172A';
+const SM = { chFile: ['stroke-dashoffset', '0;-18;0'], chSettle: ['opacity', '0.45;1;0.45'], chCure: ['opacity', '0.15;0.85;0.15'], chPulse: ['opacity', '0.35;1;0.35'], chFill: ['stroke-dashoffset', '46;18;18'], chFlow: ['stroke-dashoffset', '0;-24'] };
+const L = (d, o) => {
+  const x = Object.assign({ d: d, f: 'none', s: 'none', w: 0, da: 'none', o: 1, a: 'none' }, o || {});
+  const parts = x.a.split(' '), k = SM[parts[0]];
+  x.an = k ? k[0] : 'opacity'; x.av = k ? k[1] : '1;1'; x.dur = k ? parts[1] : '1s';
+  return x;
+};
+const BASE = (S) => L(S.M, { f: '#FFFFFF', s: INK, w: 3 });
+function toothLayers(rec, picked, S) {
+  const out = [];
+  if (picked) out.push(L(P.SEL, { f: '#FEF3C7', s: '#FACC15', w: 5 }));
+  const t = rec ? rec.t : null, k = rec ? rec.k : null;
+  const dash = '4 4';
+  if (t === 'gone') { out.push(L(S.M, { s: '#CBD5E1', w: 2.5, da: '3 7' }), L(P.GUM, { s: '#94A3B8', w: 3 })); return out; }
+  if (t === 'decay') { out.push(L(S.M, { f: '#FEF3C7', s: '#F59E0B', w: 12, o: 0.35 }), BASE(S), L(P.SPOT, { f: '#B45309' })); return out; }
+  if (t === 'implant') {
+    if (k === 'planned') out.push(L(S.CAP, { s: '#475569', w: 2.5, da: dash }), L(P.IMPL, { s: '#0F766E', w: 2.5, da: dash }));
+    else if (k === 'ongoing') out.push(L(P.IMPL, { f: '#CCFBF1', s: '#0F766E', w: 2.5 }), L(P.IMPLT, { s: '#0F766E', w: 2, da: '8 4', a: 'chFlow 1.2s linear infinite' }));
+    else out.push(L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3 }), L(P.IMPL, { f: '#CCFBF1', s: '#0F766E', w: 2.5 }), L(P.IMPLT, { s: '#0F766E', w: 2 }));
+    out.push(L(P.GUM, { s: '#94A3B8', w: 3 })); return out;
+  }
+  if (t === 'pontic') { out.push(L(P.CONNL, { s: '#475569', w: 7 }), L(P.CONNR, { s: '#475569', w: 7 }), L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3 }), L(P.GUM, { s: '#94A3B8', w: 3 })); return out; }
+  if (t === 'crown' && k === 'ongoing') { out.push(L(S.ROOTS, { f: '#FFFFFF', s: INK, w: 3 }), L(S.STUMP, { f: '#FFFFFF', s: INK, w: 3 }), L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3, a: 'chSettle 2.8s ease-in-out infinite' })); return out; }
+  out.push(BASE(S));
+  if (t === 'rct') {
+    if (k === 'done') out.push(L(S.PC, { f: '#EF7F95' }), L(S.RL, { s: '#EF7F95', w: 6 }));
+    else if (k === 'ongoing') out.push(L(S.RL, { s: '#FBD5DC', w: 6 }), L(S.RL1, { s: '#EF7F95', w: 6, da: '46 60', a: 'chFill 3s ease-in-out infinite' }), L(S.FILE, { s: '#64748B', w: 3, da: '64 200', a: 'chFile 1s' }), L(S.HANDLE, { f: '#FACC15', s: INK, w: 1.5 }));
+    else out.push(L(S.RL, { s: '#EF7F95', w: 3.5, da: '4 5' }));
+  } else if (t === 'fill') {
+    if (k === 'done') out.push(L(S.OCC, { f: '#93C5FD', s: '#1D4ED8', w: 2.5 }));
+    else if (k === 'ongoing') out.push(L(S.OCC, { f: '#93C5FD', s: '#1D4ED8', w: 2.5, a: 'chPulse 1.4s ease-in-out infinite' }), L(S.LIGHT || P.LIGHT, { f: '#3B82F6', a: 'chCure 1.4s ease-in-out infinite' }), L(P.HEAD, { f: INK }));
+    else out.push(L(S.OCC, { s: '#1D4ED8', w: 2.5, da: dash }));
+  } else if (t === 'crown' || t === 'abut') {
+    if (k === 'planned') out.push(L(S.CAP, { s: '#475569', w: 2.5, da: dash }));
+    else out.push(L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3 }));
+    if (t === 'abut') out.push(L(rec.side === 'l' ? P.CONNL : P.CONNR, { s: '#475569', w: 7 }));
+  } else if (t === 'veneer') {
+    if (k === 'planned') out.push(L(S.VEN || P.VEN, { s: '#7C3AED', w: 2.5, da: dash }));
+    else out.push(L(S.VEN || P.VEN, { f: '#DDD6FE', s: '#7C3AED', w: 2.5, a: k === 'ongoing' ? 'chPulse 1.8s ease-in-out infinite' : 'none' }), L(S.SHINE || P.SHINE, { s: '#FFFFFF', w: 3, a: k === 'ongoing' ? 'chPulse 1.8s ease-in-out infinite' : 'none' }));
+  } else if (t === 'temp') {
+    const a = k === 'ongoing' ? 'chPulse 1.6s ease-in-out infinite' : 'none';
+    out.push(L(S.OCC, { f: '#D6D3D1', s: '#78716C', w: 2.5, a: a }), L(S.DOTS || P.DOTS, { s: '#78716C', w: 2.6, a: a }));
+  } else if (t === 'post') {
+    out.push(L(S.RL1, { s: '#EF7F95', w: 6 }), L(S.POST, { s: '#64748B', w: k === 'planned' ? 3 : 6, da: k === 'planned' ? dash : 'none' }));
+    if (k !== 'planned') out.push(L(S.CORE, { f: '#94A3B8' }));
+  } else if (t === 'ext') {
+    out.push(L(P.XX, { s: '#334155', w: 3, da: '6 6' }));
+  }
+  return out;
+}
+const MOLAR = { M: P.M, ROOTS: P.ROOTS, STUMP: P.STUMP, PC: P.PC, OCC: P.OCC, CAP: P.CAP, RL: P.RL, RL1: P.RL1, FILE: P.FILE, HANDLE: P.HANDLE, POST: P.POST, CORE: P.CORE };
+const ONE = { FILE: 'M40 -6 L40 80', HANDLE: 'M34 -14 h12 v12 h-12 Z', POST: 'M40 40 L40 86', CORE: 'M33 26 h14 v16 h-14 Z' };
+const mk = (o) => Object.assign({}, ONE, o, { RL1: o.RL.replace(/^M(\S+) (\S+) L(\S+) (\S+)$/, 'M$3 $4 L$1 $2') });
+const CENTRAL = mk({
+  SHINE: 'M30 13 L27 28 M36 11 L34 19',
+  M: 'M19 10 Q19 5 25 5 L55 5 Q61 5 61 10 C61 22 58 34 52 50 C51 70 47 92 42 103 Q40 106 38 103 C33 92 29 70 28 50 C22 34 19 22 19 10 Z',
+  CAP: 'M16 10 Q16 2 25 2 L55 2 Q64 2 64 10 C64 23 61 36 55 54 L25 54 C19 36 16 23 16 10 Z',
+  STUMP: 'M27 16 Q27 12 32 12 L48 12 Q53 12 53 16 L51 50 L29 50 Z',
+  ROOTS: 'M28 50 C29 70 33 92 38 103 Q40 106 42 103 C47 92 51 70 52 50 Z',
+  PC: 'M36 26 Q40 18 44 26 L43 50 L37 50 Z', RL: 'M40 50 L40 100',
+  OCC: 'M23 10 Q23 8 26 8 L54 8 Q57 8 57 10 L56 22 C48 26 32 26 24 22 Z',
+  VEN: 'M21 10 Q21 7 26 7 L54 7 Q59 7 59 10 C59 22 56 33 51 47 C46 50 34 50 29 47 C24 33 21 22 21 10 Z',
+  LIGHT: 'M35 -2 L45 -2 L54 14 L26 14 Z', DOTS: 'M32 14 h0.1 M40 17 h0.1 M48 14 h0.1'
+});
+const LATERAL = mk({
+  SHINE: 'M32 15 L30 29 M37 13 L35 20',
+  M: 'M23 14 Q23 6 31 6 L49 6 Q57 6 57 14 C57 25 54 36 50 50 C49 68 46 87 42 97 Q40 100 38 97 C34 87 31 68 30 50 C26 36 23 25 23 14 Z',
+  CAP: 'M20 14 Q20 3 31 3 L49 3 Q60 3 60 14 C60 26 57 38 53 54 L27 54 C23 38 20 26 20 14 Z',
+  STUMP: 'M30 18 Q30 14 35 14 L45 14 Q50 14 50 18 L49 50 L31 50 Z',
+  ROOTS: 'M30 50 C31 68 34 87 38 97 Q40 100 42 97 C46 87 49 68 50 50 Z',
+  PC: 'M37 28 Q40 21 43 28 L42 50 L38 50 Z', RL: 'M40 50 L40 95',
+  OCC: 'M26 14 Q26 9 32 9 L48 9 Q54 9 54 14 L53 23 C46 27 34 27 27 23 Z',
+  VEN: 'M25 14 Q25 8 31 8 L49 8 Q55 8 55 14 C55 25 52 35 49 47 C45 50 35 50 31 47 C28 35 25 25 25 14 Z',
+  LIGHT: 'M35 -2 L45 -2 L52 16 L28 16 Z', DOTS: 'M33 15 h0.1 M40 19 h0.1 M47 15 h0.1'
+});
+const CANINE = mk({
+  SHINE: 'M34 21 L31 34 M39 14 L37 21',
+  M: 'M38 4 Q40 1 42 4 L57 19 C60 23 59 30 56 38 C54 44 53 49 52 54 C51 76 46 98 42 107 Q40 110 38 107 C34 98 29 76 28 54 C27 49 25 43 23 37 C20 29 20 22 23 18 Z',
+  CAP: 'M38 1 Q40 -2 42 1 L60 17 C63 22 62 30 59 39 C57 46 56 51 55 58 L25 58 C24 51 23 45 20 38 C17 29 17 21 20 16 Z',
+  STUMP: 'M38 12 Q40 10 42 12 L51 22 C53 26 53 30 52 35 L51 54 L29 54 L28 35 C27 30 27 26 29 22 Z',
+  ROOTS: 'M28 54 C29 76 34 98 38 107 Q40 110 42 107 C46 98 51 76 52 54 Z',
+  PC: 'M38 26 Q40 16 42 26 L43 54 L37 54 Z', RL: 'M40 54 L40 104',
+  OCC: 'M39 8 Q40 7 41 8 L54 20 C56 22 56 25 55 28 C49 32 31 32 25 28 C24 25 24 22 26 20 Z',
+  VEN: 'M39 6 Q40 5 41 6 L55 19 C57 22 57 28 55 35 C53 42 52 47 51 51 C45 54 35 54 29 51 C28 47 27 42 25 35 C23 28 23 22 25 19 Z',
+  LIGHT: 'M36 -2 L44 -2 L50 12 L30 12 Z', DOTS: 'M33 23 h0.1 M40 18 h0.1 M47 23 h0.1'
+});
+const PREMOLAR = mk({
+  SHINE: 'M30 21 L27 34 M36 16 L34 23',
+  M: 'M34 9 Q40 5 46 9 L58 16 C64 20 65 28 62 36 C60 43 57 49 55 54 C55 72 50 90 44 99 Q40 103 36 99 C30 90 25 72 25 54 C23 49 20 43 18 36 C15 28 16 20 22 16 Z',
+  CAP: 'M33 6 Q40 1 47 6 L60 14 C67 18 68 28 65 37 C63 45 60 51 58 58 L22 58 C20 51 17 45 15 37 C12 28 13 18 20 14 Z',
+  STUMP: 'M36 15 Q40 13 44 15 L52 20 C56 23 56 28 55 33 L54 54 L26 54 L25 33 C24 28 24 23 28 20 Z',
+  ROOTS: 'M25 54 C25 72 30 90 36 99 Q40 103 44 99 C50 90 55 72 55 54 Z',
+  PC: 'M35 30 Q40 22 45 30 L45 54 L35 54 Z', RL: 'M40 54 L40 97',
+  OCC: 'M35 13 Q40 10 45 13 L56 19 C60 22 61 27 59 31 C52 35 28 35 21 31 C19 27 20 22 24 19 Z',
+  VEN: 'M35 11 Q40 8 45 11 L57 18 C61 21 62 27 60 34 C58 41 56 46 54 51 C47 54 33 54 26 51 C24 46 22 41 20 34 C18 27 19 21 23 18 Z',
+  LIGHT: 'M35 -2 L45 -2 L54 16 L26 16 Z', DOTS: 'M31 24 h0.1 M40 20 h0.1 M49 24 h0.1'
+});
+const INCISOR = CENTRAL;
+const SHAPE_OF = { 1: CENTRAL, 2: LATERAL, 3: CANINE, 4: PREMOLAR, 5: PREMOLAR, 6: MOLAR, 7: MOLAR, 8: MOLAR, A: CENTRAL, B: LATERAL, C: CANINE, D: MOLAR, E: MOLAR };
+const DEMO = {
+  UR8: { t: 'gone', name: 'Missing' }, UR7: { t: 'fill', k: 'done', name: 'Composite filling · 3 Nov' },
+  UR6: { t: 'rct', k: 'ongoing', name: 'Root canal · visit 2 of 3' }, UR4: { t: 'crown', k: 'done', name: 'Zirconia crown · Aug' },
+  UR2: { t: 'decay', name: 'Decay found · not planned yet' },
+  UL1: { t: 'veneer', k: 'done', name: 'e-max veneer · Oct' }, UL2: { t: 'veneer', k: 'planned', name: 'e-max veneer' },
+  UL5: { t: 'post', k: 'done', name: 'Post and core · Sep' }, UL6: { t: 'implant', k: 'done', name: 'Implant + crown · 10 Sep' },
+  UL7: { t: 'temp', k: 'done', name: 'Temporary filling · replace by 20 Dec' },
+  LL5: { t: 'crown', k: 'ongoing', name: 'Crown · at the lab' }, LL7: { t: 'fill', k: 'planned', name: 'Composite filling' }, LL8: { t: 'gone', name: 'Missing' },
+  LR4: { t: 'abut', k: 'done', side: 'l', name: 'Bridge LR4–LR6 · 2025' }, LR5: { t: 'pontic', k: 'done', name: 'Bridge LR4–LR6 · 2025' },
+  LR6: { t: 'abut', k: 'done', side: 'r', name: 'Bridge LR4–LR6 · 2025' }, LR7: { t: 'ext', k: 'planned', name: 'Extraction' }, LR8: { t: 'gone', name: 'Missing' }
+};
+return { toothLayers: toothLayers, SHAPE_OF: SHAPE_OF, MOLAR: MOLAR, DEMO: DEMO };
+})();
+const DEMO = TOOTH.DEMO;
+const KINDOF = (n) => { n = String(n).toLowerCase(); if (/root canal/.test(n)) return 'rct'; if (/temporary/.test(n)) return 'temp'; if (/filling/.test(n)) return 'fill'; if (/implant/.test(n)) return 'implant'; if (/veneer/.test(n)) return 'veneer'; if (/post/.test(n)) return 'post'; if (/crown|bridge/.test(n)) return 'crown'; if (/extraction/.test(n)) return 'ext'; return null; };
+const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONL = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const TODAYN = 11 * 31 + 6;
+const dayN = (d) => { d = String(d || '').toLowerCase(); if (d.indexOf('today') === 0 || d === 'just now') return TODAYN; if (d.indexOf('yesterday') === 0) return TODAYN - 1; const m = d.match(/(\d+)\s+([a-z]{3})/); return m ? MON.indexOf(m[2]) * 31 + (+m[1]) : 0; };
+const dayLabel = (n) => n === TODAYN ? 'Today' : n === TODAYN - 1 ? 'Yesterday' : (n % 31) + ' ' + MONL[Math.floor(n / 31)];
+const egp = (v) => typeof v === 'number' ? (v ? v.toLocaleString('en-US') + ' EGP' : 'Included') : (v || '');
+const QN = { UR: 'upper right', UL: 'upper left', LR: 'lower right', LL: 'lower left' };
+const TN = { 1: 'central incisor', 2: 'lateral incisor', 3: 'canine', 4: 'first premolar', 5: 'second premolar', 6: 'first molar', 7: 'second molar', 8: 'wisdom tooth', A: 'baby central incisor', B: 'baby lateral incisor', C: 'baby canine', D: 'baby first molar', E: 'baby second molar' };
+const STAGEDOT = { done: ['#0F172A', 'none'], ongoing: ['#2563EB', 'none'], planned: ['#FFFFFF', '1.5px dashed #64748B'], gone: ['#CBD5E1', 'none'] };
+const flipOf = (code) => code[0] === 'U' ? 'translate(0 96) scale(1 -1)' : 'translate(0 0)';
+const shapeOf = (code) => TOOTH.SHAPE_OF[code.slice(2)] || TOOTH.MOLAR;
+const firstCode = (tooth) => { const c = String(tooth).split(', ')[0]; return /^[UL][RL][1-8A-E]$/.test(c) ? c : null; };
+const mini = (tooth, name, stage) => {
+  const code = firstCode(tooth);
+  if (!code) return { hasPic: false, picLayers: [], picFlip: '' };
+  const kind = KINDOF(name);
+  const rec = !kind ? null : (kind === 'ext' && stage === 'done' ? { t: 'gone' } : { t: kind, k: stage });
+  return { hasPic: true, picLayers: TOOTH.toothLayers(rec, false, shapeOf(code)), picFlip: flipOf(code) };
+};
+const picture = (m, big) => {
+  if (m.kind === 'xray') {
+    const code = firstCode(m.tooth || '') || 'LL6';
+    const S = shapeOf(code);
+    const layers = [{ d: S.M, f: '#1E293B', s: '#CBD5E1', w: 3 }];
+    if (m.rct) layers.push({ d: S.RL, f: 'none', s: '#F8FAFC', w: 5 });
+    return { bg: '#0B1220', vb: '0 -14 80 124', flip: flipOf(code), layers: layers, w: big ? 180 : 40, h: big ? 279 : 62 };
+  }
+  return { bg: '#F1F5F9', vb: '0 0 64 48', flip: 'translate(0 0)', layers: [
+    { d: 'M6 20 Q32 4 58 20 Q32 46 6 20 Z', f: '#FBCFE8', s: '#9D174D', w: 2 },
+    { d: 'M14 21 Q32 13 50 21 Q32 31 14 21 Z', f: '#FFFFFF', s: '#9D174D', w: 1.5 },
+    { d: 'M23 17 L23 26 M32 15 L32 28 M41 17 L41 26', f: 'none', s: '#E2E8F0', w: 1.5 }
+  ], w: big ? 240 : 48, h: big ? 180 : 36 };
+};
+
+// paper sounds, made on the phone (no sound files)
+const PAPER = { ac: null };
+const paperSound = (kind) => {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    const ac = PAPER.ac || (PAPER.ac = new C()); if (ac.state === 'suspended') ac.resume();
+    const dur = kind === 'open' ? 0.5 : kind === 'close' ? 0.28 : 0.75;
+    const n = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      let env;
+      if (kind === 'save') env = Math.pow(Math.max(0, Math.sin(Math.PI * t * 4)), 3) * (t < 0.75 ? 0.55 : 1.0) + (t > 0.78 ? Math.sin(Math.PI * (t - 0.78) / 0.22) : 0);
+      else env = Math.sin(Math.PI * t) * (1 - 0.5 * t);
+      const crackle = Math.random() < (kind === 'save' && t < 0.75 ? 0.5 : 0.18) ? 1 : 0.3;
+      d[i] = (Math.random() * 2 - 1) * env * crackle;
+    }
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = kind === 'save' ? 1400 : 700;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = kind === 'save' ? 4200 : 2600; bp.Q.value = 0.6;
+    const g = ac.createGain(); g.gain.value = kind === 'close' ? 0.35 : 0.6;
+    src.connect(hp); hp.connect(bp); bp.connect(g); g.connect(ac.destination); src.start();
+  } catch (e) { /* no sound on this phone */ }
+};
+
+// Insurance approvals: the same pieces as the Desk app (state · dentist · visit per service, typed discount on the patient's part).
+const DRS = [{ id: 'sara', n: 'Dr Sara', c: '#2563EB' }, { id: 'ehab', n: 'Dr Ehab', c: '#EA580C' }, { id: 'ali', n: 'Dr Ali', c: '#0D9488' }];
+const COPAY = { AXA: 0.1, MetLife: 0.2 };
+const LSTATES = [['Completed', '#16A34A'], ['Ongoing', '#2563EB'], ['Planned', '#94A3B8']];
+const NEWSLOTS = [{ id: 'v7', label: 'Sat 13 Dec · 10:00 AM' }, { id: 'v8', label: 'Sun 14 Dec · 11:30 AM' }, { id: 'v9', label: 'Mon 15 Dec · 1:00 PM' }];
+const APPR = { p1: { today: 'Today · 10:30 AM · Dr Ali', appts: [{ id: 'v1', label: 'Tue 16 Dec · 10:30 AM · Dr Ali' }], list: [{ no: '4471', valid: '31 Dec 2026', insurer: 'AXA', lines: [{ tx: 'Root canal', tooth: 'UR6', price: 2400, st: 'Ongoing', dr: 'ali', vis: 'v0' }, { tx: 'Composite filling', tooth: 'LL7', price: 900, st: 'Planned', dr: null, vis: null }] }] } };
+function lineOff(l, share) { const o = l.off; if (!o) return 0; const n = Number(String(o.v).replace(/[^0-9.]/g, '')) || 0; return o.mode === 'percent' ? Math.round(share * Math.min(n, 100) / 100) : Math.min(Math.round(n), share); }
+const num = (n) => Number(n).toLocaleString('en-US');
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'history', sel: null, zoom: 1, view: -1, nb: false, nbDraft: '', nbFresh: -1, sound: true, localNotes: null, teethSeen: false }; }
+  apprData() {
+    if (this.state.apIn) return this.state.apIn;
+    const id = (this.props.patient || { id: 'p1' }).id, d = APPR[id];
+    return d ? { today: d.today, appts: d.appts.slice(), list: d.list.map((a) => Object.assign({}, a, { lines: a.lines.map((l) => Object.assign({ off: null }, l)) })) } : null;
+  }
+  apSet(fn) { const d = this.apprData(); if (d) this.setState({ apIn: fn(d) }); }
+  apLine(no, i, patch) { this.apSet((d) => Object.assign({}, d, { list: d.list.map((a) => a.no !== no ? a : Object.assign({}, a, { lines: a.lines.map((l, j) => j === i ? Object.assign({}, l, patch) : l) })) })); }
+  apprView(first) {
+    const d = this.apprData(); if (!d) return null;
+    const st = this.state;
+    const visLabel = (id) => id === 'v0' ? d.today : ((d.appts.find((x) => x.id === id) || {}).label || 'Not linked yet');
+    const visOpts = [{ id: 'v0', t: d.today, dot: '#FACC15' }].concat(d.appts.map((v) => ({ id: v.id, t: v.label, dot: '#111318' })), [{ id: null, t: 'Not linked yet', dot: '#CBD5E1' }, { id: 'new', t: '+ Book a new visit for this', dot: '#FFFFFF' }]);
+    return d.list.map((a) => {
+      const cpR = COPAY[a.insurer] || 0;
+      const tot = a.lines.reduce((x, l) => x + l.price, 0), done = a.lines.filter((l) => l.st === 'Completed').reduce((x, l) => x + l.price, 0);
+      return { no: a.no, valid: a.valid, insurer: a.insurer, foot: 'Approved ' + num(tot) + ' EGP · done ' + num(done) + ' · left ' + num(tot - done) + ' · the desk collects ' + first + '’s part',
+        lines: a.lines.map((l, i) => {
+          const key = a.no + '|' + i, share = Math.round(l.price * cpR), off = lineOff(l, share), after = share - off, o = l.off;
+          const stC = (LSTATES.find((x) => x[0] === l.st) || LSTATES[2])[1];
+          const dd = st.apDd && st.apDd.k === key ? st.apDd.f : null;
+          const pickSt = (v) => { const patch = { st: v }; if (v !== 'Planned') { patch.vis = 'v0'; if (!l.dr) patch.dr = 'ali'; } this.apLine(a.no, i, patch); this.setState({ apDd: null }); };
+          const pickDr = (id) => { this.apSet((x) => Object.assign({}, x, { list: x.list.map((b) => Object.assign({}, b, { lines: b.lines.map((m, j) => (b.no === a.no && j === i) ? Object.assign({}, m, { dr: id }) : (m.dr ? m : Object.assign({}, m, { dr: id }))) })) })); this.setState({ apDd: null }); };
+          const pickVis = (id) => { if (id === 'new') return this.setState({ apDd: null, apSlot: key }); this.apLine(a.no, i, id === 'v0' ? { vis: id } : { vis: id, st: l.st === 'Completed' ? 'Planned' : l.st }); this.setState({ apDd: null }); };
+          const opts = dd === 'st' ? LSTATES.map(([t, c]) => ({ t, dot: c, on: l.st === t, pick: () => pickSt(t) }))
+            : dd === 'dr' ? DRS.map((x) => ({ t: x.n, dot: x.c, on: l.dr === x.id, pick: () => pickDr(x.id) }))
+            : dd === 'vis' ? visOpts.map((v) => ({ t: v.t, dot: v.dot, on: l.vis === v.id, pick: () => pickVis(v.id) })) : [];
+          const tg = (f) => () => this.setState({ apDd: dd === f ? null : { k: key, f }, apSlot: null });
+          const cell = (f, label, val) => ({ label, val, open: dd === f, bd: dd === f ? '2px solid #111318' : '1px solid #E2E8F0', chev: dd === f ? 'rotate(180deg)' : 'rotate(0deg)', tap: tg(f) });
+          const drN = (x) => (DRS.find((y) => y.id === x) || {}).n;
+          return { tx: l.tx + ' · ' + l.tooth, price: num(l.price) + ' EGP', insSide: a.insurer + ' ' + num(l.price - share), ptSide: first + ' ' + num(after) + (off ? ' (was ' + num(share) + ')' : ''), insW: Math.round((1 - cpR) * 100) + '%', ptW: Math.round(cpR * 100) + '%',
+            stDot: stC, stCell: cell('st', 'State', l.st), drCell: cell('dr', 'Dentist', l.dr ? drN(l.dr) : 'Pick one'), visCell: cell('vis', 'Visit', visLabel(l.vis)),
+            drEmpty: !l.dr, drInk: l.dr ? '#0F172A' : '#B45309', ddOpen: !!dd, opts, slotsOpen: st.apSlot === key,
+            slots: NEWSLOTS.map((v) => ({ t: v.label, pick: () => { const id = v.id + i + a.no; const dn = drN(l.dr || 'ali'); this.apSet((x) => Object.assign({}, x, { appts: x.appts.concat([{ id, label: v.label + ' · ' + dn }]) })); this.apLine(a.no, i, { vis: id, st: l.st === 'Completed' ? 'Planned' : l.st }); this.setState({ apSlot: null }); } })),
+            hasOff: !!o, noOff: !o, offV: o ? o.v : '', offReason: o ? o.reason : '',
+            pctBg: o && o.mode === 'percent' ? '#111318' : '#FFFFFF', pctInk: o && o.mode === 'percent' ? '#FFFFFF' : '#0F172A', egpBg: o && o.mode === 'fixed' ? '#111318' : '#FFFFFF', egpInk: o && o.mode === 'fixed' ? '#FFFFFF' : '#0F172A',
+            offLine: !o ? '' : (off ? first + ' pays ' + num(after) + ' EGP · was ' + num(share) + (o.mode === 'fixed' && Number(o.v) > share ? ' · capped at her part' : '') + ' · ' + a.insurer + ' still pays ' + num(l.price - share) : 'Type a percent or an amount · up to ' + num(share) + ' EGP'),
+            offBg: off ? '#FEF3C7' : '#F8FAFC',
+            addOff: () => this.apLine(a.no, i, { off: { mode: 'percent', v: '', reason: '' } }), delOff: () => this.apLine(a.no, i, { off: null }),
+            onOffV: (e) => this.apLine(a.no, i, { off: Object.assign({}, l.off, { v: e.target.value }) }), onOffR: (e) => this.apLine(a.no, i, { off: Object.assign({}, l.off, { reason: e.target.value }) }),
+            setPct: () => this.apLine(a.no, i, { off: Object.assign({}, l.off, { mode: 'percent' }) }), setEgp: () => this.apLine(a.no, i, { off: Object.assign({}, l.off, { mode: 'fixed' }) }) };
+        }) };
+    });
+  }
+  snap(kind) {
+    this.setState({ flash: true, fresh: (this.props.media || []).length });
+    setTimeout(() => this.setState({ flash: false }), 450);
+    if (this.props.onAddMedia) this.props.onAddMedia(kind);
+  }
+  renderVals() {
+    const st = this.state, pr = this.props;
+    const p = pr.patient || { id: 'p1', name: 'Mona Adel' };
+    const info = pr.info || { age: 34, sex: 'Female', file: '1027', ins: 'AXA', alerts: ['Allergic to penicillin'], next: 'Today 10:30 AM', nextWhat: 'Root canal — finish and seal (visit 2 of 3)' };
+    const tx = pr.tx || { next: ['UR6', 'Root canal — finish and seal (visit 2 of 3)', 0], done: [['18 Nov', 'UR6', 'Exam and periapical x-ray', 300], ['25 Nov', 'UR6', 'Root canal', 2400, 'ongoing'], ['25 Nov', 'Full', 'Scaling and polishing', 600]], left: [['UR6', 'Zirconia crown', 4500], ['LL7', 'Composite filling', 900]] };
+    const lines = pr.lines || [{ by: 'Dr Ali', at: '2 Dec', text: 'UR6 canals dressed. Take a check x-ray first, then finish and seal this visit.' }, { by: 'Mona (desk)', at: 'today 9:10 AM', text: 'Nervous patient. Asked for the same chair as last time.' }];
+    const media = pr.media || [{ date: '18 Nov', kind: 'xray', tooth: 'UR6', label: 'UR6 periapical' }, { date: '25 Nov', kind: 'xray', tooth: 'UR6', label: 'UR6 working length', rct: true }, { date: '25 Nov', kind: 'photo', label: 'Before cleaning' }];
+    const edit = (g, i) => () => { if (pr.onEdit) pr.onEdit(g, i); };
+    const openView = (i) => () => this.setState({ view: i });
+
+    // history: one card per day, newest first
+    const days = {};
+    const day = (d) => { const n = dayN(d); return days[n] || (days[n] = { n: n, rows: [], notes: [], media: [] }); };
+    const fx = Object.assign({ alert: true, visits: true, chart: true, xray: true, ring: true, wave: true, cake: true, fresh: true }, pr.fx || {}); const fr = pr.fresh || null;
+    tx.done.forEach((r, i) => { const stage = r[4] || 'done'; day(r[0]).rows.push(Object.assign(mini(r[1], r[2], stage), { cls: fx.fresh && fr && fr.i === i ? 'pfFresh' : '', tooth: r[1], name: r[2], meta: stage, stage: stage, price: egp(r[3]), aria: 'Edit ' + r[1] + ' ' + r[2], open: edit('done', i) })); });
+    const PLN = 99999;
+    tx.left.forEach((r, i) => { const d = days[PLN] || (days[PLN] = { n: PLN, rows: [], notes: [], media: [] }); d.rows.push(Object.assign(mini(r[0], r[1], 'planned'), { cls: '', tooth: r[0], name: r[1], meta: r[4] ? 'planned · Visit ' + r[4].visit : 'planned', stage: 'planned', price: egp(r[2]), aria: 'Do ' + r[0] + ' ' + r[1], open: edit('left', i) })); });
+    lines.forEach((l) => day(l.at).notes.push({ text: l.text, sign: '— ' + l.by + ' · ' + l.at }));
+    media.forEach((m, i) => { const pc = picture(m, false); day(m.date).media.push({ kindLabel: m.kind === 'xray' ? 'X-ray' : 'Photo', label: m.label.replace(/^[UL][RL][1-8A-E] /, (x) => x), bg: pc.bg, vb: pc.vb, flip: pc.flip, layers: pc.layers, sw: pc.w, sh: pc.h, aria: 'Open ' + m.label, open: openView(i) }); });
+    // search + filter
+    const hqRaw = String(st.hq || '').trim();
+    const hqN = hqRaw.toUpperCase().replace(/\s+/g, '');
+    const FDIQ = ['UR', 'UL', 'LL', 'LR'];
+    const hCode = /^[UL][RL][1-8A-E]$/.test(hqN) ? hqN : (/^[1-4][1-8]$/.test(hqN) ? FDIQ[+hqN[0] - 1] + hqN[1] : null);
+    const hWords = hqRaw.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (text, teeth) => { if (!hqRaw) return true; if (hCode) return teeth.indexOf(hCode) >= 0 || String(text).toUpperCase().replace(/\s+/g, '').indexOf(hCode) >= 0; const t = String(text).toLowerCase(); return hWords.every((w) => t.indexOf(w) >= 0); };
+    const hk = st.hk || 'all';
+    const chip = (c, cur, set) => { const on = cur === c[0]; const sd = STAGEDOT[c[0]]; return { label: c[1] + ' ' + c[2], bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', dot: sd ? sd[0] : '', ring: sd ? (c[0] === 'planned' ? '1.5px dashed ' + (on ? '#FFFFFF' : '#64748B') : (on && c[0] === 'done' ? '1.5px solid #FFFFFF' : 'none')) : 'none', dotShow: sd ? 'block' : 'none', pick: () => set(c[0]) }; };
+    const allDays = Object.keys(days).map((k) => days[k]);
+    const cnt = { ongoing: 0, done: 0, planned: 0, notes: 0, pics: 0 };
+    allDays.forEach((v) => {
+      v.rows = v.rows.filter((x) => hit(x.tooth + ' ' + x.name + ' ' + x.meta, String(x.tooth).split(', ')));
+      v.notes = v.notes.filter((x) => hit(x.text + ' ' + x.sign, []));
+      v.media = v.media.filter((x) => hit(x.kindLabel + ' ' + x.label, (String(x.label).match(/[UL][RL][1-8A-E]/g) || [])));
+      v.rows.forEach((x) => { cnt[x.stage] = (cnt[x.stage] || 0) + 1; }); cnt.notes += v.notes.length; cnt.pics += v.media.length;
+      if (hk !== 'all') v.rows = v.rows.filter((x) => x.stage === hk);
+      if (hk !== 'all' && hk !== 'notes') v.notes = [];
+      if (hk !== 'all' && hk !== 'pics') v.media = [];
+    });
+    const anyVisits = Object.keys(days).some((k) => +k !== PLN);
+    const leftHits = tx.left.filter((r) => hit(r[0] + ' ' + r[1], String(r[0]).split(', '))).length;
+    const filtering = !!hqRaw || hk !== 'all';
+    const visits = allDays.filter((v) => v.rows.length + v.notes.length + v.media.length > 0).sort((a, b) => b.n - a.n).map((v) => {
+      const bits = [];
+      if (v.rows.length) bits.push(v.rows.length + (v.rows.length > 1 ? ' treatments' : ' treatment'));
+      if (v.notes.length) bits.push(v.notes.length + (v.notes.length > 1 ? ' notes' : ' note'));
+      if (v.media.length) bits.push(v.media.length + ' ' + (v.media.length > 1 ? 'pictures' : 'picture'));
+      return { mediaTitle: v.media.length > 1 ? v.media.length + ' pictures from this visit · tap to open' : 'Picture from this visit · tap to open', date: v.n === PLN ? 'Planned · not done yet' : dayLabel(v.n), count: bits.join(' · '), dot: v.n === PLN ? '#FFFFFF' : (v.n === TODAYN ? '#FACC15' : '#111318'), ring: v.n === PLN ? '1.5px dashed #64748B' : 'none', rows: v.rows, notes: v.notes, media: v.media, hasMedia: v.media.length > 0 };
+    });
+
+    // teeth chart
+    const marks = Object.assign({}, p.id === 'p1' ? DEMO : {}, pr.marks || {});
+    const nums = ['1', '2', '3', '4', '5', '6', '7', '8'];
+    const firstWork = (tx.done.map((r) => firstCode(r[1])).concat(tx.left.map((r) => firstCode(r[0])), Object.keys(marks))).find((c) => !!c) || 'UR6';
+    const sel = st.sel || null;
+    const tooth = (q, n) => {
+      const code = q + n, rec = marks[code] || null;
+      return { aria: code + (rec ? ', ' + rec.name : ''), flip: flipOf(code), layers: TOOTH.toothLayers(rec, code === sel, TOOTH.SHAPE_OF[n] || TOOTH.MOLAR), tap: () => this.setState({ sel: sel === code ? null : code }) };
+    };
+    const rev = nums.slice().reverse();
+    const numCell = (q, n) => ({ label: n, ink: q + n === sel ? '#7A5C00' : '#94A3B8' });
+    const z = st.zoom;
+    // what happened on the picked tooth
+    const tk = st.tk || 'all';
+    const ti = st.ti || null;
+    const tqRaw = String(st.tq || '').trim();
+    const tqN = tqRaw.toUpperCase().replace(/\s+/g, '');
+    const tCode = /^[UL][RL][1-8A-E]$/.test(tqN) ? tqN : (/^[1-4][1-8]$/.test(tqN) ? ['UR', 'UL', 'LL', 'LR'][+tqN[0] - 1] + tqN[1] : null);
+    const tWords = tqRaw.toLowerCase().split(/\s+/).filter(Boolean);
+    const tHit = (text, teeth) => { if (!tqRaw) return true; if (tCode) return teeth.indexOf(tCode) >= 0; const t = String(text).toLowerCase(); return tWords.every((w) => t.indexOf(w) >= 0); };
+    const onTooth = (t) => !sel || String(t).split(', ').indexOf(sel) >= 0;
+    const INSC = { GASCO: '#0E7490', AXA: '#1D4ED8', NextCare: '#7C3AED' };
+    const insOf = (p) => (p && p !== 'Private' ? { hasIns: true, ins: p, insMono: p.slice(0, 2).toUpperCase(), insBg: INSC[p] || '#475569' } : { hasIns: false, ins: '', insMono: '', insBg: '' });
+    const PILLS = { planned: ['Planned', '#F1F5F9', '#334155'], ongoing: ['Ongoing', '#DBEAFE', '#1D4ED8'], done: ['Completed', '#DCFCE7', '#166534'], cancelled: ['Cancelled', '#F1F5F9', '#94A3B8'] };
+    const LABS_P = pr.labs || [];
+    const LABST = { requested: ['Lab · waiting for desk', '#F1F5F9', '#475569'], at: ['Lab · at the lab', '#FEF3C7', '#92400E'], back: ['Lab · back ✓', '#DCFCE7', '#166534'], fitted: ['Lab · fitted', '#F1F5F9', '#64748B'] };
+    const labOf = (o) => { if (o.stage === 'cancelled' || !/impression|scan|crown|veneer|onlay|inlay|bridge|denture|night guard/i.test(o.name)) return null; const tt = String(o.tooth).split(', '); return LABS_P.find((l) => l.tooth.split(', ').some((x) => tt.indexOf(x) >= 0)) || null; };
+    const item = (o) => { const pl = PILLS[o.stage]; const lc = labOf(o); const ls = lc ? (lc.status === 'at' && lc.late ? ['Lab · late', '#FEE2E2', '#B91C1C'] : LABST[lc.status] || LABST.at) : null; return Object.assign(o, insOf(o.payer), { hasLab: !!lc, labChip: ls ? ls[0] + ' · ' + lc.code : '', labBg: ls ? ls[1] : '', labInk: ls ? ls[2] : '', pill: pl[0], pillBg: pl[1], pillInk: pl[2], hasPlan: !!o.letter, planChip: o.letter ? 'Plan ' + o.letter + ' · Visit ' + o.visit : '', hasMeta: !!o.meta, op: o.stage === 'cancelled' ? 0.6 : 1, strike: o.stage === 'cancelled' ? 'line-through' : 'none' }); };
+    const tAll = [];
+    tx.done.forEach((r, i) => { const x = r[5] || {}; const sg = r[4] || 'done'; tAll.push(item(Object.assign(mini(r[1], r[2], sg), { stage: sg, gkey: 'd' + dayN(r[0]), gorder: 3000000 - dayN(r[0]), gtitle: dayLabel(dayN(r[0])), tooth: r[1], name: r[2], payer: x.payer, letter: x.letter, visit: x.visit, meta: x.approval ? 'Insurance approval #' + x.approval : '', price: egp(r[3]), aria: 'Open ' + r[1] + ' ' + r[2], open: edit('done', i) }))); });
+    tx.left.forEach((r, i) => { const m = r[4] || {}; const g = m.letter ? 'p' + m.letter + m.visit : (m.appt ? 'a' + m.appt : 'agreed'); tAll.push(item(Object.assign(mini(r[0], r[1], 'planned'), { stage: 'planned', leftIndex: i, appt: m.appt || null, when: m.when || '', gkey: g, gorder: m.letter ? m.visit : (m.appt ? 500 : 900), gtitle: m.letter ? 'Plan ' + m.letter + ' · Visit ' + m.visit : (m.appt ? 'Booked visit' : 'Agreed · no visit yet'), tooth: r[0], name: r[1], payer: m.payer, letter: m.letter, visit: m.visit, meta: '', price: egp(r[2]), aria: 'Do ' + r[0] + ' ' + r[1], open: edit('left', i) }))); });
+    (tx.cancelled || []).forEach((r) => { const m = r[3] || {}; tAll.push(item(Object.assign(mini(r[0], r[1], 'planned'), { stage: 'cancelled', gkey: 'cx', gorder: 9000000, gtitle: 'Cancelled', tooth: r[0], name: r[1], payer: m.payer, letter: m.letter, visit: m.visit, meta: m.reason || 'Cancelled', price: egp(r[2]), aria: 'Cancelled ' + r[1], open: () => null }))); });
+    const tScope = tAll.filter((x) => onTooth(x.tooth) && tHit(x.tooth + ' ' + x.name + ' ' + (x.payer || '') + ' ' + x.meta, String(x.tooth).split(', ')));
+    const tCnt = { ongoing: 0, planned: 0, done: 0, cancelled: 0 }; const tIns = {};
+    tScope.forEach((x) => { tCnt[x.stage]++; if (x.hasIns && x.stage !== 'cancelled') tIns[x.ins] = (tIns[x.ins] || 0) + 1; });
+    const tShow = tScope.filter((x) => (tk === 'all' ? x.stage !== 'cancelled' : x.stage === tk) && (!ti || x.ins === ti));
+    const gmap = {}; const glist = [];
+    tShow.forEach((x) => { if (!gmap[x.gkey]) { gmap[x.gkey] = { key: x.gkey, order: x.gorder, title: x.gtitle, rows: [] }; glist.push(gmap[x.gkey]); } gmap[x.gkey].rows.push(x); });
+    const tGroups = glist.sort((p, q) => p.order - q.order).map((g) => {
+      const planned = g.rows[0].stage === 'planned'; const cx = g.key === 'cx';
+      const appt = planned ? (g.rows.find((x) => x.appt) || {}).appt : null;
+      const allBooked = planned && g.rows.every((x) => !!x.appt);
+      const sub = cx ? 'Not counted in money or reports' : planned ? (appt ? 'Booked · ' + appt : (g.rows[0].when ? g.rows[0].when + ' · ' : '') + 'not booked yet') : g.rows.length + (g.rows.length === 1 ? ' note' : ' notes');
+      return { title: g.title, sub: sub, subInk: planned && !appt ? '#B45309' : '#64748B', dot: cx ? '#CBD5E1' : planned ? '#FFFFFF' : (g.key === 'd' + TODAYN ? '#FACC15' : '#111318'), ring: planned ? '1.5px dashed #64748B' : 'none', canBook: planned && !allBooked, book: () => this.setState({ desk: g.key, deskSlot: (g.rows[0].visit || 1) > 1 ? 2 : 0, deskTick: null }), rows: g.rows };
+    });
+    // desk booking preview
+    const leftItems = tAll.filter((x) => x.stage === 'planned');
+    const deskKey = st.desk || null;
+    const deskDefault = deskKey ? leftItems.filter((x) => x.gkey === deskKey).map((x) => x.leftIndex) : [];
+    const deskTick = st.deskTick || deskDefault;
+    const SLOTS = [['Tue 12 Dec', '11:00 AM'], ['Sat 16 Dec', '10:00 AM'], ['Tue 26 Dec', '11:00 AM']];
+    const mrec0 = sel ? marks[sel] : null;
+    const selRec = sel ? (marks[sel] || null) : null;
+
+    // gallery + viewer
+    const gallery = media.map((m, i) => { const pc = picture(m, false); return { cls: i === st.fresh ? 'pfGlow' : '', bg: pc.bg, vb: pc.vb, flip: pc.flip, layers: pc.layers, bw: pc.w, bh: pc.h, label: m.label, date: m.date, aria: 'Open ' + m.label, open: openView(i) }; });
+    const vi = st.view, vm = media[vi];
+    const vp = vm ? picture(vm, true) : null;
+
+    // notebook for the whole patient
+    const notes = st.localNotes || pr.notes || [{ by: 'Dr Ali', at: '12 Oct', text: 'Strong gag reflex — use the small x-ray sensor and keep the chair upright.' }, { by: 'Hoda (desk)', at: '20 Nov', text: 'Prefers morning bookings after 10 AM. Her husband usually waits outside.' }];
+    const lastN = notes[notes.length - 1];
+    const play = (k) => { if (st.sound) paperSound(k); };
+    const nbList = notes.slice().reverse().map((nn, i) => ({ text: nn.text, sign: '— ' + nn.by + ', ' + nn.at, fresh: i === 0 && st.nbFresh === notes.length - 1, cls: i === 0 && st.nbFresh === notes.length - 1 ? 'nbInk' : '' }));
+    const left = tx.left;
+    // plan options
+    const LET = 'ABCDEFGH';
+    const ST = { draft: ['Draft', '#F1F5F9', '#334155'], shown: ['Shown to patient', '#E0F2FE', '#075985'], chosen: ['Chosen', '#DCFCE7', '#166534'], declined: ['Not chosen', '#F1F5F9', '#94A3B8'] };
+    const plans = pr.plans || [];
+    const act = (...args) => (pr.onPlanAct ? pr.onPlanAct(...args) : null);
+    const stepsOf = (pl) => pl.visits.reduce((a, v) => a.concat(v.steps), []);
+    const totalOf = (pl) => stepsOf(pl).reduce((a, x) => a + (typeof x[2] === 'number' ? x[2] : 0), 0);
+    const money0 = (n) => n.toLocaleString('en-US') + ' EGP';
+    const titleOf = (pl) => pl.title || (stepsOf(pl).length ? stepsOf(pl).map((x) => x[1]).filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 2).join(' + ') : 'New option');
+    const GAPS = ['1 week', '2 weeks', '1 month', '3 months', '6 months'];
+    const GW = { '1 week': 1, '2 weeks': 2, '1 month': 4, '3 months': 13, '6 months': 26 };
+    const spanOf = (pl) => { const w = pl.visits.slice(1).reduce((a, v) => a + (GW[v.gap || '1 week'] || 1), 0); return w === 0 ? 'one day' : w === 1 ? 'about 1 week' : w < 9 ? 'about ' + w + ' weeks' : 'about ' + Math.round(w / 4.3) + ' months'; };
+    const metaOf = (pl) => { const nv = pl.visits.length; return nv + (nv > 1 ? ' visits' : ' visit') + ' · ' + spanOf(pl); };
+    const teethOf = (pl, finished) => { const seen = []; stepsOf(pl).forEach((x) => { String(x[0]).split(', ').forEach((c) => { if (/^[UL][RL][1-8A-E]$/.test(c) && seen.indexOf(c) < 0) seen.push(c); }); }); return seen.slice(0, 4).map((c) => { const last = stepsOf(pl).filter((x) => String(x[0]).split(', ').indexOf(c) >= 0).map((x) => KINDOF(x[1])).filter((k) => !!k).pop(); const rec = last ? (last === 'ext' && finished ? { t: 'gone' } : { t: last, k: finished ? 'done' : 'planned' }) : null; return { code: c, flip: flipOf(c), layers: TOOTH.toothLayers(rec, false, shapeOf(c)).map((l) => finished ? Object.assign({}, l, { da: 'none' }) : l) }; }); };
+    const ordered = plans.map((pl, i) => ({ pl: pl, i: i })).sort((x, y) => (x.pl.status === 'declined') - (y.pl.status === 'declined'));
+    const optCard = (pl, i) => { const s = ST[pl.status] || ST.draft; const chosen = pl.status === 'chosen'; return { letter: LET[i], title: titleOf(pl), status: s[0], chipBg: s[1], chipInk: s[2], badgeBg: chosen ? '#16A34A' : (pl.status === 'declined' ? '#E2E8F0' : '#111318'), badgeInk: pl.status === 'declined' ? '#64748B' : '#FFFFFF', border: chosen ? '2px solid #16A34A' : '1px solid transparent', total: money0(totalOf(pl)), meta: metaOf(pl) + ' · ' + stepsOf(pl).length + (stepsOf(pl).length === 1 ? ' step' : ' steps'), isAi: !!pl.ai, teeth: teethOf(pl, true), aria: 'Open option ' + LET[i], open: () => this.setState({ opt: pl.id }) }; };
+    const openPl = plans.find((pl) => pl.id === st.opt);
+    const openI = plans.indexOf(openPl);
+    const live = plans.filter((pl) => pl.status !== 'declined' && pl.status !== 'chosen' && stepsOf(pl).length);
+    const chosenPl = plans.find((pl) => pl.id === st.chosen);
+    const agreedPl = plans.find((pl) => pl.status === 'chosen');
+    const canMoney = pr.canMoney === undefined ? true : !!pr.canMoney;
+    const money = pr.money || [['18 Nov', 300, 'Cash', 'Hoda (desk)'], ['25 Nov', 1050, 'Cash', 'Hoda (desk)'], ['25 Nov', 1500, 'AXA (insurance)', 'Claim 4471']];
+    const charged = tx.done.reduce((a, r) => a + (typeof r[3] === 'number' ? r[3] : 0), 0);
+    const paid = money.reduce((a, r) => a + r[1], 0);
+    const owed = Math.max(0, charged - paid);
+    const insPaidN = money.filter((y) => /insurance/i.test(y[2])).reduce((a, y) => a + y[1], 0);
+    const insNames = money.filter((y) => /insurance/i.test(y[2])).map((y) => y[2].replace(/\s*\(insurance\)/i, '')).filter((v, i, arr) => arr.indexOf(v) === i).join(', ');
+    const tabDefs = [['history', 'History'], ['teeth', 'Teeth'], ['photos', 'Photos'], ['plan', 'Plan']].concat(canMoney ? [['money', 'Money']] : []);
+    const tabs = tabDefs.map((t) => ({ label: t[1] + (t[0] === 'plan' && left.length ? ' ' + left.length : '') + (t[0] === 'photos' && media.length ? ' ' + media.length : ''), on: st.tab === t[0] ? 'true' : 'false', bg: st.tab === t[0] ? '#111318' : 'transparent', ink: st.tab === t[0] ? '#FFFFFF' : '#475569', pick: () => this.setState({ tab: t[0], teethSeen: this.state.teethSeen || this.state.tab === 'teeth' }) }));
+    const chips = [];
+    if (info.birthday) chips.push({ label: 'Birthday today', bg: '#FEF3C7', ink: '#7A5C00' });
+    if (info.ins) chips.push({ label: info.ins, bg: '#EEF2FF', ink: '#3730A3' });
+    if (info.next) chips.push({ label: 'Next · ' + info.next, bg: '#FEF3C7', ink: '#7A5C00' });
+    if (!tx.done.length) chips.push({ label: 'New patient', bg: '#F1F5F9', ink: '#334155' });
+
+    return {
+      name: p.name,
+      facts: [info.age, info.sex, info.file ? 'File ' + info.file : ''].filter((x) => !!x).join(' · '),
+      close: () => { if (pr.onClose) pr.onClose(); },
+      newProc: () => { if (pr.onNew) pr.onNew(); },
+      newLab: () => { if (pr.onLab) pr.onLab(); },
+      newFollow: () => { if (pr.onFollow) pr.onFollow(); },
+      tabs: tabs, chips: chips,
+      alertCls: fx.alert ? 'pfBeat' : '', visitsCls: fx.visits && !filtering ? 'pfTl' : '', chartCls: fx.chart && !st.teethSeen ? 'pfFill pfLift' : 'pfLift',
+      showWave: !tx.done.length, waveCls: fx.wave ? 'pfWave' : '', showCake: !!info.birthday, cakeCls: fx.cake ? 'pfCake' : '',
+      viewScan: !!(fx.xray && vm && vm.kind === 'xray'), viewGrowCls: fx.xray ? 'pfGrow' : '',
+      ...(function () { const pd = tx.done.filter((r) => r[5] && r[5].plan).length, pl = left.filter((r) => r[4] && r[4].plan).length, all = pd + pl; const lt = (left.find((r) => r[4] && r[4].plan) || tx.done.find((r) => r[5] && r[5].plan) || [])[4] || {}; const dm = (tx.done.find((r) => r[5] && r[5].plan) || [])[5] || {}; const L = lt.letter || dm.letter || ''; return { hasRing: all > 0, ringOff: all ? (113.1 * (1 - pd / all)).toFixed(1) : '113.1', ringPct: all ? Math.round(pd / all * 100) + '%' : '', ringText: pd + ' of ' + all + ' done', ringSub: pd === all && all ? 'Plan finished' : 'Option ' + L + ' · ' + pl + ' still to do', ringCls: fx.ring ? 'pfRing' : '' }; })(),
+      hasAlerts: (info.alerts || []).length > 0, alerts: (info.alerts || []).map((a) => ({ text: a })),
+      onHistory: st.tab === 'history', onTeeth: st.tab === 'teeth', onPhotos: st.tab === 'photos', onPlan: st.tab === 'plan',
+      hq: st.hq || '', hasHq: !!hqRaw, hqBorder: hqRaw ? '#FACC15' : '#E2E8F0',
+      onHq: (e) => this.setState({ hq: e.target.value }),
+      clearHq: () => this.setState({ hq: '', hk: 'all' }),
+      anyVisits: anyVisits,
+      hasAlso: !!hqRaw && leftHits > 0, alsoText: 'Also ' + leftHits + ' in Agreed — still to do →', goAlso: () => this.setState({ tab: 'plan' }),
+      hqToothHint: !!hCode, hqToothText: hCode ? 'Showing everything about tooth ' + hCode + (/^[1-4][1-8]$/.test(hqN) ? ' (' + hqN + ')' : '') : '',
+      hkChips: [['all', 'All', cnt.ongoing + cnt.done + cnt.planned + cnt.notes + cnt.pics], ['ongoing', 'Ongoing', cnt.ongoing], ['planned', 'Planned', cnt.planned], ['done', 'Done', cnt.done], ['notes', 'Notes', cnt.notes], ['pics', 'Pictures', cnt.pics]].filter((c) => c[0] === 'all' || c[2] > 0 || hk === c[0]).map((c) => chip(c, hk, (k) => this.setState({ hk: k }))),
+      noHits: anyVisits && visits.length === 0, noHitsText: hqRaw ? 'Nothing found for "' + hqRaw + '"' + (hk !== 'all' ? ' in this filter' : '') + '.' : 'Nothing here yet.',
+      visitsTitle: filtering ? (function () { const n = visits.reduce((a, v) => a + v.rows.length + v.notes.length + v.media.length, 0); return n + (n === 1 ? ' result' : ' results') + ' · ' + visits.length + (visits.length === 1 ? ' visit' : ' visits'); })() : 'Visits',
+      visits: visits.map((v, i) => Object.assign({}, v, { line: i < visits.length - 1 ? 'block' : 'none' })), noVisits: !anyVisits, hasVisits: visits.length > 0,
+      toothCols: 8,
+      upR: rev.map((n) => tooth('UR', n)), upL: nums.map((n) => tooth('UL', n)), loR: rev.map((n) => tooth('LR', n)), loL: nums.map((n) => tooth('LL', n)),
+      numUR: rev.map((n) => numCell('UR', n)), numUL: nums.map((n) => numCell('UL', n)), numLR: rev.map((n) => numCell('LR', n)), numLL: nums.map((n) => numCell('LL', n)),
+      chW: (z * 100) + '%', chOv: z > 1 ? 'auto' : 'hidden', chMax: z > 1 ? '240px' : 'none', cornerOp: z > 1 ? 0 : 1,
+      zLabel: z + '×', zMin: z <= 1, zMinOp: z <= 1 ? 0.4 : 1, zMax: z >= 3, zMaxOp: z >= 3 ? 0.4 : 1,
+      zoomLess: () => this.setState({ zoom: Math.max(1, z - 1) }), zoomMore: () => this.setState({ zoom: Math.min(3, z + 1) }),
+      zoomHint: z > 1 ? 'Slide the chart to see every tooth' : 'Tap a tooth to see its story',
+      hasSel: !!sel, noSel: !sel, selCode: sel || '', selName: sel ? QN[sel.slice(0, 2)] + ' ' + TN[sel.slice(2)] : '',
+      selFlip: sel ? flipOf(sel) : '', selLayers: sel ? TOOTH.toothLayers(selRec, false, shapeOf(sel)) : [],
+      allTeeth: () => this.setState({ sel: null }),
+      tq: st.tq || '', hasTq: !!tqRaw, tqBorder: tqRaw ? '#FACC15' : '#E2E8F0', onTq: (e) => this.setState({ tq: e.target.value }), clearTq: () => this.setState({ tq: '', tk: 'all', ti: null }),
+      tkChips: [['all', 'All', tCnt.ongoing + tCnt.planned + tCnt.done], ['ongoing', 'Ongoing', tCnt.ongoing], ['planned', 'Planned', tCnt.planned], ['done', 'Done', tCnt.done], ['cancelled', 'Cancelled', tCnt.cancelled]].filter((c) => c[0] === 'all' || c[2] > 0 || tk === c[0]).map((c) => Object.assign(chip(c, tk, (k) => this.setState({ tk: k })), { mono: '', dw: '8px' }))
+        .concat(Object.keys(tIns).map((n) => { const on = ti === n; const io = insOf(n); return { label: n + ' ' + tIns[n], bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', dot: io.insBg, ring: 'none', dotShow: 'grid', mono: io.insMono, dw: '18px', pick: () => this.setState({ ti: on ? null : n }) }; })),
+      tGroups: tGroups, tEmpty: tGroups.length === 0,
+      deskOpen: !!deskKey, deskClose: () => this.setState({ desk: null, deskTick: null }),
+      deskSlots: SLOTS.map((d, i) => { const on = (st.deskSlot || 0) === i; return { day: d[0], time: d[1], bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ deskSlot: i }) }; }),
+      deskJobs: leftItems.filter((x) => !x.appt).map((x) => { const on = deskTick.indexOf(x.leftIndex) >= 0; return { tooth: x.tooth, name: x.name, meta: (x.letter ? 'Plan ' + x.letter + ' · Visit ' + x.visit : 'Agreed') + (x.hasIns ? ' · ' + x.ins : ''), price: x.price, bd: on ? '#FACC15' : '#E2E8F0', bg: on ? '#FFFBEB' : '#FFFFFF', box: on ? '#111318' : '#CBD5E1', boxBg: on ? '#111318' : '#FFFFFF', tick: on ? 1 : 0, toggle: () => this.setState({ deskTick: on ? deskTick.filter((k) => k !== x.leftIndex) : deskTick.concat([x.leftIndex]) }) }; }),
+      deskLabel: 'Book ' + SLOTS[st.deskSlot || 0].join(' · ') + ' with ' + deskTick.length + (deskTick.length === 1 ? ' job' : ' jobs'),
+      deskBook: () => { act('book', deskTick, SLOTS[st.deskSlot || 0].join(' · ')); this.setState({ desk: null, deskTick: null }); },
+      tEmptyText: sel ? (mrec0 && mrec0.t === 'gone' ? sel + ' is missing. Nothing else recorded.' : (tk === 'all' ? 'Nothing recorded on ' + sel + ' yet.' : 'Nothing ' + tk + ' on ' + sel + '.')) : (tqRaw ? 'Nothing found for "' + tqRaw + '".' : tk === 'all' ? 'No clinical notes yet.' : 'Nothing ' + tk + '.'),
+      gallery: gallery, noMedia: media.length === 0,
+      viewOpen: !!vm, viewCount: vm ? (vi + 1) + ' of ' + media.length : '',
+      view: vp ? { bg: vp.bg, vb: vp.vb, flip: vp.flip, layers: vp.layers, vw: vp.w, vh: vp.h, label: vm.label, date: vm.date } : { bg: '', vb: '0 0 1 1', flip: '', layers: [], vw: 0, vh: 0, label: '', date: '' },
+      viewOp: media.length > 1 ? 1 : 0.35,
+      viewClose: () => this.setState({ view: -1 }),
+      viewPrev: () => this.setState({ view: (vi - 1 + media.length) % media.length }),
+      viewNext: () => this.setState({ view: (vi + 1) % media.length }),
+      hasNext: !!info.next, nextWhen: info.next || '', nextWhat: info.nextWhat || '',
+      plan: left.map((r, i) => Object.assign(mini(r[0], r[1], 'planned'), { tooth: r[0], name: r[1], price: egp(r[2]), sub: r[4] ? 'Visit ' + r[4].visit + (r[4].when ? ' · ' + r[4].when : '') : 'tap when you do it', subInk: r[4] && r[4].visit > 1 ? '#075985' : '#64748B', aria: 'Do ' + r[0] + ' ' + r[1], open: edit('left', i) })),
+      noPlan: left.length === 0, hasPlan: left.length > 0,
+      hasAgreedFrom: !!agreedPl, agreedFrom: agreedPl ? 'Option ' + LET[plans.indexOf(agreedPl)] + ' · ' + titleOf(agreedPl) : '',
+      nbCount: notes.length ? notes.length + (notes.length > 1 ? ' notes' : ' note') : 'empty',
+      nbLast: lastN ? lastN.text : 'Write anything everyone should know about ' + p.name.split(' ')[0] + '.',
+      nbLastSign: lastN ? '— ' + lastN.by + ', ' + lastN.at : '',
+      nbAria: 'Open the notebook, ' + notes.length + ' notes',
+      nbShow: () => { play('open'); this.setState({ nb: true, nbFresh: -1 }); },
+      nbHide: () => { play('close'); this.setState({ nb: false, nbDraft: '' }); },
+      nbOpen: st.nb, nbWho: p.name + ' · for everyone who treats ' + (info.sex === 'Male' ? 'him' : 'her'),
+      nbNotes: nbList, nbEmpty: notes.length === 0,
+      nbDraft: st.nbDraft, nbPlaceholder: 'Write a note about ' + p.name.split(' ')[0] + '…',
+      nbType: (e) => this.setState({ nbDraft: e.target.value }),
+      nbSpeak: () => this.setState({ nbDraft: (st.nbDraft ? st.nbDraft + ' ' : '') + 'Likes to know the price before we start.' }),
+      nbNoSave: !st.nbDraft.trim(), nbSaveOp: st.nbDraft.trim() ? 1 : 0.45,
+      nbSave: () => {
+        const text = st.nbDraft.trim(); if (!text) return;
+        play('save');
+        const rec = { by: 'Dr Ali', at: 'just now', text: text };
+        if (pr.onAddNote) { pr.onAddNote(text); this.setState({ nbDraft: '', nbFresh: notes.length, localNotes: null }); }
+        else this.setState({ nbDraft: '', nbFresh: notes.length, localNotes: notes.concat([rec]) });
+      },
+      nbSoundOn: st.sound ? 'true' : 'false', nbSoundAria: st.sound ? 'Paper sound on' : 'Paper sound off',
+      nbSoundPath: st.sound ? 'M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12' : 'M17 9l5 6M22 9l-5 6',
+      nbSound: () => this.setState({ sound: !st.sound }),
+      tabCols: tabDefs.length,
+      onMoney: st.tab === 'money' && canMoney,
+      ...(function (self) { const first = String(p.name).split(' ')[0]; const ap = self.apprView(first); return { hasAppr: !!ap, apprs: ap || [], apFirst: first, apNote: 'Saved at once · the desk sees it' }; })(this),
+      moneyBoxes: [{ label: 'Treatments', value: egp(charged) }, { label: 'Paid', value: egp(paid) }, { label: 'Still owed', value: owed ? egp(owed) : '0 EGP', warn: owed > 0 }].map((b) => ({ label: b.label, value: b.value === 'Included' ? '0 EGP' : b.value, bg: b.warn ? '#FEF3C7' : '#FFFFFF', ink: b.warn ? '#7A5C00' : '#0F172A', sub: b.warn ? '#7A5C00' : '#64748B' })),
+      pays: money.slice().reverse().map((y, i) => { const ins = /insurance/i.test(y[2]); return { tag: ins ? 'INS' : (/card/i.test(y[2]) ? 'CARD' : 'CASH'), tagBg: ins ? '#DBEAFE' : '#DCFCE7', tagInk: ins ? '#1E40AF' : '#166534', name: ins ? y[2].replace(/\s*\(insurance\)/i, '') + ' paid' : y[2] + ' payment', meta: y[0] + (y[3] ? ' · ' + (ins ? y[3] : 'taken by ' + y[3]) : ''), amount: money0(y[1]), ink: '#166534', line: i === 0 ? 'none' : '1px solid #EEF2F6' }; }), noPays: money.length === 0, hasPays: money.length > 0,
+      paysCount: money.length + (money.length === 1 ? ' payment' : ' payments'), paidTotal: money0(paid),
+      chargedRows: tx.done.slice().reverse().filter((r) => typeof r[3] === 'number' && r[3] > 0).map((r, i) => ({ tag: String(r[1]).split(', ').length > 2 ? String(r[1]).split(', ').length + ' teeth' : r[1], tagBg: '#FEF3C7', tagInk: '#7A5C00', name: r[2], meta: r[0] + ((r[4] || 'done') === 'ongoing' ? ' · still in progress' : ''), amount: money0(r[3]), ink: '#0F172A', line: i === 0 ? 'none' : '1px solid #EEF2F6' })),
+      chargedTotal: money0(charged), noCharged: charged === 0, hasCharged: charged > 0, chargedCount: tx.done.filter((r) => typeof r[3] === 'number' && r[3] > 0).length + ' items',
+      owedLabel: owed > 0 ? 'Still owed by the patient' : (paid > charged ? 'Paid in advance (credit)' : 'All paid'), owedValue: owed > 0 ? money0(owed) : (paid > charged ? money0(paid - charged) : '0 EGP'), owedBg: owed > 0 ? '#FEF3C7' : '#DCFCE7', owedInk: owed > 0 ? '#7A5C00' : '#166534',
+      hasSplit: insPaidN > 0, insName: insNames || 'Insurance', insPaid: money0(insPaidN), patPaid: money0(paid - insPaidN), splitPatW: paid ? Math.round((paid - insPaidN) / paid * 100) + '%' : '0%', splitInsW: paid ? Math.round(insPaidN / paid * 100) + '%' : '0%',
+      planMoney: left.filter((r) => typeof r[2] === 'number' && r[2] > 0).map((r, i) => ({ tag: r[0], tagBg: '#F1F5F9', tagInk: '#334155', name: r[1], meta: r[4] ? 'Visit ' + r[4].visit : 'agreed', amount: money0(r[2]), ink: '#64748B', line: i === 0 ? 'none' : '1px solid #EEF2F6' })),
+      planCount: left.length + (left.length === 1 ? ' job' : ' jobs'),
+      addPlan: () => { if (pr.onPlan) pr.onPlan(); },
+      flash: !!st.flash,
+      takePhoto: () => this.snap('photo'), takeXray: () => this.snap('xray'),
+      opts: ordered.map((o) => optCard(o.pl, o.i)), noOpts: plans.length === 0 && !pr.aiBusy,
+      optHint: plans.some((pl) => pl.status === 'chosen') ? 'Patient has chosen' : (plans.length > 1 ? plans.length + ' to compare' : ''),
+      aiBusy: !!pr.aiBusy,
+      newOpt: () => { const id = act('new'); if (id) this.setState({ opt: id }); },
+      aiOpt: () => act('suggest'),
+      canShow: live.length > 0,
+      showPatient: () => { act('shown'); this.setState({ show: true, chosen: null }); },
+      optOpen: !!openPl,
+      opt: openPl ? Object.assign(optCard(openPl, openI), { locked: openPl.status === 'chosen', canEdit: openPl.status !== 'chosen', visits: openPl.visits.map((v, vi) => ({ label: 'Visit ' + (vi + 1), when: vi === 0 ? 'first' : (v.gap || '1 week') + ' after Visit ' + vi, hasGap: vi > 0, gapEdit: vi > 0 && openPl.status !== 'chosen', why: v.why || '', hasWhy: !!v.why && openPl.status === 'chosen', gaps: GAPS.map((g) => ({ label: g, bg: (v.gap || '1 week') === g ? '#111318' : '#FFFFFF', ink: (v.gap || '1 week') === g ? '#FFFFFF' : '#0F172A', bd: (v.gap || '1 week') === g ? '#111318' : '#E2E8F0', pick: () => act('gap', openPl.id, vi, g) })), onWhy: (e) => act('why', openPl.id, vi, e.target.value), empty: v.steps.length === 0, steps: v.steps.map((x, si) => { const payTxt = x[3] && x[3] !== 'Private' ? ' · ' + x[3] : ''; const key = vi + '-' + si; const mv = st.moving === key; const nv = openPl.visits.length; const targets = []; for (let t = 0; t < nv; t++) if (t !== vi) targets.push({ label: 'Visit ' + (t + 1), border: '1px solid #E2E8F0', go: () => { act('move', openPl.id, vi, si, t); this.setState({ moving: null }); } }); targets.push({ label: '+ New visit', border: '1.5px dashed #CBD5E1', go: () => { act('move', openPl.id, vi, si, -1); this.setState({ moving: null }); } }); return { tooth: x[0], name: x[1], price: (x[2] ? money0(x[2]) : 'Included') + payTxt, canEdit: openPl.status !== 'chosen', aria: 'Remove ' + x[1], moveAria: 'Move ' + x[1] + ' to another visit', moving: mv, bg: mv ? '#FFFBEB' : 'transparent', targets: targets, move: () => { if (openPl.status !== 'chosen') this.setState({ moving: mv ? null : key }); }, remove: () => { act('removeStep', openPl.id, vi, si); this.setState({ moving: null }); } }; }), addStep: () => act('addStep', openPl.id, vi) })) }) : { letter: '', title: '', status: '', meta: '', badgeBg: '', badgeInk: '', total: '', locked: false, canEdit: false, visits: [] },
+      renaming: !!st.renaming && !!openPl, notRenaming: !(st.renaming && openPl), nameDraft: st.nameDraft || '',
+      startName: () => { if (openPl && openPl.status !== 'chosen') this.setState({ renaming: true, nameDraft: titleOf(openPl) }); },
+      onName: (e) => this.setState({ nameDraft: e.target.value }),
+      saveName: () => { act('rename', st.opt, (st.nameDraft || '').trim()); this.setState({ renaming: false }); },
+      optClose: () => this.setState({ opt: null, renaming: false, moving: null }),
+      optAddVisit: () => act('addVisit', st.opt),
+      optCopy: () => { const id = act('copy', st.opt); if (id) this.setState({ opt: id }); },
+      optSend: () => act('send', st.opt),
+      optStartLabel: agreedPl && openPl && agreedPl.id !== openPl.id ? 'Patient changed mind · switch to this plan' : 'Patient agreed · start this plan',
+      optStart: () => { act('choose', st.opt); this.setState({ opt: null, renaming: false, moving: null }); },
+      optRemove: () => { act('remove', st.opt); this.setState({ opt: null }); },
+      showOpen: !!st.show, showPick: !!st.show && !chosenPl, showDone: !!chosenPl,
+      showHint: live.length > 1 ? 'Swipe to compare the ' + live.length + ' options →' : 'Your dentist recommends this option',
+      cards: live.map((pl) => { const i = plans.indexOf(pl); const c = optCard(pl, i); const lines = []; pl.visits.forEach((v, vi) => v.steps.forEach((x) => lines.push({ visit: 'Visit ' + (vi + 1), text: x[1] + (/^[UL][RL]/.test(x[0]) ? ' · ' + x[0] : '') }))); return { letter: c.letter, title: c.title, badgeBg: '#111318', badgeInk: '#FFFFFF', total: c.total, meta: metaOf(pl), teeth: teethOf(pl, true), lines: lines, choose: () => { act('choose', pl.id); this.setState({ chosen: pl.id }); } }; }),
+      doneTitle: chosenPl ? 'Option ' + LET[plans.indexOf(chosenPl)] + ' chosen' : '',
+      doneText: chosenPl ? titleOf(chosenPl) + '. Its ' + stepsOf(chosenPl).length + ' steps are now in the to-do list, and the desk can book the visits.' : '',
+      showClose: () => this.setState({ show: false, chosen: null }),
+      planTotal: egp(left.reduce((a, r) => a + (typeof r[2] === 'number' ? r[2] : 0), 0))
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "_comment": "Local checks of the dentist phone app only. It sits at the repo root because the emulator only accepts a rules file inside the folder of its config. Its own ports, so it never collides with another emulator; the REAL rules file, so a read the rules would refuse fails here too. Project is always demo-alpha.",
+  "firestore": [{ "database": "default", "rules": "firestore.rules" }],
+  "emulators": {
+    "auth": { "port": 9096 },
+    "firestore": { "port": 8096 },
+    "hub": { "port": 4496 },
+    "logging": { "port": 4596 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}

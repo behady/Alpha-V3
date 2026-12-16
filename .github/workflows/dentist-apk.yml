@@ -1,0 +1,113 @@
+# Builds the signed Android file (APK) of the Dentist phone app, apps/staff.
+#
+# Started by hand only ("Run workflow"), never by a push: it uses the signing key.
+#
+# Why here and not on the office PC: the Windows build stops on a file path longer than 260
+# characters inside react-native-gesture-handler's generated C++ (the path is ~333 characters
+# even from C:\da). Linux has no such limit.
+#
+# The repo is public, so nothing secret is in it. These five repository secrets hold what the
+# build needs, and the build never prints them:
+#   DENTIST_KEYSTORE_B64          the release keystore, base64
+#   DENTIST_STORE_PASSWORD        its store password
+#   DENTIST_KEY_PASSWORD          the key password (alias "dentist")
+#   DENTIST_GOOGLE_SERVICES_JSON  apps/staff/google-services.json
+#   DENTIST_ENV_FILE              apps/staff/.env (the EXPO_PUBLIC_* values)
+#
+# The APK is kept for one day as the run's artifact "dentist-apk". Anyone signed in to GitHub
+# can download an artifact of a public repo, which is acceptable: it is the same file that goes
+# to the phones.
+
+name: Dentist app APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dentist-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: Signed APK (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/staff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/staff/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+
+      - name: Put the app config and the signing key in place
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.DENTIST_GOOGLE_SERVICES_JSON }}
+          ENV_FILE: ${{ secrets.DENTIST_ENV_FILE }}
+          KEYSTORE_B64: ${{ secrets.DENTIST_KEYSTORE_B64 }}
+        run: |
+          set -eu
+          for name in GOOGLE_SERVICES_JSON ENV_FILE KEYSTORE_B64; do
+            if [ -z "$(printenv "$name")" ]; then echo "Missing secret for $name"; exit 1; fi
+          done
+          printf '%s\n' "$GOOGLE_SERVICES_JSON" > google-services.json
+          printf '%s\n' "$ENV_FILE" > .env
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dentist-release.jks"
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build
+        working-directory: apps/staff/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      # Gradle signs the release build with the template's debug key (handing it the release key
+      # through ORG_GRADLE_PROJECT_android.injected.signing.* was tried and ignored). So the APK is
+      # signed again here, directly, with the release key: apksigner replaces the old signature.
+      # A build left on the debug key installs fine but can never be updated by a properly signed
+      # one, and Google sign-in refuses it, so the job fails unless the certificates match.
+      - name: Sign with the release key and check it
+        env:
+          STORE_PASSWORD: ${{ secrets.DENTIST_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DENTIST_KEY_PASSWORD }}
+        run: |
+          set -eu
+          BUILT=android/app/build/outputs/apk/release/app-release.apk
+          APK="$RUNNER_TEMP/alpha-dentist.apk"
+          KS="$RUNNER_TEMP/dentist-release.jks"
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$TOOLS/apksigner" sign --ks "$KS" --ks-key-alias dentist \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$APK" "$BUILT"
+          "$TOOLS/zipalign" -c 4 "$APK"
+          WANT="$(keytool -list -v -keystore "$KS" -alias dentist -storepass:env STORE_PASSWORD \
+            | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          "$TOOLS/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/signer.txt"
+          cat "$RUNNER_TEMP/signer.txt"
+          # The line's wording changes between apksigner versions ("Signer #1 ...", "V2 Signer: ...").
+          GOT="$(grep -m1 'certificate SHA-256 digest:' "$RUNNER_TEMP/signer.txt" | awk '{print $NF}')"
+          echo "release key: $WANT"
+          echo "apk signer:  $GOT"
+          [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]
+          ls -l "$APK"
+
+      - name: Remove the signing key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dentist-release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dentist-apk
+          path: ${{ runner.temp }}/alpha-dentist.apk
+          if-no-files-found: error
+          retention-days: 1

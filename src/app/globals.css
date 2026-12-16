@@ -302,6 +302,11 @@ body {
   .text-\[15px\] { font-size: 16.5px; }
 }
 
+/* Phones only (set by lib/phoneNoZoom.ts): fingers scroll the page but never zoom it. */
+html[data-phone] {
+  touch-action: pan-x pan-y;
+}
+
 /* An input below 16px makes iOS Safari zoom the whole page in on focus, which
    then leaves the layout scrolled sideways. Holding the floor at 16px is the
    documented way to stop that, and it happens to be more legible anyway.
