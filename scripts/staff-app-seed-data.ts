@@ -30,7 +30,7 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
     uid,
     email,
     // What the Team page gives a dentist: without "access.appointments" the website refuses Start, Done and a note.
-    doc: { uid, email, name, clinicRoles, clinicPermissions: Object.fromEntries(Object.keys(clinicRoles).map((id) => [id, ["access.appointments", "access.patients", "patients.edit", ...(off[id] ?? [])]])), defaultClinicId: Object.keys(clinicRoles)[0] ?? "", createdAt: at(now - 90 * 24 * 60 * min) },
+    doc: { uid, email, name, clinicRoles, clinicPermissions: Object.fromEntries(Object.keys(clinicRoles).map((id) => [id, ["access.appointments", "access.patients", "patients.edit", "clinical.edit", ...(off[id] ?? [])]])), defaultClinicId: Object.keys(clinicRoles)[0] ?? "", createdAt: at(now - 90 * 24 * 60 * min) },
   });
   const person = (id: string, text: string, name: string, role: string, ms: number) => ({ id, text, uid: `u-${id}`, name, role, at: ms });
   const earlier = new Date(now);
@@ -76,7 +76,7 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       { id: "c-two", doc: { name: "Smile Care Clinic", status: "Active", subscriptionTier: "Premium" } },
     ],
     staff: [
-      { clinicId: "c-one", id: "s-ali", doc: { uid: "u-ali", name: "Dr Ali Samir", role: "Dentist", commissionPercentage: 40, status: "Active", attendanceSchedule: hours } },
+      { clinicId: "c-one", id: "s-ali", doc: { uid: "u-ali", name: "Dr Ali Samir", role: "Dentist", commissionPercentage: 40, discountLimitPercent: 10, status: "Active", attendanceSchedule: hours } },
       { clinicId: "c-one", id: "s-hoda", doc: { uid: "u-hoda", name: "Hoda", role: "Receptionist", status: "Active" } },
       { clinicId: "c-one", id: "s-nabil", doc: { name: "Dr Nabil Other", role: "Dentist", status: "Active" } },
       // Dr Omar is a Dentist at c-one with no row of his own here: the "not linked yet" case.
@@ -170,7 +170,7 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
   const d43 = dayFrom(today, -43);
   const d65 = dayFrom(today, -65);
   const note = (id: string, date: string, tooth: string, procedure: string, status: string, cost: number, extra: Row = {}) =>
-    one(`clinical_notes/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", date, tooth, procedure, procedures: [procedure], status, cost, doctor: "Dr Ali Samir", note: "", payerName: "Private", createdAt: at(new Date(`${date}T12:00:00`).getTime()), ...extra });
+    one(`clinical_notes/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", date, tooth, procedure, procedures: [procedure], status, cost, unitCost: cost, doctor: "Dr Ali Samir", doctorId: "s-ali", note: "", payerId: "private", payerName: "Private", createdAt: at(new Date(`${date}T12:00:00`).getTime()), ...extra });
   const money = (id: string, type: "procedure" | "payment", date: string, description: string, amount: number, extra: Row = {}) =>
     one(`ledger/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", type, date, description, ...(type === "procedure" ? { cost: amount, doctorName: "Dr Ali Samir" } : { paid: amount, method: "Cash" }), payerId: "private", payerName: "Private", createdAt: at(new Date(`${date}T12:30:00`).getTime()), ...extra });
   const media = (id: string, date: string, category: string, notes: string) => one(`patient_media/${id}`, { patientId: "pt-p1", url: picture(category !== "Clinical Photo", category), category, notes, filename: `${id}.jpg`, createdAt: at(new Date(`${date}T12:10:00`).getTime()) });
@@ -201,12 +201,12 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
       one,
     ),
     note("cn-rct", d14, "16", "Root canal", "Ongoing", 2500, { appointmentId: "h1", note: "Three canals dressed with calcium hydroxide. Temporary filling." }),
-    note("cn-fill", d43, "17", "Composite filling", "Completed", 900, { appointmentId: "h2", payerName: "GASCO" }),
+    note("cn-fill", d43, "17", "Composite filling", "Completed", 900, { appointmentId: "h2", payerId: "gasco", payerName: "GASCO" }),
     note("cn-scale", d65, "Gen", "Scaling and polish", "Completed", 600, { doctor: "Dr Nabil Other", appointmentId: "h3" }),
     note("cn-ext", d65, "48", "Extraction", "Completed", 800, { doctor: "Dr Nabil Other", appointmentId: "h3", note: "Simple extraction. No complications." }),
     // Agreed and booked for next week; agreed with no visit yet (through her insurer); a tooth code nobody can draw.
     note("cn-crown", today, "16", "Zirconia crown", "Planned", 4500, { appointmentId: "f1" }),
-    note("cn-implant", today, "36", "Implant", "Planned", 15000, { payerName: "AXA" }),
+    note("cn-implant", today, "36", "Implant", "Planned", 15000, { payerId: "axa", payerName: "AXA" }),
     note("cn-odd", d65, "upper", "Fluoride varnish", "Completed", 0, { doctor: "Dr Nabil Other" }),
     media("pm-pa", d14, "X-Ray", "Periapical UR6"),
     media("pm-photo", d14, "Clinical Photo", "Before the root canal"),
@@ -235,5 +235,33 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
       two,
     ),
     two("clinical_notes/cn2-rct", { patientId: "pt-a1", patientName: "Laila Mansour", date: dayFrom(today, -7), tooth: "46", procedure: "Root canal", procedures: ["Root canal"], status: "Ongoing", cost: 2200, doctor: "Dr Ali Samir", note: "Canals shaped.", payerName: "Private", createdAt: at(now - 7 * 24 * 60 * min) }),
+    // Part 4, the procedure note: the clinic's price list, who pays, and the discount rule.
+    ...(
+      [
+        ["sv-check", "Check-up", "كشف", 250, "flat"],
+        ["sv-exam", "Exam and periapical x-ray", "كشف وأشعة", 300, "flat"],
+        ["sv-fill", "Composite filling", "حشو كومبوزيت", 900, "per_tooth"],
+        ["sv-rct", "Root canal", "حشو عصب", 2400, "per_tooth"],
+        ["sv-ext", "Simple extraction", "خلع عادي", 800, "per_tooth"],
+        ["sv-surg", "Surgical extraction", "خلع جراحي", 1200, "per_tooth"],
+        ["sv-scale", "Scaling and polishing", "تنظيف وتلميع", 600, "flat"],
+        ["sv-crown", "Zirconia crown", "تاج زيركون", 4500, "per_tooth"],
+        ["sv-implant", "Implant placement", "زراعة", 12000, "per_tooth"],
+        ["sv-white", "Whitening", "تبييض", 3000, "per_arch"],
+        ["sv-guard", "Night guard", "واقي ليلي", 1800, "per_arch"],
+      ] as const
+    ).map(([id, name, nameAr, price, pricingMode]) => one(`services/${id}`, { name, nameAr, price, pricingMode, ...(id === "sv-rct" ? { prices: { axa: 2040, gasco: 2160 } } : {}), category: "General" })),
+    one("settings/price_lists", { lists: [{ id: "standard", name: "Standard", active: true, isDefault: true }, { id: "axa", name: "AXA", active: true }, { id: "gasco", name: "GASCO", active: true }] }),
+    one("settings/payers", {
+      payers: [
+        { id: "private", name: "Private", nameAr: "خاص", active: true, isDefault: true },
+        { id: "axa", name: "AXA", priceListId: "axa", format: "axa", active: true, isDefault: false, services: ["sv-check", "sv-exam", "sv-fill", "sv-rct", "sv-ext", "sv-scale"] },
+        { id: "gasco", name: "GASCO", priceListId: "gasco", active: true, isDefault: false },
+      ],
+    }),
+    one("settings/discounts", { maxDiscountPercentNonAdmin: 20 }),
+    // The second clinic: a short price list, so a dentist who may not see money can still write a note there.
+    two("services/sv2-rct", { name: "Root canal", nameAr: "حشو عصب", price: 2600, pricingMode: "per_tooth" }),
+    two("services/sv2-fill", { name: "Composite filling", nameAr: "حشو كومبوزيت", price: 950, pricingMode: "per_tooth" }),
   ];
 }

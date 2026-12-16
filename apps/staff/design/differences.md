@@ -17,6 +17,11 @@ alert, chips, the Notebook card and page, History, Teeth with the chart and clin
 and the picture viewer, Money), and on Today: "Up next", the treatment history, the Profile button,
 the insurer and Balance tags, "Open patient file" on a follow-up note.
 
+Compared on 2026-12-16 (part 4): the Procedure note (header, the one-tap card and the agreed-work
+cards, Teeth, Treatment with who pays / price / discount / the over-the-limit state, Status, Details
+with pictures, the foot button and its lines), "Procedure notes" beside Profile, the arrow on a
+treatment row, the yellow button under the patient file, "Take photo" and "X-ray photo".
+
 ## Left out on purpose: they belong to later parts
 
 A control that does nothing is worse than no control, so these are absent until their part is built.
@@ -24,7 +29,8 @@ A control that does nothing is worse than no control, so these are absent until 
 | Prototype piece | Comes with (roadmap part) |
 | --- | --- |
 | On a follow-up note: "Call again later", "Ask the desk to book"; "See all notes" under the due list; "New note" | 7 |
-| "Procedure notes" beside Profile (Profile is full width until then); the bar under the patient file (Lab order, Follow-up, Procedure note); a treatment row opening its note (so no arrow on a row, and "planned" without "tap to do it"); "Take photo"; tapping a tooth to write on it | 4 |
+| Under the patient file: "Lab order" and "Follow-up" beside the yellow "Procedure note" (it is full width until then); the Bridge and Lab work cards of the procedure note | 6 |
+| The speak button in the note's Details; the legend's "Ongoing · moves" (it reads "Ongoing" until the chart moves) | 9 |
 | The Plan tab of the patient file; plan letters on planned notes (they are grouped "Booked visit" / "Agreed · no visit yet" instead); approvals | 5 |
 | Lab chips in the patient file | 6 |
 | The notebook's speak button and its paper sound | 7 and 9 |
@@ -85,6 +91,29 @@ A control that does nothing is worse than no control, so these are absent until 
 - Notebook: "Hide" under your own note (the owner and an admin see it under every note), asked twice.
   The prototype cannot hide. In Arabic the red margin is on the right.
 - A file that no longer exists says "This patient file was not found."
+- **Procedure note: a discount asks why.** Under the discount the app shows the clinic's own reasons
+  ("Promotion", "Family & friends"…) and will not save a discount without one. The prototype has no
+  such row; the website refuses a discount with no reason, so without it the save could only fail.
+- **Procedure note: no co-pay lines.** The prototype splits a price into "patient pays / insurer
+  pays". No payer in the real system carries a co-pay share, so the box says "Patient pays" or
+  "Billed to AXA" and the one total.
+- **Procedure note: one list of cards for agreed work.** The prototype shows either one "Booked for
+  today" card or a plan's steps. Here the treatment tied to this visit is the yellow one-tap card,
+  and the patient's other open treatments follow it as agreed-work cards. Saving a tapped card
+  finishes THAT treatment (the same record), so it is never counted twice. A plan's steps and an
+  insurer's approvals are not offered here: they have their own rules (part 5).
+- **Procedure note: Upper / Lower / Full mouth pick the teeth themselves** (16 or 32), as the
+  website's tick does, so the price multiplies the way the website's does. The "Picked" line still
+  reads "Upper".
+- **Procedure note: pictures are real thumbnails**, each with a small × to take it off; the
+  prototype draws a labelled tile. A photo is attached to the treatment; an x-ray is filed in the
+  patient's Photos (as the website files x-rays).
+- **Procedure note: "Who pays · tap to change" is cut with "…" on a narrow phone**; the prototype
+  lets it wrap and spill out of its box.
+- **Procedure note: without "See patient money"** there is no price, discount or total; the website
+  prices the treatment from its own list.
+- **Treatment history: a plan's step and an insurer's approval have no arrow.** They open on the
+  website for now.
 
 ## Different because a phone is not a browser
 

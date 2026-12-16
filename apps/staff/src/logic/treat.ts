@@ -8,7 +8,8 @@ import { artOf, dayTitle, money, shownTooth, type FileNote } from "./file";
 import type { Lang } from "./format";
 import type { Layer } from "./toothArt";
 
-export type TreatRow = { id: string; tooth: string; art: { layers: Layer[]; flip: string } | null; name: string; meta: string; price: string };
+/** `tap`: "edit" opens the note to change it, "do" opens it to be finished today; "" = not from the phone. */
+export type TreatRow = { id: string; tooth: string; art: { layers: Layer[]; flip: string } | null; name: string; meta: string; price: string; tap: "edit" | "do" | "" };
 export type TreatView = {
   next: { tooth: string; name: string; price: string };
   nextLabel: string;
@@ -17,7 +18,8 @@ export type TreatView = {
   leftLabel: string;
   leftTotal: string;
 };
-export type TreatOptions = { isToday: boolean; showMoney: boolean; numbering: ToothNumbering; today: string; lang: Lang };
+/** `canWrite`: this login may write treatments (the website's `clinical.edit`); left out = yes. */
+export type TreatOptions = { isToday: boolean; showMoney: boolean; numbering: ToothNumbering; today: string; lang: Lang; canWrite?: boolean };
 
 const WORD = { done: { en: "done", ar: "تم" }, ongoing: { en: "ongoing", ar: "جارٍ" }, planned: { en: "planned", ar: "مخطط" } } as const;
 const newestFirst = (a: FileNote, b: FileNote) => (a.ymd === b.ymd ? 0 : a.ymd < b.ymd ? 1 : -1);
@@ -34,11 +36,16 @@ export function treatView(notes: FileNote[], apptId: string, o: TreatOptions): T
   const next = tied ?? open.filter((n) => n.stage === "ongoing").sort(newestFirst)[0];
   const done = notes.filter((n) => n.stage !== "planned" && n !== next).sort(newestFirst);
   const left = notes.filter((n) => n.stage === "planned" && n !== next);
-  const row = (n: FileNote, meta: string): TreatRow => ({ id: n.id, tooth: shownTooth(n, o.numbering, o.lang), art: artOf(n), name: n.name, meta, price: money(n.cost, o.showMoney, o.lang) });
+  // A plan's step and an insurer's approval are changed on their own screens, not as a loose note.
+  const free = (n: FileNote) => o.canWrite !== false && !n.planId && !n.claimId;
+  const row = (n: FileNote, meta: string): TreatRow => {
+    const tap = !free(n) ? "" : n.stage === "planned" ? "do" : "edit";
+    return { id: n.id, tooth: shownTooth(n, o.numbering, o.lang), art: artOf(n), name: n.name, meta: tap === "do" ? `${meta} · ${ar ? "اضغط للتنفيذ" : "tap to do it"}` : meta, price: money(n.cost, o.showMoney, o.lang), tap };
+  };
   const groups: TreatView["groups"] = [
     {
       title: ar ? "تم سابقًا" : "Done before",
-      rows: done.length ? done.map((n) => row(n, `${dayTitle(n.ymd, o.today, o.lang)} · ${WORD[n.stage][o.lang]}`)) : [{ id: "none", tooth: "—", art: null, name: ar ? "لا شيء بعد — أول زيارة" : "Nothing yet — first visit", meta: "", price: "" }],
+      rows: done.length ? done.map((n) => row(n, `${dayTitle(n.ymd, o.today, o.lang)} · ${WORD[n.stage][o.lang]}`)) : [{ id: "none", tooth: "—", art: null, name: ar ? "لا شيء بعد — أول زيارة" : "Nothing yet — first visit", meta: "", price: "", tap: "" }],
     },
   ];
   if (left.length) groups.push({ title: ar ? "المتبقي بعد هذه الزيارة" : "Still left after this visit", rows: left.map((n) => row(n, WORD.planned[o.lang])) });

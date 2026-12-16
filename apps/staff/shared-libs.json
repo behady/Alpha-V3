@@ -12,5 +12,9 @@
   "src/lib/flexibleSearch.ts",
   "src/lib/patientPhone.ts",
   "src/lib/patientNotebook.ts",
-  "src/lib/notePhotos.ts"
+  "src/lib/notePhotos.ts",
+  "src/lib/discountMath.ts",
+  "src/lib/priceLists.ts",
+  "src/lib/payers.ts",
+  "src/lib/storagePaths.ts"
 ]

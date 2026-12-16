@@ -1,14 +1,15 @@
 /**
- * The patient file — design/prototype/Profile.dc.html, the reading half: who the patient is, what
- * to be careful about, and everything done so far. Writing a treatment, a lab order, a follow-up
- * or a plan arrives with their own parts.
+ * The patient file — design/prototype/Profile.dc.html: who the patient is, what to be careful
+ * about, and everything done so far. The yellow button at the foot writes a procedure note; the
+ * Photos tab takes pictures. A lab order, a follow-up and a plan arrive with their own parts.
  */
-import { seesPatientMoney } from "@/lib/permissions";
+import { holdsPermission, seesPatientMoney } from "@/lib/permissions";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { filePatientMedia, takeShot } from "~/data/media";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { usePatientFile } from "~/data/usePatientFile";
@@ -27,6 +28,7 @@ import { TeethTab } from "~/ui/file/TeethTab";
 import { Viewer } from "~/ui/file/Viewer";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
+import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 export function PatientFile({ patientId }: { patientId: string }) {
@@ -45,6 +47,7 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const [insurer, setInsurer] = useState<string | null>(null);
   const [nb, setNb] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const money = usePatientMoney(patientId, canMoney && tab === "money");
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/patients"));
@@ -82,6 +85,19 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const notebook = notebookView(file.notebook, { uid, role }, { name, gender: typeof patient.gender === "string" ? patient.gender : "" }, session.me.name, today, lang);
   const marks = marksOf(notes, patient.teethData, today, lang);
   const openMedia = (m: FileMedia) => setViewing(m.id);
+  const canWrite = holdsPermission(role, permissions, "clinical.edit");
+  // A picture is filed in the patient's gallery the moment it is taken, as on the website.
+  const take = async (kind: "photo" | "xray") => {
+    const shot = await takeShot(kind).catch(() => null);
+    if (!shot) return;
+    setSending(true);
+    const ok = await filePatientMedia(session.clinicId, { id: patientId, name }, shot, session.me.name).then(
+      () => true,
+      () => false,
+    );
+    setSending(false);
+    say(t(ok ? "file.photoSaved" : "file.photoFailed", lang));
+  };
   const viewAt = viewing ? media.findIndex((m) => m.id === viewing) : -1;
 
   return (
@@ -171,12 +187,23 @@ export function PatientFile({ patientId }: { patientId: string }) {
               onTooth={(fdi) => setSel((old) => (fdi && old !== fdi ? fdi : null))}
             />
           ) : shownTab === "photos" ? (
-            <PhotosTab media={media} today={today} onOpen={openMedia} />
+            <PhotosTab media={media} today={today} onOpen={openMedia} onTake={holdsPermission(role, permissions, "patients.edit") ? take : undefined} busy={sending} />
           ) : (
             <MoneyTab money={money} view={money.answer ? moneyView(money.answer, notes, file.numbering, today, lang) : null} />
           )}
         </View>
       </ScrollView>
+
+      {canWrite ? (
+        <View style={{ backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", paddingTop: 12, paddingHorizontal: 16, paddingBottom: Math.max(28, 12 + insets.bottom) }}>
+          <Press onPress={() => router.push({ pathname: "/procedure", params: { patientId, name } })} style={{ height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+            <Icon name="plus" size={20} color="#1A1206" />
+            <Txt size={14} weight="600" color="#1A1206">
+              {t("file.procNote", lang)}
+            </Txt>
+          </Press>
+        </View>
+      ) : null}
 
       {nb ? <NotebookPage view={notebook} patientId={patientId} onClose={() => setNb(false)} /> : null}
       {viewAt >= 0 ? <Viewer media={media} at={viewAt} today={today} onAt={(i) => setViewing(media[i]?.id ?? null)} onClose={() => setViewing(null)} /> : null}

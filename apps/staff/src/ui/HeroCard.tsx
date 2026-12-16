@@ -17,7 +17,7 @@ import { shadow } from "~/theme";
 
 import { NoteBox } from "./NoteBox";
 import { Press } from "./Press";
-import { ProfileButton } from "./ProfileButton";
+import { CardButtons } from "./ProfileButton";
 import { Scene, sceneBg } from "./Scenes";
 import { Spinner } from "./Spinner";
 import { Tags } from "./Tags";
@@ -94,7 +94,7 @@ export function HeroCard({
           onWrite={onWrite}
           onEditLine={onEditLine}
         />
-        <TreatBox patientId={String(row.patientId || "")} apptId={String(row.id || "")} isToday dark={dark} />
+        <TreatBox patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} isToday dark={dark} />
         {action ? (
           <Press
             onPress={() => onMain(action.next)}
@@ -112,7 +112,7 @@ export function HeroCard({
             {main.error}
           </Txt>
         ) : null}
-        <ProfileButton patientId={String(row.patientId || "")} look={{ line: dark ? "rgba(245,246,248,0.24)" : "#E2E8F0", ink }} />
+        <CardButtons patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} look={{ line: dark ? "rgba(245,246,248,0.24)" : "#E2E8F0", ink }} />
       </View>
     </View>
   );

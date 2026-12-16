@@ -37,9 +37,11 @@ const routes: Record<string, Handler> = {
   "/api/patients/notebook": notebook.POST,
   "DELETE /api/patients/notebook": notebook.DELETE,
   "GET /api/patients/money": (await import("../src/app/api/patients/money/route")).GET,
+  "/api/clinical/procedures": (await import("../src/app/api/clinical/procedures/route")).POST,
 };
 
 const PORT = Number(process.env.STAFF_APP_API_PORT || 3096);
+const STORAGE_PORT = 9196;
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS" };
 
 createServer((req, res) => {
@@ -62,7 +64,9 @@ createServer((req, res) => {
         new Request(`http://127.0.0.1:${PORT}${req.url || path}`, {
           method,
           headers: { "content-type": "application/json", authorization: String(req.headers.authorization || "") },
-          ...(method === "GET" ? null : { body: Buffer.concat(chunks).toString("utf8") || "{}" }),
+          // The route only attaches a picture whose link is Google's own; the Storage emulator's link
+          // is local. Rewritten HERE, in the check tool, so the app and the route stay as they ship.
+          ...(method === "GET" ? null : { body: (Buffer.concat(chunks).toString("utf8") || "{}").split(`http://127.0.0.1:${STORAGE_PORT}/`).join("https://firebasestorage.googleapis.com/") }),
         }),
       );
       const text = await answer.text();

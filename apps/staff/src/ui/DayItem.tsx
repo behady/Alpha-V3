@@ -6,7 +6,7 @@ import { useSession } from "~/data/SessionProvider";
 import { usePatientTags } from "~/data/usePatientTags";
 import type { Row } from "~/logic/access";
 import { itemLook, tagsOf } from "~/logic/card";
-import { timeParts } from "~/logic/format";
+import { time12, timeParts } from "~/logic/format";
 import { t } from "~/logic/strings";
 import { stageLabel, type Stage } from "~/logic/today";
 import { shadow } from "~/theme";
@@ -15,7 +15,7 @@ import { Icon } from "./Icon";
 import { NoteBox } from "./NoteBox";
 import { Press } from "./Press";
 import { Tags } from "./Tags";
-import { ProfileButton } from "./ProfileButton";
+import { CardButtons } from "./ProfileButton";
 import { TreatBox } from "./TreatBox";
 import { Txt } from "./Txt";
 
@@ -73,8 +73,8 @@ export function DayItem({
       </Press>
       <Tags tags={tags} />
       {open ? <NoteBox row={row} now={now} look={{ bg: "#F5F6F8", label: "#64748B", ink: "#0F172A", sub: "#64748B", pen: "#FFFFFF" }} onWrite={onWrite} onEditLine={onEditLine} /> : null}
-      {open ? <TreatBox patientId={String(row.patientId || "")} apptId={String(row.id || "")} isToday={isToday} /> : null}
-      {open ? <ProfileButton patientId={String(row.patientId || "")} /> : null}
+      {open ? <TreatBox patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} isToday={isToday} /> : null}
+      {open ? <CardButtons patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} /> : null}
     </View>
   );
 }

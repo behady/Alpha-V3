@@ -32,6 +32,8 @@ export type FileNote = {
   payer: string;
   apptId: string;
   planId: string;
+  /** Set on a treatment an insurer approved: its price and teeth belong to the approval. */
+  claimId: string;
   photos: string[];
 };
 
@@ -69,6 +71,7 @@ export function noteFromDoc(id: string, data: Row): FileNote {
     payer: payer && payer !== "Private" ? payer : "",
     apptId: str(data.appointmentId),
     planId: str(data.planId),
+    claimId: str(data.claimId),
     photos: parseNotePhotos(data.photos).map((p) => p.url),
   };
 }
@@ -114,7 +117,7 @@ export function dayTitle(ymd: string, today: string, lang: Lang): string {
   return ymd.slice(0, 4) === today.slice(0, 4) ? base : `${base} ${ymd.slice(0, 4)}`;
 }
 
-function grouped(n: number): string {
+export function grouped(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",");
 }
 

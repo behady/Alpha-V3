@@ -19,10 +19,15 @@ const v = treatView(notes, "today-booking", base);
 assert.deepEqual(v.next, { tooth: "UR6", name: "Root canal", price: "2,500 EGP" });
 assert.equal(v.nextLabel, "Up next · this visit");
 assert.equal(v.summary, "Treatment history · 2 done · 2 left");
-assert.deepEqual(v.groups.map((g) => [g.title, g.rows.map((r) => [r.tooth, r.name, r.meta, r.price])]), [
-  ["Done before", [["UR7", "Composite filling", "3 Nov · done", "900 EGP"], ["LR8", "Extraction", "12 Oct · done", "800 EGP"]]],
-  ["Still left after this visit", [["UR6", "Zirconia crown", "planned", "4,500 EGP"], ["LL6", "Implant", "planned", "15,000 EGP"]]],
+assert.deepEqual(v.groups.map((g) => [g.title, g.rows.map((r) => [r.tooth, r.name, r.meta, r.price, r.tap])]), [
+  ["Done before", [["UR7", "Composite filling", "3 Nov · done", "900 EGP", "edit"], ["LR8", "Extraction", "12 Oct · done", "800 EGP", "edit"]]],
+  ["Still left after this visit", [["UR6", "Zirconia crown", "planned · tap to do it", "4,500 EGP", "do"], ["LL6", "Implant", "planned · tap to do it", "15,000 EGP", "do"]]],
 ]);
+// A plan's step and an insurer's approval do not open from here (they have their own screens).
+const tiedUp = treatView([n("p", "2026-12-16", "36", "Implant", "Planned", 15000, { planId: "pl1" }), n("c", "2026-12-01", "26", "Filling", "Completed", 0, { claimId: "c1" })], "x", base);
+assert.deepEqual(tiedUp.groups.map((g) => g.rows.map((r) => [r.meta, r.tap])), [[["1 Dec · done", ""]], [["planned", ""]]]);
+// A dentist who may not write treatments is offered no tap.
+assert.ok(treatView(notes, "today-booking", { ...base, canWrite: false }).groups.every((g) => g.rows.every((r) => r.tap === "" && !r.meta.includes("tap"))));
 assert.ok(v.groups[0].rows[0].art, "a tooth with a known treatment has its drawing");
 assert.deepEqual([v.leftLabel, v.leftTotal], ["Left: 2 treatments", "19,500 EGP"]);
 

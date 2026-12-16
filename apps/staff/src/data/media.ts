@@ -1,0 +1,67 @@
+/**
+ * Pictures. The phone takes one, uploads the file to the clinic's own folder in Storage, and then:
+ *  - a photo of a treatment is attached to its note by the website (`/api/clinical/procedures`,
+ *    action "photos"), which checks the file really sits in that note's folder;
+ *  - an x-ray, or a picture taken from the Photos tab, is filed in the patient's gallery
+ *    (`patient_media`), exactly as the website's own gallery files it.
+ */
+import { clinicalNotePhotoPath, patientMediaPath } from "@/lib/storagePaths";
+import * as ImagePicker from "expo-image-picker";
+import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { Platform } from "react-native";
+
+import { callApi } from "./api";
+import { db, storage } from "./firebase";
+
+export type Shot = { uri: string; mime: string; kind: "photo" | "xray" };
+
+/** The camera on a phone (the picture library when the camera is refused); a file chooser in a browser. */
+export async function takeShot(kind: Shot["kind"]): Promise<Shot | null> {
+  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.7 };
+  let result: ImagePicker.ImagePickerResult;
+  if (Platform.OS === "web") result = await ImagePicker.launchImageLibraryAsync(options);
+  else {
+    const camera = await ImagePicker.requestCameraPermissionsAsync();
+    result = camera.granted ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+  }
+  const asset = result.canceled ? null : result.assets[0];
+  return asset ? { uri: asset.uri, mime: asset.mimeType || "image/jpeg", kind } : null;
+}
+
+const extOf = (mime: string) => (mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg");
+
+async function upload(path: string, shot: Shot): Promise<string> {
+  const blob = await (await fetch(shot.uri)).blob();
+  const file = ref(storage, path);
+  await uploadBytes(file, blob, { contentType: shot.mime });
+  return getDownloadURL(file);
+}
+
+/** Attach photos to a saved treatment. Throws when any of it did not go through. */
+export async function attachNotePhotos(clinicId: string, noteId: string, shots: Shot[]): Promise<void> {
+  if (!shots.length) return;
+  const add: Array<{ url: string; path: string }> = [];
+  for (const shot of shots) {
+    const path = clinicalNotePhotoPath(clinicId, noteId, extOf(shot.mime));
+    add.push({ url: await upload(path, shot), path });
+  }
+  const res = await callApi("/api/clinical/procedures", { action: "photos", clinicId, noteId, add });
+  if (!res.ok) throw new Error("photos not attached");
+}
+
+/** File one picture in the patient's gallery. Throws when it did not go through. */
+export async function filePatientMedia(clinicId: string, patient: { id: string; name: string }, shot: Shot, by: string, label = ""): Promise<void> {
+  const path = patientMediaPath(clinicId, patient.id, extOf(shot.mime));
+  const url = await upload(path, shot);
+  await addDoc(collection(db, "clinics", clinicId, "patient_media"), {
+    patientId: patient.id,
+    patientName: patient.name,
+    url,
+    filename: path.split("/").pop() || "picture.jpg",
+    category: shot.kind === "xray" ? "X-Ray" : "Clinical Photo",
+    notes: label,
+    uploadedBy: by || "Staff",
+    createdAt: serverTimestamp(),
+  });
+}

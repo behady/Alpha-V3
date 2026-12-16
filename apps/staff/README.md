@@ -33,16 +33,17 @@ npx expo start --web      # the app in a browser (screen checks)
 
 ```
 # 1. emulators (from the repo root; its own ports, the real rules file)
-firebase emulators:start --only auth,firestore --project demo-alpha --config firebase.staff-app.json
+firebase emulators:start --only auth,firestore,storage --project demo-alpha --config firebase.staff-app.json
 # 2. made-up clinics and four logins; the one test password goes to a file OUTSIDE the repo
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9096 GCLOUD_PROJECT=demo-alpha \
   STAFF_APP_CREDS_FILE=<path outside the repo> npx tsx scripts/staff-app-seed-emulator.mts
 # 3. the app in a browser, talking only to the emulators (from apps/staff)
-EXPO_PUBLIC_EMULATORS=1 EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-alpha EXPO_PUBLIC_FIREBASE_API_KEY=demo npx expo start --web
+EXPO_PUBLIC_EMULATORS=1 EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-alpha EXPO_PUBLIC_FIREBASE_API_KEY=demo \
+  EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=demo-alpha.appspot.com npx expo start --web
 # 4. anything the app SAVES goes through the website's routes; this serves the real handlers
 #    locally on 127.0.0.1:3096 against the same emulators (it refuses any project but demo-alpha)
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9096 GCLOUD_PROJECT=demo-alpha \
-  npx tsx scripts/staff-app-api-emulator.mts
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9096 \
+  FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9196 GCLOUD_PROJECT=demo-alpha npx tsx scripts/staff-app-api-emulator.mts
 ```
 
 Two traps when checking in a browser:
@@ -66,6 +67,24 @@ except the notebook:
 - A notebook note is saved through `POST /api/patients/notebook` and hidden through `DELETE`.
 - What a tooth shows on the chart is worked out from the notes each time (`src/logic/chart.ts`,
   `src/logic/toothArt.ts`: the prototype's own drawings).
+
+## The procedure note (part 4)
+
+Opened from "Procedure notes" on a booking, the yellow button under the patient file, or a row of
+the treatment history (a finished one to change it, an agreed one to do it today).
+
+- It saves through the website's own `POST /api/clinical/procedures` (`create`, `update`, `photos`).
+  No new route. The website prices the treatment again from its list; the phone's total is a
+  preview, held equal to the website's sum by `tests/staffApp/procedure.test.mts`.
+- A new note carries a request key, so a save pressed twice (or retried after a lost signal) is
+  answered once. An edit hands back the note's own dentist, day and discount unless changed.
+- A discount over the dentist's limit is saved at full price and the owner is asked, exactly as on
+  the website. The limit is the dentist's own (Team page) or the clinic's.
+- Pictures: the phone uploads the file to the clinic's folder in Storage. A photo is then attached
+  to the treatment by the route (it checks the file sits in that note's folder); an x-ray, and any
+  picture taken from the Photos tab, is filed in the patient's gallery. Camera permission is asked
+  the first time (`expo-image-picker`); a refused camera falls back to the picture library.
+- Needs "Edit clinical notes" (`clinical.edit`). Without it there is no button and no arrow.
 
 ## How the app saves
 

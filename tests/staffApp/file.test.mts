@@ -6,7 +6,7 @@ const TODAY = "2026-12-16";
 
 // A clinical note, as the website saves it.
 const rct = noteFromDoc("n2", { date: "2026-11-25", tooth: "16", procedure: "Root canal", status: "Ongoing", cost: 2400, doctor: "Dr Ali Samir", note: "Canals dressed.", payerName: "AXA", appointmentId: "a-old" });
-assert.deepEqual(rct, { id: "n2", ymd: "2026-11-25", teeth: ["16"], tooth: "16", name: "Root canal", text: "Canals dressed.", doctor: "Dr Ali Samir", stage: "ongoing", cost: 2400, payer: "AXA", apptId: "a-old", planId: "", photos: [] });
+assert.deepEqual(rct, { id: "n2", ymd: "2026-11-25", teeth: ["16"], tooth: "16", name: "Root canal", text: "Canals dressed.", doctor: "Dr Ali Samir", stage: "ongoing", cost: 2400, payer: "AXA", apptId: "a-old", planId: "", claimId: "", photos: [] });
 const exam = noteFromDoc("n1", { date: "2026-11-18", tooth: "16", procedures: ["Exam", "Periapical x-ray"], status: "Completed", cost: "300" });
 assert.deepEqual([exam.name, exam.stage, exam.cost, exam.payer], ["Exam + Periapical x-ray", "done", 300, ""]);
 const scale = noteFromDoc("n3", { date: "2026-11-25", tooth: "Gen", serviceName: "Scaling and polishing", procedure: "scaling", cost: 0, payerName: "Private" });

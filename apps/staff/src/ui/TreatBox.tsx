@@ -1,8 +1,9 @@
 /**
- * "Up next" and the treatment history on a booking's card — design/prototype/Main.dc.html. Reading
- * only: a row opens its procedure note once that part is built.
+ * "Up next" and the treatment history on a booking's card — design/prototype/Main.dc.html. A row
+ * opens its procedure note: a finished or started one to change it, an agreed one to do it today.
  */
-import { seesPatientMoney } from "@/lib/permissions";
+import { holdsPermission, seesPatientMoney } from "@/lib/permissions";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -16,14 +17,15 @@ import { Press } from "./Press";
 import { Tooth } from "./Tooth";
 import { Txt } from "./Txt";
 
-export function TreatBox({ patientId, apptId, isToday, dark }: { patientId: string; apptId: string; isToday: boolean; dark?: boolean }) {
+export function TreatBox({ patientId, patientName, apptId, time, isToday, dark }: { patientId: string; patientName: string; apptId: string; time: string; isToday: boolean; dark?: boolean }) {
   const { lang, role, permissions } = useSession();
+  const router = useRouter();
   const { today } = useClock();
   const numbering = useToothNumbering();
   const notes = usePatientNotes(patientId, true);
   const [open, setOpen] = useState(false);
   if (!patientId || !notes) return null;
-  const view = treatView(notes, apptId, { isToday, showMoney: seesPatientMoney(role, permissions), numbering, today, lang });
+  const view = treatView(notes, apptId, { isToday, showMoney: seesPatientMoney(role, permissions), numbering, today, lang, canWrite: holdsPermission(role, permissions, "clinical.edit") });
   const line = dark ? "rgba(245,246,248,0.24)" : "#E2E8F0";
   const ink = dark ? "#F5F6F8" : "#0F172A";
   const sub = dark ? "rgba(245,246,248,0.64)" : "#64748B";
@@ -69,7 +71,11 @@ export function TreatBox({ patientId, apptId, isToday, dark }: { patientId: stri
                 {g.title}
               </Txt>
               {g.rows.map((r) => (
-                <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingVertical: 4 }}>
+                <Press
+                  key={r.id}
+                  disabled={!r.tap}
+                  onPress={() => router.push({ pathname: "/procedure", params: { patientId, name: patientName, apptId, time: time === "—" ? "" : time, ...(r.tap === "do" ? { jobId: r.id } : { noteId: r.id }) } })}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingVertical: 4 }}>
                   <View style={{ width: 48, alignItems: "center", gap: 6 }}>
                     {badge(r.tooth)}
                     {r.art ? <Tooth layers={r.art.layers} flip={r.art.flip} width={30} height={46} /> : null}
@@ -89,7 +95,12 @@ export function TreatBox({ patientId, apptId, isToday, dark }: { patientId: stri
                       {r.price}
                     </Txt>
                   ) : null}
-                </View>
+                  {r.tap ? (
+                    <View style={{ opacity: 0.5 }}>
+                      <Icon name={lang === "ar" ? "chevronLeft" : "chevronRight"} size={16} color={ink} width={2.4} />
+                    </View>
+                  ) : null}
+                </Press>
               ))}
             </View>
           ))}

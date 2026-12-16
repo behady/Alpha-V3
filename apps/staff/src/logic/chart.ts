@@ -63,16 +63,20 @@ export type Cell = { fdi: string; num: string; layers: Layer[]; flip: string; ar
 const PLACES = [1, 2, 3, 4, 5, 6, 7, 8];
 
 /** Four rows of eight, as the dentist faces the patient: the right side of the mouth on the left. */
-export function chartView(marks: Marks, sel: string | null, numbering: ToothNumbering, lang: Lang): { UR: Cell[]; UL: Cell[]; LR: Cell[]; LL: Cell[] } {
+export function chartView(marks: Marks, sel: string | readonly string[] | null, numbering: ToothNumbering, lang: Lang, child = false): { UR: Cell[]; UL: Cell[]; LR: Cell[]; LL: Cell[] } {
+  const on = (fdi: string) => (typeof sel === "string" ? sel === fdi : !!sel && sel.includes(fdi));
   const cell = (quadrant: number, place: number): Cell => {
     const fdi = `${quadrant}${place}`;
     const code = palmerCode(fdi)!;
     const mark = marks[fdi];
     const label = toothLabel(fdi, numbering);
-    return { fdi, num: numbering === "palmer" ? String(place) : fdi, layers: toothLayers(mark ? mark.rec : null, fdi === sel, shapeOf(code)), flip: flipOf(code), aria: mark ? `${label}, ${mark.name}` : label, picked: fdi === sel };
+    return { fdi, num: numbering === "palmer" ? code.slice(2) : fdi, layers: toothLayers(mark ? mark.rec : null, on(fdi), shapeOf(code)), flip: flipOf(code), aria: mark ? `${label}, ${mark.name}` : label, picked: on(fdi) };
   };
-  const out = PLACES.slice().reverse();
-  return { UR: out.map((p) => cell(1, p)), UL: PLACES.map((p) => cell(2, p)), LR: out.map((p) => cell(4, p)), LL: PLACES.map((p) => cell(3, p)) };
+  // A child's mouth: five milk teeth a side, quadrants 5 to 8.
+  const places = child ? PLACES.slice(0, 5) : PLACES;
+  const out = places.slice().reverse();
+  const q = child ? [5, 6, 8, 7] : [1, 2, 4, 3];
+  return { UR: out.map((p) => cell(q[0], p)), UL: places.map((p) => cell(q[1], p)), LR: out.map((p) => cell(q[2], p)), LL: places.map((p) => cell(q[3], p)) };
 }
 
 const QUADRANT: Record<string, { en: string; ar: string }> = { UR: { en: "upper right", ar: "علوي يمين" }, UL: { en: "upper left", ar: "علوي يسار" }, LR: { en: "lower right", ar: "سفلي يمين" }, LL: { en: "lower left", ar: "سفلي يسار" } };
