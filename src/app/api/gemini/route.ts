@@ -2507,8 +2507,9 @@ ${replyLanguage}`;
                       today: ymdInTimeZone(clinicTimeZone()),
                       doctorId: inputs.doctorId,
                       doctorName: inputs.doctorName,
-                      // A dentist's chair shows no prices; anyone else only if their screens show money.
-                      showPrices: mayMoney && authz.role !== "Dentist",
+                      // Everyone who may log work sees treatment prices, a dentist too (owner 2026-12-15:
+                      // "don't make the dentist screen hide the price anymore").
+                      showPrices: true,
                       isAr: answerLang === "ar",
                    });
                    if (!built.ok) {

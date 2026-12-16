@@ -99,8 +99,8 @@ export default function TreatmentDraftCard({
     return () => { live = false; };
   }, []);
 
-  /** Prices only for someone whose screens show money, and never in chair mode. */
-  const showMoney = draft.showPrices && !chair;
+  /** Treatment prices show to everyone who may log work, a dentist too (owner 2026-12-15). */
+  const showMoney = draft.showPrices;
 
   // Only what the patient's list offers, the procedure editor's own menu rule. Without money the
   // rows carry no price, so the list shows none.

@@ -99,7 +99,7 @@ eq(canTouch({}, me), false, "a note with no dentist (the clinic's) is locked");
   const page = read("src/app/(dashboard)/patients/[id]/page.tsx");
   // W8: the Finance tab opens in chair mode only for a dentist with "See patient money" (moneyOk).
   ok(page.includes('(!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance")'), "a hidden money tab cannot be reached by deep link or the snapshot button in chair mode");
-  ok(page.includes("hideMoney={!moneyOk}"), "the timeline tab hides amounts in chair mode (unless See patient money)");
+  ok(page.includes("<PatientTimelineTab patientId={patient.id} hideMoney={false} />"), "treatment prices on the timeline show to a dentist too (owner 2026-12-15)");
   ok(/Financial Summary Snapshot[\s\S]{0,400}moneyOk \? "" : "hidden"/.test(page), "the overview's money snapshot is hidden in chair mode (unless See patient money)");
 }
 
