@@ -29,7 +29,7 @@ test("Claude only for a listed clinic, or every clinic with *; never without a k
 test("the reply tool offers every action aiReply reads", () => {
   const schema = STANDARD_REPLY_TOOL.input_schema as { properties: { action: { enum: string[] } }; required: string[] };
   assert.deepEqual(schema.properties.action.enum, [...STANDARD_ACTIONS]);
-  for (const a of ["answer", "not_now", "book_slot", "suggest_medicine", "handoff_medical"]) assert.ok(schema.properties.action.enum.includes(a));
+  for (const a of ["answer", "not_now", "book_slot", "suggest_medicine", "handoff_medical"]) assert.ok((schema.properties.action.enum as string[]).includes(a as string));
   assert.deepEqual(schema.required, ["action"]);
 });
 
