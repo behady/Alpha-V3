@@ -124,12 +124,31 @@ The patient file's Plan tab: the work the patient agreed to, and the plan option
   (`create`), for me, for a role, or for one person (`src/logic/notes.ts`).
 - All lab pieces need the clinic's "Lab" switch (`access.lab`).
 
+## Me (part 7)
+
+- "My notes" is the website's follow-up notes that are mine (`isMine` in `src/lib/callReminders.ts`),
+  grouped by `myNotes` in `src/logic/notes.ts`: today, late, upcoming, done in the last seven days,
+  and the open ones I wrote for someone else. Closed notes are read by `handledAt`, as the website's
+  Notes page reads them.
+- A note sheet can close the note (`done`), move it (`reschedule`: the website closes it as moved and
+  opens a new one that carries what was said), or hand it to the desk: a reminder for Reception
+  (`create`) and then `done` on this one.
+- "My month" (`src/logic/month.ts`, `src/data/useMyMonth.ts`) reads only this person's clock-ins of
+  the month. Late is the website's rule: the day's first clock-in, five minutes' grace, only on a
+  day the Team page gave hours to.
+- "My earnings" reads only this dentist's payments of the month and uses the website's `shareOf`
+  (`src/lib/dentistHome.ts`). It shows only while the clinic's `dentistHome.showShare` is not off.
+- "Phone alerts" (`src/logic/alerts.ts`) are six switches over the website's alert ids; they edit
+  `users/{uid}.notificationMutes[clinicId]`, the list the website's Notifications page edits.
+- "Language" saves `users/{uid}.language`, which the website reads too.
+
 ## How the app saves
 
 Reads are live listeners. Every save is one of the website's routes with the person's ID token
 (`src/data/api.ts`): `/api/appointments/status` (Start, Done), `/api/appointments/note-lines`,
 `/api/call-reminders`, `/api/attendance/punch`, `/api/clinical/procedures`, `/api/lab/cases`,
-`/api/notifications/raise`. Nothing is queued: a save that fails keeps what was
+`/api/notifications/raise`. The person's own language and alert switches are written on their own
+profile (`users/{uid}`), as the website's settings write them. Nothing is queued: a save that fails keeps what was
 typed and offers "Try again".
 
 Clinic "Alpha Dental Clinic" in the seed is the very day the prototype draws, so a screen can be laid

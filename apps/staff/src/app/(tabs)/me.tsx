@@ -1,32 +1,76 @@
 /**
- * Me — design/prototype/Me.dc.html: its top row, the clock card and its settings card. The month, lab
- * cases, notes, phone alerts and the language choice arrive with their own parts.
+ * Me — design/prototype/Me.dc.html: the top row, the clock card, my notes, my month, my lab cases and
+ * the settings card (phone alerts, language, clinic, sign out).
  */
+import type { CallReminder, NoteViewer } from "@/lib/callReminders";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useSession } from "~/data/SessionProvider";
+import { useClock } from "~/data/useClock";
 import { mayUseDentistApp } from "~/logic/access";
+import { alertRows, alertSummary, toggleGroup } from "~/logic/alerts";
 import { initialsOf } from "~/logic/card";
 import { roleLabel, t } from "~/logic/strings";
 import { ClockCard } from "~/ui/ClockCard";
+import { DueNoteSheet } from "~/ui/DueNoteSheet";
 import { MyLabCard } from "~/ui/MyLabCard";
+import { MyMonthCard } from "~/ui/MyMonthCard";
+import { MyNotesCard } from "~/ui/MyNotesCard";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
 import { Sheet } from "~/ui/Sheet";
+import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
 export default function Me() {
-  const { session, lang, access, chooseClinic, signOut } = useSession();
+  const { session, lang, access, mutes, setMutes, setLanguage, chooseClinic, signOut } = useSession();
   const insets = useSafeAreaInsets();
-  const [sheet, setSheet] = useState<"clinic" | "out" | null>(null);
+  const [sheet, setSheet] = useState<"alerts" | "lang" | "clinic" | "out" | null>(null);
+  const { today } = useClock();
+  const [note, setNote] = useState<{ note: CallReminder; me: NoteViewer } | null>(null);
+  /** The switches as just tapped, until the saved list catches up. */
+  const [tapped, setTapped] = useState<string[] | null>(null);
   if (session.phase !== "in") return null;
 
   const clinics = (access ?? []).filter((a) => mayUseDentistApp(a.role, a.staff)).sort((a, b) => a.clinicName.localeCompare(b.clinicName));
   const role = access?.find((a) => a.clinicId === session.clinicId)?.role ?? "Dentist";
   const canSwitch = session.canSwitch && clinics.length > 1;
+  const ar = lang === "ar";
+  const muted = tapped ?? mutes;
+  const notSaved = () => say(ar ? "ما اتحفظش. جرّب تاني." : "Not saved. Try again.");
+  const flip = async (groupId: string) => {
+    const next = toggleGroup(muted, groupId);
+    setTapped(next);
+    const ok = await setMutes(next);
+    setTapped(null);
+    if (!ok) notSaved();
+  };
+  const pickLang = async (next: "en" | "ar") => {
+    setSheet(null);
+    if (next === lang) return;
+    if (!(await setLanguage(next))) notSaved();
+  };
+  const option = (key: string, label: string, sub: string, on: boolean, onPress: () => void) => (
+    <Press
+      key={key}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={{ minHeight: 64, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: on ? "#FACC15" : "#E2E8F0", backgroundColor: on ? "#FFFBEB" : "#FFFFFF", flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Txt weight="600">{label}</Txt>
+        <Txt size={13} color="#64748B">
+          {sub}
+        </Txt>
+      </View>
+      <View style={{ opacity: on ? 1 : 0 }}>
+        <Icon name="tick" size={22} color="#7A5C00" width={2.6} />
+      </View>
+    </Press>
+  );
 
   const row = (label: string, value: string, onPress: (() => void) | null, first: boolean, danger = false) => (
     <Press
@@ -67,13 +111,50 @@ export default function Me() {
         </View>
         <View style={{ paddingTop: 8, paddingHorizontal: 16, paddingBottom: 24, gap: 12 }}>
           <ClockCard />
+          <MyNotesCard onOpen={(n, who) => setNote({ note: n, me: who })} />
+          <MyMonthCard />
           <MyLabCard />
           <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16 }, shadow.hairline]}>
-            {row(t("me.clinic", lang), session.clinicName, canSwitch ? () => setSheet("clinic") : null, true)}
+            {row(ar ? "تنبيهات الموبايل" : "Phone alerts", alertSummary(muted, lang), () => setSheet("alerts"), true)}
+            {row(ar ? "اللغة" : "Language", ar ? "العربية" : "English", () => setSheet("lang"), false)}
+            {row(t("me.clinic", lang), session.clinicName, canSwitch ? () => setSheet("clinic") : null, false)}
             {row(t("me.signOut", lang), "", () => setSheet("out"), false, true)}
           </View>
         </View>
       </ScrollView>
+
+      <DueNoteSheet note={note?.note ?? null} me={note?.me ?? { uid: "", role: "" }} today={today} onClose={() => setNote(null)} />
+
+      <Sheet
+        open={sheet === "alerts"}
+        title={ar ? "تنبيهات الموبايل" : "Phone alerts"}
+        sub={ar ? "اقفل التنبيهات اللي مش عايزها. الموقع بيمشي على نفس الاختيارات." : "Switch off the alerts you do not want. The website follows the same switches."}
+        onClose={() => setSheet(null)}>
+        {alertRows(muted, lang).map((a) => (
+          <Press
+            key={a.id}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: a.on }}
+            accessibilityLabel={a.label}
+            onPress={() => flip(a.id)}
+            style={{ minHeight: 64, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Txt weight="600">{a.label}</Txt>
+              <Txt size={13} color="#64748B">
+                {a.sub}
+              </Txt>
+            </View>
+            <View style={{ width: 50, height: 30, borderRadius: 999, backgroundColor: a.on ? "#16A34A" : "#CBD5E1", padding: 3, alignItems: a.on ? "flex-end" : "flex-start" }}>
+              <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFFFFF" }} />
+            </View>
+          </Press>
+        ))}
+      </Sheet>
+
+      <Sheet open={sheet === "lang"} title={ar ? "اللغة" : "Language"} sub={ar ? "التطبيق كله بيتغيّر، والعربي بيتقري من اليمين للشمال." : "The whole app changes, Arabic reads right to left."} onClose={() => setSheet(null)}>
+        {option("en", "English", "Left to right", lang === "en", () => pickLang("en"))}
+        {option("ar", "العربية", "من اليمين لليسار", lang === "ar", () => pickLang("ar"))}
+      </Sheet>
 
       <Sheet
         open={sheet === "clinic"}

@@ -36,19 +36,24 @@ note sheet ("Call / Reminder", "When", "Time · optional", "For"), the question 
 ("Call Mona tomorrow to check on her?"), the lab chip on a treatment row, the lab tag on Today's
 card, and "My lab cases" on Me.
 
+Compared on 2026-12-16 (part 7): Me from top to bottom ("My notes" with its chips and rows, "My
+month" with its four tiles and "See every day", "My lab cases", the settings rows "Phone alerts",
+"Language", "Clinic", "Sign out"), the Phone alerts sheet (six switches), the Language sheet, the
+note sheet's "Done ✓" beside "Call again later", "Ask the desk to book", the "Call again on" day and
+"Move to <day>", a closed note's green line, and "See all notes ›" under Today's due list.
+
 ## Left out on purpose: they belong to later parts
 
 A control that does nothing is worse than no control, so these are absent until their part is built.
 
 | Prototype piece | Comes with (roadmap part) |
 | --- | --- |
-| On a follow-up note: "Call again later", "Ask the desk to book"; "See all notes" under the due list; "New note" on Today and Me (a note is already written from the patient file) | 7 |
 | Lab case: "Cancel this lab order" and "Not right? Send it back to the lab" | not planned: the website keeps both for the desk |
 | The speak button in the note's Details; the legend's "Ongoing · moves" (it reads "Ongoing" until the chart moves) | 9 |
 | Plan tab: "✦ Suggest with AI" (so "+ New option" is full width), "Send on WhatsApp", "Copy as new option", "Remove this option" | 9 (the website's plan page has no remove or copy either) |
 | Plan letters on planned notes in History (they are grouped "Booked visit" / "Agreed · no visit yet" instead); insurer approvals | later |
-| The notebook's speak button and its paper sound | 7 and 9 |
-| Me: My notes, My month, Language, Phone alerts ("My lab cases" is there since part 6) | 7 |
+| The notebook's speak button and its paper sound | 9 |
+| Phone alerts reaching the phone (the switches are there since part 7; the alerts themselves need the phone registered) | 8 |
 | Moving pictures on the big card | 9 |
 
 "Desk demo" and "Prototype only · sign in as" are prototype tools, not part of the app.
@@ -66,7 +71,20 @@ A control that does nothing is worse than no control, so these are absent until 
 - "Pick a day" in the prototype only says a calendar would open. The app opens the prototype's own
   calendar card (the one its note sheets use) and shows that day's list. A picked day is looked at,
   never acted on: no big card, no Start, neither "Today" nor "Tomorrow" lit, "N booked".
-- On a follow-up note "Done ✓" is full width until "Call again later" arrives beside it (part 7).
+- "Ask the desk to book" cannot book: it leaves Reception a reminder for today ("Book a visit for
+  Mona Adel. …") and closes the note with "Asked the desk to book.", so it moves to "Done" and the
+  new one shows under "I asked others".
+- A reminder (not a call) reads "Move to another day" where a call reads "Call again later".
+- The Phone alerts switches are the website's own alert mutes, so a switch turned off here is off on
+  the website too; the sheet says so instead of the prototype's "which alerts reach your phone".
+  The morning brief has no switch.
+- "My earnings" is the dentist's share of this month's payments, worked out as the website's dentist
+  report does. With the clinic's "show my share" off the tile reads "Earnings — · owner keeps this
+  private". With no percentage on the Team page the note reads "your share of what patients paid".
+- "Late" needs hours on the Team page: with none set, nobody is late. An hour or more reads as the
+  minutes ("75 min late") in the day list.
+- "Done" under My notes holds the last seven days.
+- "See every day" lists the days clocked in, newest first; a day with no clock-in has no row.
 - A clock-in an hour or more after the shift began reads in hours ("8 h 45 m late"); the prototype
   only shows minutes. Coming back from a break is never "late".
 - A clock-in the clinic refuses shows the reason in red under the button (too far, wrong phone,

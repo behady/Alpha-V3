@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import type { CallReminder } from "../../src/lib/callReminders";
 import { validateReminderInput, type ReminderInput } from "../../src/lib/callReminders";
-import { dueHeader, dueNotes, dueRowView, dueSheetView, forGroups, newNote, newNoteView, noteCreateBody, surgeryAsk, timeChoices } from "../../apps/staff/src/logic/notes";
+import { againBody, againView, askDesk, closedText, dueHeader, dueNotes, dueRowView, dueSheetView, forGroups, myNotes, newNote, newNoteView, noteCreateBody, surgeryAsk, timeChoices } from "../../apps/staff/src/logic/notes";
 
 const TODAY = "2026-12-16";
 const me = { uid: "u-ali", role: "Dentist", branchIds: ["b1"] };
@@ -140,4 +140,64 @@ assert.equal(dueSheetView(n("c", { patientPhone: "" }), me, TODAY, "en").canCall
   assert.equal(surgeryAsk("Composite filling", "Omar", "male", "36", "en"), null);
   assert.equal(surgeryAsk("خلع جراحي", "منى عادل", "female", "48", "ar")?.title, "نتصل بـ منى بكرة نطمن عليها؟");
 }
+// --- Me → "My notes": the five groups ---------------------------------------------------------
+{
+  const mk = (id: string, over: Partial<CallReminder>): CallReminder => ({
+    id, kind: "call", patientId: "p1", patientName: "Mona Adel", patientPhone: "+201002457781", branchId: null, reason: "Check on her.", source: "patient",
+    date: "2026-12-16", time: null, fireAtMs: 0, recipient: { kind: "person", uid: "u-ali", name: "Dr Ali Samir" }, status: "open", createdBy: { uid: "u-hoda", name: "Hoda" }, createdAtMs: 1, ...over,
+  });
+  const viewer = { uid: "u-ali", role: "Dentist", branchIds: [], isAdmin: false } as never;
+  const open = [
+    mk("t1", { time: "14:30" }),
+    mk("l1", { date: "2026-12-14" }),
+    mk("u1", { date: "2026-12-18", time: "17:30", kind: "reminder" }),
+    mk("role", { recipient: { kind: "role", role: "Dentist" } }),
+    mk("asked", { recipient: { kind: "role", role: "Receptionist" }, createdBy: { uid: "u-ali", name: "Dr Ali Samir" }, date: "2026-12-17" }),
+    mk("theirs", { recipient: { kind: "person", uid: "u-hoda", name: "Hoda" } }),
+  ];
+  const closed = [
+    mk("d1", { status: "done", note: "No pain.", handledBy: { uid: "u-ali", name: "Dr Ali Samir" }, handledAtMs: 50 }),
+    mk("d2", { status: "rescheduled", handledBy: { uid: "u-ali", name: "Dr Ali Samir" }, handledAtMs: 90 }),
+    mk("d3", { status: "done", recipient: { kind: "person", uid: "u-hoda", name: "Hoda" }, handledBy: { uid: "u-hoda", name: "Hoda" }, handledAtMs: 70 }),
+  ];
+  const g = myNotes(open, closed, viewer, "2026-12-16", "today", "en");
+  assert.deepEqual(g.chips.map((c) => [c.id, c.label, c.on, c.late]), [["today", "Today 2", true, false], ["late", "Late 1", false, true], ["upcoming", "Upcoming 1", false, false], ["done", "Done 2", false, false], ["asked", "I asked others 1", false, false]]);
+  assert.deepEqual(g.rows.map((r) => r.id), ["t1", "role"]);
+  assert.equal(g.rows[0].when, "2:30 PM");
+  assert.equal(g.rows[1].forLabel, "Dentists");
+  const up = myNotes(open, closed, viewer, "2026-12-16", "upcoming", "en");
+  assert.deepEqual(up.rows.map((r) => [r.id, r.when]), [["u1", "Fri 18 Dec"]]);
+  const done = myNotes(open, closed, viewer, "2026-12-16", "done", "en");
+  assert.deepEqual(done.rows.map((r) => [r.id, r.when]), [["d2", "Moved"], ["d1", "Done"]], "newest first");
+  assert.equal(done.rows[0].whenInk, "#64748B");
+  const asked = myNotes(open, closed, viewer, "2026-12-16", "asked", "en");
+  assert.deepEqual(asked.rows.map((r) => [r.id, r.forLabel, r.when]), [["asked", "Reception", "Tomorrow"]]);
+  // A group with nothing in it has no chip, unless it is the one on screen; Today always shows.
+  const none = myNotes([], [], viewer, "2026-12-16", "late", "en");
+  assert.deepEqual(none.chips.map((c) => c.label), ["Today 0", "Late 0"]);
+  assert.equal(none.rows.length, 0);
+  assert.equal(myNotes(open, closed, viewer, "2026-12-16", "late", "ar").chips[1].label, "متأخرة 1");
+
+  // The sheet of a closed note says how it ended.
+  assert.equal(closedText(closed[0], "en"), "Done by Dr Ali Samir · “No pain.”");
+  assert.equal(closedText(closed[1], "en"), "Moved to another day by Dr Ali Samir");
+  assert.equal(closedText(mk("b", { status: "booked", handledBy: { uid: "u-hoda", name: "Hoda" } }), "en"), "Booked by Hoda");
+  assert.equal(closedText(open[0], "en"), "");
+
+  // "Call again later": a day must be picked; what was said travels with the next call.
+  assert.deepEqual(againView(null, "2026-12-16", "en"), { daySub: "DAY", dayLabel: "Pick a day", canSave: false, saveLabel: "Pick a day first" });
+  assert.deepEqual(againView("2026-12-17", "2026-12-16", "en"), { daySub: "TOMORROW", dayLabel: "Thu 17 Dec", canSave: true, saveLabel: "Move to Thu 17 Dec" });
+  assert.equal(againView("2026-12-20", "2026-12-16", "ar").saveLabel, "انقلها ليوم الأحد 20 ديسمبر");
+  assert.deepEqual(againBody("c-one", open[0], "2026-12-17", "  No answer. "), { clinicId: "c-one", action: "reschedule", id: "t1", date: "2026-12-17", time: null, note: "No answer." });
+
+  // "Ask the desk to book": a reminder for reception today, then this note is closed.
+  const ask = askDesk("c-one", open[1], "2026-12-16", "en");
+  assert.deepEqual(ask.create, { clinicId: "c-one", action: "create", kind: "reminder", patientId: "p1", date: "2026-12-16", time: null, reason: "Book a visit for Mona Adel. Check on her.", recipient: { kind: "role", role: "Receptionist" }, source: "patient" });
+  assert.deepEqual(ask.done, { clinicId: "c-one", action: "done", id: "l1", note: "Asked the desk to book." });
+  assert.equal(validateReminderInput(ask.create as never, "2026-12-16").ok, true, "the website accepts it");
+  assert.equal(ask.toast, "Sent to the desk · they will book Mona Adel");
+  assert.equal(askDesk("c-one", mk("x", { reason: "r".repeat(300) }), "2026-12-16", "en").create.reason.length <= 300, true, "kept inside the website's length");
+  assert.equal(askDesk("c-one", open[1], "2026-12-16", "ar").done.note, "اتطلب من الاستقبال يحجز.");
+}
+
 console.log("staff app notes: ok");

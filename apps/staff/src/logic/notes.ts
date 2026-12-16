@@ -3,7 +3,7 @@
  * Whose note it is and the order they come in are the website's own rules; only the wording and the
  * colours live here.
  */
-import { daysLate, dueOnCard, isMine, recipientLabel, type CallReminder, type NoteViewer } from "@/lib/callReminders";
+import { REASON_MAX, daysLate, dueOnCard, isMine, recipientLabel, sortForCard, type CallReminder, type NoteViewer } from "@/lib/callReminders";
 
 import { dayShort, time12, type Lang } from "./format";
 
@@ -234,4 +234,93 @@ export function surgeryAsk(service: string, patientName: string, gender: string,
   }
   const him = female ? "her" : "him";
   return { title: `Call ${first} tomorrow to check on ${him}?`, sub: `After the ${what}. The desk can make the call, or you can.`, reason: `Check on ${him} after the ${what}. Pain? Bleeding? Swelling?` };
+}
+
+// --- Me → "My notes" — design/prototype/Me.dc.html (noteChips, noteRows) -------------------------
+
+export type NoteGroup = "today" | "late" | "upcoming" | "done" | "asked";
+export type MyNoteRow = DueRow & { id: string };
+
+const GROUP_WORD: Record<NoteGroup, [string, string]> = {
+  today: ["Today", "النهارده"],
+  late: ["Late", "متأخرة"],
+  upcoming: ["Upcoming", "جاية"],
+  done: ["Done", "خلصت"],
+  asked: ["I asked others", "طلبتها من غيري"],
+};
+
+/** When a note that is not due today reads: "Tomorrow", else its short day. */
+function dayWord(r: CallReminder, todayYmd: string, lang: Lang): string {
+  if (daysBetween(todayYmd, r.date) === 1) return lang === "ar" ? "بكرة" : "Tomorrow";
+  return dayShort(r.date, lang);
+}
+
+/**
+ * My notes, in the prototype's five groups. `open` is every open note of the clinic, `closed` the
+ * ones handled lately; whose they are is the website's `isMine`. "I asked others" are open notes I
+ * wrote for someone else.
+ */
+export function myNotes(open: CallReminder[], closed: CallReminder[], me: NoteViewer, todayYmd: string, group: NoteGroup, lang: Lang): { chips: Array<{ id: NoteGroup; label: string; on: boolean; late: boolean }>; rows: MyNoteRow[] } {
+  const ar = lang === "ar";
+  const mine = open.filter((r) => r.status === "open" && isMine(r, me));
+  const lists: Record<NoteGroup, CallReminder[]> = {
+    today: sortForCard(mine.filter((r) => r.date === todayYmd), 0),
+    late: sortForCard(mine.filter((r) => r.date < todayYmd), 0),
+    upcoming: mine.filter((r) => r.date > todayYmd).sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
+    done: closed.filter((r) => r.status !== "open" && isMine(r, me)).sort((a, b) => (b.handledAtMs ?? 0) - (a.handledAtMs ?? 0)),
+    asked: open.filter((r) => r.status === "open" && !isMine(r, me) && !!me.uid && r.createdBy.uid === me.uid).sort((a, b) => a.date.localeCompare(b.date)),
+  };
+  const ended: Record<string, [string, string]> = { done: ["Done", "تمت"], rescheduled: ["Moved", "اتنقلت"], booked: ["Booked", "اتحجز"] };
+  const rows = lists[group].map((r): MyNoteRow => {
+    const base = dueRowView(r, me, todayYmd, lang);
+    if (r.status !== "open") {
+      const word = ended[r.status] ?? ended.done;
+      return { ...base, id: r.id, late: false, when: ar ? word[1] : word[0], whenInk: "#64748B", iconBg: "#F1F5F9", iconInk: "#64748B" };
+    }
+    if (r.date > todayYmd) return { ...base, id: r.id, when: dayWord(r, todayYmd, lang) };
+    return { ...base, id: r.id };
+  });
+  const chips = (Object.keys(GROUP_WORD) as NoteGroup[])
+    .filter((id) => id === "today" || lists[id].length > 0 || id === group)
+    .map((id) => ({ id, label: `${GROUP_WORD[id][ar ? 1 : 0]} ${lists[id].length}`, on: id === group, late: id === "late" && lists[id].length > 0 }));
+  return { chips, rows };
+}
+
+/** How a closed note ended, for its sheet; empty for an open one. */
+export function closedText(r: CallReminder, lang: Lang): string {
+  if (r.status === "open") return "";
+  const ar = lang === "ar";
+  const by = r.handledBy?.name ? (ar ? ` بواسطة ${r.handledBy.name}` : ` by ${r.handledBy.name}`) : "";
+  const said = r.note?.trim() ? ` · “${r.note.trim()}”` : "";
+  if (r.status === "rescheduled") return `${ar ? "اتنقلت ليوم تاني" : "Moved to another day"}${by}${said}`;
+  if (r.status === "booked") return `${ar ? "اتحجز" : "Booked"}${by}${said}`;
+  return `${ar ? "تمت" : "Done"}${by}${said}`;
+}
+
+/** "Call again later": the day button and the save button. */
+export function againView(day: string | null, todayYmd: string, lang: Lang): { daySub: string; dayLabel: string; canSave: boolean; saveLabel: string } {
+  const ar = lang === "ar";
+  if (!day) return { daySub: ar ? "اليوم" : "DAY", dayLabel: ar ? "اختار يوم" : "Pick a day", canSave: false, saveLabel: ar ? "اختار يوم الأول" : "Pick a day first" };
+  const d = daysBetween(todayYmd, day);
+  const daySub = ar ? (d === 0 ? "النهارده" : d === 1 ? "بكرة" : `بعد ${d} يوم`) : d === 0 ? "TODAY" : d === 1 ? "TOMORROW" : `IN ${d} DAYS`;
+  return { daySub, dayLabel: dayShort(day, lang), canSave: true, saveLabel: ar ? `انقلها ليوم ${dayShort(day, lang)}` : `Move to ${dayShort(day, lang)}` };
+}
+
+/** The website's "again": this note closes as moved, and a new one opens on the day picked. */
+export function againBody(clinicId: string, r: CallReminder, date: string, said: string): Record<string, unknown> {
+  return { clinicId, action: "reschedule", id: r.id, date, time: null, note: said.trim() };
+}
+
+/**
+ * "Ask the desk to book": a dentist cannot book from the phone, so the desk gets a reminder for
+ * today to book this patient, and this note is closed saying so.
+ */
+export function askDesk(clinicId: string, r: CallReminder, todayYmd: string, lang: Lang): { create: Record<string, unknown> & { reason: string }; done: Record<string, unknown> & { note: string }; toast: string } {
+  const ar = lang === "ar";
+  const reason = `${ar ? `احجز ميعاد لـ ${r.patientName}.` : `Book a visit for ${r.patientName}.`} ${r.reason}`.trim().slice(0, REASON_MAX);
+  return {
+    create: { clinicId, action: "create", kind: "reminder", patientId: r.patientId, date: todayYmd, time: null, reason, recipient: { kind: "role", role: "Receptionist" }, source: "patient" },
+    done: { clinicId, action: "done", id: r.id, note: ar ? "اتطلب من الاستقبال يحجز." : "Asked the desk to book." },
+    toast: ar ? `راحت للاستقبال · هيحجزوا لـ ${r.patientName}` : `Sent to the desk · they will book ${r.patientName}`,
+  };
 }

@@ -1,9 +1,9 @@
 /**
  * "My notes · 2 due · 1 late" on Today — design/prototype/Main.dc.html (dueShow … dueRows): one
- * line that opens into the follow-up notes that are mine to do today. "See all notes" arrives with
- * the Me part.
+ * line that opens into the follow-up notes that are mine to do today, and "See all notes" (on Me).
  */
 import type { CallReminder, NoteViewer } from "@/lib/callReminders";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -18,6 +18,7 @@ import { Txt } from "./Txt";
 
 export function DueCard({ due, me, today, onOpen }: { due: CallReminder[]; me: NoteViewer; today: string; onOpen: (note: CallReminder) => void }) {
   const { lang } = useSession();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   if (due.length === 0) return null;
   const head = dueHeader(due, today, open, lang);
@@ -79,6 +80,13 @@ export function DueCard({ due, me, today, onOpen }: { due: CallReminder[]; me: N
             );
           })
         : null}
+      {open ? (
+        <Press onPress={() => router.push("/me")} style={{ height: 44, justifyContent: "center", borderTopWidth: 1, borderTopColor: "#EEF2F6" }}>
+          <Txt size={14} weight="600" color="#475569">
+            {lang === "ar" ? "شوف كل الملاحظات ‹" : "See all notes ›"}
+          </Txt>
+        </Press>
+      ) : null}
     </View>
   );
 }

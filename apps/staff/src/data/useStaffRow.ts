@@ -9,8 +9,8 @@ import { useEffect, useState } from "react";
 import { db } from "./firebase";
 import { useSession } from "./SessionProvider";
 
-export type StaffRow = { branchIds: string[]; schedule: unknown };
-const NONE: StaffRow = { branchIds: [], schedule: null };
+export type StaffRow = { branchIds: string[]; schedule: unknown; /** The dentist's share, as the Team page holds it; 0 when none. */ commissionPct: number };
+const NONE: StaffRow = { branchIds: [], schedule: null, commissionPct: 0 };
 
 export function useStaffRow(): StaffRow {
   const { session } = useSession();
@@ -25,7 +25,7 @@ export function useStaffRow(): StaffRow {
       (snap) => {
         const d = snap.data() ?? {};
         const branchIds = Array.isArray(d.branchIds) ? d.branchIds.filter((b): b is string => typeof b === "string" && !!b) : [];
-        setRow({ key, value: { branchIds, schedule: d.attendanceSchedule ?? null } });
+        setRow({ key, value: { branchIds, schedule: d.attendanceSchedule ?? null, commissionPct: Number(d.commissionPercentage) || 0 } });
       },
       () => setRow({ key, value: NONE }),
     );

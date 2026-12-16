@@ -148,7 +148,9 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       // Not on his card: the desk's, tomorrow's, one already closed.
       note("c-one", "fn-desk", "call", "Salma Nabil", "Confirm the cleaning appointment.", today, null, { kind: "role", role: "Receptionist" }),
       note("c-one", "fn-tomorrow", "call", "Nour Khaled", "Remind about the filling.", tomorrow, null, toAli),
-      note("c-one", "fn-done", "call", "Omar Saeed", "Implant review booked?", today, null, toAli, { status: "done", note: "Booked.", handledBy: { uid: "u-ali", name: "Dr Ali Samir" } }),
+      note("c-one", "fn-done", "call", "Omar Saeed", "Implant review booked?", today, null, toAli, { status: "done", note: "Booked.", handledBy: { uid: "u-ali", name: "Dr Ali Samir" }, handledAt: at(now - 90 * min) }),
+      note("c-one", "fn-moved", "call", "Laila Mostafa", "Check the bite after the crown.", dayFrom(today, -1), null, toAli, { status: "rescheduled", note: "No answer.", handledBy: { uid: "u-ali", name: "Dr Ali Samir" }, handledAt: at(now - 26 * 60 * min) }),
+      note("c-one", "fn-asked", "reminder", "Karim Hassan", "Book the crown fit when the lab sends it back.", tomorrow, null, { kind: "role", role: "Receptionist" }, { patientId: "pt-p2", createdBy: { uid: "u-ali", name: "Dr Ali Samir" } }),
     ],
     settings: [
       // Alpha: clock in only inside a 100 m circle (the prototype's), from any phone. Smile Care checks nothing.
@@ -254,6 +256,14 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
         },
       ],
     }),
+    // This month's earlier clock-ins (two of them late) and two payments that are this dentist's.
+    ...[[-1, "10:02", "18:05"], [-2, "10:14", "17:50"], [-3, "09:55", "18:00"], [-6, "10:31", "18:00"]].map(([back, from, to]) => {
+      const date = dayFrom(today, back as number);
+      const ms = (hhmm: string) => new Date(`${date}T${hhmm}:00`).getTime();
+      return one(`attendance/at${back}`, { userId: "u-ali", staffId: "s-ali", name: "Dr Ali Samir", date, status: "completed", checkIn: at(ms(from as string)), checkOut: at(ms(to as string)), durationMinutes: Math.round((ms(to as string) - ms(from as string)) / 60000), checkInDistanceM: 18 });
+    }),
+    money("lg-mine1", "payment", dayFrom(today, -1), "Cash payment", 2000, { patientId: "pt-p2", patientName: "Karim Hassan", doctorId: "s-ali", doctorCommissionAmount: 800 }),
+    money("lg-mine2", "payment", dayFrom(today, -2), "Card payment", 1500, { patientId: "pt-p4", patientName: "Youssef Fathy", doctorId: "s-ali", method: "Card" }),
     // Lab work, as the website's lab page stores it: one waiting for the desk, one late at the lab, one back.
     lab("lc-wait", 7, "requested", "zirconia", [26], { bodyShade: "A2", notes: "Deep margin on the distal." }),
     lab("lc-late", 5, "at_lab", "pfm", [36], { labId: "lab-1", labName: "Smile Lab", dueDate: dayFrom(today, -3), sentAt: dayFrom(today, -12), bodyShade: "A3" }),

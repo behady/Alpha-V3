@@ -8,7 +8,7 @@ import { permissionsInClinic } from "@/lib/permissions";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { getLocales } from "expo-localization";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
-import { collection, doc, limit, onSnapshot, query, where } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, query, setDoc, where } from "firebase/firestore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { clinicRolesOf, type ClinicAccess, type Row, type StaffMe } from "~/logic/access";
@@ -33,6 +33,11 @@ type Value = {
   /** In the clinic on screen: the role, and the permission list as the server reads it (undefined = none stored). */
   role: string;
   permissions: string[] | undefined;
+  /** The alerts this person switched off for themselves in the clinic on screen (the website's own list). */
+  mutes: string[];
+  /** Both save on the person's own profile, as the website's settings do; false when it did not go through. */
+  setLanguage: (lang: Lang) => Promise<boolean>;
+  setMutes: (next: string[]) => Promise<boolean>;
   chooseClinic: (clinicId: string) => void;
   leaveClinic: () => void;
   signOut: () => Promise<void>;
@@ -209,9 +214,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const clinicNow = session.phase === "in" ? session.clinicId : "";
   const role = (access ?? []).find((a) => a.clinicId === clinicNow)?.role ?? "";
   const permissions = useMemo(() => permissionsInClinic(userDoc, clinicNow), [userDoc, clinicNow]);
+  const muteList = (userDoc?.notificationMutes as Record<string, unknown> | undefined)?.[clinicNow];
+  const mutesKey = Array.isArray(muteList) ? muteList.filter((x) => typeof x === "string").join("|") : "";
+  const mutes = useMemo(() => (mutesKey ? mutesKey.split("|") : []), [mutesKey]);
+  const saveMine = useCallback(
+    async (patch: Record<string, unknown>) => {
+      if (!uid) return false;
+      try {
+        await setDoc(doc(db, "users", uid), patch, { merge: true });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [uid]
+  );
+  const setLanguage = useCallback((next: Lang) => saveMine({ language: next }), [saveMine]);
+  // Per clinic, merged: muting at one clinic leaves the other clinic's list alone.
+  const setMutes = useCallback((next: string[]) => (clinicNow ? saveMine({ notificationMutes: { [clinicNow]: next } }) : Promise.resolve(false)), [saveMine, clinicNow]);
   const value = useMemo<Value>(
-    () => ({ session, lang, uid, personName, access, role, permissions, chooseClinic, leaveClinic, signOut }),
-    [session, lang, uid, personName, access, role, permissions, chooseClinic, leaveClinic, signOut]
+    () => ({ session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, chooseClinic, leaveClinic, signOut }),
+    [session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, chooseClinic, leaveClinic, signOut]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
