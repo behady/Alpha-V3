@@ -4,7 +4,7 @@
  * the page shows the sheet, so it slides over the whole screen and not inside this card.
  */
 import type { CallReminder, NoteViewer } from "@/lib/callReminders";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 
 import { useSession } from "~/data/SessionProvider";
@@ -19,13 +19,23 @@ import { Icon } from "./Icon";
 import { Press } from "./Press";
 import { Txt } from "./Txt";
 
-export function MyNotesCard({ onOpen }: { onOpen: (note: CallReminder, me: NoteViewer) => void }) {
+/** `openId`: a note to open by itself (a tap on its phone alert); `onOpened` says it was found and opened. */
+export function MyNotesCard({ onOpen, openId = "", onOpened }: { onOpen: (note: CallReminder, me: NoteViewer) => void; openId?: string; onOpened?: () => void }) {
   const { session, lang, role } = useSession();
   const { today } = useClock();
   const staffRow = useStaffRow();
   const open = useOpenNotes();
   const closed = useClosedNotes(true);
   const [group, setGroup] = useState<NoteGroup>("today");
+  const uid = session.phase === "in" ? session.uid : "";
+  const wanted = openId ? (open.find((n) => n.id === openId) ?? closed.find((n) => n.id === openId)) : undefined;
+  const branchKey = staffRow.branchIds.join("|");
+  useEffect(() => {
+    if (!wanted || !uid) return;
+    onOpen(wanted, { uid, role: role || "Dentist", branchIds: branchKey ? branchKey.split("|") : [] });
+    onOpened?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per note found; the callers' functions are new on every draw
+  }, [wanted?.id, uid]);
   if (session.phase !== "in") return null;
   const ar = lang === "ar";
   const viewer = { uid: session.uid, role: role || "Dentist", branchIds: staffRow.branchIds };

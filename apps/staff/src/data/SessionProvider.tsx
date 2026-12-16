@@ -18,6 +18,8 @@ import { sessionFor, type SavedSession, type Session } from "~/logic/session";
 import { auth, db } from "./firebase";
 import { signOutGoogle } from "./googleSignIn";
 import { clearSavedData, getLastClinic, getSavedSession, setLastClinic, setSavedSession } from "./lastClinic";
+import { dropDeviceToken } from "./push";
+import { forgetToken } from "./pushMark";
 
 /** How long live data may stay silent before the last saved session stands in (a cold start on bad signal). */
 const SAVED_AFTER_MS = 6000;
@@ -204,6 +206,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [inClinic]);
   const signOut = useCallback(async () => {
     setChosen(null);
+    // While still signed in: this phone stops receiving this person's alerts.
+    if (auth.currentUser) await forgetToken(auth.currentUser.uid);
+    await dropDeviceToken();
     await clearSavedData();
     await signOutGoogle();
     await firebaseSignOut(auth);

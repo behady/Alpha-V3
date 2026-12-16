@@ -18,6 +18,7 @@ import { Gate } from "~/screens/Gate";
 import { PickClinic } from "~/screens/PickClinic";
 import { SignIn } from "~/screens/SignIn";
 import { colors } from "~/theme";
+import { PushHost } from "~/ui/PushHost";
 import { ToastHost } from "~/ui/Toast";
 
 SplashScreen.preventAutoHideAsync();
@@ -42,6 +43,7 @@ function Door() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>
       {screen}
+      <PushHost />
       <ToastHost />
     </View>
   );

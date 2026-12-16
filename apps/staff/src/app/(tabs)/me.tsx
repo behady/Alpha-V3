@@ -3,15 +3,19 @@
  * the settings card (phone alerts, language, clinic, sign out).
  */
 import type { CallReminder, NoteViewer } from "@/lib/callReminders";
-import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
+import { Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { askForToken, pushPermission } from "~/data/push";
+import { sendToken } from "~/data/pushMark";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { mayUseDentistApp } from "~/logic/access";
 import { alertRows, alertSummary, toggleGroup } from "~/logic/alerts";
 import { initialsOf } from "~/logic/card";
+import { alertsBlockedLine, type PushPermission } from "~/logic/push";
 import { roleLabel, t } from "~/logic/strings";
 import { ClockCard } from "~/ui/ClockCard";
 import { DueNoteSheet } from "~/ui/DueNoteSheet";
@@ -33,6 +37,22 @@ export default function Me() {
   const [note, setNote] = useState<{ note: CallReminder; me: NoteViewer } | null>(null);
   /** The switches as just tapped, until the saved list catches up. */
   const [tapped, setTapped] = useState<string[] | null>(null);
+  // A tap on a note's phone alert lands here with the note to open (`t` tells two taps apart).
+  const asked = useLocalSearchParams<{ note?: string; t?: string }>();
+  const askedKey = typeof asked.note === "string" && asked.note ? `${asked.note}|${asked.t ?? ""}` : "";
+  const [openedKey, setOpenedKey] = useState("");
+  // Whether the phone itself lets this app alert, looked at each time the switches are opened.
+  const [phoneAlerts, setPhoneAlerts] = useState<PushPermission>("granted");
+  useEffect(() => {
+    if (sheet !== "alerts") return;
+    let live = true;
+    pushPermission().then((p) => {
+      if (live) setPhoneAlerts(p);
+    });
+    return () => {
+      live = false;
+    };
+  }, [sheet]);
   if (session.phase !== "in") return null;
 
   const clinics = (access ?? []).filter((a) => mayUseDentistApp(a.role, a.staff)).sort((a, b) => a.clinicName.localeCompare(b.clinicName));
@@ -47,6 +67,14 @@ export default function Me() {
     const ok = await setMutes(next);
     setTapped(null);
     if (!ok) notSaved();
+  };
+  const turnOn = async () => {
+    // The phone's own question while it still allows one; after that only its settings can.
+    const token = await askForToken(true);
+    const now = await pushPermission();
+    setPhoneAlerts(now);
+    if (token) void sendToken(session.uid, token);
+    else if (now !== "granted") Linking.openSettings().catch(() => {});
   };
   const pickLang = async (next: "en" | "ar") => {
     setSheet(null);
@@ -111,7 +139,7 @@ export default function Me() {
         </View>
         <View style={{ paddingTop: 8, paddingHorizontal: 16, paddingBottom: 24, gap: 12 }}>
           <ClockCard />
-          <MyNotesCard onOpen={(n, who) => setNote({ note: n, me: who })} />
+          <MyNotesCard onOpen={(n, who) => setNote({ note: n, me: who })} openId={askedKey && askedKey !== openedKey ? String(asked.note) : ""} onOpened={() => setOpenedKey(askedKey)} />
           <MyMonthCard />
           <MyLabCard />
           <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16 }, shadow.hairline]}>
@@ -130,6 +158,18 @@ export default function Me() {
         title={ar ? "تنبيهات الموبايل" : "Phone alerts"}
         sub={ar ? "اقفل التنبيهات اللي مش عايزها. الموقع بيمشي على نفس الاختيارات." : "Switch off the alerts you do not want. The website follows the same switches."}
         onClose={() => setSheet(null)}>
+        {alertsBlockedLine(phoneAlerts, lang) ? (
+          <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: "#FEF3C7", gap: 10 }}>
+            <Txt size={15} lh={1.45} color="#92400E">
+              {alertsBlockedLine(phoneAlerts, lang)}
+            </Txt>
+            <Press onPress={turnOn} style={{ height: 44, borderRadius: 12, backgroundColor: "#111318", alignItems: "center", justifyContent: "center" }}>
+              <Txt size={15} weight="600" color="#FFFFFF">
+                {ar ? "شغّل التنبيهات" : "Turn alerts on"}
+              </Txt>
+            </Press>
+          </View>
+        ) : null}
         {alertRows(muted, lang).map((a) => (
           <Press
             key={a.id}

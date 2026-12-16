@@ -42,6 +42,10 @@ month" with its four tiles and "See every day", "My lab cases", the settings row
 note sheet's "Done ✓" beside "Call again later", "Ask the desk to book", the "Call again on" day and
 "Move to <day>", a closed note's green line, and "See all notes ›" under Today's due list.
 
+Part 8 (2026-12-16) has no prototype board: a phone alert is drawn by Android, not by the app. What
+was checked is where a tap lands (a lab case, a note, a patient file, Today, another clinic) and the
+"alerts are switched off" line over the Phone alerts switches.
+
 ## Left out on purpose: they belong to later parts
 
 A control that does nothing is worse than no control, so these are absent until their part is built.
@@ -53,7 +57,6 @@ A control that does nothing is worse than no control, so these are absent until 
 | Plan tab: "✦ Suggest with AI" (so "+ New option" is full width), "Send on WhatsApp", "Copy as new option", "Remove this option" | 9 (the website's plan page has no remove or copy either) |
 | Plan letters on planned notes in History (they are grouped "Booked visit" / "Agreed · no visit yet" instead); insurer approvals | later |
 | The notebook's speak button and its paper sound | 9 |
-| Phone alerts reaching the phone (the switches are there since part 7; the alerts themselves need the phone registered) | 8 |
 | Moving pictures on the big card | 9 |
 
 "Desk demo" and "Prototype only · sign in as" are prototype tools, not part of the app.
@@ -84,6 +87,12 @@ A control that does nothing is worse than no control, so these are absent until 
 - "Late" needs hours on the Team page: with none set, nobody is late. An hour or more reads as the
   minutes ("75 min late") in the day list.
 - "Done" under My notes holds the last seven days.
+- A tap on an alert about a patient who arrived, a booking or a visit note opens Today, where that
+  visit's card is; a lab alert opens the case, a due note opens on Me, a discount answer opens the
+  patient's file, a clock-in reminder opens Me.
+- When the phone itself blocks the app's alerts, the Phone alerts sheet says so and offers "Turn
+  alerts on" (the phone's own question, or its settings once it will not ask again).
+- The app has no list of past alerts; the website's bell keeps them.
 - "See every day" lists the days clocked in, newest first; a day with no clock-in has no row.
 - A clock-in an hour or more after the shift began reads in hours ("8 h 45 m late"); the prototype
   only shows minutes. Coming back from a break is never "late".

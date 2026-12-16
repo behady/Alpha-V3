@@ -142,12 +142,31 @@ The patient file's Plan tab: the work the patient agreed to, and the plan option
   `users/{uid}.notificationMutes[clinicId]`, the list the website's Notifications page edits.
 - "Language" saves `users/{uid}.language`, which the website reads too.
 
+## Phone alerts (part 8)
+
+- The website sends every alert (`src/lib/notificationDelivery.ts`, Firebase Cloud Messaging) to the
+  tokens on `users/{uid}.fcmTokens`. The phone only hands over its token through
+  `POST /api/push/register-token` once the dentist is in a clinic, and again when it changes or after
+  a week (`src/data/pushMark.ts`, rule `needsRegister` in `src/logic/push.ts`).
+- The module is `expo-notifications` (token, channels, the drop-down while the app is open, the tap).
+  It needs `google-services.json` at build time, like Google sign-in.
+- Android channels are the ids the website names (`CHANNELS` in `src/logic/push.ts`;
+  `tests/staffApp/push.test.mts` reads the website's code and fails when it names a channel the
+  phone lacks). Alerts sent without a channel fall into `alpha_general`.
+- A tap goes where `alertTarget` says, from the alert's `data` (`screen`, ids, and the clinic on its
+  link); `src/ui/PushHost.tsx` switches to that clinic first when the dentist works there.
+- At sign-out the phone takes its token off the profile and gives the token up, so the next person
+  to use the phone gets none of this dentist's alerts.
+- In the browser there are no alerts; a tap can be made up for a check:
+  `window.dispatchEvent(new CustomEvent("alpha-alert-tap", { detail: { screen: "lab", … } }))`
+  (only with `EXPO_PUBLIC_EMULATORS=1`).
+
 ## How the app saves
 
 Reads are live listeners. Every save is one of the website's routes with the person's ID token
 (`src/data/api.ts`): `/api/appointments/status` (Start, Done), `/api/appointments/note-lines`,
 `/api/call-reminders`, `/api/attendance/punch`, `/api/clinical/procedures`, `/api/lab/cases`,
-`/api/notifications/raise`. The person's own language and alert switches are written on their own
+`/api/notifications/raise`, `/api/push/register-token`. The person's own language and alert switches are written on their own
 profile (`users/{uid}`), as the website's settings write them. Nothing is queued: a save that fails keeps what was
 typed and offers "Try again".
 

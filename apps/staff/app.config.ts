@@ -36,6 +36,8 @@ const config: ExpoConfig = {
     "expo-router",
     ["expo-splash-screen", { backgroundColor: "#F5F6F8", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
     "expo-localization",
+    // Phone alerts: the small white icon in the status bar, and the channel for alerts the website sends without one.
+    ["expo-notifications", { icon: "./assets/images/notification-icon.png", color: "#111318", defaultChannel: "alpha_general" }],
     "@react-native-google-signin/google-signin",
     // Clock-in: the clinic checks the phone is at the clinic at the moment of the tap, never in the background.
     ["expo-location", { locationWhenInUsePermission: "Alpha Dental checks you are at the clinic when you clock in or out.", isAndroidBackgroundLocationEnabled: false, isIosBackgroundLocationEnabled: false }],
