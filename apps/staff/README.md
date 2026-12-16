@@ -86,6 +86,27 @@ the treatment history (a finished one to change it, an agreed one to do it today
   the first time (`expo-image-picker`); a refused camera falls back to the picture library.
 - Needs "Edit clinical notes" (`clinical.edit`). Without it there is no button and no arrow.
 
+## The Plan tab (part 5)
+
+The patient file's Plan tab: the work the patient agreed to, and the plan options to choose between.
+
+- It reads and writes the website's own plans (`treatment_plans`, plan builder v2) with the website's
+  own functions: `src/lib/plansV2.ts`, `planProgress.ts`, `planBooking.ts` and the Plan tab's job
+  rules are shared files. The phone's part is `src/logic/plan.ts` (tested by
+  `tests/staffApp/plan.test.mts`, which holds each write equal to the website's `planWritePayload`).
+- A plan record (a new option, a renamed option, an added step, "Patient agreed") is written
+  straight to the clinic's data, exactly as the website's Plan tab writes it. The clinic's rules ask
+  for "Edit clinical notes". No money moves on a plan record. With no signal the phone keeps the
+  change and sends it when the signal is back.
+- Starting an agreed treatment goes through the website's `POST /api/clinical/procedures`
+  (`create` with the plan line for the first visit, `continue` for a later one). The website prices
+  it from the stored plan and charges it once; a second press is answered once. Then the note opens
+  in the procedure form to be written.
+- "Show the options to the patient" is a screen to hand over: the patient presses "I choose this",
+  which is the website's "Choose this option".
+- An option that already has charged treatments cannot be switched away from; the phone says so in
+  the website's words.
+
 ## How the app saves
 
 Reads are live listeners. Every save is one of the website's routes with the person's ID token

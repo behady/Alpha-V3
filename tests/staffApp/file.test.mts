@@ -72,8 +72,8 @@ assert.deepEqual(chipsOf({ birthday: true, next: "Today 10:30 AM", isNew: false,
   { label: "GASCO", bg: "#EEF2FF", ink: "#3730A3" },
   { label: "Next · Today 10:30 AM", bg: "#FEF3C7", ink: "#7A5C00" },
 ]);
-assert.deepEqual(tabsOf({ photos: 3 }, true, "en").map((t) => [t.id, t.label]), [["history", "History"], ["teeth", "Teeth"], ["photos", "Photos 3"], ["money", "Money"]]);
-assert.deepEqual(tabsOf({ photos: 0 }, false, "ar").map((t) => t.label), ["السجل", "الأسنان", "الصور"]);
+assert.deepEqual(tabsOf({ photos: 3 }, true, "en").map((t) => [t.id, t.label]), [["history", "History"], ["teeth", "Teeth"], ["photos", "Photos 3"], ["plan", "Plan"], ["money", "Money"]]);
+assert.deepEqual(tabsOf({ photos: 0, plan: 4 }, false, "ar").map((t) => t.label), ["السجل", "الأسنان", "الصور", "الخطة 4"]);
 
 // Pictures: the gallery's own, plus the photographs attached to a treatment. Newest first.
 const media = mediaFromDocs(

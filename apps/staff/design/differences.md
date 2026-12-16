@@ -22,6 +22,12 @@ cards, Teeth, Treatment with who pays / price / discount / the over-the-limit st
 with pictures, the foot button and its lines), "Procedure notes" beside Profile, the arrow on a
 treatment row, the yellow button under the patient file, "Take photo" and "X-ray photo".
 
+Compared on 2026-12-16 (part 5): the Plan tab (the "Next visit" strip, "Agreed — still to do" with
+its rows, "Add to plan" and the total, the option cards with their status pill, teeth and total,
+"+ New option", "Show the options to the patient"), one option opened (visits, steps, "Option
+total", "Patient agreed · start this plan"), and the screen shown to the patient ("Your treatment
+options", "I choose this", "Option A chosen").
+
 ## Left out on purpose: they belong to later parts
 
 A control that does nothing is worse than no control, so these are absent until their part is built.
@@ -31,7 +37,8 @@ A control that does nothing is worse than no control, so these are absent until 
 | On a follow-up note: "Call again later", "Ask the desk to book"; "See all notes" under the due list; "New note" | 7 |
 | Under the patient file: "Lab order" and "Follow-up" beside the yellow "Procedure note" (it is full width until then); the Bridge and Lab work cards of the procedure note | 6 |
 | The speak button in the note's Details; the legend's "Ongoing · moves" (it reads "Ongoing" until the chart moves) | 9 |
-| The Plan tab of the patient file; plan letters on planned notes (they are grouped "Booked visit" / "Agreed · no visit yet" instead); approvals | 5 |
+| Plan tab: "✦ Suggest with AI" (so "+ New option" is full width), "Send on WhatsApp", "Copy as new option", "Remove this option" | 9 (the website's plan page has no remove or copy either) |
+| Plan letters on planned notes in History (they are grouped "Booked visit" / "Agreed · no visit yet" instead); insurer approvals | later |
 | Lab chips in the patient file | 6 |
 | The notebook's speak button and its paper sound | 7 and 9 |
 | Lab tags on a row ("Crown back from lab", "Still at the lab") | 6 |
@@ -112,8 +119,24 @@ A control that does nothing is worse than no control, so these are absent until 
   lets it wrap and spill out of its box.
 - **Procedure note: without "See patient money"** there is no price, discount or total; the website
   prices the treatment from its own list.
-- **Treatment history: a plan's step and an insurer's approval have no arrow.** They open on the
-  website for now.
+- **Treatment history: an insurer's approval has no arrow.** It opens on the website for now.
+- **Plan tab: the plans are the website's own.** A patient can have several plans, each with its
+  options A, B, C; the prototype draws one flat list of options. An option's visits, waits and
+  "Included" steps are worked out by the website's schedule, so there is no "Move this step", no
+  "Wait before this visit" and no "+ Add a visit" on the phone (one "+ Add a step" under the visits
+  instead of one per visit). A plan made on the website before the plan builder is not listed.
+- **Plan tab: no progress ring.** The rows say "Visit 2 of 3" instead.
+- **Plan tab: a treatment is charged once, when it is started** (the website's rule). Tapping an
+  agreed treatment opens a small sheet that says what it adds to the account, then the procedure
+  note. A later visit of the same treatment adds nothing and shows no price.
+- **Plan tab: "Add to plan" saves one agreed treatment** (a planned note, as in part 4), not a line
+  of an option.
+- **Plan tab: a new option's treatments are priced from the clinic's own list.** A discount, or an
+  insurer as payer, is given on the website's plan page.
+- **Plan tab: status pills are Draft / Chosen / Not chosen / Finished.** The website has no "Shown
+  to patient" state.
+- **Plan tab: treatment names are as the price list has them** (the same in Arabic), as on the
+  website's plan.
 
 ## Different because a phone is not a browser
 

@@ -23,7 +23,7 @@
  * Pure: no React, no Firestore. Never returns `undefined` inside anything meant to be written.
  */
 
-import { isPricingMode, pricingUnitsFor, type PricingMode } from "@/components/clinical-notes/utils";
+import { isPricingMode, pricingUnitsFor, type PricingMode } from "@/lib/pricingMode";
 import { toPalmer } from "@/lib/toothNumbering";
 import { parseVisits, parseWaitDays, serviceVisitDefaults } from "@/lib/serviceVisits";
 

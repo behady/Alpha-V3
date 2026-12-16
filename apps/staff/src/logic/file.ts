@@ -186,15 +186,16 @@ export function chipsOf(info: { birthday: boolean; next: string; isNew: boolean;
   return out;
 }
 
-export type FileTab = "history" | "teeth" | "photos" | "money";
+export type FileTab = "history" | "teeth" | "photos" | "plan" | "money";
 
-/** Prototype order. Plan arrives with its own part; Money only for a dentist the owner allowed. */
-export function tabsOf(counts: { photos: number }, canMoney: boolean, lang: Lang): Array<{ id: FileTab; label: string }> {
+/** Prototype order. Plan carries how much is still to do; Money only for a dentist the owner allowed. */
+export function tabsOf(counts: { photos: number; plan?: number }, canMoney: boolean, lang: Lang): Array<{ id: FileTab; label: string }> {
   const ar = lang === "ar";
   const tabs: Array<{ id: FileTab; label: string }> = [
     { id: "history", label: ar ? "السجل" : "History" },
     { id: "teeth", label: ar ? "الأسنان" : "Teeth" },
     { id: "photos", label: (ar ? "الصور" : "Photos") + (counts.photos ? ` ${counts.photos}` : "") },
+    { id: "plan", label: (ar ? "الخطة" : "Plan") + (counts.plan ? ` ${counts.plan}` : "") },
   ];
   if (canMoney) tabs.push({ id: "money", label: ar ? "الحساب" : "Money" });
   return tabs;

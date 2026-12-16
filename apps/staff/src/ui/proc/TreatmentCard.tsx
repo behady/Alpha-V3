@@ -16,7 +16,8 @@ const noOutline = Platform.OS === "web" ? ({ outlineStyle: "none" } as object) :
 const digits = (v: string, dot: boolean) => (dot ? v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") : v.replace(/[^0-9]/g, ""));
 const field = { height: 56, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", justifyContent: "center", gap: 2 } as const;
 
-export function TreatmentCard({ view, state, set, catalog, planOnly }: { view: ProcView; state: ProcState; set: (next: ProcState) => void; catalog: Catalog; planOnly: boolean }) {
+/** `option`: a step of a plan option — private price only, no discount (those are given on the website). */
+export function TreatmentCard({ view, state, set, catalog, planOnly, option }: { view: ProcView; state: ProcState; set: (next: ProcState) => void; catalog: Catalog; planOnly: boolean; option?: boolean }) {
   const { lang } = useSession();
   const ar = lang === "ar";
   const number = { padding: 0, height: 22, fontFamily: fonts.heading, fontSize: 16, color: "#0F172A", textAlign: ar ? "right" : "left" } as const;
@@ -38,14 +39,14 @@ export function TreatmentCard({ view, state, set, catalog, planOnly }: { view: P
             </Press>
           </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <Press onPress={() => set(nextPayer(state, catalog))} style={[field, { flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", alignItems: "flex-start" }]}>
+            {option ? null : <Press onPress={() => set(nextPayer(state, catalog))} style={[field, { flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", alignItems: "flex-start" }]}>
               <Txt size={13} color="#64748B" numberOfLines={1}>
                 {t("proc.whoPays", lang)}
               </Txt>
               <Txt weight="600" numberOfLines={1}>
                 {view.payerLabel}
               </Txt>
-            </Press>
+            </Press>}
             {view.showMoney ? (
               <View style={[field, { flex: 1, minWidth: 0 }]}>
                 <Txt size={13} color="#64748B" numberOfLines={1}>
@@ -55,12 +56,12 @@ export function TreatmentCard({ view, state, set, catalog, planOnly }: { view: P
               </View>
             ) : null}
           </View>
-          {planOnly ? (
+          {planOnly && !option ? (
             <Txt size={13} color="#64748B" lh={1.5}>
               {t("proc.planOnly", lang)}
             </Txt>
           ) : null}
-          {view.showMoney ? (
+          {view.showMoney && !option ? (
             <>
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <View style={[field, { flex: 1, minWidth: 0 }]}>

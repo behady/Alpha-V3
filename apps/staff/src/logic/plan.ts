@@ -1,0 +1,508 @@
+/**
+ * The Plan tab of the patient file — design/prototype/Profile.dc.html, on the website's real plans.
+ *
+ * A patient has plans; a plan has options (A, B, C) the patient chooses between; the chosen option's
+ * treatments are the agreed work. Everything here is worked out with the website's own plan
+ * functions (`@/lib/plansV2`, `planProgress`, `planBooking`, and the Plan tab's own job rules), so
+ * the phone lists, prices and writes a plan exactly as the website does:
+ *
+ *  - agreed work is NOT charged; a treatment is charged once, when it is started (or booked);
+ *  - "Patient agreed" writes the same record as the website's "Choose this option";
+ *  - a plan made before the plan builder (no `planVersion`) is never opened or rewritten here.
+ *
+ * Pure: no React, no Firebase.
+ */
+import { optionSwitchBlocked, PLAN_JOB_WORDS, stepsFor, withTodaysBooking, type JobStep } from "@/components/patients/plan-v2/jobActions";
+import { bookedWords, liveBookings, planItemKey } from "@/lib/planBooking";
+import { lineStates, nextAction, type ClinicalNoteLite, type LineProgress } from "@/lib/planProgress";
+import {
+  autoVisits,
+  blankLine,
+  blankOption,
+  buildSchedule,
+  hasUndefined,
+  isActiveLine,
+  isLiveLine,
+  isPlanV2,
+  lineChargeFigures,
+  lineDefaults,
+  optionTotals,
+  planWritePayload,
+  spanWords,
+  toPlanV2,
+  visitsWords,
+  type PlanLine,
+  type PlanOption,
+  type PlanV2,
+} from "@/lib/plansV2";
+import { toothLabel, type ToothNumbering } from "@/lib/toothNumbering";
+
+import { artOf, money, noteFromDoc, palmerCode, shownTooth } from "./file";
+import type { Lang } from "./format";
+import type { Svc } from "./procedure";
+import type { Row } from "./today";
+import { flipOf, kindOf, shapeOf, toothLayers, type Layer, type ToothRec } from "./toothArt";
+
+export type PlanDoc = { id: string; data: Row };
+export type PlanInput = {
+  plans: PlanDoc[];
+  notes: Array<{ id: string; data: Row }>;
+  /** The patient's bookings (each with its `id`): a booked visit of a job shows its day. */
+  appts: Row[];
+  showMoney: boolean;
+  numbering: ToothNumbering;
+  lang: Lang;
+  today: string;
+};
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const msOf = (v: unknown): number => {
+  if (v && typeof v === "object") {
+    const o = v as { seconds?: unknown; toMillis?: unknown };
+    if (typeof o.toMillis === "function") return Number((o.toMillis as () => number).call(v)) || 0;
+    if (typeof o.seconds === "number") return o.seconds * 1000;
+  }
+  return typeof v === "number" ? v : 0;
+};
+const say = (w: { en: string; ar: string }, lang: Lang) => (lang === "ar" ? w.ar : w.en);
+
+type Opened = { id: string; data: Row; plan: PlanV2; made: number };
+/** The plans the phone works on, newest first. */
+function opened(input: PlanInput): Opened[] {
+  return input.plans
+    .filter((d) => isPlanV2(d.data))
+    .map((d) => ({ id: d.id, data: d.data, plan: toPlanV2(d.data), made: msOf(d.data.createdAt) }))
+    .sort((a, b) => b.made - a.made);
+}
+const lite = (input: PlanInput): ClinicalNoteLite[] => input.notes.map((n) => ({ ...(n.data as object), id: n.id, createdMs: msOf(n.data.createdAt) }) as ClinicalNoteLite);
+const chosenOf = (plan: PlanV2): PlanOption | null => (plan.chosenOptionId ? plan.options.find((o) => o.id === plan.chosenOptionId) || null : null);
+const teethOf = (line: Pick<PlanLine, "teeth">) => line.teeth.map(String);
+
+const DEFAULT_NAMES = ["new option", "اختيار جديد"];
+/** The option's own name; unnamed, its first two treatments; empty, "New option". */
+export function optionTitle(option: PlanOption, lang: Lang): string {
+  const name = option.name.trim();
+  if (name && !DEFAULT_NAMES.includes(name.toLowerCase())) return name;
+  const names: string[] = [];
+  for (const l of option.lines) if (isActiveLine(l) && l.serviceName.trim() && !names.includes(l.serviceName.trim())) names.push(l.serviceName.trim());
+  return names.length ? names.slice(0, 2).join(" + ") : lang === "ar" ? "اختيار جديد" : "New option";
+}
+
+/** "2 visits · about 1 week" — the prototype's words, from the website's visit schedule. */
+function spanMeta(option: PlanOption, dentistId: string, lang: Lang): string {
+  const s = buildSchedule(option, dentistId);
+  if (!s.length) return lang === "ar" ? "لسه مفيش زيارات" : "No visits yet";
+  const weeks = s[s.length - 1].week - s[0].week;
+  const span = weeks <= 0 ? (lang === "ar" ? "يوم واحد" : "one day") : `${lang === "ar" ? "حوالي" : "about"} ${spanWords(weeks, lang)}`;
+  return `${visitsWords(s.length, lang)} · ${span}`;
+}
+function stepsWords(n: number, lang: Lang): string {
+  if (lang === "ar") return n === 1 ? "خطوة واحدة" : n === 2 ? "خطوتين" : n <= 10 ? `${n} خطوات` : `${n} خطوة`;
+  return n === 1 ? "1 step" : `${n} steps`;
+}
+
+export type CardTooth = { code: string; label: string; layers: Layer[]; flip: string };
+/** Up to four of the option's teeth, drawn as they will look when the work is finished. */
+function finishedTeeth(option: PlanOption, numbering: ToothNumbering): CardTooth[] {
+  const seen: string[] = [];
+  for (const l of option.lines) if (isActiveLine(l)) for (const t of teethOf(l)) if (palmerCode(t) && !seen.includes(t)) seen.push(t);
+  return seen.slice(0, 4).map((t) => {
+    const code = palmerCode(t) as string;
+    const last = option.lines.filter((l) => isActiveLine(l) && teethOf(l).includes(t)).map((l) => kindOf(l.serviceName)).filter(Boolean).pop();
+    const rec: ToothRec | null = last ? (last === "ext" ? { t: "gone" } : { t: last, k: "done" }) : null;
+    return { code: t, label: toothLabel(t, numbering), layers: toothLayers(rec, false, shapeOf(code)), flip: flipOf(code) };
+  });
+}
+
+// ── The tab ──────────────────────────────────────────────────────────────────
+
+export type JobTap = { kind: "note"; noteId: string } | { kind: "start"; planId: string; lineId: string };
+export type AgreedRow = { key: string; tooth: string; art: { layers: Layer[]; flip: string } | null; name: string; sub: string; price: string; tap: JobTap };
+export type OptionPill = "draft" | "chosen" | "declined" | "finished";
+export type OptionCard = { planId: string; optionId: string; letter: string; title: string; pill: OptionPill; pillText: string; teeth: CardTooth[]; total: string; meta: string };
+export type PlanTabView = { count: number; rows: AgreedRow[]; from: string; total: string; cards: OptionCard[]; cardsHint: string; canShow: boolean };
+
+const PILL_TEXT: Record<OptionPill, { en: string; ar: string }> = {
+  draft: { en: "Draft", ar: "مسودة" },
+  chosen: { en: "Chosen", ar: "تم الاختيار" },
+  declined: { en: "Not chosen", ar: "لم يُختر" },
+  finished: { en: "Finished", ar: "انتهت" },
+};
+
+function pillOf(plan: PlanV2, option: PlanOption): OptionPill {
+  if (plan.planStatus !== "draft" && plan.chosenOptionId === option.id) return plan.planStatus === "finished" ? "finished" : "chosen";
+  if (plan.planStatus !== "draft" && plan.chosenOptionId) return "declined";
+  return "draft";
+}
+
+function card(o: Opened, option: PlanOption, input: PlanInput): OptionCard {
+  const pill = pillOf(o.plan, option);
+  const steps = option.lines.filter(isActiveLine).length;
+  return {
+    planId: o.id,
+    optionId: option.id,
+    letter: option.letter,
+    title: optionTitle(option, input.lang),
+    pill,
+    pillText: say(PILL_TEXT[pill], input.lang),
+    teeth: finishedTeeth(option, input.numbering),
+    total: money(optionTotals(option, o.plan.planDiscount).total, input.showMoney, input.lang),
+    meta: `${spanMeta(option, o.plan.dentistId, input.lang)} · ${stepsWords(steps, input.lang)}`,
+  };
+}
+
+export function planTabView(input: PlanInput): PlanTabView {
+  const { lang } = input;
+  const ar = lang === "ar";
+  const plans = opened(input);
+  const notes = lite(input);
+  const booked = liveBookings(input.appts as Array<{ id: string }>, { today: input.today });
+  const rows: AgreedRow[] = [];
+  const held = new Set<string>();
+  let sum = 0;
+  const agreedPlans: Array<{ o: Opened; option: PlanOption }> = [];
+
+  for (const o of plans) {
+    const states = lineStates(o.id, o.plan, notes);
+    for (const p of states.values()) for (const id of p.noteIds) held.add(id);
+    const option = chosenOf(o.plan);
+    if (o.plan.planStatus !== "active" || !option) continue;
+    let any = false;
+    for (const line of option.lines) {
+      if (!isActiveLine(line)) continue;
+      const p = states.get(line.id);
+      if (!p) continue;
+      const next = nextAction(p, line);
+      if (next.kind === "none") continue;
+      any = true;
+      const visits = Math.max(1, line.visits);
+      const visit = next.kind === "create" ? 1 : next.visit;
+      const day = booked.get(planItemKey({ lineId: line.id, visit }));
+      const started = next.kind === "complete";
+      const act = day
+        ? bookedWords(day.date === input.today ? "" : day.date, lang) + (day.date === input.today ? (ar ? " · اليوم" : " · today") : "")
+        : started
+          ? ar ? "بدأ · اضغط للإنهاء" : "started · tap to finish"
+          : visits > 1
+            ? ar ? "اضغط للبدء" : "tap to start"
+            : ar ? "اضغط عند التنفيذ" : "tap when you do it";
+      const sub = visits > 1 ? `${ar ? `زيارة ${visit} من ${visits}` : `Visit ${visit} of ${visits}`} · ${act}` : act;
+      // Charged once, at the first visit: a later visit adds nothing to what is still to pay for.
+      const first = p.notesByVisit.get(1);
+      const amount = next.kind === "create" ? lineChargeFigures(option, o.plan.planDiscount, line.id).charge : next.kind === "start" && first ? Number(first.cost) || 0 : null;
+      if (amount) sum += amount;
+      const teeth = teethOf(line);
+      rows.push({
+        key: `${o.id}:${line.id}`,
+        tooth: shownTooth({ teeth }, input.numbering, lang),
+        art: artOf({ teeth, name: line.serviceName, stage: started ? "ongoing" : "planned" }),
+        name: line.serviceName.trim() || (ar ? "علاج" : "Treatment"),
+        sub,
+        price: amount === null ? "" : money(amount, input.showMoney, lang),
+        tap: next.kind === "create" || next.kind === "continue" ? { kind: "start", planId: o.id, lineId: line.id } : { kind: "note", noteId: next.noteId },
+      });
+    }
+    if (any) agreedPlans.push({ o, option });
+  }
+
+  // Treatments agreed outside a plan: still open, not an insurer's approval (that has its own paper).
+  for (const n of input.notes) {
+    if (held.has(n.id)) continue;
+    const note = noteFromDoc(n.id, n.data);
+    if (note.stage === "done" || note.claimId) continue;
+    if (note.cost) sum += note.cost;
+    rows.push({
+      key: `note:${n.id}`,
+      tooth: shownTooth(note, input.numbering, lang),
+      art: artOf(note),
+      name: note.name,
+      sub: note.stage === "ongoing" ? (ar ? "بدأ · اضغط للإنهاء" : "started · tap to finish") : ar ? "اضغط عند التنفيذ" : "tap when you do it",
+      price: money(note.cost, input.showMoney, lang),
+      tap: { kind: "note", noteId: n.id },
+    });
+  }
+
+  const cards: OptionCard[] = [];
+  for (const o of plans) for (const option of o.plan.options) if (option.lines.some(isActiveLine)) cards.push(card(o, option, input));
+  cards.sort((a, b) => Number(a.pill === "declined") - Number(b.pill === "declined"));
+  const anyChosen = cards.some((c) => c.pill === "chosen");
+  const one = agreedPlans.length === 1 ? agreedPlans[0] : null;
+  return {
+    count: rows.length,
+    rows,
+    from: one ? `${ar ? "اختيار" : "Option"} ${one.option.letter} · ${optionTitle(one.option, lang)}` : "",
+    total: input.showMoney && rows.length ? money(sum, true, lang) : "",
+    cards,
+    cardsHint: anyChosen ? (ar ? "المريض اختار" : "Patient has chosen") : cards.length > 1 ? (ar ? `${cards.length} للمقارنة` : `${cards.length} to compare`) : "",
+    canShow: cards.some((c) => c.pill === "draft"),
+  };
+}
+
+// ── One option, opened ───────────────────────────────────────────────────────
+
+export type SheetStep = { key: string; tooth: string; name: string; price: string };
+export type OptionSheetView = {
+  planId: string;
+  optionId: string;
+  letter: string;
+  title: string;
+  pill: OptionPill;
+  /** The patient chose it: its treatments are in "still to do". */
+  locked: boolean;
+  canEdit: boolean;
+  visits: Array<{ label: string; when: string; steps: SheetStep[] }>;
+  total: string;
+  startLabel: string;
+};
+
+const find = (input: PlanInput, planId: string, optionId: string) => {
+  const o = opened(input).find((x) => x.id === planId);
+  const option = o ? o.plan.options.find((x) => x.id === optionId) : undefined;
+  return o && option ? { o, option } : null;
+};
+
+function visitsOf(o: Opened, option: PlanOption, input: PlanInput): OptionSheetView["visits"] {
+  const { lang } = input;
+  const ar = lang === "ar";
+  return buildSchedule(option, o.plan.dentistId).map((v, vi) => ({
+    label: ar ? `زيارة ${vi + 1}` : `Visit ${vi + 1}`,
+    when: vi === 0 ? (ar ? "الأولى" : "first") : ar ? `بعد ${spanWords(Math.max(1, v.gapWeeks), lang)} من زيارة ${vi}` : `${spanWords(Math.max(1, v.gapWeeks), lang)} after Visit ${vi}`,
+    steps: v.lines.flatMap((s) => {
+      const line = option.lines.find((l) => l.id === s.lineId);
+      if (!line) return [];
+      const teeth = s.teeth.map(String);
+      return [
+        {
+          key: `${s.lineId}:${s.step}`,
+          tooth: shownTooth({ teeth }, input.numbering, lang),
+          name: line.serviceName.trim() + (s.stepName ? ` · ${s.stepName}` : ""),
+          // Charged once, with the first visit.
+          price: money(s.step === 0 ? lineChargeFigures(option, o.plan.planDiscount, line.id).charge : 0, input.showMoney, lang),
+        },
+      ];
+    }),
+  }));
+}
+
+export function optionSheet(input: PlanInput, planId: string, optionId: string): OptionSheetView | null {
+  const hit = find(input, planId, optionId);
+  if (!hit) return null;
+  const { o, option } = hit;
+  const ar = input.lang === "ar";
+  const pill = pillOf(o.plan, option);
+  const locked = pill === "chosen" || pill === "finished";
+  const switching = !!o.plan.chosenOptionId && o.plan.chosenOptionId !== option.id && o.plan.planStatus !== "draft";
+  return {
+    planId,
+    optionId,
+    letter: option.letter,
+    title: optionTitle(option, input.lang),
+    pill,
+    locked,
+    canEdit: !locked && o.plan.planStatus !== "finished",
+    visits: visitsOf(o, option, input),
+    total: money(optionTotals(option, o.plan.planDiscount).total, input.showMoney, input.lang),
+    startLabel: switching ? (ar ? "المريض غيّر رأيه · حوّل لهذه الخطة" : "Patient changed mind · switch to this plan") : ar ? "المريض وافق · ابدأ هذه الخطة" : "Patient agreed · start this plan",
+  };
+}
+
+export type ShowCard = { planId: string; optionId: string; letter: string; title: string; teeth: CardTooth[]; total: string; meta: string; lines: Array<{ visit: string; text: string }> };
+/** What the patient is shown: every option still open, side by side. */
+export function showCards(input: PlanInput): ShowCard[] {
+  const out: ShowCard[] = [];
+  for (const o of opened(input)) {
+    for (const option of o.plan.options) {
+      if (!option.lines.some(isActiveLine) || pillOf(o.plan, option) !== "draft") continue;
+      const c = card(o, option, input);
+      const lines = visitsOf(o, option, input).flatMap((v) => v.steps.map((s) => ({ visit: v.label, text: s.name + (/\d|[UL][RL]/.test(s.tooth) ? ` · ${s.tooth}` : "") })));
+      out.push({ planId: o.id, optionId: option.id, letter: c.letter, title: c.title, teeth: c.teeth, total: c.total, meta: spanMeta(option, o.plan.dentistId, input.lang), lines });
+    }
+  }
+  return out;
+}
+
+// ── What gets written ────────────────────────────────────────────────────────
+
+export type PlanWrite = { fields: Record<string, unknown> | null; why: string };
+const refuse = (why: string): PlanWrite => ({ fields: null, why });
+const payload = (o: Opened, plan: PlanV2, lang: Lang): PlanWrite => {
+  const fields = planWritePayload(plan, o.data.status);
+  return hasUndefined(fields) ? refuse(lang === "ar" ? "في خانة فاضية غلط — لم يُحفظ" : "Something in the plan is blank — not saved") : { fields, why: "" };
+};
+const gone = (lang: Lang) => refuse(lang === "ar" ? "الخطة اتغيرت. افتحها تاني." : "The plan changed meanwhile. Open it again.");
+
+/** "Patient agreed" / "I choose this": the website's "Choose this option", field for field. */
+export function chooseFields(input: PlanInput, planId: string, optionId: string): PlanWrite {
+  const hit = find(input, planId, optionId);
+  if (!hit) return gone(input.lang);
+  const { o, option } = hit;
+  if (!option.lines.some(isLiveLine)) return refuse(input.lang === "ar" ? "ضيف علاج واحد على الأقل الأول." : "Add at least one treatment first.");
+  const blocked = optionSwitchBlocked(o.plan, optionId, lineStates(o.id, o.plan, lite(input)));
+  if (blocked) return refuse(say(blocked, input.lang));
+  return payload(o, { ...o.plan, chosenOptionId: optionId, planStatus: o.plan.planStatus === "draft" ? "active" : o.plan.planStatus }, input.lang);
+}
+
+export function renameFields(input: PlanInput, planId: string, optionId: string, name: string): PlanWrite {
+  const hit = find(input, planId, optionId);
+  if (!hit) return gone(input.lang);
+  return payload(hit.o, { ...hit.o.plan, options: hit.o.plan.options.map((x) => (x.id === optionId ? { ...x, name: name.trim() } : x)) }, input.lang);
+}
+
+/** One more treatment at the end of an option. A Finished plan takes none (as on the website). */
+export function addLineFields(input: PlanInput, planId: string, optionId: string, line: PlanLine): PlanWrite {
+  const hit = find(input, planId, optionId);
+  if (!hit) return gone(input.lang);
+  if (hit.o.plan.planStatus === "finished") return refuse(say(PLAN_JOB_WORDS.finished, input.lang));
+  return payload(hit.o, { ...hit.o.plan, options: hit.o.plan.options.map((x) => (x.id === optionId ? { ...x, lines: [...x.lines, line] } : x)) }, input.lang);
+}
+
+/** A new option on a plan the patient has not agreed yet (the next letter), holding this treatment. */
+export function newOptionFields(input: PlanInput, planId: string, line: PlanLine): PlanWrite {
+  const o = opened(input).find((x) => x.id === planId);
+  if (!o) return gone(input.lang);
+  if (o.plan.planStatus === "finished") return refuse(say(PLAN_JOB_WORDS.finished, input.lang));
+  const option = { ...blankOption(o.plan.options.length, ""), lines: [line] };
+  return payload(o, { ...o.plan, options: [...o.plan.options, option] }, input.lang);
+}
+
+/**
+ * A patient's first plan from the phone: a Draft with one option, under this dentist. The caller
+ * adds the patient, the clinic stamps and the times.
+ */
+export function newPlanFields(args: { dentistId: string; dentistName: string; line: PlanLine; lang: Lang }): Record<string, unknown> {
+  return planWritePayload({
+    planVersion: 2,
+    title: args.lang === "ar" ? "خطة علاج" : "Treatment plan",
+    planStatus: "draft",
+    options: [{ ...blankOption(0, ""), lines: [args.line] }],
+    chosenOptionId: "",
+    dentistId: args.dentistId,
+    dentistName: args.dentistName,
+    planDiscount: { value: 0, mode: "pct" },
+  });
+}
+
+/** Where "+ New option" puts its first treatment: the newest plan still being compared, else a new Draft plan. */
+export function optionTarget(input: PlanInput): { planId: string } | null {
+  const draft = opened(input).find((o) => o.plan.planStatus === "draft");
+  return draft ? { planId: draft.id } : null;
+}
+
+/** The option a write just made (the last one), so the next treatment joins it. */
+export const lastOptionId = (fields: Record<string, unknown>): string => {
+  const options = toPlanV2(fields).options;
+  return options.length ? options[options.length - 1].id : "";
+};
+
+/** Chart order: upper right to upper left, then lower right to lower left (as the website sorts). */
+function sortTeeth(t: number[]): number[] {
+  const rank = (n: number) => {
+    const q = Math.floor(n / 10);
+    const i = n % 10;
+    if (q === 1) return 10 - i;
+    if (q === 2) return 10 + i;
+    if (q === 4) return 30 - i;
+    if (q === 3) return 30 + i;
+    return 100 + n;
+  };
+  return t.slice().sort((a, b) => rank(a) - rank(b));
+}
+
+/** A plan line from the treatment form: price-list visits, wait and minutes, as the website fills them. */
+export function lineFromForm(args: { service: Svc; teeth: string[]; price: number; discount: number; dmode: "egp" | "pct"; payerId: string }): PlanLine {
+  const { service } = args;
+  const d = lineDefaults(service);
+  const teeth = service.mode === "flat" ? [] : sortTeeth(args.teeth.map(Number).filter((n) => Number.isInteger(n) && n >= 11 && n <= 85));
+  const value = Math.max(0, Number(args.discount) || 0);
+  return blankLine({
+    serviceId: service.id,
+    serviceName: service.name,
+    teeth,
+    pricingMode: service.mode,
+    perVisit: 1,
+    visits: autoVisits(d.visits, service.mode, teeth.length, 1),
+    waitDays: d.waitDays,
+    minutes: d.minutes,
+    payerId: args.payerId === "private" ? "" : args.payerId,
+    unitPrice: Math.max(0, Number(args.price) || 0),
+    discount: { value: args.dmode === "pct" ? Math.min(100, value) : value, mode: args.dmode === "pct" ? "pct" : "amount" },
+  });
+}
+
+// ── Doing a job ──────────────────────────────────────────────────────────────
+
+export type PlanJobRef = { planId: string; optionId: string; lineId: string; visit: number };
+export type StartJob = {
+  /** Why it cannot be started; empty when it can. */
+  why: string;
+  title: string;
+  price: string;
+  /** This Start charges the patient (the first visit); a later visit is free. */
+  charges: boolean;
+  step: JobStep | null;
+  ref: PlanJobRef | null;
+};
+
+/** What "Start" does for one agreed treatment, by the website's own rules. */
+export function startJob(input: PlanInput, planId: string, lineId: string): StartJob {
+  const { lang } = input;
+  const o = opened(input).find((x) => x.id === planId);
+  const option = o ? chosenOf(o.plan) : null;
+  const line = option ? option.lines.find((l) => l.id === lineId) : undefined;
+  const none: StartJob = { why: say(PLAN_JOB_WORDS.changed, lang), title: "", price: "", charges: false, step: null, ref: null };
+  if (!o || !option || !line) return none;
+  const teeth = teethOf(line);
+  const label = teeth.length ? teeth.map((t) => toothLabel(t, input.numbering)).join(", ") : "";
+  const title = (label ? `${label} · ` : "") + line.serviceName.trim();
+  if (o.plan.planStatus === "finished") return { ...none, title, why: say(PLAN_JOB_WORDS.finished, lang) };
+  const progress: Map<string, LineProgress> = lineStates(o.id, o.plan, lite(input));
+  const [step] = withTodaysBooking(stepsFor("start", [line], progress, o.plan.dentistId), liveBookings(input.appts as Array<{ id: string }>, { today: input.today }), input.today);
+  if (!step) return { ...none, title };
+  if (step.op === "refuse") return { ...none, title, why: say(step.words, lang) };
+  const charges = step.op === "create";
+  const visit = step.op === "continue" ? step.visit : 1;
+  return {
+    why: "",
+    title,
+    price: charges ? money(lineChargeFigures(option, o.plan.planDiscount, line.id).charge, input.showMoney, lang) : "",
+    charges,
+    step,
+    ref: { planId: o.id, optionId: option.id, lineId: line.id, visit },
+  };
+}
+
+/**
+ * The request "Start" sends — the website's own (`chargePlanJob`, `continuePlanJob`,
+ * `setPlanJobStatus`), field for field. `null` when there is nothing to send.
+ */
+export function jobRequest(job: StartJob, ctx: { clinicId: string; patientId: string; today: string }): Record<string, unknown> | null {
+  const { step, ref } = job;
+  if (!step || !ref) return null;
+  if (step.op === "create") {
+    return {
+      action: "create",
+      clinicId: ctx.clinicId,
+      patientId: ctx.patientId,
+      // Replaced on the server by the stored plan line; sent so the request reads as any create.
+      procedures: ["plan"],
+      selectedTeeth: [],
+      doctorId: null,
+      status: step.status,
+      date: ctx.today,
+      ...(step.appointmentId ? { appointmentId: step.appointmentId } : {}),
+      plan: { ...ref, visit: 1 },
+    };
+  }
+  if (step.op === "continue") {
+    return {
+      action: "continue",
+      clinicId: ctx.clinicId,
+      noteId: step.fromNoteId,
+      ...(step.appointmentId ? { targetAppointmentId: step.appointmentId } : {}),
+      plan: ref,
+      requestKey: `pv_${ref.planId}_${ref.lineId}_${ref.visit}`.slice(0, 100),
+    };
+  }
+  if (step.op === "status") return { action: "status", clinicId: ctx.clinicId, noteId: step.noteId, status: step.status, fromPlan: true };
+  return null;
+}

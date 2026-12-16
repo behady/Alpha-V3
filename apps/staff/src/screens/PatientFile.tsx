@@ -1,7 +1,8 @@
 /**
  * The patient file — design/prototype/Profile.dc.html: who the patient is, what to be careful
  * about, and everything done so far. The yellow button at the foot writes a procedure note; the
- * Photos tab takes pictures. A lab order, a follow-up and a plan arrive with their own parts.
+ * Photos tab takes pictures; the Plan tab holds the agreed work and the options to choose between.
+ * A lab order and a follow-up arrive with their own part.
  */
 import { holdsPermission, seesPatientMoney } from "@/lib/permissions";
 import { useRouter } from "expo-router";
@@ -9,21 +10,27 @@ import { useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { callApi } from "~/data/api";
 import { filePatientMedia, takeShot } from "~/data/media";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { usePatientFile } from "~/data/usePatientFile";
 import { usePatientMoney } from "~/data/usePatientMoney";
+import { savePlan, usePlans } from "~/data/usePlans";
+import { saveErrorText } from "~/logic/api";
 import { chartView, clinicalView, marksOf, selView, type ClinChip } from "~/logic/chart";
 import { chipsOf, factsOf, historyView, isBirthday, mediaFromDocs, nextVisit, noteFromDoc, tabsOf, type FileMedia, type FileTab, type HistChip } from "~/logic/file";
 import { moneyView } from "~/logic/money";
 import { notebookView } from "~/logic/notebook";
+import { chooseFields, jobRequest, optionSheet, planTabView, renameFields, showCards, startJob, type JobTap, type PlanInput, type PlanWrite } from "~/logic/plan";
 import { alertsOf } from "~/logic/patients";
 import { t } from "~/logic/strings";
 import { HistoryTab } from "~/ui/file/HistoryTab";
 import { MoneyTab } from "~/ui/file/MoneyTab";
 import { NotebookCard, NotebookPage } from "~/ui/file/Notebook";
 import { PhotosTab } from "~/ui/file/PhotosTab";
+import { OptionSheet, ShowOptions, StartSheet } from "~/ui/file/PlanSheets";
+import { PlanTab } from "~/ui/file/PlanTab";
 import { TeethTab } from "~/ui/file/TeethTab";
 import { Viewer } from "~/ui/file/Viewer";
 import { Icon } from "~/ui/Icon";
@@ -49,6 +56,14 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const [viewing, setViewing] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const money = usePatientMoney(patientId, canMoney && tab === "money");
+  const plans = usePlans(patientId);
+  /** The Plan tab's overlays: an option opened, a treatment about to start, the options shown to the patient. */
+  const [opt, setOpt] = useState<{ planId: string; optionId: string } | null>(null);
+  const [job, setJob] = useState<{ planId: string; lineId: string } | null>(null);
+  const [show, setShow] = useState(false);
+  const [picked, setPicked] = useState<{ letter: string; title: string } | null>(null);
+  const [planBusy, setPlanBusy] = useState("");
+  const [planError, setPlanError] = useState("");
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/patients"));
   const top = insets.top + 24;
@@ -80,12 +95,14 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const next = nextVisit(file.appts, today, lang);
   const chips = chipsOf({ birthday, next: next ? next.label : "", isNew, insurers: notes.map((n) => n.payer) }, lang);
   const facts = factsOf(patient, today, lang);
-  const tabs = tabsOf({ photos: media.length }, canMoney, lang);
+  const canWrite = holdsPermission(role, permissions, "clinical.edit");
+  const planInput: PlanInput = { plans: plans ?? [], notes: file.notes.map((n) => ({ id: String(n.id), data: n })), appts: file.appts, showMoney: canMoney, numbering: file.numbering, lang, today };
+  const plan = planTabView(planInput);
+  const tabs = tabsOf({ photos: media.length, plan: plan.count }, canMoney, lang);
   const shownTab = tabs.some((x) => x.id === tab) ? tab : "history";
   const notebook = notebookView(file.notebook, { uid, role }, { name, gender: typeof patient.gender === "string" ? patient.gender : "" }, session.me.name, today, lang);
   const marks = marksOf(notes, patient.teethData, today, lang);
   const openMedia = (m: FileMedia) => setViewing(m.id);
-  const canWrite = holdsPermission(role, permissions, "clinical.edit");
   // A picture is filed in the patient's gallery the moment it is taken, as on the website.
   const take = async (kind: "photo" | "xray") => {
     const shot = await takeShot(kind).catch(() => null);
@@ -99,6 +116,55 @@ export function PatientFile({ patientId }: { patientId: string }) {
     say(t(ok ? "file.photoSaved" : "file.photoFailed", lang));
   };
   const viewAt = viewing ? media.findIndex((m) => m.id === viewing) : -1;
+
+  const ar = lang === "ar";
+  const openNote = (noteId: string) => router.push({ pathname: "/procedure", params: { patientId, name, jobId: noteId } });
+  const onJob = (tap: JobTap) => {
+    setPlanError("");
+    if (tap.kind === "note") openNote(tap.noteId);
+    else setJob({ planId: tap.planId, lineId: tap.lineId });
+  };
+  /** A plan record saved as the website saves it; answers whether it went through. */
+  const writePlan = async (busyKey: string, planId: string, write: PlanWrite): Promise<boolean> => {
+    if (!write.fields) {
+      setPlanError(write.why);
+      return false;
+    }
+    setPlanBusy(busyKey);
+    setPlanError("");
+    const how = await savePlan(session.clinicId, planId, write.fields).catch(() => null);
+    setPlanBusy("");
+    if (!how) setPlanError(ar ? "لم يُحفظ. حاول مرة أخرى." : "Not saved. Try again.");
+    else if (how === "queued") say(ar ? "لا توجد إشارة — سيُحفظ عند عودتها" : "No signal — it will be saved when the signal is back");
+    return !!how;
+  };
+  const choose = async (planId: string, optionId: string, then: (c: { letter: string; title: string }) => void) => {
+    const card = plan.cards.find((c) => c.planId === planId && c.optionId === optionId);
+    if (await writePlan(optionId, planId, chooseFields(planInput, planId, optionId))) then({ letter: card ? card.letter : "", title: card ? card.title : "" });
+  };
+  const starting = job ? startJob(planInput, job.planId, job.lineId) : null;
+  /** Start: the website's own request (charged once, there), then the new note opens to be written. */
+  const start = async () => {
+    const body = starting ? jobRequest(starting, { clinicId: session.clinicId, patientId, today }) : null;
+    if (!body) return;
+    setPlanBusy("job");
+    setPlanError("");
+    let res = await callApi("/api/clinical/procedures", body);
+    // Two treatments of one plan started at the same moment: the website asks to press again.
+    for (let tries = 0; !res.ok && res.data.reason === "planShareMoved" && tries < 2; tries++) res = await callApi("/api/clinical/procedures", body);
+    setPlanBusy("");
+    const noteId = typeof res.data.noteId === "string" ? res.data.noteId : "";
+    // Already started from another screen: its note is the one to write.
+    if (!res.ok && !(res.data.reason === "alreadyCharged" && noteId)) {
+      const said = typeof res.data.error === "string" ? res.data.error : "";
+      return setPlanError(res.kind === "offline" ? t("save.offline", lang) : said || saveErrorText(res, lang));
+    }
+    setJob(null);
+    if (noteId) openNote(noteId);
+  };
+  const opened = opt ? optionSheet(planInput, opt.planId, opt.optionId) : null;
+  // A dentist who may not write treatments reads an option; he cannot change or start it.
+  const sheet = opened ? { ...opened, canEdit: opened.canEdit && canWrite } : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: "#F5F6F8" }}>
@@ -188,6 +254,24 @@ export function PatientFile({ patientId }: { patientId: string }) {
             />
           ) : shownTab === "photos" ? (
             <PhotosTab media={media} today={today} onOpen={openMedia} onTake={holdsPermission(role, permissions, "patients.edit") ? take : undefined} busy={sending} />
+          ) : shownTab === "plan" ? (
+            <PlanTab
+              view={{ ...plan, canShow: plan.canShow && canWrite }}
+              next={next ? { label: next.label, what: next.what } : null}
+              canWrite={canWrite}
+              onJob={onJob}
+              onAdd={() => router.push({ pathname: "/procedure", params: { patientId, name, status: "planned" } })}
+              onOption={(c) => {
+                setPlanError("");
+                setOpt({ planId: c.planId, optionId: c.optionId });
+              }}
+              onNewOption={() => router.push({ pathname: "/plan-step", params: { patientId, name } })}
+              onShow={() => {
+                setPlanError("");
+                setPicked(null);
+                setShow(true);
+              }}
+            />
           ) : (
             <MoneyTab money={money} view={money.answer ? moneyView(money.answer, notes, file.numbering, today, lang) : null} />
           )}
@@ -205,6 +289,24 @@ export function PatientFile({ patientId }: { patientId: string }) {
         </View>
       ) : null}
 
+      {sheet ? (
+        <OptionSheet
+          view={sheet}
+          busy={!!planBusy}
+          error={planError}
+          onClose={() => setOpt(null)}
+          onRename={(text) => void writePlan("name", sheet.planId, renameFields(planInput, sheet.planId, sheet.optionId, text))}
+          onAddStep={() => router.push({ pathname: "/plan-step", params: { patientId, name, planId: sheet.planId, optionId: sheet.optionId } })}
+          onStart={() =>
+            void choose(sheet.planId, sheet.optionId, (c) => {
+              setOpt(null);
+              say(ar ? `تم اختيار ${c.letter} · خطواته في «لم يُنفذ بعد»` : `Option ${c.letter} chosen · its steps are in "Still to do"`);
+            })
+          }
+        />
+      ) : null}
+      {starting ? <StartSheet job={starting} busy={planBusy === "job"} error={planError} onClose={() => setJob(null)} onGo={start} /> : null}
+      {show ? <ShowOptions name={name} cards={showCards(planInput)} chosen={picked} busy={planBusy} error={planError} onChoose={(c) => void choose(c.planId, c.optionId, setPicked)} onClose={() => setShow(false)} /> : null}
       {nb ? <NotebookPage view={notebook} patientId={patientId} onClose={() => setNb(false)} /> : null}
       {viewAt >= 0 ? <Viewer media={media} at={viewAt} today={today} onAt={(i) => setViewing(media[i]?.id ?? null)} onClose={() => setViewing(null)} /> : null}
     </View>

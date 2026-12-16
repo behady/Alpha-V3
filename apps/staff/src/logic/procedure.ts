@@ -17,7 +17,8 @@ import type { Lang } from "./format";
 import type { Row } from "./today";
 
 export type BillMode = "per_tooth" | "flat" | "per_arch";
-export type Svc = { id: string; name: string; nameAr: string; price: number; prices: Record<string, number> | null; mode: BillMode };
+/** `visits`, `waitDays`, `durationMinutes`: the price list's own fields, as stored (a plan line reads them). */
+export type Svc = { id: string; name: string; nameAr: string; price: number; prices: Record<string, number> | null; mode: BillMode; visits?: unknown; waitDays?: unknown; durationMinutes?: unknown };
 export type Catalog = {
   services: Svc[];
   lists: PriceList[];
@@ -41,7 +42,11 @@ export function serviceFromDoc(id: string, data: Row): Svc | null {
   if (data.prices && typeof data.prices === "object") {
     for (const [k, v] of Object.entries(data.prices as Record<string, unknown>)) if (typeof v === "number" && Number.isFinite(v)) prices[k] = v;
   }
-  return { id, name, nameAr: str(data.nameAr), price: Number(data.price) || 0, prices: Object.keys(prices).length ? prices : null, mode: isMode(data.pricingMode) ? data.pricingMode : "per_tooth" };
+  const svc: Svc = { id, name, nameAr: str(data.nameAr), price: Number(data.price) || 0, prices: Object.keys(prices).length ? prices : null, mode: isMode(data.pricingMode) ? data.pricingMode : "per_tooth" };
+  if (data.visits !== undefined) svc.visits = data.visits;
+  if (data.waitDays !== undefined) svc.waitDays = data.waitDays;
+  if (data.durationMinutes !== undefined) svc.durationMinutes = data.durationMinutes;
+  return svc;
 }
 
 // ── The form ───────────────────────────────────────────────────────────────
@@ -169,7 +174,10 @@ export function stateFromNote(id: string, data: Row, asJob: boolean): ProcState 
   };
 }
 
-/** The patient's open treatments a dentist can finish with one tap: no plan jobs, no insurance approvals. */
+/**
+ * The patient's open treatments offered as one-tap cards: no insurance approvals, and no plan
+ * visits (those are opened from the Plan tab, which knows which visit comes next).
+ */
 export function jobNotesOf(raw: Array<{ id: string; data: Row }>): FileNote[] {
   return raw
     .filter((r) => (r.data.status === "Planned" || r.data.status === "Ongoing") && !str(r.data.planId) && !str(r.data.claimId))

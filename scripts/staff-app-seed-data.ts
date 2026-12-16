@@ -7,6 +7,8 @@
  * be laid beside the prototype), "Smile Care Clinic" holds every awkward state a real day has.
  * Every name here is invented; nothing is copied from a real clinic.
  */
+import { blankLine, blankOption, planWritePayload, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
+
 type Row = Record<string, unknown>;
 const min = 60_000;
 /** A moment in time, in the form the app's own readers understand; `main` turns it into a Timestamp. */
@@ -173,6 +175,22 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
     one(`clinical_notes/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", date, tooth, procedure, procedures: [procedure], status, cost, unitCost: cost, doctor: "Dr Ali Samir", doctorId: "s-ali", note: "", payerId: "private", payerName: "Private", createdAt: at(new Date(`${date}T12:00:00`).getTime()), ...extra });
   const money = (id: string, type: "procedure" | "payment", date: string, description: string, amount: number, extra: Row = {}) =>
     one(`ledger/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", type, date, description, ...(type === "procedure" ? { cost: amount, doctorName: "Dr Ali Samir" } : { paid: amount, method: "Cash" }), payerId: "private", payerName: "Private", createdAt: at(new Date(`${date}T12:30:00`).getTime()), ...extra });
+  // Treatment plans, written exactly as the website's plan builder writes them.
+  const planLine = (id: string, serviceId: string, serviceName: string, teeth: number[], unitPrice: number, more: Partial<PlanLine> = {}) => blankLine({ id, serviceId, serviceName, teeth, unitPrice, pricingMode: "per_tooth", minutes: 45, ...more });
+  const planDoc = (id: string, daysAgo: number, plan: Pick<PlanV2, "title" | "planStatus" | "options" | "chosenOptionId">) =>
+    one(`treatment_plans/${id}`, {
+      ...planWritePayload({ planVersion: 2, dentistId: "s-ali", dentistName: "Dr Ali Samir", planDiscount: { value: 0, mode: "pct" }, ...plan }),
+      priceListId: "standard",
+      payerId: "private",
+      payerName: "Private",
+      patientId: "pt-p1",
+      patientName: "Mona Adel",
+      source: "manual",
+      doctorName: "Dr Ali Samir",
+      createdBy: "u-ali",
+      createdAt: at(now - daysAgo * 24 * 60 * min),
+      updatedAt: at(now - daysAgo * 24 * 60 * min),
+    });
   const media = (id: string, date: string, category: string, notes: string) => one(`patient_media/${id}`, { patientId: "pt-p1", url: picture(category !== "Clinical Photo", category), category, notes, filename: `${id}.jpg`, createdAt: at(new Date(`${date}T12:10:00`).getTime()) });
 
   return [
@@ -208,6 +226,28 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
     note("cn-crown", today, "16", "Zirconia crown", "Planned", 4500, { appointmentId: "f1" }),
     note("cn-implant", today, "36", "Implant", "Planned", 15000, { payerId: "axa", payerName: "AXA" }),
     note("cn-odd", d65, "upper", "Fluoride varnish", "Completed", 0, { doctor: "Dr Nabil Other" }),
+    // Two options still to compare (a crown for UL6), and a plan she agreed to with nothing started.
+    planDoc("pl-crown", 2, {
+      title: "Crown for the upper left",
+      planStatus: "draft",
+      chosenOptionId: "",
+      options: [
+        { ...blankOption(0, ""), id: "opt-zir", lines: [planLine("ln-zir", "sv-crown", "Zirconia crown", [26], 4500, { visits: 2, waitDays: 7 })] },
+        { ...blankOption(1, "Cheaper crown"), id: "opt-pfm", lines: [planLine("ln-pfm", "sv-pfm", "Metal-ceramic crown", [26], 3200, { visits: 2, waitDays: 7 })] },
+      ],
+    }),
+    planDoc("pl-lower", 9, {
+      title: "Lower right",
+      planStatus: "active",
+      chosenOptionId: "opt-lower",
+      options: [
+        {
+          ...blankOption(0, "Fix the lower right"),
+          id: "opt-lower",
+          lines: [planLine("ln-rct", "sv-rct", "Root canal", [46], 2400, { visits: 3, waitDays: 7, minutes: 60 }), planLine("ln-fill", "sv-fill", "Composite filling", [47], 900, { minutes: 30 })],
+        },
+      ],
+    }),
     media("pm-pa", d14, "X-Ray", "Periapical UR6"),
     media("pm-photo", d14, "Clinical Photo", "Before the root canal"),
     media("pm-pano", d65, "Panoramic", ""),
@@ -246,6 +286,7 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
         ["sv-surg", "Surgical extraction", "خلع جراحي", 1200, "per_tooth"],
         ["sv-scale", "Scaling and polishing", "تنظيف وتلميع", 600, "flat"],
         ["sv-crown", "Zirconia crown", "تاج زيركون", 4500, "per_tooth"],
+        ["sv-pfm", "Metal-ceramic crown", "تاج بورسلين", 3200, "per_tooth"],
         ["sv-implant", "Implant placement", "زراعة", 12000, "per_tooth"],
         ["sv-white", "Whitening", "تبييض", 3000, "per_arch"],
         ["sv-guard", "Night guard", "واقي ليلي", 1800, "per_arch"],

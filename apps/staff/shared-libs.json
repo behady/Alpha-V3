@@ -16,5 +16,9 @@
   "src/lib/discountMath.ts",
   "src/lib/priceLists.ts",
   "src/lib/payers.ts",
-  "src/lib/storagePaths.ts"
+  "src/lib/storagePaths.ts",
+  "src/lib/plansV2.ts",
+  "src/lib/planProgress.ts",
+  "src/lib/planBooking.ts",
+  "src/components/patients/plan-v2/jobActions.ts"
 ]

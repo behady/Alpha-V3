@@ -113,7 +113,8 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
   const ctx: ProcCtx = {
     catalog,
     notes: raw.map((n) => noteFromDoc(n.id, n.data)),
-    jobs: jobNotesOf(raw),
+    // A plan's visit opened from the Plan tab is this form's one job: no other card to switch to.
+    jobs: stored && typeof stored.data.planId === "string" && stored.data.planId ? [] : jobNotesOf(raw),
     teethData: patient?.teethData,
     apptId,
     clinicId,
