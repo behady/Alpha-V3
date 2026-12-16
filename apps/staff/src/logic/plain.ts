@@ -3,7 +3,8 @@
  *
  * The last day list is kept on the phone for when there is no signal. A Firestore Timestamp does
  * not survive JSON (it comes back as a bare object with no methods), so it is stored as `{ __ms }`
- * and every reader of a time goes through `msOf`, which accepts both the live and the saved form.
+ * and the app's readers of a time go through `msOf`, which accepts both the live and the saved form.
+ * `seconds` rides along because the shared website readers (noteLines) understand that field.
  */
 
 type TimestampLike = { toMillis: () => number };
@@ -12,9 +13,11 @@ function isTimestamp(v: unknown): v is TimestampLike {
   return !!v && typeof v === "object" && typeof (v as TimestampLike).toMillis === "function";
 }
 
+const stamp = (ms: number) => ({ __ms: ms, seconds: ms / 1000 });
+
 export function toPlain(value: unknown): unknown {
-  if (isTimestamp(value)) return { __ms: value.toMillis() };
-  if (value instanceof Date) return { __ms: value.getTime() };
+  if (isTimestamp(value)) return stamp(value.toMillis());
+  if (value instanceof Date) return stamp(value.getTime());
   if (Array.isArray(value)) return value.map(toPlain);
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};

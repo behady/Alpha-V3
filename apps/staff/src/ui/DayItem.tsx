@@ -1,0 +1,57 @@
+/** One booking in the day list — design/prototype/Main.dc.html, the "item" card. Tap to see its visit note. */
+import { useState } from "react";
+import { View } from "react-native";
+
+import { useSession } from "~/data/SessionProvider";
+import type { Row } from "~/logic/access";
+import { itemLook, tagsOf } from "~/logic/card";
+import { timeParts } from "~/logic/format";
+import { t } from "~/logic/strings";
+import { stageLabel, type Stage } from "~/logic/today";
+import { shadow } from "~/theme";
+
+import { Icon } from "./Icon";
+import { NoteBox } from "./NoteBox";
+import { Press } from "./Press";
+import { Tags } from "./Tags";
+import { Txt } from "./Txt";
+
+export function DayItem({ row, stage, firstOpen, now }: { row: Row; stage: Stage; firstOpen: boolean; now: number }) {
+  const { lang } = useSession();
+  const [open, setOpen] = useState(false);
+  const look = itemLook(stage, firstOpen);
+  const time = timeParts(row.time, lang);
+  return (
+    <View style={[{ backgroundColor: "#FFFFFF", opacity: look.opacity, borderRadius: 20, padding: 20, gap: 12 }, shadow.card]}>
+      <Press onPress={() => setOpen((v) => !v)} accessibilityLabel={t("today.details", lang)} accessibilityState={{ expanded: open }} style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+        <View style={{ width: 72, height: 72, borderRadius: 18, backgroundColor: look.timeBg, alignItems: "center", justifyContent: "center", gap: 4 }}>
+          <Txt m size={20} weight="700" lh={1} color={look.timeInk} center>
+            {time ? time.t : "—"}
+          </Txt>
+          {time ? (
+            <Txt m size={13} weight="600" lh={1} color={look.timeInk} opacity={0.72} center>
+              {time.ap}
+            </Txt>
+          ) : null}
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Txt m size={20} weight="700">
+            {String(row.patientName || "")}
+          </Txt>
+          {row.treatment ? <Txt color="#475569">{String(row.treatment)}</Txt> : null}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: look.dot }} />
+            <Txt size={13} color="#64748B">
+              {stageLabel(stage, lang)}
+            </Txt>
+          </View>
+        </View>
+        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center", transform: [{ rotate: open ? "180deg" : "0deg" }] }}>
+          <Icon name="chevronDown" size={16} width={2.5} />
+        </View>
+      </Press>
+      <Tags tags={tagsOf(row, lang)} />
+      {open ? <NoteBox row={row} now={now} look={{ bg: "#F5F6F8", label: "#64748B", ink: "#0F172A", sub: "#64748B" }} /> : null}
+    </View>
+  );
+}

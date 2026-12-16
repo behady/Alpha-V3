@@ -5,7 +5,8 @@ import { msOf, toPlain } from "../../apps/staff/src/logic/plain";
 
 const ts = { toMillis: () => 123, seconds: 0 };
 const out = toPlain({ a: ts, b: [ts, new Date(5)], c: undefined, d: "x", e: { f: null }, g: 0, h: false });
-assert.deepEqual(out, { a: { __ms: 123 }, b: [{ __ms: 123 }, { __ms: 5 }], d: "x", e: { f: null }, g: 0, h: false });
+// `seconds` rides along so the website's own time readers (noteLines.toMs) read a saved copy too.
+assert.deepEqual(out, { a: { __ms: 123, seconds: 0.123 }, b: [{ __ms: 123, seconds: 0.123 }, { __ms: 5, seconds: 0.005 }], d: "x", e: { f: null }, g: 0, h: false });
 assert.deepEqual(JSON.parse(JSON.stringify(out)), out);
 assert.equal(msOf(ts), 123);
 assert.equal(msOf({ __ms: 9 }), 9);

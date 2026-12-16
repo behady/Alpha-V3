@@ -5,5 +5,6 @@
   "src/lib/movedFrom.ts",
   "src/lib/staffRoles.ts",
   "src/lib/permissions.ts",
-  "src/lib/toothNumbering.ts"
+  "src/lib/toothNumbering.ts",
+  "src/lib/visitKind.ts"
 ]

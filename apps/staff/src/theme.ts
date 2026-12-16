@@ -43,9 +43,16 @@ export const fonts = {
 export const space = [0, 4, 8, 12, 16, 20, 24, 32] as const;
 export const radius = { field: 16, button: 16, card: 20, hero: 24, chip: 999 } as const;
 
-/** The prototype's soft shadows (rgba(17,19,24,x)). Android draws `elevation`; the web and iOS draw the rest. */
+/** The prototype's own shadows, value for value (React Native draws CSS box-shadow on the phone and the web alike). */
 export const shadow = {
-  soft: { shadowColor: "#111318", shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  card: { shadowColor: "#111318", shadowOpacity: 0.06, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
-  hero: { shadowColor: "#111318", shadowOpacity: 0.1, shadowRadius: 32, shadowOffset: { width: 0, height: 12 }, elevation: 6 },
+  /** the Today / Tomorrow switch */
+  soft: { boxShadow: "0px 2px 12px rgba(17,19,24,0.06)" },
+  /** a row in the day list */
+  card: { boxShadow: "0px 8px 24px rgba(17,19,24,0.06)" },
+  /** the big patient card */
+  hero: { boxShadow: "0px 12px 32px rgba(17,19,24,0.10)" },
+  /** the "Day finished" card */
+  quiet: { boxShadow: "0px 12px 32px rgba(17,19,24,0.08)" },
+  /** the settings card on Me */
+  hairline: { boxShadow: "0px 1px 2px rgba(15,23,42,0.04)" },
 } as const;

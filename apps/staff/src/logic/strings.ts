@@ -79,16 +79,32 @@ export const STRINGS = {
   "today.finished.body": { en: "Every patient today has gone to the desk.", ar: "كل مرضى اليوم ذهبوا إلى الاستقبال." },
   "today.empty": { en: "No bookings for you today.", ar: "لا توجد حجوزات لك اليوم." },
   "today.emptyTomorrow": { en: "No bookings for you tomorrow.", ar: "لا توجد حجوزات لك غدًا." },
+  "today.loading": { en: "Loading today’s patients · {clinic}", ar: "جارٍ تحميل مرضى اليوم · {clinic}" },
   "today.details": { en: "Show or hide details", ar: "إظهار أو إخفاء التفاصيل" },
 
-  "offline.bar": { en: "No internet · showing the last saved list", ar: "لا يوجد إنترنت · هذه آخر قائمة محفوظة" },
+  "offline.bar": {
+    en: "No internet · you can still read today’s list. Saving waits for the signal.",
+    ar: "لا يوجد إنترنت · يمكنك قراءة قائمة اليوم. الحفظ ينتظر عودة الإشارة.",
+  },
   "offline.nothing": { en: "No internet, and nothing saved for this day yet.", ar: "لا يوجد إنترنت، ولا توجد قائمة محفوظة لهذا اليوم." },
 
   "me.clinic": { en: "Clinic", ar: "العيادة" },
-  "me.switch": { en: "Switch clinic", ar: "تبديل العيادة" },
   "me.signOut": { en: "Sign out", ar: "تسجيل الخروج" },
-  "me.signOutAsk": { en: "Sign out of this phone?", ar: "تسجيل الخروج من هذا الهاتف؟" },
-  "me.cancel": { en: "Cancel", ar: "إلغاء" },
+  "me.signOutAsk": { en: "Sign out?", ar: "تسجيل الخروج؟" },
+  "me.signOutSub": {
+    en: "You sign back in with the same email or Google account. Notes you saved stay in the clinic.",
+    ar: "يمكنك الدخول مرة أخرى بنفس البريد الإلكتروني أو حساب Google. الملاحظات التي حفظتها تبقى في العيادة.",
+  },
+  "me.clinicSub": {
+    en: "You work at {count} clinics. Today, patients and notes change to the clinic you pick.",
+    ar: "أنت تعمل في {count} عيادات. اليوم والمرضى والملاحظات تتغير إلى العيادة التي تختارها.",
+  },
+  "me.clinicSubTwo": {
+    en: "You work at two clinics. Today, patients and notes change to the clinic you pick.",
+    ar: "أنت تعمل في عيادتين. اليوم والمرضى والملاحظات تتغير إلى العيادة التي تختارها.",
+  },
+  "me.close": { en: "Close", ar: "إغلاق" },
+  "me.role": { en: "{role} · {clinic}", ar: "{role} · {clinic}" },
   "patients.soon": { en: "Patient search arrives in the next update.", ar: "البحث عن المرضى قادم في التحديث القادم." },
 
   "role.Owner": { en: "Owner", ar: "المالك" },
