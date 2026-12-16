@@ -223,7 +223,7 @@ export default function Today() {
           </View>
         ) : null}
         {view.items.map((row, i) => (
-          <DayItem key={`${tab}:${String(row.id)}`} row={row} stage={stageFor(row)} firstOpen={i === firstOpenIndex} now={now} onWrite={writeFor(row)} onEditLine={editFor(row)} />
+          <DayItem key={`${tab}:${String(row.id)}`} row={row} stage={stageFor(row)} firstOpen={i === firstOpenIndex} now={now} isToday={tab === "today"} onWrite={writeFor(row)} onEditLine={editFor(row)} />
         ))}
       </View>
     </ScrollView>

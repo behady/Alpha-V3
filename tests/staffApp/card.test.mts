@@ -1,7 +1,7 @@
 // What a booking's card says beside the name: reception's tags, the visit note folded to its newest
 // line, and who wrote each line and when — worded as the prototype words them.
 import assert from "node:assert/strict";
-import { initialsOf, itemLook, noteAt, noteView, tagsOf } from "../../apps/staff/src/logic/card";
+import { initialsOf, itemLook, noteAt, noteView, tagsOf, withPatientTags } from "../../apps/staff/src/logic/card";
 import { toPlain } from "../../apps/staff/src/logic/plain";
 
 const now = new Date(2026, 11, 16, 14, 0).getTime();
@@ -101,4 +101,15 @@ assert.deepEqual(noteView(mixed, true, now, "en").shown.map((x) => x.id), ["s", 
   assert.ok(noteView(mineRow, true, now, "en").shown.every((l) => !l.mine));
   assert.ok(noteView(mineRow, true, now, "en", "").shown.every((l) => !l.mine));
 }
+// Who pays for this patient, and what the patient still owes: the first before the booking's own tags, the second after.
+assert.deepEqual(withPatientTags([{ label: "Old patient", kind: "plain" }], ["AXA", "", "AXA", "GASCO"], 450, "en"), [
+  { label: "AXA", kind: "plain" },
+  { label: "GASCO", kind: "plain" },
+  { label: "Old patient", kind: "plain" },
+  { label: "Balance 450", kind: "money" },
+]);
+assert.deepEqual(withPatientTags([], [], 12500, "ar"), [{ label: "المتبقي 12,500", kind: "money" }]);
+assert.deepEqual(withPatientTags([], [], 0, "en"), [], "nothing owed, no tag");
+assert.deepEqual(withPatientTags([], [], -200, "en"), [], "credit is not a debt");
+assert.deepEqual(withPatientTags([], [], null, "en"), [], "money not known (or not allowed): no tag");
 console.log("staff app card: ok");

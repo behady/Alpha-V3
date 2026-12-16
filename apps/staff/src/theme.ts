@@ -38,6 +38,9 @@ export const fonts = {
   ar: "IBMPlexSansArabic_400Regular",
   arSemi: "IBMPlexSansArabic_600SemiBold",
   arBold: "IBMPlexSansArabic_700Bold",
+  /** The notebook's handwriting (prototype: Caveat). It has no Arabic letters: Arabic falls back to Plex. */
+  hand: "Caveat_500Medium",
+  handBold: "Caveat_700Bold",
 } as const;
 
 export const space = [0, 4, 8, 12, 16, 20, 24, 32] as const;

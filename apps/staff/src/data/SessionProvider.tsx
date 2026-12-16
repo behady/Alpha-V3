@@ -4,6 +4,7 @@
  * Everything is a live listener, so a role taken away while the app is open moves the dentist out on
  * the next snapshot. The decision itself is `sessionFor` (src/logic/session.ts), which is tested.
  */
+import { permissionsInClinic } from "@/lib/permissions";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { getLocales } from "expo-localization";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
@@ -29,6 +30,9 @@ type Value = {
   /** The signed-in person's name, for the "You signed in as …" sentence. */
   personName: string;
   access: ClinicAccess[] | null;
+  /** In the clinic on screen: the role, and the permission list as the server reads it (undefined = none stored). */
+  role: string;
+  permissions: string[] | undefined;
   chooseClinic: (clinicId: string) => void;
   leaveClinic: () => void;
   signOut: () => Promise<void>;
@@ -202,9 +206,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const lang = langFor(userDoc?.language, deviceLocale());
   const personName = fallbackName || authName;
+  const clinicNow = session.phase === "in" ? session.clinicId : "";
+  const role = (access ?? []).find((a) => a.clinicId === clinicNow)?.role ?? "";
+  const permissions = useMemo(() => permissionsInClinic(userDoc, clinicNow), [userDoc, clinicNow]);
   const value = useMemo<Value>(
-    () => ({ session, lang, uid, personName, access, chooseClinic, leaveClinic, signOut }),
-    [session, lang, uid, personName, access, chooseClinic, leaveClinic, signOut]
+    () => ({ session, lang, uid, personName, access, role, permissions, chooseClinic, leaveClinic, signOut }),
+    [session, lang, uid, personName, access, role, permissions, chooseClinic, leaveClinic, signOut]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

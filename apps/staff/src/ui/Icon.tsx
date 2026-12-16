@@ -1,7 +1,7 @@
 /** The prototype's small line icons, path for path. */
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 
-type Name = "calendar" | "search" | "person" | "chevronDown" | "chevronRight" | "chevronLeft" | "noSignal" | "tick" | "pencil" | "bell" | "phone" | "pin" | "mapPin" | "clock";
+type Name = "calendar" | "search" | "person" | "chevronDown" | "chevronRight" | "chevronLeft" | "noSignal" | "tick" | "pencil" | "bell" | "phone" | "pin" | "mapPin" | "clock" | "x" | "alert";
 
 /** Icons that are nothing but strokes: the prototype's own paths. */
 const STROKES: Partial<Record<Name, string[]>> = {
@@ -10,6 +10,8 @@ const STROKES: Partial<Record<Name, string[]>> = {
   bell: ["M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 21h4"],
   phone: ["M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"],
   pin: ["M9 4h6l-1 5 3 3H7l3-3z", "M12 12v8"],
+  x: ["M6 6l12 12M18 6L6 18"],
+  alert: ["M12 3l9.5 17h-19z", "M12 10v4"],
 };
 
 export function Icon({ name, size = 20, color = "#0F172A", width = 2 }: { name: Name; size?: number; color?: string; width?: number }) {

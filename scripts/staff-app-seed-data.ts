@@ -21,14 +21,16 @@ export type Seed = {
   notes: Array<{ clinicId: string; id: string; doc: Row }>;
   /** `settings/<id>` documents: where each clinic lets people clock in. */
   settings: Array<{ clinicId: string; id: string; doc: Row }>;
+  /** Part 3, the patient file: patients, clinical notes, pictures, notebook entries and money rows, each at `clinics/<clinicId>/<path>`. */
+  file: Array<{ clinicId: string; path: string; doc: Row }>;
 };
 
 export function seedData(today: string, tomorrow: string, now: number): Seed {
-  const user = (uid: string, email: string, name: string, clinicRoles: Record<string, string>) => ({
+  const user = (uid: string, email: string, name: string, clinicRoles: Record<string, string>, off: Record<string, string[]> = {}) => ({
     uid,
     email,
     // What the Team page gives a dentist: without "access.appointments" the website refuses Start, Done and a note.
-    doc: { uid, email, name, clinicRoles, clinicPermissions: Object.fromEntries(Object.keys(clinicRoles).map((id) => [id, ["access.appointments", "access.patients", "patients.edit"]])), defaultClinicId: Object.keys(clinicRoles)[0] ?? "", createdAt: at(now - 90 * 24 * 60 * min) },
+    doc: { uid, email, name, clinicRoles, clinicPermissions: Object.fromEntries(Object.keys(clinicRoles).map((id) => [id, ["access.appointments", "access.patients", "patients.edit", ...(off[id] ?? [])]])), defaultClinicId: Object.keys(clinicRoles)[0] ?? "", createdAt: at(now - 90 * 24 * 60 * min) },
   });
   const person = (id: string, text: string, name: string, role: string, ms: number) => ({ id, text, uid: `u-${id}`, name, role, at: ms });
   const earlier = new Date(now);
@@ -63,7 +65,8 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
 
   return {
     users: [
-      user("u-ali", "ali@test.example", "Dr Ali Samir", { "c-one": "Dentist", "c-two": "Dentist" }),
+      // At Smile Care the owner switched "See patient money" off for him: that file has no Money tab.
+      user("u-ali", "ali@test.example", "Dr Ali Samir", { "c-one": "Dentist", "c-two": "Dentist" }, { "c-two": ["no:finance.see"] }),
       user("u-karim", "karim@test.example", "Dr Karim Owner", { "c-two": "Owner" }),
       user("u-hoda", "hoda@test.example", "Hoda", { "c-one": "Receptionist" }),
       user("u-omar", "omar@test.example", "Dr Omar New", { "c-one": "Dentist" }),
@@ -98,6 +101,13 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       appt("c-one", "o2", "s-nabil", "Dr Nabil Other", today, "11:00 AM", "Scheduled", "Not Mine Two", "Scaling"),
       appt("c-one", "t1", "s-ali", "Dr Ali Samir", tomorrow, "10:00 AM", "Scheduled", "Nour Khaled", "Filling · LR6", { patientKind: "old" }),
       appt("c-one", "t2", "s-ali", "Dr Ali Samir", tomorrow, "12:30 PM", "Scheduled", "Omar Saeed", "Implant review · UL6", { workKind: "followup" }),
+      // Mona Adel's earlier visits and the one she is booked for next week (the patient file's History and "Booked visit").
+      appt("c-one", "h1", "s-ali", "Dr Ali Samir", dayFrom(today, -14), "11:00 AM", "Completed", "Mona Adel", "Root canal · visit 1 of 3 · UR6", { patientId: "pt-p1", noteLines: [person("hn1", "Pain on biting for a week. Opened UR6, three canals found and dressed.", "Dr Ali", "Dentist", earlier.getTime())] }),
+      appt("c-one", "h2", "s-ali", "Dr Ali Samir", dayFrom(today, -43), "12:00 PM", "Completed", "Mona Adel", "Filling · UR7", { patientId: "pt-p1" }),
+      appt("c-one", "h3", "s-nabil", "Dr Nabil Other", dayFrom(today, -65), "10:00 AM", "Completed", "Mona Adel", "Scaling and extraction", { patientId: "pt-p1" }),
+      appt("c-one", "f1", "s-ali", "Dr Ali Samir", dayFrom(today, 7), "01:30 PM", "Scheduled", "Mona Adel", "Crown prep · UR6", { patientId: "pt-p1" }),
+      // Seen three days ago and not booked again: the Patients tab's "Recently seen".
+      appt("c-one", "r1", "s-ali", "Dr Ali Samir", dayFrom(today, -3), "02:00 PM", "Completed", "Hala Mostafa", "Composite filling · LL6"),
 
       // --- Smile Care Clinic: every awkward state of a real day, nine bookings for Dr Ali ---
       appt("c-two", "a1", "s-ali2", "Dr Ali Samir", today, "01:00 PM", "In Chair", "Laila Mansour", "Root canal · LR6", {
@@ -130,9 +140,9 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
     ],
     notes: [
       // Dr Ali's own, due: one late, one today with a time and an earlier call, one addressed to every dentist.
-      note("c-one", "fn-late", "call", "Youssef Fathy", "Check the swelling after the extraction.", dayFrom(today, -2), null, toAli),
-      note("c-one", "fn-today", "call", "Mona Adel", "Ask how the tooth feels after the first visit.", today, "14:30", toAli, { previousNote: "No answer." }),
-      note("c-one", "fn-role", "reminder", "Karim Hassan", "Send the x-ray to the lab before the crown fit.", today, null, { kind: "role", role: "Dentist" }),
+      note("c-one", "fn-late", "call", "Youssef Fathy", "Check the swelling after the extraction.", dayFrom(today, -2), null, toAli, { patientId: "pt-p4" }),
+      note("c-one", "fn-today", "call", "Mona Adel", "Ask how the tooth feels after the first visit.", today, "14:30", toAli, { previousNote: "No answer.", patientId: "pt-p1" }),
+      note("c-one", "fn-role", "reminder", "Karim Hassan", "Send the x-ray to the lab before the crown fit.", today, null, { kind: "role", role: "Dentist" }, { patientId: "pt-p2" }),
       // Not on his card: the desk's, tomorrow's, one already closed.
       note("c-one", "fn-desk", "call", "Salma Nabil", "Confirm the cleaning appointment.", today, null, { kind: "role", role: "Receptionist" }),
       note("c-one", "fn-tomorrow", "call", "Nour Khaled", "Remind about the filling.", tomorrow, null, toAli),
@@ -141,7 +151,89 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
     settings: [
       // Alpha: clock in only inside a 100 m circle (the prototype's), from any phone. Smile Care checks nothing.
       { clinicId: "c-one", id: "clinic_info", doc: { attendanceLat: "30.0444", attendanceLng: "31.2357", attendanceRadius: "100", attendanceRequireDevice: false } },
-      { clinicId: "c-two", id: "clinic_info", doc: { attendanceRequireLocation: false, attendanceRequireDevice: false } },
+      { clinicId: "c-two", id: "clinic_info", doc: { attendanceRequireLocation: false, attendanceRequireDevice: false, toothNumbering: "palmer" } },
     ],
+    file: fileSeed(today, now, dayFrom),
   };
+}
+
+/** A flat picture that needs no network: a dark film for an x-ray, a pale tile for a photo. */
+const picture = (dark: boolean, word: string) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="${dark ? "#0B1220" : "#FDE7D9"}"/><ellipse cx="200" cy="210" rx="120" ry="80" fill="none" stroke="${dark ? "#94A3B8" : "#B45309"}" stroke-width="10"/><text x="200" y="60" text-anchor="middle" font-family="sans-serif" font-size="28" fill="${dark ? "#CBD5E1" : "#7C2D12"}">${word}</text></svg>`)}`;
+
+function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number) => string): Seed["file"] {
+  const one = (path: string, doc: Row) => ({ clinicId: "c-one", path, doc });
+  const two = (path: string, doc: Row) => ({ clinicId: "c-two", path, doc });
+  const patient = (id: string, name: string, phone: string, extra: Row = {}) => ({ id, doc: { name, phone, gender: "Male", medicalHistory: "None (Healthy)", createdAt: at(now - 200 * 24 * 60 * min), ...extra } });
+  const p = (list: Array<ReturnType<typeof patient>>, put: typeof one) => list.map((x) => put(`patients/${x.id}`, x.doc));
+  const d14 = dayFrom(today, -14);
+  const d43 = dayFrom(today, -43);
+  const d65 = dayFrom(today, -65);
+  const note = (id: string, date: string, tooth: string, procedure: string, status: string, cost: number, extra: Row = {}) =>
+    one(`clinical_notes/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", date, tooth, procedure, procedures: [procedure], status, cost, doctor: "Dr Ali Samir", note: "", payerName: "Private", createdAt: at(new Date(`${date}T12:00:00`).getTime()), ...extra });
+  const money = (id: string, type: "procedure" | "payment", date: string, description: string, amount: number, extra: Row = {}) =>
+    one(`ledger/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", type, date, description, ...(type === "procedure" ? { cost: amount, doctorName: "Dr Ali Samir" } : { paid: amount, method: "Cash" }), payerId: "private", payerName: "Private", createdAt: at(new Date(`${date}T12:30:00`).getTime()), ...extra });
+  const media = (id: string, date: string, category: string, notes: string) => one(`patient_media/${id}`, { patientId: "pt-p1", url: picture(category !== "Clinical Photo", category), category, notes, filename: `${id}.jpg`, createdAt: at(new Date(`${date}T12:10:00`).getTime()) });
+
+  return [
+    // --- Alpha Dental Clinic ---
+    ...p(
+      [
+        // The prototype's patient: an allergy and a condition, a file number, a missing wisdom tooth and one with decay.
+        patient("pt-p1", "Mona Adel", "+201002457781", { gender: "Female", dateOfBirth: "1988-03-09", fileId: "A-1042", allergies: "Penicillin", medicalHistory: "Diabetes (type 2), Hypertension", teethData: { "18": "surg_missing", "26": { statuses: ["caries_occlusal"] }, "99": "nonsense" } }),
+        patient("pt-p2", "Karim Hassan", "01114502266", { dateOfBirth: "1975-11-02", fileId: "A-0977" }),
+        // A new patient: nothing in the file at all.
+        patient("pt-p3", "Salma Nabil", "01223344556", { gender: "Female", age: "27" }),
+        patient("pt-p4", "Youssef Fathy", "01009988776", { allergies: "Latex" }),
+        patient("pt-o1", "Not Mine One", "01000000001"),
+        patient("pt-o2", "Not Mine Two", "01000000002"),
+        patient("pt-t1", "Nour Khaled", "01550123456", { gender: "Female" }),
+        patient("pt-t2", "Omar Saeed", "+201277001122"),
+        patient("pt-r1", "Hala Mostafa", "01066554433", { gender: "Female" }),
+        // Only in the book: found by search, by name in either alphabet or by any part of the number.
+        patient("pt-x1", "منى عادل السيد", "01012345678", { gender: "Female" }),
+        patient("pt-x2", "Mohamed Abdel Rahman", "01098765432"),
+        patient("pt-x3", "Mona Sherif", "01155667788", { gender: "Female", medicalHistory: "Asthma" }),
+        patient("pt-x4", "Ahmed Mounir", "0224567890"),
+        // Saved with no name and no phone: the book must not break on it.
+        patient("pt-x5", "", ""),
+      ],
+      one,
+    ),
+    note("cn-rct", d14, "16", "Root canal", "Ongoing", 2500, { appointmentId: "h1", note: "Three canals dressed with calcium hydroxide. Temporary filling." }),
+    note("cn-fill", d43, "17", "Composite filling", "Completed", 900, { appointmentId: "h2", payerName: "GASCO" }),
+    note("cn-scale", d65, "Gen", "Scaling and polish", "Completed", 600, { doctor: "Dr Nabil Other", appointmentId: "h3" }),
+    note("cn-ext", d65, "48", "Extraction", "Completed", 800, { doctor: "Dr Nabil Other", appointmentId: "h3", note: "Simple extraction. No complications." }),
+    // Agreed and booked for next week; agreed with no visit yet (through her insurer); a tooth code nobody can draw.
+    note("cn-crown", today, "16", "Zirconia crown", "Planned", 4500, { appointmentId: "f1" }),
+    note("cn-implant", today, "36", "Implant", "Planned", 15000, { payerName: "AXA" }),
+    note("cn-odd", d65, "upper", "Fluoride varnish", "Completed", 0, { doctor: "Dr Nabil Other" }),
+    media("pm-pa", d14, "X-Ray", "Periapical UR6"),
+    media("pm-photo", d14, "Clinical Photo", "Before the root canal"),
+    media("pm-pano", d65, "Panoramic", ""),
+    one("patient_notebook/nb-1", { patientId: "pt-p1", text: "Very anxious with the needle. Talk her through each step and go slowly.", uid: "u-ali", name: "Dr Ali Samir", role: "Dentist", at: at(now - 14 * 24 * 60 * min) }),
+    one("patient_notebook/nb-2", { patientId: "pt-p1", text: "Her husband pays; call him for any amount above 2,000.", uid: "u-hoda", name: "Hoda", role: "Receptionist", at: at(now - 43 * 24 * 60 * min) }),
+    one("patient_notebook/nb-3", { patientId: "pt-p1", text: "A note that was hidden and must not show.", uid: "u-hoda", name: "Hoda", role: "Receptionist", at: at(now - 50 * 24 * 60 * min), hiddenAt: at(now - 49 * 24 * 60 * min) }),
+    money("lg-rct", "procedure", d14, "Root canal · UR6", 2500),
+    // Charged to her company: the company owes what it has not paid yet, never the patient.
+    money("lg-fill", "procedure", d43, "Composite filling · UR7", 900, { payerId: "gasco", payerName: "GASCO", paid: 500 }),
+    money("lg-scale", "procedure", d65, "Scaling and polish", 600, { doctorName: "Dr Nabil Other" }),
+    money("lg-ext", "procedure", d65, "Extraction · LR8", 800, { doctorName: "Dr Nabil Other" }),
+    money("lg-pay1", "payment", d65, "Cash payment", 1400),
+    money("lg-pay2", "payment", d14, "Card payment", 1000, { method: "Card" }),
+    money("lg-pay3", "payment", dayFrom(today, -20), "GASCO payment", 500, { payerId: "gasco", payerName: "GASCO", method: "Insurance" }),
+
+    // --- Smile Care Clinic: names only; the clinic counts teeth the Palmer way ---
+    ...p(
+      [
+        patient("pt-a1", "Laila Mansour", "01001112223", { gender: "Female", allergies: "Aspirin" }),
+        patient("pt-a2", "Hany Rashad", "01002223334"),
+        patient("pt-a3", "Dina Farouk", "01003334445", { gender: "Female" }),
+        patient("pt-a4", "Tarek Zaki", "01004445556"),
+        patient("pt-b1", "Yara Helmy", "01005556667", { gender: "Female" }),
+      ],
+      two,
+    ),
+    two("clinical_notes/cn2-rct", { patientId: "pt-a1", patientName: "Laila Mansour", date: dayFrom(today, -7), tooth: "46", procedure: "Root canal", procedures: ["Root canal"], status: "Ongoing", cost: 2200, doctor: "Dr Ali Samir", note: "Canals shaped.", payerName: "Private", createdAt: at(now - 7 * 24 * 60 * min) }),
+  ];
 }

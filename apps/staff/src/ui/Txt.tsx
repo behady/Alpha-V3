@@ -14,6 +14,8 @@ export type TxtProps = TextProps & {
   weight?: Weight;
   /** Montserrat — headings, names, numbers and times. */
   m?: boolean;
+  /** The notebook's handwriting. */
+  hand?: boolean;
   color?: string;
   /** Line height as the prototype gives it: a multiple of the size (1.45), not pixels. */
   lh?: number;
@@ -36,11 +38,11 @@ export function fontFor(weight: Weight, m: boolean, arabic: boolean): string {
   return weight === "700" ? fonts.bodyBold : weight === "600" ? fonts.bodySemi : fonts.body;
 }
 
-export function Txt({ size = 16, weight = "400", m = false, color = colors.ink, lh, center, opacity, style, children, ...rest }: TxtProps) {
+export function Txt({ size = 16, weight = "400", m = false, hand = false, color = colors.ink, lh, center, opacity, style, children, ...rest }: TxtProps) {
   const { lang } = useSession();
   const arabic = ARABIC.test(textOf(children));
   const base: TextStyle = {
-    fontFamily: fontFor(weight, m, arabic),
+    fontFamily: hand && !arabic ? (weight === "700" ? fonts.handBold : fonts.hand) : fontFor(weight, m, arabic),
     fontSize: size,
     color,
     textAlign: center ? "center" : lang === "ar" ? "right" : "left",

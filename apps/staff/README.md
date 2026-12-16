@@ -53,6 +53,20 @@ Two traps when checking in a browser:
   through `useSyncExternalStore` with a value that is replaced, never changed in place
   (`src/ui/Toast.tsx` is the pattern).
 
+## The patient file (part 3)
+
+Opened from the Patients tab, from "Profile" on a booking, or from a follow-up note. It only reads,
+except the notebook:
+
+- The patient book (names, phones, alerts) is fetched once when the Patients tab is first opened and
+  kept for 30 minutes; search runs on the phone with the website's own matching.
+- The file listens live to the patient, their bookings, clinical notes, pictures and notebook.
+- Money comes from `GET /api/patients/money` (the website works the totals out) and only for a
+  dentist holding "See patient money"; without it there is no Money tab and no price anywhere.
+- A notebook note is saved through `POST /api/patients/notebook` and hidden through `DELETE`.
+- What a tooth shows on the chart is worked out from the notes each time (`src/logic/chart.ts`,
+  `src/logic/toothArt.ts`: the prototype's own drawings).
+
 ## How the app saves
 
 Reads are live listeners. Every save is one of the website's routes with the person's ID token

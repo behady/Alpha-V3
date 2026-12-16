@@ -7,6 +7,7 @@
 import { View } from "react-native";
 
 import { useSession } from "~/data/SessionProvider";
+import { usePatientTags } from "~/data/usePatientTags";
 import type { Row } from "~/logic/access";
 import { dotOf, tagsOf } from "~/logic/card";
 import { time12 } from "~/logic/format";
@@ -16,9 +17,11 @@ import { shadow } from "~/theme";
 
 import { NoteBox } from "./NoteBox";
 import { Press } from "./Press";
+import { ProfileButton } from "./ProfileButton";
 import { Scene, sceneBg } from "./Scenes";
 import { Spinner } from "./Spinner";
 import { Tags } from "./Tags";
+import { TreatBox } from "./TreatBox";
 import { Txt } from "./Txt";
 
 export type MainState = { busy: boolean; error: string };
@@ -49,6 +52,7 @@ export function HeroCard({
   const dark = stage === "chair";
   const ink = dark ? "#F5F6F8" : "#0F172A";
   const sub = dark ? "rgba(245,246,248,0.72)" : "#475569";
+  const tags = usePatientTags(tagsOf(row, lang), String(row.patientId || ""), true);
   return (
     <View style={[{ backgroundColor: dark ? "#111318" : "#FFFFFF", borderRadius: 24, overflow: "hidden" }, shadow.hero]}>
       <View style={{ height: 172, backgroundColor: sceneBg(stage) }}>
@@ -82,7 +86,7 @@ export function HeroCard({
           </Txt>
         </View>
         {row.treatment ? <Txt color={sub}>{String(row.treatment)}</Txt> : null}
-        <Tags tags={tagsOf(row, lang)} dark={dark} />
+        <Tags tags={tags} dark={dark} />
         <NoteBox
           row={row}
           now={now}
@@ -90,6 +94,7 @@ export function HeroCard({
           onWrite={onWrite}
           onEditLine={onEditLine}
         />
+        <TreatBox patientId={String(row.patientId || "")} apptId={String(row.id || "")} isToday dark={dark} />
         {action ? (
           <Press
             onPress={() => onMain(action.next)}
@@ -107,6 +112,7 @@ export function HeroCard({
             {main.error}
           </Txt>
         ) : null}
+        <ProfileButton patientId={String(row.patientId || "")} look={{ line: dark ? "rgba(245,246,248,0.24)" : "#E2E8F0", ink }} />
       </View>
     </View>
   );

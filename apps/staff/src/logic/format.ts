@@ -61,6 +61,13 @@ export function dayShort(ymd: string, lang: Lang): string {
     : `${DAYS_EN[date.getDay()].slice(0, 3)} ${date.getDate()} ${MONTHS_EN[date.getMonth()]}`;
 }
 
+/** "25 Nov" / "25 نوفمبر": a past day in a line of text. */
+export function dayMonth(ymd: string, lang: Lang): string {
+  const date = parseYmd(ymd);
+  if (!date) return String(ymd);
+  return `${date.getDate()} ${(lang === "ar" ? MONTHS_AR : MONTHS_EN)[date.getMonth()]}`;
+}
+
 /** The line beside the progress bar: "1 of 4 done" today, "2 booked" tomorrow. */
 export function countLabel(tab: "today" | "tomorrow", done: number, total: number, lang: Lang): string {
   if (tab === "tomorrow") return lang === "ar" ? `${total} محجوز` : `${total} booked`;

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { useSession } from "~/data/SessionProvider";
+import { usePatientTags } from "~/data/usePatientTags";
 import type { Row } from "~/logic/access";
 import { itemLook, tagsOf } from "~/logic/card";
 import { timeParts } from "~/logic/format";
@@ -14,6 +15,8 @@ import { Icon } from "./Icon";
 import { NoteBox } from "./NoteBox";
 import { Press } from "./Press";
 import { Tags } from "./Tags";
+import { ProfileButton } from "./ProfileButton";
+import { TreatBox } from "./TreatBox";
 import { Txt } from "./Txt";
 
 export function DayItem({
@@ -21,6 +24,7 @@ export function DayItem({
   stage,
   firstOpen,
   now,
+  isToday,
   onWrite,
   onEditLine,
 }: {
@@ -28,6 +32,8 @@ export function DayItem({
   stage: Stage;
   firstOpen: boolean;
   now: number;
+  /** The list is today's: "Up next · this visit"; any other day: "Planned for this visit". */
+  isToday: boolean;
   onWrite?: () => void;
   onEditLine?: (line: { id: string; text: string }) => void;
 }) {
@@ -35,6 +41,7 @@ export function DayItem({
   const [open, setOpen] = useState(false);
   const look = itemLook(stage, firstOpen);
   const time = timeParts(row.time, lang);
+  const tags = usePatientTags(tagsOf(row, lang), String(row.patientId || ""), open);
   return (
     <View style={[{ backgroundColor: "#FFFFFF", opacity: look.opacity, borderRadius: 20, padding: 20, gap: 12 }, shadow.card]}>
       <Press onPress={() => setOpen((v) => !v)} accessibilityLabel={t("today.details", lang)} accessibilityState={{ expanded: open }} style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
@@ -64,8 +71,10 @@ export function DayItem({
           <Icon name="chevronDown" size={16} width={2.5} />
         </View>
       </Press>
-      <Tags tags={tagsOf(row, lang)} />
+      <Tags tags={tags} />
       {open ? <NoteBox row={row} now={now} look={{ bg: "#F5F6F8", label: "#64748B", ink: "#0F172A", sub: "#64748B", pen: "#FFFFFF" }} onWrite={onWrite} onEditLine={onEditLine} /> : null}
+      {open ? <TreatBox patientId={String(row.patientId || "")} apptId={String(row.id || "")} isToday={isToday} /> : null}
+      {open ? <ProfileButton patientId={String(row.patientId || "")} /> : null}
     </View>
   );
 }

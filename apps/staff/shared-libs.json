@@ -8,5 +8,9 @@
   "src/lib/staffRoles.ts",
   "src/lib/permissions.ts",
   "src/lib/toothNumbering.ts",
-  "src/lib/visitKind.ts"
+  "src/lib/visitKind.ts",
+  "src/lib/flexibleSearch.ts",
+  "src/lib/patientPhone.ts",
+  "src/lib/patientNotebook.ts",
+  "src/lib/notePhotos.ts"
 ]

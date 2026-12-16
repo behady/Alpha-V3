@@ -27,15 +27,20 @@ process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||= "demo";
 process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||= PROJECT;
 
 type Handler = (request: Request) => Promise<Response>;
+const notebook = await import("../src/app/api/patients/notebook/route");
+/** A path alone is a POST; one that reads or takes away names its method first. */
 const routes: Record<string, Handler> = {
   "/api/appointments/status": (await import("../src/app/api/appointments/status/route")).POST,
   "/api/appointments/note-lines": (await import("../src/app/api/appointments/note-lines/route")).POST,
   "/api/call-reminders": (await import("../src/app/api/call-reminders/route")).POST,
   "/api/attendance/punch": (await import("../src/app/api/attendance/punch/route")).POST,
+  "/api/patients/notebook": notebook.POST,
+  "DELETE /api/patients/notebook": notebook.DELETE,
+  "GET /api/patients/money": (await import("../src/app/api/patients/money/route")).GET,
 };
 
 const PORT = Number(process.env.STAFF_APP_API_PORT || 3096);
-const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" };
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS" };
 
 createServer((req, res) => {
   const path = (req.url || "").split("?")[0];
@@ -43,8 +48,9 @@ createServer((req, res) => {
     res.writeHead(204, CORS).end();
     return;
   }
-  const handler = routes[path];
-  if (!handler || req.method !== "POST") {
+  const method = req.method || "POST";
+  const handler = routes[method === "POST" ? path : `${method} ${path}`];
+  if (!handler) {
     res.writeHead(404, { ...CORS, "content-type": "application/json" }).end('{"ok":false,"error":"no such route here"}');
     return;
   }
@@ -53,14 +59,14 @@ createServer((req, res) => {
   req.on("end", async () => {
     try {
       const answer = await handler(
-        new Request(`http://127.0.0.1:${PORT}${path}`, {
-          method: "POST",
+        new Request(`http://127.0.0.1:${PORT}${req.url || path}`, {
+          method,
           headers: { "content-type": "application/json", authorization: String(req.headers.authorization || "") },
-          body: Buffer.concat(chunks).toString("utf8") || "{}",
+          ...(method === "GET" ? null : { body: Buffer.concat(chunks).toString("utf8") || "{}" }),
         }),
       );
       const text = await answer.text();
-      console.log(`${answer.status} ${path}`);
+      console.log(`${answer.status} ${method} ${path}`);
       res.writeHead(answer.status, { ...CORS, "content-type": "application/json" }).end(text);
     } catch (error) {
       console.error(path, error);

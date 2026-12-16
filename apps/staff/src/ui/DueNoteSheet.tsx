@@ -1,9 +1,10 @@
 /**
  * One follow-up note, opened from "My notes" — design/prototype/Main.dc.html, the note sheet. In
  * this part it calls the patient (the phone's own dialer) and closes the note with an optional
- * line. "Call again later", "Ask the desk to book" and "Open patient file" arrive with their parts.
+ * line. "Open patient file" opens the file; "Call again later" and "Ask the desk to book" arrive with their part.
  */
 import type { CallReminder, NoteViewer } from "@/lib/callReminders";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, Platform, TextInput, View } from "react-native";
 
@@ -23,6 +24,7 @@ import { Txt } from "./Txt";
 
 function Body({ note, me, today, onClose }: { note: CallReminder; me: NoteViewer; today: string; onClose: () => void }) {
   const { session, lang } = useSession();
+  const router = useRouter();
   const [mode, setMode] = useState<"main" | "done">("main");
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
@@ -83,6 +85,18 @@ function Body({ note, me, today, onClose }: { note: CallReminder; me: NoteViewer
           <Press onPress={() => setMode("done")} style={outline}>
             <Txt weight="600">{t("due.done", lang)}</Txt>
           </Press>
+          {note.patientId ? (
+            <Press
+              onPress={() => {
+                onClose();
+                router.push({ pathname: "/patient/[id]", params: { id: note.patientId } });
+              }}
+              style={{ height: 44, alignItems: "center", justifyContent: "center" }}>
+              <Txt size={15} weight="600" color="#475569">
+                {t("due.openFile", lang)}
+              </Txt>
+            </Press>
+          ) : null}
         </View>
       ) : (
         <View style={{ gap: 10 }}>

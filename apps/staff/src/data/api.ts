@@ -15,7 +15,8 @@ export const API_BASE = (usingEmulators ? process.env.EXPO_PUBLIC_API_BASE || "h
 
 const TIMEOUT_MS = 20_000;
 
-export async function callApi<T = Record<string, unknown>>(path: string, body: Record<string, unknown>): Promise<ApiResult<T>> {
+/** `method`: POST saves; DELETE takes something away; GET reads what only the server may work out (its `body` travels as the address's query). */
+export async function callApi<T = Record<string, unknown>>(path: string, body: Record<string, unknown>, method: "POST" | "DELETE" | "GET" = "POST"): Promise<ApiResult<T>> {
   const user = auth.currentUser;
   if (!user) return readApiAnswer<T>(401, {});
   let token: string;
@@ -27,10 +28,11 @@ export async function callApi<T = Record<string, unknown>>(path: string, body: R
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+    const query = method === "GET" ? `?${Object.entries(body).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&")}` : "";
+    const res = await fetch(`${API_BASE}${path}${query}`, {
+      method,
+      headers: { ...(method === "GET" ? null : { "content-type": "application/json" }), authorization: `Bearer ${token}` },
+      ...(method === "GET" ? null : { body: JSON.stringify(body) }),
       signal: stop.signal,
     });
     return readApiAnswer<T>(res.status, await res.json().catch(() => null));
