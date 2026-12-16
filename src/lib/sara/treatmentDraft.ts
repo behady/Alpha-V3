@@ -1,7 +1,9 @@
 import { foldName } from "./patientFile";
 import { nameMatches } from "./priceAnswer";
 import { matchStaff } from "./staffOwedAnswer";
-import { clearWinner, rankTreatments } from "./treatmentSearch";
+import { clearWinner, rankTreatments, saidAsStarted, withVerbClues } from "./treatmentSearch";
+import { readTeeth, toothQuestion, withoutTeeth } from "./toothWords";
+import { parseEgyptPrice } from "./egyptNumbers";
 import { resolveListPrice } from "@/lib/discountMath";
 import { serviceMenuFilter } from "@/lib/serviceMenu";
 import { DEFAULT_DISCOUNT_REASONS, discountReasonLabel, findPriceList, priceListLabel, resolveActiveListId, type PriceList } from "@/lib/priceLists";
@@ -31,6 +33,11 @@ export type SaidTreatment = {
   ongoing?: boolean;
   /** This visit's price for one unit, when the person said one («طربوش ب2000»). Never a list change. */
   price?: number;
+  /**
+   * The price as said in words («ألفين ونص», «2 ونص»), when no number was given: read here, where
+   * the list price can tell «2 ونص» means 2500. Unreadable words are asked about, never guessed.
+   */
+  priceWords?: string;
   discountPercent?: number;
   /** Why the discount, in the person's words ("family", «قرايب»). */
   discountReason?: string;
@@ -90,6 +97,11 @@ export type TreatmentDraftItem = {
   serviceLabel: string;
   /** Several rows fitted equally well, so none was picked: the summary asks, the card offers these. */
   options: DraftOption[];
+  /**
+   * What this line leaves unclear, as the question to ask: a tooth said without its jaw or side
+   * («6 تحت يمين ولا شمال؟»), or a price in words that is not one clear number. "" when nothing.
+   */
+  ask: string;
   /** "16", "16,17", or free text when it is not a tooth number ("upper arch"). */
   tooth: string;
   note: string;
@@ -181,19 +193,23 @@ export function isToothCode(code: string): boolean {
   return false;
 }
 
-/** Every tooth number in a piece of text, in order, once each: «سنة ١٦ و17» → ["16","17"]. */
+/**
+ * Every tooth in a piece of text, in order, once each: «سنة ١٦ و17» → ["16","17"], and said the
+ * Egyptian way (toothWords): «6 تحت شمال» → ["36"], "UL3" → ["23"]. Phone numbers and dates are
+ * never teeth.
+ */
 export function teethInText(raw: string): string[] {
-  const nums = toLatinDigits(String(raw || "")).match(/\d+/g) || [];
-  return Array.from(new Set(nums.filter(isToothCode)));
+  return readTeeth(String(raw || "")).teeth;
 }
 
 /**
  * What goes in the tooth box: the tooth numbers when there are any, else the words as said
- * ("upper arch"), else "".
+ * ("upper arch"), else "". A phrase that names a tooth without its jaw or side («6 تحت») keeps the
+ * words as said, so nothing is half-converted while the summary asks.
  */
 export function toothBox(raw: string): string {
-  const teeth = teethInText(raw);
-  if (teeth.length > 0) return teeth.join(",");
+  const read = readTeeth(String(raw || ""));
+  if (read.teeth.length > 0 && !read.unclear) return read.teeth.join(",");
   return String(raw || "").trim();
 }
 
@@ -211,6 +227,10 @@ export function teethForSave(box: string): { selectedTeeth: string[]; tooth: str
     .map((p) => p.replace(/^و/, "").trim())
     .filter((p) => p && p.toLowerCase() !== "and");
   if (parts.length > 0 && parts.every(isToothCode)) return { selectedTeeth: Array.from(new Set(parts)), tooth: "" };
+  // Typed or kept the Egyptian way («6 تحت شمال», "UL6"): chart teeth too — but only when every
+  // tooth in it is clear and none was a plain code mixed with other words (that stays a label).
+  const read = readTeeth(text);
+  if (read.fdi.length === 0 && read.spoken.length > 0 && !read.unclear) return { selectedTeeth: read.spoken, tooth: "" };
   return { selectedTeeth: [], tooth: text };
 }
 
@@ -259,13 +279,14 @@ function wordKey(word: string): string {
 
 /** A name as a string of compared words: digits, punctuation and filler words removed. */
 export function treatmentKey(name: string): string {
-  return foldName(toLatinDigits(String(name || "")))
+  const words = foldName(toLatinDigits(String(name || "")))
     .replace(/[\d.,،;:()\-_/+"'«»]+/g, " ")
     .split(" ")
     .filter(Boolean)
     .map(wordKey)
-    .filter((w) => w && !FILLER.has(w))
-    .join(" ");
+    .filter((w) => w && !FILLER.has(w));
+  // A dentist's verb is the treatment it names: «حشيتله كومبوزيت» compares as «حشو كومبوزيت».
+  return withVerbClues(words).join(" ");
 }
 
 /** The words a price list uses for each kind of tooth, as wordKey leaves them. */
@@ -400,7 +421,10 @@ export function matchTreatment(
     const ranked = rankTreatments(services, said, 5);
     const winner = clearWinner(ranked);
     if (winner) return { row: winner, options: [] };
-    return { row: null, options: ranked.map((r) => r.row) };
+    // Several rows sharing the top score («ار سي تي» → the front, premolar and molar root canals):
+    // offer those, so the tooth can pick between them without a weaker row left in the way.
+    const tied = ranked.filter((r) => r.score === ranked[0]?.score);
+    return { row: null, options: (tied.length > 1 ? tied : ranked).map((r) => r.row) };
   }
   if (best.length === 1) return { row: best[0].row, options: [] };
   return { row: null, options: best.map((b) => b.row).slice(0, 5) };
@@ -631,23 +655,41 @@ export function buildTreatmentDraft(args: {
     const first = i.treatment.split("|")[0].trim();
     const ownNote = text(i.note);
     const note = n === 0 && visitNote ? [ownNote, visitNote].filter(Boolean).join(" — ") : ownNote;
-    // The tooth may have been left inside the treatment's own words («حشو 16»).
-    const tooth = toothBox(text(i.tooth) || (teethInText(first).length > 0 ? first : ""));
+    // The tooth may have been left inside the treatment's own words («حشو 16», «حشو 6 تحت شمال»).
+    // Said without its jaw or side («6 تحت»): the words stay as said and the summary asks, so an
+    // open treatment on another tooth is never finished by a guess.
+    const toothSaid = text(i.tooth);
+    const heard = readTeeth(toothSaid || first);
+    const tooth = heard.unclear ? toothSaid || heard.unclear.phrase : toothSaid ? toothBox(toothSaid) : heard.teeth.join(",");
+    const toothAsk = heard.unclear ? toothQuestion(heard.unclear, args.isAr) : "";
     const place = teethForSave(tooth);
-    const { row, options } = fitToothType(menu, matchTreatment(menu, i.treatment), place.selectedTeeth, i.treatment);
+    // «حشو كومبوزيت 6 تحت شمال» is matched as «حشو كومبوزيت»: the jaw and side say where, not what.
+    const matchWords = i.treatment.split("|").map((s) => withoutTeeth(s) || s).join("|");
+    const { row, options } = fitToothType(menu, matchTreatment(menu, matchWords), place.selectedTeeth, matchWords);
     const serviceId = row ? String(row.id ?? "") : "";
     const serviceName = row ? text(row.name) : "";
+    const listPrice = row && showPrices ? resolveListPrice(row as { price?: number; prices?: Record<string, number> }, listId || null) : null;
 
     // The price: what was said for this visit, else the patient's list; free is 0. The same
-    // calculation the server makes, so the summary's total is the charge.
-    const saidPrice = Number(i.price);
-    const free = i.free === true || (i.price !== undefined && i.price !== null && Number.isFinite(saidPrice) && saidPrice === 0);
-    const priceSaid = showPrices && !free && i.price !== undefined && i.price !== null && Number.isFinite(saidPrice) && saidPrice > 0;
+    // calculation the server makes, so the summary's total is the charge. Words («ألفين ونص») are
+    // read here, where the list price can tell «2 ونص» means 2500; unreadable words are asked.
+    let priceIn = i.price;
+    let priceAsk = "";
+    const priceWords = text(i.priceWords).slice(0, 60);
+    if ((priceIn === undefined || priceIn === null) && priceWords && i.free !== true && showPrices) {
+      const read = parseEgyptPrice(priceWords, listPrice);
+      if (read !== null) priceIn = read;
+      else priceAsk = args.isAr ? `«${priceWords}» يعني كام بالظبط؟` : `How much exactly is "${priceWords}"?`;
+    }
+    const saidPrice = Number(priceIn);
+    const free = i.free === true || (priceIn !== undefined && priceIn !== null && Number.isFinite(saidPrice) && saidPrice === 0);
+    const priceSaid = showPrices && !free && priceIn !== undefined && priceIn !== null && Number.isFinite(saidPrice) && saidPrice > 0;
     const pct = Number(i.discountPercent);
     const discountPercent = showPrices && !free && Number.isFinite(pct) && pct > 0 ? Math.min(100, money(pct)) : 0;
     const discountReason = discountPercent > 0 ? pickDiscountReason(text(i.discountReason), args.discountReasons || DEFAULT_DISCOUNT_REASONS) : "";
-    const listPrice = row && showPrices ? resolveListPrice(row as { price?: number; prices?: Record<string, number> }, listId || null) : null;
-    const ongoing = i.ongoing === true;
+    // «فتحت العصب», «حضّرت السنة»: started, not finished, even when the model left `ongoing` out.
+    const ongoing = i.ongoing === true || saidAsStarted(i.treatment) || saidAsStarted(ownNote);
+    const ask = toothAsk || priceAsk;
 
     // Work already on the file: finish it, never charge it a second time; teeth it does not
     // cover are new work of their own.
@@ -695,6 +737,7 @@ export function buildTreatmentDraft(args: {
         serviceName,
         serviceLabel: row ? label(row, args.isAr) : "",
         options: options.map((o) => ({ id: String(o.id ?? ""), name: text(o.name), label: label(o, args.isAr) })),
+        ask,
         tooth: segTooth,
         note,
         ongoing,
@@ -770,6 +813,10 @@ function draftQuestion(
   askerIsDentist: boolean,
   reasons: readonly string[],
 ): string {
+  // A tooth said without its jaw or side, or a price in words that is not one number: first,
+  // since the answer can also settle the treatment (the tooth decides front / premolar / molar).
+  const unclear = d.items.find((i) => i.ask);
+  if (unclear) return unclear.ask;
   const tied = d.items.find((i) => i.action === "new" && !i.serviceId && i.options.length > 0);
   if (tied) {
     const names = tied.options.slice(0, 3).map((o) => o.label || o.name);
