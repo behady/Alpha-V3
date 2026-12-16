@@ -54,8 +54,10 @@ import { buildSettlement } from "../src/lib/staffSettlementView";
 import { owedBefore, settledInPeriod, settleEarnings, unpaidBefore, type StaffSettlement } from "../src/lib/staffSettlement";
 import { commissionByStaff } from "../src/lib/staffCommission";
 import { rowInScope } from "../src/lib/branchAccess";
-import { buildTreatmentDraft, carriedOver, compactDraft, draftPatientAsked, draftRequestKey, draftBody, draftHead, draftSummaryText, isToothCode, looksLikeDraftSummary, matchTreatment, openDraftPromptLine, openNotesOf, pickDiscountReason, pickDraftPatient, readOpenDraft, remainingDraft, teethForSave, teethInText, toothTypeOf, treatmentKey, type SaidTreatment } from "../src/lib/sara/treatmentDraft";
+import { buildTreatmentDraft, carriedOver, compactDraft, draftPatientAsked, draftRequestKey, draftBody, draftHead, draftSummaryText, isToothCode, looksLikeDraftSummary, matchTreatment, openDraftPromptLine, openNotesOf, pickDiscountReason, pickDraftPatient, readOpenDraft, remainingDraft, teethForSave, teethInText, toothBox, toothTypeOf, treatmentKey, type SaidTreatment } from "../src/lib/sara/treatmentDraft";
 import { parsePriceLists } from "../src/lib/priceLists";
+import { readTeeth, toothQuestion, withoutTeeth } from "../src/lib/sara/toothWords";
+import { parseEgyptPrice } from "../src/lib/sara/egyptNumbers";
 
 let checks = 0;
 function ok(condition: unknown, message: string) {
@@ -1124,6 +1126,164 @@ ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.t
   eq(hidden.items[1].existing?.cost, 0, "…no stored cost either");
   const hiddenBody = draftBody(hidden, true);
   ok(["1200", "2000", "5000", "الحساب", "الإجمالي", "السعر"].every((w) => !hiddenBody.includes(w)), "…and the summary shows none (no price, no total, no account line)");
+}
+
+// --- 20. Egyptian dentist talk: teeth, prices and jargon as said (2026-12-16) -------------------------
+{
+  // Teeth the Egyptian way → FDI. Right and left are the patient's.
+  const teeth = (s: string) => readTeeth(s).teeth;
+  eq(teeth("6 تحت شمال"), ["36"], "«6 تحت شمال» is the lower-left first molar, 36");
+  eq(teeth("٦ تحت يمين"), ["46"], "Arabic digits: «٦ تحت يمين» is 46");
+  eq([teeth("LL6"), teeth("ur 3"), teeth("LR8"), teeth("UL 7")], [["36"], ["13"], ["48"], ["27"]], "Palmer codes in any case, with or without a space");
+  eq(teeth("الضرس الأول فوق يمين"), ["16"], "«الضرس الأول» is the first molar, not tooth 1");
+  eq(teeth("الضرس التاني تحت شمال"), ["37"], "«الضرس التاني» is the second molar");
+  eq(teeth("ضرس العقل اللي تحت يمين"), ["48"], "the lower-right wisdom tooth");
+  eq(teeth("الستات اللي تحت"), ["36", "46"], "«الستات اللي تحت» is both lower sixes");
+  eq(teeth("6 و7 تحت شمال"), ["36", "37"], "two numbers share one jaw and side");
+  eq(teeth("الناب اللي فوق شمال"), ["23"], "the upper-left canine");
+  eq(teeth("الرباعية فوق يمين"), ["12"], "«الرباعية» is the lateral incisor");
+  eq(teeth("القاطع الجانبي تحت شمال"), ["32"], "«قاطع جانبي» is the lateral too");
+  eq(teeth("الضاحك الأول فوق شمال"), ["24"], "«الضاحك الأول» is the first premolar");
+  eq(teeth("السنة التانية فوق يمين"), ["12"], "«السنة التانية» is tooth 2");
+  eq(teeth("سنة ستة تحت يمين"), ["46"], "a number said as a word");
+  eq([teeth("upper left six"), teeth("lower right 7"), teeth("both lower 6s")], [["26"], ["47"], ["36", "46"]], "English words, and '6s' for both");
+  eq([teeth("D فوق يمين"), teeth("URE"), teeth("سنة لبني 4 تحت شمال")], [["54"], ["55"], ["74"]], "milk teeth: a capital letter, a Palmer letter, or «لبني» with a number");
+  eq(teeth("ضروس العقل اللي تحت"), ["38", "48"], "both lower wisdom teeth");
+  eq(teeth("عاليمين تحت 7"), ["47"], "«عاليمين» (on the right) is read through its «ع»");
+  eq(teeth("6 فوق يمين و7 تحت شمال"), ["16", "37"], "two phrases in one sentence, each with its own place");
+  eq([teeth("36"), teeth("سنة ١٦ و17"), teeth("tooth 19 and 36")], [["36"], ["16", "17"], ["36"]], "FDI codes read exactly as before");
+  eq(teethInText("حشو كومبوزيت 6 تحت شمال"), ["36"], "teethInText reads the words too");
+
+  // Half a place is asked, never guessed.
+  eq(readTeeth("6 تحت").unclear, { phrase: "6 تحت", missing: "side" }, "«6 تحت»: the side is missing");
+  eq(readTeeth("6 شمال").unclear?.missing, "jaw", "«6 شمال»: the jaw is missing");
+  eq(readTeeth("الضرس اللي شمال").unclear?.missing, "which", "«الضرس اللي شمال»: which tooth at all");
+  eq(readTeeth("الستات").unclear?.missing, "jaw", "«الستات» alone: upper or lower");
+  eq(toothQuestion({ phrase: "6 تحت", missing: "side" }, true), "«6 تحت» يمين ولا شمال؟", "the one question, in Egyptian");
+
+  // Never a tooth.
+  ok([
+    "6", "عملتله 3 حشوات", "01012345678", "+20 10 1234 5678", "2026-12-16", "16/12/2026", "يوم 16 ديسمبر",
+    "follow up 6 months", "عملتله حشو تاني فوق", "طقم سفلي كامل", "الساعة 11",
+  ].every((s) => readTeeth(s).teeth.length === 0 && readTeeth(s).unclear === null), "a bare number, a count, a phone, a date, a time, «تاني» (again) and a lower denture are not teeth, and ask nothing");
+  eq(toothBox("upper arch"), "upper arch", "words that are no tooth stay a label");
+  eq(toothBox("6 تحت"), "6 تحت", "half a place stays as said while the summary asks");
+  eq([teethForSave("UL6"), teethForSave("6 تحت شمال")], [{ selectedTeeth: ["26"], tooth: "" }, { selectedTeeth: ["36"], tooth: "" }], "the save puts teeth said in words on the chart");
+  eq(teethForSave("6 تحت"), { selectedTeeth: [], tooth: "6 تحت" }, "…but not half a place");
+  eq(withoutTeeth("حشو كومبوزيت 6 تحت شمال"), "حشو كومبوزيت", "the place words are taken out before matching the treatment");
+
+  // Prices in words.
+  const price = (s: string, hint?: number) => parseEgyptPrice(s, hint);
+  eq(
+    ["ألفين", "ألف وخمسمية", "تلتلاف", "ميتين", "خمسمية", "ألفين ونص", "٢٠٠٠", "2k", "2.5k", "1,500"].map((s) => price(s)),
+    [2000, 1500, 3000, 200, 500, 2500, 2000, 2000, 2500, 1500],
+    "«ألفين», «ألف وخمسمية», «تلتلاف», «ميتين», «خمسمية», «ألفين ونص», Arabic digits, 2k, 2.5k, 1,500",
+  );
+  eq(
+    ["ب 1500 جنيه", "بألفين", "ألف ومية وخمسين", "ألف إلا ربع", "عشرين ألف", "3 آلاف", "تلات تلاف", "نص ألف", "مية ونص", "2 ونص ألف"].map((s) => price(s)),
+    [1500, 2000, 1150, 750, 20000, 3000, 3000, 500, 150, 2500],
+    "with «ب» and «جنيه», «إلا ربع», «آلاف», «نص ألف», and «2 ونص ألف»",
+  );
+  eq(price("حشو 16 ب ألفين"), 2000, "in a sentence: the number after «ب», not the tooth");
+  eq(price("2 ونص"), null, "«2 ونص» with nothing saying thousands: unclear");
+  eq(price("2 ونص", 3000), 2500, "…for a treatment listed at 3000 it is 2500");
+  eq(price("ب 16", 3000), null, "…but 16 thousand for a 3000 crown is not taken");
+  ok(["حشو كومبوزيت", "01012345678", "16/12/2026", "16", "عملتله حشو سنة 36"].every((s) => price(s) === null), "no price, a phone, a date, or a bare tooth number: no price");
+
+  // A realistic price list, Arabic and English names.
+  const lists = parsePriceLists({ lists: [{ id: "std", name: "Standard", isDefault: true }] });
+  const SVC = [
+    { id: "c1", name: "Composite Filling", nameAr: "حشو كومبوزيت", price: 600 },
+    { id: "a1", name: "Amalgam Filling", nameAr: "حشو أملغم", price: 400 },
+    { id: "s1", name: "Scaling & Polishing", nameAr: "تنظيف جير وتلميع", price: 500, pricingMode: "flat" },
+    { id: "d1", name: "Deep Scaling / Curettage", nameAr: "كيورتاج", price: 1200 },
+    { id: "r1", name: "Root Canal Anterior", nameAr: "حشو عصب أمامي", price: 1000 },
+    { id: "r2", name: "Root Canal Premolar", nameAr: "حشو عصب ضاحك", price: 1100 },
+    { id: "r3", name: "Root Canal Molar", nameAr: "حشو عصب ضرس", price: 1500 },
+    { id: "rt", name: "Root Canal Retreatment", nameAr: "إعادة حشو عصب", price: 2000 },
+    { id: "z1", name: "Zirconia Crown", nameAr: "طربوش زركونيا", price: 3000, pricingMode: "per_tooth" },
+    { id: "tc", name: "Temporary Crown", nameAr: "طربوش مؤقت", price: 300 },
+    { id: "ss", name: "Stainless Steel Crown", nameAr: "طربوش أطفال معدن", price: 800 },
+    { id: "mb", name: "Maryland Bridge", nameAr: "كوبري ماريلاند", price: 2500 },
+    { id: "im", name: "Dental Implant", nameAr: "زراعة سنة", price: 15000 },
+    { id: "ex", name: "Simple Extraction", nameAr: "خلع عادي", price: 300 },
+    { id: "sx", name: "Surgical Extraction", nameAr: "خلع جراحي", price: 1000 },
+    { id: "wx", name: "Wisdom Tooth Extraction", nameAr: "خلع ضرس عقل", price: 1200 },
+    { id: "wh", name: "Whitening", nameAr: "تبييض", price: 3000 },
+    { id: "pv", name: "Porcelain Veneer", nameAr: "فينير بورسلين", price: 4000 },
+    { id: "cv", name: "Composite Veneer", nameAr: "فينير كومبوزيت", price: 1500 },
+    { id: "pu", name: "Pulpotomy", nameAr: "بلبوتومي أطفال", price: 700 },
+    { id: "sm", name: "Space Maintainer", nameAr: "حافظ مسافة", price: 900 },
+    { id: "in", name: "Ceramic Inlay / Onlay", nameAr: "إنلاي سيراميك", price: 2500 },
+    { id: "ap", name: "Apicectomy", nameAr: "عملية أبيكتومي", price: 3000 },
+    { id: "gv", name: "Gingivectomy", nameAr: "قص لثة", price: 1500 },
+    { id: "fr", name: "Frenectomy", nameAr: "قص اللجام", price: 1500 },
+    { id: "ds", name: "Desensitizer", nameAr: "علاج حساسية", price: 300 },
+    { id: "po", name: "Fiber Post & Core", nameAr: "دعامة فايبر", price: 800 },
+    { id: "xr", name: "Periapical X-ray", nameAr: "أشعة صغيرة", price: 100 },
+    { id: "pn", name: "Panorama", nameAr: "أشعة بانوراما", price: 300 },
+    { id: "bg", name: "Bone Graft", nameAr: "ترقيع عظم", price: 4000 },
+    { id: "sl", name: "Sinus Lift", nameAr: "رفع الجيب", price: 8000 },
+  ];
+  const base = { patient: { id: "p7", name: "منى عادل", phone: "", fileId: "" }, services: SVC, lists, today: "2026-12-16", doctorId: "s-omar", doctorName: "Omar Khaled", isAr: true, draftId: "dEGY" };
+  const draftOf = (items: SaidTreatment[]) => {
+    const b = buildTreatmentDraft({ ...base, items });
+    if (!b.ok) throw new Error(b.error);
+    return b.draft;
+  };
+  const line = (treatment: string, extra: Partial<SaidTreatment> = {}) => draftOf([{ treatment, ...extra }]).items[0];
+  const id = (treatment: string, tooth?: string) => line(treatment, tooth ? { tooth } : {}).serviceId;
+
+  // English said in Arabic letters.
+  eq([id("سكيلنج"), id("سكيلنج وبوليشنج"), id("ديب سكيلنج"), id("كيورتاج")], ["s1", "s1", "d1", "d1"], "«سكيلنج» is the cleaning, «ديب سكيلنج» the curettage");
+  eq([id("فيلينج كومبوزيت"), id("كراون زركون"), id("تيمبوراري كراون")], ["c1", "z1", "tc"], "«فيلينج», «كراون», «تيمبوراري»");
+  eq([id("ار سي تي", "36"), id("آر سي تي", "11"), id("اندو", "14")], ["r3", "r1", "r2"], "«ار سي تي» and «اندو» are a root canal, the tooth picks the row");
+  eq([id("ريتريتمنت"), id("إمبلانت"), id("بليتشنج"), id("وايتننج")], ["rt", "im", "wh", "wh"], "«ريتريتمنت», «إمبلانت», «بليتشنج», «وايتننج»");
+  eq([id("فينيرز كومبوزيت"), id("كومبوزيت فينير"), id("بوست وكور")], ["cv", "cv", "po"], "«فينيرز», «كومبوزيت فينير», «بوست وكور»");
+  eq([id("اكس راي"), id("بانوراما"), id("سينس ليفت"), id("بون جرافت")], ["xr", "pn", "sl", "bg"], "«اكس راي», «بانوراما», «سينس ليفت», «بون جرافت»");
+  eq(id("إكستراكشن ضرس العقل"), "wx", "«إكستراكشن» of a wisdom tooth");
+  // Treatments the dictionary did not know.
+  eq([id("بلبوتومي"), id("ستانلس ستيل كراون"), id("كراون أطفال"), id("سبيس مينتينر")], ["pu", "ss", "ss", "sm"], "pulpotomy, the stainless-steel (children's) crown, the space maintainer");
+  eq([id("إنلاي"), id("أونلاي"), id("أبيكتومي"), id("جينجيفكتومي"), id("فرينيكتومي")], ["in", "in", "ap", "gv", "fr"], "inlay, onlay, apicectomy, gingivectomy, frenectomy");
+  eq([id("ماريلاند بريدج"), id("ديسنسيتايزر")], ["mb", "ds"], "the Maryland bridge and the desensitizer");
+  ok(line("فينير").serviceId === "" && line("فينير").options.length >= 2, "«فينير» alone could be porcelain or composite: asked, not guessed");
+
+  // Everyday verbs.
+  eq(treatmentKey("حشيتله كومبوزيت"), treatmentKey("حشو كومبوزيت"), "«حشيتله» is «حشو»");
+  eq([id("حشيتله كومبوزيت"), id("خلعتله ضرس العقل"), id("ركبتله طربوش زركون"), id("لبّسته زركون")], ["c1", "wx", "z1", "z1"], "«حشيتله», «خلعتله», «ركبتله طربوش», «لبّسته»");
+  eq([id("شيلتله العصب", "36"), id("عالجت العصب", "21"), id("نضفتله"), id("شلت الجير"), id("زرعتله")], ["r3", "r1", "s1", "s1", "im"], "«شيلتله العصب» is a root canal; «نضفتله», «شلت الجير», «زرعتله»");
+  const pulled = line("قلعتله الضرس");
+  ok(pulled.serviceId === "" && ["ex", "sx", "wx"].every((x) => pulled.options.some((o) => o.id === x)), "«قلعتله الضرس» is an extraction; which kind is asked");
+  ok(line("خلعتله", { tooth: "LR8" }).options.some((o) => o.id === "wx") && line("خلعتله", { tooth: "LR8" }).tooth === "48", "«خلعتله» on LR8: the extraction rows, tooth 48");
+
+  // Started, not finished.
+  const opened = line("فتحت العصب", { tooth: "LL6" });
+  eq([opened.serviceId, opened.tooth, opened.ongoing], ["r3", "36", true], "«فتحت العصب» on LL6: the molar root canal, still in progress");
+  const prepared = line("حضّرت السنة للطربوش الزركون", { tooth: "UR1" });
+  eq([prepared.serviceId, prepared.tooth, prepared.ongoing], ["z1", "11", true], "«حضّرت السنة للطربوش»: the crown, still in progress");
+  eq(line("شيلتله العصب", { tooth: "36" }).ongoing, false, "«شيلتله العصب» is not marked as only started");
+
+  // The draft: teeth as said, prices as said.
+  const placed = line("حشو كومبوزيت", { tooth: "6 تحت شمال" });
+  eq([placed.serviceId, placed.tooth, placed.price], ["c1", "36", 600], "a tooth said in words is converted for the summary");
+  const inside = line("حشو كومبوزيت 6 تحت شمال");
+  eq([inside.serviceId, inside.tooth], ["c1", "36"], "…also when left inside the treatment's words");
+  const half = draftOf([{ treatment: "حشو كومبوزيت", tooth: "6 تحت" }]);
+  eq([half.items[0].tooth, half.items[0].action, half.question], ["6 تحت", "new", "«6 تحت» يمين ولا شمال؟"], "half a place: kept as said, and ONE question");
+  const asked = draftOf([{ treatment: "حشو عصب", tooth: "الضرس اللي شمال" }]);
+  eq(asked.question, "«الضرس اللي شمال» أنهي سنة بالظبط؟", "the tooth is asked before the tied treatments it would settle");
+  const sixes = line("طربوش زركونيا", { tooth: "الستات اللي تحت" });
+  eq([sixes.tooth, sixes.units, sixes.total], ["36,46", 2, 6000], "both lower sixes: two teeth, charged per tooth");
+  const words = line("طربوش زركونيا", { tooth: "36", priceWords: "ألفين ونص" });
+  eq([words.price, words.priceSaid, words.listPrice], [2500, true, 3000], "«ألفين ونص» said: 2500 this visit, the list price beside it");
+  eq(line("طربوش زركونيا", { tooth: "36", priceWords: "2 ونص" }).price, 2500, "«2 ونص» for a 3000 crown is 2500");
+  const vague = draftOf([{ treatment: "حشو كومبوزيت", tooth: "36", priceWords: "2 ونص" }]);
+  ok(vague.items[0].price === 600 && !vague.items[0].priceSaid && vague.question === "«2 ونص» يعني كام بالظبط؟", "«2 ونص» for a 600 filling: the list price stays and the summary asks");
+  eq(line("طربوش زركونيا", { tooth: "36", price: 1800, priceWords: "ألفين" }).price, 1800, "a number the model passed stays as it is");
+  const free = line("تنظيف جير", { free: true, priceWords: "ببلاش" });
+  ok(free.free && free.ask === "", "free work: price words are not asked about");
+  const plain = draftOf([{ treatment: "حشو كومبوزيت", tooth: "36" }]);
+  ok(plain.items[0].ask === "" && plain.question === "", "nothing unclear: nothing asked");
 }
 
 console.log(`sara: ${checks} checks passed`);
