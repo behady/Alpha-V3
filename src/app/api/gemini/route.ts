@@ -61,7 +61,7 @@ import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paym
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
 import { staffOwedDigest } from "@/lib/sara/staffOwedAnswer";
 import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerStaffOwed, answerWhoOwes, findPatients, loadTreatmentDraftInputs } from "@/lib/sara/answers.server";
-import { buildTreatmentDraft, pickDraftPatient, type SaidTreatment } from "@/lib/sara/treatmentDraft";
+import { buildTreatmentDraft, carriedOver, draftHead, draftPatientAsked, looksLikeDraftSummary, openDraftPromptLine, pickDraftPatient, readOpenDraft, type SaidTreatment } from "@/lib/sara/treatmentDraft";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
@@ -663,6 +663,23 @@ export async function POST(req: Request) {
 `
       : "";
 
+    /**
+     * The work summary open in the widget (talk first, 2026-12-16), so a correction rebuilds THAT one
+     * instead of starting a second. Untrusted context only: the rebuild reads the clinic's own
+     * records, and the save path checks everything again.
+     */
+    const openDraft = isReception ? null : readOpenDraft(body?.openDraft);
+    const historyHasSummary =
+      Array.isArray(history) &&
+      history.some((m: any) => (m?.role === "assistant" || m?.role === "model") && looksLikeDraftSummary(String(m?.content ?? m?.parts?.[0]?.text ?? "")));
+    const workDraftLine = openDraft
+      ? `      - **${openDraftPromptLine(openDraft)}**
+`
+      : historyHasSummary
+        ? `      - **NO WORK SUMMARY IS OPEN**: the work summary earlier in this chat was already saved or cancelled. Do not call log_treatment for it again; only for new work they report now.
+`
+        : "";
+
     let formattedHistory: any[] = [];
     if (history && Array.isArray(history)) {
         // To save API costs in this SaaS, cap the history to the most recent 6 messages
@@ -845,7 +862,7 @@ export async function POST(req: Request) {
       {
         name: "log_treatment",
         description:
-          "PREPARES a record of treatment ALREADY DONE for one patient, e.g. «أحمد محمد عملتله حشو كومبوزيت سنة 16 وتنضيف» or 'for Mona: root canal on 36, first visit'. It shows the person a card with boxes filled from what they said; they check it and press Save themselves. It saves NOTHING. ALWAYS use this when someone reports work they did — never db_write on clinical_notes or ledger for it, and never look up prices first. Give the patient's name, phone or id as `patient` (no need to call find_patient first); when the name was written in one script, pass both spellings separated by | (e.g. 'أحمد محمد|Ahmed Mohamed'). One entry in `items` per treatment, in the person's words; you may add an English or Arabic spelling after | (e.g. 'حشو كومبوزيت|composite filling'). If several patients match, it returns them and you ask which one. When it succeeds the card is on screen: say in one short sentence to check it and press Save. Never say it was saved.",
+          "PREPARES a record of treatment ALREADY DONE for one patient, e.g. «أحمد محمد عملتله حشو كومبوزيت سنة 16 وتنضيف» or 'for Mona: root canal on 36, first visit'. It shows the person a short summary (each treatment, tooth, price, total) with Save (سجّل) and Edit (تعديل) buttons; they press Save themselves. It saves NOTHING. It works out the patient's price list, the front/premolar/molar row from the tooth number, and treatment already In progress or Planned on the file (finished, never charged again) by itself. ALWAYS use this when someone reports work they did — never db_write on clinical_notes or ledger for it, and never look up prices first. Give the patient's name, phone or id as `patient` (no need to call find_patient first); when the name was written in one script, pass both spellings separated by | (e.g. 'أحمد محمد|Ahmed Mohamed'). One entry in `items` per treatment, in the person's words; you may add an English or Arabic spelling after | (e.g. 'حشو كومبوزيت|composite filling'). To CORRECT the open summary («خلي الطربوش 2500», «26 مش 16», «شيل التنضيف»), call it again with the same patient and the COMPLETE corrected list. If several patients match, it returns them and you ask which one. When it succeeds the summary is on screen and the turn ends. Never say it was saved.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {
@@ -860,10 +877,15 @@ export async function POST(req: Request) {
                   tooth: { type: SchemaType.STRING, description: "The tooth number(s), e.g. '16' or '36,37', or words like 'upper arch'. Leave out when none was said." },
                   note: { type: SchemaType.STRING, description: "Anything else said about this treatment (materials, shade, 'first visit')." },
                   ongoing: { type: SchemaType.BOOLEAN, description: "true when it is not finished yet (a first visit of a root canal, a crown prepared but not fitted)." },
+                  price: { type: SchemaType.NUMBER, description: "The price for ONE unit (one tooth) when the person said one with the treatment («طربوش ب2000» → 2000). It is this visit's price only, never a price-list change: never ask which. Leave out when none was said." },
+                  discount_percent: { type: SchemaType.NUMBER, description: "A discount the person said, as a percentage («خصم 10%» → 10)." },
+                  discount_reason: { type: SchemaType.STRING, description: "Why the discount, if they said («قرايب», 'staff')." },
+                  free: { type: SchemaType.BOOLEAN, description: "true when there is no charge at all (a redo under warranty, «ببلاش», «مجاناً»)." },
                 },
                 required: ["treatment"],
               },
             },
+            dentist: { type: SchemaType.STRING, description: "The dentist who did the work, ONLY when it is not the person talking (an admin or receptionist logging for a dentist). Leave out otherwise." },
             date: { type: SchemaType.STRING, description: "YYYY-MM-DD, only when they said another day ('yesterday'). Leave out for today." },
             note: { type: SchemaType.STRING, description: "A note for the whole visit, if one was said." },
           },
@@ -1438,8 +1460,8 @@ ${replyLanguage}`;
       - **NEVER INVENT A MENU PATH**: when telling the user where something is, use only WHERE THINGS LIVE ON SCREEN above. If it is not listed, say you are not sure and offer to navigate or start a lesson instead.
       - **TRAINER & SUPPORT**: When the user reports that a number looks wrong ("the balance is wrong", "this doesn't add up", "the count is off"): (1) call 'audit_patient_records' for a patient figure or 'run_clinic_report' for a clinic-wide figure — NEVER recompute by hand; (2) explain what was found in plain, kind language, naming the exact records and dates; (3) say precisely how to fix each finding in the app; (4) if 'start_tutorial' is available and a lesson would stop the mistake recurring, offer it; (5) if the audit is clean, explain how that number is defined (see HOW THE MONEY SCREENS CALCULATE) and what they might have expected instead. Data-entry slips are normal — never blame.
       - **TEACHING**: When the user asks HOW to do something in the app ("how do I add a patient", "where do I record a payment"), call 'how_to' with the closest topic if that tool is available — its card carries the steps, the lesson video, the article and the on-screen walkthrough, and beats any written description. Call 'start_tutorial' instead only when they ask to be shown on the screen right now. Describe in words only when no topic matches or the tools are absent.
-${screenPatientLine}${clientCanLogTreatment && mayLogTreatment ? `      - **LOGGING WORK DONE**: when someone says what they did for a patient («عملتله حشو سنة 16», "did a root canal on 36 for Mona"), call 'log_treatment' once with the patient and every treatment they named. This REPLACES the ADD SERVICE workflow above: never db_write clinical_notes or ledger for work done. Call it straight away with what was said: never ask first for tooth numbers, materials or details — the card has boxes for them. Ask only for the patient, and only when no patient file is open and none was named. It only fills a card; tell them to check it and press Save (حفظ). Never say it is saved.
-` : ""}      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts and deductions → 'dentist_owed' alone (a dentist may ask about himself only). Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
+${screenPatientLine}${clientCanLogTreatment && mayLogTreatment ? `      - **LOGGING WORK DONE**: when someone says what they did for a patient («عملتله حشو سنة 16», "did a root canal on 36 for Mona"), call 'log_treatment' once with the patient and every treatment they named. This REPLACES the ADD SERVICE workflow above: never db_write clinical_notes or ledger for work done. Call it straight away with what was said: never ask first for tooth numbers, materials, the price list, the tooth type or the treatment plan — log_treatment works those out itself. A price said with a treatment is this visit's price: pass it as \`price\` and never ask whether to change the list. A patient they NAME beats the open file. When someone else did the work (an admin logging for a dentist), pass \`dentist\`. Ask ONE question only when truly unsure (which patient, when none is named and no file is open); the summary itself asks about tied treatments or the dentist. It only shows a summary with Save (سجّل) and Edit (تعديل); never say it is saved. Payments («ودفعت 500»), a lab order, undoing a save, a brand-new patient and insurance approvals are not done from here: say plainly to do those on the screen.
+${workDraftLine}` : ""}      - **WHICH TOOL FOR TEAM QUESTIONS**: a dentist's share for a period → 'dentist_shares' alone. What the clinic STILL OWES a dentist after payouts and deductions → 'dentist_owed' alone (a dentist may ask about himself only). Never work out "still owed" yourself. Who is working, who came late, absences, and salaries due → 'attendance_report' alone. How many of a treatment were done (implants, crowns, root canals) → 'run_report' with 'service' alone. One call answers each; do not confirm it with a second tool.
       - **BE BRIEF**: Keep your chat responses extremely short, direct, and concise. Do not write long paragraphs.
       - Always reply to the user naturally in their language (Arabic or English).${assistantModeInstruction}
 ${replyLanguage}`;
@@ -2473,11 +2495,14 @@ ${replyLanguage}`;
           } else if (call.name === "log_treatment") {
              /**
               * Prepares, never saves — the ticket card's rule. The draft rides back to the widget as
-              * editable boxes; only its Save button reaches /api/clinical/procedures, which prices
-              * the treatment and pays the commission from the clinic's own records.
+              * a summary (talk first, 2026-12-16); only its Save reaches /api/clinical/procedures,
+              * which prices the treatment and pays the commission from the clinic's own records.
               */
              const a = call.args as any;
-             const askedPatient = String(a.patient || a.patientId || "").trim() || screenPatientId;
+             // A correction may leave the patient out: the open summary's patient — unless another
+             // patient's file is open on screen, which then wins (the person moved on).
+             const askedPatient = draftPatientAsked(String(a.patient || a.patientId || ""), openDraft, screenPatientId);
+             const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
              const saidItems: SaidTreatment[] = (Array.isArray(a.items) ? a.items : [])
                 .filter((i: unknown) => i && typeof i === "object")
                 .map((i: any) => ({
@@ -2485,6 +2510,10 @@ ${replyLanguage}`;
                    ...(i.tooth !== undefined && i.tooth !== null ? { tooth: String(i.tooth) } : {}),
                    ...(i.note ? { note: String(i.note) } : {}),
                    ...(i.ongoing === true ? { ongoing: true } : {}),
+                   ...(Number.isFinite(num(i.price)) && num(i.price) >= 0 ? { price: num(i.price) } : {}),
+                   ...(Number.isFinite(num(i.discount_percent)) && num(i.discount_percent) > 0 ? { discountPercent: num(i.discount_percent) } : {}),
+                   ...(i.discount_reason ? { discountReason: String(i.discount_reason) } : {}),
+                   ...(i.free === true ? { free: true } : {}),
                 }));
              if (!clientCanLogTreatment || !mayLogTreatment) {
                 toolResult = { success: false, error: "This person cannot add treatments from here. Tell them so plainly." };
@@ -2495,6 +2524,11 @@ ${replyLanguage}`;
                    toolResult = { success: false, error: pick.error, ...(pick.candidates ? { severalMatch: pick.candidates.length, candidates: pick.candidates } : {}) };
                 } else {
                    const inputs = await loadTreatmentDraftInputs({ clinicId, patientId: pick.patient.id, uid: userId });
+                   // A correction of the same patient's summary that leaves the dentist or the day out
+                   // keeps them (the dentist is still looked up on the team).
+                   const kept = carriedOver(openDraft, pick.patient.id, { dentist: String(a.dentist || ""), date: typeof a.date === "string" ? a.date : "" });
+                   // A dentist logs his own work, as in his own editor: a name he gives is not taken.
+                   const dentistSaid = authz.role === "Dentist" ? "" : kept.dentist;
                    const built = buildTreatmentDraft({
                       patient: pick.patient,
                       services: inputs.services,
@@ -2503,24 +2537,30 @@ ${replyLanguage}`;
                       branchId: typeof body.branchId === "string" ? body.branchId : null,
                       items: saidItems,
                       note: typeof a.note === "string" ? a.note : "",
-                      date: typeof a.date === "string" ? a.date : "",
+                      date: kept.date,
                       today: ymdInTimeZone(clinicTimeZone()),
                       doctorId: inputs.doctorId,
                       doctorName: inputs.doctorName,
-                      // A dentist's chair shows no prices; anyone else only if their screens show money.
-                      showPrices: mayMoney && authz.role !== "Dentist",
+                      dentist: dentistSaid,
+                      dentists: inputs.dentists,
+                      notes: inputs.notes,
+                      plans: inputs.plans,
+                      discountReasons: inputs.discountReasons,
+                      // The same summary corrected keeps its id, so the widget replaces it in place.
+                      draftId: kept.draftId || `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+                      // A dentist sees treatment prices (owner 2026-12-15: "don't make the dentist
+                      // screen hide the price anymore"), and so does anyone whose screens show money.
+                      showPrices: mayMoney || authz.role === "Dentist",
                       isAr: answerLang === "ar",
                    });
                    if (!built.ok) {
                       toolResult = { success: false, error: built.error };
                    } else {
                       await finishTurn();
-                      const unsure = built.draft.items.some((i) => !i.serviceId);
+                      // One short line; the widget writes the summary under it from the draft itself,
+                      // so no price the person reads ever comes from the model.
                       return NextResponse.json({
-                         reply:
-                           answerLang === "ar"
-                             ? `جهزت شغل ${built.draft.patientName} في الكارت تحت. راجعه${unsure ? " واختار العلاج اللي مش واضح" : ""}، وبعدين دوس حفظ.`
-                             : `I've filled in ${built.draft.patientName}'s work on the card below. Check it${unsure ? ", pick the treatment where it asks" : ""}, then press Save.`,
+                         reply: draftHead(built.draft, built.draft.isAr),
                          treatmentDraft: built.draft,
                       });
                    }

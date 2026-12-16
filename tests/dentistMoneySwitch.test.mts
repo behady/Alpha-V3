@@ -70,7 +70,7 @@ function noneGuarded(src: string, marker: string, guard: string): boolean {
   ok(page.includes('if ((!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance"))'), "redirect guard: finance on moneyOk, insurance still on chair");
   ok(page.includes('${moneyOk ? "" : "hidden"}'), "overview money summary follows moneyOk");
   ok(!page.includes('${chair ? "hidden" : ""}'), "overview money summary no longer keyed on chair");
-  ok(page.includes("<PatientTimelineTab patientId={patient.id} hideMoney={!moneyOk} />"), "timeline hideMoney follows moneyOk");
+  ok(page.includes("<PatientTimelineTab patientId={patient.id} hideMoney={false} />"), "timeline treatment prices show to everyone (owner 2026-12-15)");
   ok(page.includes("<PatientLabTab patientId={id} patient={patient} hideMoney={!moneyOk} />"), "lab tab hideMoney follows moneyOk");
   ok(/<PatientFinance\s+patientId=\{id\}\s+readOnly=\{chair\}/.test(page), "chair mode passes readOnly");
   ok(!/\{!chair && (\(|field\()/.test(page), "header balances follow moneyOk, not !chair");

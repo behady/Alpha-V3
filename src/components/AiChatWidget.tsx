@@ -27,7 +27,9 @@ import { RECEPTIONIST_NAME } from "@/lib/receptionist";
 import AvatarFace from "@/components/appointments/AvatarFace";
 import AssistantMarkdown from "@/components/ai/AssistantMarkdown";
 import TreatmentDraftCard from "@/components/ai/TreatmentDraftCard";
-import type { TreatmentDraft } from "@/lib/sara/treatmentDraft";
+import TreatmentSummary from "@/components/ai/TreatmentSummary";
+import { compactDraft, draftSummaryText, remainingDraft, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
+import { historyToSend } from "@/lib/sara/turnOutcome";
 import { onSnapshot } from "firebase/firestore";
 
 /**
@@ -50,6 +52,10 @@ interface ChatMessage {
   image?: string;
   /** The assistant could not answer. Shown, but never sent back as history (and never charged). */
   noAnswer?: boolean;
+  /** Written by the app, not Sara ("✅ saved", "cancelled"): shown, never sent back as her words. */
+  appNote?: boolean;
+  /** Sent back as history instead of `content`: a work summary's whole text, not just its head. */
+  historyText?: string;
   /** The full tables behind a ready-made answer, for the "Open PDF" button. */
   pdf?: PrintableReport;
   /** A deeper search the server offered for this question (Owner/Admin only). */
@@ -144,8 +150,11 @@ export default function AiChatWidget() {
   const [pendingActions, setPendingActions] = useState<Record<AssistantMode, PendingAction | null>>({
     normal: null, trainer: null, support: null,
   });
-  /** "Log my work": a card of editable boxes Sara filled. Nothing is saved until its Save. */
-  const [treatmentDrafts, setTreatmentDrafts] = useState<Record<AssistantMode, { id: string; draft: TreatmentDraft } | null>>({
+  /**
+   * "Log my work": Sara's summary of the work, or (after تعديل) the card of editable boxes. One per
+   * conversation: a correction said in the chat replaces it. Nothing is saved until سجّل / حفظ.
+   */
+  const [treatmentDrafts, setTreatmentDrafts] = useState<Record<AssistantMode, { id: string; draft: TreatmentDraft; editing: boolean } | null>>({
     normal: null, trainer: null, support: null,
   });
   const [ticketDrafts, setTicketDrafts] = useState<Record<AssistantMode, TicketDraft | null>>({
@@ -158,6 +167,8 @@ export default function AiChatWidget() {
   const pendingAction = pendingActions[assistantMode];
   const ticketDraft = ticketDrafts[assistantMode];
   const treatmentDraft = treatmentDrafts[assistantMode];
+  /** The newest work-summary head line: the one the open summary box sits under. */
+  const lastSummaryHeadId = [...messages].reverse().find((m) => m.historyText)?.id ?? "";
   const isLoading = loadingMode !== null;
 
   const pushMessage = (mode: AssistantMode, msg: ChatMessage) =>
@@ -166,8 +177,18 @@ export default function AiChatWidget() {
     setPendingActions((prev) => ({ ...prev, [mode]: v }));
   const setDraftFor = (mode: AssistantMode, v: TicketDraft | null) =>
     setTicketDrafts((prev) => ({ ...prev, [mode]: v }));
-  const setTreatmentFor = (mode: AssistantMode, v: TreatmentDraft | null) =>
-    setTreatmentDrafts((prev) => ({ ...prev, [mode]: v ? { id: Date.now().toString(), draft: v } : null }));
+  const setTreatmentFor = (mode: AssistantMode, v: TreatmentDraft | null, editing = false) =>
+    setTreatmentDrafts((prev) => ({ ...prev, [mode]: v ? { id: Date.now().toString(), draft: v, editing } : null }));
+  /**
+   * A line saved: gone from the draft at once (the same id, so nothing on screen restarts). The open
+   * draft sent with the next message is this one, so a correction after a Save that stopped half
+   * way can never bring a saved line back and charge it again.
+   */
+  const dropSavedLine = (mode: AssistantMode, lineId: string) =>
+    setTreatmentDrafts((prev) => {
+      const cur = prev[mode];
+      return cur ? { ...prev, [mode]: { ...cur, draft: remainingDraft(cur.draft, new Set([lineId])) } } : prev;
+    });
 
   /**
    * An image staged in the composer, as a data-URL — an X-ray, a photo, a screenshot. Sent with
@@ -474,10 +495,11 @@ export default function AiChatWidget() {
     // The mode this message belongs to — the reply lands here even if the user switches hats
     // while it is in flight, and the history sent is this thread's, not whichever is on screen.
     const mode = assistantMode;
-    // A turn that got no answer is left out together with its question: sent back, the model
-    // reads its own failure as the way to reply and fails the next question the same way.
-    const kept = threads[mode].filter((m, i, all) => !m.noAnswer && !(m.role === "user" && all[i + 1]?.noAnswer));
-    const outgoingHistory = kept.map(m => ({ role: m.role, parts: [{ text: m.content }] }));
+    // A turn that got no answer is left out together with its question (sent back, the model
+    // reads its own failure as the way to reply), and so are the app's own notes.
+    const outgoingHistory = historyToSend(threads[mode]);
+    // The work summary still open, so "make the crown 2500" corrects it instead of starting another.
+    const openDraft = treatmentDrafts[mode] ? compactDraft(treatmentDrafts[mode]!.draft) : null;
 
     setInputMessage("");
     setPendingImage(null);
@@ -523,6 +545,7 @@ export default function AiChatWidget() {
           client: "web-widget",
           // The patient whose file is open, so "I did a crown" needs no name.
           ...(screenPatientId(pathname) ? { screenPatientId: screenPatientId(pathname) } : {}),
+          ...(openDraft ? { openDraft } : {}),
           // The person said yes to the deeper search card. The server checks the role itself.
           ...(opts?.deep ? { deepSearch: true } : {}),
           // Which hat the assistant wears this turn — normal chat, patient trainer, or support
@@ -542,6 +565,8 @@ export default function AiChatWidget() {
       }
 
       const data = await response.json();
+      const workDraft =
+        typeof data.treatmentDraft?.patientId === "string" && Array.isArray(data.treatmentDraft.items) ? (data.treatmentDraft as TreatmentDraft) : null;
 
       const assistantMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -550,6 +575,8 @@ export default function AiChatWidget() {
         content: data.reply || (isAr ? "معرفتش أطلع الإجابة دي دلوقتي." : "I couldn't work that out this time."),
         timestamp: new Date(),
         ...(data.noAnswer || !data.reply ? { noAnswer: true } : {}),
+        // The summary's bullets go back as her words, so the next turn knows what she proposed.
+        ...(workDraft ? { historyText: draftSummaryText(workDraft, workDraft.isAr) } : {}),
         ...(data.reportPdf?.title && Array.isArray(data.reportPdf.sections) ? { pdf: data.reportPdf as PrintableReport } : {}),
         ...(Number(data.deepSearchOffer?.credits) > 0 ? { deepOffer: { credits: Number(data.deepSearchOffer.credits), question: prompt } } : {}),
         ...(Array.isArray(data.remindOffer?.appointmentIds) && data.remindOffer.appointmentIds.length > 0 ? { remind: data.remindOffer as ReminderOffer } : {}),
@@ -603,10 +630,8 @@ export default function AiChatWidget() {
         setAttachScreenshot(data.ticketDraft.kind === "bug");
       }
 
-      // Work a dentist reported, as editable boxes. Nothing is saved until the card's Save.
-      if (typeof data.treatmentDraft?.patientId === "string" && Array.isArray(data.treatmentDraft.items)) {
-        setTreatmentFor(mode, data.treatmentDraft as TreatmentDraft);
-      }
+      // Work a dentist reported, as a summary with سجّل / تعديل. A correction replaces the open one.
+      if (workDraft) setTreatmentFor(mode, workDraft);
     } catch (err: any) {
       const errorMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -852,7 +877,11 @@ export default function AiChatWidget() {
               </div>
             )}
 
-            {messages.map((msg) => (
+            {messages.map((msg) => {
+              // A work summary's head line ("تمام، هسجّل لفاطمة:") belongs to the summary box under it.
+              // Once that summary is replaced, saved or cancelled, the bare line would dangle: hide it.
+              if (msg.historyText && !(treatmentDraft && msg.id === lastSummaryHeadId)) return null;
+              return (
               <div key={msg.id} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div className={`${msg.howTo ? "w-full" : "max-w-[85%]"} px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-sm ${
                   msg.role === "user"
@@ -954,7 +983,8 @@ export default function AiChatWidget() {
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
             {/* Prepared, not done: a delete, a booking, a move, a status change or a payment. */}
             {pendingAction && (
               <div className="flex justify-start">
@@ -1022,26 +1052,42 @@ export default function AiChatWidget() {
                 </div>
               </div>
             )}
-            {/* Work a dentist reported. The boxes are what gets saved; only Save writes anything. */}
-            {treatmentDraft && (
-              <div className="flex justify-start">
-                <TreatmentDraftCard
-                  key={treatmentDraft.id}
-                  draft={treatmentDraft.draft}
-                  isAr={isAr}
-                  onDone={(message) => {
-                    const mode = assistantMode;
-                    pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content: message, timestamp: new Date() });
-                    setTreatmentFor(mode, null);
-                  }}
-                  onCancel={() => {
-                    const mode = assistantMode;
-                    pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content: isAr ? "تم الإلغاء. ماتسجلش حاجة." : "Cancelled. Nothing was saved.", timestamp: new Date() });
-                    setTreatmentFor(mode, null);
-                  }}
-                />
-              </div>
-            )}
+            {/* Work a dentist reported: the summary, or the card after تعديل. Only سجّل / حفظ writes anything. */}
+            {treatmentDraft && (() => {
+              // The app's own lines: shown, never sent back as Sara's words (appNote).
+              const done = (message: string) => {
+                const mode = assistantMode;
+                pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content: message, timestamp: new Date(), appNote: true });
+                setTreatmentFor(mode, null);
+              };
+              const cancelled = () => done(isAr ? "تم الإلغاء. ماتسجلش حاجة." : "Cancelled. Nothing was saved.");
+              // The mode on screen when the save started: its lines leave that mode's draft.
+              const mode = assistantMode;
+              return (
+                <div className="flex justify-start">
+                  {treatmentDraft.editing ? (
+                    <TreatmentDraftCard
+                      key={treatmentDraft.id}
+                      draft={treatmentDraft.draft}
+                      isAr={isAr}
+                      onDone={done}
+                      onLineSaved={(lineId) => dropSavedLine(mode, lineId)}
+                      onCancel={cancelled}
+                    />
+                  ) : (
+                    <TreatmentSummary
+                      key={treatmentDraft.id}
+                      draft={treatmentDraft.draft}
+                      isAr={treatmentDraft.draft.isAr}
+                      onDone={done}
+                      onLineSaved={(lineId) => dropSavedLine(mode, lineId)}
+                      onEdit={(left) => setTreatmentFor(assistantMode, left, true)}
+                      onCancel={cancelled}
+                    />
+                  )}
+                </div>
+              );
+            })()}
             {loadingMode === assistantMode && (
               <div className="flex justify-start">
                 <div className="bg-surface border border-slate-200/60 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm">

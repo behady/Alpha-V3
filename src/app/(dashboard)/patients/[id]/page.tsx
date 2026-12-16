@@ -1965,7 +1965,8 @@ export default function PatientProfile() {
           {/* --- TIMELINE TAB --- */}
           {activeTab === "timeline" && (
              <div className="animate-in fade-in duration-300">
-                <PatientTimelineTab patientId={patient.id} hideMoney={!moneyOk} />
+                {/* Treatment prices show to a dentist too (owner 2026-12-15); only the balance and Money tab follow moneyOk. */}
+                <PatientTimelineTab patientId={patient.id} hideMoney={false} />
              </div>
           )}
           
