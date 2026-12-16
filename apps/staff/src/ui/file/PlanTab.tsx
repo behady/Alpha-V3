@@ -9,6 +9,7 @@ import type { JobTap, OptionCard, OptionPill, PlanTabView } from "~/logic/plan";
 
 import { Icon } from "../Icon";
 import { Press } from "../Press";
+import { Spark } from "../Motion";
 import { Tooth } from "../Tooth";
 import { Txt } from "../Txt";
 import { ToothBadge, cardShadow } from "./Bits";
@@ -31,6 +32,8 @@ export function PlanTab({
   onOption,
   onNewOption,
   onShow,
+  onSuggest,
+  aiBusy,
 }: {
   view: PlanTabView;
   /** The patient's next booking, when there is one. */
@@ -41,6 +44,9 @@ export function PlanTab({
   onOption: (card: OptionCard) => void;
   onNewOption: () => void;
   onShow: () => void;
+  /** "✦ Suggest with AI": the website's plan assistant, on the clinic's AI credits. */
+  onSuggest: () => void;
+  aiBusy: boolean;
 }) {
   const { lang } = useSession();
   const ar = lang === "ar";
@@ -170,10 +176,27 @@ export function PlanTab({
           </Press>
         );
       })}
+      {aiBusy ? (
+        <View accessibilityRole="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 16, backgroundColor: "#F5F3FF" }}>
+          <Spark />
+          <Txt weight="600" color="#5B21B6">
+            {ar ? "الذكاء الاصطناعي بيقرأ الشارت…" : "The AI is reading the chart…"}
+          </Txt>
+        </View>
+      ) : null}
       {canWrite ? (
-        <Press onPress={onNewOption} style={[dashed, { height: 52, borderRadius: 16 }]}>
-          <Txt weight="600">{ar ? "+ اختيار جديد" : "+ New option"}</Txt>
-        </Press>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Press onPress={onNewOption} style={[dashed, { flex: 1, height: 52, borderRadius: 16 }]}>
+            <Txt weight="600" numberOfLines={1}>
+              {ar ? "+ اختيار جديد" : "+ New option"}
+            </Txt>
+          </Press>
+          <Press onPress={onSuggest} disabled={aiBusy} accessibilityState={{ busy: aiBusy }} style={{ flex: 1, height: 52, borderRadius: 16, borderWidth: 1, borderColor: "#DDD6FE", backgroundColor: "#F5F3FF", alignItems: "center", justifyContent: "center", opacity: aiBusy ? 0.6 : 1 }}>
+            <Txt weight="600" color="#5B21B6" numberOfLines={1}>
+              {ar ? "✦ اقتراح بالذكاء الاصطناعي" : "✦ Suggest with AI"}
+            </Txt>
+          </Press>
+        </View>
       ) : null}
       {view.canShow ? (
         <Press onPress={onShow} style={{ height: 56, borderRadius: 16, backgroundColor: "#111318", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>

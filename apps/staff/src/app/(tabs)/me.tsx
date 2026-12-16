@@ -3,7 +3,7 @@
  * the settings card (phone alerts, language, clinic, sign out).
  */
 import type { CallReminder, NoteViewer } from "@/lib/callReminders";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,6 +15,7 @@ import { useClock } from "~/data/useClock";
 import { mayUseDentistApp } from "~/logic/access";
 import { alertRows, alertSummary, toggleGroup } from "~/logic/alerts";
 import { initialsOf } from "~/logic/card";
+import { motionView } from "~/logic/motion";
 import { alertsBlockedLine, type PushPermission } from "~/logic/push";
 import { roleLabel, t } from "~/logic/strings";
 import { ClockCard } from "~/ui/ClockCard";
@@ -30,7 +31,8 @@ import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
 export default function Me() {
-  const { session, lang, access, mutes, setMutes, setLanguage, chooseClinic, signOut } = useSession();
+  const { session, lang, access, mutes, setMutes, setLanguage, motion, chooseClinic, signOut } = useSession();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<"alerts" | "lang" | "clinic" | "out" | null>(null);
   const { today } = useClock();
@@ -145,6 +147,7 @@ export default function Me() {
           <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16 }, shadow.hairline]}>
             {row(ar ? "تنبيهات الموبايل" : "Phone alerts", alertSummary(muted, lang), () => setSheet("alerts"), true)}
             {row(ar ? "اللغة" : "Language", ar ? "العربية" : "English", () => setSheet("lang"), false)}
+            {row(ar ? "حركة الرسومات" : "Chart animations", motionView(motion, lang, "").countLine, () => router.push("/animations"), false)}
             {row(t("me.clinic", lang), session.clinicName, canSwitch ? () => setSheet("clinic") : null, false)}
             {row(t("me.signOut", lang), "", () => setSheet("out"), false, true)}
           </View>

@@ -1,7 +1,7 @@
 /** The prototype's small line icons, path for path. */
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 
-type Name = "flask" | "info" | "calendar" | "search" | "person" | "chevronDown" | "chevronRight" | "chevronLeft" | "noSignal" | "tick" | "pencil" | "bell" | "phone" | "pin" | "mapPin" | "clock" | "x" | "alert" | "plus" | "camera" | "xray";
+type Name = "mic" | "flask" | "info" | "calendar" | "search" | "person" | "chevronDown" | "chevronRight" | "chevronLeft" | "noSignal" | "tick" | "pencil" | "bell" | "phone" | "pin" | "mapPin" | "clock" | "x" | "alert" | "plus" | "camera" | "xray";
 
 /** Icons that are nothing but strokes: the prototype's own paths. */
 const STROKES: Partial<Record<Name, string[]>> = {
@@ -32,6 +32,11 @@ export function Icon({ name, size = 20, color = "#0F172A", width = 2 }: { name: 
         <>
           <Path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" {...common} />
           <Circle cx={12} cy={10} r={2.5} {...common} />
+        </>
+      ) : name === "mic" ? (
+        <>
+          <Rect x={9} y={3} width={6} height={12} rx={3} {...common} />
+          <Path d="M5 11a7 7 0 0 0 14 0M12 18v3" {...common} />
         </>
       ) : name === "camera" ? (
         <>

@@ -27,6 +27,7 @@ import { jobNotesOf, newRequestKey, newState, procView, saveBody, savedLine, sta
 import { t } from "~/logic/strings";
 import { fonts } from "~/theme";
 import { Icon } from "~/ui/Icon";
+import { SpeakButton } from "~/ui/SpeakButton";
 import { Press } from "~/ui/Press";
 import { AskCallSheet, NewNoteSheet, type NoteTarget } from "~/ui/NewNoteSheet";
 import { BridgeCard, LabCard } from "~/ui/proc/LabCard";
@@ -324,18 +325,23 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
           <Txt m size={20} weight="700">
             {t("proc.details", lang)}
           </Txt>
-          <TextInput
-            value={state.details}
-            onChangeText={(v) => set({ ...state, details: v })}
-            multiline
-            numberOfLines={4}
-            maxLength={4000}
-            placeholder={t("proc.detailsHint", lang)}
-            placeholderTextColor="#94A3B8"
-            accessibilityLabel={t("proc.detailsAria", lang)}
-            textAlignVertical="top"
-            style={[{ minHeight: 118, borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16, fontSize: 16, lineHeight: 23, color: "#0F172A", fontFamily: ar ? fonts.ar : fonts.body, textAlign: ar ? "right" : "left" }, noOutline]}
-          />
+          <View>
+            <TextInput
+              value={state.details}
+              onChangeText={(v) => set({ ...state, details: v })}
+              multiline
+              numberOfLines={4}
+              maxLength={4000}
+              placeholder={t("proc.detailsHint", lang)}
+              placeholderTextColor="#94A3B8"
+              accessibilityLabel={t("proc.detailsAria", lang)}
+              textAlignVertical="top"
+              style={[{ minHeight: 118, borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 14, paddingVertical: 12, paddingStart: 16, paddingEnd: 64, fontSize: 16, lineHeight: 23, color: "#0F172A", fontFamily: ar ? fonts.ar : fonts.body, textAlign: ar ? "right" : "left" }, noOutline]}
+            />
+            <View style={{ position: "absolute", end: 8, bottom: 12 }}>
+              <SpeakButton shape="round" value={state.details} onChange={(v) => set({ ...state, details: v })} max={4000} label={lang === "ar" ? "قول التفاصيل" : "Speak the details"} />
+            </View>
+          </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             {view.shotKinds.map((kind) => (
               <Press key={kind} onPress={() => addShot(kind)} style={{ flex: 1, height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>

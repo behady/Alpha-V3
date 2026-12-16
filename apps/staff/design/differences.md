@@ -185,6 +185,9 @@ A control that does nothing is worse than no control, so these are absent until 
 
 ## Arabic
 
+- **The Arabic typeface is Cairo, not the prototype's IBM Plex Sans Arabic** (owner, 2026-12-16: the
+  first one looked ugly). Cairo is the website's own Arabic face, so the phone and the website read
+  alike.
 - The wording is the prototype's standard Arabic ("اليوم", "غدًا").
 - "+2 more" reads "2 أخرى": a leading plus jumps to the wrong side of the number in right-to-left text.
 - The Arabic title line is taller than the Latin one (the Arabic typeface needs the room), so the

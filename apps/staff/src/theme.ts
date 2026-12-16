@@ -35,10 +35,11 @@ export const fonts = {
   body: "IBMPlexSans_400Regular",
   bodySemi: "IBMPlexSans_600SemiBold",
   bodyBold: "IBMPlexSans_700Bold",
-  ar: "IBMPlexSansArabic_400Regular",
-  arSemi: "IBMPlexSansArabic_600SemiBold",
-  arBold: "IBMPlexSansArabic_700Bold",
-  /** The notebook's handwriting (prototype: Caveat). It has no Arabic letters: Arabic falls back to Plex. */
+  // Arabic is Cairo, the website's own Arabic face (owner, 2026-12-16: the first one looked ugly).
+  ar: "Cairo_400Regular",
+  arSemi: "Cairo_600SemiBold",
+  arBold: "Cairo_700Bold",
+  /** The notebook's handwriting (prototype: Caveat). It has no Arabic letters: Arabic falls back to Cairo. */
   hand: "Caveat_500Medium",
   handBold: "Caveat_700Bold",
 } as const;

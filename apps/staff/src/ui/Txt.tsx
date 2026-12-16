@@ -31,7 +31,7 @@ function textOf(children: unknown): string {
   return "";
 }
 
-/** Montserrat has no Arabic letters, so Arabic text always takes IBM Plex Sans Arabic at the same weight. */
+/** Montserrat has no Arabic letters, so Arabic text always takes Cairo (the website's Arabic face) at the same weight. */
 export function fontFor(weight: Weight, m: boolean, arabic: boolean): string {
   if (arabic) return weight === "700" ? fonts.arBold : weight === "600" ? fonts.arSemi : fonts.ar;
   if (m) return weight === "600" ? fonts.headingSemi : fonts.heading;

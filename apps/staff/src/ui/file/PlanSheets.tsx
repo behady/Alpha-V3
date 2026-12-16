@@ -48,16 +48,23 @@ const Problem = ({ text }: { text: string }) =>
 
 export function OptionSheet({
   view,
-  busy,
+  busy: busyKey,
   error,
   onClose,
   onRename,
   onAddStep,
   onStart,
+  onCopy,
+  onSend,
+  onRemove,
 }: {
   view: OptionSheetView;
-  busy: boolean;
+  /** "" or what is being saved: an option id (agreeing), "copy", "send", "remove", "name". */
+  busy: string;
   error: string;
+  onCopy: () => void;
+  onSend: () => void;
+  onRemove: () => void;
   onClose: () => void;
   onRename: (name: string) => void;
   onAddStep: () => void;
@@ -68,6 +75,8 @@ export function OptionSheet({
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<string | null>(null);
   const rise = useRef(new Animated.Value(0)).current;
+  const busy = !!busyKey;
+  const agreeing = busy && !["copy", "send", "remove", "name"].includes(busyKey);
   useBack(onClose);
   useEffect(() => {
     sheetShown(true);
@@ -182,17 +191,38 @@ export function OptionSheet({
           ) : null}
         </ScrollView>
 
-        {view.canEdit ? (
-          <View style={{ backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", paddingTop: 12, paddingHorizontal: 16, paddingBottom: Math.max(24, 12 + insets.bottom), gap: 8 }}>
-            <Press onPress={onStart} disabled={busy || !view.visits.length} accessibilityState={{ busy }} style={{ height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, opacity: view.visits.length ? 1 : 0.4 }}>
-              {busy ? <Spinner size={20} color="#1A1206" /> : <Icon name="tick" size={20} color="#1A1206" width={2.6} />}
-              <Txt weight="700" color="#1A1206">
-                {view.startLabel}
+        <View style={{ backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", paddingTop: 12, paddingHorizontal: 16, paddingBottom: Math.max(24, 12 + insets.bottom), gap: 8 }}>
+          {view.canEdit ? (
+              <Press onPress={onStart} disabled={busy || !view.visits.length} accessibilityState={{ busy: agreeing }} style={{ height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, opacity: view.visits.length ? 1 : 0.4 }}>
+                {agreeing ? <Spinner size={20} color="#1A1206" /> : <Icon name="tick" size={20} color="#1A1206" width={2.6} />}
+                <Txt weight="700" color="#1A1206">
+                  {view.startLabel}
+                </Txt>
+              </Press>
+          ) : null}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Press onPress={onCopy} disabled={busy || !view.visits.length} accessibilityState={{ busy: busyKey === "copy" }} style={{ flex: 1, height: 52, borderRadius: 16, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", opacity: view.visits.length ? 1 : 0.45 }}>
+              {busyKey === "copy" ? <Spinner size={18} color="#0F172A" /> : null}
+              <Txt weight="600" numberOfLines={1}>
+                {ar ? "انسخه كاختيار جديد" : "Copy as new option"}
               </Txt>
             </Press>
-            <Problem text={error} />
+            <Press onPress={onSend} disabled={busy || !view.visits.length} accessibilityState={{ busy: busyKey === "send" }} style={{ flex: 1, height: 52, borderRadius: 16, backgroundColor: "#25D366", flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", opacity: view.visits.length ? 1 : 0.45 }}>
+              {busyKey === "send" ? <Spinner size={18} color="#FFFFFF" /> : null}
+              <Txt weight="600" color="#FFFFFF" numberOfLines={1}>
+                {ar ? "ابعته واتساب" : "Send on WhatsApp"}
+              </Txt>
+            </Press>
           </View>
-        ) : null}
+          {view.canEdit ? (
+            <Press onPress={onRemove} disabled={busy} accessibilityState={{ busy: busyKey === "remove" }} style={{ height: 44, alignItems: "center", justifyContent: "center" }}>
+              <Txt weight="600" color="#B91C1C">
+                {busyKey === "remove" ? (ar ? "جارٍ الحذف…" : "Removing…") : ar ? "احذف هذا الاختيار" : "Remove this option"}
+              </Txt>
+            </Press>
+          ) : null}
+          <Problem text={error} />
+        </View>
       </Animated.View>
     </View>
   );

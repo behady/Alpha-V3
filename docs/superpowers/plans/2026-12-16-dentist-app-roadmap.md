@@ -18,6 +18,9 @@ built, against the code as it stands that day.
    Pieces of a screen that belong to a later part are left out until that part, then added in the
    prototype's exact place. Motion (the moving scenes, chart animations) is drawn still first and moves
    in part 9, unless it is cheap to do at once.
+   **Arabic typeface: Cairo** (owner, 2026-12-16, on seeing the Arabic screens: "the Arabic font is
+   ugly"). It replaces IBM Plex Sans Arabic wherever this plan or the prototype names it; Cairo is
+   the website's own Arabic face.
 2. **"We will start with the Android app."** Android is built, tried and finished first. Every part ends
    with an APK built on this PC (JDK 17 + Android SDK are installed; no store account needed) that the
    owner installs on his Android phone. The iPhone build and both store releases are the last parts.

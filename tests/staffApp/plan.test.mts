@@ -8,6 +8,13 @@ import assert from "node:assert/strict";
 import { blankLine, blankOption, planWritePayload, hasUndefined, toPlanV2, type PlanLine, type PlanV2 } from "../../src/lib/plansV2";
 import {
   addLineFields,
+  addOptionsFields,
+  aiLines,
+  copyOptionFields,
+  newPlanWith,
+  removeOptionFields,
+  sentFields,
+  sheetOf,
   chooseFields,
   jobRequest,
   lastOptionId,
@@ -85,6 +92,13 @@ assert.deepEqual(
 assert.equal(tab.total, "16,500 EGP");
 assert.equal(tab.count, 4);
 assert.equal(tab.from, "Option A · Fix the lower left");
+// The progress ring: the agreed option's treatments, finished out of all (the website's own count).
+assert.deepEqual(tab.ring, { done: 0, all: 3, share: 0, pct: "0%", text: "0 of 3 done", sub: "Option A · 3 still to do" });
+assert.equal(planTabView({ ...input, plans: [compare] }).ring, null, "nothing agreed: no ring");
+const rctDone = [2, 3].map((v) => note(`n-rct${v}`, { planId: "pl-run", planOptionId: "opt-run", planLineId: "ln-rct", planVisit: v, status: "Completed", serviceName: "Root canal", tooth: "36", cost: 0 }));
+assert.deepEqual(planTabView({ ...input, notes: [...notes, ...rctDone] }).ring, { done: 1, all: 3, share: 1 / 3, pct: "33%", text: "1 of 3 done", sub: "Option A · 2 still to do" });
+assert.equal(planTabView({ ...input, lang: "ar" }).ring!.text, "0 من 3 خلص");
+assert.equal(planTabView({ ...input, lang: "ar" }).ring!.sub, "اختيار A · 3 لسه");
 
 // A visit booked for a job shows its day; booked for today it says so.
 const booked = planTabView({
@@ -222,6 +236,87 @@ assert.equal(hasUndefined(fresh), false);
 const freshPlan = toPlanV2(fresh);
 assert.deepEqual([freshPlan.planStatus, freshPlan.options.length, freshPlan.options[0].letter, freshPlan.options[0].lines.length, freshPlan.dentistId, freshPlan.title], ["draft", 1, "A", 1, "st-ali", "Treatment plan"]);
 assert.equal(fresh.planVersion, 2);
+
+// ── Part 9: copy an option, remove one, the AI's suggestions, sent to the patient ──────────
+const copied = toPlanV2(copyOptionFields(input, "pl-compare", "opt-b").fields);
+assert.deepEqual(copied.options.map((o) => [o.letter, o.name, o.lines.length]), [["A", "", 1], ["B", "Cheaper crown", 1], ["C", "", 1]]);
+const copyLine = copied.options[2].lines[0];
+assert.deepEqual([copyLine.serviceId, copyLine.teeth, copyLine.unitPrice, copyLine.visits], ["sv-pfm", [16], 3200, 2]);
+assert.notEqual(copyLine.id, "ln-m", "a copied treatment is its own treatment");
+assert.notEqual(copied.options[2].id, "opt-b");
+assert.equal(copied.chosenOptionId, "", "copying chooses nothing");
+// A cancelled treatment is not carried into the copy; the plan stays on the option the patient agreed.
+const copiedRun = toPlanV2(copyOptionFields(input, "pl-run", "opt-run").fields);
+assert.deepEqual(copiedRun.options[1].lines.map((l) => l.serviceId), ["sv-rct", "sv-fill", "sv-scale"]);
+assert.equal(copiedRun.chosenOptionId, "opt-run");
+assert.equal(copyOptionFields({ ...input, plans: [finished] }, "pl-fin", "opt-run").why, "This plan is Finished. Set it Active to work on it.");
+assert.equal(copyOptionFields(input, "pl-compare", "nope").why, "The plan changed meanwhile. Open it again.");
+
+const removed = toPlanV2(removeOptionFields(input, "pl-compare", "opt-a").fields);
+assert.deepEqual(removed.options.map((o) => [o.id, o.letter]), [["opt-b", "A"]], "the options left take the letters in order");
+assert.equal(removeOptionFields(input, "pl-run", "opt-run").why, "The patient agreed this option. It stays.");
+assert.equal(removeOptionFields({ ...input, lang: "ar" }, "pl-run", "opt-run").why, "المريض وافق على الاختيار ده. مش هيتشال.");
+const single = doc("pl-one", plan({ options: [crownA] }), 300);
+assert.equal(removeOptionFields({ ...input, plans: [single] }, "pl-one", "opt-a").why, "This is the plan's only option. Change it instead.");
+assert.equal(removeOptionFields({ ...input, plans: [finished] }, "pl-fin", "opt-run").why, "This plan is Finished. Set it Active to work on it.");
+assert.equal(removeOptionFields(input, "pl-compare", "nope").why, "The plan changed meanwhile. Open it again.");
+
+// The AI answers in visits of steps (the website's route, priced on the clinic's list). The phone
+// keeps each treatment once: a root canal the AI spread over two visits is one treatment of two visits.
+const catalog: Svc[] = [
+  svc,
+  { id: "sv-fill", name: "Composite filling", nameAr: "حشو كومبوزيت", price: 900, prices: null, mode: "per_tooth", visits: 1, waitDays: 0, durationMinutes: 30 },
+  { id: "sv-scale", name: "Scaling and polish", nameAr: "تنظيف", price: 600, prices: null, mode: "flat", visits: 1, waitDays: 0, durationMinutes: 30 },
+];
+const aiOption = {
+  title: "Save the tooth",
+  visits: [
+    { steps: [{ serviceId: "sv-rct", serviceName: "Root canal", teeth: "36", unitPrice: 2500 }, { serviceId: "sv-fill", serviceName: "Composite filling", teeth: "37, 38", unitPrice: 950 }] },
+    { steps: [{ serviceId: "sv-rct", serviceName: "Root canal", teeth: "36", unitPrice: 2500 }, { serviceId: "", serviceName: "Laser magic", teeth: "", unitPrice: 0 }] },
+    { steps: [{ serviceId: "sv-scale", serviceName: "Scaling and polish", teeth: "upper arch", unitPrice: 600 }, { serviceId: "sv-gone", serviceName: "Not on the list", teeth: "11", unitPrice: 100 }] },
+  ],
+};
+const ai = aiLines(aiOption, catalog);
+assert.equal(ai.skipped, 2, "a step that is not on the clinic's price list is left out, and counted");
+assert.deepEqual(
+  ai.lines.map((l) => [l.serviceId, l.teeth, l.unitPrice, l.visits, l.joinPrev, l.pricingMode]),
+  [
+    ["sv-rct", [36], 2500, 2, false, "per_tooth"],
+    ["sv-fill", [37, 38], 950, 1, true, "per_tooth"],
+    ["sv-scale", [], 600, 1, false, "flat"],
+  ],
+);
+assert.equal(ai.lines[0].waitDays, 7, "waits and minutes come from the price list, as for a treatment added by hand");
+assert.deepEqual(aiLines({ title: "x", visits: [] }, catalog), { lines: [], skipped: 0 });
+assert.deepEqual(aiLines({ title: "x", visits: [{ steps: [{ serviceId: "sv-rct", serviceName: "Root canal", teeth: "99, 6", unitPrice: -5 }] }] }, catalog).lines.map((l) => [l.teeth, l.unitPrice]), [[[], 0]]);
+
+// Onto the plan still being compared: the next letters, named as the AI named them.
+const withAi = toPlanV2(addOptionsFields(input, "pl-compare", [{ name: "Save the tooth", lines: ai.lines }, { name: "Empty", lines: [] }]).fields);
+assert.deepEqual(withAi.options.map((o) => [o.letter, o.name]), [["A", ""], ["B", "Cheaper crown"], ["C", "Save the tooth"]], "an option with no treatment is not added");
+assert.equal(addOptionsFields(input, "pl-compare", [{ name: "Empty", lines: [] }]).why, "The AI found nothing it could price from the clinic's list.");
+assert.equal(addOptionsFields({ ...input, plans: [finished] }, "pl-fin", [{ name: "x", lines: ai.lines }]).why, "This plan is Finished. Set it Active to work on it.");
+// No plan yet: a new Draft plan holding the AI's options.
+const freshAi = newPlanWith({ dentistId: "st-ali", dentistName: "Dr Ali Samir", options: [{ name: "Save the tooth", lines: ai.lines }, { name: "Other", lines: [ai.lines[2]] }], lang: "en" });
+assert.equal(hasUndefined(freshAi), false);
+assert.deepEqual(toPlanV2(freshAi).options.map((o) => [o.letter, o.name, o.lines.length]), [["A", "Save the tooth", 3], ["B", "Other", 1]]);
+assert.equal(toPlanV2(freshAi).planStatus, "draft");
+
+// Sending an option to the patient marks a Draft plan as shown, exactly as the website does; an agreed plan is left alone.
+assert.deepEqual(sentFields(input, "pl-compare"), { status: "presented" });
+assert.equal(sentFields(input, "pl-run"), null);
+assert.equal(sentFields(input, "nope"), null);
+
+// What the sheet for the patient lists: the option's treatments by visit, in the clinic's numbering.
+const sheet = sheetOf({ ...input, numbering: "palmer" }, "pl-compare", "opt-a", catalog);
+assert.ok(sheet);
+assert.deepEqual([sheet.letter, sheet.title, sheet.total], ["A", "Zirconia crown", 4500]);
+assert.deepEqual(sheet.visits.map((v) => v.rows.map((r) => [r.name, r.teeth, r.qty, r.unit])), [[["Zirconia crown", "UR6", 1, 4500]]]);
+const sheetAr = sheetOf({ ...input, lang: "ar" }, "pl-run", "opt-run", catalog);
+assert.ok(sheetAr);
+assert.deepEqual(sheetAr.visits.flatMap((v) => v.rows.map((r) => r.name)), ["حشو عصب", "حشو كومبوزيت", "تنظيف"], "names from the price list in the sheet's language; a cancelled treatment is not on it");
+assert.equal(sheetAr.total, 3900);
+assert.equal(sheetOf({ ...input, showMoney: false }, "pl-compare", "opt-a", catalog)?.total, 0, "a login that may not see money sends a sheet with no prices");
+assert.equal(sheetOf(input, "pl-compare", "nope", catalog), null);
 
 // ── Arabic, and the clinic's own tooth numbering ─────────────────────────────
 const ar = planTabView({ ...input, lang: "ar", numbering: "palmer" });

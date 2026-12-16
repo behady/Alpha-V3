@@ -16,6 +16,7 @@ import { fonts } from "~/theme";
 
 import { Press } from "./Press";
 import { Sheet } from "./Sheet";
+import { SpeakButton } from "./SpeakButton";
 import { Spinner } from "./Spinner";
 import { say } from "./Toast";
 import { Txt } from "./Txt";
@@ -92,15 +93,18 @@ function Form({ target, onClose }: { target: NoteTarget; onClose: () => void }) 
           {error}
         </Txt>
       ) : null}
-      <Press
-        onPress={() => send(target.line ? "edit" : "add")}
-        disabled={!!busy}
-        style={{ height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
-        {busy === "save" ? <Spinner size={20} color="#1A1206" /> : null}
-        <Txt weight="600" color="#1A1206" center>
-          {t(failed && !busy ? "today.tryAgain" : "note.save", lang)}
-        </Txt>
-      </Press>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <SpeakButton shape="square" value={text} onChange={setText} max={1000} disabled={!!busy} label={lang === "ar" ? "قول الملاحظة" : "Speak the note"} />
+        <Press
+          onPress={() => send(target.line ? "edit" : "add")}
+          disabled={!!busy}
+          style={{ flex: 1, height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+          {busy === "save" ? <Spinner size={20} color="#1A1206" /> : null}
+          <Txt weight="600" color="#1A1206" center>
+            {t(failed && !busy ? "today.tryAgain" : "note.save", lang)}
+          </Txt>
+        </Press>
+      </View>
       {target.line ? (
         <Press
           onPress={() => (sure ? send("delete") : setSure(true))}

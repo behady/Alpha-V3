@@ -1,10 +1,6 @@
+import { Cairo_400Regular, Cairo_600SemiBold, Cairo_700Bold } from "@expo-google-fonts/cairo";
 import { Caveat_500Medium, Caveat_700Bold } from "@expo-google-fonts/caveat";
 import { IBMPlexSans_400Regular, IBMPlexSans_600SemiBold, IBMPlexSans_700Bold } from "@expo-google-fonts/ibm-plex-sans";
-import {
-  IBMPlexSansArabic_400Regular,
-  IBMPlexSansArabic_600SemiBold,
-  IBMPlexSansArabic_700Bold,
-} from "@expo-google-fonts/ibm-plex-sans-arabic";
 import { Montserrat_600SemiBold, Montserrat_700Bold } from "@expo-google-fonts/montserrat";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
@@ -18,6 +14,7 @@ import { Gate } from "~/screens/Gate";
 import { PickClinic } from "~/screens/PickClinic";
 import { SignIn } from "~/screens/SignIn";
 import { colors } from "~/theme";
+import { MotionGate } from "~/ui/Motion";
 import { PushHost } from "~/ui/PushHost";
 import { ToastHost } from "~/ui/Toast";
 
@@ -56,9 +53,9 @@ export default function RootLayout() {
     IBMPlexSans_400Regular,
     IBMPlexSans_600SemiBold,
     IBMPlexSans_700Bold,
-    IBMPlexSansArabic_400Regular,
-    IBMPlexSansArabic_600SemiBold,
-    IBMPlexSansArabic_700Bold,
+    Cairo_400Regular,
+    Cairo_600SemiBold,
+    Cairo_700Bold,
     Caveat_500Medium,
     Caveat_700Bold,
   });
@@ -73,8 +70,10 @@ export default function RootLayout() {
 
   return (
     <SessionProvider>
-      <StatusBar style="dark" />
-      <Door />
+      <MotionGate>
+        <StatusBar style="dark" />
+        <Door />
+      </MotionGate>
     </SessionProvider>
   );
 }

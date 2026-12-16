@@ -17,6 +17,7 @@ import { fonts } from "~/theme";
 
 import { Icon } from "../Icon";
 import { Press } from "../Press";
+import { SpeakButton } from "../SpeakButton";
 import { say, sheetShown } from "../Toast";
 import { Txt } from "../Txt";
 
@@ -187,11 +188,14 @@ export function NotebookPage({ view, patientId, onClose }: { view: NotebookView;
               {error}
             </Txt>
           ) : null}
-          <Press onPress={save} disabled={!can} style={{ height: 56, borderRadius: 16, backgroundColor: "#FACC15", alignItems: "center", justifyContent: "center", opacity: can ? 1 : 0.45 }}>
-            <Txt weight="600" color="#1A1206">
-              {busy ? t("nb.saving", lang) : error ? t("nb.retry", lang) : view.save}
-            </Txt>
-          </Press>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <SpeakButton shape="square" border="#E7DFC9" value={draft} onChange={setDraft} max={NOTEBOOK_MAX_CHARS} disabled={busy} label={lang === "ar" ? "قول الملاحظة" : "Speak the note"} />
+            <Press onPress={save} disabled={!can} style={{ flex: 1, height: 56, borderRadius: 16, backgroundColor: "#FACC15", alignItems: "center", justifyContent: "center", opacity: can ? 1 : 0.45 }}>
+              <Txt weight="600" color="#1A1206">
+                {busy ? t("nb.saving", lang) : error ? t("nb.retry", lang) : view.save}
+              </Txt>
+            </Press>
+          </View>
         </View>
       </View>
     </KeyboardAvoidingView>

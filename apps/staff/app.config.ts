@@ -36,6 +36,8 @@ const config: ExpoConfig = {
     "expo-router",
     ["expo-splash-screen", { backgroundColor: "#F5F6F8", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
     "expo-localization",
+    // The speak button: Android's own speech service listens; nothing is recorded or kept.
+    ["expo-speech-recognition", { microphonePermission: "Alpha Dental listens only while you hold a note's speak button, to write what you say.", speechRecognitionPermission: "Alpha Dental turns what you say into a note's text.", androidSpeechServicePackages: ["com.google.android.googlequicksearchbox", "com.google.android.tts"] }],
     // Phone alerts: the small white icon in the status bar, and the channel for alerts the website sends without one.
     ["expo-notifications", { icon: "./assets/images/notification-icon.png", color: "#111318", defaultChannel: "alpha_general" }],
     "@react-native-google-signin/google-signin",

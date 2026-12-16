@@ -8,7 +8,8 @@
  * cured). The movements themselves arrive with the motion part; the drawing is complete without them.
  */
 
-export type Layer = { d: string; f: string; s: string; w: number; da: string; o: number; a: string; an: string; av: string; dur: string };
+/** `m`: the Moving-drawings switch a moving layer answers to ("tooth:rct"); absent on a layer that stands still. */
+export type Layer = { d: string; f: string; s: string; w: number; da: string; o: number; a: string; an: string; av: string; dur: string; m?: string };
 
 /** What a tooth shows: `t` the kind of work or finding, `k` how far it has got. */
 export type ToothKind = "gone" | "decay" | "implant" | "pontic" | "crown" | "abut" | "rct" | "fill" | "veneer" | "temp" | "post" | "ext";
@@ -51,7 +52,14 @@ const L = (d: string, o?: Partial<Layer>): Layer => {
   return x;
 };
 const BASE = (S: Shape) => L(S.M, { f: '#FFFFFF', s: INK, w: 3 });
+const MOVES: Partial<Record<ToothKind, string>> = { rct: 'tooth:rct', fill: 'tooth:fill', temp: 'tooth:temp', crown: 'tooth:crown', veneer: 'tooth:veneer', implant: 'tooth:implant' };
 export function toothLayers(rec: ToothRec | null, picked: boolean, S: Shape): Layer[] {
+  const out = stack(rec, picked, S);
+  const m = rec ? MOVES[rec.t] : undefined;
+  if (m) for (const l of out) if (l.a !== 'none') l.m = m;
+  return out;
+}
+function stack(rec: ToothRec | null, picked: boolean, S: Shape): Layer[] {
   const out: Layer[] = [];
   if (picked) out.push(L(P.SEL, { f: '#FEF3C7', s: '#FACC15', w: 5 }));
   const t = rec ? rec.t : null, k = rec ? rec.k : null;

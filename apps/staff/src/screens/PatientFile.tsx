@@ -7,7 +7,7 @@
 import { holdsPermission, seesPatientMoney } from "@/lib/permissions";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { Linking, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { callApi } from "~/data/api";
@@ -17,13 +17,39 @@ import { useClock } from "~/data/useClock";
 import { usePatientFile } from "~/data/usePatientFile";
 import { usePatientMoney } from "~/data/usePatientMoney";
 import { useLabCases } from "~/data/useLab";
-import { savePlan, usePlans } from "~/data/usePlans";
+import { askAiPlan, clinicCard, sendPlanSheet } from "~/data/planExtras";
+import { useCatalog } from "~/data/useCatalog";
+import { createPlan, savePlan, usePlans } from "~/data/usePlans";
 import { saveErrorText } from "~/logic/api";
 import { chartView, clinicalView, marksOf, selView, type ClinChip } from "~/logic/chart";
 import { chipsOf, factsOf, historyView, isBirthday, mediaFromDocs, nextVisit, noteFromDoc, tabsOf, type FileMedia, type FileTab, type HistChip } from "~/logic/file";
 import { moneyView } from "~/logic/money";
 import { notebookView } from "~/logic/notebook";
-import { chooseFields, jobRequest, optionSheet, planTabView, renameFields, showCards, startJob, type JobTap, type PlanInput, type PlanWrite } from "~/logic/plan";
+import { dayHeader } from "~/logic/format";
+import {
+  addOptionsFields,
+  aiLines,
+  chooseFields,
+  copyOptionFields,
+  jobRequest,
+  lastOptionId,
+  newPlanWith,
+  nothingPricedText,
+  optionSheet,
+  optionTarget,
+  planTabView,
+  removeOptionFields,
+  renameFields,
+  sentFields,
+  sheetOf,
+  showCards,
+  startJob,
+  type AiOptionIn,
+  type JobTap,
+  type PlanInput,
+  type PlanWrite,
+} from "~/logic/plan";
+import { planSheetHtml, sendResult } from "~/logic/planSheet";
 import { alertsOf } from "~/logic/patients";
 import { t } from "~/logic/strings";
 import { HistoryTab } from "~/ui/file/HistoryTab";
@@ -60,6 +86,8 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const [sending, setSending] = useState(false);
   const money = usePatientMoney(patientId, canMoney && tab === "money");
   const plans = usePlans(patientId);
+  const catalog = useCatalog();
+  const [aiBusy, setAiBusy] = useState(false);
   const mayLab = holdsPermission(role, permissions, "access.lab");
   const labCases = useLabCases(patientId, mayLab);
   const [follow, setFollow] = useState<NoteTarget | null>(null);
@@ -169,6 +197,78 @@ export function PatientFile({ patientId }: { patientId: string }) {
     if (noteId) openNote(noteId);
   };
   const opened = opt ? optionSheet(planInput, opt.planId, opt.optionId) : null;
+  const letterOf = (fields: Record<string, unknown> | null, optionId: string) => {
+    const all = fields && Array.isArray(fields.options) ? (fields.options as Array<{ id?: unknown; letter?: unknown }>) : [];
+    const hit = all.find((o) => o.id === optionId);
+    return hit && typeof hit.letter === "string" ? hit.letter : "";
+  };
+  /** "Copy as new option": the copy opens at once, to change what is different. */
+  const copyOption = async (planId: string, optionId: string) => {
+    const write = copyOptionFields(planInput, planId, optionId);
+    if (!(await writePlan("copy", planId, write)) || !write.fields) return;
+    const id = lastOptionId(write.fields);
+    setOpt({ planId, optionId: id });
+    const letter = letterOf(write.fields, id);
+    say(ar ? `اتنسخ كاختيار ${letter} — غيّر المختلف` : `Copied as option ${letter} — change what is different`);
+  };
+  const removeOption = async (planId: string, optionId: string) => {
+    if (!(await writePlan("remove", planId, removeOptionFields(planInput, planId, optionId)))) return;
+    setOpt(null);
+    say(ar ? "اتشال الاختيار" : "Option removed");
+  };
+  /** "Send on WhatsApp": the option as a PDF through the website's own route; a Draft plan then reads "shown". */
+  const sendOption = async (planId: string, optionId: string) => {
+    const data = sheetOf(planInput, planId, optionId, catalog ? catalog.services : []);
+    if (!data || !data.visits.length) return setPlanError(ar ? "ضيف علاج واحد على الأقل الأول." : "Add at least one treatment first.");
+    setPlanBusy("send");
+    setPlanError("");
+    const clinic = await clinicCard(session.clinicId, session.clinicName);
+    const html = planSheetHtml({ lang, clinic, dateLabel: dayHeader(today, lang), patientName: name, doctor: session.me.name, currency: clinic.currency, sheet: data });
+    const res = await sendPlanSheet({ clinicId: session.clinicId, patientId, html }).catch(() => null);
+    setPlanBusy("");
+    if (!res) return setPlanError(ar ? "الموبايل ما قدرش يعمل ملف الـ PDF." : "This phone could not make the PDF.");
+    if (!res.ok && (res.kind !== "refused" || res.reason)) return setPlanError(saveErrorText(res, lang));
+    const out = sendResult(res.data, lang);
+    if (out.kind === "failed") return setPlanError(out.text);
+    say(out.kind === "sent" ? (ar ? `اختيار ${data.letter} اتبعت للمريض على واتساب PDF` : `Option ${data.letter} sent to the patient on WhatsApp as a PDF`) : out.text);
+    if (out.kind === "open") void Linking.openURL(out.url).catch(() => say(ar ? "واتساب مش موجود على الموبايل ده." : "WhatsApp is not on this phone."));
+    const shown = sentFields(planInput, planId);
+    if (shown) void savePlan(session.clinicId, planId, shown).catch(() => {});
+  };
+  /** "✦ Suggest with AI": the website's plan assistant reads the chart; its options join the plan being compared. */
+  const suggest = async () => {
+    if (aiBusy || !catalog) return;
+    setAiBusy(true);
+    const res = await askAiPlan({ clinicId: session.clinicId, patientId, lang });
+    if (!res.ok) {
+      setAiBusy(false);
+      const why = res.kind === "refused" && !res.reason && typeof res.data.error === "string" ? res.data.error : saveErrorText(res, lang);
+      return say(why);
+    }
+    let skipped = 0;
+    const options = (Array.isArray(res.data.options) ? (res.data.options as AiOptionIn[]) : []).map((o) => {
+      const made = aiLines(o, catalog.services);
+      skipped += made.skipped;
+      return { name: typeof o.title === "string" ? o.title : "", lines: made.lines };
+    });
+    const count = options.filter((o) => o.lines.length).length;
+    const target = optionTarget(planInput);
+    let saved = false;
+    let why = "";
+    if (target) {
+      const write = addOptionsFields(planInput, target.planId, options);
+      why = write.why;
+      saved = !!write.fields && !!(await savePlan(session.clinicId, target.planId, write.fields).catch(() => null));
+    } else {
+      const fields = newPlanWith({ dentistId: session.me.staffId, dentistName: session.me.name, options, lang });
+      if (!fields) why = nothingPricedText(lang);
+      else saved = !!(await createPlan({ clinicId: session.clinicId, fields, patient: { id: patientId, name }, dentistName: session.me.name, uid: uid ?? "", catalog }).done.catch(() => null));
+    }
+    setAiBusy(false);
+    if (!saved) return say(why || (ar ? "لم يُحفظ. حاول مرة أخرى." : "Not saved. Try again."));
+    const left = skipped ? (ar ? ` · ${skipped} خطوة مش في قايمة الأسعار اتسابت` : ` · ${skipped} step${skipped > 1 ? "s" : ""} not on the price list left out`) : "";
+    say((ar ? `الذكاء الاصطناعي ضاف ${count} اختيار — راجعهم قبل ما تعرضهم` : `The AI added ${count} option${count > 1 ? "s" : ""} — check them before you show them`) + left);
+  };
   // A dentist who may not write treatments reads an option; he cannot change or start it.
   const sheet = opened ? { ...opened, canEdit: opened.canEdit && canWrite } : null;
 
@@ -273,6 +373,8 @@ export function PatientFile({ patientId }: { patientId: string }) {
                 setOpt({ planId: c.planId, optionId: c.optionId });
               }}
               onNewOption={() => router.push({ pathname: "/plan-step", params: { patientId, name } })}
+              onSuggest={() => void suggest()}
+              aiBusy={aiBusy}
               onShow={() => {
                 setPlanError("");
                 setPicked(null);
@@ -313,9 +415,12 @@ export function PatientFile({ patientId }: { patientId: string }) {
       {sheet ? (
         <OptionSheet
           view={sheet}
-          busy={!!planBusy}
+          busy={planBusy}
           error={planError}
           onClose={() => setOpt(null)}
+          onCopy={() => void copyOption(sheet.planId, sheet.optionId)}
+          onSend={() => void sendOption(sheet.planId, sheet.optionId)}
+          onRemove={() => void removeOption(sheet.planId, sheet.optionId)}
           onRename={(text) => void writePlan("name", sheet.planId, renameFields(planInput, sheet.planId, sheet.optionId, text))}
           onAddStep={() => router.push({ pathname: "/plan-step", params: { patientId, name, planId: sheet.planId, optionId: sheet.optionId } })}
           onStart={() =>

@@ -40,7 +40,52 @@ const routes: Record<string, Handler> = {
   "/api/clinical/procedures": (await import("../src/app/api/clinical/procedures/route")).POST,
   "/api/lab/cases": (await import("../src/app/api/lab/cases/route")).POST,
   "/api/notifications/raise": (await import("../src/app/api/notifications/raise/route")).POST,
+  // Stand-ins, NOT the real routes: the real ones call an AI model and WhatsApp, which a local check
+  // must never do. They answer in the real routes' shapes so the phone's own side can be checked.
+  "/api/ai/treatment-plan": standIn(() => ({
+    ok: true,
+    currency: "EGP",
+    priceListId: "",
+    questions: [],
+    options: [
+      {
+        title: "Save the tooth",
+        description: "",
+        total: 7500,
+        visits: [
+          { label: "Visit 1", daysFromPrevious: 0, durationMinutes: 60, steps: [{ serviceId: "sv-rct", serviceName: "Root canal", teeth: "36", quantity: 1, unitPrice: 2400, estimatedMinutes: 60, note: "", unmatched: false }] },
+          {
+            label: "Visit 2",
+            daysFromPrevious: 7,
+            durationMinutes: 60,
+            steps: [
+              { serviceId: "sv-rct", serviceName: "Root canal", teeth: "36", quantity: 1, unitPrice: 2400, estimatedMinutes: 30, note: "", unmatched: false },
+              { serviceId: "sv-crown", serviceName: "Zirconia crown", teeth: "36", quantity: 1, unitPrice: 4500, estimatedMinutes: 30, note: "", unmatched: false },
+              { serviceId: "", serviceName: "Fibre post", teeth: "36", quantity: 1, unitPrice: 0, estimatedMinutes: 20, note: "", unmatched: true },
+            ],
+          },
+        ],
+      },
+      { title: "Remove and replace", description: "", total: 12800, visits: [{ label: "Visit 1", daysFromPrevious: 0, durationMinutes: 45, steps: [{ serviceId: "sv-ext", serviceName: "Simple extraction", teeth: "36", quantity: 1, unitPrice: 800, estimatedMinutes: 30, note: "", unmatched: false }, { serviceId: "sv-implant", serviceName: "Implant placement", teeth: "36", quantity: 1, unitPrice: 12000, estimatedMinutes: 60, note: "", unmatched: false }] }] },
+    ],
+  })),
+  // Mona (pt-p1) is "sent"; anyone else answers as a clinic on manual sending does.
+  "/api/whatsapp/send-treatment-plan-pdf": standIn((body) => {
+    const pdf = Buffer.from(String(body.pdfBase64 || ""), "base64");
+    if (pdf.length < 32 || pdf.subarray(0, 5).toString() !== "%PDF-") return { status: 400, ok: false, error: "Not a PDF" };
+    return body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: "Your treatment plan from Alpha Dental Clinic.", asLink: true };
+  }),
 };
+
+/** A canned answer for a signed-in caller, in the real route's shape. */
+function standIn(answer: (body: Record<string, unknown>) => Record<string, unknown>): Handler {
+  return async (request) => {
+    if (!(request.headers.get("authorization") || "").startsWith("Bearer ")) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const { status, ...rest } = answer(body) as { status?: number };
+    return Response.json(rest, { status: status ?? 200 });
+  };
+}
 
 const PORT = Number(process.env.STAFF_APP_API_PORT || 3096);
 const STORAGE_PORT = 9196;

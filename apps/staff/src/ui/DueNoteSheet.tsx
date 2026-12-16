@@ -20,6 +20,7 @@ import { CalendarSheet } from "./CalendarSheet";
 import { Icon } from "./Icon";
 import { Press } from "./Press";
 import { Sheet } from "./Sheet";
+import { SpeakButton } from "./SpeakButton";
 import { Spinner } from "./Spinner";
 import { say } from "./Toast";
 import { Txt } from "./Txt";
@@ -111,22 +112,27 @@ function Inner({ note, me, today, onClose }: { note: CallReminder; me: NoteViewe
 
   const outline = { flex: 1, height: 56, borderRadius: 16, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 } as const;
   const sayBox = (hint: string) => (
-    <TextInput
-      value={said}
-      onChangeText={setSaid}
-      multiline
-      numberOfLines={3}
-      maxLength={500}
-      editable={!busy}
-      accessibilityLabel={t("due.said", lang)}
-      placeholder={hint}
-      placeholderTextColor="#94A3B8"
-      textAlignVertical="top"
-      style={[
-        { minHeight: 94, borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 16, paddingVertical: 12, paddingHorizontal: 16, fontSize: 16, lineHeight: 23, color: "#0F172A", fontFamily: ar ? fonts.ar : fonts.body, textAlign: ar ? "right" : "left" },
-        Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null,
-      ]}
-    />
+    <View>
+      <TextInput
+        value={said}
+        onChangeText={setSaid}
+        multiline
+        numberOfLines={3}
+        maxLength={500}
+        editable={!busy}
+        accessibilityLabel={t("due.said", lang)}
+        placeholder={hint}
+        placeholderTextColor="#94A3B8"
+        textAlignVertical="top"
+        style={[
+          { minHeight: 94, borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 16, paddingVertical: 12, paddingStart: 16, paddingEnd: 60, fontSize: 16, lineHeight: 23, color: "#0F172A", fontFamily: ar ? fonts.ar : fonts.body, textAlign: ar ? "right" : "left" },
+          Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null,
+        ]}
+      />
+      <View style={{ position: "absolute", end: 8, bottom: 10 }}>
+        <SpeakButton shape="round" icon={18} value={said} onChange={setSaid} max={500} disabled={!!busy} />
+      </View>
+    </View>
   );
   const problem = error ? (
     <Txt size={14} color="#B42318" accessibilityRole="alert">

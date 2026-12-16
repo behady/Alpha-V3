@@ -12,9 +12,9 @@
  *
  * Pure: no React, no Firebase.
  */
-import { optionSwitchBlocked, PLAN_JOB_WORDS, stepsFor, withTodaysBooking, type JobStep } from "@/components/patients/plan-v2/jobActions";
+import { optionHasCharged, optionSwitchBlocked, PLAN_JOB_WORDS, stepsFor, withTodaysBooking, type JobStep } from "@/components/patients/plan-v2/jobActions";
 import { bookedWords, liveBookings, planItemKey } from "@/lib/planBooking";
-import { lineStates, nextAction, type ClinicalNoteLite, type LineProgress } from "@/lib/planProgress";
+import { lineStates, nextAction, type ClinicalNoteLite, type LineProgress, planDoneCount } from "@/lib/planProgress";
 import {
   autoVisits,
   blankLine,
@@ -24,8 +24,12 @@ import {
   isActiveLine,
   isLiveLine,
   isPlanV2,
+  isToothNumber,
+  legacyCopy,
   lineChargeFigures,
   lineDefaults,
+  newLineId,
+  optionLetter,
   optionTotals,
   planWritePayload,
   spanWords,
@@ -120,7 +124,9 @@ export type JobTap = { kind: "note"; noteId: string } | { kind: "start"; planId:
 export type AgreedRow = { key: string; tooth: string; art: { layers: Layer[]; flip: string } | null; name: string; sub: string; price: string; tap: JobTap };
 export type OptionPill = "draft" | "chosen" | "declined" | "finished";
 export type OptionCard = { planId: string; optionId: string; letter: string; title: string; pill: OptionPill; pillText: string; teeth: CardTooth[]; total: string; meta: string };
-export type PlanTabView = { count: number; rows: AgreedRow[]; from: string; total: string; cards: OptionCard[]; cardsHint: string; canShow: boolean };
+/** The agreed plan's progress ring: treatments finished out of all, `share` 0–1 for the drawn arc. */
+export type PlanRing = { done: number; all: number; share: number; pct: string; text: string; sub: string };
+export type PlanTabView = { count: number; rows: AgreedRow[]; from: string; ring: PlanRing | null; total: string; cards: OptionCard[]; cardsHint: string; canShow: boolean };
 
 const PILL_TEXT: Record<OptionPill, { en: string; ar: string }> = {
   draft: { en: "Draft", ar: "مسودة" },
@@ -161,12 +167,21 @@ export function planTabView(input: PlanInput): PlanTabView {
   const held = new Set<string>();
   let sum = 0;
   const agreedPlans: Array<{ o: Opened; option: PlanOption }> = [];
+  let ringDone = 0;
+  let ringAll = 0;
+  let ringLetter = "";
+  let ringPlans = 0;
 
   for (const o of plans) {
     const states = lineStates(o.id, o.plan, notes);
     for (const p of states.values()) for (const id of p.noteIds) held.add(id);
     const option = chosenOf(o.plan);
     if (o.plan.planStatus !== "active" || !option) continue;
+    const counted = planDoneCount(o.id, o.plan, notes);
+    ringDone += counted.done;
+    ringAll += counted.total;
+    ringLetter = option.letter;
+    ringPlans += 1;
     let any = false;
     for (const line of option.lines) {
       if (!isActiveLine(line)) continue;
@@ -231,6 +246,19 @@ export function planTabView(input: PlanInput): PlanTabView {
     count: rows.length,
     rows,
     from: one ? `${ar ? "اختيار" : "Option"} ${one.option.letter} · ${optionTitle(one.option, lang)}` : "",
+    ring: ringAll
+      ? {
+          done: ringDone,
+          all: ringAll,
+          share: ringDone / ringAll,
+          pct: `${Math.round((ringDone / ringAll) * 100)}%`,
+          text: ar ? `${ringDone} من ${ringAll} خلص` : `${ringDone} of ${ringAll} done`,
+          sub:
+            ringDone === ringAll
+              ? ar ? "الخطة خلصت" : "Plan finished"
+              : (ringPlans === 1 ? `${ar ? "اختيار" : "Option"} ${ringLetter} · ` : "") + (ar ? `${ringAll - ringDone} لسه` : `${ringAll - ringDone} still to do`),
+        }
+      : null,
     total: input.showMoney && rows.length ? money(sum, true, lang) : "",
     cards,
     cardsHint: anyChosen ? (ar ? "المريض اختار" : "Patient has chosen") : cards.length > 1 ? (ar ? `${cards.length} للمقارنة` : `${cards.length} to compare`) : "",
@@ -427,6 +455,151 @@ export function lineFromForm(args: { service: Svc; teeth: string[]; price: numbe
     unitPrice: Math.max(0, Number(args.price) || 0),
     discount: { value: args.dmode === "pct" ? Math.min(100, value) : value, mode: args.dmode === "pct" ? "pct" : "amount" },
   });
+}
+
+// ── Part 9: copy, remove, the AI's suggestions, the sheet for the patient ────
+
+const fresh = (line: PlanLine): PlanLine => {
+  const { cancelled: _was, ...rest } = line;
+  return { ...rest, id: newLineId(), teeth: line.teeth.slice(), stepNames: line.stepNames.slice(), discount: { ...line.discount } };
+};
+
+/** "Copy as new option": the same treatments under the next letter, unnamed, for the dentist to change. */
+export function copyOptionFields(input: PlanInput, planId: string, optionId: string): PlanWrite {
+  const hit = find(input, planId, optionId);
+  if (!hit) return gone(input.lang);
+  const { o, option } = hit;
+  if (o.plan.planStatus === "finished") return refuse(say(PLAN_JOB_WORDS.finished, input.lang));
+  const copy = { ...blankOption(o.plan.options.length, ""), lines: option.lines.filter(isActiveLine).map(fresh) };
+  return payload(o, { ...o.plan, options: [...o.plan.options, copy] }, input.lang);
+}
+
+/** "Remove this option". Never the one the patient agreed, never the plan's last, never charged work. */
+export function removeOptionFields(input: PlanInput, planId: string, optionId: string): PlanWrite {
+  const hit = find(input, planId, optionId);
+  if (!hit) return gone(input.lang);
+  const { o } = hit;
+  const ar = input.lang === "ar";
+  if (o.plan.planStatus === "finished") return refuse(say(PLAN_JOB_WORDS.finished, input.lang));
+  if (o.plan.chosenOptionId === optionId) return refuse(ar ? "المريض وافق على الاختيار ده. مش هيتشال." : "The patient agreed this option. It stays.");
+  if (o.plan.options.length < 2) return refuse(ar ? "ده الاختيار الوحيد في الخطة. عدّله بدل ما تشيله." : "This is the plan's only option. Change it instead.");
+  if (optionHasCharged(o.plan, optionId, lineStates(o.id, o.plan, lite(input)))) return refuse(say(PLAN_JOB_WORDS.optionCharged, input.lang));
+  const options = o.plan.options.filter((x) => x.id !== optionId).map((x, i) => ({ ...x, letter: optionLetter(i) }));
+  return payload(o, { ...o.plan, options }, input.lang);
+}
+
+export type AiOptionIn = { title?: unknown; visits?: unknown };
+/**
+ * The AI's option (the website's `/api/ai/treatment-plan`: visits of steps, priced by the server on
+ * the clinic's list) as plan treatments. A treatment the AI spread over several visits is ONE
+ * treatment of that many visits; steps of one visit stay in one visit. A step that is not on the
+ * clinic's price list is left out and counted, never guessed.
+ */
+export function aiLines(option: AiOptionIn, services: Svc[]): { lines: PlanLine[]; skipped: number } {
+  const byId = new Map(services.map((s) => [s.id, s]));
+  const visits = Array.isArray(option.visits) ? option.visits : [];
+  type Made = { service: Svc; teeth: number[]; price: number; seen: number[]; joinStep: number };
+  const made: Made[] = [];
+  const at = new Map<string, Made>();
+  let skipped = 0;
+  visits.forEach((v, vi) => {
+    const steps = v && typeof v === "object" && Array.isArray((v as { steps?: unknown }).steps) ? ((v as { steps: unknown[] }).steps as Row[]) : [];
+    for (const st of steps) {
+      const service = byId.get(str(st && st.serviceId));
+      if (!service) {
+        skipped += 1;
+        continue;
+      }
+      const found = service.mode === "flat" ? [] : (str(st.teeth).match(/\d{2}/g) || []).map(Number).filter((n, i, all) => isToothNumber(n) && all.indexOf(n) === i);
+      const teeth = sortTeeth(found);
+      const key = `${service.id}|${teeth.join(",")}`;
+      const had = at.get(key);
+      if (had) {
+        if (!had.seen.includes(vi)) had.seen.push(vi);
+        continue;
+      }
+      const above = made[made.length - 1];
+      const one: Made = { service, teeth, price: Math.max(0, Number(st.unitPrice) || 0), seen: [vi], joinStep: above ? above.seen.indexOf(vi) : -1 };
+      at.set(key, one);
+      made.push(one);
+    }
+  });
+  const lines = made.map((m) => {
+    const line = lineFromForm({ service: m.service, teeth: m.teeth.map(String), price: m.price, discount: 0, dmode: "egp", payerId: "private" });
+    const n = m.seen.length;
+    return { ...line, visits: n, perVisit: Math.max(1, Math.ceil(m.teeth.length / n)), joinPrev: m.joinStep >= 0, joinStep: m.joinStep };
+  });
+  return { lines, skipped };
+}
+
+type NewOption = { name: string; lines: PlanLine[] };
+const nothingPriced = (lang: Lang) => (lang === "ar" ? "الذكاء الاصطناعي ما لقاش حاجة يسعّرها من قايمة العيادة." : "The AI found nothing it could price from the clinic's list.");
+
+/** Several new options at once on a plan (the next letters); an option with no treatment is not added. */
+export function addOptionsFields(input: PlanInput, planId: string, options: NewOption[]): PlanWrite {
+  const o = opened(input).find((x) => x.id === planId);
+  if (!o) return gone(input.lang);
+  if (o.plan.planStatus === "finished") return refuse(say(PLAN_JOB_WORDS.finished, input.lang));
+  const real = options.filter((x) => x.lines.some(isLiveLine));
+  if (!real.length) return refuse(nothingPriced(input.lang));
+  const start = o.plan.options.length;
+  return payload(o, { ...o.plan, options: [...o.plan.options, ...real.map((x, i) => ({ ...blankOption(start + i, x.name.trim().slice(0, 120)), lines: x.lines }))] }, input.lang);
+}
+
+/** A patient's first plan holding several options (the AI's): a Draft under this dentist. Empty: nothing to save. */
+export function newPlanWith(args: { dentistId: string; dentistName: string; options: NewOption[]; lang: Lang }): Record<string, unknown> | null {
+  const real = args.options.filter((x) => x.lines.some(isLiveLine));
+  if (!real.length) return null;
+  return planWritePayload({
+    planVersion: 2,
+    title: args.lang === "ar" ? "خطة علاج" : "Treatment plan",
+    planStatus: "draft",
+    options: real.map((x, i) => ({ ...blankOption(i, x.name.trim().slice(0, 120)), lines: x.lines })),
+    chosenOptionId: "",
+    dentistId: args.dentistId,
+    dentistName: args.dentistName,
+    planDiscount: { value: 0, mode: "pct" },
+  });
+}
+export const nothingPricedText = nothingPriced;
+
+/** After an option went to the patient: a Draft plan reads "shown", as the website marks it. Else nothing. */
+export function sentFields(input: PlanInput, planId: string): Record<string, unknown> | null {
+  const o = opened(input).find((x) => x.id === planId);
+  return o && o.plan.planStatus === "draft" && str(o.data.status) !== "presented" ? { status: "presented" } : null;
+}
+
+export type SheetRow = { name: string; teeth: string; qty: number; unit: number; note: string };
+export type SheetData = { letter: string; title: string; visits: Array<{ rows: SheetRow[] }>; total: number };
+/**
+ * What the patient's sheet lists for one option: each treatment once, in the visit where it starts
+ * (the website's own `legacyCopy`, which its PDF prints from), named from the price list in the
+ * sheet's language, teeth in the clinic's numbering. A login that may not see money gets no prices.
+ */
+export function sheetOf(input: PlanInput, planId: string, optionId: string, services: Svc[]): SheetData | null {
+  const hit = find(input, planId, optionId);
+  if (!hit) return null;
+  const { o, option } = hit;
+  const copy = legacyCopy(o.plan, o.data.status, optionId);
+  const byId = new Map(services.map((s) => [s.id, s]));
+  const ar = input.lang === "ar";
+  const rowOf = (st: { serviceId: string; serviceName: string; teeth: string; quantity: number; unitPrice: number; note: string }): SheetRow => {
+    const s = byId.get(st.serviceId);
+    const teeth = st.teeth.split(",").map((x) => Number(x.trim())).filter((n) => isToothNumber(n));
+    return {
+      name: (ar ? s?.nameAr || s?.name : s?.name) || st.serviceName,
+      teeth: teeth.map((n) => toothLabel(n, input.numbering)).join(ar ? "، " : ", "),
+      qty: Math.max(1, Number(st.quantity) || 1),
+      unit: input.showMoney ? Number(st.unitPrice) || 0 : 0,
+      note: st.note,
+    };
+  };
+  return {
+    letter: option.letter,
+    title: optionTitle(option, input.lang),
+    visits: copy.visits.map((v) => ({ rows: v.steps.map(rowOf) })).filter((v) => v.rows.length > 0),
+    total: input.showMoney ? copy.total : 0,
+  };
 }
 
 // ── Doing a job ──────────────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { clinicRolesOf, type ClinicAccess, type Row, type StaffMe } from "~/logic/access";
 import { langFor, type Lang } from "~/logic/format";
+import { readMotion, writeMotion, type MotionPrefs } from "~/logic/motion";
 import { sessionFor, type SavedSession, type Session } from "~/logic/session";
 
 import { auth, db } from "./firebase";
@@ -40,6 +41,9 @@ type Value = {
   /** Both save on the person's own profile, as the website's settings do; false when it did not go through. */
   setLanguage: (lang: Lang) => Promise<boolean>;
   setMutes: (next: string[]) => Promise<boolean>;
+  /** Moving drawings: what this person switched off, on every phone they sign in to (`animationsOff`). */
+  motion: MotionPrefs;
+  setMotion: (next: MotionPrefs) => Promise<boolean>;
   chooseClinic: (clinicId: string) => void;
   leaveClinic: () => void;
   signOut: () => Promise<void>;
@@ -237,9 +241,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback((next: Lang) => saveMine({ language: next }), [saveMine]);
   // Per clinic, merged: muting at one clinic leaves the other clinic's list alone.
   const setMutes = useCallback((next: string[]) => (clinicNow ? saveMine({ notificationMutes: { [clinicNow]: next } }) : Promise.resolve(false)), [saveMine, clinicNow]);
+  const offList = userDoc?.animationsOff;
+  const offKey = Array.isArray(offList) ? offList.filter((x) => typeof x === "string").join("|") : "";
+  const motion = useMemo(() => readMotion(offKey ? offKey.split("|") : []), [offKey]);
+  const setMotion = useCallback((next: MotionPrefs) => saveMine({ animationsOff: writeMotion(next) }), [saveMine]);
   const value = useMemo<Value>(
-    () => ({ session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, chooseClinic, leaveClinic, signOut }),
-    [session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, chooseClinic, leaveClinic, signOut]
+    () => ({ session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, chooseClinic, leaveClinic, signOut }),
+    [session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, chooseClinic, leaveClinic, signOut]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
