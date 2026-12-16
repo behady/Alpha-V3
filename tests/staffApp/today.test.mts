@@ -2,7 +2,7 @@
 // stage each booking is at, and a day that rolls over at midnight. The stages and their words are
 // the approved prototype's (design/prototype/Main.dc.html).
 import assert from "node:assert/strict";
-import { dayCacheKey, dayKeys, dayView, heroLabel, movedFrom, stageLabel, stageOf } from "../../apps/staff/src/logic/today";
+import { dayCacheKey, dayKeys, dayStatus, dayView, heroLabel, movedFrom, staleDayKeys, stageLabel, stageOf } from "../../apps/staff/src/logic/today";
 
 type Row = Record<string, unknown>;
 const me = { staffId: "s1", name: "Dr Mona", commissionPct: 0 };
@@ -114,4 +114,26 @@ assert.notEqual(dayCacheKey("u1", "c1", "2026-12-16"), dayCacheKey("u2", "c1", "
 assert.notEqual(dayCacheKey("u1", "c1", "2026-12-16"), dayCacheKey("u1", "c2", "2026-12-16"));
 assert.notEqual(dayCacheKey("u1", "c1", "2026-12-16"), dayCacheKey("u1", "c1", "2026-12-17"));
 assert.ok(dayCacheKey("u1", "c1", "2026-12-16").startsWith("day:"));
+// What the screen is given: the live list, else the saved one, else nothing — and whether to keep waiting.
+const liveRows = [{ id: "a" }], savedRows = [{ id: "b" }];
+assert.deepEqual(dayStatus({ live: liveRows, saved: savedRows, connected: true, failed: false }), { rows: liveRows, from: "live", loading: false });
+assert.deepEqual(dayStatus({ live: null, saved: savedRows, connected: false, failed: false }), { rows: savedRows, from: "saved", loading: false });
+// The saved copy has not been read yet: still loading, whatever the signal.
+assert.equal(dayStatus({ live: null, saved: undefined, connected: false, failed: false }).loading, true);
+// Nothing saved: wait while there may be signal, stop when the phone says there is none…
+assert.equal(dayStatus({ live: null, saved: null, connected: true, failed: false }).loading, true);
+assert.equal(dayStatus({ live: null, saved: null, connected: null, failed: false }).loading, true);
+assert.deepEqual(dayStatus({ live: null, saved: null, connected: false, failed: false }), { rows: [], from: "none", loading: false });
+// …and stop when the list was refused or broke: a grey loading screen for ever tells the dentist nothing.
+assert.deepEqual(dayStatus({ live: null, saved: null, connected: true, failed: true }), { rows: [], from: "none", loading: false });
+assert.equal(dayStatus({ live: null, saved: savedRows, connected: true, failed: true }).from, "saved");
+
+// Patient names do not stay on the phone for days: every saved list older than yesterday goes.
+assert.deepEqual(
+  staleDayKeys(["day:u1:c1:2026-12-16", "day:u1:c1:2026-12-15", "day:u1:c1:2026-12-14", "day:u2:c9:2026-11-30", "day:u1:c1:2026-12-17", "session:u1", "last:u1", "day:broken"], "2026-12-16"),
+  ["day:u1:c1:2026-12-14", "day:u2:c9:2026-11-30", "day:broken"]
+);
+// Over a month or a year end, "yesterday" is still kept.
+assert.deepEqual(staleDayKeys(["day:u:c:2026-12-31", "day:u:c:2026-12-30"], "2027-01-01"), ["day:u:c:2026-12-30"]);
+
 console.log("staff app today: ok");

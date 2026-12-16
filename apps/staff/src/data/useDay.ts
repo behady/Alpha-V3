@@ -10,15 +10,13 @@ import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
 
 import type { Row } from "~/logic/access";
-import { dayCacheKey } from "~/logic/today";
+import { dayCacheKey, dayStatus } from "~/logic/today";
 
 import { loadDay, saveDay } from "./dayCache";
 import { db } from "./firebase";
 import { useSession } from "./SessionProvider";
 
 export type Day = { rows: Row[]; from: "live" | "saved" | "none"; loading: boolean };
-
-const NO_ROWS: Row[] = [];
 
 export function useDay(ymd: string): Day {
   const { session } = useSession();
@@ -29,6 +27,7 @@ export function useDay(ymd: string): Day {
   const key = uid && clinicId ? dayCacheKey(uid, clinicId, ymd) : "";
   const [live, setLive] = useState<{ key: string; rows: Row[] } | null>(null);
   const [saved, setSaved] = useState<{ key: string; rows: Row[] | null } | null>(null);
+  const [failedKey, setFailedKey] = useState("");
 
   useEffect(() => {
     if (!key) return;
@@ -51,7 +50,9 @@ export function useDay(ymd: string): Day {
         }
       },
       () => {
-        // Refused or broken: the saved copy (if any) keeps showing; the session decides who may stay.
+        // Refused or broken: the saved copy (if any) keeps showing; with none, the screen stops
+        // waiting and says so. The session decides who may stay.
+        if (alive) setFailedKey(key);
       }
     );
     return () => {
@@ -60,11 +61,10 @@ export function useDay(ymd: string): Day {
     };
   }, [key, clinicId, ymd]);
 
-  const liveRows = live && live.key === key ? live.rows : null;
-  const savedRows = saved && saved.key === key ? saved.rows : undefined;
-  if (liveRows) return { rows: liveRows, from: "live", loading: false };
-  if (savedRows) return { rows: savedRows, from: "saved", loading: false };
-  // Nothing yet: still loading unless the phone knows it has no signal and nothing was saved.
-  const waiting = savedRows === undefined || net.isConnected !== false;
-  return { rows: NO_ROWS, from: "none", loading: waiting };
+  return dayStatus({
+    live: live && live.key === key ? live.rows : null,
+    saved: saved && saved.key === key ? saved.rows : undefined,
+    connected: net.isConnected,
+    failed: failedKey === key,
+  });
 }

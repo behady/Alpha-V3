@@ -40,7 +40,7 @@ export function TabBar({ state, navigateToTab }: BarProps) {
           </Txt>
         </View>
       ) : null}
-      <View style={{ height: 76 + insets.bottom, paddingBottom: insets.bottom, backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", flexDirection: "row" }}>
+      <View style={{ height: 77 + insets.bottom, paddingBottom: insets.bottom, backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", flexDirection: "row" }}>
         {state.routes.map((route, i) => {
           const tab = TABS[route.name];
           if (!tab) return null;

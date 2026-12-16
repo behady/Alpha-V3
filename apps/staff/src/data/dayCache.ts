@@ -2,11 +2,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { Row } from "~/logic/access";
+import { localYmd } from "~/logic/format";
 import { toPlain } from "~/logic/plain";
+import { staleDayKeys } from "~/logic/today";
 
 export async function saveDay(key: string, rows: Row[]): Promise<void> {
   try {
     await AsyncStorage.setItem(key, JSON.stringify(toPlain(rows)));
+    // Lists older than yesterday leave the phone.
+    const old = staleDayKeys(await AsyncStorage.getAllKeys(), localYmd(new Date()));
+    if (old.length) await AsyncStorage.multiRemove(old);
   } catch {
     // A full store costs the offline copy, never the live list.
   }

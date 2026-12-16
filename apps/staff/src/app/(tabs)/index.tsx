@@ -76,13 +76,14 @@ export default function Today() {
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: "#F5F6F8" }} stickyHeaderIndices={[0]} contentContainerStyle={{ paddingBottom: 8 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: "#F5F6F8" }} stickyHeaderIndices={[0]}>
       <View
         style={[
           { backgroundColor: "rgba(245,246,248,0.86)", paddingTop: top, paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
           Platform.OS === "web" ? ({ backdropFilter: "blur(16px)" } as object) : null,
         ]}>
-        <View style={{ gap: 2 }}>
+        {/* 44 tall like the prototype's row, whose height comes from its round buttons (pick a day: a later part). */}
+        <View style={{ gap: 2, minHeight: 44, justifyContent: "center" }}>
           <Txt m size={20} weight="700">
             {dayHeader(isToday ? today : tomorrow, lang)}
           </Txt>
@@ -104,7 +105,8 @@ export default function Today() {
         </View>
       </View>
 
-      <View style={{ padding: 16, gap: 12 }}>
+      {/* 15 at the bottom, not 16: the prototype's bottom bar overlaps its list by its 1 px top line. */}
+      <View style={{ padding: 16, paddingBottom: 15, gap: 12 }}>
         {view.hero ? <HeroCard row={view.hero} now={now} /> : null}
 
         {isToday && !view.hero && view.total > 0 ? (

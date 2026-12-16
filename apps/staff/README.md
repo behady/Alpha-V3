@@ -28,3 +28,18 @@ npx tsc --noEmit          # typecheck
 npx expo-doctor           # config health
 npx expo start --web      # the app in a browser (screen checks)
 ```
+
+## Looking at it with made-up data (no live clinic)
+
+```
+# 1. emulators (from the repo root; its own ports, the real rules file)
+firebase emulators:start --only auth,firestore --project demo-alpha --config firebase.staff-app.json
+# 2. made-up clinics and four logins; the one test password goes to a file OUTSIDE the repo
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9096 GCLOUD_PROJECT=demo-alpha \
+  STAFF_APP_CREDS_FILE=<path outside the repo> npx tsx scripts/staff-app-seed-emulator.mts
+# 3. the app in a browser, talking only to the emulators (from apps/staff)
+EXPO_PUBLIC_EMULATORS=1 EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-alpha EXPO_PUBLIC_FIREBASE_API_KEY=demo npx expo start --web
+```
+
+Clinic "Alpha Dental Clinic" in the seed is the very day the prototype draws, so a screen can be laid
+beside its prototype board. `design/differences.md` lists every place the app differs, and why.

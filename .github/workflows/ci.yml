@@ -235,6 +235,28 @@ jobs:
           done
           echo "all functions/*.js parse"
 
+  # The dentist phone app (apps/staff) is its own project with its own packages. This job proves it
+  # still typechecks and still bundles for Android, with no key file present: the repo is public and
+  # google-services.json and .env never live in it.
+  staff-app:
+    name: "Phone app: typecheck and bundle"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/staff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/staff/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Bundle for Android
+        run: npx expo export --platform android --output-dir dist-android
+
   rules:
     name: Firestore rules in the emulator
     runs-on: ubuntu-latest

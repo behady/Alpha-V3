@@ -62,14 +62,16 @@ const LONG_NOTE = 70;
 
 export function noteView(row: Row, open: boolean, now: number, lang: Lang): NoteView {
   const all = linesOf(row).slice().reverse(); // newest first
+  // Folded: the newest line a person wrote; a line the system wrote leads only when it is all there is.
+  const headline = all.find((l) => l.kind !== "system" && l.role !== SYSTEM_ROLE) ?? all[0];
   const canExpand = all.length > 1 || (all.length === 1 && all[0].text.length > LONG_NOTE);
-  const more = all.length > 1 ? (lang === "ar" ? `+${all.length - 1} أخرى` : `+${all.length - 1} more`) : lang === "ar" ? "المزيد" : "More";
+  const more = all.length > 1 ? (lang === "ar" ? `${all.length - 1} أخرى` : `+${all.length - 1} more`) : lang === "ar" ? "المزيد" : "More";
   return {
     empty: all.length === 0,
     canExpand,
     clamp: !open,
     moreLabel: open ? (lang === "ar" ? "أقل" : "Less") : more,
-    shown: (open ? all : all.slice(0, 1)).map((line) => {
+    shown: (open ? all : (headline ? [headline] : [])).map((line) => {
       const parts = [signedBy(line, lang), noteAt(line.at, now, lang)].filter(Boolean);
       return { id: line.id, text: line.text, sub: parts.length ? `— ${parts.join(" · ")}` : "" };
     }),

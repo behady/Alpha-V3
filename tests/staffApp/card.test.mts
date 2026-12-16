@@ -45,7 +45,8 @@ const open = noteView(two, true, now, "en");
 assert.equal(open.moreLabel, "Less");
 assert.equal(open.clamp, false);
 assert.deepEqual(open.shown.map((l) => l.sub), ["— Mona (desk) · today 9:10 AM", "— Dr Ali · 2 Dec"]);
-assert.equal(noteView(two, false, now, "ar").moreLabel, "+1 أخرى");
+// Arabic has no "+": inside right-to-left text a leading plus jumps to the wrong side of the number ("2+").
+assert.equal(noteView(two, false, now, "ar").moreLabel, "1 أخرى");
 assert.equal(noteView(two, false, now, "ar").shown[0].sub, "— Mona (الاستقبال) · اليوم 9:10 ص");
 
 const short = noteView({ noteLines: [line("a", "Short.", "Dr Ali", "Dentist", at(2026, 12, 2))] }, false, now, "en");
@@ -77,4 +78,11 @@ assert.equal(initialsOf("Dr Ali Samir"), "AS");
 assert.equal(initialsOf("Dr. Mona"), "M");
 assert.equal(initialsOf("د. منى عادل"), "مع");
 assert.equal(initialsOf(""), "");
+// Folded, the dentist sees what a PERSON last wrote: a newer line the system wrote (a moved booking)
+// must not push it out of sight. Opened, everything is there, newest first.
+const mixed = { noteLines: [line("p", "Allergic to penicillin.", "Dr Ali", "Dentist", at(2026, 12, 2)), line("s", "Moved by the desk.", "System", "system", at(2026, 12, 6), "system")] };
+assert.equal(noteView(mixed, false, now, "en").shown[0].id, "p");
+assert.equal(noteView(mixed, false, now, "en").moreLabel, "+1 more");
+assert.deepEqual(noteView(mixed, true, now, "en").shown.map((x) => x.id), ["s", "p"]);
+
 console.log("staff app card: ok");

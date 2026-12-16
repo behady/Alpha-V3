@@ -181,7 +181,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setLastClinic(uid, inClinic);
       setSavedSession(uid, { clinicId: inClinic, clinicName: inName, me: JSON.parse(inMe) as StaffMe, canSwitch: inSwitch });
     } else if (session.phase === "gate" && session.gate.kind !== "pick") {
-      setSavedSession(uid, null);
+      // No longer a dentist here: the saved way in AND the saved patient lists leave the phone.
+      clearSavedData();
     }
     // `session` is read only for the gate kind, which changes with the values listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -153,3 +153,29 @@ export function dayKeys(now: Date): { today: string; tomorrow: string } {
 export function dayCacheKey(uid: string, clinicId: string, ymd: string): string {
   return `day:${uid}:${clinicId}:${ymd}`;
 }
+
+/**
+ * What the Today screen is given: the live list, else the phone's saved copy, else nothing — and
+ * whether it is still worth waiting. `saved` is undefined until the saved copy has been read.
+ */
+export function dayStatus(input: { live: Row[] | null; saved: Row[] | null | undefined; connected: boolean | null; failed: boolean }): { rows: Row[]; from: "live" | "saved" | "none"; loading: boolean } {
+  if (input.live) return { rows: input.live, from: "live", loading: false };
+  if (input.saved) return { rows: input.saved, from: "saved", loading: false };
+  // Nothing to show: keep waiting unless the phone has no signal, or the list was refused or broke.
+  const loading = input.saved === undefined || (input.connected !== false && !input.failed);
+  return { rows: [], from: "none", loading };
+}
+
+/**
+ * Saved day lists to delete: everything older than yesterday (and any key that is not a day key at
+ * all). Patient names must not sit on a phone for days.
+ */
+export function staleDayKeys(keys: readonly string[], today: string): string[] {
+  const [y, m, d] = today.split("-").map(Number);
+  const yesterday = localYmd(new Date(y, m - 1, d - 1, 12));
+  return keys.filter((k) => {
+    if (!k.startsWith("day:")) return false;
+    const ymd = k.slice(k.lastIndexOf(":") + 1);
+    return !/^\d{4}-\d{2}-\d{2}$/.test(ymd) || ymd < yesterday;
+  });
+}
