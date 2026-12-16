@@ -43,6 +43,8 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit -p tsconfig.json
+      - name: "Phone app: shared website files stay pure"
+        run: npm run --silent test:staff-shared
       - name: Permissions catalogue + rules drift checks
         run: npm run --silent test:permissions
       - name: WhatsApp line watchdog

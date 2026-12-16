@@ -93,6 +93,8 @@
     "test:sara-haiku": "npx tsx tests/saraHaiku.test.mts",
     "test:sara-booking": "npx tsx tests/saraBooking.test.mts",
     "test:dentist": "npx tsx tests/dentistHome.test.mts",
+    "_comment_test_staff_shared": "The phone app (apps/staff) imports a few src/lib files directly. This walks everything those files reach and fails if any of it stops being pure TypeScript (a firebase/next/react import, window, process.env), and holds the app to importing the website only through that list.",
+    "test:staff-shared": "npx tsx tests/staffApp/sharedLibs.test.mts",
     "test:dentist-visit": "npx tsx tests/dentistVisit.test.mts",
     "test:dentist-report": "npx tsx tests/dentistReport.test.mts",
     "test:dentist-of": "npx tsx tests/dentistOf.test.mts",

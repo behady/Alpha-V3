@@ -1,0 +1,9 @@
+[
+  "src/lib/appointmentTime.ts",
+  "src/lib/dentistHome.ts",
+  "src/lib/noteLines.ts",
+  "src/lib/movedFrom.ts",
+  "src/lib/staffRoles.ts",
+  "src/lib/permissions.ts",
+  "src/lib/toothNumbering.ts"
+]
