@@ -1,0 +1,51 @@
+/**
+ * The look, as numbers. Every value is copied from the approved prototype
+ * (design/prototype/*.dc.html) and matches the website's tokens in src/app/globals.css.
+ * Yellow is a FILL (the one main button, the logo mark), never a text colour.
+ */
+export const colors = {
+  page: "#F5F6F8",
+  card: "#FFFFFF",
+  ink: "#0F172A",
+  slab: "#111318",
+  body: "#475569",
+  muted: "#64748B",
+  faint: "#94A3B8",
+  line: "#E2E8F0",
+  lineStrong: "#CBD5E1",
+  chip: "#F1F5F9",
+  accent: "#FACC15",
+  onAccent: "#1A1206",
+  accentInk: "#7A5C00",
+  accentTint: "#FEF9E6",
+  accentChip: "#FEF3C7",
+  danger: "#C51F1F",
+  dangerText: "#B91C1C",
+  dangerLine: "#FCA5A5",
+  dangerTint: "#FEF2F2",
+  success: "#166534",
+  info: "#1D4FD8",
+  infoTint: "#EFF6FF",
+} as const;
+
+/** Loaded in src/app/_layout.tsx. The prototype uses 400 and 600 for text, 600 and 700 for headings. */
+export const fonts = {
+  heading: "Montserrat_700Bold",
+  headingSemi: "Montserrat_600SemiBold",
+  body: "IBMPlexSans_400Regular",
+  bodySemi: "IBMPlexSans_600SemiBold",
+  bodyBold: "IBMPlexSans_700Bold",
+  ar: "IBMPlexSansArabic_400Regular",
+  arSemi: "IBMPlexSansArabic_600SemiBold",
+  arBold: "IBMPlexSansArabic_700Bold",
+} as const;
+
+export const space = [0, 4, 8, 12, 16, 20, 24, 32] as const;
+export const radius = { field: 16, button: 16, card: 20, hero: 24, chip: 999 } as const;
+
+/** The prototype's soft shadows (rgba(17,19,24,x)). Android draws `elevation`; the web and iOS draw the rest. */
+export const shadow = {
+  soft: { shadowColor: "#111318", shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  card: { shadowColor: "#111318", shadowOpacity: 0.06, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
+  hero: { shadowColor: "#111318", shadowOpacity: 0.1, shadowRadius: 32, shadowOffset: { width: 0, height: 12 }, elevation: 6 },
+} as const;
