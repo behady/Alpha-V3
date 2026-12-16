@@ -76,7 +76,7 @@ function Body({ note, me, today, onClose }: { note: CallReminder; me: NoteViewer
               style={{ height: 56, borderRadius: 16, backgroundColor: "#111318", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
               <Icon name="phone" size={20} color="#FFFFFF" />
               <Txt weight="600" color="#FFFFFF">
-                {t("due.call", lang, { phone: view.phone })}
+                {view.callLabel}
               </Txt>
             </Press>
           ) : null}

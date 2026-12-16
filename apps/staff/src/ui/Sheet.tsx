@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import { Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useSession } from "~/data/SessionProvider";
 import { t } from "~/logic/strings";
@@ -36,6 +37,7 @@ export function Sheet({
   head?: ReactNode;
 }) {
   const { lang } = useSession();
+  const insets = useSafeAreaInsets();
   const rise = useRef(new Animated.Value(0)).current;
   // The caller's onClose is a new function on every render; opening must not restart for that.
   const close = useRef(onClose);
@@ -75,7 +77,7 @@ export function Sheet({
         <ScrollView
           style={{ flexGrow: 0, backgroundColor: "#FFFFFF", borderTopLeftRadius: 24, borderTopRightRadius: 24 }}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: 24, paddingHorizontal: 16, gap }}>
+          contentContainerStyle={{ paddingTop: 24, paddingHorizontal: 16, paddingBottom: 24 + insets.bottom, gap }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             {head ?? (
               <Txt m size={20} weight="700">

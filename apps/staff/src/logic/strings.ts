@@ -173,7 +173,6 @@ export const STRINGS = {
 
   "due.title": { en: "My notes", ar: "ملاحظاتي" },
   "due.for": { en: "For {who}", ar: "لـ {who}" },
-  "due.call": { en: "Call {phone}", ar: "اتصل {phone}" },
   "due.done": { en: "Done ✓", ar: "تم ✓" },
   "due.said": { en: "What was said? (optional)", ar: "ماذا قيل؟ (اختياري)" },
   "due.saidHint": { en: "e.g. No pain, eating normally.", ar: "مثال: لا يوجد ألم، يأكل بشكل طبيعي." },

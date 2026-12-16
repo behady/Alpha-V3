@@ -8,18 +8,21 @@ Compared on 2026-12-16 (part 1): Sign in, the clinic choice, "This app is for de
 Tomorrow, the Me header, the Clinic sheet, the Sign out sheet. Card heights, gaps, the header, the
 day switch, the progress line, the big card, the list rows and the bottom bar measure the same.
 
+Compared on 2026-12-16 (part 2): Start and "Done — to the desk", the leaving scene and its message,
+the pencil and the note sheet, "My notes · due" and its note sheet, "Pick a day", the clock-in
+reminder, the clock card on Me, the orange dot on the Me tab, the black message bar.
+
 ## Left out on purpose: they belong to later parts
 
 A control that does nothing is worse than no control, so these are absent until their part is built.
 
 | Prototype piece | Comes with (roadmap part) |
 | --- | --- |
-| Start / Done, bell and pencil on the visit note, "My notes · due" card, clock-in reminder, the "leaving" scene | 2 |
-| Pick-a-day button in the Today header | 2 |
+| On a follow-up note: "Call again later", "Ask the desk to book", "Open patient file"; "See all notes" under the due list; "New note" | 3 and 7 |
 | Patients tab (search), Profile button, treatment history, "Up next", insurer and "Balance" tags | 3 |
 | Procedure button | 4 |
 | Lab tags on a row ("Crown back from lab", "Still at the lab") | 6 |
-| Me: clock in, My notes, My month, Language, Phone alerts, the orange dot on the Me tab | 2 and 7 |
+| Me: My notes, My month, Language, Phone alerts | 7 |
 | Moving pictures on the big card | 9 |
 
 "Desk demo" and "Prototype only · sign in as" are prototype tools, not part of the app.
@@ -33,6 +36,18 @@ A control that does nothing is worse than no control, so these are absent until 
   PERSON wrote does. The prototype has no system lines.
 - A patient who did not come is shown faded with a grey dot and "No show". The prototype has no
   such patient.
+
+- "Pick a day" in the prototype only says a calendar would open. The app opens the prototype's own
+  calendar card (the one its note sheets use) and shows that day's list. A picked day is looked at,
+  never acted on: no big card, no Start, neither "Today" nor "Tomorrow" lit, "N booked".
+- On a follow-up note "Done ✓" is full width until "Call again later" arrives beside it (part 7).
+- A clock-in an hour or more after the shift began reads in hours ("8 h 45 m late"); the prototype
+  only shows minutes. Coming back from a break is never "late".
+- A clock-in the clinic refuses shows the reason in red under the button (too far, wrong phone,
+  location off). The prototype never refuses.
+- While the clinic checks no location, the busy bar says "Saving…" and the map-pin line is absent.
+- A save that fails keeps what was typed and turns the button into "Try again" with "Not saved · …"
+  under it. The prototype never fails.
 
 ## Different because a phone is not a browser
 

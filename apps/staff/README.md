@@ -39,7 +39,26 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
   STAFF_APP_CREDS_FILE=<path outside the repo> npx tsx scripts/staff-app-seed-emulator.mts
 # 3. the app in a browser, talking only to the emulators (from apps/staff)
 EXPO_PUBLIC_EMULATORS=1 EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-alpha EXPO_PUBLIC_FIREBASE_API_KEY=demo npx expo start --web
+# 4. anything the app SAVES goes through the website's routes; this serves the real handlers
+#    locally on 127.0.0.1:3096 against the same emulators (it refuses any project but demo-alpha)
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9096 GCLOUD_PROJECT=demo-alpha \
+  npx tsx scripts/staff-app-api-emulator.mts
 ```
+
+Two traps when checking in a browser:
+
+- Do not start `expo start` with `CI=1`: it stops watching files, so the browser keeps the old code.
+- The React Compiler is on (`app.config.ts`). A component must never read a changing module-level
+  variable while it draws: the compiler keeps the first picture. Shared state outside React goes
+  through `useSyncExternalStore` with a value that is replaced, never changed in place
+  (`src/ui/Toast.tsx` is the pattern).
+
+## How the app saves
+
+Reads are live listeners. Every save is one of the website's routes with the person's ID token
+(`src/data/api.ts`): `/api/appointments/status` (Start, Done), `/api/appointments/note-lines`,
+`/api/call-reminders`, `/api/attendance/punch`. Nothing is queued: a save that fails keeps what was
+typed and offers "Try again".
 
 Clinic "Alpha Dental Clinic" in the seed is the very day the prototype draws, so a screen can be laid
 beside its prototype board. `design/differences.md` lists every place the app differs, and why.

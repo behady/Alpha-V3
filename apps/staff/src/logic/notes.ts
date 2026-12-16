@@ -82,6 +82,8 @@ export type DueSheet = {
   /** What was said on the call before this one. */
   previous: string | null;
   phone: string;
+  /** The words on the Call button; the number keeps its own direction inside an Arabic line. */
+  callLabel: string;
   canCall: boolean;
 };
 
@@ -89,10 +91,11 @@ export function dueSheetView(r: CallReminder, me: NoteViewer, todayYmd: string, 
   const ar = lang === "ar";
   const isCall = r.kind === "call";
   const { when, late } = whenOf(r, todayYmd, lang);
-  const whom = forWhom(r, me, lang) ?? (ar ? "أنا" : "Me");
+  const named = forWhom(r, me, lang);
+  const whom = named ?? "Me";
   const timedToday = !late && !!r.time;
   const meta = ar
-    ? `${when}${timedToday ? " اليوم" : ""} · لـ ${whom} · من ${r.createdBy.name}`
+    ? `${when}${timedToday ? " اليوم" : ""} · ${named ? `لـ ${named}` : "لي"} · من ${r.createdBy.name}`
     : `${when}${timedToday ? " today" : ""} · for ${whom} · set by ${r.createdBy.name}`;
   return {
     kind: isCall ? (ar ? "مكالمة" : "Call") : ar ? "تذكير" : "Reminder",
@@ -104,6 +107,7 @@ export function dueSheetView(r: CallReminder, me: NoteViewer, todayYmd: string, 
     reason: r.reason,
     previous: r.previousNote?.trim() || null,
     phone: r.patientPhone,
+    callLabel: ar ? `اتصل \u2066${r.patientPhone}\u2069` : `Call ${r.patientPhone}`,
     canCall: isCall && !!r.patientPhone.trim(),
   };
 }

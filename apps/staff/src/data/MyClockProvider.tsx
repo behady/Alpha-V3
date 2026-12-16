@@ -90,6 +90,7 @@ export function MyClockProvider({ children }: { children: ReactNode }) {
   const at = { shift, minutesNow: date.getHours() * 60 + date.getMinutes(), clockedIn: !!mine.open, punchedToday: mine.punchedToday };
   const clockedIn = !!mine.open;
   const worked = mine.workedTodayMin;
+  const first = !mine.punchedToday;
 
   const punch = useCallback(async () => {
     if (busy || !clinicId || !ready) return;
@@ -113,8 +114,8 @@ export function MyClockProvider({ children }: { children: ReactNode }) {
       return;
     }
     setRadiusM(type === "in" && typeof result.data.radius === "number" ? Math.round(result.data.radius) : null);
-    say(type === "in" ? clockInToast(Date.now(), shift, lang) : clockOutToast(Date.now(), worked, lang));
-  }, [busy, clinicId, ready, clockedIn, checks.location, lang, shift, worked]);
+    say(type === "in" ? clockInToast(Date.now(), shift, lang, first) : clockOutToast(Date.now(), worked, lang));
+  }, [busy, clinicId, ready, clockedIn, checks.location, lang, shift, worked, first]);
 
   const value: Value = { ready, mine, shift, checks, remind: ready ? remindOf(at) : null, dot: ready && meDot(at), radiusM, busy, error, now, punch };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

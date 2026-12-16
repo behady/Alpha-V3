@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { gateFor, clinicRolesOf, type ClinicAccess, type StaffMe } from "../../apps/staff/src/logic/access";
 import { noteView, tagsOf } from "../../apps/staff/src/logic/card";
+import { shiftToday } from "../../apps/staff/src/logic/clock";
+import { dueNotes } from "../../apps/staff/src/logic/notes";
 import { dayView, stageOf } from "../../apps/staff/src/logic/today";
+import { readAttendanceChecks } from "../../src/lib/attendanceChecks";
+import { reminderFromDoc } from "../../src/lib/callReminders";
 import { seedData } from "../../scripts/staff-app-seed-data";
 
 const now = new Date(2026, 11, 16, 13, 10).getTime();
@@ -48,4 +52,16 @@ for (const a of seed.appointments) assert.match(String(a.doc.date), /^\d{4}-\d{2
 const all = JSON.stringify(seed);
 assert.ok(!all.includes("SmtW6r6jKaFhfRWYcxsG"));
 for (const u of seed.users) assert.match(u.email, /@test\.example$/);
+// Part 2: the notes that are Dr Ali's to do today, his hours, and where each clinic lets people clock in.
+{
+  const stamp = (v: unknown) => (v && typeof v === "object" && "__ms" in v ? { toMillis: () => (v as { __ms: number }).__ms } : v);
+  const notes = seed.notes.filter((n) => n.clinicId === "c-one").map((n) => reminderFromDoc(n.id, { ...n.doc, fireAt: stamp(n.doc.fireAt), createdAt: stamp(n.doc.createdAt) }));
+  assert.deepEqual(dueNotes(notes, { uid: "u-ali", role: "Dentist", branchIds: [] }, "2026-12-16").map((n) => n.id), ["fn-late", "fn-role", "fn-today"]);
+  assert.deepEqual(shiftToday(seed.staff.find((s) => s.id === "s-ali")!.doc.attendanceSchedule, 3), { start: 600, end: 1080 });
+  const info = (clinicId: string) => seed.settings.find((s) => s.clinicId === clinicId && s.id === "clinic_info")!.doc;
+  assert.deepEqual(readAttendanceChecks(info("c-one")), { location: true, device: false });
+  assert.deepEqual(readAttendanceChecks(info("c-two")), { location: false, device: false });
+  // A dentist's login carries the permission the website asks for before Start, Done or a note.
+  assert.ok((seed.users.find((u) => u.uid === "u-ali")!.doc.clinicPermissions as Record<string, string[]>)["c-one"].includes("access.appointments"));
+}
 console.log("staff app seed shape: ok");

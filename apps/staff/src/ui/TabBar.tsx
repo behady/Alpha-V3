@@ -12,6 +12,7 @@ import { t, type StringKey } from "~/logic/strings";
 
 import { Icon } from "./Icon";
 import { Press } from "./Press";
+import { useSheetOpen } from "./Toast";
 import { Txt } from "./Txt";
 
 const TABS: Record<string, { label: StringKey; icon: "calendar" | "search" | "person" }> = {
@@ -30,6 +31,9 @@ export function TabBar({ state, navigateToTab }: BarProps) {
   const insets = useSafeAreaInsets();
   const net = useNetInfo();
   const clock = useMyClock();
+  // The prototype's sheets cover the whole phone, the bottom bar included.
+  const covered = useSheetOpen();
+  if (covered) return null;
   return (
     <View>
       {net.isConnected === false ? (

@@ -180,11 +180,13 @@ export function clockCard(
   };
 }
 
-export function clockInToast(nowMs: number, shift: Shift | null, lang: Lang): string {
+/** `first`: the day's first clock-in. Coming back from a break is never "late". */
+export function clockInToast(nowMs: number, shift: Shift | null, lang: Lang, first = true): string {
   const d = new Date(nowMs);
-  const late = shift ? d.getHours() * 60 + d.getMinutes() - shift.start : 0;
+  const late = shift && first ? d.getHours() * 60 + d.getMinutes() - shift.start : 0;
   const head = t("clock.toastIn", lang, { time: clockOfMs(nowMs, lang) });
   if (late <= 0) return head;
+  if (late >= 60) return lang === "ar" ? `${head} · متأخر ${hm(late, lang)}` : `${head} · ${hm(late, lang)} late`;
   return lang === "ar" ? `${head} · متأخر ${late} ${arMinutes(late)}` : `${head} · ${late} ${late === 1 ? "minute" : "minutes"} late`;
 }
 

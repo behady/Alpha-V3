@@ -58,7 +58,7 @@ assert.equal(dueRowView(due[0], me, TODAY, "ar").when, "متأخرة · الاث
 // The sheet: chip, title, the line under it, the phone on the Call button.
 assert.deepEqual(dueSheetView(due[1], me, TODAY, "en"), {
   kind: "Call", kindBg: "#FEF3C7", kindInk: "#7A5C00", title: "Call Hassan Omar", meta: "2:30 PM today · for Me · set by Mona", metaInk: "#64748B",
-  reason: "Check the swelling after the extraction.", previous: null, phone: "+201001234567", canCall: true,
+  reason: "Check the swelling after the extraction.", previous: null, phone: "+201001234567", callLabel: "Call +201001234567", canCall: true,
 });
 const late = dueSheetView(n("l", { date: "2026-12-14", previousNote: "No answer.", kind: "reminder", patientPhone: "", recipient: { kind: "role", role: "Dentist" } }), me, TODAY, "en");
 assert.equal(late.kind, "Reminder");
@@ -67,5 +67,12 @@ assert.equal(late.meta, "Late · Mon 14 Dec · for Dentists · set by Mona");
 assert.equal(late.metaInk, "#B91C1C");
 assert.equal(late.previous, "No answer.");
 assert.equal(late.canCall, false, "no phone, or not a call: no Call button");
+// Arabic: the phone number keeps its left-to-right order inside a right-to-left line, and "for me" is one word.
+{
+  const ar = dueSheetView(due[1], me, TODAY, "ar");
+  assert.equal(ar.callLabel, "اتصل \u2066+201001234567\u2069");
+  assert.ok(ar.meta.includes("· لي ·"), ar.meta);
+  assert.equal(dueSheetView(due[1], me, TODAY, "en").callLabel, "Call +201001234567");
+}
 assert.equal(dueSheetView(n("c", { patientPhone: "" }), me, TODAY, "en").canCall, false);
 console.log("staff app notes: ok");

@@ -52,6 +52,10 @@ async function main() {
   for (const c of seed.clinics) await db.doc(`clinics/${c.id}`).set(live(c.doc) as Row);
   for (const s of seed.staff) await db.doc(`clinics/${s.clinicId}/staff/${s.id}`).set(live(s.doc) as Row);
   for (const a of seed.appointments) await db.doc(`clinics/${a.clinicId}/appointments/${a.id}`).set(live(a.doc) as Row);
+  for (const n of seed.notes) await db.doc(`clinics/${n.clinicId}/call_reminders/${n.id}`).set(live(n.doc) as Row);
+  for (const s of seed.settings) await db.doc(`clinics/${s.clinicId}/settings/${s.id}`).set(live(s.doc) as Row);
+  // A fresh seed is a fresh day: nobody has clocked in yet.
+  for (const c of seed.clinics) for (const row of (await db.collection(`clinics/${c.id}/attendance`).get()).docs) await row.ref.delete();
 
   writeFileSync(credsFile, JSON.stringify({ password, emails: seed.users.map((u) => u.email) }));
   console.log(`seeded ${seed.users.length} logins, ${seed.clinics.length} clinics, ${seed.appointments.length} bookings; password written to the creds file`);

@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { BackHandler, Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useSession } from "~/data/SessionProvider";
 import { canStepMonth, dayRange, monthGrid, monthOf, monthTitle, quickDays, stepMonth, weekdayLabels } from "~/logic/calendar";
@@ -122,6 +123,7 @@ function Card({ today, value, onPick, onClose }: { today: string; value: string;
 
 export function CalendarSheet({ open, today, value, onPick, onClose }: { open: boolean; today: string; value: string; onPick: (ymd: string) => void; onClose: () => void }) {
   const { lang } = useSession();
+  const insets = useSafeAreaInsets();
   useEffect(() => {
     if (!open) return;
     sheetShown(true);
@@ -137,7 +139,7 @@ export function CalendarSheet({ open, today, value, onPick, onClose }: { open: b
   }, [open]);
   if (!open) return null;
   return (
-    <View accessibilityViewIsModal style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 36, justifyContent: "flex-end", padding: 12 }}>
+    <View accessibilityViewIsModal style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 36, justifyContent: "flex-end", padding: 12, paddingBottom: 12 + insets.bottom }}>
       <Pressable accessibilityLabel={t("me.close", lang)} onPress={onClose} style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(17,19,24,0.32)" }} />
       <Card today={today} value={value} onPick={onPick} onClose={onClose} />
     </View>

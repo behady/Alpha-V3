@@ -99,6 +99,9 @@ assert.equal(clockInToast(day(10, 4), shift, "en"), "Clocked in · 10:04 AM · 4
 assert.equal(clockInToast(day(10, 1), shift, "en"), "Clocked in · 10:01 AM · 1 minute late");
 assert.equal(clockInToast(day(9, 55), shift, "en"), "Clocked in · 9:55 AM");
 assert.equal(clockInToast(day(9, 55), null, "en"), "Clocked in · 9:55 AM");
+// An hour or more reads in hours, and only the first clock-in of the day can be late (back from a break is not).
+assert.equal(clockInToast(day(18, 45), shift, "en"), "Clocked in · 6:45 PM · 8 h 45 m late");
+assert.equal(clockInToast(day(14, 0), shift, "en", false), "Clocked in · 2:00 PM");
 assert.equal(clockOutToast(day(18, 2), 478, "en"), "Clocked out · 6:02 PM · 7 h 58 m today");
 
 // --- a refusal, in words the dentist can act on ---------------------------------------------------
