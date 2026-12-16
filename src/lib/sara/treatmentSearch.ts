@@ -120,6 +120,9 @@ function wordsOf(name: string): string[] {
     .replace(/(^|\s)ا?ر سي تي(?=\s|$)/g, "$1rct")
     .replace(/(^|\s)(?:اكس|x) (?:راي|ري|ray)(?=\s|$)/g, "$1xray")
     .replace(/(^|\s)ري تريتمنت(?=\s|$)/g, "$1ريتريتمنت")
+    // Crown materials spelled out, the way Egyptian dentists say them: «طربوش بي اف ام», «اي ماكس».
+    .replace(/(^|\s)(?:بي ا?ف ام|p f m)(?=\s|$)/g, "$1pfm")
+    .replace(/(^|\s)اي ماكس(?=\s|$)/g, "$1emax")
     .split(" ")
     .filter(Boolean)
     .map(foldWord)
@@ -136,6 +139,8 @@ const VERBS: Array<{ re: RegExp; word: string; onlyAlone?: boolean }> = [
   { re: verb("حشيت|حشينا"), word: "حشو" },
   { re: verb("نضفت|نضفنا"), word: "تنضيف" },
   { re: verb("زرعت|زرعنا"), word: "زرع" },
+  // «سحبتله العصب»: how Egyptian dentists say a root canal (owner 2026-12-16).
+  { re: verb("سحبت|سحبنا"), word: "عصب" },
   { re: verb("لبست|لبسنا"), word: "تلبيس" },
   // «شيلتله الضرس» is an extraction, but «شيلتله العصب» a root canal and «شلت الجير» a cleaning:
   // the verb names the treatment only when nothing else in the words does.
@@ -144,7 +149,7 @@ const VERBS: Array<{ re: RegExp; word: string; onlyAlone?: boolean }> = [
   { re: /^(?:حضرت|حضرنا)(?:له|لها|لهم|ها)?$/, word: "تلبيس", onlyAlone: true },
 ];
 /** Verbs that say nothing about which treatment («ركبتله طربوش», «عالجت العصب», «خلصت العصب»). */
-const EMPTY_VERB = verb("ركبت|ركبنا|عالجت|عالجنا|فتحت|فتحنا|خلصت|خلصنا|كملت|كملنا|بدات|ابتديت");
+const EMPTY_VERB = verb("عملت|عملنا|حطيت|حطينا|ركبت|ركبنا|عالجت|عالجنا|فتحت|فتحنا|خلصت|خلصنا|كملت|كملنا|بدات|ابتديت");
 
 /** One word, with a dentist's verb turned into the treatment word it means (or dropped). */
 function verbClue(w: string, all: readonly string[]): string[] {
@@ -245,6 +250,10 @@ function score(said: Parsed, row: Parsed): number {
   const missingDeciding = saidDeciding.some((i) => !row.ideas.has(i));
   let s = allSaid ? Math.max(raw, 0.7 + 0.3 * raw) : raw;
   if (missingDeciding) s *= 0.5;
+  // The row adds a treatment the person did not say: «عملنا حشو» is a filling, not «حشو عصب».
+  // "filling" is left out: the Arabic root-canal name itself says «حشو» («عصب» = «حشو عصب»).
+  const addsDeciding = saidDeciding.length > 0 && rowDeciding.some((i) => i !== "filling" && !said.ideas.has(i));
+  if (addsDeciding) s *= 0.5;
   // The row is a more particular treatment than the one asked about (a child's filling, a root-canal filling).
   if (saidDeciding.length > 0 && rowDeciding.some((i) => !said.ideas.has(i))) s *= 0.85;
   // …or a special case of it the person did not say (a child's, a surgical, a temporary one).

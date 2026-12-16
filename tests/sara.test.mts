@@ -1286,4 +1286,25 @@ ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.t
   ok(plain.items[0].ask === "" && plain.question === "", "nothing unclear: nothing asked");
 }
 
+// --- 21. The owner's own words (2026-12-16): how Egyptian dentists really say it -------------------
+{
+  const LIST = [
+    { id: "1", name: "Root Canal", nameAr: "حشو عصب" }, { id: "2", name: "Extraction", nameAr: "خلع" },
+    { id: "3", name: "Scaling", nameAr: "تنظيف جير" }, { id: "4", name: "Zirconia Crown", nameAr: "طربوش زركونيا" },
+    { id: "5", name: "E-max Crown", nameAr: "طربوش ايماكس" }, { id: "6", name: "PFM Crown", nameAr: "طربوش بورسلين" },
+    { id: "7", name: "Post & Core", nameAr: "دعامة" }, { id: "8", name: "Implant", nameAr: "زراعة" },
+    { id: "9", name: "Composite Filling", nameAr: "حشو كومبوزيت" }, { id: "10", name: "Surgical Extraction", nameAr: "خلع جراحي" },
+  ];
+  const pick = (s: string) => (clearWinner(rankTreatments(LIST, s)) as { nameAr?: string } | null)?.nameAr ?? "";
+  const cases: Array<[string, string]> = [
+    ["عملنا حشو عصب", "حشو عصب"], ["سحبت له العصب", "حشو عصب"], ["سحبتله العصب", "حشو عصب"],
+    ["خلعنا الضرس", "خلع"], ["خلع", "خلع"], ["تنظيف الجير", "تنظيف جير"], ["عملنا سكيلينج", "تنظيف جير"],
+    ["ركبت له كراون زيركون", "طربوش زركونيا"], ["ركبتله طربوش زيركون", "طربوش زركونيا"],
+    ["طربوش اي ماكس", "طربوش ايماكس"], ["طربوش بي اف ام", "طربوش بورسلين"], ["طربوش بورسلين", "طربوش بورسلين"],
+    ["عملنا بوست وكور", "دعامة"], ["حطينا بوست وكور", "دعامة"], ["حطينا امبلانت", "زراعة"], ["زرعنا", "زراعة"],
+    ["عملنا حشو", "حشو كومبوزيت"], ["خلعنا ضرس العقل جراحي", "خلع جراحي"],
+  ];
+  for (const [said, want] of cases) eq(pick(said), want, `«${said}» → ${want}`);
+}
+
 console.log(`sara: ${checks} checks passed`);
