@@ -445,7 +445,7 @@ export async function answerPrice(args: { clinicId: string; service: string; com
 export async function loadTreatmentDraftInputs(args: { clinicId: string; patientId: string; uid: string }) {
   const { clinicId } = args;
   const [services, listsSnap, patientSnap, meSnap, staffSnap, notesSnap, plansSnap, discountsSnap, chargesSnap] = await Promise.all([
-    adminClinicCollection(clinicId, "services").select("name", "nameAr", "price", "prices", "listId", "pricingMode").get(),
+    adminClinicCollection(clinicId, "services").select("name", "nameAr", "price", "prices", "listId", "pricingMode", "visits", "waitDays", "durationMinutes").get(),
     adminClinicDoc(clinicId, "settings", PRICE_LISTS_DOC).get(),
     adminClinicDoc(clinicId, "patients", args.patientId).get(),
     adminClinicCollection(clinicId, "staff").where("uid", "==", args.uid).limit(1).get(),

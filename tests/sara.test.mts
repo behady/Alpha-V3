@@ -54,9 +54,11 @@ import { buildSettlement } from "../src/lib/staffSettlementView";
 import { owedBefore, settledInPeriod, settleEarnings, unpaidBefore, type StaffSettlement } from "../src/lib/staffSettlement";
 import { commissionByStaff } from "../src/lib/staffCommission";
 import { rowInScope } from "../src/lib/branchAccess";
-import { buildTreatmentDraft, carriedOver, compactDraft, draftPatientAsked, draftRequestKey, draftBody, draftHead, draftSummaryText, isToothCode, looksLikeDraftSummary, matchTreatment, openDraftPromptLine, openNotesOf, pickDiscountReason, pickDraftPatient, readOpenDraft, remainingDraft, teethForSave, teethInText, toothBox, toothTypeOf, treatmentKey, type SaidTreatment } from "../src/lib/sara/treatmentDraft";
+import { buildTreatmentDraft, carriedOver, compactDraft, draftPatientAsked, draftRequestKey, draftBody, draftHead, draftSummaryText, isToothCode, looksLikeDraftSummary, matchTreatment, openDraftPromptLine, openNotesOf, pickDiscountReason, pickDraftPatient, placeOnly, readOpenDraft, remainingDraft, teethForSave, teethInText, toothBox, toothTypeOf, treatmentKey, type SaidTreatment } from "../src/lib/sara/treatmentDraft";
 import { parsePriceLists } from "../src/lib/priceLists";
 import { readTeeth, toothQuestion, withoutTeeth } from "../src/lib/sara/toothWords";
+import { buildPlanDraft, compactPlan, openPlanPromptLine, planBody, planFromDraft, planReady, readOpenPlan } from "../src/lib/sara/planDraft";
+import { hasUndefined, planWritePayload } from "../src/lib/plansV2";
 import { parseEgyptPrice } from "../src/lib/sara/egyptNumbers";
 
 let checks = 0;
@@ -1312,6 +1314,101 @@ ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.t
   ok(bare.ok && bare.draft.question.includes("5") && bare.draft.question.endsWith("؟"), "a bare «5» as the tooth is asked about");
   const fine = buildTreatmentDraft({ ...base, items: [{ treatment: "بوست وكور", tooth: "5 فوق يمين" }] } as never) as Built;
   ok(fine.ok && fine.draft.items[0].tooth === "15" && fine.draft.question === "", "«5 فوق يمين» is 15, nothing asked");
+  // Gap 1: the second tooth said by its name takes the first one's jaw and side.
+  eq(readTeeth("السابعة تحت يمين والتامنة").teeth.join(","), "47,48", "«السابعة تحت يمين والتامنة» → 47, 48");
+  eq(readTeeth("الضرس الأول فوق شمال والتاني").teeth.join(","), "26,27", "«الضرس الأول فوق شمال والتاني» → 26, 27");
+  eq(readTeeth("السابعة تحت يمين والتامنة فوق").teeth.join(","), "47,18", "«والتامنة فوق» keeps its own jaw, borrows the side");
+  eq(readTeeth("6 فوق يمين و3 جلسات").teeth.join(","), "16", "a digit after «و» is not carried («3 جلسات»)");
+  eq(readTeeth("6 فوق يمين و7 تحت شمال").teeth.join(","), "16,37", "two placed phrases stay apart");
+  // Gap 2: a cleaning beside a filling on 16 does not borrow the filling's «فوق».
+  for (const where of ["upper arch", "فوق", "فوق يمين"]) {
+    const sc = buildTreatmentDraft({ ...base, items: [{ treatment: "سكيلينج", tooth: where }, { treatment: "حشو", tooth: "16" }] } as never) as Built;
+    ok(sc.ok && sc.draft.items[0].tooth === "" && sc.draft.items[1].tooth === "16", `cleaning «${where}» beside a filling on 16 carries no place`);
+  }
+  const alone = buildTreatmentDraft({ ...base, items: [{ treatment: "سكيلينج", tooth: "lower arch" }] } as never) as Built;
+  ok(alone.ok && alone.draft.items[0].tooth === "lower arch", "a cleaning said alone for the lower arch keeps it");
+  ok(placeOnly("upper arch") && placeOnly("فوق") && !placeOnly("6 فوق") && !placeOnly("الضرس اللي شمال"), "placeOnly reads only places");
+}
+
+// --- 22. Sara makes a treatment plan (owner 2026-12-16), and asks with buttons -----------------------
+{
+  const LIST = [
+    { id: "rc", name: "Root Canal - Molar", nameAr: "حشو عصب ضرس", price: 3500, visits: 2, waitDays: 7, durationMinutes: 60 },
+    { id: "rf", name: "Root Canal - Anterior", nameAr: "حشو عصب امامي", price: 2000 },
+    { id: "zc", name: "Zirconia Crown", nameAr: "طربوش زركونيا", price: 3000, visits: 2, waitDays: 7 },
+    { id: "ec", name: "E-max Crown", nameAr: "طربوش ايماكس", price: 3500 },
+    { id: "sc", name: "Scaling", nameAr: "تنظيف جير", price: 600, pricingMode: "flat" },
+    { id: "im", name: "Implant", nameAr: "زراعة", price: 12000, visits: 2, waitDays: 90 },
+    { id: "br", name: "Bridge", nameAr: "كوبري", price: 3000 },
+    { id: "cf", name: "Composite Filling", nameAr: "حشو كومبوزيت", price: 800 },
+  ];
+  const base = { patient: { id: "p1", name: "فاطمة", phone: "", fileId: "" }, services: LIST, lists: [], patientListId: "", branchId: null, doctorId: "d1", doctorName: "عمر", isAr: true };
+  type PD = Exclude<ReturnType<typeof buildPlanDraft>, { ok: false }>["draft"];
+  const make = (over: Record<string, unknown>) => {
+    const r = buildPlanDraft({ ...base, items: [], ...over } as never);
+    if (!r.ok) throw new Error(r.error);
+    return r.draft as PD;
+  };
+
+  // The owner's example: shared lines, then implant OR bridge.
+  const d = make({
+    items: [{ treatment: "تنظيف" }, { treatment: "حشو عصب", tooth: "6 تحت شمال" }, { treatment: "طربوش زيركون", tooth: "6 تحت شمال" }],
+    options: [{ items: [{ treatment: "زرعة", tooth: "6 فوق يمين" }] }, { items: [{ treatment: "كوبري", tooth: "15,16,17" }] }],
+  });
+  eq(d.options.length, 2, "two options: implant or bridge");
+  eq(d.options[0].lines.map((l) => `${l.serviceId}:${l.tooth}`), ["sc:", "rc:36", "zc:36", "im:16"], "A: cleaning, molar root canal on 36, crown 36, implant 16 — in the order said");
+  eq(d.options[1].lines.map((l) => `${l.serviceId}:${l.tooth}`), ["sc:", "rc:36", "zc:36", "br:15,16,17"], "B: the same shared lines, then the bridge");
+  eq(d.options[0].total, 600 + 3500 + 3000 + 12000, "A total from the list");
+  eq(d.options[1].total, 600 + 3500 + 3000 + 9000, "B total: the bridge per tooth × 3");
+  ok(d.options[0].name.includes("زراعة") && d.options[1].name.includes("كوبري"), "each option named by its own treatment");
+  ok(d.question === "" && planReady(d), "nothing unclear: ready to save");
+  ok(/زيار/.test(d.options[0].visitsText), "visits from the Plan tab schedule");
+  ok(planBody(d, true).includes("اختيار A") && planBody(d, true).endsWith("أحفظها مسودة ولا أفعّلها؟"), "the summary lists the options and asks draft or active");
+  eq(d.options[0].lines[1].visits, 2, "visits from the price list");
+
+  // Save: exactly the Plan tab's write, nothing undefined, nothing charged.
+  const draftPlan = planFromDraft(d, "draft");
+  const active = planFromDraft(d, "active");
+  eq([draftPlan.planStatus, active.planStatus], ["draft", "active"], "draft or active as pressed");
+  const payload = planWritePayload(active);
+  ok(!hasUndefined(payload), "the write has no undefined");
+  eq(payload.planVersion, 2, "a v2 plan");
+  ok(draftPlan.options[0].lines[0].id !== draftPlan.options[1].lines[0].id, "each option has its own copy of a shared line");
+  eq(draftPlan.chosenOptionId, "", "two options: none chosen yet");
+  eq(planFromDraft(make({ items: [{ treatment: "حشو", tooth: "16" }, { treatment: "كومبوزيت", tooth: "17" }] }), "draft").options.length, 1, "no choices: one option");
+
+  // A said price wins; words are read.
+  const priced = make({ items: [{ treatment: "زرعة", tooth: "16", priceWords: "عشر تلاف" }] });
+  eq(priced.options[0].lines[0].unitPrice, 10000, "«عشر تلاف» → 10000");
+  ok(priced.options[0].lines[0].priceSaid, "…marked as said");
+
+  // Asking with buttons.
+  const side = make({ items: [{ treatment: "حشو عصب", tooth: "6 تحت" }] });
+  ok(side.question.includes("يمين ولا شمال") && side.choices.map((c) => c.label).join() === "يمين,شمال" && !planReady(side), "a tooth without its side: [يمين] [شمال], save locked");
+  ok(side.choices[0].say.includes("6 تحت") && side.choices[0].say.includes("يمين"), "the button says which tooth it answers");
+  const tie = make({ items: [{ treatment: "طربوش", tooth: "16" }] });
+  ok(tie.choices.length >= 2 && tie.choices.some((c) => c.label.includes("زركونيا")) && tie.choices.some((c) => c.label.includes("ايماكس")), "«طربوش»: a button per crown");
+  const odd = make({ items: [{ treatment: "فينير", tooth: "11" }] });
+  ok(odd.question.includes("مش في القائمة") && odd.choices.some((c) => c.label === "سجّلها بالاسم ده"), "not on the list: asks, with «keep this name»");
+  const kept = make({ items: [{ treatment: "فينير", tooth: "11", keepName: true, price: 4000 }] });
+  ok(kept.question === "" && kept.options[0].lines[0].serviceName === "فينير" && kept.options[0].lines[0].unitPrice === 4000, "keep_name: saved as said, at its said price");
+
+  // The open plan goes back with the next message and reads back the same.
+  const open = readOpenPlan(JSON.parse(JSON.stringify(compactPlan(d))));
+  ok(!!open && open.common.length === 3 && open.options.length === 2 && open.options[1].items[0].tooth === "15,16,17", "the open plan survives the trip");
+  ok(openPlanPromptLine(open!).includes("call make_plan again"), "…and tells Sara to correct this one");
+  eq(readOpenPlan({ draftId: "x y", patientId: "p" }), null, "a malformed open plan is ignored");
+
+  // Logging work asks the same way.
+  const WL = LIST.map((r) => ({ ...r }));
+  const wbase = { patient: { id: "p", name: "T", phone: "", fileId: "" }, services: WL, lists: [], patientListId: "", branchId: null, today: "2026-12-16", doctorId: "d", doctorName: "Dr", isAr: true };
+  type WB = { ok: boolean; draft: { question: string; choices: Array<{ label: string; say: string }>; items: Array<{ keepName: boolean }> } };
+  const w1 = buildTreatmentDraft({ ...wbase, items: [{ treatment: "فينير", tooth: "11" }] } as never) as WB;
+  ok(w1.ok && w1.draft.question.includes("مش في القائمة") && w1.draft.choices.some((c) => c.label === "سجّلها بالاسم ده"), "work: a name not on the list is asked with buttons");
+  const w2 = buildTreatmentDraft({ ...wbase, items: [{ treatment: "فينير", tooth: "11", keepName: true }] } as never) as WB;
+  ok(w2.ok && w2.draft.question === "", "work: keep_name answers it");
+  const w3 = buildTreatmentDraft({ ...wbase, items: [{ treatment: "طربوش", tooth: "16" }] } as never) as WB;
+  ok(w3.ok && w3.draft.choices.length >= 2 && w3.draft.choices.every((c) => c.say.includes("طربوش")), "work: tied crowns get a button each");
 }
 
 console.log(`sara: ${checks} checks passed`);
