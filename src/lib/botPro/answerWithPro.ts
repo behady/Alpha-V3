@@ -712,14 +712,15 @@ export type ProAttempt = { model: ProModel; name: string; budgetMs?: number };
 /**
  * Which models answer this clinic's Pro turns, by name and in order (pure: the env is passed in).
  *
- * CLAUDE_PRO_CLINICS lists the clinic ids whose turns go to Claude first (comma-separated). It needs
+ * CLAUDE_PRO_CLINICS lists the clinic ids whose turns go to Claude first (comma-separated, "*" = all). It needs
  * ANTHROPIC_API_KEY; the model is CLAUDE_PRO_MODEL (default claude-haiku-5-5). Gemini stays behind
  * it whenever its own key is set, so a Claude outage, an empty balance or a slow answer costs the
  * patient a few seconds and not the reply. Every other clinic gets exactly what it had: Gemini alone.
  */
 export function proEngines(clinicId: string, env: Record<string, string | undefined>): Array<{ engine: "claude" | "gemini"; name: string }> {
   const listed = (env.CLAUDE_PRO_CLINICS || "").split(",").map((x) => x.trim()).filter(Boolean);
-  const claude = !!clinicId && listed.includes(clinicId) && !!(env.ANTHROPIC_API_KEY || "").trim();
+  // "*" in the list means every clinic.
+  const claude = !!clinicId && (listed.includes("*") || listed.includes(clinicId)) && !!(env.ANTHROPIC_API_KEY || "").trim();
   return [
     ...(claude ? [{ engine: "claude" as const, name: (env.CLAUDE_PRO_MODEL || "").trim() || "claude-haiku-5-5" }] : []),
     // The Pro key only: the standard brain's key is never spent here.
