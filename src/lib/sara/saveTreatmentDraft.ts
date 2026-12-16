@@ -7,16 +7,24 @@
  *            (0 = free), a discount as a percentage (the server holds each person to their limit).
  *   finish / planned
  *            the "status" action on the stored note: it changes the state and nothing else, so the
- *            charge the note already carries stands and no second one is made. (A full update with
- *            name + status would re-price it; see statusPayload in lib/chairPopup.) The note keeps
- *            its own dentist.
+ *            charge the note already carries stands and no second one is made. The note keeps its
+ *            own dentist. One state change per note, however many lines landed on it.
+ *            A note that was priced but never put on the account would lose its charge that way,
+ *            so it goes through the full update with statusPayload (lib/chairPopup, the chair
+ *            pop-up's tested path), with the note's OWN dentist: its charge is added once.
  *   already  nothing.
+ * Every new line carries its request key, so the same line saved again (a correction after a Save
+ * that stopped half way) is answered as a repeat, never charged twice.
  * A saved line is reported at once (`onLineSaved`), so the screen drops it and a second press never
  * saves it twice. Afterwards a new line that matches a plan job is linked to it; any other new line
  * gets the editor's usual "mark it in the plan?" question.
  */
 
-import { MoneyApiError, createProcedure, linkProcedureToPlan, setProcedureStatus, tellDiscountRequested } from "@/lib/moneyApi";
+import { getDoc } from "firebase/firestore";
+import { getClinicDoc } from "@/lib/db-utils";
+import { MoneyApiError, createProcedure, linkProcedureToPlan, setProcedureStatus, tellDiscountRequested, updateProcedure } from "@/lib/moneyApi";
+import { statusPayload } from "@/lib/chairPopup";
+import type { Note } from "@/components/clinical-notes/types";
 import { askLinkToPlan } from "@/lib/planLinkAsk";
 import { EMPTY_DISCOUNT, discountPayload } from "@/components/shared/DiscountEditor";
 import type { PlanMatch } from "@/lib/planProgress";
@@ -41,8 +49,14 @@ export type SaveLine = {
   /** finish / planned: the stored note and the state it moves to. */
   noteId: string;
   nextStatus: "Completed" | "Ongoing" | "";
+  /** finish / planned: priced but never on the account, so moving it must add its charge. */
+  chargeNow: boolean;
+  /** New lines: the key that makes a second save of the same line a repeat ("" = none). */
+  requestKey: string;
   planMatch: PlanMatch | null;
 };
+
+const REQUEST_KEY = /^[A-Za-z0-9_-]{8,100}$/;
 
 export type SaveResult = {
   /** How each saved line reads. */
@@ -69,6 +83,7 @@ export async function saveDraftLines(args: {
   const created: Array<{ noteId: string; planMatch: PlanMatch | null }> = [];
   let error = "";
   let discountAsked = false;
+  const moved = new Set<string>();
   try {
     for (const line of args.lines) {
       if (line.action === "already") {
@@ -76,7 +91,11 @@ export async function saveDraftLines(args: {
         continue;
       }
       if ((line.action === "finish" || line.action === "planned") && line.noteId && line.nextStatus) {
-        await setProcedureStatus(line.noteId, line.nextStatus);
+        // Several lines inside one note: the note moves once.
+        if (!moved.has(line.noteId)) {
+          await moveNote(args.patientId, line, args.doctorId || "");
+          moved.add(line.noteId);
+        }
         saved.push(`${line.shown} (${line.nextStatus === "Completed" ? t("اتعمل", "done") : t("شغال", "in progress")})`);
         args.onLineSaved(line.key);
         continue;
@@ -101,6 +120,7 @@ export async function saveDraftLines(args: {
         ...discountPayload({ ...EMPTY_DISCOUNT, priceListId: args.priceListId, ...(pct > 0 ? { mode: "percent" as const, value: pct, reason: line.discountReason } : {}) }),
         patientDefaultPriceListId: args.patientListId || null,
         ...(args.branchId ? { branchId: args.branchId } : {}),
+        ...(REQUEST_KEY.test(line.requestKey) ? { requestKey: line.requestKey } : {}),
       };
       const result = await createProcedure(payload);
       if (result.discountRequested) discountAsked = true;
@@ -130,4 +150,27 @@ export async function saveDraftLines(args: {
     })();
   }
   return { saved, error };
+}
+
+/**
+ * Move an open note on. Its charge already on the account: the status action, which touches the
+ * state only. Priced but never billed: the full update from the note as stored (statusPayload),
+ * under the note's own dentist, so the charge it always should have had is added once.
+ */
+async function moveNote(patientId: string, line: SaveLine, draftDoctorId: string): Promise<void> {
+  const next = line.nextStatus as "Completed" | "Ongoing";
+  if (!line.chargeNow) {
+    await setProcedureStatus(line.noteId, next);
+    return;
+  }
+  const snap = await getDoc(getClinicDoc("clinical_notes", line.noteId));
+  if (!snap.exists()) throw new MoneyApiError("That treatment no longer exists. Refresh and try again.", 404);
+  const note = { id: snap.id, ...(snap.data() as Record<string, unknown>) } as unknown as Note & { claimId?: string; doctorId?: string };
+  // An insurance approval's note is billed by the approval's own path, which the status action takes.
+  if (note.claimId) {
+    await setProcedureStatus(line.noteId, next);
+    return;
+  }
+  // An old note with no dentist id falls back to the draft's dentist, so the charge has an owner.
+  await updateProcedure(line.noteId, { ...statusPayload(note, { staffId: String(note.doctorId || draftDoctorId || "") }, next), patientId });
 }

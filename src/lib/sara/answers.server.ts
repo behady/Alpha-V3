@@ -444,7 +444,7 @@ export async function answerPrice(args: { clinicId: string; service: string; com
  */
 export async function loadTreatmentDraftInputs(args: { clinicId: string; patientId: string; uid: string }) {
   const { clinicId } = args;
-  const [services, listsSnap, patientSnap, meSnap, staffSnap, notesSnap, plansSnap, discountsSnap] = await Promise.all([
+  const [services, listsSnap, patientSnap, meSnap, staffSnap, notesSnap, plansSnap, discountsSnap, chargesSnap] = await Promise.all([
     adminClinicCollection(clinicId, "services").select("name", "nameAr", "price", "prices", "listId", "pricingMode").get(),
     adminClinicDoc(clinicId, "settings", PRICE_LISTS_DOC).get(),
     adminClinicDoc(clinicId, "patients", args.patientId).get(),
@@ -453,13 +453,20 @@ export async function loadTreatmentDraftInputs(args: { clinicId: string; patient
     adminClinicCollection(clinicId, "clinical_notes")
       .where("patientId", "==", args.patientId)
       .select(
-        "status", "procedure", "procedures", "serviceId", "serviceIds", "tooth", "cost", "ledgerId", "date", "doctor",
+        "status", "procedure", "procedures", "serviceId", "serviceIds", "tooth", "cost", "ledgerId", "date", "doctor", "doctorId",
         "planId", "planOptionId", "planLineId", "planVisit", "isContinued", "continuedFromNoteId",
       )
       .get(),
     adminClinicCollection(clinicId, "treatment_plans").where("patientId", "==", args.patientId).get(),
     adminClinicDoc(clinicId, "settings", DISCOUNTS_DOC).get(),
+    // Charges that point back at a note: the other link direction older rows were written with.
+    adminClinicCollection(clinicId, "ledger").where("patientId", "==", args.patientId).select("type", "clinicalNoteId").get(),
   ]);
+  const charged = new Set(
+    rows(chargesSnap as Snap)
+      .filter((r) => r.type === "procedure" && typeof r.clinicalNoteId === "string" && r.clinicalNoteId)
+      .map((r) => String(r.clinicalNoteId)),
+  );
   const me = meSnap.docs[0];
   const meData = (me?.data() ?? {}) as Record<string, unknown>;
   const dentist = !!me && isDentistStaff({ role: String(meData.role || ""), isDentist: meData.isDentist === true });
@@ -474,7 +481,7 @@ export async function loadTreatmentDraftInputs(args: { clinicId: string; patient
       .filter((s) => isDentistStaff({ role: String(s.role || ""), isDentist: s.isDentist === true }))
       .map((s) => ({ id: String(s.id), name: String(s.name || "").trim() }))
       .filter((s) => s.name),
-    notes: rows(notesSnap as Snap),
+    notes: rows(notesSnap as Snap).map((n) => (charged.has(n.id) ? { ...n, chargeLinked: true } : n)),
     plans: (plansSnap as Snap).docs.map((d) => ({ id: d.id, data: d.data() })),
     discountReasons: parseDiscountSettings((discountsSnap.data() as Record<string, unknown> | undefined) ?? null).reasons,
   };
