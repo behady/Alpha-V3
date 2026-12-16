@@ -207,6 +207,13 @@ export function teethInText(raw: string): string[] {
  * ("upper arch"), else "". A phrase that names a tooth without its jaw or side («6 تحت») keeps the
  * words as said, so nothing is half-converted while the summary asks.
  */
+/** Only jaw, side and arch words («فوق», "upper arch", «الفك اللي تحت يمين»): a place, no tooth. */
+export function placeOnly(label: string): boolean {
+  const words = String(label || "").toLowerCase().replace(/[^a-z0-9\u0621-\u064a\u0660-\u0669]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const PLACE = /^(?:[وب]?(?:ال)?(?:فوق|تحت|فوقاني[هة]?|تحتاني[هة]?|علوي[هة]?|سفلي[هة]?|يمين|شمال|يسار|فك|اللي|الي|في|ناحي[هة]|كامل|كل[هة]?)|upper|lower|top|bottom|right|left|arch|arches|jaw|full|whole|the|and|on|side)$/;
+  return words.length > 0 && words.every((w) => PLACE.test(w));
+}
+
 export function toothBox(raw: string): string {
   const read = readTeeth(String(raw || ""));
   if (read.teeth.length > 0 && !read.unclear) return read.teeth.join(",");
@@ -651,6 +658,8 @@ export function buildTreatmentDraft(args: {
 
   const visitNote = text(args.note);
   const items: TreatmentDraftItem[] = [];
+  // Which said lines name a real tooth: a place-only line beside one borrowed its «فوق» from it.
+  const namesTooth = said.map((i) => readTeeth(text(i.tooth) || i.treatment.split("|")[0]).teeth.length > 0);
   said.forEach((i, n) => {
     const first = i.treatment.split("|")[0].trim();
     const ownNote = text(i.note);
@@ -666,10 +675,17 @@ export function buildTreatmentDraft(args: {
     const heard = bare ? { ...read0, unclear: { phrase: toothSaid, missing: "which" as const } } : read0;
     const tooth = heard.unclear ? toothSaid || heard.unclear.phrase : toothSaid ? toothBox(toothSaid) : heard.teeth.join(",");
     const toothAsk = heard.unclear ? toothQuestion(heard.unclear, args.isAr) : "";
-    const place = teethForSave(tooth);
+    let place = teethForSave(tooth);
     // «حشو كومبوزيت 6 تحت شمال» is matched as «حشو كومبوزيت»: the jaw and side say where, not what.
     const matchWords = i.treatment.split("|").map((s) => withoutTeeth(s) || s).join("|");
     const { row, options } = fitToothType(menu, matchTreatment(menu, matchWords), place.selectedTeeth, matchWords);
+    // «عملنا سكيلينج وحشو في الستة اللي فوق يمين»: the cleaning borrowed «فوق» from the filling and
+    // showed "upper arch". Dropped only beside another line's tooth, and never for a per-arch price;
+    // a cleaning said alone «للفك اللي تحت» keeps its place.
+    const borrowed = namesTooth.some((has, k) => has && k !== n);
+    if (row && borrowed && place.selectedTeeth.length === 0 && placeOnly(place.tooth) && (row as { pricingMode?: string }).pricingMode !== "per_arch") {
+      place = { selectedTeeth: [], tooth: "" };
+    }
     const serviceId = row ? String(row.id ?? "") : "";
     const serviceName = row ? text(row.name) : "";
     const listPrice = row && showPrices ? resolveListPrice(row as { price?: number; prices?: Record<string, number> }, listId || null) : null;

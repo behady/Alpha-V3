@@ -54,7 +54,7 @@ import { buildSettlement } from "../src/lib/staffSettlementView";
 import { owedBefore, settledInPeriod, settleEarnings, unpaidBefore, type StaffSettlement } from "../src/lib/staffSettlement";
 import { commissionByStaff } from "../src/lib/staffCommission";
 import { rowInScope } from "../src/lib/branchAccess";
-import { buildTreatmentDraft, carriedOver, compactDraft, draftPatientAsked, draftRequestKey, draftBody, draftHead, draftSummaryText, isToothCode, looksLikeDraftSummary, matchTreatment, openDraftPromptLine, openNotesOf, pickDiscountReason, pickDraftPatient, readOpenDraft, remainingDraft, teethForSave, teethInText, toothBox, toothTypeOf, treatmentKey, type SaidTreatment } from "../src/lib/sara/treatmentDraft";
+import { buildTreatmentDraft, carriedOver, compactDraft, draftPatientAsked, draftRequestKey, draftBody, draftHead, draftSummaryText, isToothCode, looksLikeDraftSummary, matchTreatment, openDraftPromptLine, openNotesOf, pickDiscountReason, pickDraftPatient, placeOnly, readOpenDraft, remainingDraft, teethForSave, teethInText, toothBox, toothTypeOf, treatmentKey, type SaidTreatment } from "../src/lib/sara/treatmentDraft";
 import { parsePriceLists } from "../src/lib/priceLists";
 import { readTeeth, toothQuestion, withoutTeeth } from "../src/lib/sara/toothWords";
 import { parseEgyptPrice } from "../src/lib/sara/egyptNumbers";
@@ -1312,6 +1312,20 @@ ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.t
   ok(bare.ok && bare.draft.question.includes("5") && bare.draft.question.endsWith("؟"), "a bare «5» as the tooth is asked about");
   const fine = buildTreatmentDraft({ ...base, items: [{ treatment: "بوست وكور", tooth: "5 فوق يمين" }] } as never) as Built;
   ok(fine.ok && fine.draft.items[0].tooth === "15" && fine.draft.question === "", "«5 فوق يمين» is 15, nothing asked");
+  // Gap 1: the second tooth said by its name takes the first one's jaw and side.
+  eq(readTeeth("السابعة تحت يمين والتامنة").teeth.join(","), "47,48", "«السابعة تحت يمين والتامنة» → 47, 48");
+  eq(readTeeth("الضرس الأول فوق شمال والتاني").teeth.join(","), "26,27", "«الضرس الأول فوق شمال والتاني» → 26, 27");
+  eq(readTeeth("السابعة تحت يمين والتامنة فوق").teeth.join(","), "47,18", "«والتامنة فوق» keeps its own jaw, borrows the side");
+  eq(readTeeth("6 فوق يمين و3 جلسات").teeth.join(","), "16", "a digit after «و» is not carried («3 جلسات»)");
+  eq(readTeeth("6 فوق يمين و7 تحت شمال").teeth.join(","), "16,37", "two placed phrases stay apart");
+  // Gap 2: a cleaning beside a filling on 16 does not borrow the filling's «فوق».
+  for (const where of ["upper arch", "فوق", "فوق يمين"]) {
+    const sc = buildTreatmentDraft({ ...base, items: [{ treatment: "سكيلينج", tooth: where }, { treatment: "حشو", tooth: "16" }] } as never) as Built;
+    ok(sc.ok && sc.draft.items[0].tooth === "" && sc.draft.items[1].tooth === "16", `cleaning «${where}» beside a filling on 16 carries no place`);
+  }
+  const alone = buildTreatmentDraft({ ...base, items: [{ treatment: "سكيلينج", tooth: "lower arch" }] } as never) as Built;
+  ok(alone.ok && alone.draft.items[0].tooth === "lower arch", "a cleaning said alone for the lower arch keeps it");
+  ok(placeOnly("upper arch") && placeOnly("فوق") && !placeOnly("6 فوق") && !placeOnly("الضرس اللي شمال"), "placeOnly reads only places");
 }
 
 console.log(`sara: ${checks} checks passed`);

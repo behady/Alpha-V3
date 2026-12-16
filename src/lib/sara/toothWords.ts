@@ -163,11 +163,17 @@ type Group = {
   direct: boolean;
   /** A jaw or side came after the group's numbers: another number starts a new phrase. */
   placedAfterNum: boolean;
+  /** A number said as a digit or a number word («6», «ستة»), not as a tooth's name. */
+  digit: boolean;
+  /** The jaw and side of the phrase right before, when this one was split off it by «و». */
+  carried: { jaws: Jaw[]; sides: Side[] } | null;
+  /** The kind an ordinal was counted in («الضرس الأول»): «والتاني» after it is the second molar. */
+  nounUsed: Noun | null;
 };
 
 const newGroup = (): Group => ({
   start: -1, end: -1, nums: [], jaws: [], sides: [], plural: false, milk: false, tooth: false, front: false,
-  noun: null, letters: [], last: null, placedAfterNum: false, direct: false, numAt: -1,
+  noun: null, letters: [], last: null, placedAfterNum: false, direct: false, numAt: -1, digit: false, carried: null, nounUsed: null,
 });
 
 /**
@@ -215,6 +221,12 @@ export function readTeeth(raw: string): TeethRead {
     if (nums.length === 0 && x.front) nums.push(1);
     let jaws = [...new Set(x.jaws)];
     let sides = [...new Set(x.sides)];
+    // «السابعة تحت يمين والتامنة»: a tooth said by its name right after a placed one is on the
+    // same side. Not a bare digit («6 فوق يمين و3 جلسات» is three visits), not «والستات» (both).
+    if (x.carried && !x.digit && !x.plural) {
+      if (jaws.length === 0) jaws = [...x.carried.jaws];
+      if (sides.length === 0) sides = [...x.carried.sides];
+    }
     const placed = jaws.length > 0 || sides.length > 0;
     if (nums.length === 0) {
       if (x.direct) return;
@@ -265,9 +277,14 @@ export function readTeeth(raw: string): TeethRead {
       if (g.start < 0) g.start = start;
       g.end = end;
     };
-    const addNum = (v: number) => {
-      if (g.nums.length > 0 && g.placedAfterNum) finish();
+    const addNum = (v: number, digit = false) => {
+      if (g.nums.length > 0 && g.placedAfterNum) {
+        const carried = { jaws: [...g.jaws], sides: [...g.sides] };
+        finish();
+        g.carried = carried;
+      }
       mark();
+      if (digit) g.digit = true;
       if (g.numAt < 0) g.numAt = start;
       g.nums.push(v);
       g.last = "num";
@@ -284,7 +301,7 @@ export function readTeeth(raw: string): TeethRead {
       }
       if (/^[1-8]$/.test(w)) {
         if (g.noun) g.noun = null;
-        addNum(Number(w));
+        addNum(Number(w), true);
         continue;
       }
       finish();
@@ -327,7 +344,7 @@ export function readTeeth(raw: string): TeethRead {
           break;
         }
         g.noun = null;
-        addNum(word.v);
+        addNum(word.v, true);
         break;
       case "ord": {
         // «تاني» alone is "again" and «اول جلسة» "first visit": an ordinal is a tooth only as
@@ -335,11 +352,13 @@ export function readTeeth(raw: string): TeethRead {
         if (!g.noun && g.last !== "tooth" && /^[\u0621-\u064a]/.test(w) && !/^[وبفعل]?(?:ال|لل)/.test(w)) break;
         // «الضرس الأول» is the first MOLAR (6), «الضاحك التاني» the second premolar (5).
         let v = word.v;
-        if (g.noun === "molar" && v <= 3) v += 5;
-        else if (g.noun === "premolar" && v <= 2) v += 3;
-        else if (g.noun === "premolar") break;
+        const noun = g.noun ?? (g.nums.length > 0 && g.placedAfterNum ? g.nounUsed : null);
+        if (noun === "molar" && v <= 3) v += 5;
+        else if (noun === "premolar" && v <= 2) v += 3;
+        else if (noun === "premolar") break;
         g.noun = null;
         addNum(v);
+        g.nounUsed = noun;
         break;
       }
       case "name":
