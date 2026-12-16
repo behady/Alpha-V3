@@ -15,6 +15,7 @@ import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useChairMode } from "@/lib/useChairMode";
 import { draftBody, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
 import { saveDraftLines, type SaveLine } from "@/lib/sara/saveTreatmentDraft";
+import ChoiceButtons from "@/components/ai/ChoiceButtons";
 
 export default function TreatmentSummary({
   draft,
@@ -23,6 +24,8 @@ export default function TreatmentSummary({
   onLineSaved,
   onEdit,
   onCancel,
+  onChoose,
+  busy = false,
 }: {
   draft: TreatmentDraft;
   isAr: boolean;
@@ -36,6 +39,10 @@ export default function TreatmentSummary({
   /** تعديل: the card, with only the lines not saved yet. */
   onEdit: (left: TreatmentDraft) => void;
   onCancel: () => void;
+  /** A button under the question: sent as the person's own message (owner 2026-12-16). */
+  onChoose?: (say: string) => void;
+  /** A message is on its way: the buttons wait. */
+  busy?: boolean;
 }) {
   const { chair, staffId } = useChairMode();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
@@ -135,6 +142,7 @@ export default function TreatmentSummary({
         </button>
       </div>
       <div className="px-4 pb-3 pt-1 space-y-2">
+        {onChoose && <ChoiceButtons choices={draft.question ? draft.choices : []} disabled={busy || saving} onChoose={onChoose} />}
         {problem && <p className="text-[12px] font-bold text-rose-600">{problem}</p>}
         <div className="flex gap-2">
           {savable && (

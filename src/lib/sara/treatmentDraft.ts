@@ -43,9 +43,40 @@ export type SaidTreatment = {
   discountReason?: string;
   /** No charge at all (a redo under warranty). */
   free?: boolean;
+  /** Not on the price list and the person said to keep the name as said («سجّلها بالاسم ده»). */
+  keepName?: boolean;
 };
 
 export type DraftOption = { id: string; name: string; label: string };
+
+/** The model's `items` (log_treatment / make_plan) as SaidTreatment, checked. */
+export function saidItemsFrom(raw: unknown): SaidTreatment[] {
+  const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
+  return (Array.isArray(raw) ? raw : [])
+    .filter((i): i is Record<string, unknown> => !!i && typeof i === "object")
+    .map((i) => ({
+      treatment: String(i.treatment || ""),
+      ...(i.tooth !== undefined && i.tooth !== null ? { tooth: String(i.tooth) } : {}),
+      ...(i.note ? { note: String(i.note) } : {}),
+      ...(i.ongoing === true ? { ongoing: true } : {}),
+      ...(Number.isFinite(num(i.price)) && num(i.price) >= 0 ? { price: num(i.price) } : {}),
+      // A price in words («ألفين ونص»), in price_said or put in price as text: the draft reads it
+      // (parseEgyptPrice) beside the list price. A number passed stays as it is.
+      ...(!Number.isFinite(num(i.price)) && String(i.price_said || (typeof i.price === "string" ? i.price : "")).trim()
+        ? { priceWords: String(i.price_said || i.price).trim().slice(0, 60) }
+        : {}),
+      ...(Number.isFinite(num(i.discount_percent)) && num(i.discount_percent) > 0 ? { discountPercent: num(i.discount_percent) } : {}),
+      ...(i.discount_reason ? { discountReason: String(i.discount_reason) } : {}),
+      ...(i.free === true ? { free: true } : {}),
+      ...(i.keep_name === true ? { keepName: true } : {}),
+    }));
+}
+
+/**
+ * A button under Sara's question: `label` is what it shows, `say` what tapping it sends as the
+ * person's own message (the same as typing it), worded so the next turn knows which line it answers.
+ */
+export type QuestionChoice = { label: string; say: string };
 
 /**
  * What saving does with a line:
@@ -97,6 +128,12 @@ export type TreatmentDraftItem = {
   serviceLabel: string;
   /** Several rows fitted equally well, so none was picked: the summary asks, the card offers these. */
   options: DraftOption[];
+  /** Not on the list and nothing tied: the nearest rows, offered as buttons with «keep the name». */
+  near: DraftOption[];
+  /** The person said to keep a name that is not on the list. */
+  keepName: boolean;
+  /** Buttons for this line's own question (`ask`): «يمين» / «شمال» for a tooth without its side. */
+  askChoices: QuestionChoice[];
   /**
    * What this line leaves unclear, as the question to ask: a tooth said without its jaw or side
    * («6 تحت يمين ولا شمال؟»), or a price in words that is not one clear number. "" when nothing.
@@ -153,6 +190,8 @@ export type TreatmentDraft = {
   total: number;
   /** The ONE thing still unclear (which treatment, which dentist, a price); "" when it can be saved. */
   question: string;
+  /** Buttons that answer `question`; tapping one sends its words as the person's message. */
+  choices: QuestionChoice[];
   /** The language it was written in (the person's), so the summary's words match its names. */
   isAr: boolean;
 };
@@ -439,6 +478,61 @@ export function matchTreatment(
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const label = (row: Row, isAr: boolean) => (isAr && text(row.nameAr)) || text(row.name);
+
+/** One said treatment read against the menu: where it is (or the question about it) and its row. */
+export type SaidLineRead = {
+  /** The first spelling, as said. */
+  first: string;
+  /** The tooth box: numbers, a place said in words, or the words as said while asked about. */
+  tooth: string;
+  toothAsk: string;
+  toothChoices: QuestionChoice[];
+  place: { selectedTeeth: string[]; tooth: string };
+  row: Row | null;
+  /** Rows tied for it (none picked). */
+  options: Row[];
+  /** Not on the list, nothing tied: the nearest rows, to offer. */
+  near: Row[];
+};
+
+/**
+ * The shared first step of a work line and a plan line: the tooth (Egyptian words, Palmer, FDI),
+ * the row it means (tooth type decides between typed brothers), and what is still unclear.
+ * `besideTooth`: another line of the same message names a real tooth (a place-only label here
+ * borrowed its «فوق» from it).
+ */
+export function readSaidLine(menu: readonly Row[], i: SaidTreatment, besideTooth: boolean, isAr: boolean): SaidLineRead {
+  const first = i.treatment.split("|")[0].trim();
+  // The tooth may have been left inside the treatment's own words («حشو 16», «حشو 6 تحت شمال»).
+  // Said without its jaw or side («6 تحت»): the words stay as said and the summary asks, so an
+  // open treatment on another tooth is never finished by a guess.
+  const toothSaid = text(i.tooth);
+  const read0 = readTeeth(toothSaid || first);
+  // A bare position («5», «سنة 5») is no tooth at all: the model dropped the jaw and side words
+  // (live test 2026-12-16, «بوست وكور في سنة 5 فوق» came back as "5"). Ask, never keep "5".
+  const bare = /^(?:سن[هة]?\s*)?[1-8١-٨]$/.test(toothSaid) && read0.teeth.length === 0 && !read0.unclear;
+  const heard = bare ? { ...read0, unclear: { phrase: toothSaid, missing: "which" as const } } : read0;
+  const tooth = heard.unclear ? toothSaid || heard.unclear.phrase : toothSaid ? toothBox(toothSaid) : heard.teeth.join(",");
+  const toothAsk = heard.unclear ? toothQuestion(heard.unclear, isAr) : "";
+  const toothChoices: QuestionChoice[] = [];
+  if (heard.unclear && heard.unclear.missing !== "which") {
+    const phrase = heard.unclear.phrase;
+    const words = heard.unclear.missing === "side" ? (isAr ? ["يمين", "شمال"] : ["right", "left"]) : isAr ? ["فوق", "تحت"] : ["upper", "lower"];
+    for (const w of words) toothChoices.push({ label: w, say: `«${phrase}» ${w}` });
+  }
+  let place = teethForSave(tooth);
+  // «حشو كومبوزيت 6 تحت شمال» is matched as «حشو كومبوزيت»: the jaw and side say where, not what.
+  const matchWords = i.treatment.split("|").map((s) => withoutTeeth(s) || s).join("|");
+  const { row, options } = fitToothType(menu, matchTreatment(menu, matchWords), place.selectedTeeth, matchWords);
+  // «عملنا سكيلينج وحشو في الستة اللي فوق يمين»: the cleaning borrowed «فوق» from the filling and
+  // showed "upper arch". Dropped only beside another line's tooth, and never for a per-arch price;
+  // a cleaning said alone «للفك اللي تحت» keeps its place.
+  if (row && besideTooth && place.selectedTeeth.length === 0 && placeOnly(place.tooth) && (row as { pricingMode?: string }).pricingMode !== "per_arch") {
+    place = { selectedTeeth: [], tooth: "" };
+  }
+  const near = !row && options.length === 0 && i.keepName !== true ? rankTreatments(menu, matchWords, 3, 0.15).map((r) => r.row) : [];
+  return { first, tooth: place.selectedTeeth.length > 0 ? place.selectedTeeth.join(",") : place.tooth, toothAsk, toothChoices, place, row, options, near };
+}
 const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 // --- the patient's open work -----------------------------------------------------------------------
@@ -661,31 +755,9 @@ export function buildTreatmentDraft(args: {
   // Which said lines name a real tooth: a place-only line beside one borrowed its «فوق» from it.
   const namesTooth = said.map((i) => readTeeth(text(i.tooth) || i.treatment.split("|")[0]).teeth.length > 0);
   said.forEach((i, n) => {
-    const first = i.treatment.split("|")[0].trim();
     const ownNote = text(i.note);
     const note = n === 0 && visitNote ? [ownNote, visitNote].filter(Boolean).join(" — ") : ownNote;
-    // The tooth may have been left inside the treatment's own words («حشو 16», «حشو 6 تحت شمال»).
-    // Said without its jaw or side («6 تحت»): the words stay as said and the summary asks, so an
-    // open treatment on another tooth is never finished by a guess.
-    const toothSaid = text(i.tooth);
-    const read0 = readTeeth(toothSaid || first);
-    // A bare position («5», «سنة 5») is no tooth at all: the model dropped the jaw and side words
-    // (live test 2026-12-16, «بوست وكور في سنة 5 فوق» came back as "5"). Ask, never keep "5".
-    const bare = /^(?:سن[هة]?\s*)?[1-8١-٨]$/.test(toothSaid) && read0.teeth.length === 0 && !read0.unclear;
-    const heard = bare ? { ...read0, unclear: { phrase: toothSaid, missing: "which" as const } } : read0;
-    const tooth = heard.unclear ? toothSaid || heard.unclear.phrase : toothSaid ? toothBox(toothSaid) : heard.teeth.join(",");
-    const toothAsk = heard.unclear ? toothQuestion(heard.unclear, args.isAr) : "";
-    let place = teethForSave(tooth);
-    // «حشو كومبوزيت 6 تحت شمال» is matched as «حشو كومبوزيت»: the jaw and side say where, not what.
-    const matchWords = i.treatment.split("|").map((s) => withoutTeeth(s) || s).join("|");
-    const { row, options } = fitToothType(menu, matchTreatment(menu, matchWords), place.selectedTeeth, matchWords);
-    // «عملنا سكيلينج وحشو في الستة اللي فوق يمين»: the cleaning borrowed «فوق» from the filling and
-    // showed "upper arch". Dropped only beside another line's tooth, and never for a per-arch price;
-    // a cleaning said alone «للفك اللي تحت» keeps its place.
-    const borrowed = namesTooth.some((has, k) => has && k !== n);
-    if (row && borrowed && place.selectedTeeth.length === 0 && placeOnly(place.tooth) && (row as { pricingMode?: string }).pricingMode !== "per_arch") {
-      place = { selectedTeeth: [], tooth: "" };
-    }
+    const { first, toothAsk, toothChoices, place, row, options, near } = readSaidLine(menu, i, namesTooth.some((has, k) => has && k !== n), args.isAr);
     const serviceId = row ? String(row.id ?? "") : "";
     const serviceName = row ? text(row.name) : "";
     const listPrice = row && showPrices ? resolveListPrice(row as { price?: number; prices?: Record<string, number> }, listId || null) : null;
@@ -710,6 +782,8 @@ export function buildTreatmentDraft(args: {
     // «فتحت العصب», «حضّرت السنة»: started, not finished, even when the model left `ongoing` out.
     const ongoing = i.ongoing === true || saidAsStarted(i.treatment) || saidAsStarted(ownNote);
     const ask = toothAsk || priceAsk;
+    const askChoices = toothAsk ? toothChoices : [];
+    const asOption = (o: Row): DraftOption => ({ id: String(o.id ?? ""), name: text(o.name), label: label(o, args.isAr) });
 
     // Work already on the file: finish it, never charge it a second time; teeth it does not
     // cover are new work of their own.
@@ -756,7 +830,10 @@ export function buildTreatmentDraft(args: {
         serviceId,
         serviceName,
         serviceLabel: row ? label(row, args.isAr) : "",
-        options: options.map((o) => ({ id: String(o.id ?? ""), name: text(o.name), label: label(o, args.isAr) })),
+        options: options.map(asOption),
+        near: near.map(asOption),
+        keepName: i.keepName === true,
+        askChoices,
         ask,
         tooth: segTooth,
         note,
@@ -806,6 +883,7 @@ export function buildTreatmentDraft(args: {
     savedLines: [],
     total,
     question: "",
+    choices: [],
     isAr: args.isAr,
   };
   // Keys after the id is known: which time this treatment-and-tooth appears, not the line's place.
@@ -818,7 +896,9 @@ export function buildTreatmentDraft(args: {
     seen.set(tag, nth);
     item.requestKey = draftRequestKey(draft.draftId, name, item.tooth, nth);
   }
-  draft.question = draftQuestion(draft, dentist.question, args.isAr, !!args.doctorId, args.discountReasons || DEFAULT_DISCOUNT_REASONS);
+  const q = draftQuestion(draft, dentist.question, args.isAr, !!args.doctorId, args.discountReasons || DEFAULT_DISCOUNT_REASONS, args.dentists || []);
+  draft.question = q.text;
+  draft.choices = q.choices;
   return { ok: true, draft };
 }
 
@@ -832,33 +912,68 @@ function draftQuestion(
   isAr: boolean,
   askerIsDentist: boolean,
   reasons: readonly string[],
-): string {
+  dentists: ReadonlyArray<{ id: string; name: string }>,
+): { text: string; choices: QuestionChoice[] } {
+  const none = (text: string) => ({ text, choices: [] as QuestionChoice[] });
   // A tooth said without its jaw or side, or a price in words that is not one number: first,
   // since the answer can also settle the treatment (the tooth decides front / premolar / molar).
   const unclear = d.items.find((i) => i.ask);
-  if (unclear) return unclear.ask;
+  if (unclear) return { text: unclear.ask, choices: unclear.askChoices };
   const tied = d.items.find((i) => i.action === "new" && !i.serviceId && i.options.length > 0);
-  if (tied) {
-    const names = tied.options.slice(0, 3).map((o) => o.label || o.name);
-    return isAr ? `«${tied.said}» تقصد أنهي: ${names.join(" ولا ")}؟` : `Which "${tied.said}": ${names.join(" or ")}?`;
-  }
+  if (tied) return rowQuestion(tied.said, tied.options, false, isAr);
+  // Not on the list (owner 2026-12-16: ask, never quietly leave it to reception): the nearest rows,
+  // and keeping the name as said.
+  const unlisted = d.items.find((i) => i.action === "new" && !i.serviceId && !i.keepName);
+  if (unlisted) return rowQuestion(unlisted.said, unlisted.near, true, isAr);
   const which = d.items.find((i) => i.action === "new" && i.whichTeeth.length > 1);
   if (which) {
     const places = which.whichTeeth.slice(0, 4).map((t) => t || (isAr ? "من غير رقم سنة" : "no tooth number"));
-    return isAr ? `«${which.serviceLabel || which.said}» أنهي سنة: ${places.join(" ولا ")}؟` : `Which "${which.serviceLabel || which.said}": ${places.join(" or ")}?`;
+    const name = which.serviceLabel || which.said;
+    return {
+      text: isAr ? `«${name}» أنهي سنة: ${places.join(" ولا ")}؟` : `Which "${name}": ${places.join(" or ")}?`,
+      choices: places.map((p) => ({ label: p, say: isAr ? `«${name}»: ${p}` : `"${name}": ${p}` })),
+    };
   }
   // Someone who cannot see prices is not asked for one: reception prices it, as for a dentist.
   const unpriced = d.items.find((i) => i.action === "new" && !i.serviceId && !i.priceSaid && !i.free);
   if (unpriced && !askerIsDentist && d.showPrices) {
-    return isAr ? `«${unpriced.said}» مش في قائمة الأسعار: سعره كام؟` : `"${unpriced.said}" is not on the price list: what is its price?`;
+    return none(isAr ? `«${unpriced.said}» مش في قائمة الأسعار: سعره كام؟` : `"${unpriced.said}" is not on the price list: what is its price?`);
   }
   if (d.items.some((i) => i.action === "new" && i.discountPercent > 0 && !i.discountReason)) {
     const names = reasons.slice(0, 4).map((r) => discountReasonLabel(r, isAr));
-    return isAr ? `سبب الخصم إيه: ${names.join(" ولا ")}؟` : `What is the discount for: ${names.join(", ")}?`;
+    return {
+      text: isAr ? `سبب الخصم إيه: ${names.join(" ولا ")}؟` : `What is the discount for: ${names.join(", ")}?`,
+      choices: names.map((n) => ({ label: n, say: isAr ? `سبب الخصم: ${n}` : `Discount reason: ${n}` })),
+    };
   }
   // Only new work needs a dentist: finishing a note keeps the note's own.
-  if (dentistQuestion && d.items.some((i) => i.action === "new")) return isAr ? dentistQuestion.ar : dentistQuestion.en;
-  return "";
+  if (dentistQuestion && d.items.some((i) => i.action === "new")) return dentistAsk(dentistQuestion, dentists, isAr);
+  return none("");
+}
+
+/** «مين الدكتور؟» with a button per dentist (the first few). */
+export function dentistAsk(q: { ar: string; en: string }, dentists: ReadonlyArray<{ id: string; name: string }>, isAr: boolean): { text: string; choices: QuestionChoice[] } {
+  return {
+    text: isAr ? q.ar : q.en,
+    choices: dentists.slice(0, 4).map((d) => ({ label: d.name, say: isAr ? `الدكتور: ${d.name}` : `The dentist: ${d.name}` })),
+  };
+}
+
+/**
+ * Which row a said name means: a button per row («طربوش» → زيركون / اي ماكس / بورسلين), and for a
+ * name not on the list, one more that keeps it as said.
+ */
+export function rowQuestion(said: string, rows: readonly DraftOption[], notOnList: boolean, isAr: boolean): { text: string; choices: QuestionChoice[] } {
+  const names = rows.slice(0, 3).map((o) => o.label || o.name);
+  const choices: QuestionChoice[] = names.map((n) => ({ label: n, say: isAr ? `«${said}» يعني ${n}` : `"${said}" means ${n}` }));
+  if (!notOnList) {
+    return { text: isAr ? `«${said}» تقصد أنهي: ${names.join(" ولا ")}؟` : `Which "${said}": ${names.join(" or ")}?`, choices };
+  }
+  choices.push({ label: isAr ? "سجّلها بالاسم ده" : "Keep this name", say: isAr ? `«${said}» سجّلها بالاسم ده` : `Keep "${said}" as it is` });
+  const text = names.length > 0
+    ? isAr ? `«${said}» مش في القائمة. تقصد ${names.join(" ولا ")}؟` : `"${said}" is not on the list. Do you mean ${names.join(" or ")}?`
+    : isAr ? `«${said}» مش في القائمة. أسجّلها بالاسم ده؟` : `"${said}" is not on the list. Keep it as said?`;
+  return { text, choices };
 }
 
 /**
@@ -932,7 +1047,7 @@ export function draftBody(d: TreatmentDraft, isAr: boolean): string {
       lines.push(isAr ? `  في خطة العلاج: هيتعلّم ${state} مش هيتضاف جديد` : `  In the treatment plan: marked ${state}, not added again`);
       continue;
     }
-    if (!i.serviceId && i.options.length > 0) {
+    if (!i.serviceId && (i.options.length > 0 || !i.keepName)) {
       lines.push(`• ${name} — ؟`);
       continue;
     }

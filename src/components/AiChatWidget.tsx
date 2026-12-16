@@ -28,6 +28,8 @@ import AvatarFace from "@/components/appointments/AvatarFace";
 import AssistantMarkdown from "@/components/ai/AssistantMarkdown";
 import TreatmentDraftCard from "@/components/ai/TreatmentDraftCard";
 import TreatmentSummary from "@/components/ai/TreatmentSummary";
+import PlanSummary from "@/components/ai/PlanSummary";
+import { compactPlan, planSummaryText, type PlanDraft } from "@/lib/sara/planDraft";
 import { compactDraft, draftSummaryText, remainingDraft, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
 import { historyToSend } from "@/lib/sara/turnOutcome";
 import { onSnapshot } from "firebase/firestore";
@@ -157,6 +159,10 @@ export default function AiChatWidget() {
   const [treatmentDrafts, setTreatmentDrafts] = useState<Record<AssistantMode, { id: string; draft: TreatmentDraft; editing: boolean } | null>>({
     normal: null, trainer: null, support: null,
   });
+  /** Sara's treatment-plan summary (owner 2026-12-16). One open summary at a time: work OR plan. */
+  const [planDrafts, setPlanDrafts] = useState<Record<AssistantMode, { id: string; draft: PlanDraft } | null>>({
+    normal: null, trainer: null, support: null,
+  });
   const [ticketDrafts, setTicketDrafts] = useState<Record<AssistantMode, TicketDraft | null>>({
     normal: null, trainer: null, support: null,
   });
@@ -167,6 +173,7 @@ export default function AiChatWidget() {
   const pendingAction = pendingActions[assistantMode];
   const ticketDraft = ticketDrafts[assistantMode];
   const treatmentDraft = treatmentDrafts[assistantMode];
+  const planDraft = planDrafts[assistantMode];
   /** The newest work-summary head line: the one the open summary box sits under. */
   const lastSummaryHeadId = [...messages].reverse().find((m) => m.historyText)?.id ?? "";
   const isLoading = loadingMode !== null;
@@ -179,6 +186,8 @@ export default function AiChatWidget() {
     setTicketDrafts((prev) => ({ ...prev, [mode]: v }));
   const setTreatmentFor = (mode: AssistantMode, v: TreatmentDraft | null, editing = false) =>
     setTreatmentDrafts((prev) => ({ ...prev, [mode]: v ? { id: Date.now().toString(), draft: v, editing } : null }));
+  const setPlanFor = (mode: AssistantMode, v: PlanDraft | null) =>
+    setPlanDrafts((prev) => ({ ...prev, [mode]: v ? { id: Date.now().toString(), draft: v } : null }));
   /**
    * A line saved: gone from the draft at once (the same id, so nothing on screen restarts). The open
    * draft sent with the next message is this one, so a correction after a Save that stopped half
@@ -500,6 +509,7 @@ export default function AiChatWidget() {
     const outgoingHistory = historyToSend(threads[mode]);
     // The work summary still open, so "make the crown 2500" corrects it instead of starting another.
     const openDraft = treatmentDrafts[mode] ? compactDraft(treatmentDrafts[mode]!.draft) : null;
+    const openPlanDraft = planDrafts[mode] ? compactPlan(planDrafts[mode]!.draft) : null;
 
     setInputMessage("");
     setPendingImage(null);
@@ -546,6 +556,7 @@ export default function AiChatWidget() {
           // The patient whose file is open, so "I did a crown" needs no name.
           ...(screenPatientId(pathname) ? { screenPatientId: screenPatientId(pathname) } : {}),
           ...(openDraft ? { openDraft } : {}),
+          ...(openPlanDraft ? { openPlanDraft } : {}),
           // The person said yes to the deeper search card. The server checks the role itself.
           ...(opts?.deep ? { deepSearch: true } : {}),
           // Which hat the assistant wears this turn — normal chat, patient trainer, or support
@@ -567,6 +578,8 @@ export default function AiChatWidget() {
       const data = await response.json();
       const workDraft =
         typeof data.treatmentDraft?.patientId === "string" && Array.isArray(data.treatmentDraft.items) ? (data.treatmentDraft as TreatmentDraft) : null;
+      const newPlan =
+        data.planDraft?.kind === "plan" && typeof data.planDraft.patientId === "string" && Array.isArray(data.planDraft.options) ? (data.planDraft as PlanDraft) : null;
 
       const assistantMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -577,6 +590,7 @@ export default function AiChatWidget() {
         ...(data.noAnswer || !data.reply ? { noAnswer: true } : {}),
         // The summary's bullets go back as her words, so the next turn knows what she proposed.
         ...(workDraft ? { historyText: draftSummaryText(workDraft, workDraft.isAr) } : {}),
+        ...(newPlan ? { historyText: planSummaryText(newPlan, newPlan.isAr) } : {}),
         ...(data.reportPdf?.title && Array.isArray(data.reportPdf.sections) ? { pdf: data.reportPdf as PrintableReport } : {}),
         ...(Number(data.deepSearchOffer?.credits) > 0 ? { deepOffer: { credits: Number(data.deepSearchOffer.credits), question: prompt } } : {}),
         ...(Array.isArray(data.remindOffer?.appointmentIds) && data.remindOffer.appointmentIds.length > 0 ? { remind: data.remindOffer as ReminderOffer } : {}),
@@ -631,7 +645,15 @@ export default function AiChatWidget() {
       }
 
       // Work a dentist reported, as a summary with سجّل / تعديل. A correction replaces the open one.
-      if (workDraft) setTreatmentFor(mode, workDraft);
+      // One summary open at a time: a new one of either kind closes the other.
+      if (workDraft) {
+        setTreatmentFor(mode, workDraft);
+        setPlanFor(mode, null);
+      }
+      if (newPlan) {
+        setPlanFor(mode, newPlan);
+        setTreatmentFor(mode, null);
+      }
     } catch (err: any) {
       const errorMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -736,6 +758,7 @@ export default function AiChatWidget() {
                 setPendingFor(assistantMode, null);
                 setDraftFor(assistantMode, null);
                 setTreatmentFor(assistantMode, null);
+                setPlanFor(assistantMode, null);
                 setPendingImage(null);
               }}
               title={isAr ? "مسح المحادثة" : "Clear chat"}
@@ -880,7 +903,7 @@ export default function AiChatWidget() {
             {messages.map((msg) => {
               // A work summary's head line ("تمام، هسجّل لفاطمة:") belongs to the summary box under it.
               // Once that summary is replaced, saved or cancelled, the bare line would dangle: hide it.
-              if (msg.historyText && !(treatmentDraft && msg.id === lastSummaryHeadId)) return null;
+              if (msg.historyText && !((treatmentDraft || planDraft) && msg.id === lastSummaryHeadId)) return null;
               return (
               <div key={msg.id} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div className={`${msg.howTo ? "w-full" : "max-w-[85%]"} px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-sm ${
@@ -1083,8 +1106,30 @@ export default function AiChatWidget() {
                       onLineSaved={(lineId) => dropSavedLine(mode, lineId)}
                       onEdit={(left) => setTreatmentFor(assistantMode, left, true)}
                       onCancel={cancelled}
+                      onChoose={(say) => void handleSendMessage(undefined, say)}
+                      busy={isLoading}
                     />
                   )}
+                </div>
+              );
+            })()}
+            {/* A treatment plan Sara put together: only its own buttons write it (one plan, no charge). */}
+            {planDraft && (() => {
+              const mode = assistantMode;
+              const done = (message: string) => {
+                pushMessage(mode, { id: (Date.now() + 1).toString(), role: "assistant", content: message, timestamp: new Date(), appNote: true });
+                setPlanFor(mode, null);
+              };
+              return (
+                <div className="flex justify-start">
+                  <PlanSummary
+                    key={planDraft.id}
+                    draft={planDraft.draft}
+                    onDone={done}
+                    onCancel={() => done(isAr ? "تم الإلغاء. الخطة ماتحفظتش." : "Cancelled. The plan was not saved.")}
+                    onChoose={(say) => void handleSendMessage(undefined, say)}
+                    busy={isLoading}
+                  />
                 </div>
               );
             })()}
