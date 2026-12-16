@@ -659,7 +659,11 @@ export function buildTreatmentDraft(args: {
     // Said without its jaw or side («6 تحت»): the words stay as said and the summary asks, so an
     // open treatment on another tooth is never finished by a guess.
     const toothSaid = text(i.tooth);
-    const heard = readTeeth(toothSaid || first);
+    const read0 = readTeeth(toothSaid || first);
+    // A bare position («5», «سنة 5») is no tooth at all: the model dropped the jaw and side words
+    // (live test 2026-12-16, «بوست وكور في سنة 5 فوق» came back as "5"). Ask, never keep "5".
+    const bare = /^(?:سن[هة]?\s*)?[1-8١-٨]$/.test(toothSaid) && read0.teeth.length === 0 && !read0.unclear;
+    const heard = bare ? { ...read0, unclear: { phrase: toothSaid, missing: "which" as const } } : read0;
     const tooth = heard.unclear ? toothSaid || heard.unclear.phrase : toothSaid ? toothBox(toothSaid) : heard.teeth.join(",");
     const toothAsk = heard.unclear ? toothQuestion(heard.unclear, args.isAr) : "";
     const place = teethForSave(tooth);

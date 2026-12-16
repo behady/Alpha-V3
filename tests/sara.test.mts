@@ -1305,6 +1305,13 @@ ok(quickQuestions({ ...DESK_VIEW, lang: "ar" }).every((x) => /[\u0600-\u06FF]/.t
     ["عملنا حشو", "حشو كومبوزيت"], ["خلعنا ضرس العقل جراحي", "خلع جراحي"],
   ];
   for (const [said, want] of cases) eq(pick(said), want, `«${said}» → ${want}`);
+  // Live test 2026-12-16: the model passed «سنة 5 فوق» as tooth "5". A bare position is asked, never kept.
+  const base = { patient: { id: "p", name: "Test", phone: "", fileId: "" }, services: LIST, lists: [], patientListId: "", branchId: null, today: "2026-12-16", doctorId: "d", doctorName: "Dr", isAr: true };
+  type Built = { ok: boolean; draft: { question: string; items: Array<{ tooth: string }> } };
+  const bare = buildTreatmentDraft({ ...base, items: [{ treatment: "بوست وكور", tooth: "5" }] } as never) as Built;
+  ok(bare.ok && bare.draft.question.includes("5") && bare.draft.question.endsWith("؟"), "a bare «5» as the tooth is asked about");
+  const fine = buildTreatmentDraft({ ...base, items: [{ treatment: "بوست وكور", tooth: "5 فوق يمين" }] } as never) as Built;
+  ok(fine.ok && fine.draft.items[0].tooth === "15" && fine.draft.question === "", "«5 فوق يمين» is 15, nothing asked");
 }
 
 console.log(`sara: ${checks} checks passed`);
