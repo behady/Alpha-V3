@@ -26,4 +26,15 @@ assert.deepEqual(sessionFor({ ...base, access: two, chosenClinicId: "b" }), { ph
 assert.equal(sessionFor({ ...base, access: two, chosenClinicId: "gone" }).phase, "gate");
 // "Last time" marks a clinic; it never chooses it.
 assert.equal(sessionFor({ ...base, access: two, lastClinicId: "b" }).phase, "gate");
+// No signal on a cold start: the user document and the Team rows never answer. The last session that
+// was entered stands in, so the saved day list can be shown — and only until live data answers.
+const saved = { clinicId: "a", clinicName: "Alpha", me: dr, canSwitch: false };
+assert.deepEqual(sessionFor({ ...base, userDoc: undefined, access: null, saved }), { phase: "in", uid: "u1", ...saved });
+assert.deepEqual(sessionFor({ ...base, access: null, saved }), { phase: "in", uid: "u1", ...saved });
+assert.deepEqual(sessionFor({ ...base, userDoc: undefined, access: null, saved: null }), { phase: "loading" });
+// Live data wins the moment it arrives: a removed dentist is out, whatever was saved.
+assert.equal(sessionFor({ ...base, access: [], saved }).phase, "gate");
+// Signed out is signed out; a saved session never signs anyone in.
+assert.deepEqual(sessionFor({ ...base, uid: null, saved }), { phase: "signedOut" });
+assert.deepEqual(sessionFor({ ...base, authReady: false, saved }), { phase: "loading" });
 console.log("staff app session: ok");

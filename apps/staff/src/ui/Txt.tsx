@@ -1,0 +1,56 @@
+/**
+ * All text in the app. Sizes, weights and colours are passed as the prototype states them
+ * (font-size 16, weight 600, Montserrat for `m`), so a screen reads like the prototype's own markup.
+ */
+import { Platform, Text, type TextProps, type TextStyle } from "react-native";
+
+import { useSession } from "~/data/SessionProvider";
+import { colors, fonts } from "~/theme";
+
+type Weight = "400" | "600" | "700";
+
+export type TxtProps = TextProps & {
+  size?: number;
+  weight?: Weight;
+  /** Montserrat — headings, names, numbers and times. */
+  m?: boolean;
+  color?: string;
+  /** Line height as the prototype gives it: a multiple of the size (1.45), not pixels. */
+  lh?: number;
+  center?: boolean;
+  opacity?: number;
+};
+
+const ARABIC = /[؀-ۿ]/;
+
+function textOf(children: unknown): string {
+  if (typeof children === "string" || typeof children === "number") return String(children);
+  if (Array.isArray(children)) return children.map(textOf).join("");
+  return "";
+}
+
+/** Montserrat has no Arabic letters, so Arabic text always takes IBM Plex Sans Arabic at the same weight. */
+export function fontFor(weight: Weight, m: boolean, arabic: boolean): string {
+  if (arabic) return weight === "700" ? fonts.arBold : weight === "600" ? fonts.arSemi : fonts.ar;
+  if (m) return weight === "600" ? fonts.headingSemi : fonts.heading;
+  return weight === "700" ? fonts.bodyBold : weight === "600" ? fonts.bodySemi : fonts.body;
+}
+
+export function Txt({ size = 16, weight = "400", m = false, color = colors.ink, lh, center, opacity, style, children, ...rest }: TxtProps) {
+  const { lang } = useSession();
+  const arabic = ARABIC.test(textOf(children));
+  const base: TextStyle = {
+    fontFamily: fontFor(weight, m, arabic),
+    fontSize: size,
+    color,
+    textAlign: center ? "center" : lang === "ar" ? "right" : "left",
+    ...(lh ? { lineHeight: Math.round(size * lh) } : null),
+    ...(opacity === undefined ? null : { opacity }),
+    ...(Platform.OS === "android" ? { includeFontPadding: false } : null),
+  };
+  return (
+    <Text {...rest} style={[base, style]}>
+      {children}
+    </Text>
+  );
+}

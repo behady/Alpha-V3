@@ -8,11 +8,37 @@ import { Montserrat_600SemiBold, Montserrat_700Bold } from "@expo-google-fonts/m
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { View } from "react-native";
 
+import { SessionProvider, useSession } from "~/data/SessionProvider";
+import { Gate } from "~/screens/Gate";
+import { PickClinic } from "~/screens/PickClinic";
+import { SignIn } from "~/screens/SignIn";
 import { colors } from "~/theme";
 
 SplashScreen.preventAutoHideAsync();
+
+/**
+ * One decision picks the screen. The app's own pages exist only while the session says "in", so a
+ * dentist removed from the clinic — or signed out — leaves them on the very next snapshot.
+ */
+function Door() {
+  const { session, uid, lang } = useSession();
+  let screen;
+  if (session.phase === "in") {
+    // `key`: another clinic or another login starts the pages afresh, with nothing of the last one.
+    screen = <Stack key={`${session.uid}:${session.clinicId}`} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.page } }} />;
+  } else if (session.phase === "gate") {
+    screen = session.gate.kind === "pick" ? <PickClinic clinics={session.gate.clinics} /> : <Gate gate={session.gate} />;
+  } else if (session.phase === "loading" && !uid) {
+    screen = null; // a moment, while the phone remembers who was signed in
+  } else {
+    screen = <SignIn checking={session.phase === "loading"} />;
+  }
+  return <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>{screen}</View>;
+}
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -34,5 +60,10 @@ export default function RootLayout() {
   }, [ready]);
   if (!ready) return null;
 
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.page } }} />;
+  return (
+    <SessionProvider>
+      <StatusBar style="dark" />
+      <Door />
+    </SessionProvider>
+  );
 }

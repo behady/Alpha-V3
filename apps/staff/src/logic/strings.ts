@@ -41,6 +41,10 @@ export const STRINGS = {
     en: "You work at {count} clinics. You can switch any time in Me → Clinic.",
     ar: "أنت تعمل في {count} عيادات. يمكنك التبديل في أي وقت من أنا ← العيادة.",
   },
+  "pick.subTwo": {
+    en: "You work at two clinics. You can switch any time in Me → Clinic.",
+    ar: "أنت تعمل في عيادتين. يمكنك التبديل في أي وقت من أنا ← العيادة.",
+  },
   "pick.last": { en: "Last time", ar: "آخر مرة" },
 
   "gate.none.title": { en: "This app is for dentists", ar: "هذا التطبيق للأطباء" },

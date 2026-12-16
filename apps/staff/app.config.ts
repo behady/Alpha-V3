@@ -6,6 +6,11 @@ import type { ExpoConfig } from "expo/config";
  */
 const variant = process.env.APP_VARIANT ?? "dentist";
 
+/**
+ * `google-services.json` (Google sign-in needs it for the Android build) is NOT in the repo, which is
+ * public: it sits beside this file on the machine that builds the app. Only `expo prebuild` reads it,
+ * so the JavaScript still bundles without it (CI).
+ */
 const config: ExpoConfig = {
   name: "Alpha Dental Dentist",
   slug: "alpha-dental-dentist",
@@ -18,6 +23,7 @@ const config: ExpoConfig = {
   ios: { bundleIdentifier: "com.alphadental.dentist", supportsTablet: false },
   android: {
     package: "com.alphadental.dentist",
+    googleServicesFile: "./google-services.json",
     adaptiveIcon: {
       backgroundColor: "#F5F6F8",
       foregroundImage: "./assets/images/android-icon-foreground.png",
@@ -30,6 +36,7 @@ const config: ExpoConfig = {
     "expo-router",
     ["expo-splash-screen", { backgroundColor: "#F5F6F8", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
     "expo-localization",
+    "@react-native-google-signin/google-signin",
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: { variant },

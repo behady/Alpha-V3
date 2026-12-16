@@ -22,12 +22,23 @@ export type SessionInput = {
   access: ClinicAccess[] | null;
   lastClinicId: string | null;
   chosenClinicId: string | null;
+  /**
+   * The last session this login entered, kept on the phone. Used ONLY while live data has not
+   * answered (no signal on a cold start), so the saved day list can be shown; live data replaces it.
+   */
+  saved?: SavedSession | null;
 };
+
+export type SavedSession = { clinicId: string; clinicName: string; me: StaffMe; canSwitch: boolean };
 
 export function sessionFor(input: SessionInput): Session {
   if (!input.authReady) return { phase: "loading" };
   if (!input.uid) return { phase: "signedOut" };
-  if (input.userDoc === undefined || input.access === null) return { phase: "loading" };
+  if (input.userDoc === undefined || input.access === null) {
+    const s = input.saved;
+    if (s) return { phase: "in", uid: input.uid, clinicId: s.clinicId, clinicName: s.clinicName, me: s.me, canSwitch: s.canSwitch };
+    return { phase: "loading" };
+  }
 
   const gate = gateFor(input.access, input.lastClinicId);
   const enter = (clinicId: string, canSwitch: boolean): Session | null => {
