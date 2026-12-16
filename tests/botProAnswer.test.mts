@@ -1033,6 +1033,9 @@ await test("which model answers a clinic: Claude first only for a listed clinic 
   // No Gemini key: Claude alone for a listed clinic, nothing for the rest (the standard brain answers).
   assert.deepEqual(proEngines("c1", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), [{ engine: "claude", name: "claude-haiku-5-5" }]);
   assert.deepEqual(proEngines("c2", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), []);
+  // "*" = every clinic.
+  assert.equal(proEngines("any-clinic", { ...env, CLAUDE_PRO_CLINICS: "*" })[0].engine, "claude");
+  assert.equal(proEngines("", { ...env, CLAUDE_PRO_CLINICS: "*" })[0].engine, "gemini");
 });
 
 await test("the first model cannot answer: the second answers the same turn, one row each, charged once", async () => {
