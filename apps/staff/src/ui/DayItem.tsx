@@ -16,7 +16,21 @@ import { Press } from "./Press";
 import { Tags } from "./Tags";
 import { Txt } from "./Txt";
 
-export function DayItem({ row, stage, firstOpen, now }: { row: Row; stage: Stage; firstOpen: boolean; now: number }) {
+export function DayItem({
+  row,
+  stage,
+  firstOpen,
+  now,
+  onWrite,
+  onEditLine,
+}: {
+  row: Row;
+  stage: Stage;
+  firstOpen: boolean;
+  now: number;
+  onWrite?: () => void;
+  onEditLine?: (line: { id: string; text: string }) => void;
+}) {
   const { lang } = useSession();
   const [open, setOpen] = useState(false);
   const look = itemLook(stage, firstOpen);
@@ -51,7 +65,7 @@ export function DayItem({ row, stage, firstOpen, now }: { row: Row; stage: Stage
         </View>
       </Press>
       <Tags tags={tagsOf(row, lang)} />
-      {open ? <NoteBox row={row} now={now} look={{ bg: "#F5F6F8", label: "#64748B", ink: "#0F172A", sub: "#64748B" }} /> : null}
+      {open ? <NoteBox row={row} now={now} look={{ bg: "#F5F6F8", label: "#64748B", ink: "#0F172A", sub: "#64748B", pen: "#FFFFFF" }} onWrite={onWrite} onEditLine={onEditLine} /> : null}
     </View>
   );
 }

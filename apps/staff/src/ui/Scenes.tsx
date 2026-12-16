@@ -92,12 +92,30 @@ function InChair() {
   );
 }
 
+/** Done was pressed: a yellow tick, the desk on the right, the patient on the way to it. */
+function Leaving() {
+  return (
+    <>
+      <Floor />
+      <Circle cx={72} cy={82} r={26} fill={YELLOW} stroke="none" />
+      <Path d="M60 82 l8 8 l16 -18" />
+      <Path d="M286 110 L342 110 M298 110 L298 156" />
+      <G transform="translate(72 0)">
+        <Circle cx={170} cy={58} r={12} fill="#EEF2F6" />
+        <Path d="M170 71 L170 112 M170 84 L182 104" />
+        <Path d="M170 112 L160 152" />
+        <Path d="M170 112 L182 150" />
+      </G>
+    </>
+  );
+}
+
 export function Scene({ stage }: { stage: Stage }) {
   const dark = stage === "chair";
   return (
     <Svg width="100%" height={172} viewBox="0 0 358 172" preserveAspectRatio="xMidYMid meet">
       <G fill="none" stroke={dark ? PAPER : INK} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
-        {stage === "chair" ? <InChair /> : stage === "late" ? <Restless /> : stage === "waiting" ? <Waiting /> : <Booked />}
+        {stage === "chair" ? <InChair /> : stage === "leaving" ? <Leaving /> : stage === "late" ? <Restless /> : stage === "waiting" ? <Waiting /> : <Booked />}
       </G>
     </Svg>
   );

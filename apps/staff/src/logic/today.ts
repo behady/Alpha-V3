@@ -60,15 +60,19 @@ export type DayView = {
 const HIDDEN = new Set(["Cancelled", "Rescheduled"]);
 const HERO_ORDER: Stage[] = ["chair", "waiting", "booked"];
 
-export function dayView(appointments: Row[], me: DentistIdentity, withHero: boolean): DayView {
+/**
+ * `holdId`: the booking Done was just pressed on, kept on the big card for the walking-out moment
+ * though its stage no longer earns the card.
+ */
+export function dayView(appointments: Row[], me: DentistIdentity, withHero: boolean, holdId?: string | null): DayView {
   const mine = appointments
     .filter((r) => isMine(r, me) && !HIDDEN.has(String(r.status || "")))
     .map((row, i) => ({ row, i, rank: timeRank(row), stage: stageOf(row, 0).stage }))
     // Stable: equal times keep the order they arrived in.
     .sort((x, y) => (x.rank === y.rank ? x.i - y.i : x.rank < y.rank ? -1 : 1));
 
-  let hero: Row | null = null;
-  if (withHero) {
+  let hero: Row | null = (withHero && holdId ? mine.find((m) => String(m.row.id) === holdId)?.row : null) ?? null;
+  if (withHero && !hero) {
     for (const want of HERO_ORDER) {
       const hit = mine.find((m) => (m.stage === "late" ? "waiting" : m.stage) === want);
       if (hit) {
@@ -83,6 +87,13 @@ export function dayView(appointments: Row[], me: DentistIdentity, withHero: bool
     hero,
     items: mine.filter((m) => m.row !== hero).map((m) => m.row),
   };
+}
+
+/** The one yellow button on the big card: Start before the chair, Done in it, nothing once the visit is over. */
+export function mainAction(stage: Stage): { next: "In Chair" | "Checking Out"; labelKey: "today.start" | "today.done" } | null {
+  if (stage === "booked" || stage === "waiting" || stage === "late") return { next: "In Chair", labelKey: "today.start" };
+  if (stage === "chair") return { next: "Checking Out", labelKey: "today.done" };
+  return null;
 }
 
 /** Arabic counts minutes as "دقائق" from 3 to 10 and "دقيقة" otherwise. */

@@ -54,13 +54,14 @@ export type NoteView = {
   /** Folded: each line is cut at two rows. */
   clamp: boolean;
   moreLabel: string;
-  shown: Array<{ id: string; text: string; sub: string }>;
+  /** `mine`: the signed-in person wrote it, so they may change or delete it. */
+  shown: Array<{ id: string; text: string; sub: string; mine: boolean }>;
 };
 
 /** A note longer than this is cut when folded (prototype: 70 characters). */
 const LONG_NOTE = 70;
 
-export function noteView(row: Row, open: boolean, now: number, lang: Lang): NoteView {
+export function noteView(row: Row, open: boolean, now: number, lang: Lang, uid?: string | null): NoteView {
   const all = linesOf(row).slice().reverse(); // newest first
   // Folded: the newest line a person wrote; a line the system wrote leads only when it is all there is.
   const headline = all.find((l) => l.kind !== "system" && l.role !== SYSTEM_ROLE) ?? all[0];
@@ -73,7 +74,8 @@ export function noteView(row: Row, open: boolean, now: number, lang: Lang): Note
     moreLabel: open ? (lang === "ar" ? "أقل" : "Less") : more,
     shown: (open ? all : (headline ? [headline] : [])).map((line) => {
       const parts = [signedBy(line, lang), noteAt(line.at, now, lang)].filter(Boolean);
-      return { id: line.id, text: line.text, sub: parts.length ? `— ${parts.join(" · ")}` : "" };
+      // The server's own rule (lib/noteLines canChangeLine): a signed line, by this person.
+      return { id: line.id, text: line.text, sub: parts.length ? `— ${parts.join(" · ")}` : "", mine: !!uid && !line.kind && line.uid === uid };
     }),
   };
 }

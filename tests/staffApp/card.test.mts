@@ -40,7 +40,7 @@ assert.equal(folded.canExpand, true);
 assert.equal(folded.clamp, true);
 assert.equal(folded.moreLabel, "+1 more");
 // Newest first; one line while folded.
-assert.deepEqual(folded.shown, [{ id: "b", text: "Nervous patient.", sub: "— Mona (desk) · today 9:10 AM" }]);
+assert.deepEqual(folded.shown, [{ id: "b", text: "Nervous patient.", sub: "— Mona (desk) · today 9:10 AM", mine: false }]);
 const open = noteView(two, true, now, "en");
 assert.equal(open.moreLabel, "Less");
 assert.equal(open.clamp, false);
@@ -85,4 +85,20 @@ assert.equal(noteView(mixed, false, now, "en").shown[0].id, "p");
 assert.equal(noteView(mixed, false, now, "en").moreLabel, "+1 more");
 assert.deepEqual(noteView(mixed, true, now, "en").shown.map((x) => x.id), ["s", "p"]);
 
+// --- whose line it is (part 2: a person may change only what they wrote) -------------------
+{
+  const mineRow = {
+    noteLines: [
+      { id: "a", text: "Old desk text", uid: null, name: "", role: "", at: at(2026, 12, 1), kind: "legacy" },
+      { id: "b", text: "Mine.", uid: "u-ali", name: "Dr Ali", role: "Dentist", at: at(2026, 12, 2) },
+      { id: "c", text: "Hers.", uid: "u-mona", name: "Mona", role: "Receptionist", at: at(2026, 12, 3) },
+      { id: "d", text: "Booked online.", uid: "u-ali", name: "System", role: "system", at: at(2026, 12, 3), kind: "system" },
+    ],
+  };
+  const seen = noteView(mineRow, true, now, "en", "u-ali").shown;
+  assert.deepEqual(seen.map((l) => [l.id, l.mine]), [["d", false], ["c", false], ["b", true], ["a", false]]);
+  // Nobody signed in, or the old way of calling: nothing is anyone's.
+  assert.ok(noteView(mineRow, true, now, "en").shown.every((l) => !l.mine));
+  assert.ok(noteView(mineRow, true, now, "en", "").shown.every((l) => !l.mine));
+}
 console.log("staff app card: ok");

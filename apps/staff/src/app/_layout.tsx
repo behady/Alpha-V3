@@ -17,6 +17,7 @@ import { Gate } from "~/screens/Gate";
 import { PickClinic } from "~/screens/PickClinic";
 import { SignIn } from "~/screens/SignIn";
 import { colors } from "~/theme";
+import { ToastHost } from "~/ui/Toast";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -37,7 +38,12 @@ function Door() {
   } else {
     screen = <SignIn checking={session.phase === "loading"} />;
   }
-  return <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>{screen}</View>;
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>
+      {screen}
+      <ToastHost />
+    </View>
+  );
 }
 
 export default function RootLayout() {

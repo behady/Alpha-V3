@@ -2,7 +2,7 @@
 // stage each booking is at, and a day that rolls over at midnight. The stages and their words are
 // the approved prototype's (design/prototype/Main.dc.html).
 import assert from "node:assert/strict";
-import { dayCacheKey, dayKeys, dayStatus, dayView, heroLabel, movedFrom, staleDayKeys, stageLabel, stageOf } from "../../apps/staff/src/logic/today";
+import { dayCacheKey, dayKeys, dayStatus, dayView, heroLabel, mainAction, movedFrom, staleDayKeys, stageLabel, stageOf } from "../../apps/staff/src/logic/today";
 
 type Row = Record<string, unknown>;
 const me = { staffId: "s1", name: "Dr Mona", commissionPct: 0 };
@@ -135,5 +135,26 @@ assert.deepEqual(
 );
 // Over a month or a year end, "yesterday" is still kept.
 assert.deepEqual(staleDayKeys(["day:u:c:2026-12-31", "day:u:c:2026-12-30"], "2027-01-01"), ["day:u:c:2026-12-30"]);
+
+// --- Start and Done (part 2) ----------------------------------------------------------------
+// One yellow button: Start before the chair, "Done — to the desk" in it, nothing once it is over.
+for (const stage of ["booked", "waiting", "late"] as const) assert.deepEqual(mainAction(stage), { next: "In Chair", labelKey: "today.start" });
+assert.deepEqual(mainAction("chair"), { next: "Checking Out", labelKey: "today.done" });
+for (const stage of ["leaving", "done", "noShow"] as const) assert.equal(mainAction(stage), null);
+// Right after Done the patient stays on the big card for a moment (the walking-out scene), though
+// their stage no longer earns it; then the next patient takes the card.
+{
+  const rows = [a("x", "10:00", "Checking Out"), a("y", "11:00", "Checked In")];
+  assert.equal(dayView(rows, me, true).hero?.id, "y");
+  const held = dayView(rows, me, true, "x");
+  assert.equal(held.hero?.id, "x");
+  assert.deepEqual(ids(held.items), ["y"]);
+  assert.equal(held.done, 1);
+  // A held id that is not on the list (moved to another dentist meanwhile) holds nothing.
+  assert.equal(dayView(rows, me, true, "gone").hero?.id, "y");
+  // Tomorrow has no big card, held or not.
+  assert.equal(dayView(rows, me, false, "x").hero, null);
+}
+assert.equal(heroLabel("leaving", null, "en"), "Visit closed — to the desk");
 
 console.log("staff app today: ok");
