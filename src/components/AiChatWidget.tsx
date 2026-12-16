@@ -167,6 +167,8 @@ export default function AiChatWidget() {
   const pendingAction = pendingActions[assistantMode];
   const ticketDraft = ticketDrafts[assistantMode];
   const treatmentDraft = treatmentDrafts[assistantMode];
+  /** The newest work-summary head line: the one the open summary box sits under. */
+  const lastSummaryHeadId = [...messages].reverse().find((m) => m.historyText)?.id ?? "";
   const isLoading = loadingMode !== null;
 
   const pushMessage = (mode: AssistantMode, msg: ChatMessage) =>
@@ -875,7 +877,11 @@ export default function AiChatWidget() {
               </div>
             )}
 
-            {messages.map((msg) => (
+            {messages.map((msg) => {
+              // A work summary's head line ("تمام، هسجّل لفاطمة:") belongs to the summary box under it.
+              // Once that summary is replaced, saved or cancelled, the bare line would dangle: hide it.
+              if (msg.historyText && !(treatmentDraft && msg.id === lastSummaryHeadId)) return null;
+              return (
               <div key={msg.id} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div className={`${msg.howTo ? "w-full" : "max-w-[85%]"} px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-sm ${
                   msg.role === "user"
@@ -977,7 +983,8 @@ export default function AiChatWidget() {
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
             {/* Prepared, not done: a delete, a booking, a move, a status change or a payment. */}
             {pendingAction && (
               <div className="flex justify-start">

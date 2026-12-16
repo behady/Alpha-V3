@@ -110,7 +110,19 @@ export default function TreatmentSummary({
         <div className="flex-1">
           {/* The patient inside the box too: the line above can scroll away. */}
           <p className="text-[13px] font-black text-ink-body">{draft.patientName}</p>
-          <p className="text-[13px] leading-relaxed text-ink-body whitespace-pre-wrap">{draftBody(left, isAr)}</p>
+          {/* One line per treatment. The name and tooth sit in their own <bdi>, so an English name
+              ("Zirconia Crown 36") keeps its order inside an Arabic line instead of swapping with the price. */}
+          <div className="text-[13px] leading-relaxed text-ink-body" dir={isAr ? "rtl" : "ltr"}>
+            {draftBody(left, isAr).split("\n").map((line, i) => {
+              const cut = line.indexOf(" — ");
+              if (!line.startsWith("• ") || cut < 0) return <p key={i}>{line}</p>;
+              return (
+                <p key={i}>
+                  {"• "}<bdi>{line.slice(2, cut)}</bdi>{line.slice(cut)}
+                </p>
+              );
+            })}
+          </div>
         </div>
         <button
           type="button"
