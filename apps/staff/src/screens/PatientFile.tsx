@@ -16,6 +16,7 @@ import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { usePatientFile } from "~/data/usePatientFile";
 import { usePatientMoney } from "~/data/usePatientMoney";
+import { useLabCases } from "~/data/useLab";
 import { savePlan, usePlans } from "~/data/usePlans";
 import { saveErrorText } from "~/logic/api";
 import { chartView, clinicalView, marksOf, selView, type ClinChip } from "~/logic/chart";
@@ -30,6 +31,8 @@ import { MoneyTab } from "~/ui/file/MoneyTab";
 import { NotebookCard, NotebookPage } from "~/ui/file/Notebook";
 import { PhotosTab } from "~/ui/file/PhotosTab";
 import { OptionSheet, ShowOptions, StartSheet } from "~/ui/file/PlanSheets";
+import { NewNoteSheet, type NoteTarget } from "~/ui/NewNoteSheet";
+import { chipsByNote } from "~/logic/lab";
 import { PlanTab } from "~/ui/file/PlanTab";
 import { TeethTab } from "~/ui/file/TeethTab";
 import { Viewer } from "~/ui/file/Viewer";
@@ -57,6 +60,9 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const [sending, setSending] = useState(false);
   const money = usePatientMoney(patientId, canMoney && tab === "money");
   const plans = usePlans(patientId);
+  const mayLab = holdsPermission(role, permissions, "access.lab");
+  const labCases = useLabCases(patientId, mayLab);
+  const [follow, setFollow] = useState<NoteTarget | null>(null);
   /** The Plan tab's overlays: an option opened, a treatment about to start, the options shown to the patient. */
   const [opt, setOpt] = useState<{ planId: string; optionId: string } | null>(null);
   const [job, setJob] = useState<{ planId: string; lineId: string } | null>(null);
@@ -251,6 +257,7 @@ export function PatientFile({ patientId }: { patientId: string }) {
               onChip={setTk}
               onInsurer={setInsurer}
               onTooth={(fdi) => setSel((old) => (fdi && old !== fdi ? fdi : null))}
+              labChips={chipsByNote(labCases ?? [], { numbering: file.numbering, lang, today })}
             />
           ) : shownTab === "photos" ? (
             <PhotosTab media={media} today={today} onOpen={openMedia} onTake={holdsPermission(role, permissions, "patients.edit") ? take : undefined} busy={sending} />
@@ -278,16 +285,30 @@ export function PatientFile({ patientId }: { patientId: string }) {
         </View>
       </ScrollView>
 
-      {canWrite ? (
-        <View style={{ backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", paddingTop: 12, paddingHorizontal: 16, paddingBottom: Math.max(28, 12 + insets.bottom) }}>
-          <Press onPress={() => router.push({ pathname: "/procedure", params: { patientId, name } })} style={{ height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+      <View style={{ backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", paddingTop: 12, paddingHorizontal: 16, paddingBottom: Math.max(28, 12 + insets.bottom), flexDirection: "row", gap: 8 }}>
+        {canWrite && mayLab ? (
+          <Press onPress={() => router.push({ pathname: "/lab-order", params: { patientId, name } })} style={{ flex: 1, minWidth: 0, height: 56, borderRadius: 16, borderWidth: 1.5, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", gap: 2 }}>
+            <Icon name="flask" size={20} />
+            <Txt size={14} weight="600" numberOfLines={1}>
+              {ar ? "طلب معمل" : "Lab order"}
+            </Txt>
+          </Press>
+        ) : null}
+        <Press onPress={() => setFollow({ patientId, name, phone: typeof patient.phone === "string" ? patient.phone : "", source: "patient" })} style={{ flex: 1, minWidth: 0, height: 56, borderRadius: 16, borderWidth: 1.5, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", gap: 2 }}>
+          <Icon name="bell" size={20} />
+          <Txt size={14} weight="600" numberOfLines={1}>
+            {ar ? "متابعة" : "Follow-up"}
+          </Txt>
+        </Press>
+        {canWrite ? (
+          <Press onPress={() => router.push({ pathname: "/procedure", params: { patientId, name } })} style={{ flex: 1.25, minWidth: 0, height: 56, borderRadius: 16, backgroundColor: "#FACC15", alignItems: "center", justifyContent: "center", gap: 2 }}>
             <Icon name="plus" size={20} color="#1A1206" />
-            <Txt size={14} weight="600" color="#1A1206">
+            <Txt size={14} weight="600" color="#1A1206" numberOfLines={1}>
               {t("file.procNote", lang)}
             </Txt>
           </Press>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
 
       {sheet ? (
         <OptionSheet
@@ -307,6 +328,7 @@ export function PatientFile({ patientId }: { patientId: string }) {
       ) : null}
       {starting ? <StartSheet job={starting} busy={planBusy === "job"} error={planError} onClose={() => setJob(null)} onGo={start} /> : null}
       {show ? <ShowOptions name={name} cards={showCards(planInput)} chosen={picked} busy={planBusy} error={planError} onChoose={(c) => void choose(c.planId, c.optionId, setPicked)} onClose={() => setShow(false)} /> : null}
+      <NewNoteSheet key={follow ? "open" : "closed"} target={follow} onClose={() => setFollow(null)} />
       {nb ? <NotebookPage view={notebook} patientId={patientId} onClose={() => setNb(false)} /> : null}
       {viewAt >= 0 ? <Viewer media={media} at={viewAt} today={today} onAt={(i) => setViewing(media[i]?.id ?? null)} onClose={() => setViewing(null)} /> : null}
     </View>

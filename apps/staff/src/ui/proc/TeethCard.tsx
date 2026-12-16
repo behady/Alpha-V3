@@ -17,7 +17,8 @@ const LEGEND = [
   ["proc.legendPlanned", { borderWidth: 1.5, borderStyle: "dashed", borderColor: "#64748B" }],
 ] as const;
 
-export function TeethCard({ view, state, set }: { view: ProcView; state: ProcState; set: (next: ProcState) => void }) {
+/** `onTap`: a bridge picks its span (first tooth, then last) instead of single teeth. */
+export function TeethCard({ view, state, set, onTap }: { view: ProcView; state: ProcState; set: (next: ProcState) => void; onTap?: (fdi: string) => void }) {
   const { lang } = useSession();
   return (
     <View style={[procCard, { paddingTop: 20, paddingHorizontal: 12, paddingBottom: 16, gap: 12 }]}>
@@ -52,7 +53,7 @@ export function TeethCard({ view, state, set }: { view: ProcView; state: ProcSta
           ))}
         </View>
       ) : null}
-      <MouthChart chart={view.chart} onTap={(fdi) => set(tapTooth(state, fdi))} hint={t("proc.tapHint", lang)} />
+      <MouthChart chart={view.chart} onTap={(fdi) => (onTap ? onTap(fdi) : set(tapTooth(state, fdi)))} hint={t("proc.tapHint", lang)} />
       {view.info ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 14, backgroundColor: "#F5F6F8" }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: view.info.dot }} />

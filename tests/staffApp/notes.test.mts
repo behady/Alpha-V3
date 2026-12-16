@@ -3,7 +3,8 @@
 // words and colours are the approved prototype's (design/prototype/Main.dc.html, noteView).
 import assert from "node:assert/strict";
 import type { CallReminder } from "../../src/lib/callReminders";
-import { dueHeader, dueNotes, dueRowView, dueSheetView } from "../../apps/staff/src/logic/notes";
+import { validateReminderInput, type ReminderInput } from "../../src/lib/callReminders";
+import { dueHeader, dueNotes, dueRowView, dueSheetView, forGroups, newNote, newNoteView, noteCreateBody, surgeryAsk, timeChoices } from "../../apps/staff/src/logic/notes";
 
 const TODAY = "2026-12-16";
 const me = { uid: "u-ali", role: "Dentist", branchIds: ["b1"] };
@@ -75,4 +76,68 @@ assert.equal(late.canCall, false, "no phone, or not a call: no Call button");
   assert.equal(dueSheetView(due[1], me, TODAY, "en").callLabel, "Call +201001234567");
 }
 assert.equal(dueSheetView(n("c", { patientPhone: "" }), me, TODAY, "en").canCall, false);
+
+// --- a new follow-up note (the file's "Follow-up" button) ---------------------------------------
+{
+  const team = [
+    { uid: "u-ali", name: "Dr Ali Samir", role: "Dentist" },
+    { uid: "u-hoda", name: "Hoda", role: "Receptionist" },
+    { uid: "", name: "No login", role: "Assistant" },
+    { uid: "u-own", name: "Ahmed", role: "Owner" },
+  ];
+  const who = { uid: "u-ali", name: "Dr Ali Samir" };
+  const fresh = newNote(TODAY);
+  assert.deepEqual(fresh, { kind: "call", reason: "", date: "2026-12-17", time: null, to: "me" });
+
+  const groups = forGroups(team, who, "en");
+  assert.deepEqual(groups.map((g) => g.title), ["You", "A role · everyone in it sees it", "A person"]);
+  assert.deepEqual(groups[1].rows.map((r) => r.label), ["Reception", "Assistant", "Admin"]);
+  assert.deepEqual(groups[2].rows.map((r) => r.id), ["uid:u-hoda", "uid:u-own"], "people with a login, never yourself");
+  assert.equal(groups[2].rows[0].sub, "Reception");
+
+  const empty = newNoteView(fresh, team, who, TODAY, "en");
+  assert.equal(empty.canSave, false);
+  assert.equal(empty.saveLabel, "Write what it is for");
+  assert.equal(empty.daySub, "TOMORROW");
+  assert.equal(empty.dayLabel, "Thu 17 Dec");
+  assert.equal(empty.timeLabel, "Pick a time");
+  assert.equal(empty.forLabel, "Me");
+  assert.equal(empty.placeholder, "e.g. Check on him after the extraction");
+  assert.match(empty.hint, /^You get a phone alert in the morning/);
+
+  const note = { ...fresh, reason: " Check the socket ", time: "17:30", to: "role:Receptionist" };
+  const v = newNoteView(note, team, who, TODAY, "en");
+  assert.equal(v.canSave, true);
+  assert.equal(v.saveLabel, "Set the call · Tomorrow");
+  assert.equal(v.timeLabel, "5:30 PM");
+  assert.equal(v.forLabel, "Reception");
+  assert.equal(v.forSub, "Everyone at the desk");
+  assert.match(v.hint, /^Reception gets it/);
+  assert.equal(newNoteView({ ...note, kind: "reminder", date: "2026-12-23" }, team, who, TODAY, "en").saveLabel, "Set the reminder · Wed 23 Dec");
+  assert.equal(newNoteView({ ...note, date: "2026-12-23" }, team, who, TODAY, "en").daySub, "IN A WEEK");
+  assert.equal(newNoteView(note, team, who, TODAY, "ar").saveLabel, "سجّل المكالمة · بكرة");
+
+  const body = noteCreateBody(note, { clinicId: "c1", patientId: "pt-1", me: who, team, source: "patient", sourceNoteId: "" });
+  assert.deepEqual(body, { clinicId: "c1", action: "create", kind: "call", patientId: "pt-1", date: "2026-12-17", time: "17:30", reason: "Check the socket", recipient: { kind: "role", role: "Receptionist" }, source: "patient" });
+  assert.equal(validateReminderInput(body as unknown as ReminderInput, TODAY).ok, true, "the website accepts it");
+  const mine = noteCreateBody({ ...note, to: "me" }, { clinicId: "c1", patientId: "pt-1", me: who, team, source: "treatment", sourceNoteId: "n7" });
+  assert.deepEqual(mine.recipient, { kind: "person", uid: "u-ali", name: "Dr Ali Samir" });
+  assert.equal(mine.sourceNoteId, "n7");
+  assert.deepEqual(noteCreateBody({ ...note, to: "uid:u-hoda" }, { clinicId: "c1", patientId: "pt-1", me: who, team, source: "patient", sourceNoteId: "" }).recipient, { kind: "person", uid: "u-hoda", name: "Hoda" });
+
+  assert.equal(timeChoices("en")[0].label, "8:00 AM");
+  assert.equal(timeChoices("en").some((c) => c.id === "17:30"), true);
+}
+
+// --- "Call Mona tomorrow?" after surgery ----------------------------------------------------------
+{
+  const ask = surgeryAsk("Surgical extraction", "Mona Adel", "female", "48", "en");
+  assert.ok(ask);
+  assert.equal(ask.title, "Call Mona tomorrow to check on her?");
+  assert.equal(ask.sub, "After the surgical extraction (48). The desk can make the call, or you can.");
+  assert.equal(ask.reason, "Check on her after the surgical extraction (48). Pain? Bleeding? Swelling?");
+  assert.equal(surgeryAsk("Implant placement", "Omar", "", "36", "en")?.title, "Call Omar tomorrow to check on him?");
+  assert.equal(surgeryAsk("Composite filling", "Omar", "male", "36", "en"), null);
+  assert.equal(surgeryAsk("خلع جراحي", "منى عادل", "female", "48", "ar")?.title, "نتصل بـ منى بكرة نطمن عليها؟");
+}
 console.log("staff app notes: ok");

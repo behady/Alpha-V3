@@ -111,3 +111,127 @@ export function dueSheetView(r: CallReminder, me: NoteViewer, todayYmd: string, 
     canCall: isCall && !!r.patientPhone.trim(),
   };
 }
+
+// --- a new follow-up note — design/prototype/Main.dc.html (the "Follow-up note" sheet) ------------
+
+export type NewNote = { kind: "call" | "reminder"; reason: string; date: string; time: string | null; /** "me", "role:<role>" or "uid:<uid>". */ to: string };
+export type TeamRow = { uid: string; name: string; role: string };
+type Who = { uid: string; name: string };
+
+const ROLES: Array<[string, string, string, string, string]> = [
+  ["Receptionist", "Reception", "الاستقبال", "Everyone at the desk", "كل اللي في الاستقبال"],
+  ["Assistant", "Assistant", "المساعدين", "All assistants", "كل المساعدين"],
+  ["Admin", "Admin", "الإدارة", "Clinic managers", "مديرين العيادة"],
+];
+const ROLE_WORD: Record<string, [string, string]> = {
+  Receptionist: ["Reception", "استقبال"],
+  Assistant: ["Assistant", "مساعد"],
+  Admin: ["Admin", "إدارة"],
+  Owner: ["Owner", "المالك"],
+  Dentist: ["Dentist", "طبيب"],
+};
+
+function addDays(ymd: string, n: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const date = new Date(y, m - 1, d + n);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+function daysBetween(from: string, to: string): number {
+  const at = (ymd: string) => {
+    const [y, m, d] = ymd.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((at(to) - at(from)) / 86400000);
+}
+
+/** A call for tomorrow, for me — the prototype's start. */
+export function newNote(today: string, preset: Partial<NewNote> = {}): NewNote {
+  return { kind: "call", reason: "", date: addDays(today, 1), time: null, to: "me", ...preset };
+}
+
+export type ForRow = { id: string; label: string; sub: string; tone: "me" | "role" | "person" };
+
+/** Who a note can be for: me, a role (everyone in it sees it), or one person with a login. */
+export function forGroups(team: TeamRow[], me: Who, lang: Lang): Array<{ title: string; rows: ForRow[] }> {
+  const ar = lang === "ar";
+  const people = team
+    .filter((p) => p.uid && p.uid !== me.uid && p.name.trim())
+    .map((p): ForRow => ({ id: `uid:${p.uid}`, label: p.name, sub: (ROLE_WORD[p.role] ?? [p.role, p.role])[ar ? 1 : 0], tone: "person" }));
+  return [
+    { title: ar ? "إنت" : "You", rows: [{ id: "me", label: ar ? "أنا" : "Me", sub: ar ? "إنت بس" : "Only you", tone: "me" as const }] },
+    { title: ar ? "دور · كل اللي فيه بيشوفها" : "A role · everyone in it sees it", rows: ROLES.map((r): ForRow => ({ id: `role:${r[0]}`, label: ar ? r[2] : r[1], sub: ar ? r[4] : r[3], tone: "role" })) },
+    { title: ar ? "شخص" : "A person", rows: people },
+  ].filter((g) => g.rows.length);
+}
+
+export type NewNoteView = {
+  placeholder: string;
+  daySub: string;
+  dayLabel: string;
+  timeLabel: string;
+  forLabel: string;
+  forSub: string;
+  forTone: ForRow["tone"];
+  canSave: boolean;
+  saveLabel: string;
+  hint: string;
+};
+
+export function newNoteView(n: NewNote, team: TeamRow[], me: Who, today: string, lang: Lang): NewNoteView {
+  const ar = lang === "ar";
+  const call = n.kind === "call";
+  const d = daysBetween(today, n.date);
+  const rel = ar
+    ? d === 0 ? "النهارده" : d === 1 ? "بكرة" : d === 7 ? "بعد أسبوع" : d === 14 ? "بعد أسبوعين" : `بعد ${d} يوم`
+    : d === 0 ? "TODAY" : d === 1 ? "TOMORROW" : d === 7 ? "IN A WEEK" : d === 14 ? "IN 2 WEEKS" : `IN ${d} DAYS`;
+  const dayWord = d === 0 ? (ar ? "النهارده" : "Today") : d === 1 ? (ar ? "بكرة" : "Tomorrow") : dayShort(n.date, lang);
+  const picked = forGroups(team, me, lang).flatMap((g) => g.rows).find((r) => r.id === n.to) ?? { id: "me", label: ar ? "أنا" : "Me", sub: ar ? "إنت بس" : "Only you", tone: "me" as const };
+  const canSave = !!n.reason.trim();
+  const at = n.time ? time12(n.time, lang) : "";
+  return {
+    placeholder: call ? (ar ? "مثلاً: نطمن عليه بعد الخلع" : "e.g. Check on him after the extraction") : ar ? "مثلاً: ابعت الأشعة للأخصائي" : "e.g. Send the x-ray to the specialist",
+    daySub: rel,
+    dayLabel: dayShort(n.date, lang),
+    timeLabel: at || (ar ? "اختار وقت" : "Pick a time"),
+    forLabel: picked.label,
+    forSub: picked.sub,
+    forTone: picked.tone,
+    canSave,
+    saveLabel: canSave
+      ? ar ? `سجّل ${call ? "المكالمة" : "التذكير"} · ${dayWord}` : `Set the ${call ? "call" : "reminder"} · ${dayWord}`
+      : ar ? "اكتب دي عشان إيه" : "Write what it is for",
+    hint:
+      picked.id === "me"
+        ? ar ? `هيجيلك تنبيه على الموبايل ${at ? `الساعة ${at}` : "الصبح"}. وبتظهر كمان في صفحة الملاحظات على الموقع.` : `You get a phone alert ${at ? `at ${at}` : "in the morning"}. It also shows on the web Notes page.`
+        : ar ? `${picked.label} هتوصله على لوحته وموبايله.` : `${picked.label} gets it on their dashboard and phone.`,
+  };
+}
+
+/** The request `/api/call-reminders` takes for a new note. */
+export function noteCreateBody(n: NewNote, a: { clinicId: string; patientId: string; me: Who; team: TeamRow[]; source: "patient" | "treatment"; sourceNoteId: string }): Record<string, unknown> {
+  const person = n.to.startsWith("uid:") ? a.team.find((p) => p.uid === n.to.slice(4)) : null;
+  const recipient = n.to.startsWith("role:") ? { kind: "role", role: n.to.slice(5) } : person ? { kind: "person", uid: person.uid, name: person.name } : { kind: "person", uid: a.me.uid, name: a.me.name };
+  return { clinicId: a.clinicId, action: "create", kind: n.kind, patientId: a.patientId, date: n.date, time: n.time, reason: n.reason.trim(), recipient, source: a.source, ...(a.sourceNoteId ? { sourceNoteId: a.sourceNoteId } : {}) };
+}
+
+/** Every half hour of a clinic day, for the time sheet. */
+export function timeChoices(lang: Lang): Array<{ id: string; label: string }> {
+  const out: Array<{ id: string; label: string }> = [];
+  for (let h = 8; h <= 22; h++) for (const m of ["00", "30"]) out.push({ id: `${String(h).padStart(2, "0")}:${m}`, label: time12(`${String(h).padStart(2, "0")}:${m}`, lang) });
+  return out;
+}
+
+const SURGERY_RX = /extraction|implant placement|surgery|surgical|graft|sinus lift|خلع|زرع|جراح|ترقيع|رفع الجيب/i;
+
+/** After a finished extraction, implant, surgery or graft: offer a call for tomorrow (a note for the desk). */
+export function surgeryAsk(service: string, patientName: string, gender: string, tooth: string, lang: Lang): { title: string; sub: string; reason: string } | null {
+  if (!SURGERY_RX.test(service)) return null;
+  const first = patientName.trim().split(/\s+/)[0] || patientName;
+  const female = /^(f|female|أنثى|انثى)/i.test(gender.trim());
+  const what = `${lang === "ar" ? service : service.toLowerCase()}${tooth ? ` (${tooth})` : ""}`;
+  if (lang === "ar") {
+    return { title: `نتصل بـ ${first} بكرة نطمن ${female ? "عليها" : "عليه"}؟`, sub: `بعد ${what}. الاستقبال ممكن يتصل، أو إنت.`, reason: `نطمن ${female ? "عليها" : "عليه"} بعد ${what}. ألم؟ نزيف؟ ورم؟` };
+  }
+  const him = female ? "her" : "him";
+  return { title: `Call ${first} tomorrow to check on ${him}?`, sub: `After the ${what}. The desk can make the call, or you can.`, reason: `Check on ${him} after the ${what}. Pain? Bleeding? Swelling?` };
+}

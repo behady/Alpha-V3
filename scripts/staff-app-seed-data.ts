@@ -32,7 +32,7 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
     uid,
     email,
     // What the Team page gives a dentist: without "access.appointments" the website refuses Start, Done and a note.
-    doc: { uid, email, name, clinicRoles, clinicPermissions: Object.fromEntries(Object.keys(clinicRoles).map((id) => [id, ["access.appointments", "access.patients", "patients.edit", "clinical.edit", ...(off[id] ?? [])]])), defaultClinicId: Object.keys(clinicRoles)[0] ?? "", createdAt: at(now - 90 * 24 * 60 * min) },
+    doc: { uid, email, name, clinicRoles, clinicPermissions: Object.fromEntries(Object.keys(clinicRoles).map((id) => [id, ["access.appointments", "access.patients", "access.lab", "patients.edit", "clinical.edit", ...(off[id] ?? [])]])), defaultClinicId: Object.keys(clinicRoles)[0] ?? "", createdAt: at(now - 90 * 24 * 60 * min) },
   });
   const person = (id: string, text: string, name: string, role: string, ms: number) => ({ id, text, uid: `u-${id}`, name, role, at: ms });
   const earlier = new Date(now);
@@ -175,6 +175,12 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
     one(`clinical_notes/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", date, tooth, procedure, procedures: [procedure], status, cost, unitCost: cost, doctor: "Dr Ali Samir", doctorId: "s-ali", note: "", payerId: "private", payerName: "Private", createdAt: at(new Date(`${date}T12:00:00`).getTime()), ...extra });
   const money = (id: string, type: "procedure" | "payment", date: string, description: string, amount: number, extra: Row = {}) =>
     one(`ledger/${id}`, { patientId: "pt-p1", patientName: "Mona Adel", type, date, description, ...(type === "procedure" ? { cost: amount, doctorName: "Dr Ali Samir" } : { paid: amount, method: "Cash" }), payerId: "private", payerName: "Private", createdAt: at(new Date(`${date}T12:30:00`).getTime()), ...extra });
+  const lab = (id: string, n: number, status: string, workType: string, teeth: number[], more: Row = {}) =>
+    one(`lab_cases/${id}`, {
+      code: `MAD-${String(n).padStart(4, "0")}`, codeNumber: n, branchCode: "MAD", branchId: "", branchName: "", patientId: "pt-p1", patientName: "Mona Adel", patientFirstName: "Mona",
+      doctorId: "s-ali", doctorName: "Dr Ali Samir", labId: "", labName: "", workType, teeth, ...(teeth.length ? { units: teeth.length } : {}), agreedPrice: 0, sentVia: "driver", status, needsTryIn: false,
+      events: [{ status, at: new Date(now).toISOString(), by: "Hoda" }], createdAt: new Date(now).toISOString(), createdBy: "Hoda", ...more,
+    });
   // Treatment plans, written exactly as the website's plan builder writes them.
   const planLine = (id: string, serviceId: string, serviceName: string, teeth: number[], unitPrice: number, more: Partial<PlanLine> = {}) => blankLine({ id, serviceId, serviceName, teeth, unitPrice, pricingMode: "per_tooth", minutes: 45, ...more });
   const planDoc = (id: string, daysAgo: number, plan: Pick<PlanV2, "title" | "planStatus" | "options" | "chosenOptionId">) =>
@@ -248,6 +254,10 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
         },
       ],
     }),
+    // Lab work, as the website's lab page stores it: one waiting for the desk, one late at the lab, one back.
+    lab("lc-wait", 7, "requested", "zirconia", [26], { bodyShade: "A2", notes: "Deep margin on the distal." }),
+    lab("lc-late", 5, "at_lab", "pfm", [36], { labId: "lab-1", labName: "Smile Lab", dueDate: dayFrom(today, -3), sentAt: dayFrom(today, -12), bodyShade: "A3" }),
+    lab("lc-back", 4, "back", "night_guard", [], { labId: "lab-1", labName: "Smile Lab", receivedAt: dayFrom(today, -1) }),
     media("pm-pa", d14, "X-Ray", "Periapical UR6"),
     media("pm-photo", d14, "Clinical Photo", "Before the root canal"),
     media("pm-pano", d65, "Panoramic", ""),

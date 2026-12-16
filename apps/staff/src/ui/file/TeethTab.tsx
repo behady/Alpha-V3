@@ -3,6 +3,7 @@ import { View } from "react-native";
 
 import { useSession } from "~/data/SessionProvider";
 import type { ClinChip, ClinicalView } from "~/logic/chart";
+import type { Chip } from "~/logic/lab";
 import type { Layer } from "~/logic/toothArt";
 import { t } from "~/logic/strings";
 
@@ -23,6 +24,7 @@ export function TeethTab({
   onChip,
   onInsurer,
   onTooth,
+  labChips,
 }: {
   chart: Chart;
   sel: { code: string; name: string; layers: Layer[]; flip: string } | null;
@@ -32,6 +34,8 @@ export function TeethTab({
   onChip: (c: ClinChip) => void;
   onInsurer: (name: string | null) => void;
   onTooth: (fdi: string | null) => void;
+  /** Where a treatment's lab work is, by the treatment's id. */
+  labChips?: Map<string, Chip>;
 }) {
   const { lang } = useSession();
   const tap = (fdi: string) => onTooth(fdi);
@@ -130,6 +134,13 @@ export function TeethTab({
                         </View>
                         <Txt size={12} weight="600">
                           {r.ins.name}
+                        </Txt>
+                      </View>
+                    ) : null}
+                    {labChips?.get(r.id) ? (
+                      <View style={{ height: 24, paddingHorizontal: 8, borderRadius: 8, backgroundColor: labChips.get(r.id)!.bg, justifyContent: "center" }}>
+                        <Txt size={12} weight="700" color={labChips.get(r.id)!.ink}>
+                          {labChips.get(r.id)!.label}
                         </Txt>
                       </View>
                     ) : null}

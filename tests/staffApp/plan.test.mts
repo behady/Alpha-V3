@@ -68,7 +68,7 @@ const notes = [
   note("n-axa", { status: "Planned", serviceName: "Crown", tooth: "26", cost: 4000, claimId: "cl-1" }),
 ];
 
-const input: PlanInput = { plans: [compare, running], notes, appts: [], showMoney: true, numbering: "international", lang: "en", today: TODAY };
+const input: PlanInput = { plans: [compare, running], notes, appts: [], showMoney: true, numbering: "fdi", lang: "en", today: TODAY };
 
 // ── Agreed — still to do ─────────────────────────────────────────────────────
 const tab = planTabView(input);
@@ -144,7 +144,7 @@ assert.equal(hasUndefined(chosen.fields), false);
 assert.equal(chosen.fields!.total, 3200);
 // Switching away from an option that already has charged work is refused, in words.
 const two = doc("pl-two", plan({ planStatus: "active", chosenOptionId: "opt-run", options: [runOpt, { ...crownB, id: "opt-other" }] }), 50);
-const refused = chooseFields({ ...input, plans: [two], notes: notes.map((n) => (n.data.planId ? { id: n.id, data: { ...n.data, planId: "pl-two" } } : n)) }, "pl-two", "opt-other");
+const refused = chooseFields({ ...input, plans: [two], notes: notes.map((n) => ((n.data as Record<string, unknown>).planId ? { id: n.id, data: { ...n.data, planId: "pl-two" } } : n)) }, "pl-two", "opt-other");
 assert.equal(refused.fields, null);
 assert.equal(refused.why, "This option has charged treatments. Cancel them first.");
 assert.deepEqual(showCards(input).map((c) => [c.letter, c.title, c.lines.map((l) => `${l.visit}: ${l.text}`)]), [

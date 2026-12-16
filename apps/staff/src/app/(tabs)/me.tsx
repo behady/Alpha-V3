@@ -11,6 +11,7 @@ import { mayUseDentistApp } from "~/logic/access";
 import { initialsOf } from "~/logic/card";
 import { roleLabel, t } from "~/logic/strings";
 import { ClockCard } from "~/ui/ClockCard";
+import { MyLabCard } from "~/ui/MyLabCard";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
 import { Sheet } from "~/ui/Sheet";
@@ -66,6 +67,7 @@ export default function Me() {
         </View>
         <View style={{ paddingTop: 8, paddingHorizontal: 16, paddingBottom: 24, gap: 12 }}>
           <ClockCard />
+          <MyLabCard />
           <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16 }, shadow.hairline]}>
             {row(t("me.clinic", lang), session.clinicName, canSwitch ? () => setSheet("clinic") : null, true)}
             {row(t("me.signOut", lang), "", () => setSheet("out"), false, true)}

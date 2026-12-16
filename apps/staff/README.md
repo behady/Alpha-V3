@@ -107,11 +107,29 @@ The patient file's Plan tab: the work the patient agreed to, and the plan option
 - An option that already has charged treatments cannot be switched away from; the phone says so in
   the website's words.
 
+## Lab work and follow-up notes (part 6)
+
+- Lab work is the website's own lab cases (`lab_cases`), read with the website's `src/lib/labCases.ts`.
+  The phone's part is `src/logic/lab.ts` (tested by `tests/staffApp/lab.test.mts`, which holds each
+  request to what the website's route keeps from a dentist).
+- A dentist only asks: a new order goes to `POST /api/lab/cases` (`create`) and the website stores it
+  as "waiting for the desk"; the desk picks the lab, the price and the due date. The phone then tells
+  the desk through `POST /api/notifications/raise`. A shade photo is uploaded and attached with the
+  route's `photo` action.
+- While the desk has not sent it, the order can be changed (`update`). At the lab it is locked and a
+  change is a request (`ask_change`). Cancelling and sending back to the lab stay with the desk.
+- A lab order can be made from "Lab order" under the patient file, or with a treatment: the
+  procedure note shows "Lab work" for a treatment the lab makes, and the order is tied to that note.
+- "Follow-up" under the patient file writes a call or a reminder through `POST /api/call-reminders`
+  (`create`), for me, for a role, or for one person (`src/logic/notes.ts`).
+- All lab pieces need the clinic's "Lab" switch (`access.lab`).
+
 ## How the app saves
 
 Reads are live listeners. Every save is one of the website's routes with the person's ID token
 (`src/data/api.ts`): `/api/appointments/status` (Start, Done), `/api/appointments/note-lines`,
-`/api/call-reminders`, `/api/attendance/punch`. Nothing is queued: a save that fails keeps what was
+`/api/call-reminders`, `/api/attendance/punch`, `/api/clinical/procedures`, `/api/lab/cases`,
+`/api/notifications/raise`. Nothing is queued: a save that fails keeps what was
 typed and offers "Try again".
 
 Clinic "Alpha Dental Clinic" in the seed is the very day the prototype draws, so a screen can be laid

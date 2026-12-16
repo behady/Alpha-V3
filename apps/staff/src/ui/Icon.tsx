@@ -1,11 +1,13 @@
 /** The prototype's small line icons, path for path. */
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 
-type Name = "calendar" | "search" | "person" | "chevronDown" | "chevronRight" | "chevronLeft" | "noSignal" | "tick" | "pencil" | "bell" | "phone" | "pin" | "mapPin" | "clock" | "x" | "alert" | "plus" | "camera" | "xray";
+type Name = "flask" | "info" | "calendar" | "search" | "person" | "chevronDown" | "chevronRight" | "chevronLeft" | "noSignal" | "tick" | "pencil" | "bell" | "phone" | "pin" | "mapPin" | "clock" | "x" | "alert" | "plus" | "camera" | "xray";
 
 /** Icons that are nothing but strokes: the prototype's own paths. */
 const STROKES: Partial<Record<Name, string[]>> = {
   chevronLeft: ["M15 6l-6 6 6 6"],
+  flask: ["M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"],
+  info: ["M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z", "M12 8h.01M11 12h1v5h1"],
   pencil: ["M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"],
   bell: ["M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 21h4"],
   phone: ["M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"],

@@ -13,7 +13,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "rea
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { callApi } from "~/data/api";
-import { attachNotePhotos, filePatientMedia, takeShot, type Shot } from "~/data/media";
+import { attachNotePhotos, attachShadePhoto, filePatientMedia, takeShot, type Shot } from "~/data/media";
 import { useSession } from "~/data/SessionProvider";
 import { useCatalog } from "~/data/useCatalog";
 import { useClock } from "~/data/useClock";
@@ -21,16 +21,22 @@ import { usePatientDoc } from "~/data/usePatientDoc";
 import { usePatientNotesRaw, useToothNumbering } from "~/data/usePatientNotes";
 import { saveErrorText } from "~/logic/api";
 import { noteFromDoc, type Stage3 } from "~/logic/file";
+import { bridgeView, isLabService, labCardView, newLab, orderBody, orderReady, tapBridgeTooth, type LabCtx, type LabState } from "~/logic/lab";
+import { surgeryAsk } from "~/logic/notes";
 import { jobNotesOf, newRequestKey, newState, procView, saveBody, savedLine, stateFromNote, type ProcCtx, type ProcState } from "~/logic/procedure";
 import { t } from "~/logic/strings";
 import { fonts } from "~/theme";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
+import { AskCallSheet, NewNoteSheet, type NoteTarget } from "~/ui/NewNoteSheet";
+import { BridgeCard, LabCard } from "~/ui/proc/LabCard";
 import { procCard, TeethCard } from "~/ui/proc/TeethCard";
 import { TreatmentCard } from "~/ui/proc/TreatmentCard";
 import { Spinner } from "~/ui/Spinner";
 import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
+
+import { raiseLabDesk } from "./LabOrder";
 
 const noOutline = Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null;
 
@@ -53,6 +59,13 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
   /** The note this form already saved: a second press only sends the pictures that are left. */
   const [doneId, setDoneId] = useState("");
   const [shots, setShots] = useState<Shot[]>([]);
+  /** Lab work sent with this note: the order, its shade photo, and whether the order already went. */
+  const [lab, setLab] = useState<LabState>(() => newLab());
+  const [shade, setShade] = useState<Shot | null>(null);
+  const [labId, setLabId] = useState("");
+  /** After surgery: the question, then the call note it opens. */
+  const [ask, setAsk] = useState<{ title: string; sub: string; reason: string } | null>(null);
+  const [call, setCall] = useState<NoteTarget | null>(null);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const ar = lang === "ar";
@@ -135,6 +148,13 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
     busy,
   };
   const view = procView(state, ctx);
+  // Lab work rides on a new treatment that is being done (not one only agreed), for a login with "Lab".
+  const ctxLab: LabCtx = { numbering, lang, today };
+  const labShown = !noteId && holdsPermission(role, permissions, "access.lab") && !!state.service && isLabService(state.service) && state.status !== "planned";
+  const isBridge = labShown && lab.on && /bridge|جسر|كوبري/i.test(state.service ?? "");
+  const order: LabState = { ...lab, bridge: isBridge };
+  const labReady = labShown && lab.on ? orderReady(order, state.teeth, ctxLab) : { ok: true, hint: "" };
+  const canSave = view.canSave && labReady.ok;
 
   const pickJob = (id: string) => {
     if (state.fromJob && state.noteId === id) return set(newState(catalog.payers, startStatus));
@@ -148,7 +168,7 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
   };
 
   const save = async (again: boolean) => {
-    if (!view.canSave) return;
+    if (!canSave) return;
     setBusy(true);
     setError(null);
     let id = doneId;
@@ -177,9 +197,35 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
       }
     }
     setShots(left);
+    if (left.length) {
+      setBusy(false);
+      return setError({ reason: "pictures", line: t("proc.picsFailed", lang) });
+    }
+    // The lab order hangs on the saved treatment; a failed send keeps the note and tries only the order again.
+    if (labShown && lab.on) {
+      let caseId = labId;
+      if (!caseId) {
+        const res = await callApi("/api/lab/cases", orderBody({ clinicId, patient: { id: patientId, name: patientName, phone: typeof patient?.phone === "string" ? patient.phone : "" }, me, teeth: state.teeth, lab: order, noteId: id }));
+        if (!res.ok) {
+          setBusy(false);
+          return setError({ reason: "lab", line: ar ? "الإجراء اتحفظ، بس طلب المعمل ما راحش. جرّب تاني." : "The note is saved, but the lab order did not go. Try again." });
+        }
+        caseId = String(res.data.id || "");
+        setLabId(caseId);
+        raiseLabDesk(clinicId, "labCaseRequested", { labCaseId: caseId });
+      }
+      if (shade && caseId) {
+        try {
+          await attachShadePhoto(clinicId, caseId, shade);
+          setShade(null);
+        } catch {
+          setBusy(false);
+          return setError({ reason: "lab", line: ar ? "طلب المعمل راح، بس صورة اللون ما اترفعتش. جرّب تاني." : "The lab order went, but the shade photo did not upload. Try again." });
+        }
+      }
+    }
     setBusy(false);
-    if (left.length) return setError({ reason: "pictures", line: t("proc.picsFailed", lang) });
-    say(savedLine(answer, lang));
+    say(labShown && lab.on ? (ar ? "اتحفظ · طلب المعمل راح للاستقبال" : "Saved · lab order sent to the desk") : savedLine(answer, lang));
     if (again) {
       // The next treatment of the same plan: a clean form, the same payer.
       setEdited({ ...newState(catalog.payers, startStatus), payerId: state.payerId, child: state.child });
@@ -188,6 +234,9 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
       return;
     }
     setSaved(true);
+    // A finished extraction, implant, surgery or graft: offer tomorrow's call before leaving.
+    const offer = !noteId && state.status === "done" ? surgeryAsk(state.service ?? "", patientName, typeof patient?.gender === "string" ? patient.gender : "", view.pickedText, lang) : null;
+    if (offer) return setAsk(offer);
     setTimeout(back, 600);
   };
 
@@ -247,8 +296,13 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
           </View>
         ) : null}
 
-        <TeethCard view={view} state={state} set={set} />
+        <TeethCard view={view} state={state} set={set} onTap={isBridge ? (fdi) => set({ ...state, teeth: tapBridgeTooth(state.teeth, fdi) }) : undefined} />
+        {isBridge ? <BridgeCard view={bridgeView(state.teeth, order, ctxLab)} lab={order} set={setLab} teeth={state.teeth} /> : null}
         <TreatmentCard view={view} state={state} set={set} catalog={catalog} planOnly={startStatus === "planned"} />
+
+        {labShown ? (
+          <LabCard view={labCardView(lab, state.teeth, "note", ctxLab)} lab={lab} set={setLab} toggle photoUri={shade?.uri} onPhoto={async () => setShade((await takeShot("photo").catch(() => null)) ?? shade)} />
+        ) : null}
 
         <View style={[procCard, { paddingVertical: 20, paddingHorizontal: 16, gap: 16 }]}>
           <Txt m size={20} weight="700">
@@ -316,11 +370,11 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
       <View style={{ minHeight: 112 + insets.bottom, backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0", paddingTop: 12, paddingHorizontal: 16, paddingBottom: 16 + insets.bottom, gap: 8 }}>
         <View style={{ flexDirection: "row", gap: 8 }}>
           {startStatus === "planned" && !noteId ? (
-            <Press onPress={() => save(true)} disabled={!view.canSave} style={{ flex: 1, height: 56, borderRadius: 16, borderWidth: 1.5, borderColor: "#0F172A", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", opacity: view.canSave ? 1 : 0.4 }}>
+            <Press onPress={() => save(true)} disabled={!canSave} style={{ flex: 1, height: 56, borderRadius: 16, borderWidth: 1.5, borderColor: "#0F172A", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", opacity: canSave ? 1 : 0.4 }}>
               <Txt weight="600">{t("proc.again", lang)}</Txt>
             </Press>
           ) : null}
-          <Press onPress={() => save(false)} disabled={!view.canSave} accessibilityState={{ disabled: !view.canSave, busy }} style={{ flex: 1, height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, opacity: view.canSave || busy || saved ? 1 : 0.4 }}>
+          <Press onPress={() => save(false)} disabled={!canSave} accessibilityState={{ disabled: !canSave, busy }} style={{ flex: 1, height: 56, borderRadius: 16, backgroundColor: "#FACC15", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, opacity: canSave || busy || saved ? 1 : 0.4 }}>
             {busy ? <Spinner size={20} color="#1A1206" /> : null}
             <Txt weight="600" color="#1A1206">
               {view.saveLabel}
@@ -333,9 +387,15 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
           </Txt>
         ) : null}
         <Txt size={13} color="#64748B" center>
-          {view.footHint}
+          {view.canSave && !labReady.ok ? labReady.hint : view.footHint}
         </Txt>
       </View>
+      <AskCallSheet
+        ask={ask && !call ? ask : null}
+        onYes={() => setCall({ patientId, name: patientName, phone: typeof patient?.phone === "string" ? patient.phone : "", source: "treatment", sourceNoteId: doneId, preset: { kind: "call", reason: ask?.reason ?? "", to: "role:Receptionist" } })}
+        onNo={back}
+      />
+      <NewNoteSheet key={call ? "open" : "closed"} target={call} onClose={back} />
     </KeyboardAvoidingView>
   );
 }

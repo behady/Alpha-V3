@@ -5,7 +5,7 @@
  *  - an x-ray, or a picture taken from the Photos tab, is filed in the patient's gallery
  *    (`patient_media`), exactly as the website's own gallery files it.
  */
-import { clinicalNotePhotoPath, patientMediaPath } from "@/lib/storagePaths";
+import { clinicalNotePhotoPath, labShadePhotoPath, patientMediaPath } from "@/lib/storagePaths";
 import * as ImagePicker from "expo-image-picker";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
@@ -64,4 +64,12 @@ export async function filePatientMedia(clinicId: string, patient: { id: string; 
     uploadedBy: by || "Staff",
     createdAt: serverTimestamp(),
   });
+}
+
+/** The shade photo of a lab order, taken before it leaves. Throws when it did not go through. */
+export async function attachShadePhoto(clinicId: string, caseId: string, shot: Shot): Promise<void> {
+  const path = labShadePhotoPath(clinicId, caseId, Date.now(), extOf(shot.mime));
+  const url = await upload(path, shot);
+  const res = await callApi("/api/lab/cases", { clinicId, action: "photo", caseId, kind: "shade", path, url });
+  if (!res.ok) throw new Error("shade photo not attached");
 }

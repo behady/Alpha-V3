@@ -38,6 +38,8 @@ const routes: Record<string, Handler> = {
   "DELETE /api/patients/notebook": notebook.DELETE,
   "GET /api/patients/money": (await import("../src/app/api/patients/money/route")).GET,
   "/api/clinical/procedures": (await import("../src/app/api/clinical/procedures/route")).POST,
+  "/api/lab/cases": (await import("../src/app/api/lab/cases/route")).POST,
+  "/api/notifications/raise": (await import("../src/app/api/notifications/raise/route")).POST,
 };
 
 const PORT = Number(process.env.STAFF_APP_API_PORT || 3096);

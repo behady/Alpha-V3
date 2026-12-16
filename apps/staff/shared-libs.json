@@ -20,5 +20,6 @@
   "src/lib/plansV2.ts",
   "src/lib/planProgress.ts",
   "src/lib/planBooking.ts",
+  "src/lib/labCases.ts",
   "src/components/patients/plan-v2/jobActions.ts"
 ]

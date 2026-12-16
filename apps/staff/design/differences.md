@@ -28,21 +28,27 @@ its rows, "Add to plan" and the total, the option cards with their status pill, 
 total", "Patient agreed · start this plan"), and the screen shown to the patient ("Your treatment
 options", "I choose this", "Option A chosen").
 
+Compared on 2026-12-16 (part 6): the three buttons under the patient file ("Lab order",
+"Follow-up", "Procedure note"), the Lab work card (its switch, "Single teeth / One bridge", the
+work chips, the VITA shade grid, the units row with "+ Shade photo", the notes box, the yellow
+desk line), the Bridge card, a lab case opened while waiting, at the lab and back, the follow-up
+note sheet ("Call / Reminder", "When", "Time · optional", "For"), the question after surgery
+("Call Mona tomorrow to check on her?"), the lab chip on a treatment row, the lab tag on Today's
+card, and "My lab cases" on Me.
+
 ## Left out on purpose: they belong to later parts
 
 A control that does nothing is worse than no control, so these are absent until their part is built.
 
 | Prototype piece | Comes with (roadmap part) |
 | --- | --- |
-| On a follow-up note: "Call again later", "Ask the desk to book"; "See all notes" under the due list; "New note" | 7 |
-| Under the patient file: "Lab order" and "Follow-up" beside the yellow "Procedure note" (it is full width until then); the Bridge and Lab work cards of the procedure note | 6 |
+| On a follow-up note: "Call again later", "Ask the desk to book"; "See all notes" under the due list; "New note" on Today and Me (a note is already written from the patient file) | 7 |
+| Lab case: "Cancel this lab order" and "Not right? Send it back to the lab" | not planned: the website keeps both for the desk |
 | The speak button in the note's Details; the legend's "Ongoing · moves" (it reads "Ongoing" until the chart moves) | 9 |
 | Plan tab: "✦ Suggest with AI" (so "+ New option" is full width), "Send on WhatsApp", "Copy as new option", "Remove this option" | 9 (the website's plan page has no remove or copy either) |
 | Plan letters on planned notes in History (they are grouped "Booked visit" / "Agreed · no visit yet" instead); insurer approvals | later |
-| Lab chips in the patient file | 6 |
 | The notebook's speak button and its paper sound | 7 and 9 |
-| Lab tags on a row ("Crown back from lab", "Still at the lab") | 6 |
-| Me: My notes, My month, Language, Phone alerts | 7 |
+| Me: My notes, My month, Language, Phone alerts ("My lab cases" is there since part 6) | 7 |
 | Moving pictures on the big card | 9 |
 
 "Desk demo" and "Prototype only · sign in as" are prototype tools, not part of the app.
@@ -156,3 +162,27 @@ A control that does nothing is worse than no control, so these are absent until 
 - "+2 more" reads "2 أخرى": a leading plus jumps to the wrong side of the number in right-to-left text.
 - The Arabic title line is taller than the Latin one (the Arabic typeface needs the room), so the
   header is about 8 px taller in Arabic.
+- **Lab order: its own screen.** The prototype turns the procedure note into a lab order. Here
+  "Lab order" opens a screen with the same teeth card and the Lab work card, and nothing about
+  price or status, because a lab order charges nothing. On a procedure note the Lab work card
+  shows only for a treatment the lab makes (a crown, a bridge, a denture, a night guard…).
+- **Lab order: the work chips are the website's own work types** (Zirconia, E.max, PFM, PMMA
+  temporary, Implant crown, Night guard, Full denture, Partial denture), so the desk reads the same
+  word. Shade "BL" is stored as BL1; "Other" stores no shade and the notes box says which.
+- **Lab case at the lab: a change is a typed request.** The prototype lets the form be edited and
+  sends the difference. Here the form is locked and one box asks "What should change?"; it goes to
+  the desk as the website's change request, and the case shows "Change asked … waiting for the
+  desk" until they answer.
+- **Lab case: the dentist cannot cancel it or send it back to the lab.** The website keeps both for
+  the desk, so the phone does not offer them. A case that is back is fitted by saving the fit
+  treatment, as on the website.
+- **Lab chip on a treatment row** shows only for the treatment the order was made from. An order
+  made from "Lab order" has no treatment, so it shows in the Lab work card's list and on Me.
+- **Follow-up note: the time is a grid of half-hours** (8:00 AM – 10:30 PM), not the prototype's
+  wheel. One tap instead of two wheels.
+- **Follow-up note: "For" lists the roles Reception, Assistant and Admin, then the people who have
+  a login.** A dentist with no login cannot receive a note, so is not listed.
+- **The question after surgery** comes after a finished extraction, implant, surgery, graft or
+  sinus lift, on a new note only. "Yes" opens the follow-up note already filled in for the desk.
+- **Without "Lab"** (the clinic owner's switch) there is no "Lab order" button, no Lab work card,
+  no lab chip or tag and no "My lab cases". "Follow-up" needs no permission.
