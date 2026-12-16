@@ -122,6 +122,8 @@ export type TreatmentDraft = {
   total: number;
   /** The ONE thing still unclear (which treatment, which dentist, a price); "" when it can be saved. */
   question: string;
+  /** The language it was written in (the person's), so the summary's words match its names. */
+  isAr: boolean;
 };
 
 export type PatientPick =
@@ -621,9 +623,7 @@ export function buildTreatmentDraft(args: {
   const asked = text(args.date);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= args.today ? asked : args.today;
   const dentist = pickDentist({ said: text(args.dentist), dentists: args.dentists || [], askerId: args.doctorId, askerName: args.doctorName });
-  const total = money(
-    items.reduce((sum, i) => sum + (i.action === "new" ? i.total : i.action === "planned" && i.existing ? i.existing.cost : 0), 0),
-  );
+  const total = itemsTotal(items);
 
   const draft: TreatmentDraft = {
     draftId: text(args.draftId) || `d${args.today.replace(/-/g, "")}${Math.random().toString(36).slice(2, 8)}`,
@@ -641,6 +641,7 @@ export function buildTreatmentDraft(args: {
     items,
     total,
     question: "",
+    isAr: args.isAr,
   };
   draft.question = draftQuestion(draft, dentist.question, args.isAr, !!args.doctorId, args.discountReasons || DEFAULT_DISCOUNT_REASONS);
   return { ok: true, draft };
@@ -670,7 +671,8 @@ function draftQuestion(
     const names = reasons.slice(0, 4).map((r) => discountReasonLabel(r, isAr));
     return isAr ? `سبب الخصم إيه: ${names.join(" ولا ")}؟` : `What is the discount for: ${names.join(", ")}?`;
   }
-  if (dentistQuestion) return isAr ? dentistQuestion.ar : dentistQuestion.en;
+  // Only new work needs a dentist: finishing a note keeps the note's own.
+  if (dentistQuestion && d.items.some((i) => i.action === "new")) return isAr ? dentistQuestion.ar : dentistQuestion.en;
   return "";
 }
 
@@ -723,10 +725,12 @@ export function draftBody(d: TreatmentDraft, isAr: boolean): string {
     }
     if (i.action === "finish" && i.existing) {
       const since = i.existing.date ? (isAr ? ` من ${i.existing.date}` : ` since ${i.existing.date}`) : "";
+      // Started by another dentist: it stays theirs, so say so.
+      const by = i.existing.doctorName && i.existing.doctorName !== d.doctorName ? (isAr ? ` مع د. ${i.existing.doctorName}` : ` with Dr ${i.existing.doctorName}`) : "";
       lines.push(
         isAr
-          ? `• ${name} — كان شغال${since}: هيتعلّم «اتعمل». السعر اتحسب لما بدأ`
-          : `• ${name} — in progress${since}: will be marked Done. Its price was set when it started`,
+          ? `• ${name} — كان شغال${since}${by}: هيتعلّم «اتعمل». السعر اتحسب لما بدأ`
+          : `• ${name} — in progress${since}${by}: will be marked Done. Its price was set when it started`,
       );
       continue;
     }
@@ -764,6 +768,18 @@ export function draftBody(d: TreatmentDraft, isAr: boolean): string {
 /** The whole summary as plain text: what goes into the chat history as Sara's words. */
 export function draftSummaryText(d: TreatmentDraft, isAr: boolean): string {
   return `${draftHead(d, isAr)}\n${draftBody(d, isAr)}`;
+}
+
+/** New charges plus Planned work being done (its stored price): what the summary totals. */
+function itemsTotal(items: readonly TreatmentDraftItem[]): number {
+  return money(items.reduce((sum, i) => sum + (i.action === "new" ? i.total : i.action === "planned" && i.existing ? i.existing.cost : 0), 0));
+}
+
+/** The draft without the lines already saved: a Save that stopped half way shows only what is left. */
+export function remainingDraft(d: TreatmentDraft, saved: ReadonlySet<number>): TreatmentDraft {
+  if (saved.size === 0) return d;
+  const items = d.items.filter((_, n) => !saved.has(n));
+  return { ...d, items, total: itemsTotal(items) };
 }
 
 // --- the open draft, sent back with each message ----------------------------------------------------
