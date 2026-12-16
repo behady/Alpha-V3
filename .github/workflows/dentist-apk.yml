@@ -94,8 +94,10 @@ jobs:
           TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           WANT="$(keytool -list -v -keystore "$RUNNER_TEMP/dentist-release.jks" -alias dentist -storepass:env STORE_PASSWORD \
             | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
-          GOT="$("$TOOLS/apksigner" verify --print-certs "$APK" \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' | head -1)"
+          "$TOOLS/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/signer.txt"
+          cat "$RUNNER_TEMP/signer.txt"
+          # The line's wording changes between apksigner versions ("Signer #1 ...", "Signer (minSdkVersion=...) ...").
+          GOT="$(grep -m1 'certificate SHA-256 digest:' "$RUNNER_TEMP/signer.txt" | awk '{print $NF}')"
           echo "release key: $WANT"
           echo "apk signer:  $GOT"
           [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]
