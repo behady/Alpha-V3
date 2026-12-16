@@ -11,7 +11,6 @@
  */
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { addDoc, serverTimestamp } from "firebase/firestore";
 import { ClipboardList, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -26,6 +25,7 @@ export default function PlanSummary({
   onDone,
   onCancel,
   onChoose,
+  onOpenPlanTab,
   busy,
 }: {
   draft: PlanDraft;
@@ -34,11 +34,12 @@ export default function PlanSummary({
   onCancel: () => void;
   /** A button under the question: sent as the person's own message. */
   onChoose: (say: string) => void;
+  /** After «open it on the Plan tab»: the widget closes and goes to the file's Plan tab. */
+  onOpenPlanTab: (url: string) => void;
   /** A message is on its way: the buttons wait. */
   busy: boolean;
 }) {
   const { user } = useAuth();
-  const router = useRouter();
   const isAr = draft.isAr;
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const [saving, setSaving] = useState(false);
@@ -73,7 +74,7 @@ export default function PlanSummary({
     const state = status === "active" ? t("مفعّلة", "active") : t("مسودة", "a draft");
     onDone(t(`✅ اتحفظت خطة ${draft.patientName} (${state}). تلاقيها في تاب خطة العلاج.`, `✅ Saved ${draft.patientName}'s plan (${state}). It is on the Treatment Plan tab.`));
     // The Plan tab opens the newest plan by itself: this one.
-    if (open) router.push(`/patients/${encodeURIComponent(draft.patientId)}?tab=plan`);
+    if (open) onOpenPlanTab(`/patients/${encodeURIComponent(draft.patientId)}?tab=plan`);
   };
 
   const lines = planBody(draft, isAr).split("\n");

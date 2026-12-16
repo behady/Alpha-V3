@@ -1128,6 +1128,11 @@ export default function AiChatWidget() {
                     onDone={done}
                     onCancel={() => done(isAr ? "تم الإلغاء. الخطة ماتحفظتش." : "Cancelled. The plan was not saved.")}
                     onChoose={(say) => void handleSendMessage(undefined, say)}
+                    onOpenPlanTab={(url) => {
+                      // Closed, as for any page Sara opens: the plan must not sit behind the panel.
+                      setIsOpen(false);
+                      router.push(url);
+                    }}
                     busy={isLoading}
                   />
                 </div>

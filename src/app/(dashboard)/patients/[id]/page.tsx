@@ -423,6 +423,14 @@ export default function PatientProfile() {
           setHasSetInitialTab(true);
       }
   }, [authLoading, canViewClinical, hasSetInitialTab, tabParam]);
+  // A link to this same file that only changes ?tab= (Sara's «open it on the Plan tab» after saving
+  // a plan) does not remount the page: follow it to the Plan tab.
+  const lastTabParam = useRef(tabParam);
+  useEffect(() => {
+    if (!hasSetInitialTab || tabParam === lastTabParam.current) return;
+    lastTabParam.current = tabParam;
+    if (tabParam === "plan" && canViewClinical) setActiveTab("plan");
+  }, [tabParam, hasSetInitialTab, canViewClinical]);
 
   const calculateAge = (dob: string) => {
     if (!dob) return "N/A";
