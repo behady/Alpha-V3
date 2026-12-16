@@ -136,6 +136,10 @@ await check("20 m from the clinic: clocked in, the row is the page's row, the ph
   assert.equal(a.ok, true);
   assert.equal(a.type, "in");
   firstId = a.attendanceId;
+  // The phone app shows "20 m from the clinic · inside the 50 m circle": the answer carries both.
+  assert.equal(typeof a.distance, "number");
+  assert.ok(a.distance < 30);
+  assert.equal(a.radius, 50);
   const rows = await rowsOf("P1", SOHILA);
   assert.equal(rows.length, 1);
   const r = rows[0];

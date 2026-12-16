@@ -127,6 +127,8 @@
     "test:moved-from": "npx tsx tests/movedFrom.test.mts",
     "test:note-lines": "npx tsx tests/noteLines.test.mts",
     "test:note-lines-route": "npx tsx tests/noteLinesRoute.test.mts",
+    "test:appt-status": "npx tsx tests/appointmentStatusChange.test.mts",
+    "test:appt-status-route": "npx tsx tests/appointmentStatusRoute.test.mts",
     "test:delivery-claim": "npx tsx tests/inboundDeliveryClaim.test.mts",
     "test:followup-guard": "npx tsx tests/leadFollowupGuard.test.mts",
     "test:care-note": "npx tsx tests/careNote.test.mts",
