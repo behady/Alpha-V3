@@ -23,7 +23,7 @@ import { resolveListPrice } from "@/lib/discountMath";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { GENERAL_DOCTOR_VALUE, generalDoctorLabel, isGeneralDoctorValue } from "@/lib/generalDentist";
 import ServiceCombobox from "@/components/shared/ServiceCombobox";
-import { teethForSave, type DraftAction, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
+import { draftRequestKey, teethForSave, type DraftAction, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
 import { saveDraftLines, type SaveLine } from "@/lib/sara/saveTreatmentDraft";
 import type { PlanMatch } from "@/lib/planProgress";
 
@@ -48,6 +48,10 @@ type Row = {
   action: DraftAction;
   noteId: string;
   nextStatus: "Completed" | "Ongoing" | "";
+  /** The open note was never put on the account: finishing it adds its charge. */
+  chargeNow: boolean;
+  /** The draft line this row came from ("" for a row added here). */
+  lineId: string;
   /** The plan job a new line stands in for, while its name and tooth are still as Sara read them. */
   planMatch: PlanMatch | null;
   planFor: string;
@@ -60,10 +64,13 @@ export default function TreatmentDraftCard({
   draft,
   isAr,
   onDone,
+  onLineSaved,
   onCancel,
 }: {
   draft: TreatmentDraft;
   isAr: boolean;
+  /** A line from Sara's draft saved: the widget drops it from its draft, as the summary does. */
+  onLineSaved?: (lineId: string) => void;
   /** Everything saved: the line for the chat. The card closes. (A failure stays on the card.) */
   onDone: (message: string) => void;
   onCancel: () => void;
@@ -96,6 +103,8 @@ export default function TreatmentDraftCard({
         action: i.action,
         noteId: i.existing?.noteId ?? "",
         nextStatus: i.existing?.nextStatus ?? "",
+        chargeNow: i.existing?.needsCharge === true,
+        lineId: i.lineId,
         planMatch: i.planMatch,
         planFor: `${name}|${i.tooth}`,
       };
@@ -160,9 +169,16 @@ export default function TreatmentDraftCard({
     }
 
     setSaving(true);
+    // The same key rule as Sara's draft (which time this treatment-and-tooth appears), so a line
+    // saved from the summary and again from here is a repeat, never a second charge.
+    const seen = new Map<string, number>();
     const lines: SaveLine[] = rows.map((r) => {
       const svc = onList(r.name);
       const { selectedTeeth, tooth } = teethForSave(r.tooth);
+      const keyName = svc ? svc.name : r.name.trim();
+      const tag = `${keyName}|${r.tooth}`;
+      const nth = r.action === "new" ? (seen.get(tag) || 0) + 1 : 0;
+      if (r.action === "new") seen.set(tag, nth);
       return {
         key: r.key,
         action: r.action,
@@ -177,6 +193,8 @@ export default function TreatmentDraftCard({
         discountReason: r.discountReason,
         noteId: r.noteId,
         nextStatus: r.action === "planned" ? (r.ongoing ? "Ongoing" : "Completed") : r.nextStatus,
+        chargeNow: r.chargeNow,
+        requestKey: r.action === "new" ? draftRequestKey(draft.draftId, keyName, r.tooth, nth) : "",
         // Changed since Sara matched it to the plan: the usual question instead of a straight link.
         planMatch: `${r.name}|${r.tooth}` === r.planFor ? r.planMatch : null,
       };
@@ -192,7 +210,11 @@ export default function TreatmentDraftCard({
       branchId,
       isAr,
       lines,
-      onLineSaved: (key) => setRows((all) => all.filter((x) => x.key !== key)),
+      onLineSaved: (key) => {
+        const lineId = rows.find((x) => x.key === key)?.lineId;
+        setRows((all) => all.filter((x) => x.key !== key));
+        if (lineId) onLineSaved?.(lineId);
+      },
     });
     setSaving(false);
     if (result.error) {
@@ -248,7 +270,9 @@ export default function TreatmentDraftCard({
                   <p className="text-[11px] text-ink-muted">
                     {r.action === "planned"
                       ? t(`في خطة العلاج: هيتعلّم ${state} مش هيتضاف جديد`, `In the treatment plan: marked ${state}, not added again`)
-                      : t("كان شغال: هيتعلّم «اتعمل»، من غير حساب تاني", "In progress: marked Done, no second charge")}
+                      : r.chargeNow
+                        ? t("كان شغال: هيتعلّم «اتعمل» ويتضاف على الحساب", "In progress: marked Done, and its charge goes on the account")
+                        : t("كان شغال: هيتعلّم «اتعمل»، من غير حساب تاني", "In progress: marked Done, no second charge")}
                   </p>
                 </div>
                 <button
@@ -324,7 +348,8 @@ export default function TreatmentDraftCard({
                   </select>
                 </label>
               </div>
-              {r.name && (!chair || !svc || r.price !== "") && (
+              {/* Without money on their screens: only a name off the list needs a price, as before. */}
+              {r.name && (showMoney ? !chair || !svc || r.price !== "" : !chair && !svc) && (
                 <label className="block">
                   <span className={labelClass}>{t("سعر الزيارة دي", "Price this visit")}</span>
                   <input
@@ -364,7 +389,7 @@ export default function TreatmentDraftCard({
           onClick={() =>
             setRows((all) => [
               ...all,
-              { key: newKey(), name: "", tooth: "", note: "", ongoing: false, price: "", options: [], discountPercent: 0, discountReason: "", action: "new", noteId: "", nextStatus: "", planMatch: null, planFor: "" },
+              { key: newKey(), name: "", tooth: "", note: "", ongoing: false, price: "", options: [], discountPercent: 0, discountReason: "", action: "new", noteId: "", nextStatus: "", chargeNow: false, lineId: "", planMatch: null, planFor: "" },
             ])
           }
           disabled={saving}

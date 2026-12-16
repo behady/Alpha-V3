@@ -13,13 +13,14 @@ import { useState } from "react";
 import { Stethoscope, X } from "lucide-react";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useChairMode } from "@/lib/useChairMode";
-import { draftBody, remainingDraft, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
+import { draftBody, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
 import { saveDraftLines, type SaveLine } from "@/lib/sara/saveTreatmentDraft";
 
 export default function TreatmentSummary({
   draft,
   isAr,
   onDone,
+  onLineSaved,
   onEdit,
   onCancel,
 }: {
@@ -27,18 +28,23 @@ export default function TreatmentSummary({
   isAr: boolean;
   /** Everything saved: the line for the chat. The summary closes. (A failure stays here.) */
   onDone: (message: string) => void;
+  /**
+   * One line saved: the widget drops it from ITS draft at once, so the open draft sent with the next
+   * message (a spoken correction) never carries it again.
+   */
+  onLineSaved: (lineId: string) => void;
   /** تعديل: the card, with only the lines not saved yet. */
   onEdit: (left: TreatmentDraft) => void;
   onCancel: () => void;
 }) {
   const { chair, staffId } = useChairMode();
   const { requireBranchForMoney, picker: branchPicker } = useBranchForMoney();
-  const [saved, setSaved] = useState<Set<number>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
-  const left = remainingDraft(draft, saved);
+  // The widget's draft already holds only the lines not saved yet.
+  const left = draft;
   const savable = left.items.some((i) => i.action !== "already");
   // A dentist at the chair saves his own work, as in his own editor.
   const doctorId = left.doctorId || (chair ? staffId : "");
@@ -48,11 +54,8 @@ export default function TreatmentSummary({
   const save = async () => {
     if (saving || !ready) return;
     setProblem("");
-    const lines: SaveLine[] = draft.items
-      .map((i, n) => ({ i, n }))
-      .filter(({ n }) => !saved.has(n))
-      .map(({ i, n }) => ({
-        key: String(n),
+    const lines: SaveLine[] = draft.items.map((i) => ({
+        key: i.lineId,
         action: i.action,
         // The list's own key name, so the server finds the row whichever name was shown.
         name: i.serviceName || i.said,
@@ -66,6 +69,8 @@ export default function TreatmentSummary({
         discountReason: i.discountReason,
         noteId: i.existing?.noteId ?? "",
         nextStatus: i.existing?.nextStatus ?? "",
+        chargeNow: i.existing?.needsCharge === true,
+        requestKey: i.requestKey,
         planMatch: i.planMatch,
       }));
 
@@ -88,7 +93,7 @@ export default function TreatmentSummary({
       isAr,
       lines,
       // Saved lines leave the summary, so a second press never saves them twice.
-      onLineSaved: (key) => setSaved((s) => new Set(s).add(Number(key))),
+      onLineSaved,
     });
     setSaving(false);
     if (result.error) {
@@ -102,7 +107,11 @@ export default function TreatmentSummary({
     <div className="w-full max-w-[92%] bg-surface border border-teal-200 rounded-2xl rounded-tl-sm shadow-sm">
       <div className="px-4 pt-3 pb-1 flex items-start gap-2">
         <Stethoscope size={13} className="text-teal-700 shrink-0 mt-1" />
-        <p className="flex-1 text-[13px] leading-relaxed text-ink-body whitespace-pre-wrap">{draftBody(left, isAr)}</p>
+        <div className="flex-1">
+          {/* The patient inside the box too: the line above can scroll away. */}
+          <p className="text-[13px] font-black text-ink-body">{draft.patientName}</p>
+          <p className="text-[13px] leading-relaxed text-ink-body whitespace-pre-wrap">{draftBody(left, isAr)}</p>
+        </div>
         <button
           type="button"
           onClick={onCancel}

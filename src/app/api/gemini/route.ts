@@ -61,7 +61,7 @@ import { paymentChangesDigest, paymentChangesPdfSections } from "@/lib/sara/paym
 import { digestReportDoc, docToPdfSections, type PdfSection } from "@/lib/sara/reportDigest";
 import { staffOwedDigest } from "@/lib/sara/staffOwedAnswer";
 import { answerApprovals, answerLab, answerLeads, answerMoney, answerPrice, answerStock, answerPatientFile, answerPaymentChanges, answerSchedule, answerStaffOwed, answerWhoOwes, findPatients, loadTreatmentDraftInputs } from "@/lib/sara/answers.server";
-import { buildTreatmentDraft, draftHead, looksLikeDraftSummary, openDraftPromptLine, pickDraftPatient, readOpenDraft, type SaidTreatment } from "@/lib/sara/treatmentDraft";
+import { buildTreatmentDraft, carriedOver, draftHead, draftPatientAsked, looksLikeDraftSummary, openDraftPromptLine, pickDraftPatient, readOpenDraft, type SaidTreatment } from "@/lib/sara/treatmentDraft";
 import { LAB_FILTERS, labDigest, labPdfSections, type LabFilter } from "@/lib/sara/labAnswer";
 import { APPROVAL_FILTERS, approvalsDigest, approvalsPdfSections, type ApprovalFilter } from "@/lib/sara/approvalsAnswer";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
@@ -2499,8 +2499,9 @@ ${replyLanguage}`;
               * which prices the treatment and pays the commission from the clinic's own records.
               */
              const a = call.args as any;
-             // A correction may leave the patient out: the open summary's patient, then the open file.
-             const askedPatient = String(a.patient || a.patientId || "").trim() || openDraft?.patientId || screenPatientId;
+             // A correction may leave the patient out: the open summary's patient — unless another
+             // patient's file is open on screen, which then wins (the person moved on).
+             const askedPatient = draftPatientAsked(String(a.patient || a.patientId || ""), openDraft, screenPatientId);
              const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
              const saidItems: SaidTreatment[] = (Array.isArray(a.items) ? a.items : [])
                 .filter((i: unknown) => i && typeof i === "object")
@@ -2523,8 +2524,11 @@ ${replyLanguage}`;
                    toolResult = { success: false, error: pick.error, ...(pick.candidates ? { severalMatch: pick.candidates.length, candidates: pick.candidates } : {}) };
                 } else {
                    const inputs = await loadTreatmentDraftInputs({ clinicId, patientId: pick.patient.id, uid: userId });
+                   // A correction of the same patient's summary that leaves the dentist or the day out
+                   // keeps them (the dentist is still looked up on the team).
+                   const kept = carriedOver(openDraft, pick.patient.id, { dentist: String(a.dentist || ""), date: typeof a.date === "string" ? a.date : "" });
                    // A dentist logs his own work, as in his own editor: a name he gives is not taken.
-                   const dentistSaid = authz.role === "Dentist" ? "" : String(a.dentist || "").trim();
+                   const dentistSaid = authz.role === "Dentist" ? "" : kept.dentist;
                    const built = buildTreatmentDraft({
                       patient: pick.patient,
                       services: inputs.services,
@@ -2533,7 +2537,7 @@ ${replyLanguage}`;
                       branchId: typeof body.branchId === "string" ? body.branchId : null,
                       items: saidItems,
                       note: typeof a.note === "string" ? a.note : "",
-                      date: typeof a.date === "string" ? a.date : "",
+                      date: kept.date,
                       today: ymdInTimeZone(clinicTimeZone()),
                       doctorId: inputs.doctorId,
                       doctorName: inputs.doctorName,
@@ -2543,10 +2547,10 @@ ${replyLanguage}`;
                       plans: inputs.plans,
                       discountReasons: inputs.discountReasons,
                       // The same summary corrected keeps its id, so the widget replaces it in place.
-                      draftId: openDraft && openDraft.patientId === pick.patient.id ? openDraft.draftId : `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-                      // Everyone who may log work sees treatment prices, a dentist too (owner 2026-12-15:
-                      // "don't make the dentist screen hide the price anymore").
-                      showPrices: true,
+                      draftId: kept.draftId || `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+                      // A dentist sees treatment prices (owner 2026-12-15: "don't make the dentist
+                      // screen hide the price anymore"), and so does anyone whose screens show money.
+                      showPrices: mayMoney || authz.role === "Dentist",
                       isAr: answerLang === "ar",
                    });
                    if (!built.ok) {

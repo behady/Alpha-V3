@@ -28,7 +28,7 @@ import AvatarFace from "@/components/appointments/AvatarFace";
 import AssistantMarkdown from "@/components/ai/AssistantMarkdown";
 import TreatmentDraftCard from "@/components/ai/TreatmentDraftCard";
 import TreatmentSummary from "@/components/ai/TreatmentSummary";
-import { compactDraft, draftSummaryText, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
+import { compactDraft, draftSummaryText, remainingDraft, type TreatmentDraft } from "@/lib/sara/treatmentDraft";
 import { historyToSend } from "@/lib/sara/turnOutcome";
 import { onSnapshot } from "firebase/firestore";
 
@@ -177,6 +177,16 @@ export default function AiChatWidget() {
     setTicketDrafts((prev) => ({ ...prev, [mode]: v }));
   const setTreatmentFor = (mode: AssistantMode, v: TreatmentDraft | null, editing = false) =>
     setTreatmentDrafts((prev) => ({ ...prev, [mode]: v ? { id: Date.now().toString(), draft: v, editing } : null }));
+  /**
+   * A line saved: gone from the draft at once (the same id, so nothing on screen restarts). The open
+   * draft sent with the next message is this one, so a correction after a Save that stopped half
+   * way can never bring a saved line back and charge it again.
+   */
+  const dropSavedLine = (mode: AssistantMode, lineId: string) =>
+    setTreatmentDrafts((prev) => {
+      const cur = prev[mode];
+      return cur ? { ...prev, [mode]: { ...cur, draft: remainingDraft(cur.draft, new Set([lineId])) } } : prev;
+    });
 
   /**
    * An image staged in the composer, as a data-URL — an X-ray, a photo, a screenshot. Sent with
@@ -1044,16 +1054,26 @@ export default function AiChatWidget() {
                 setTreatmentFor(mode, null);
               };
               const cancelled = () => done(isAr ? "تم الإلغاء. ماتسجلش حاجة." : "Cancelled. Nothing was saved.");
+              // The mode on screen when the save started: its lines leave that mode's draft.
+              const mode = assistantMode;
               return (
                 <div className="flex justify-start">
                   {treatmentDraft.editing ? (
-                    <TreatmentDraftCard key={treatmentDraft.id} draft={treatmentDraft.draft} isAr={isAr} onDone={done} onCancel={cancelled} />
+                    <TreatmentDraftCard
+                      key={treatmentDraft.id}
+                      draft={treatmentDraft.draft}
+                      isAr={isAr}
+                      onDone={done}
+                      onLineSaved={(lineId) => dropSavedLine(mode, lineId)}
+                      onCancel={cancelled}
+                    />
                   ) : (
                     <TreatmentSummary
                       key={treatmentDraft.id}
                       draft={treatmentDraft.draft}
                       isAr={treatmentDraft.draft.isAr}
                       onDone={done}
+                      onLineSaved={(lineId) => dropSavedLine(mode, lineId)}
                       onEdit={(left) => setTreatmentFor(assistantMode, left, true)}
                       onCancel={cancelled}
                     />
