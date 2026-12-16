@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dentist app — Procedure note</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}
+@keyframes chFile{0%,100%{transform:translateY(0)}50%{transform:translateY(18px)}}
+@keyframes chCure{0%,100%{opacity:.15}50%{opacity:.8}}
+@keyframes chSettle{0%,20%{transform:translateY(-16px)}60%,80%{transform:translateY(-1px)}100%{transform:translateY(-16px)}}
+@keyframes chFill{0%,15%{stroke-dashoffset:46}70%,100%{stroke-dashoffset:18}}
+@keyframes chPulse{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes chFlow{to{stroke-dashoffset:-24}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="width:390px;height:{{rootH}}px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A;font-family:'IBM Plex Sans',system-ui,sans-serif">
+<div style="position:absolute;top:0;left:0;right:0;bottom:112px;overflow-y:auto;overflow-x:hidden">
+
+<div style="position:sticky;top:0;z-index:5;background:rgba(245,246,248,.88);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 16px 12px;display:flex;align-items:center;gap:12px">
+<button onClick="{{close}}" aria-label="Back to today" style="width:44px;height:44px;flex:none;border-radius:50%;border:none;background:#FFFFFF;box-shadow:0 2px 8px rgba(17,19,24,.08);color:#0F172A;display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">{{title}}</span><span style="font-size:13px;color:#64748B">{{who}}</span></div>
+</div>
+
+<div style="padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px">
+
+<sc-if value="{{hasPlanJobs}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:700;color:#7A5C00;padding:0 4px">{{planTitle}}</span><sc-for list="{{planJobs}}" as="j" hint-placeholder-count="2"><button onClick="{{j.pick}}" aria-label="{{j.aria}}" style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:20px;border:{{j.bd}};background:{{j.bg}};color:#1A1206;text-align:left;cursor:pointer;font-family:inherit"><span style="width:40px;height:40px;flex:none;border-radius:12px;background:{{j.ibg}};border:{{j.ibd}};box-sizing:border-box;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity:{{j.chk}}"><path d="M5 12l5 5 9-10"></path></svg></span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;font-weight:700;color:#7A5C00">{{j.tag}}</span><span style="font-size:16px;font-weight:600;line-height:1.35">{{j.text}}</span></span><span style="font-family:Montserrat,sans-serif;font-size:15px;font-weight:700;white-space:nowrap">{{j.price}}</span></button></sc-for><span style="font-size:13px;color:#64748B;padding:0 4px;line-height:1.5">{{planHint}}</span></div></sc-if>
+<sc-if value="{{hasSuggest}}" hint-placeholder-val="{{ true }}"><button onClick="{{useSuggest}}" style="display:flex;align-items:center;gap:12px;padding:16px;border-radius:20px;border:none;background:#FEF3C7;color:#1A1206;text-align:left;cursor:pointer;font-family:inherit">
+<span style="width:44px;height:44px;flex:none;border-radius:12px;background:#FACC15;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+<span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#7A5C00">Booked for today · one tap fills it in</span><span style="font-size:16px;font-weight:600;line-height:1.35">{{suggestText}}</span></span>
+</button></sc-if>
+
+<div style="background:#FFFFFF;border-radius:20px;box-shadow:0 8px 24px rgba(17,19,24,.06);padding:20px 12px 16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;align-items:center;padding:0 4px"><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">{{chartTitle}}</span>
+<div style="display:flex;padding:4px;border-radius:12px;background:#F1F5F9">
+<button onClick="{{setAdult}}" style="height:36px;padding:0 12px;border-radius:8px;border:none;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;background:{{adultBg}};color:{{adultInk}}">Adult</button>
+<button onClick="{{setChild}}" style="height:36px;padding:0 12px;border-radius:8px;border:none;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;background:{{childBg}};color:{{childInk}}">Child</button>
+</div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;padding:0 4px"><sc-for list="{{mouthChips}}" as="c" hint-placeholder-count="2"><span style="height:28px;padding:0 10px;border-radius:999px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;background:{{c.bg}};color:{{c.ink}};border:{{c.border}}"><span style="width:6px;height:6px;border-radius:50%;background:{{c.dot}}"></span>{{c.label}}</span></sc-for></div>
+<div style="position:relative;overflow:{{chOv}};max-height:{{chMax}};border-radius:16px;background:#F8FAFC;padding:10px 6px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-x pan-y">
+<div style="width:{{chW}};min-width:100%;position:relative">
+<div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#CBD5E1"></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{upR}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{upL}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;padding-top:4px"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numUR}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numUL}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div></div>
+<div style="height:2px;background:#CBD5E1;margin:3px 0"></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;padding-bottom:4px"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numLR}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{numLL}}" as="n" hint-placeholder-count="8"><span style="font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;text-align:center;line-height:12px;color:{{n.ink}}">{{n.label}}</span></sc-for></div></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7px;"><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{loR}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div><div style="display:grid;grid-template-columns:repeat({{toothCols}},minmax(0,1fr));gap:1px"><sc-for list="{{loL}}" as="t" hint-placeholder-count="8"><button onClick="{{t.tap}}" aria-label="{{t.aria}}" style="border:none;background:transparent;padding:0;margin:0;cursor:pointer;display:block;width:100%"><svg viewBox="0 -14 80 124" width="100%" style="display:block;overflow:visible" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="{{t.flip}}"><sc-for list="{{t.layers}}" as="l" hint-placeholder-count="2"><path d="{{l.d}}" fill="{{l.f}}" stroke="{{l.s}}" stroke-width="{{l.w}}" stroke-dasharray="{{l.da}}" stroke-opacity="{{l.o}}"><animate attributeName="{{l.an}}" values="{{l.av}}" dur="{{l.dur}}" repeatCount="indefinite"></animate></path></sc-for></g></svg></button></sc-for></div></div>
+</div>
+<div style="position:absolute;left:10px;top:8px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">UR</div><div style="position:absolute;right:10px;top:8px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">UL</div><div style="position:absolute;left:10px;bottom:6px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">LR</div><div style="position:absolute;right:10px;bottom:6px;font-size:9px;font-weight:700;color:#94A3B8;opacity:{{cornerOp}}">LL</div>
+</div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;min-height:44px"><span style="font-size:13px;color:#475569;line-height:1.4">{{zoomHint}}</span><div style="display:flex;align-items:center;gap:6px;flex:none"><button onClick="{{zoomLess}}" disabled="{{zMin}}" aria-label="Make the chart smaller" style="width:44px;height:44px;flex:none;border-radius:50%;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:grid;place-items:center;cursor:pointer;opacity:{{zMinOp}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"></path></svg></button><span style="font-family:Montserrat,sans-serif;font-size:13px;font-weight:700;min-width:28px;text-align:center">{{zLabel}}</span><button onClick="{{zoomMore}}" disabled="{{zMax}}" aria-label="Make the chart bigger" style="width:44px;height:44px;flex:none;border-radius:50%;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:grid;place-items:center;cursor:pointer;opacity:{{zMaxOp}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12M12 6v12"></path></svg></button></div></div>
+<sc-if value="{{hasInfo}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;background:#F5F6F8"><span style="width:8px;height:8px;border-radius:50%;flex:none;background:{{infoDot}}"></span><span style="font-size:16px;line-height:1.35"><span style="font-weight:600">{{infoTooth}}</span> · {{infoText}}</span></div></sc-if>
+<div style="display:flex;gap:8px;flex-wrap:wrap;padding:0 4px">
+<sc-for list="{{ticks}}" as="k" hint-placeholder-count="3"><button onClick="{{k.pick}}" style="height:44px;padding:0 16px;border-radius:999px;border:1px solid {{k.border}};background:{{k.bg}};color:{{k.ink}};font-family:inherit;font-size:16px;font-weight:600;cursor:pointer">{{k.label}}</button></sc-for>
+</div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:14px;background:#F5F6F8"><span style="font-size:16px"><span style="color:#64748B">Picked: </span><span style="font-weight:600">{{pickedText}}</span></span><sc-if value="{{hasTeeth}}" hint-placeholder-val="{{ true }}"><button onClick="{{clearTeeth}}" style="height:36px;padding:0 8px;border:none;background:transparent;color:#475569;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer">Clear</button></sc-if></div>
+<div style="display:flex;gap:16px;justify-content:center;padding-top:4px;font-size:13px;color:#64748B"><span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:8px;border-radius:3px;background:#0F172A"></span>Done</span><span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:8px;border-radius:3px;background:#2563EB"></span>Ongoing · moves</span><span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:8px;border-radius:3px;border:1.5px dashed #64748B;box-sizing:border-box"></span>Planned</span></div>
+</div>
+
+<sc-if value="{{showTx}}" hint-placeholder-val="{{ true }}"><div style="background:#FFFFFF;border-radius:20px;box-shadow:0 8px 24px rgba(17,19,24,.06);padding:20px 16px;display:flex;flex-direction:column;gap:16px">
+<span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">Treatment</span>
+<sc-if value="{{hasTx}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;background:#FEF3C7"><span style="flex:1;font-size:16px;font-weight:600;line-height:1.35">{{txName}}</span><button onClick="{{changeTx}}" style="height:36px;padding:0 12px;border-radius:999px;border:none;background:#FFFFFF;color:#0F172A;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer">Change</button></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<button onClick="{{cycleList}}" style="height:56px;min-width:0;padding:0 12px;box-sizing:border-box;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-family:inherit;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;cursor:pointer;text-align:left"><span style="font-size:13px;color:#64748B">Who pays · tap to change</span><span style="font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">{{listName}}</span></button>
+<label style="height:56px;min-width:0;box-sizing:border-box;padding:0 12px;border-radius:14px;border:1px solid #E2E8F0;display:flex;flex-direction:column;justify-content:center;gap:2px"><span style="font-size:13px;color:#64748B">{{priceLabel}}</span><input value="{{price}}" onChange="{{onPrice}}" inputMode="numeric" aria-label="Price in EGP" style="width:100%;min-width:0;padding:0;border:none;outline:none;font-family:Montserrat,sans-serif;font-size:16px;font-weight:700;color:#0F172A;background:transparent"></label>
+</div>
+<sc-if value="{{isPlanStep}}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;color:#64748B;line-height:1.5">Private or a direct insurer like GASCO. Insurers that need an approval (AXA, NextCare) can't be in a plan.</span></sc-if>
+<div style="display:flex;gap:8px;align-items:stretch">
+<label style="flex:1;min-width:0;height:56px;box-sizing:border-box;padding:0 12px;border-radius:14px;border:1px solid #E2E8F0;display:flex;flex-direction:column;justify-content:center;gap:2px"><span style="font-size:13px;color:#64748B">{{discLabel}}</span><input value="{{discount}}" onChange="{{onDiscount}}" inputMode="numeric" placeholder="0" aria-label="Discount" style="width:100%;min-width:0;padding:0;border:none;outline:none;font-family:Montserrat,sans-serif;font-size:16px;font-weight:700;color:#0F172A;background:transparent"></label>
+<div style="display:flex;flex:none;padding:4px;border-radius:14px;background:#F1F5F9">
+<button onClick="{{setEgp}}" aria-label="Discount in EGP" style="width:56px;height:48px;border-radius:10px;border:none;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;background:{{egpBg}};color:{{egpInk}}">EGP</button>
+<button onClick="{{setPct}}" aria-label="Discount in percent" style="width:56px;height:48px;border-radius:10px;border:none;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;background:{{pctBg}};color:{{pctInk}}">%</button>
+</div>
+</div>
+<sc-if value="{{hasDiscMax}}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;line-height:1.5;padding:0 4px;color:{{discInk}};font-weight:{{discFw}}">{{discLine}}</span></sc-if>
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 16px;border-radius:14px;background:{{payBg}}"><span style="font-size:13px;color:#475569">{{payNote}}</span><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700;white-space:nowrap">{{payTotal}}</span></div>
+</div></sc-if>
+<sc-if value="{{noTx}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:12px">
+<label style="height:48px;box-sizing:border-box;padding:0 16px;border-radius:14px;border:1px solid #E2E8F0;display:flex;align-items:center;gap:8px;color:#64748B"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input value="{{query}}" onChange="{{onQuery}}" placeholder="Search treatments" aria-label="Search treatments" style="flex:1;min-width:0;border:none;outline:none;font-family:inherit;font-size:16px;color:#0F172A;background:transparent"></label>
+<span style="font-size:13px;font-weight:600;color:#64748B">{{resultsTitle}}</span>
+<sc-for list="{{results}}" as="r" hint-placeholder-count="5"><button onClick="{{r.pick}}" style="height:52px;padding:0 16px;border-radius:14px;border:none;background:#F5F6F8;color:#0F172A;display:flex;align-items:center;justify-content:space-between;gap:12px;font-family:inherit;font-size:16px;cursor:pointer;text-align:left"><span>{{r.name}}</span><span style="font-family:Montserrat,sans-serif;font-weight:600;white-space:nowrap">{{r.price}}</span></button></sc-for>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{bMode}}" hint-placeholder-val="{{ false }}"><div style="background:#FFFFFF;border-radius:20px;box-shadow:0 8px 24px rgba(17,19,24,.06);padding:20px 16px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">Bridge</span><span style="font-size:13px;color:#64748B">{{bSub}}</span></div>
+<div class="noBar" style="display:flex;gap:6px;overflow-x:auto"><sc-for list="{{bKinds}}" as="k" hint-placeholder-count="4"><button onClick="{{k.pick}}" style="flex:none;height:40px;padding:0 14px;border-radius:999px;border:1px solid {{k.bd}};background:{{k.bg}};color:{{k.ink}};font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap">{{k.label}}</button></sc-for></div>
+<sc-if value="{{bHasTeeth}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#475569">Tap a tooth to switch it</span><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{bTeeth}}" as="b" hint-placeholder-count="3"><button onClick="{{b.flip}}" aria-label="{{b.aria}}" style="min-width:76px;height:56px;padding:0 10px;border-radius:14px;border:1.5px {{b.bs}} {{b.bd}};background:{{b.bg}};color:{{b.ink}};font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><span style="font-family:Montserrat,sans-serif;font-size:15px;font-weight:700">{{b.code}}</span><span style="font-size:12px;font-weight:600">{{b.role}}</span></button></sc-for></div></div></sc-if>
+<div style="display:flex;gap:10px;align-items:flex-start;padding:12px 16px;border-radius:14px;background:{{bMsgBg}};color:{{bMsgInk}};font-size:14px;line-height:1.5"><span style="flex:none;width:8px;height:8px;margin-top:7px;border-radius:50%;background:{{bMsgInk}}"></span><span>{{bMsg}}</span></div>
+</div></sc-if>
+
+<sc-if value="{{showLab}}" hint-placeholder-val="{{ false }}"><div style="background:#FFFFFF;border-radius:20px;box-shadow:0 8px 24px rgba(17,19,24,.06);padding:20px 16px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div style="display:flex;flex-direction:column;gap:2px"><span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">Lab work</span><span style="font-size:13px;color:#64748B">{{labSub}}</span></div>
+<sc-if value="{{labCanToggle}}" hint-placeholder-val="{{ true }}"><button onClick="{{labToggle}}" aria-pressed="{{labOn}}" style="flex:none;height:44px;padding:0 14px;border-radius:999px;border:1.5px solid {{labTgBd}};background:{{labTgBg}};color:{{labTgInk}};font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:50%;background:{{labTgDot}}"></span>{{labTgLabel}}</button></sc-if></div>
+<sc-if value="{{hasCase}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-radius:14px;background:{{caseBg}};color:{{caseInk}}"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700">{{caseCode}}</span><span style="font-size:13px;font-weight:700">{{caseState}}</span></div><span style="font-size:14px;line-height:1.5">{{caseText}}</span><sc-if value="{{hasChange}}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;font-weight:600;line-height:1.5">Change asked: {{changeText}} · waiting for the desk</span></sc-if></div></sc-if>
+<sc-if value="{{hasOtherCases}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#475569">This patient's lab cases · tap to open</span><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{otherCases}}" as="o" hint-placeholder-count="2"><button onClick="{{o.pick}}" style="height:44px;padding:0 12px;border-radius:12px;border:1px solid {{o.bd}};background:{{o.bg}};color:{{o.ink}};font-family:inherit;font-size:14px;font-weight:600;cursor:pointer">{{o.label}}</button></sc-for></div></div></sc-if>
+<sc-if value="{{hasPicks}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#475569">From this patient's notes · tap to fill</span><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{picks}}" as="o" hint-placeholder-count="2"><button onClick="{{o.pick}}" style="height:44px;padding:0 12px;border-radius:12px;border:1px solid {{o.bd}};background:{{o.bg}};color:{{o.ink}};font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;text-align:left">{{o.label}}</button></sc-for></div></div></sc-if>
+<sc-if value="{{isBack}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:14px;border:1px solid #FECACA;background:#FFF7F7"><span style="font-size:15px;font-weight:700;color:#991B1B">Not right? Send it back to the lab</span><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{reasons}}" as="x" hint-placeholder-count="4"><button onClick="{{x.pick}}" style="height:40px;padding:0 14px;border-radius:999px;border:1px solid {{x.bd}};background:{{x.bg}};color:{{x.ink}};font-family:inherit;font-size:14px;font-weight:600;cursor:pointer">{{x.label}}</button></sc-for></div><span style="font-size:13px;color:#7F1D1D">{{remakeHint}}</span></div></sc-if>
+<sc-if value="{{showWhat}}" hint-placeholder-val="{{ false }}"><div style="display:flex;padding:4px;border-radius:12px;background:#F1F5F9"><button onClick="{{setSingle}}" style="flex:1;height:40px;border-radius:9px;border:none;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;background:{{singleBg}};color:{{singleInk}}">Single teeth</button><button onClick="{{setBridge}}" style="flex:1;height:40px;border-radius:9px;border:none;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;background:{{bridgeBg}};color:{{bridgeInk}}">One bridge</button></div></sc-if>
+<sc-if value="{{labOn}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:14px">
+<sc-if value="{{caseEditable}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:14px">
+<span style="font-size:13px;font-weight:600;color:#475569">What should the lab make?</span>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{labWorks}}" as="w" hint-placeholder-count="4"><button onClick="{{w.pick}}" style="height:44px;padding:0 14px;border-radius:999px;border:1px solid {{w.bd}};background:{{w.bg}};color:{{w.ink}};font-family:inherit;font-size:15px;font-weight:600;cursor:pointer">{{w.label}}</button></sc-for></div>
+<span style="font-size:13px;font-weight:600;color:#475569">Shade · VITA</span>
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px"><sc-for list="{{labShades}}" as="h" hint-placeholder-count="5"><button onClick="{{h.pick}}" style="height:44px;border-radius:12px;border:1px solid {{h.bd}};background:{{h.bg}};color:{{h.ink}};font-family:Montserrat,sans-serif;font-size:14px;font-weight:700;cursor:pointer">{{h.label}}</button></sc-for></div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:14px;background:#F5F6F8"><span style="font-size:15px">{{labUnitsText}}</span><button onClick="{{labPhoto}}" style="height:40px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer">{{labPhotoLabel}}</button></div>
+<textarea value="{{labNotes}}" onChange="{{onLabNotes}}" rows="2" placeholder="Notes for the lab (margin, contacts, anything special)" aria-label="Notes for the lab" style="width:100%;box-sizing:border-box;border:1px solid #E2E8F0;border-radius:14px;padding:12px 16px;font-family:inherit;font-size:16px;line-height:1.45;resize:none;color:#0F172A"></textarea>
+<div style="display:flex;gap:10px;align-items:flex-start;padding:12px 16px;border-radius:14px;background:#FEF9C3;color:#713F12;font-size:13px;line-height:1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;margin-top:1px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8h.01M11 12h1v5h1"></path></svg><span>{{labInfo}}</span></div>
+</div></sc-if>
+
+<sc-if value="{{canCancel}}" hint-placeholder-val="{{ false }}"><button onClick="{{cancelCase}}" style="height:44px;border-radius:12px;border:none;background:transparent;color:#B91C1C;font-family:inherit;font-size:15px;font-weight:600;cursor:pointer">{{cancelLabel}}</button></sc-if>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{showStatus}}" hint-placeholder-val="{{ true }}"><div style="background:#FFFFFF;border-radius:20px;box-shadow:0 8px 24px rgba(17,19,24,.06);padding:20px 16px;display:flex;flex-direction:column;gap:16px">
+<span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">Status</span>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{statuses}}" as="s" hint-placeholder-count="3"><button onClick="{{s.pick}}" style="height:56px;border-radius:14px;border:1px solid {{s.border}};background:{{s.bg}};color:{{s.ink}};font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:background .2s ease"><span style="width:8px;height:8px;border-radius:50%;background:{{s.dot}}"></span>{{s.label}}</button></sc-for>
+</div>
+</div></sc-if>
+
+<sc-if value="{{showTx}}" hint-placeholder-val="{{ true }}"><div style="background:#FFFFFF;border-radius:20px;box-shadow:0 8px 24px rgba(17,19,24,.06);padding:20px 16px;display:flex;flex-direction:column;gap:16px">
+<span style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:700">Details</span>
+<div style="position:relative"><textarea value="{{details}}" onChange="{{onDetails}}" rows="4" placeholder="Anything the next dentist needs to know" aria-label="Clinical details" style="width:100%;box-sizing:border-box;border:1px solid #E2E8F0;border-radius:14px;padding:12px 64px 12px 16px;font-family:inherit;font-size:16px;line-height:1.45;resize:none;color:#0F172A"></textarea>
+<button onClick="{{speak}}" aria-label="Speak the details" style="position:absolute;right:8px;bottom:12px;width:44px;height:44px;border-radius:50%;border:none;background:#FACC15;color:#1A1206;display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<button onClick="{{addPhoto}}" style="height:48px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-family:inherit;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Photo</button>
+<button onClick="{{addXray}}" style="height:48px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-family:inherit;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M9 8c0 4 1 8 3 8s3-4 3-8"></path></svg>X-ray</button>
+</div>
+<sc-if value="{{hasMedia}}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{media}}" as="m" hint-placeholder-count="2"><div style="width:72px;height:72px;border-radius:14px;background:{{m.bg}};color:{{m.ink}};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;font-weight:600"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M4 16l5-5 4 4 3-3 4 4"></path></svg>{{m.label}}</div></sc-for></div></sc-if>
+</div></sc-if>
+
+</div>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:112px;box-sizing:border-box;background:#FFFFFF;border-top:1px solid #E7EAF0;padding:12px 16px 16px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;gap:8px"><sc-if value="{{canAgain}}" hint-placeholder-val="{{ false }}"><button onClick="{{saveAgain}}" disabled="{{cannotSave}}" style="flex:1;height:56px;border-radius:16px;border:1.5px solid #0F172A;background:#FFFFFF;color:#0F172A;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;opacity:{{saveOp}};display:flex;align-items:center;justify-content:center;gap:6px">+ Add another</button></sc-if><button onClick="{{save}}" disabled="{{cannotSave}}" style="flex:1;height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;opacity:{{saveOp}};display:flex;align-items:center;justify-content:center;gap:8px;transition:opacity .2s ease">{{saveLabel}}</button></div>
+<sc-if value="{{netErr}}" hint-placeholder-val="{{ false }}"><span role="alert" style="font-size:14px;font-weight:600;color:#B91C1C;text-align:center;line-height:1.4">Not saved · no internet. Everything you typed is kept here.</span></sc-if>
+<span style="font-size:13px;color:#64748B;text-align:center">{{footHint}}</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"patient":{"editor":null},"chart":{"editor":null},"suggest":{"editor":null},"planJobs":{"editor":null},"discMax":{"editor":null},"offline":{"editor":null},"onClose":{"editor":null},"onSave":{"editor":null},"labOnly":{"editor":null},"labCases":{"editor":null},"startCase":{"editor":null},"labPicks":{"editor":null},"edit":{"editor":null},"marks":{"editor":null},"startStatus":{"editor":null},"heading":{"editor":null},"desk":{"editor":null},"payers":{"editor":null},"startPayer":{"editor":null},"copay":{"editor":null},"signer":{"editor":null},"height":{"editor":null},"$preview":{"width":390,"height":844}}'>
+const CATALOG = [
+  ['Check-up', 250], ['Exam and periapical x-ray', 300], ['Composite filling', 900], ['Root canal', 2400],
+  ['Root canal — finish and seal (visit 2 of 3)', 0], ['Simple extraction', 800], ['Surgical extraction', 1200],
+  ['Scaling and polishing', 600], ['Crown preparation and impression', 0], ['Zirconia crown', 4500],
+  ['Crown fit and cement', 4200], ['Implant placement', 12000],
+  ['Veneer preparation and impression', 0], ['Bridge preparation and impression', 0], ['Night guard', 1800],
+  ['Zirconia bridge (per unit)', 4500], ['Bridge fit and cement', 4200]
+];
+const LABRX = /impression|scan|zirconia crown|e-max|veneer|onlay|inlay|bridge|denture|night guard/i;
+const FITRX = /fit|cement|insert|deliver/i;
+const LABWORK = ['Zirconia', 'e.max', 'PFM', 'Temporary PMMA', 'Implant crown', 'Night guard', 'Denture'];
+const SHADES = ['A1', 'A2', 'A3', 'A3.5', 'B1', 'B2', 'C2', 'D3', 'BL', 'Other'];
+const ARCH = { U: ['UR8', 'UR7', 'UR6', 'UR5', 'UR4', 'UR3', 'UR2', 'UR1', 'UL1', 'UL2', 'UL3', 'UL4', 'UL5', 'UL6', 'UL7', 'UL8'], L: ['LR8', 'LR7', 'LR6', 'LR5', 'LR4', 'LR3', 'LR2', 'LR1', 'LL1', 'LL2', 'LL3', 'LL4', 'LL5', 'LL6', 'LL7', 'LL8'] };
+const ROLEN = { abut: 'Crown', pontic: 'False tooth', implant: 'On implant', wing: 'Wing' };
+const KINDS = [['normal', 'Normal'], ['cantilever', 'Cantilever'], ['implant', 'On implants'], ['maryland', 'Maryland']];
+const REASONS = ['Shade', 'Fit', 'Broken', 'Other'];
+const sortSpan = (teeth) => { const a = ARCH[teeth[0][0]]; const s = teeth.slice().sort((x, y) => a.indexOf(x) - a.indexOf(y)); return s.every((x) => x.slice(0, 2) === s[0].slice(0, 2)) ? s.sort((x, y) => x[2] - y[2]) : s; };
+const MOST = ['Root canal', 'Composite filling', 'Simple extraction', 'Scaling and polishing', 'Zirconia crown'];
+const P = {
+  M: 'M14 40 C10 22 18 10 28 12 C34 13 36 18 40 18 C44 18 46 13 52 12 C62 10 70 22 66 40 C64 50 60 54 58 58 C58 76 56 92 52 102 C49 105 46 100 46 92 C45 80 44 68 40 64 C36 68 35 80 34 92 C34 100 31 105 28 102 C24 92 22 76 22 58 C20 54 16 50 14 40 Z',
+  ROOTS: 'M22 58 C22 76 24 92 28 102 C31 105 34 100 34 92 C35 80 36 68 40 64 C44 68 45 80 46 92 C46 100 49 105 52 102 C56 92 58 76 58 58 Z',
+  PC: 'M28 40 C32 35 48 35 52 40 L50 54 L30 54 Z',
+  OCC: 'M27 22 C34 27 46 27 53 22 L51 34 C45 37 35 37 29 34 Z',
+  CAP: 'M12 40 C8 20 17 6 28 8 C34 9 36 14 40 14 C44 14 46 9 52 8 C63 6 72 20 68 40 C66 52 61 57 58 60 L22 60 C19 57 14 52 12 40 Z',
+  STUMP: 'M21 44 C20 32 25 24 32 24 L48 24 C55 24 60 32 59 44 C58 51 58 55 58 58 L22 58 C22 55 22 51 21 44 Z',
+  GUM: 'M6 62 C16 56 24 66 40 60 C56 66 64 56 74 62',
+  RL: 'M30 52 C29 70 29 86 30 98 M50 52 C51 70 51 86 50 98',
+  RL1: 'M30 98 C29 86 29 70 30 52',
+  FILE: 'M50 -6 L50 70', HANDLE: 'M44 -14 h12 v12 h-12 Z',
+  LIGHT: 'M34 -2 L46 -2 L54 28 L26 28 Z', HEAD: 'M30 -14 h20 v12 h-20 Z',
+  IMPL: 'M37 64 H43 Q48 64 48 69 V99 Q48 104 43 104 H37 Q32 104 32 99 V69 Q32 64 37 64 Z',
+  IMPLT: 'M32 72 L48 76 M32 80 L48 84 M32 88 L48 92 M32 96 L48 100',
+  VEN: 'M18 16 C26 9 54 9 62 16 L63 38 C55 46 25 46 17 38 Z',
+  XX: 'M14 8 L66 100 M66 8 L14 100',
+  POST: 'M50 40 L50 86', CORE: 'M34 28 h22 v16 h-22 Z',
+  DOTS: 'M33 27 h0.1 M40 30 h0.1 M47 27 h0.1 M36 32 h0.1 M44 32 h0.1',
+  SPOT: 'M41 26 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0',
+  SEL: 'M2 -12 H78 V108 H2 Z',
+  SHINE: 'M26 20 L23 32 M32 18 L30 25',
+  CONNL: 'M-6 34 L10 34', CONNR: 'M70 34 L86 34'
+};
+const INK = '#0F172A';
+const SM = { chFile: ['stroke-dashoffset', '0;-18;0'], chSettle: ['opacity', '0.45;1;0.45'], chCure: ['opacity', '0.15;0.85;0.15'], chPulse: ['opacity', '0.35;1;0.35'], chFill: ['stroke-dashoffset', '46;18;18'], chFlow: ['stroke-dashoffset', '0;-24'] };
+const L = (d, o) => {
+  const x = Object.assign({ d: d, f: 'none', s: 'none', w: 0, da: 'none', o: 1, a: 'none' }, o || {});
+  const parts = x.a.split(' '), k = SM[parts[0]];
+  x.an = k ? k[0] : 'opacity'; x.av = k ? k[1] : '1;1'; x.dur = k ? parts[1] : '1s';
+  return x;
+};
+const BASE = (S) => L(S.M, { f: '#FFFFFF', s: INK, w: 3 });
+function toothLayers(rec, picked, S) {
+  const out = [];
+  if (picked) out.push(L(P.SEL, { f: '#FEF3C7', s: '#FACC15', w: 5 }));
+  const t = rec ? rec.t : null, k = rec ? rec.k : null;
+  const dash = '4 4';
+  if (t === 'gone') { out.push(L(S.M, { s: '#CBD5E1', w: 2.5, da: '3 7' }), L(P.GUM, { s: '#94A3B8', w: 3 })); return out; }
+  if (t === 'decay') { out.push(L(S.M, { f: '#FEF3C7', s: '#F59E0B', w: 12, o: 0.35 }), BASE(S), L(P.SPOT, { f: '#B45309' })); return out; }
+  if (t === 'implant') {
+    if (k === 'planned') out.push(L(S.CAP, { s: '#475569', w: 2.5, da: dash }), L(P.IMPL, { s: '#0F766E', w: 2.5, da: dash }));
+    else if (k === 'ongoing') out.push(L(P.IMPL, { f: '#CCFBF1', s: '#0F766E', w: 2.5 }), L(P.IMPLT, { s: '#0F766E', w: 2, da: '8 4', a: 'chFlow 1.2s linear infinite' }));
+    else out.push(L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3 }), L(P.IMPL, { f: '#CCFBF1', s: '#0F766E', w: 2.5 }), L(P.IMPLT, { s: '#0F766E', w: 2 }));
+    out.push(L(P.GUM, { s: '#94A3B8', w: 3 })); return out;
+  }
+  if (t === 'pontic') { out.push(L(P.CONNL, { s: '#475569', w: 7 }), L(P.CONNR, { s: '#475569', w: 7 }), L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3 }), L(P.GUM, { s: '#94A3B8', w: 3 })); return out; }
+  if (t === 'crown' && k === 'ongoing') { out.push(L(S.ROOTS, { f: '#FFFFFF', s: INK, w: 3 }), L(S.STUMP, { f: '#FFFFFF', s: INK, w: 3 }), L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3, a: 'chSettle 2.8s ease-in-out infinite' })); return out; }
+  out.push(BASE(S));
+  if (t === 'rct') {
+    if (k === 'done') out.push(L(S.PC, { f: '#EF7F95' }), L(S.RL, { s: '#EF7F95', w: 6 }));
+    else if (k === 'ongoing') out.push(L(S.RL, { s: '#FBD5DC', w: 6 }), L(S.RL1, { s: '#EF7F95', w: 6, da: '46 60', a: 'chFill 3s ease-in-out infinite' }), L(S.FILE, { s: '#64748B', w: 3, da: '64 200', a: 'chFile 1s' }), L(S.HANDLE, { f: '#FACC15', s: INK, w: 1.5 }));
+    else out.push(L(S.RL, { s: '#EF7F95', w: 3.5, da: '4 5' }));
+  } else if (t === 'fill') {
+    if (k === 'done') out.push(L(S.OCC, { f: '#93C5FD', s: '#1D4ED8', w: 2.5 }));
+    else if (k === 'ongoing') out.push(L(S.OCC, { f: '#93C5FD', s: '#1D4ED8', w: 2.5, a: 'chPulse 1.4s ease-in-out infinite' }), L(S.LIGHT || P.LIGHT, { f: '#3B82F6', a: 'chCure 1.4s ease-in-out infinite' }), L(P.HEAD, { f: INK }));
+    else out.push(L(S.OCC, { s: '#1D4ED8', w: 2.5, da: dash }));
+  } else if (t === 'crown' || t === 'abut') {
+    if (k === 'planned') out.push(L(S.CAP, { s: '#475569', w: 2.5, da: dash }));
+    else out.push(L(S.CAP, { f: '#EDE7DC', s: '#475569', w: 3 }));
+    if (t === 'abut') out.push(L(rec.side === 'l' ? P.CONNL : P.CONNR, { s: '#475569', w: 7 }));
+  } else if (t === 'veneer') {
+    if (k === 'planned') out.push(L(S.VEN || P.VEN, { s: '#7C3AED', w: 2.5, da: dash }));
+    else out.push(L(S.VEN || P.VEN, { f: '#DDD6FE', s: '#7C3AED', w: 2.5, a: k === 'ongoing' ? 'chPulse 1.8s ease-in-out infinite' : 'none' }), L(S.SHINE || P.SHINE, { s: '#FFFFFF', w: 3, a: k === 'ongoing' ? 'chPulse 1.8s ease-in-out infinite' : 'none' }));
+  } else if (t === 'temp') {
+    const a = k === 'ongoing' ? 'chPulse 1.6s ease-in-out infinite' : 'none';
+    out.push(L(S.OCC, { f: '#D6D3D1', s: '#78716C', w: 2.5, a: a }), L(S.DOTS || P.DOTS, { s: '#78716C', w: 2.6, a: a }));
+  } else if (t === 'post') {
+    out.push(L(S.RL1, { s: '#EF7F95', w: 6 }), L(S.POST, { s: '#64748B', w: k === 'planned' ? 3 : 6, da: k === 'planned' ? dash : 'none' }));
+    if (k !== 'planned') out.push(L(S.CORE, { f: '#94A3B8' }));
+  } else if (t === 'ext') {
+    out.push(L(P.XX, { s: '#334155', w: 3, da: '6 6' }));
+  }
+  return out;
+}
+const MOLAR = { M: P.M, ROOTS: P.ROOTS, STUMP: P.STUMP, PC: P.PC, OCC: P.OCC, CAP: P.CAP, RL: P.RL, RL1: P.RL1, FILE: P.FILE, HANDLE: P.HANDLE, POST: P.POST, CORE: P.CORE };
+const ONE = { FILE: 'M40 -6 L40 80', HANDLE: 'M34 -14 h12 v12 h-12 Z', POST: 'M40 40 L40 86', CORE: 'M33 26 h14 v16 h-14 Z' };
+const mk = (o) => Object.assign({}, ONE, o, { RL1: o.RL.replace(/^M(\S+) (\S+) L(\S+) (\S+)$/, 'M$3 $4 L$1 $2') });
+const CENTRAL = mk({
+  SHINE: 'M30 13 L27 28 M36 11 L34 19',
+  M: 'M19 10 Q19 5 25 5 L55 5 Q61 5 61 10 C61 22 58 34 52 50 C51 70 47 92 42 103 Q40 106 38 103 C33 92 29 70 28 50 C22 34 19 22 19 10 Z',
+  CAP: 'M16 10 Q16 2 25 2 L55 2 Q64 2 64 10 C64 23 61 36 55 54 L25 54 C19 36 16 23 16 10 Z',
+  STUMP: 'M27 16 Q27 12 32 12 L48 12 Q53 12 53 16 L51 50 L29 50 Z',
+  ROOTS: 'M28 50 C29 70 33 92 38 103 Q40 106 42 103 C47 92 51 70 52 50 Z',
+  PC: 'M36 26 Q40 18 44 26 L43 50 L37 50 Z', RL: 'M40 50 L40 100',
+  OCC: 'M23 10 Q23 8 26 8 L54 8 Q57 8 57 10 L56 22 C48 26 32 26 24 22 Z',
+  VEN: 'M21 10 Q21 7 26 7 L54 7 Q59 7 59 10 C59 22 56 33 51 47 C46 50 34 50 29 47 C24 33 21 22 21 10 Z',
+  LIGHT: 'M35 -2 L45 -2 L54 14 L26 14 Z', DOTS: 'M32 14 h0.1 M40 17 h0.1 M48 14 h0.1'
+});
+const LATERAL = mk({
+  SHINE: 'M32 15 L30 29 M37 13 L35 20',
+  M: 'M23 14 Q23 6 31 6 L49 6 Q57 6 57 14 C57 25 54 36 50 50 C49 68 46 87 42 97 Q40 100 38 97 C34 87 31 68 30 50 C26 36 23 25 23 14 Z',
+  CAP: 'M20 14 Q20 3 31 3 L49 3 Q60 3 60 14 C60 26 57 38 53 54 L27 54 C23 38 20 26 20 14 Z',
+  STUMP: 'M30 18 Q30 14 35 14 L45 14 Q50 14 50 18 L49 50 L31 50 Z',
+  ROOTS: 'M30 50 C31 68 34 87 38 97 Q40 100 42 97 C46 87 49 68 50 50 Z',
+  PC: 'M37 28 Q40 21 43 28 L42 50 L38 50 Z', RL: 'M40 50 L40 95',
+  OCC: 'M26 14 Q26 9 32 9 L48 9 Q54 9 54 14 L53 23 C46 27 34 27 27 23 Z',
+  VEN: 'M25 14 Q25 8 31 8 L49 8 Q55 8 55 14 C55 25 52 35 49 47 C45 50 35 50 31 47 C28 35 25 25 25 14 Z',
+  LIGHT: 'M35 -2 L45 -2 L52 16 L28 16 Z', DOTS: 'M33 15 h0.1 M40 19 h0.1 M47 15 h0.1'
+});
+const CANINE = mk({
+  SHINE: 'M34 21 L31 34 M39 14 L37 21',
+  M: 'M38 4 Q40 1 42 4 L57 19 C60 23 59 30 56 38 C54 44 53 49 52 54 C51 76 46 98 42 107 Q40 110 38 107 C34 98 29 76 28 54 C27 49 25 43 23 37 C20 29 20 22 23 18 Z',
+  CAP: 'M38 1 Q40 -2 42 1 L60 17 C63 22 62 30 59 39 C57 46 56 51 55 58 L25 58 C24 51 23 45 20 38 C17 29 17 21 20 16 Z',
+  STUMP: 'M38 12 Q40 10 42 12 L51 22 C53 26 53 30 52 35 L51 54 L29 54 L28 35 C27 30 27 26 29 22 Z',
+  ROOTS: 'M28 54 C29 76 34 98 38 107 Q40 110 42 107 C46 98 51 76 52 54 Z',
+  PC: 'M38 26 Q40 16 42 26 L43 54 L37 54 Z', RL: 'M40 54 L40 104',
+  OCC: 'M39 8 Q40 7 41 8 L54 20 C56 22 56 25 55 28 C49 32 31 32 25 28 C24 25 24 22 26 20 Z',
+  VEN: 'M39 6 Q40 5 41 6 L55 19 C57 22 57 28 55 35 C53 42 52 47 51 51 C45 54 35 54 29 51 C28 47 27 42 25 35 C23 28 23 22 25 19 Z',
+  LIGHT: 'M36 -2 L44 -2 L50 12 L30 12 Z', DOTS: 'M33 23 h0.1 M40 18 h0.1 M47 23 h0.1'
+});
+const PREMOLAR = mk({
+  SHINE: 'M30 21 L27 34 M36 16 L34 23',
+  M: 'M34 9 Q40 5 46 9 L58 16 C64 20 65 28 62 36 C60 43 57 49 55 54 C55 72 50 90 44 99 Q40 103 36 99 C30 90 25 72 25 54 C23 49 20 43 18 36 C15 28 16 20 22 16 Z',
+  CAP: 'M33 6 Q40 1 47 6 L60 14 C67 18 68 28 65 37 C63 45 60 51 58 58 L22 58 C20 51 17 45 15 37 C12 28 13 18 20 14 Z',
+  STUMP: 'M36 15 Q40 13 44 15 L52 20 C56 23 56 28 55 33 L54 54 L26 54 L25 33 C24 28 24 23 28 20 Z',
+  ROOTS: 'M25 54 C25 72 30 90 36 99 Q40 103 44 99 C50 90 55 72 55 54 Z',
+  PC: 'M35 30 Q40 22 45 30 L45 54 L35 54 Z', RL: 'M40 54 L40 97',
+  OCC: 'M35 13 Q40 10 45 13 L56 19 C60 22 61 27 59 31 C52 35 28 35 21 31 C19 27 20 22 24 19 Z',
+  VEN: 'M35 11 Q40 8 45 11 L57 18 C61 21 62 27 60 34 C58 41 56 46 54 51 C47 54 33 54 26 51 C24 46 22 41 20 34 C18 27 19 21 23 18 Z',
+  LIGHT: 'M35 -2 L45 -2 L54 16 L26 16 Z', DOTS: 'M31 24 h0.1 M40 20 h0.1 M49 24 h0.1'
+});
+const INCISOR = CENTRAL;
+const SHAPE_OF = { 1: CENTRAL, 2: LATERAL, 3: CANINE, 4: PREMOLAR, 5: PREMOLAR, 6: MOLAR, 7: MOLAR, 8: MOLAR, A: CENTRAL, B: LATERAL, C: CANINE, D: MOLAR, E: MOLAR };
+const DEMO = {
+  UR8: { t: 'gone', name: 'Missing' }, UR7: { t: 'fill', k: 'done', name: 'Composite filling · 3 Nov' },
+  UR6: { t: 'rct', k: 'ongoing', name: 'Root canal · visit 2 of 3' }, UR4: { t: 'crown', k: 'done', name: 'Zirconia crown · Aug' },
+  UR2: { t: 'decay', name: 'Decay found · not planned yet' },
+  UL1: { t: 'veneer', k: 'done', name: 'e-max veneer · Oct' }, UL2: { t: 'veneer', k: 'planned', name: 'e-max veneer' },
+  UL5: { t: 'post', k: 'done', name: 'Post and core · Sep' }, UL6: { t: 'implant', k: 'done', name: 'Implant + crown · 10 Sep' },
+  UL7: { t: 'temp', k: 'done', name: 'Temporary filling · replace by 20 Dec' },
+  LL5: { t: 'crown', k: 'ongoing', name: 'Crown · at the lab' }, LL7: { t: 'fill', k: 'planned', name: 'Composite filling' }, LL8: { t: 'gone', name: 'Missing' },
+  LR4: { t: 'abut', k: 'done', side: 'l', name: 'Bridge LR4–LR6 · 2025' }, LR5: { t: 'pontic', k: 'done', name: 'Bridge LR4–LR6 · 2025' },
+  LR6: { t: 'abut', k: 'done', side: 'r', name: 'Bridge LR4–LR6 · 2025' }, LR7: { t: 'ext', k: 'planned', name: 'Extraction' }, LR8: { t: 'gone', name: 'Missing' }
+};
+const WORD = { done: 'done', ongoing: 'ongoing', planned: 'planned' };
+const KDOT = { done: '#0F172A', ongoing: '#2563EB', planned: '#94A3B8' };
+const ORIGIN = { UR: 'left top', UL: 'right top', LR: 'left bottom', LL: 'right bottom' };
+const ZNAME = { UR: 'Upper right', UL: 'Upper left', LR: 'Lower right', LL: 'Lower left' };
+const MOUTH = [['Cleaning · done 25 Nov', 'done'], ['Whitening · planned', 'planned']];
+
+const KIND = { done: '#0F172A', ongoing: '#2563EB', planned: '#94A3B8' };
+const BILL = (n) => { n = String(n || '').toLowerCase(); if (/check-up|exam|x-ray|scaling|consult/.test(n)) return 'flat'; if (/whiten|denture|night guard|retainer/.test(n)) return 'arch'; return 'tooth'; };
+const fmt = (n) => (n ? n.toLocaleString('en-US') + ' EGP' : 'Included');
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const e = props.edit;
+    const eTeeth = e ? String(e.tooth).split(', ').map((x) => (x === 'Full' ? 'Full mouth' : x)) : [];
+    const firstQ = eTeeth.find((x) => /^[UL][RL]/.test(x));
+    const cs = (props.labCases || []).find((c) => c.code === props.startCase) || null;
+    const pk = !cs && props.labOnly && props.labPicks && props.labPicks[0] ? props.labPicks[0] : null;
+    this.state = { zoom: 1, child: false, teeth: eTeeth, tx: e ? e.name : null, price: e ? String(e.price || 0) : '', discount: '', dmode: 'egp', list: e && e.payer && e.payer !== 'Private' ? e.payer : (props.startPayer || 'Main'), status: e ? e.status : (props.startStatus || 'done'), details: '', media: [], query: '', saved: false, lab: { on: !!props.labOnly, work: null, shade: 'A2', notes: '', photo: false }, roles: {}, bkind: 'normal', lbridge: false, caseCode: null, reason: null, planPick: null };
+    if (cs) Object.assign(this.state, this.loadCase(cs));
+    else if (pk) Object.assign(this.state, this.loadPick(pk), { pickI: 0 });
+    else if (e && e.bridge) Object.assign(this.state, { roles: this.rolesOf(e.bridge), bkind: e.bridge.kind });
+  }
+  rolesOf(b) { const o = {}; (b && b.roles || []).forEach((x) => { o[x[0]] = x[1]; }); return o; }
+  loadCase(c) { return { pickI: null, caseCode: c.code, teeth: String(c.tooth).split(', '), lab: { on: true, work: c.mat, shade: c.shade || 'A2', notes: c.notes || '', photo: false }, lbridge: !!c.bridge, roles: this.rolesOf(c.bridge), bkind: c.bridge ? c.bridge.kind : 'normal', reason: null }; }
+  loadPick(k) { return { caseCode: null, teeth: k.teeth.slice(), lbridge: !!k.bridge, roles: this.rolesOf(k.bridge), bkind: k.bridge ? k.bridge.kind : 'normal', lab: Object.assign({}, this.state && this.state.lab ? this.state.lab : { on: true, shade: 'A2', notes: '', photo: false }, { on: true, work: k.mat || null }) }; }
+  defRole(code, kind) { const c = this.chart()[code] || {}; const m = (this.props.marks || {})[code] || {}; if (c.gone || m.t === 'gone') return 'pontic'; if (kind === 'implant') return 'implant'; if (kind === 'maryland') return 'wing'; return 'abut'; }
+  spanTo(start, end, kind) { const a = ARCH[start[0]]; const i = a.indexOf(start), j = a.indexOf(end); const lo = Math.min(i, j), hi = Math.max(i, j); const teeth = sortSpan(a.slice(lo, hi + 1)); const roles = {}; teeth.forEach((t) => { roles[t] = this.defRole(t, kind); }); if (kind === 'cantilever' && teeth.length > 1 && teeth.every((t) => roles[t] !== 'pontic')) roles[teeth[teeth.length - 1]] = 'pontic'; return { teeth: teeth, roles: roles }; }
+  patient() { return this.props.patient || { id: 'p1', name: 'Mona Adel', time: '10:30 AM' }; }
+  chart() { return this.props.chart || { UR6: { w: 'RCT', k: 'ongoing' }, LL7: { w: 'Fill', k: 'planned' }, UL8: { gone: true }, LR8: { gone: true } }; }
+  suggest() { if (this.props.desk) return this.props.suggest || null; return this.props.suggest || { tooth: 'UR6', name: 'Root canal — finish and seal (visit 2 of 3)', price: 0 }; }
+  pickTx(name, price) { const f = { AXA: 0.85, GASCO: 0.9, MetLife: 0.75 }[this.state.list] || 1; const n = String(name);
+    if (/bridge/i.test(n) && !/fit|cement/i.test(n) && !this.state.child) { const codes = this.state.teeth.filter((t) => /^[UL][RL][1-8]$/.test(t)); if (codes.length >= 2 && codes.every((c) => c[0] === codes[0][0])) { const s = sortSpan(codes); this.setState(this.spanTo(s[0], s[s.length - 1], this.state.bkind)); } else if (codes.length === 1) this.setState({ roles: { [codes[0]]: this.defRole(codes[0], this.state.bkind) } }); } const guess = /zirconia/i.test(n) ? 'Zirconia' : (/e-max|veneer/i.test(n) ? 'e.max' : (/night guard/i.test(n) ? 'Night guard' : (/denture/i.test(n) ? 'Denture' : null))); this.setState({ tx: name, price: String(Math.round(price * f)), query: '', lab: Object.assign({}, this.state.lab, { on: /impression|scan/i.test(n), work: guess }) }); }
+  renderVals() {
+    const st = this.state;
+    const p = this.patient();
+    const chart = this.chart();
+    const sg = this.suggest();
+    const isWhole = (t) => t === 'Upper' || t === 'Lower' || t === 'Full mouth';
+    const nums = st.child ? ['A', 'B', 'C', 'D', 'E'] : ['1', '2', '3', '4', '5', '6', '7', '8'];
+    const per = nums.length;
+    const demo = st.child ? {} : Object.assign({}, (!this.props.patient || p.id === 'p1') ? DEMO : {}, this.props.marks || {});
+    const labOnlyM = !!this.props.labOnly;
+    const bMode = !st.child && ((!!st.tx && /bridge/i.test(st.tx) && !/fit|cement/i.test(st.tx) && !labOnlyM) || (labOnlyM && st.lbridge));
+    const spanSorted = bMode && st.teeth.length && st.teeth.every((t) => /^[UL][RL][1-8]$/.test(t) && t[0] === st.teeth[0][0]) ? sortSpan(st.teeth) : st.teeth;
+    const bridgeArt = (code) => { if (!bMode || st.teeth.length < 2) return null; const role = st.roles[code]; if (!role) return null; if (role === 'pontic') return { t: 'pontic', k: 'planned', name: 'False tooth' }; if (role === 'implant') return { t: 'implant', k: 'planned', name: 'Implant' }; const a = ARCH[code[0]]; const nx = a[a.indexOf(code) + 1]; return { t: 'abut', k: 'planned', side: spanSorted.indexOf(nx) >= 0 ? 'r' : 'l', name: ROLEN[role] }; };
+    const tooth = (q, n) => {
+      const code = q + n;
+      const on = st.teeth.indexOf(code) >= 0;
+      const rec = (on && bridgeArt(code)) || demo[code] || null;
+      return {
+        aria: code + (rec ? ', ' + rec.name : '') + (on ? ', picked' : ''),
+        flip: q[0] === 'U' ? 'translate(0 96) scale(1 -1)' : 'translate(0 0)',
+        layers: toothLayers(rec, on, SHAPE_OF[n] || MOLAR),
+        tap: () => {
+          if (bMode && /^[UL][RL][1-8]$/.test(code)) {
+            if (st.teeth.length >= 2 && on) { const cur = st.roles[code]; const alt = st.bkind === 'implant' ? 'implant' : (st.bkind === 'maryland' ? 'wing' : 'abut'); const r2 = Object.assign({}, st.roles); r2[code] = cur === 'pontic' ? alt : 'pontic'; this.setState({ roles: r2 }); return; }
+            if (st.teeth.length === 1 && on) { this.setState({ teeth: [], roles: {} }); return; }
+            if (st.teeth.length === 1 && st.teeth[0][0] === code[0] && /^[UL][RL][1-8]$/.test(st.teeth[0])) { this.setState(this.spanTo(st.teeth[0], code, st.bkind)); return; }
+            this.setState({ teeth: [code], roles: { [code]: this.defRole(code, st.bkind) } }); return;
+          }
+          const cur = st.teeth.filter((t) => !isWhole(t));
+          this.setState({ teeth: on ? cur.filter((t) => t !== code) : cur.concat([code]) });
+        }
+      };
+    };
+    const rev = nums.slice().reverse();
+    const rows = { upR: rev.map((n) => tooth('UR', n)), upL: nums.map((n) => tooth('UL', n)), loR: rev.map((n) => tooth('LR', n)), loL: nums.map((n) => tooth('LL', n)) };
+    const numCell = (q, n) => ({ label: n, ink: st.teeth.indexOf(q + n) >= 0 ? '#7A5C00' : '#94A3B8' });
+    const nums4 = { UR: rev.map((n) => numCell('UR', n)), UL: nums.map((n) => numCell('UL', n)), LR: rev.map((n) => numCell('LR', n)), LL: nums.map((n) => numCell('LL', n)) };
+    const mouthChips = st.child ? [] : MOUTH.map((m) => ({ label: m[0], dot: KDOT[m[1]], bg: m[1] === 'planned' ? '#FFFFFF' : '#F1F5F9', ink: '#0F172A', border: m[1] === 'planned' ? '1px dashed #94A3B8' : '1px solid transparent' }));
+    const one = st.teeth.length === 1 && !isWhole(st.teeth[0]) ? st.teeth[0] : null;
+    const orec = one ? demo[one] : null;
+    const info = one ? { code: one, text: orec ? orec.name + (orec.k ? ' · ' + WORD[orec.k] : '') : 'Nothing on this tooth yet', dot: orec && orec.k ? KDOT[orec.k] : (orec && orec.t === 'decay' ? '#F59E0B' : '#CBD5E1') } : null;
+
+    const ticks = ['Upper', 'Lower', 'Full mouth'].map((label) => {
+      const on = st.teeth.length === 1 && st.teeth[0] === label;
+      return { label: label, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ teeth: on ? [] : [label] }) };
+    });
+    const q = st.query.trim().toLowerCase();
+    const pool = q ? CATALOG.filter((c) => c[0].toLowerCase().indexOf(q) >= 0) : CATALOG.filter((c) => MOST.indexOf(c[0]) >= 0);
+    const results = pool.slice(0, 6).map((c) => ({ name: c[0], price: fmt(c[1]), pick: () => this.pickTx(c[0], c[1]) }));
+    const statuses = [['planned', 'Planned', '#94A3B8'], ['ongoing', 'Ongoing', '#2563EB'], ['done', 'Done', '#16A34A']].map((s) => {
+      const on = st.status === s[0];
+      return { label: s[1], dot: s[2], bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ status: s[0] }) };
+    });
+    const labOnly = !!this.props.labOnly;
+    const lab = st.lab || { on: false, work: null, shade: 'A2', notes: '', photo: false };
+    const cases = this.props.labCases || [];
+    const cs = st.caseCode ? cases.find((c) => c.code === st.caseCode) || null : null;
+    const cst = cs ? cs.status : null;
+    const bTeeth = bMode ? spanSorted.filter((t) => /^[UL][RL][1-8]$/.test(t)) : [];
+    const nP = bTeeth.filter((t) => st.roles[t] === 'pontic').length, nA = bTeeth.length - nP;
+    const endsOk = bTeeth.length >= 2 && st.roles[bTeeth[0]] !== 'pontic' && st.roles[bTeeth[bTeeth.length - 1]] !== 'pontic';
+    const oneEnd = bTeeth.length >= 2 && (st.roles[bTeeth[0]] === 'pontic') !== (st.roles[bTeeth[bTeeth.length - 1]] === 'pontic');
+    const bProblem = !bMode ? '' : bTeeth.length < 2 ? (bTeeth.length ? 'Now tap the last tooth of the bridge on the chart.' : 'Tap the first tooth, then the last tooth on the chart. The teeth between fill in.') : !nP ? 'A bridge needs at least one false tooth. Tap the missing tooth to switch it.' : !nA ? 'A bridge needs at least one tooth holding it.' : (st.bkind === 'cantilever' ? (oneEnd ? '' : 'A cantilever holds on one side only. One end should be a false tooth.') : (endsOk ? '' : 'Both ends need to hold the bridge. Pick Cantilever if it hangs off one side.'));
+    const bOk = bMode && !bProblem;
+    const bRoles = bMode ? bTeeth.map((t) => { const a = ARCH[t[0]]; const nx = a[a.indexOf(t) + 1]; return [t, st.roles[t] || 'abut', st.roles[t] === 'pontic' ? '' : (bTeeth.indexOf(nx) >= 0 ? 'r' : 'l')]; }) : null;
+    const bridgeRec = bOk ? { kind: st.bkind, roles: bRoles } : null;
+    const what = bridgeRec ? 'Bridge' : (/veneer/i.test(st.tx || '') ? 'Veneers' : (/onlay|inlay/i.test(st.tx || '') ? 'Onlay' : (lab.work === 'Night guard' || lab.work === 'Denture' || lab.work === 'Implant crown' ? lab.work : 'Crown')));
+    const showLab = labOnly || (!!st.tx && LABRX.test(st.tx) && !FITRX.test(st.tx) && st.status !== 'planned' && !this.props.heading);
+    const labActive = showLab && lab.on;
+    const caseEditable = !cs || cst === 'requested' || cst === 'at' || cst === 'back';
+    const dirty = cs ? (lab.work !== cs.mat || lab.shade !== cs.shade || (lab.notes || '') !== (cs.notes || '') || st.teeth.join(', ') !== cs.tooth) : true;
+    const ready = cs ? (cst === 'back' ? !!st.reason : (cst === 'fitted' || cst === 'cancelled' ? false : dirty && !!lab.work && st.teeth.length > 0 && (!bMode || bOk))) : labOnly ? (st.teeth.length > 0 && !!lab.work && (!bMode || bOk)) : (st.teeth.length > 0 && !!st.tx && (!labActive || !!lab.work) && (!bMode || bOk));
+    const setLab = (o) => this.setState({ lab: Object.assign({}, lab, o) });
+    const labUnits = st.teeth.filter((x) => /^[UL][RL]/.test(x)).length || 1;
+    const labRec = labActive ? { work: lab.work, shade: lab.shade, notes: lab.notes, photo: lab.photo, units: labUnits, what: what, bridge: bridgeRec } : null;
+    const unit = Number(st.price) || 0, dv = Number(st.discount) || 0;
+    const mode = BILL(st.tx);
+    const codes = st.teeth.filter((t) => /^[UL][RL]/.test(t));
+    const wholeT = st.teeth.find(isWhole);
+    const arches = wholeT === 'Full mouth' ? 2 : wholeT ? 1 : (codes.some((c) => c[0] === 'U') ? 1 : 0) + (codes.some((c) => c[0] === 'L') ? 1 : 0);
+    const units = mode === 'flat' ? 1 : mode === 'arch' ? Math.max(arches, 1) : Math.max(codes.length || (wholeT === 'Full mouth' ? 32 : wholeT ? 16 : 1), 1);
+    const base = unit * units;
+    const unitWord = mode === 'flat' ? '' : mode === 'arch' ? (units === 1 ? ' jaw' : ' jaws') : bMode ? ' units' : (units === 1 ? ' tooth' : ' teeth');
+    const billLine = mode === 'flat' || units === 1 ? '' : unit.toLocaleString('en-US') + ' × ' + units + unitWord + ' = ' + base.toLocaleString('en-US') + ' EGP';
+    // With a co-pay insurer the discount comes off the patient's part only; the insurer still pays its part in full.
+    const cpR = (this.props.copay || {})[st.list] || 0, share0 = cpR ? Math.round(base * cpR) : base;
+    const off = st.dmode === 'pct' ? Math.round(share0 * Math.min(dv, 100) / 100) : Math.min(dv, share0);
+    const final = base - off;
+    const cpN = cpR ? share0 - off : 0;
+    const dmax = typeof this.props.discMax === 'number' ? this.props.discMax : null;
+    const dpct = base ? off / base * 100 : 0;
+    const overDisc = dmax !== null && off > 0 && dpct > dmax + 0.0001;
+    const pjAll = !labOnly && !this.props.edit && this.props.startStatus !== 'planned' && (!this.props.heading || this.props.desk) ? (this.props.planJobs || []) : [];
+    const pjPlan = pjAll.find((j) => j.visit);
+    const sgDup = !!sg && pjAll.some((j) => j.tooth === sg.tooth && String(j.name).split(' —')[0] === String(sg.name).split(' —')[0]);
+    return {
+      netErr: !!(st.netErr && this.props.offline),
+      hasPlanJobs: pjAll.length > 0,
+      planTitle: pjPlan ? 'From the plan · Option ' + pjPlan.letter + ' · Visit ' + pjPlan.visit + ' of ' + pjPlan.of : 'Agreed work · still to do',
+      planHint: st.planPick !== null && st.planPick !== undefined ? 'Saving ticks it off the plan, so it is not counted twice.' : 'Tap the one you do today. It fills in the tooth, treatment and price.',
+      planJobs: pjAll.map((j, k) => { const on = st.planPick === k; return { text: j.tooth + ' · ' + String(j.name).split(' —')[0], tag: j.booked ? 'Booked for today' + (j.visit ? ' · Visit ' + j.visit : '') : (j.visit ? 'Visit ' + j.visit + ' of ' + j.of : 'Agreed · tap when you do it'), price: typeof j.price === 'number' && j.price ? j.price.toLocaleString('en-US') + ' EGP' : 'Included', aria: 'Do ' + j.tooth + ' ' + j.name, chk: on ? 1 : 0, bg: on ? '#FEF3C7' : '#FFFFFF', bd: on ? '2px solid #FACC15' : '1px solid #FDE68A', ibg: on ? '#FACC15' : '#FFFFFF', ibd: on ? 'none' : '2px solid #FDE68A',
+        pick: () => { if (this.state.planPick === k) { this.setState({ planPick: null, teeth: [], tx: null, price: '', discount: '' }); return; } this.setState({ planPick: k, teeth: String(j.tooth).split(', '), tx: j.name, price: String(typeof j.price === 'number' ? j.price : 0), discount: '', list: j.payer && j.payer !== 'Private' ? j.payer : 'Main', status: 'done', roles: this.rolesOf(j.bridge), bkind: j.bridge ? j.bridge.kind : 'normal' }); } }; }),
+      hasDiscMax: dmax !== null, discLine: overDisc ? 'Over your ' + dmax + '% limit · the owner must approve this discount' : 'Your discount limit: up to ' + dmax + '% · set by the owner', discInk: overDisc ? '#B91C1C' : '#64748B', discFw: overDisc ? '600' : '400', payBg: overDisc ? '#FEF2F2' : '#F5F6F8',
+      who: this.props.labOnly ? p.name + ' · goes to the desk to send' : p.name + ' · ' + (p.time || 'today') + ' visit',
+      title: cs ? 'Lab case ' + cs.code : labOnly ? 'Lab order' : this.props.heading ? this.props.heading : (this.props.edit ? 'Edit procedure' : (this.props.startStatus === 'planned' ? 'Add to plan' : 'Procedure note')), showStatus: (!this.props.heading || !!this.props.desk) && !labOnly, showTx: !labOnly, hasSuggest: !labOnly && !!sg && !sgDup && !st.tx && !this.props.edit && this.props.startStatus !== 'planned' && (!this.props.heading || this.props.desk), suggestText: sg ? sg.tooth + ' · ' + sg.name : '',
+      useSuggest: () => this.setState({ teeth: String(sg.tooth).split(', '), tx: sg.name, price: String(sg.price || 0), planPick: null }),
+      adultBg: st.child ? 'transparent' : '#FFFFFF', adultInk: st.child ? '#64748B' : '#0F172A',
+      childBg: st.child ? '#FFFFFF' : 'transparent', childInk: st.child ? '#0F172A' : '#64748B',
+      setAdult: () => this.setState({ child: false, teeth: [] }), setChild: () => this.setState({ child: true, teeth: [] }),
+      toothCols: per, upR: rows.upR, upL: rows.upL, loR: rows.loR, loL: rows.loL, numUR: nums4.UR, numUL: nums4.UL, numLR: nums4.LR, numLL: nums4.LL,
+      chW: (st.zoom * 100) + '%', chOv: st.zoom > 1 ? 'auto' : 'hidden', chMax: st.zoom > 1 ? '240px' : 'none', cornerOp: st.zoom > 1 ? 0 : 1, zLabel: st.zoom + '×', zMin: st.zoom <= 1, zMinOp: st.zoom <= 1 ? 0.4 : 1, zMax: st.zoom >= 3, zMaxOp: st.zoom >= 3 ? 0.4 : 1, zoomLess: () => this.setState({ zoom: Math.max(1, st.zoom - 1) }), zoomMore: () => this.setState({ zoom: Math.min(3, st.zoom + 1) }),
+      zoomHint: bMode ? (st.teeth.length >= 2 ? 'Tap a tooth in the bridge to switch crown / false tooth' : 'Bridge: tap the first tooth, then the last') : st.zoom > 1 ? 'Slide the chart to see every tooth' : 'Tap teeth to pick them · + makes it bigger', chartTitle: st.child ? 'Teeth · child' : 'Teeth',
+      mouthChips: mouthChips, hasInfo: !!info, infoTooth: info ? info.code : '', infoText: info ? info.text : '', infoDot: info ? info.dot : '#CBD5E1',
+      ticks: ticks,
+      hasTeeth: st.teeth.length > 0, pickedText: st.teeth.length ? st.teeth.join(', ') : 'nothing yet',
+      clearTeeth: () => this.setState({ teeth: [] }),
+      hasTx: !!st.tx, noTx: !st.tx, txName: st.tx || '', changeTx: () => this.setState({ tx: null, price: '', discount: '', planPick: null }),
+      discLabel: cpR ? 'Discount on the patient’s part' : 'Discount', discount: st.discount, onDiscount: (e) => this.setState({ discount: e.target.value.replace(/[^0-9]/g, '') }),
+      setEgp: () => this.setState({ dmode: 'egp' }), setPct: () => this.setState({ dmode: 'pct' }),
+      egpBg: st.dmode === 'egp' ? '#FFFFFF' : 'transparent', egpInk: st.dmode === 'egp' ? '#0F172A' : '#64748B',
+      pctBg: st.dmode === 'pct' ? '#FFFFFF' : 'transparent', pctInk: st.dmode === 'pct' ? '#0F172A' : '#64748B',
+      payNote: (cpR && !overDisc) ? st.list + ' pays ' + (base - share0).toLocaleString('en-US') + ' · patient pays ' + cpN.toLocaleString('en-US') + (off ? ' (was ' + share0.toLocaleString('en-US') + ')' : '') : overDisc ? 'Saved at full price until the owner approves · asking for ' + (st.dmode === 'pct' ? dv + '%' : off.toLocaleString('en-US') + ' EGP') + ' off' : (billLine ? billLine + (off ? ' · ' : '') : 'Patient pays' + (off ? ' · ' : '')) + (off ? (st.dmode === 'pct' ? dv + '% off' : off.toLocaleString('en-US') + ' EGP off') : ''),
+      priceLabel: mode === 'flat' ? 'Price · EGP' : mode === 'arch' ? 'Price per jaw · EGP' : 'Price per tooth · EGP',
+      payTotal: overDisc ? base.toLocaleString('en-US') + ' EGP' : (final ? final.toLocaleString('en-US') + ' EGP' : 'Included'),
+      bMode: bMode, bHasTeeth: bTeeth.length >= 2,
+      bSub: bTeeth.length >= 2 ? bTeeth.length + ' units · ' + bTeeth[0] + '–' + bTeeth[bTeeth.length - 1] + ' · ' + nA + ' holding · ' + nP + (nP === 1 ? ' false tooth' : ' false teeth') : 'Pick the span on the chart',
+      bKinds: KINDS.map((k) => { const on = st.bkind === k[0]; return { label: k[1], bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => { const r2 = {}; bTeeth.forEach((t) => { const cur = st.roles[t]; r2[t] = cur === 'pontic' ? 'pontic' : (k[0] === 'implant' ? 'implant' : (k[0] === 'maryland' ? 'wing' : 'abut')); }); if (k[0] === 'cantilever' && bTeeth.length > 1 && bTeeth.every((t) => r2[t] !== 'pontic')) r2[bTeeth[bTeeth.length - 1]] = 'pontic'; this.setState({ bkind: k[0], roles: r2 }); } }; }),
+      bTeeth: bTeeth.map((t) => { const role = st.roles[t] || 'abut'; const p0 = role === 'pontic'; return { code: t, role: ROLEN[role], aria: t + ' ' + ROLEN[role] + ', tap to switch', bg: p0 ? '#FFFFFF' : '#111318', ink: p0 ? '#0F172A' : '#FFFFFF', bd: p0 ? '#94A3B8' : '#111318', bs: p0 ? 'dashed' : 'solid', flip: () => { const alt = st.bkind === 'implant' ? 'implant' : (st.bkind === 'maryland' ? 'wing' : 'abut'); const r2 = Object.assign({}, st.roles); r2[t] = p0 ? alt : 'pontic'; this.setState({ roles: r2 }); } }; }),
+      bMsg: bProblem || ('Looks right: ' + bTeeth.filter((t) => st.roles[t] !== 'pontic').map((t) => t).join(', ') + ' ' + (st.bkind === 'implant' ? 'on implants' : (st.bkind === 'maryland' ? 'with wings' : 'crowned')) + ' · false ' + (nP === 1 ? 'tooth ' : 'teeth ') + bTeeth.filter((t) => st.roles[t] === 'pontic').join(', ') + '. Priced per unit × ' + bTeeth.length + '.'),
+      bMsgBg: bProblem ? '#FEF3C7' : '#DCFCE7', bMsgInk: bProblem ? '#92400E' : '#166534',
+      hasCase: !!cs, caseCode: cs ? cs.code + (cs.remake ? ' · Remake ' + cs.remake : '') : '',
+      caseState: cs ? ({ requested: 'Waiting for the desk', at: cs.late ? 'Late at the lab' : 'At the lab', back: 'Back from the lab ✓', fitted: 'Fitted', cancelled: 'Cancelled' })[cst] : '',
+      caseBg: cs ? ({ requested: '#F1F5F9', at: cs.late ? '#FEE2E2' : '#FEF3C7', back: '#DCFCE7', fitted: '#F1F5F9', cancelled: '#F1F5F9' })[cst] : '', caseInk: cs ? ({ requested: '#334155', at: cs.late ? '#991B1B' : '#92400E', back: '#166534', fitted: '#475569', cancelled: '#64748B' })[cst] : '',
+      caseText: cs ? ({ requested: 'Not sent yet — you can still change anything, or cancel it.', at: (cs.lab || 'The lab') + ' has it' + (cs.due ? ' · due ' + cs.due : '') + '. Changes now go to the desk as a request; they call the lab.', back: 'It is at the clinic. Fit it with a fit procedure, or send it back below.', fitted: 'Fitted in the mouth. Nothing more to do.', cancelled: 'This order was cancelled.' })[cst] : '',
+      hasChange: !!(cs && cs.change), changeText: cs && cs.change ? cs.change.text : '',
+      hasOtherCases: labOnly && !cs && cases.filter((c) => c.status !== 'cancelled').length > 0,
+      otherCases: cases.filter((c) => c.status !== 'cancelled').map((c) => ({ label: c.code + ' · ' + c.tooth + ' · ' + ({ requested: 'waiting', at: 'at the lab', back: 'back ✓', fitted: 'fitted' })[c.status], bg: '#FFFFFF', ink: '#0F172A', bd: '#E2E8F0', pick: () => this.setState(this.loadCase(c)) })),
+      hasPicks: labOnly && !cs && (this.props.labPicks || []).length > 0,
+      picks: (this.props.labPicks || []).map((k, i) => { const on = !cs && st.pickI === i; return { label: k.label, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => this.setState(Object.assign(this.loadPick(k), { pickI: i })) }; }),
+      showWhat: labOnly && (!cs || cst === 'requested'),
+      singleBg: st.lbridge ? 'transparent' : '#FFFFFF', singleInk: st.lbridge ? '#64748B' : '#0F172A', bridgeBg: st.lbridge ? '#FFFFFF' : 'transparent', bridgeInk: st.lbridge ? '#0F172A' : '#64748B',
+      setSingle: () => this.setState({ lbridge: false, roles: {} }), setBridge: () => { const codes = st.teeth.filter((t) => /^[UL][RL][1-8]$/.test(t)); if (codes.length >= 2 && codes.every((c) => c[0] === codes[0][0])) { const s = sortSpan(codes); this.setState(Object.assign({ lbridge: true }, this.spanTo(s[0], s[s.length - 1], st.bkind))); } else this.setState({ lbridge: true, teeth: codes.slice(0, 1), roles: codes[0] ? { [codes[0]]: this.defRole(codes[0], st.bkind) } : {} }); },
+      caseEditable: !cs || caseEditable,
+      labInfo: cst === 'at' ? 'The lab already has this case. Saving sends your change to the desk; the order changes when they confirm with the lab.' : 'You fill the clinical part. The desk picks the lab, the price and the due date, then prints the order.',
+      isBack: cst === 'back',
+      reasons: REASONS.map((x) => { const on = st.reason === x; return { label: x, bg: on ? '#991B1B' : '#FFFFFF', ink: on ? '#FFFFFF' : '#991B1B', bd: on ? '#991B1B' : '#FECACA', pick: () => this.setState({ reason: on ? null : x }) }; }),
+      remakeHint: st.reason ? 'It goes back as ' + (cs ? cs.code : '') + ' Remake ' + ((cs && cs.remake || 0) + 1) + '. Add what is wrong in the notes.' : 'Pick what is wrong first.',
+      canCancel: cst === 'requested', cancelLabel: 'Cancel this lab order',
+      cancelCase: () => { if (this.props.onSave) this.props.onSave({ labOnly: true, labCase: cs.code, labAction: 'cancel', tooth: cs.tooth, name: 'Lab order', price: 0, status: 'done' }); },
+      showLab: showLab, labOn: labActive, labCanToggle: !labOnly,
+      labSub: cs ? (cst === 'back' ? 'Check it in the mouth first' : 'Your order as the desk sees it') : labOnly ? 'Pick the tooth above, then what the lab makes' : (labActive ? 'Goes to the desk when you save' : 'Does this go to the lab?'),
+      labTgLabel: labActive ? 'Send to the lab · on' : 'Send to the lab', labTgBg: labActive ? '#111318' : '#FFFFFF', labTgInk: labActive ? '#FFFFFF' : '#0F172A', labTgBd: labActive ? '#111318' : '#CBD5E1', labTgDot: labActive ? '#FACC15' : '#CBD5E1',
+      labToggle: () => setLab({ on: !lab.on }),
+      labWorks: LABWORK.map((w) => { const on = lab.work === w; return { label: w, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => setLab({ work: w }) }; }),
+      labShades: SHADES.map((h) => { const on = lab.shade === h; return { label: h, bg: on ? '#FACC15' : '#FFFFFF', ink: on ? '#1A1206' : '#0F172A', bd: on ? '#FACC15' : '#E2E8F0', pick: () => setLab({ shade: h }) }; }),
+      labUnitsText: labUnits + (labUnits === 1 ? ' unit' : ' units') + (st.teeth.length ? ' · ' + st.teeth.join(', ') : ' · pick the teeth'),
+      labPhoto: () => setLab({ photo: true }), labPhotoLabel: lab.photo ? 'Shade photo ✓' : '+ Shade photo',
+      labNotes: lab.notes, onLabNotes: (e) => setLab({ notes: e.target.value }),
+      listName: st.list === 'Main' ? 'Private' : (st.list === 'AXA' || st.list === 'MetLife' ? st.list + ' · needs approval' : st.list),
+      isPlanStep: !!this.props.heading && !this.props.desk, rootH: this.props.height || 844,
+      cycleList: () => {
+        const order = this.props.payers || (this.props.heading ? ['Main', 'GASCO'] : ['Main', 'AXA', 'GASCO', 'MetLife']);
+        const nx = order[(order.indexOf(st.list) + 1) % order.length] || 'Main';
+        const base = CATALOG.find((c) => c[0] === st.tx);
+        const raw = base ? base[1] : Number(st.price) || 0;
+        const f = { AXA: 0.85, GASCO: 0.9, MetLife: 0.75 }[nx] || 1;
+        this.setState({ list: nx, price: String(Math.round(raw * f)) });
+      },
+      price: st.price, onPrice: (e) => this.setState({ price: e.target.value.replace(/[^0-9]/g, '') }),
+      query: st.query, onQuery: (e) => this.setState({ query: e.target.value }),
+      resultsTitle: q ? (results.length ? 'Matches' : 'No treatment with that name') : 'Your most used',
+      results: results, statuses: statuses,
+      details: st.details, onDetails: (e) => this.setState({ details: e.target.value }),
+      speak: () => this.setState({ details: (st.details ? st.details + ' ' : '') + 'Canals irrigated, obturation done, temporary filling placed.' }),
+      addPhoto: () => this.setState({ media: st.media.concat([{ label: 'Photo ' + (st.media.filter((m) => m.label.indexOf('Photo') === 0).length + 1), bg: '#F1F5F9', ink: '#475569' }]) }),
+      addXray: () => this.setState({ media: st.media.concat([{ label: 'X-ray', bg: '#111318', ink: '#F5F6F8' }]) }),
+      hasMedia: st.media.length > 0, media: st.media,
+      cannotSave: !ready || st.saved, saveOp: ready ? 1 : 0.4,
+      canAgain: !!this.props.heading, saveLabel: st.netErr && this.props.offline ? 'Try again' : st.saved ? (labOnly ? 'Sent ✓' : 'Saved ✓') : cs ? ({ requested: 'Save changes', at: 'Send change to the desk', back: 'Send back to the lab', fitted: 'Fitted ✓', cancelled: 'Cancelled' })[cst] : labOnly ? 'Send to the desk' : this.props.heading ? (st.addedN ? 'Add and finish' : (this.props.desk ? 'Add to the visit' : 'Add this step')) : (this.props.edit ? 'Save changes' : (st.status === 'planned' ? 'Add to plan' : (overDisc ? 'Save · ask the owner' : 'Save procedure'))),
+      footHint: cs ? (cst === 'back' ? (st.reason ? 'The desk sends it back · signed Dr Ali' : 'Pick what is wrong to send it back') : (cst === 'fitted' || cst === 'cancelled' ? 'Read only' : (dirty ? (bMode && !bOk ? bProblem : 'Signed Dr Ali') : 'Change something to save'))) : (bMode && !bOk && st.tx) ? bProblem : labOnly ? (ready ? 'The desk picks the lab and prints · signed Dr Ali' : 'Pick the tooth and what the lab should make') : (labActive && !lab.work && st.teeth.length && st.tx) ? 'Pick what the lab should make' : st.addedN ? (this.props.desk ? st.addedN + ' added to this visit so far · add more or finish' : st.addedN + (st.addedN > 1 ? ' steps' : ' step') + ' added to ' + this.props.heading + ' so far') : ready ? 'Signed automatically · ' + (this.props.signer || 'Dr Ali Samir') : 'Pick a tooth and a treatment to save',
+      close: () => { if (this.props.onClose) this.props.onClose(); },
+      saveAgain: () => {
+        if (!ready || st.saved) return;
+        const rec = { payer: st.list === 'Main' ? 'Private' : st.list, tooth: st.teeth.join(', ').replace('Full mouth', 'Full'), name: st.tx, price: final, discount: off, status: st.status, edit: null, media: st.media.length, mediaKinds: [], again: true, bridge: bridgeRec };
+        if (this.props.onSave) this.props.onSave(rec);
+        this.setState({ teeth: [], tx: null, price: '', discount: '', details: '', media: [], query: '', saved: false, addedN: (st.addedN || 0) + 1 });
+      },
+      save: () => {
+        if (!ready || st.saved) return;
+        if (this.props.offline) { this.setState({ netErr: true }); return; }
+        if (st.netErr) this.setState({ netErr: false });
+        this.setState({ saved: true });
+        const rec = { payer: st.list === 'Main' ? 'Private' : st.list, tooth: st.teeth.join(', ').replace('Full mouth', 'Full'), name: st.tx, price: final, discount: off, status: st.status, edit: this.props.edit || null, media: st.media.length, mediaKinds: st.media.map((m) => (m.label === 'X-ray' ? 'xray' : 'photo')), lab: labRec, labOnly: labOnly, bridge: bridgeRec };
+        if (overDisc && !labOnly && !cs) { rec.price = base; rec.discount = 0; rec.discAsk = { off: off, pct: Math.round(dpct), label: st.dmode === 'pct' ? dv + '%' : off.toLocaleString('en-US') + ' EGP' }; }
+        if (st.planPick !== null && st.planPick !== undefined && pjAll[st.planPick] && st.status !== 'planned') rec.planIndex = pjAll[st.planPick].i;
+        if (labOnly) { rec.name = 'Lab order'; rec.price = 0; rec.status = 'done'; }
+        if (cs) { rec.labCase = cs.code; rec.labAction = cst === 'requested' ? 'update' : (cst === 'at' ? 'change' : 'remake'); rec.reason = st.reason; rec.lab = { work: lab.work, shade: lab.shade, notes: lab.notes, photo: lab.photo, units: labUnits, what: bridgeRec ? 'Bridge' : cs.what, bridge: bridgeRec || cs.bridge || null }; }
+        setTimeout(() => { if (this.props.onSave) this.props.onSave(rec); else this.setState({ saved: false }); }, 650);
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

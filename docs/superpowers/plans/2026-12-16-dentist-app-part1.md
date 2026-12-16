@@ -19,6 +19,22 @@ database `"default"`), AsyncStorage, NetInfo, `@expo-google-fonts/*`. Tests: `ts
 **Spec:** `docs/superpowers/specs/2026-12-06-dentist-app-design.md` (§2, §3, §4 Today + Me, §8, §9).
 Roadmap: `docs/superpowers/plans/2026-12-16-dentist-app-roadmap.md`.
 
+## Owner's rulings, 2026-12-16 (they override any step below that disagrees)
+
+- **Exactly like the prototype.** `apps/staff/design/prototype/SignIn.dc.html` (sign-in, "Checking your
+  account…", clinic choice, "This app is for dentists"), `Main.dc.html` lines 45–~200 (Today: sticky
+  header, switch, progress, the next-patient card with its three drawn scenes, the later rows) and
+  `TodayAR.dc.html` (Arabic) are the layout. Copy every size, gap, radius, colour, shadow, font weight and
+  English sentence from them; where a sentence in the strings table (Task 3) differs from the
+  prototype's, the prototype's wins and the table is corrected in the same commit. Pieces that need a
+  later part are left out, not shown dead: the "Desk demo" and "Prototype only" controls (never in the
+  app), "My notes" line, clock-in bar, Start / Done, tags, Up next, treatment history, pick-a-day.
+  The three scenes (booked / waiting / in chair) are drawn with `react-native-svg` from the prototype's
+  SVG paths, still; they move in part 9.
+- **Android first.** This part ends with a signed APK the owner installs (Task 6). The iOS bundle
+  export stays only as a compile check.
+- **Google sign-in is in this part** (the prototype's first button): Task 4 Step 4b.
+
 ## Global Constraints
 
 - This part writes nothing to Firestore and calls no `/api` route. The only Firebase Auth writes are
@@ -474,7 +490,22 @@ assert.equal(t("signIn.resetSent", "ar", { email: "a@b.c" }).includes("a@b.c"), 
   `auth/user-not-found`, `auth/invalid-email` → `signIn.wrong`; `auth/network-request-failed` →
   `signIn.noNet`; anything else → `signIn.wrong`. The typed email stays after an error. Forgot: empty
   email → `signIn.resetNeedEmail`; else `sendPasswordResetEmail` and show `signIn.resetSent` whether or
-  not the address exists. No Google button in this part.
+  not the address exists. While the sign-in is in flight show the prototype's "Checking your account…"
+  state.
+
+- [ ] **Step 4b: "Continue with Google"** (first button, as in the prototype). Native Android:
+  `@react-native-google-signin/google-signin` (config plugin in `app.config.ts`),
+  `GoogleSignin.configure({ webClientId: EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID })` → `signIn()` → `idToken` →
+  `signInWithCredential(auth, GoogleAuthProvider.credential(idToken))`. Web (the emulator checks):
+  `signInWithPopup`. Put the native call in `src/data/googleSignIn.native.ts` and the web one in
+  `googleSignIn.web.ts`, both exporting `signInWithGoogle(): Promise<void>`. A cancelled sheet shows
+  nothing; any other failure shows `signIn.googleFailed` ("Google sign-in didn't work. Try again, or
+  use your email." / "الدخول بجوجل ما اشتغلش. جرّب تاني أو ادخل بالإيميل."). **Needs, with the owner's
+  yes:** the Android app `com.alphadental.dentist` added to the Firebase project and the release
+  keystore's SHA-1 and SHA-256 registered on it; then `google-services.json` saved as
+  `apps/staff/google-services.json` (git-ignored: the repo is public) and the project's existing web
+  OAuth client id put in `apps/staff/.env`. Until the yes arrives the button is built and shown, and
+  the APK is not handed over.
 
 - [ ] **Step 5: `gate.tsx`** (`none`: title, `gate.none.open` opens `https://alphadental.app` with
   `Linking`, `gate.other` signs out; `unlinked`: title, body with the clinic name, `gate.other`) and
@@ -520,7 +551,7 @@ assert.equal(t("signIn.resetSent", "ar", { email: "a@b.c" }).includes("a@b.c"), 
 - [ ] **Step 3: Tabs.** `(tabs)/_layout.tsx`: three tabs `tab.today`, `tab.patients`, `tab.me`, white
   bar, ink icons, the active tab in `colors.ink` with a small `accent` dot under it (never yellow text).
 
-- [ ] **Step 4: Today screen** (prototype board "Today"; open the artifact beside the code). Top to
+- [ ] **Step 4: Today screen** (translate `design/prototype/Main.dc.html` lines 45–~200 and `TodayAR.dc.html`; the list below is the content, the prototype is the layout). Top to
   bottom: light sticky header with `dayHeader` and the clinic name; a two-segment switch
   `today.today` / `today.tomorrow`; `progressLine(done, total)` with a thin progress line;
   `OfflineBar` (`offline.bar`, `dangerTint` background, `danger` text) when `from === "saved"`, or the
@@ -585,6 +616,14 @@ assert.equal(t("signIn.resetSent", "ar", { email: "a@b.c" }).includes("a@b.c"), 
   `EXPO_PUBLIC_EMULATORS=1`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-alpha`,
   `EXPO_PUBLIC_FIREBASE_API_KEY=demo`. Stop only these two processes when done.
 
+- [ ] **Step 3b: The prototype beside the app.** Serve `apps/staff/design/prototype/` statically (the
+  boards need the canvas runtime: open the artifact https://claude.ai/artifact/7MLVhfaZ2ZUNZwmG13P4Wh in
+  the Browser pane and screenshot the boards "Sign in", "Today — dentist home" and "Today in Arabic"
+  at 390×844). For each matching app state make one image with the prototype on the left and the app
+  on the right. Go through header, switch, progress, card, scene, rows, bottom bar: every difference
+  in size, gap, colour, radius, shadow, font or wording is fixed, or written in
+  `apps/staff/design/differences.md` with its reason. Send the pairs to the owner.
+
 - [ ] **Step 4: Screenshots (Playwright, 390×844, deviceScaleFactor 2)** — one per state, saved under
   the session scratchpad and sent to the owner: sign-in; wrong password; Sara → "This app is for
   dentists"; Omar → "not linked"; Mona → clinic choice with "Last time"; Today (in chair card, note
@@ -603,10 +642,15 @@ assert.equal(t("signIn.resetSent", "ar", { email: "a@b.c" }).includes("a@b.c"), 
   behaviour, no rules, no functions and no data: it goes live without asking (owner rule 2026-12-13).
   Confirm the Vercel deployment of `main` is green and the website opens.
 
-- [ ] **Step 7: Owner trial.** Write `apps/staff/README.md` "Try it on your phone": install Expo Go,
-  the one command to start it against the live clinic (reads only), scan the code. Tell the owner
-  plainly: email + password sign-in only for now; Google sign-in arrives with the installable build
-  (roadmap part 8). Show him the Updates entry text for this part; post only on his yes.
+- [ ] **Step 7: The APK.** Keystore: `keytool -genkeypair` into
+  `C:\Users\PC\alpha-keys\dentist-release.jks` (outside the repo; its password in
+  `C:\Users\PC\alpha-keys\dentist-release.txt`, never printed, never committed); print only its SHA-1
+  and SHA-256 for Step 4b's registration. `npx expo prebuild --platform android --clean` (output is
+  git-ignored), signing config read from `~/.gradle/gradle.properties` variables, `gradlew
+  assembleRelease` with `JAVA_HOME` = the JDK 17 at `C:\src\jdk-17.0.20.1+1`. Check free disk space
+  first (15 GB on 2026-12-16); stop and tell the owner if under 6 GB. Send the APK with a three-line
+  "how to install" note. It points at the live clinic and only reads. Tell the owner to copy the
+  `alpha-keys` folder to his backup USB: without that key a later update cannot replace this app. Show him the Updates entry text for this part; post only on his yes.
 
 ---
 
