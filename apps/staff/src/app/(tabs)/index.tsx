@@ -1,26 +1,38 @@
-/** Today — design/prototype/Main.dc.html: the day, and acting on it (Start, Done, the visit note). */
+/** Today — design/prototype/Main.dc.html: the day, and acting on it (Start, Done, the visit note, the notes due, any other day). */
+import type { CallReminder } from "@/lib/callReminders";
+import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { callApi } from "~/data/api";
+import { useMyClock } from "~/data/MyClockProvider";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { useDay } from "~/data/useDay";
+import { useOpenNotes } from "~/data/useMyNotes";
+import { useStaffRow } from "~/data/useStaffRow";
 import { saveErrorText } from "~/logic/api";
 import { isFinished } from "~/logic/card";
 import { countLabel, dayHeader } from "~/logic/format";
+import { dueNotes } from "~/logic/notes";
 import { t } from "~/logic/strings";
 import { dayView, stageOf, type Stage } from "~/logic/today";
+import { CalendarSheet } from "~/ui/CalendarSheet";
 import { DayItem } from "~/ui/DayItem";
+import { DueCard } from "~/ui/DueCard";
+import { DueNoteSheet } from "~/ui/DueNoteSheet";
 import { HeroCard } from "~/ui/HeroCard";
 import { NoteSheet, type NoteTarget } from "~/ui/NoteSheet";
+import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
+import { RemindBar } from "~/ui/RemindBar";
 import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
-type Tab = "today" | "tomorrow";
+/** `day`: another day, picked from the calendar; looked at, never acted on. */
+type Tab = "today" | "tomorrow" | "day";
 
 /** The prototype's grey blocks while the first list is on its way. */
 function Loading({ text, top }: { text: string; top: number }) {
@@ -40,12 +52,20 @@ function Loading({ text, top }: { text: string; top: number }) {
 }
 
 export default function Today() {
-  const { session, lang } = useSession();
+  const { session, lang, access } = useSession();
   const insets = useSafeAreaInsets();
   const { now, today, tomorrow } = useClock();
   const [tab, setTab] = useState<Tab>("today");
+  const [pickedYmd, setPickedYmd] = useState<string | null>(null);
+  const [calendar, setCalendar] = useState(false);
+  const [dueNote, setDueNote] = useState<CallReminder | null>(null);
   const todayDay = useDay(today);
   const tomorrowDay = useDay(tomorrow);
+  const pickedDay = useDay(pickedYmd ?? today);
+  const openNotes = useOpenNotes();
+  const staffRow = useStaffRow();
+  const clock = useMyClock();
+  const router = useRouter();
   const [note, setNote] = useState<NoteTarget | null>(null);
   // Start / Done on the big card: which booking, whether it is on its way, and what went wrong.
   const [act, setAct] = useState<{ id: string; busy: boolean; error: string } | null>(null);
@@ -71,12 +91,16 @@ export default function Today() {
   const todayView = dayView(todayRows, me, true, heldId);
   const tomorrowView = dayView(tomorrowDay.rows, me, false);
   const isToday = tab === "today";
-  const day = isToday ? todayDay : tomorrowDay;
-  const view = isToday ? todayView : tomorrowView;
+  const shownYmd = isToday ? today : tab === "tomorrow" ? tomorrow : (pickedYmd ?? today);
+  const day = isToday ? todayDay : tab === "tomorrow" ? tomorrowDay : pickedDay;
+  const view = isToday ? todayView : tab === "tomorrow" ? tomorrowView : dayView(pickedDay.rows, me, false);
+  // Whose notes are mine: named to me, or to my role at a branch I work in (the website's own rule).
+  const viewer = { uid: session.uid, role: access?.find((a) => a.clinicId === clinicId)?.role ?? "Dentist", branchIds: staffRow.branchIds };
+  const due = dueNotes(openNotes, viewer, today);
   const progress = isToday && view.total > 0 ? Math.round((100 * view.done) / view.total) : 0;
 
-  // Tomorrow nobody has arrived yet, whatever a stray status says.
-  const stageFor = (row: (typeof view.items)[number]): Stage => (isToday ? stageOf(row, now).stage : "booked");
+  // On a day still to come nobody has arrived yet, whatever a stray status says; a past day shows how each visit ended.
+  const stageFor = (row: (typeof view.items)[number]): Stage => (isToday || shownYmd < today ? stageOf(row, now).stage : "booked");
   const firstOpenIndex = view.items.findIndex((row) => !isFinished(stageFor(row)));
 
   const pressMain = async (row: (typeof view.items)[number], next: "In Chair" | "Checking Out") => {
@@ -130,13 +154,21 @@ export default function Today() {
           Platform.OS === "web" ? ({ backdropFilter: "blur(16px)" } as object) : null,
         ]}>
         {/* 44 tall like the prototype's row, whose height comes from its round buttons (pick a day: a later part). */}
-        <View style={{ gap: 2, minHeight: 44, justifyContent: "center" }}>
-          <Txt m size={20} weight="700">
-            {dayHeader(isToday ? today : tomorrow, lang)}
-          </Txt>
-          <Txt size={13} color="#64748B">
-            {session.me.name} · {session.clinicName}
-          </Txt>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 44 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Txt m size={20} weight="700">
+              {dayHeader(shownYmd, lang)}
+            </Txt>
+            <Txt size={13} color="#64748B">
+              {session.me.name} · {session.clinicName}
+            </Txt>
+          </View>
+          <Press
+            onPress={() => setCalendar(true)}
+            accessibilityLabel={t("cal.title", lang)}
+            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", boxShadow: "0px 2px 8px rgba(17,19,24,0.08)" }}>
+            <Icon name="calendar" size={20} />
+          </Press>
         </View>
         <View style={[{ flexDirection: "row", padding: 4, borderRadius: 16, backgroundColor: "#FFFFFF" }, shadow.soft]}>
           {segment("today", t("today.today", lang), todayView.total)}
@@ -147,13 +179,15 @@ export default function Today() {
             <View style={{ height: 4, borderRadius: 2, backgroundColor: "#111318", width: `${progress}%` }} />
           </View>
           <Txt size={13} weight="600" color="#64748B">
-            {countLabel(tab, view.done, view.total, lang)}
+            {tab === "day" ? t("today.booked", lang, { count: view.total }) : countLabel(tab, view.done, view.total, lang)}
           </Txt>
         </View>
       </View>
 
       {/* 15 at the bottom, not 16: the prototype's bottom bar overlaps its list by its 1 px top line. */}
       <View style={{ padding: 16, paddingBottom: 15, gap: 12 }}>
+        <DueCard due={due} me={viewer} today={today} onOpen={setDueNote} />
+        {clock.remind ? <RemindBar remind={clock.remind} onPress={() => router.navigate("/me")} /> : null}
         {view.hero ? (
           <HeroCard
             row={view.hero}
@@ -177,14 +211,14 @@ export default function Today() {
 
         {!view.hero && view.items.length === 0 ? (
           <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, padding: 24 }, shadow.quiet]}>
-            <Txt color="#475569">{t(day.from === "none" ? "offline.nothing" : isToday ? "today.empty" : "today.emptyTomorrow", lang)}</Txt>
+            <Txt color="#475569">{t(day.from === "none" ? "offline.nothing" : isToday ? "today.empty" : tab === "tomorrow" ? "today.emptyTomorrow" : "today.emptyDay", lang)}</Txt>
           </View>
         ) : null}
 
         {view.items.length > 0 ? (
           <View style={{ paddingTop: 8, paddingHorizontal: 4 }}>
             <Txt size={13} weight="600" color="#64748B">
-              {t(isToday ? (view.hero ? "today.later" : "today.today") : "today.tomorrow", lang)}
+              {tab === "day" ? dayHeader(shownYmd, lang) : t(isToday ? (view.hero ? "today.later" : "today.today") : "today.tomorrow", lang)}
             </Txt>
           </View>
         ) : null}
@@ -194,6 +228,23 @@ export default function Today() {
       </View>
     </ScrollView>
     <NoteSheet target={note} onClose={() => setNote(null)} />
+    <DueNoteSheet note={dueNote} me={viewer} today={today} onClose={() => setDueNote(null)} />
+    <CalendarSheet
+      key={calendar ? "open" : "closed"}
+      open={calendar}
+      today={today}
+      value={shownYmd}
+      onClose={() => setCalendar(false)}
+      onPick={(ymd) => {
+        setCalendar(false);
+        if (ymd === today) setTab("today");
+        else if (ymd === tomorrow) setTab("tomorrow");
+        else {
+          setPickedYmd(ymd);
+          setTab("day");
+        }
+      }}
+    />
     </View>
   );
 }

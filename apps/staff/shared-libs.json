@@ -1,5 +1,7 @@
 [
   "src/lib/appointmentTime.ts",
+  "src/lib/attendanceChecks.ts",
+  "src/lib/callReminders.ts",
   "src/lib/dentistHome.ts",
   "src/lib/noteLines.ts",
   "src/lib/movedFrom.ts",

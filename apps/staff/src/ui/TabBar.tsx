@@ -6,6 +6,7 @@ import { useNetInfo } from "@react-native-community/netinfo";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useMyClock } from "~/data/MyClockProvider";
 import { useSession } from "~/data/SessionProvider";
 import { t, type StringKey } from "~/logic/strings";
 
@@ -28,6 +29,7 @@ export function TabBar({ state, navigateToTab }: BarProps) {
   const { lang } = useSession();
   const insets = useSafeAreaInsets();
   const net = useNetInfo();
+  const clock = useMyClock();
   return (
     <View>
       {net.isConnected === false ? (
@@ -55,6 +57,10 @@ export function TabBar({ state, navigateToTab }: BarProps) {
               style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 4 }}>
               <View style={{ width: 56, height: 32, borderRadius: 16, backgroundColor: on ? "#EEF2F6" : "transparent", alignItems: "center", justifyContent: "center" }}>
                 <Icon name={tab.icon} size={20} color={ink} />
+                {/* Not clocked in yet on a working day: the prototype's orange dot. */}
+                {route.name === "me" && clock.dot ? (
+                  <View style={{ position: "absolute", top: 2, right: 12, width: 14, height: 14, borderRadius: 7, backgroundColor: "#F59E0B", borderWidth: 2, borderColor: "#FFFFFF" }} />
+                ) : null}
               </View>
               <Txt size={13} weight="600" color={ink} center>
                 {t(tab.label, lang)}

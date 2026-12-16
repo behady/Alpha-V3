@@ -37,6 +37,8 @@ const config: ExpoConfig = {
     ["expo-splash-screen", { backgroundColor: "#F5F6F8", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
     "expo-localization",
     "@react-native-google-signin/google-signin",
+    // Clock-in: the clinic checks the phone is at the clinic at the moment of the tap, never in the background.
+    ["expo-location", { locationWhenInUsePermission: "Alpha Dental checks you are at the clinic when you clock in or out.", isAndroidBackgroundLocationEnabled: false, isIosBackgroundLocationEnabled: false }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: { variant },

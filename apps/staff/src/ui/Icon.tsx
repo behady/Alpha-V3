@@ -25,7 +25,7 @@ export function Icon({ name, size = 20, color = "#0F172A", width = 2 }: { name: 
         </>
       ) : name === "mapPin" ? (
         <>
-          <Path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.800 7 11 7 11z" {...common} />
+          <Path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" {...common} />
           <Circle cx={12} cy={10} r={2.5} {...common} />
         </>
       ) : name === "calendar" ? (

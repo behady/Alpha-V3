@@ -1,6 +1,6 @@
 /**
- * Me — design/prototype/Me.dc.html, its top row and its settings card. Clock-in, the month, lab cases,
- * notes, phone alerts and the language choice arrive with their own parts.
+ * Me — design/prototype/Me.dc.html: its top row, the clock card and its settings card. The month, lab
+ * cases, notes, phone alerts and the language choice arrive with their own parts.
  */
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -10,6 +10,7 @@ import { useSession } from "~/data/SessionProvider";
 import { mayUseDentistApp } from "~/logic/access";
 import { initialsOf } from "~/logic/card";
 import { roleLabel, t } from "~/logic/strings";
+import { ClockCard } from "~/ui/ClockCard";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
 import { Sheet } from "~/ui/Sheet";
@@ -64,6 +65,7 @@ export default function Me() {
           </View>
         </View>
         <View style={{ paddingTop: 8, paddingHorizontal: 16, paddingBottom: 24, gap: 12 }}>
+          <ClockCard />
           <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16 }, shadow.hairline]}>
             {row(t("me.clinic", lang), session.clinicName, canSwitch ? () => setSheet("clinic") : null, true)}
             {row(t("me.signOut", lang), "", () => setSheet("out"), false, true)}

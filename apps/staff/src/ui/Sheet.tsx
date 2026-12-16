@@ -21,6 +21,7 @@ export function Sheet({
   children,
   closeLabel,
   gap = 10,
+  head,
 }: {
   open: boolean;
   title: string;
@@ -31,6 +32,8 @@ export function Sheet({
   closeLabel?: string;
   /** Me's sheets sit 10 apart, Today's 16 (each as its prototype has it). */
   gap?: number;
+  /** In place of the title: the follow-up note sheet opens with a coloured chip. */
+  head?: ReactNode;
 }) {
   const { lang } = useSession();
   const rise = useRef(new Animated.Value(0)).current;
@@ -74,9 +77,11 @@ export function Sheet({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 24, paddingHorizontal: 16, gap }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Txt m size={20} weight="700">
-              {title}
-            </Txt>
+            {head ?? (
+              <Txt m size={20} weight="700">
+                {title}
+              </Txt>
+            )}
             <Press onPress={onClose} style={{ height: 44, paddingHorizontal: 8, justifyContent: "center" }}>
               <Txt color="#475569">{closeLabel ?? t("me.close", lang)}</Txt>
             </Press>
