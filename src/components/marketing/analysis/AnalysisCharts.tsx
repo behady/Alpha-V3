@@ -57,7 +57,6 @@ export default function AnalysisCharts({
     text: i === 0 ? fmt(s.value) : `${fmt(s.value)} · ${pct(s.value)}%`,
     color: i === steps.length - 1 ? MARK : INK,
   }));
-  const graded = tot.hot + tot.warm + tot.cold > 0;
 
   // --- six months
   const byMonth = new Map(history.map((h) => [h.month, h.totals]));
@@ -93,7 +92,6 @@ export default function AnalysisCharts({
     <div className="grid gap-5 lg:grid-cols-2">
       <ChartFrame title={t.ladderTitle} note={t.ladderNote}>
         <Bars rows={ladderRows} max={Math.max(1, tot.people)} />
-        {graded && <p className="mt-3 font-figure text-[11.5px] font-semibold text-ink-muted">{t.grades(tot.hot, tot.warm, tot.cold)}</p>}
       </ChartFrame>
 
       <ChartFrame title={t.spendMoneyTitle} note={sixNote}>

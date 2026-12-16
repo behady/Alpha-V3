@@ -5,8 +5,6 @@
  */
 import type { ReferralAd } from "./patientSource";
 
-export type Grade = "hot" | "warm" | "cold";
-
 export type LeadRow = {
   id: string;
   source: string;
@@ -17,8 +15,6 @@ export type LeadRow = {
   isReturningPatient?: boolean;
   duplicateOfLeadId?: string;
   stage?: string;
-  staffGrade?: Grade;
-  aiGrade?: Grade;
   questionCount?: number;
   /** A Meta lead form: filling the form is the reply. */
   fromForm: boolean;
@@ -74,7 +70,6 @@ export type Person = {
   /** Already our patient before this arrival: shown on its own line, never counted as new. */
   returning: boolean;
   talkedBack: boolean;
-  grade?: Grade;
   booked: boolean;
   came: boolean;
   paid: boolean;
@@ -88,15 +83,12 @@ export type SpendRow = { day: string; adId: string; adName: string; campaignId: 
 
 /**
  * Head-counts of people who reached each step or a later one (who paid also came, booked and talked
- * back, so the steps only go down; grades are not steps), their money, and the spend in EGP.
+ * back, so the steps only go down), their money, and the spend in EGP.
  * `spend` is null when unknown: in a branch, on the returning line, or when none is recorded.
  */
 export type Ladder = {
   people: number;
   talkedBack: number;
-  hot: number;
-  warm: number;
-  cold: number;
   booked: number;
   came: number;
   paid: number;

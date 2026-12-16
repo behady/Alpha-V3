@@ -50,7 +50,7 @@ const row = (over: Partial<SpendRow>): SpendRow => ({
   day: "2026-11-03", adId: "A1", adName: "Ad one", campaignId: "C1", campaignName: "Summer", spend: 0, ...over,
 });
 const zero = (spend: number | null = null): Ladder => ({
-  people: 0, talkedBack: 0, hot: 0, warm: 0, cold: 0, booked: 0, came: 0, paid: 0, money: 0, spend,
+  people: 0, talkedBack: 0, booked: 0, came: 0, paid: 0, money: 0, spend,
 });
 const source = (s: Slice, name: string) => s.sources.find((x) => x.source === name);
 const adLine = (s: Slice, key: string) =>
@@ -118,16 +118,16 @@ eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
   const a = build({
     people: [
       person({ talkedBack: false }),
-      person({ grade: "hot", booked: true }),
-      person({ grade: "warm", booked: true, came: true }),
-      paying(1500, { grade: "hot" }),
-      paying(250.5, { grade: "cold" }),
+      person({ booked: true }),
+      person({ booked: true, came: true }),
+      paying(1500),
+      paying(250.5),
     ],
   });
   const t = a.all.totals;
   eq(
     { ...t },
-    { people: 5, talkedBack: 4, hot: 2, warm: 1, cold: 1, booked: 4, came: 3, paid: 2, money: 1750.5, spend: null },
+    { people: 5, talkedBack: 4, booked: 4, came: 3, paid: 2, money: 1750.5, spend: null },
     "five walk-ins counted step by step",
   );
   eq(a.all.sources.length, 1, "one source");
@@ -144,8 +144,8 @@ eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
   );
   const onlyCame = build({ people: [person({ talkedBack: false, came: true })] });
   eq([onlyCame.all.totals.talkedBack, onlyCame.all.totals.booked, onlyCame.all.totals.came, onlyCame.all.totals.paid], [1, 1, 1, 0], "came counts as booked and talked back, not paid");
-  const onlyBooked = build({ people: [person({ talkedBack: false, booked: true, grade: "cold" })] });
-  eq([onlyBooked.all.totals.talkedBack, onlyBooked.all.totals.booked, onlyBooked.all.totals.cold], [1, 1, 1], "booked counts as talked back; the grade is unchanged");
+  const onlyBooked = build({ people: [person({ talkedBack: false, booked: true })] });
+  eq([onlyBooked.all.totals.talkedBack, onlyBooked.all.totals.booked], [1, 1], "booked counts as talked back");
 }
 {
   // Any mix of flags, at every level and in every branch: the ladder only goes down.
@@ -383,7 +383,7 @@ eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
   const a = build({
     people: [
       paying(1000, { source: "Meta ads", ad, patientId: "P1", patientName: "New one" }),
-      paying(5000, { source: "Meta ads", ad, patientId: "P2", patientName: "Old one", returning: true, grade: "hot" }),
+      paying(5000, { source: "Meta ads", ad, patientId: "P2", patientName: "Old one", returning: true }),
       person({ source: "WhatsApp", returning: true }),
     ],
     spend: [row({ spend: 100 })],
@@ -393,7 +393,7 @@ eq(returnOn(1000, 3000), 0.33, "a return under 1, rounded");
   eq(a.all.totals.money, 1000, "nor is their money in the month's total");
   eq(
     { ...a.all.returning },
-    { people: 2, talkedBack: 2, hot: 1, warm: 0, cold: 0, booked: 1, came: 1, paid: 1, money: 5000, spend: null },
+    { people: 2, talkedBack: 2, booked: 1, came: 1, paid: 1, money: 5000, spend: null },
     "they have their own line, with no spend",
   );
   eq(source(a.all, "WhatsApp"), undefined, "a source with only returning people has no line");
