@@ -9,6 +9,7 @@ import { dayTitle, type FileMedia } from "~/logic/file";
 import { t } from "~/logic/strings";
 
 import { Icon } from "../Icon";
+import { XrayIn } from "./FileMotion";
 import { Press } from "../Press";
 import { Txt } from "../Txt";
 
@@ -37,9 +38,10 @@ export function Viewer({ media, at, today, onAt, onClose }: { media: FileMedia[]
         </Txt>
       </View>
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 16 }}>
-        <View style={{ width: "100%", maxWidth: 420, flex: 1, maxHeight: 560, borderRadius: 24, overflow: "hidden", backgroundColor: m.kind === "xray" ? "#0B1220" : "#111318" }}>
+        {/* Another picture is another opening: it grows in again, and an x-ray is scanned again. */}
+        <XrayIn key={m.id} xray={m.kind === "xray"} style={{ width: "100%", maxWidth: 420, flex: 1, maxHeight: 560, borderRadius: 24, overflow: "hidden", backgroundColor: m.kind === "xray" ? "#0B1220" : "#111318" }}>
           <Image source={{ uri: m.url }} style={{ width: "100%", height: "100%" }} contentFit="contain" />
-        </View>
+        </XrayIn>
       </View>
       <View style={{ paddingTop: 8, paddingHorizontal: 24, paddingBottom: 16, gap: 4 }}>
         <Txt weight="600" center color="#F5F6F8">

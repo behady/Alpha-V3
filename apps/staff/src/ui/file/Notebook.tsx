@@ -5,10 +5,12 @@
  */
 import { NOTEBOOK_MAX_CHARS, cleanNotebookText } from "@/lib/patientNotebook";
 import { useEffect, useState } from "react";
-import { BackHandler, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "react-native";
+import { Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { callApi } from "~/data/api";
+import { playPaper, usePaperSound } from "~/data/paper";
 import { useSession } from "~/data/SessionProvider";
 import { saveErrorText } from "~/logic/api";
 import type { NotebookView } from "~/logic/notebook";
@@ -16,6 +18,7 @@ import { t } from "~/logic/strings";
 import { fonts } from "~/theme";
 
 import { Icon } from "../Icon";
+import { frames, useMoves, useRun } from "../Motion";
 import { Press } from "../Press";
 import { SpeakButton } from "../SpeakButton";
 import { say, sheetShown } from "../Toast";
@@ -47,13 +50,52 @@ function Rules({ height, margin }: { height: number; margin: number }) {
   );
 }
 
+/** nbWiggle: the card's pencil rocks a little, for ever. */
+function Wiggle() {
+  const v = useRun(2400, useMoves());
+  return (
+    <Animated.View style={{ transformOrigin: "20% 80%", transform: [{ rotate: frames(v, [[0, "0deg"], [0.5, "-8deg"], [1, "0deg"]]) }] }}>
+      <Icon name="pencil" size={22} color="#7A5C00" width={2} />
+    </Animated.View>
+  );
+}
+
+/** 28 steps, as a pencil writes: the prototype's `steps(28, end)`. */
+const WRITE = (t: number) => Math.floor(t * 28) / 28;
+
+/** nbInk + nbPencil: a note just written appears from its first letter to its last, a pencil running ahead of it. */
+function Ink({ children }: { children: React.ReactNode }) {
+  const { lang } = useSession();
+  const on = useMoves();
+  const v = useRun(1100, on, { once: true, rest: 1, ease: WRITE });
+  const rtl = lang === "ar";
+  return (
+    <View>
+      {children}
+      {on ? (
+        <>
+          {/* The blank paper still over the words, drawn back as they are written. */}
+          <Animated.View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", backgroundColor: "#FFFDF5", transformOrigin: rtl ? "left" : "right", transform: [{ scaleX: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }] }}>
+            {Array.from({ length: 12 }, (_, i) => (
+              <View key={i} style={{ position: "absolute", left: 0, right: 0, top: 31 + i * 32, height: 1, backgroundColor: "#D6E4F0" }} />
+            ))}
+          </Animated.View>
+          <Animated.View pointerEvents="none" style={[{ position: "absolute", top: 2, opacity: frames(v, [[0, 1], [0.9, 1], [1, 0]], Easing.linear), transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [0, rtl ? -260 : 260] }) }, { rotate: "-20deg" }] }, rtl ? { right: -8 } : { left: -8 }]}>
+            <Icon name="pencil" size={28} color="#7A5C00" width={2} />
+          </Animated.View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 export function NotebookCard({ view, onOpen }: { view: NotebookView; onOpen: () => void }) {
   const { lang } = useSession();
   return (
     <Press onPress={onOpen} accessibilityLabel={view.aria} style={{ borderRadius: 16, backgroundColor: "#FFFDF5", overflow: "hidden", paddingBottom: 12, gap: 4, boxShadow: "0px 1px 2px rgba(15,23,42,0.06), 0px 6px 16px rgba(120,90,20,0.08)" }}>
       <Holes height={22} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 4, paddingHorizontal: 16 }}>
-        <Icon name="pencil" size={22} color="#7A5C00" width={2} />
+        <Wiggle />
         <Txt hand size={26} weight="700" style={{ flex: 1, lineHeight: 28 }}>
           {t("nb.title", lang)}
         </Txt>
@@ -83,6 +125,18 @@ export function NotebookPage({ view, patientId, onClose }: { view: NotebookView;
   const [paper, setPaper] = useState(0);
   // The entry "Hide" was pressed on once: a second press hides it.
   const [sure, setSure] = useState("");
+  // A note that was not here when the page opened was just written: it appears as if being written.
+  const [first] = useState(() => view.list.map((n) => n.id));
+  const [sound, flipSound] = usePaperSound();
+  const moves = useMoves();
+  const opening = useRun(600, moves, { once: true, rest: 1, ease: Easing.bezier(0.2, 0.8, 0.2, 1) });
+  const dim = useRun(300, moves, { once: true, rest: 1, ease: Easing.out(Easing.ease) });
+  // The page is heard opening, once.
+  useEffect(() => playPaper("open"), []);
+  const shut = () => {
+    playPaper("close");
+    onClose();
+  };
 
   useEffect(() => {
     sheetShown(true);
@@ -104,6 +158,7 @@ export function NotebookPage({ view, patientId, onClose }: { view: NotebookView;
     }
     setBusy(true);
     setError("");
+    playPaper("save");
     const res = await callApi("/api/patients/notebook", { clinicId, patientId, text: clean.text });
     setBusy(false);
     if (res.ok) {
@@ -121,8 +176,23 @@ export function NotebookPage({ view, patientId, onClose }: { view: NotebookView;
 
   const can = !!draft.trim() && !busy;
   return (
-    <KeyboardAvoidingView accessibilityViewIsModal behavior={Platform.OS === "web" ? undefined : "padding"} style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 25, backgroundColor: "rgba(17,19,24,0.5)" }}>
-      <View style={{ flex: 1, marginTop: insets.top + 44, marginHorizontal: 10, marginBottom: insets.bottom + 10, borderRadius: 12, backgroundColor: "#FFFDF5", overflow: "hidden", boxShadow: "0px 24px 48px rgba(17,19,24,0.35)" }}>
+    <KeyboardAvoidingView accessibilityViewIsModal behavior={Platform.OS === "web" ? undefined : "padding"} style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 25 }}>
+      <Animated.View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(17,19,24,0.5)", opacity: dim }} />
+      {/* nbOpen: the page swings down from its top edge, like a pad being opened. */}
+      <Animated.View
+        style={{
+          flex: 1,
+          marginTop: insets.top + 44,
+          marginHorizontal: 10,
+          marginBottom: insets.bottom + 10,
+          borderRadius: 12,
+          backgroundColor: "#FFFDF5",
+          overflow: "hidden",
+          boxShadow: "0px 24px 48px rgba(17,19,24,0.35)",
+          opacity: frames(opening, [[0, 0], [0.6, 1], [1, 1]], Easing.linear),
+          transformOrigin: "top",
+          transform: [{ perspective: 1100 }, { rotateX: opening.interpolate({ inputRange: [0, 1], outputRange: ["-78deg", "0deg"] }) }, { translateY: opening.interpolate({ inputRange: [0, 1], outputRange: [30, 0] }) }],
+        }}>
         <Holes height={26} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 8, paddingBottom: 4, paddingStart: 16, paddingEnd: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -133,7 +203,13 @@ export function NotebookPage({ view, patientId, onClose }: { view: NotebookView;
               {view.who}
             </Txt>
           </View>
-          <Press onPress={onClose} accessibilityLabel={t("nb.close", lang)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#F3EEDF", alignItems: "center", justifyContent: "center" }}>
+          <Press onPress={flipSound} accessibilityRole="switch" accessibilityState={{ checked: sound }} accessibilityLabel={lang === "ar" ? "صوت الورق" : "Paper sound"} style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}>
+            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+              <Path d="M4 9h4l5-4v14l-5-4H4z" stroke="#475569" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+              <Path d={sound ? "M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" : "M17 9l5 6M22 9l-5 6"} stroke="#475569" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+          </Press>
+          <Press onPress={shut} accessibilityLabel={t("nb.close", lang)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#F3EEDF", alignItems: "center", justifyContent: "center" }}>
             <Icon name="x" size={20} width={2.4} />
           </Press>
         </View>
@@ -147,9 +223,17 @@ export function NotebookPage({ view, patientId, onClose }: { view: NotebookView;
             ) : null}
             {view.list.map((n) => (
               <View key={n.id}>
-                <Txt color="#1E293B" style={{ lineHeight: 32 }}>
-                  {n.text}
-                </Txt>
+                {first.includes(n.id) ? (
+                  <Txt color="#1E293B" style={{ lineHeight: 32 }}>
+                    {n.text}
+                  </Txt>
+                ) : (
+                  <Ink>
+                    <Txt color="#1E293B" style={{ lineHeight: 32 }}>
+                      {n.text}
+                    </Txt>
+                  </Ink>
+                )}
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 12, height: 32 }}>
                   {n.canHide ? (
                     <Press onPress={() => hide(n.id)} hitSlop={8} style={{ height: 32, justifyContent: "center" }}>
@@ -197,7 +281,7 @@ export function NotebookPage({ view, patientId, onClose }: { view: NotebookView;
             </Press>
           </View>
         </View>
-      </View>
+      </Animated.View>
     </KeyboardAvoidingView>
   );
 }

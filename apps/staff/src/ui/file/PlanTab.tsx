@@ -10,6 +10,7 @@ import type { JobTap, OptionCard, OptionPill, PlanTabView } from "~/logic/plan";
 import { Icon } from "../Icon";
 import { Press } from "../Press";
 import { Spark } from "../Motion";
+import { ProgressRing } from "./FileMotion";
 import { Tooth } from "../Tooth";
 import { Txt } from "../Txt";
 import { ToothBadge, cardShadow } from "./Bits";
@@ -82,6 +83,17 @@ export function PlanTab({
             <Txt size={13} weight="600" color="#166534">
               {view.from}
             </Txt>
+          </View>
+        ) : null}
+        {view.ring ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 }}>
+            <ProgressRing share={view.ring.share} pct={view.ring.pct} label={view.ring.text} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Txt weight="700">{view.ring.text}</Txt>
+              <Txt size={13} color="#64748B">
+                {view.ring.sub}
+              </Txt>
+            </View>
           </View>
         ) : null}
         {!view.rows.length ? (

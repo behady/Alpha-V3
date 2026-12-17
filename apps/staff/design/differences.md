@@ -53,11 +53,7 @@ A control that does nothing is worse than no control, so these are absent until 
 | Prototype piece | Comes with (roadmap part) |
 | --- | --- |
 | Lab case: "Cancel this lab order" and "Not right? Send it back to the lab" | not planned: the website keeps both for the desk |
-| The speak button in the note's Details; the legend's "Ongoing · moves" (it reads "Ongoing" until the chart moves) | 9 |
-| Plan tab: "✦ Suggest with AI" (so "+ New option" is full width), "Send on WhatsApp", "Copy as new option", "Remove this option" | 9 (the website's plan page has no remove or copy either) |
 | Plan letters on planned notes in History (they are grouped "Booked visit" / "Agreed · no visit yet" instead); insurer approvals | later |
-| The notebook's speak button and its paper sound | 9 |
-| Moving pictures on the big card | 9 |
 
 "Desk demo" and "Prototype only · sign in as" are prototype tools, not part of the app.
 
@@ -158,7 +154,8 @@ A control that does nothing is worse than no control, so these are absent until 
   "Included" steps are worked out by the website's schedule, so there is no "Move this step", no
   "Wait before this visit" and no "+ Add a visit" on the phone (one "+ Add a step" under the visits
   instead of one per visit). A plan made on the website before the plan builder is not listed.
-- **Plan tab: no progress ring.** The rows say "Visit 2 of 3" instead.
+- **Plan tab: the progress ring counts treatments** ("1 of 3 done"), the website's own count; a
+  treatment of several visits is done when its last visit is.
 - **Plan tab: a treatment is charged once, when it is started** (the website's rule). Tapping an
   agreed treatment opens a small sheet that says what it adds to the account, then the procedure
   note. A later visit of the same treatment adds nothing and shows no price.
@@ -173,11 +170,20 @@ A control that does nothing is worse than no control, so these are absent until 
 
 ## Different because a phone is not a browser
 
-- The drawings on the teeth stand still (in the prototype a tooth being worked on pulses). Movement
-  comes with part 9.
-
-- The pictures on the big card stand still (the clock hands, the steam, the lamp glow do not move).
-  Movement comes with part 9.
+- **Movement (part 9) is rebuilt for the phone, keyframe for keyframe**: the same times, turns and
+  delays as the prototype's CSS. Three are drawn another way: the Leaving scene's tick appears from
+  under an opening window (the prototype draws its stroke), the alert's and the clock dot's glow is a
+  ring that grows and fades (the prototype uses a shadow), and a note just written is uncovered by a
+  strip of blank ruled paper drawn back in 28 steps (the prototype clips the text).
+- **"Chart animations" lists 14 switches, not the prototype's 34.** Only what the phone really draws
+  moving has a switch: six kinds of tooth work (root canal, filling, temporary filling, crown,
+  veneer, implant) and the patient file's eight. The prototype's "Whole mouth" group and its other
+  twelve single-tooth drawings are not on the phone's chart, so they have no switch.
+- **The saved-treatment glow** is on the treatment's row in History (the row that arrives after the
+  tab was opened), once.
+- **Paper sounds are three small files** made once from the prototype's own recipe
+  (`scripts/staff-app-paper-sounds.mjs`); the prototype makes the noise in the browser each time.
+  The sound switch is remembered on the phone.
 - The header's see-through blur exists only in the browser build; on the phone the header is the
   same colour, 86% solid.
 - Text lines are whole pixels tall on a phone, so a paragraph of three lines can sit up to 1 px
@@ -216,3 +222,24 @@ A control that does nothing is worse than no control, so these are absent until 
   sinus lift, on a new note only. "Yes" opens the follow-up note already filled in for the desk.
 - **Without "Lab"** (the clinic owner's switch) there is no "Lab order" button, no Lab work card,
   no lab chip or tag and no "My lab cases". "Follow-up" needs no permission.
+
+## Part 9 (2026-12-17): speaking, the plan's last buttons, movement, the icon
+
+Compared: "Me · Chart animations" (preview tooth, "Moving drawings", "Follow my phone", the groups
+with "All on / All off", the rows), the five scenes of the big card in motion, the moving teeth, the
+notebook opening and a note being written, the plan's progress ring, and the four plan buttons.
+
+- **The speak button is tap to start, tap to stop** (it also stops when the dentist stops talking).
+  Android's own speech service writes the words; nothing is recorded or sent to the website. It is
+  absent on a phone with no speech service.
+- **"Send on WhatsApp" sends the phone's own plan sheet**, a plainer page than the website's (clinic
+  name, patient, the option's visits, teeth, prices, total, the website's small print), through the
+  website's same route. A clinic on manual sending gets WhatsApp opened with the text ready.
+- **"✦ Suggest with AI" adds the AI's options to the draft plan** (or makes a plan). Each is priced
+  from the clinic's own list; a step the AI names that is not on the list is left out and counted in
+  the toast. A treatment the AI spreads over visits becomes one treatment of that many visits; which
+  visit a treatment falls in is then the website's schedule (a crown waits for its root canal). The
+  AI's questions and its written description are not shown, and an option carries no AI mark.
+- **"Remove this option" is refused** for the agreed option, for the plan's only option, for work
+  already charged and for a finished plan. "Copy as new option" takes the next letter.
+- **The app's icon is the website's Alpha mark** (black and yellow on white); the prototype has none.

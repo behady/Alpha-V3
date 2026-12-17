@@ -161,12 +161,37 @@ The patient file's Plan tab: the work the patient agreed to, and the plan option
   `window.dispatchEvent(new CustomEvent("alpha-alert-tap", { detail: { screen: "lab", … } }))`
   (only with `EXPO_PUBLIC_EMULATORS=1`).
 
+## Speaking, the plan's last buttons, movement (part 9)
+
+- **Speak button** (`src/ui/SpeakButton.tsx`, rules in `src/logic/speak.ts`): `expo-speech-recognition`
+  through Android's speech service, in the app's language (`ar-EG` / `en-US`). In the browser there
+  is no microphone; with `EXPO_PUBLIC_EMULATORS=1` a fixed sentence is "heard" so the boxes can be
+  checked.
+- **Plan buttons**: copy / remove are plan writes like part 5's (`copyOptionFields`,
+  `removeOptionFields`). "Suggest with AI" calls `/api/ai/treatment-plan` (the clinic's AI credits)
+  and turns the answer into plan-v2 options on the phone (`aiLines`), because the website's own AI
+  save writes the old plan format the phone does not list. "Send on WhatsApp" draws
+  `src/logic/planSheet.ts` to a PDF with `expo-print` and posts it to
+  `/api/whatsapp/send-treatment-plan-pdf`. Locally both routes are **stand-ins** in
+  `scripts/staff-app-api-emulator.mts` (no AI model, no WhatsApp): Mona (`pt-p1`) answers "sent",
+  anyone else answers as a clinic on manual sending.
+- **Movement** (`src/ui/Motion.tsx`, `src/ui/file/FileMotion.tsx`, `src/ui/Scenes.tsx`,
+  `src/ui/Tooth.tsx`): every moving thing asks `useMoves(id)` first. What is switched off is one
+  list on the person's own profile, `users/{uid}.animationsOff` (`"*"` = all still, `"!phone"` = do
+  not follow the phone's reduce-motion, then the ids), read and written by `src/logic/motion.ts`.
+  A new moving drawing gets an id there, or it follows the main switch only.
+- **Paper sounds**: `node scripts/staff-app-paper-sounds.mjs` writes `assets/sounds/*.wav`
+  (seeded, so the files do not change); `src/data/paper.ts` plays them with `expo-audio`.
+- **Icons**: `python scripts/staff-app-icons.py` rebuilds `assets/images` from the website's mark.
+- **Store page and privacy text**: `store/google-play.md`.
+
 ## How the app saves
 
 Reads are live listeners. Every save is one of the website's routes with the person's ID token
 (`src/data/api.ts`): `/api/appointments/status` (Start, Done), `/api/appointments/note-lines`,
 `/api/call-reminders`, `/api/attendance/punch`, `/api/clinical/procedures`, `/api/lab/cases`,
-`/api/notifications/raise`, `/api/push/register-token`. The person's own language and alert switches are written on their own
+`/api/notifications/raise`, `/api/push/register-token`, `/api/ai/treatment-plan`,
+`/api/whatsapp/send-treatment-plan-pdf`. The person's own language and alert switches are written on their own
 profile (`users/{uid}`), as the website's settings write them. Nothing is queued: a save that fails keeps what was
 typed and offers "Try again".
 

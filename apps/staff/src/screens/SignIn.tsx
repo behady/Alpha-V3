@@ -12,6 +12,7 @@ import { t, type StringKey } from "~/logic/strings";
 import { AuthShell } from "~/ui/AuthShell";
 import { Button } from "~/ui/Button";
 import { Field } from "~/ui/Field";
+import { Enter } from "~/ui/Motion";
 import { Spinner } from "~/ui/Spinner";
 import { Txt } from "~/ui/Txt";
 import { colors } from "~/theme";
@@ -88,7 +89,7 @@ export function SignIn({ checking }: { checking: boolean }) {
   if (busy || checking) {
     return (
       <AuthShell>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16, paddingBottom: 80 }}>
+        <Enter dy={10} style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16, paddingBottom: 80 }}>
           <Spinner />
           <Txt color={colors.body} center>
             {t("signIn.busy", lang)}
@@ -98,14 +99,14 @@ export function SignIn({ checking }: { checking: boolean }) {
               {t("signIn.noNet", lang)}
             </Txt>
           ) : null}
-        </View>
+        </Enter>
       </AuthShell>
     );
   }
 
   return (
     <AuthShell>
-      <View style={{ gap: 14 }}>
+      <Enter dy={10} style={{ gap: 14 }}>
         <View style={{ gap: 6 }}>
           <Txt m size={26} weight="700" lh={1.25}>
             {t("signIn.title", lang)}
@@ -165,7 +166,7 @@ export function SignIn({ checking }: { checking: boolean }) {
         ) : null}
         <Button variant="main" label={t("signIn.go", lang)} onPress={signIn} disabled={!canSign} />
         <Button variant="link" label={t("signIn.forgot", lang)} onPress={forgot} />
-      </View>
+      </Enter>
     </AuthShell>
   );
 }

@@ -16,6 +16,7 @@ import { Chips, SearchBox, ToothBadge, cardShadow } from "./Bits";
 type Chart = MouthChartData;
 
 export function TeethTab({
+  fillIn,
   chart,
   sel,
   view,
@@ -26,6 +27,7 @@ export function TeethTab({
   onTooth,
   labChips,
 }: {
+  fillIn: boolean;
   chart: Chart;
   sel: { code: string; name: string; layers: Layer[]; flip: string } | null;
   view: ClinicalView;
@@ -42,7 +44,7 @@ export function TeethTab({
   return (
     <View style={{ gap: 12 }}>
       <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 20, paddingTop: 16, paddingHorizontal: 12, paddingBottom: 8, gap: 8 }, cardShadow]}>
-        <MouthChart chart={chart} onTap={tap} hint={t("file.zoomHint", lang)} />
+        <MouthChart chart={chart} onTap={tap} hint={t("file.zoomHint", lang)} fillIn={fillIn} />
       </View>
 
       <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 16, gap: 12 }, cardShadow]}>

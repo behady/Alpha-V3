@@ -12,6 +12,7 @@ import { useStaffRow } from "~/data/useStaffRow";
 import { monthName, monthTiles, myMonth, myShare } from "~/logic/month";
 import { shadow } from "~/theme";
 
+import { Enter } from "./Motion";
 import { Press } from "./Press";
 import { Txt } from "./Txt";
 
@@ -57,7 +58,7 @@ export function MyMonthCard() {
         </Txt>
       </Press>
       {days ? (
-        <View>
+        <Enter>
           {month.rows.length ? null : (
             <Txt size={15} color="#64748B">
               {ar ? "مفيش حضور مسجّل الشهر ده." : "No clock-ins this month yet."}
@@ -85,7 +86,7 @@ export function MyMonthCard() {
               </Txt>
             </View>
           ))}
-        </View>
+        </Enter>
       ) : null}
     </View>
   );

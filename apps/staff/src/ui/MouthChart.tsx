@@ -10,6 +10,7 @@ import { useSession } from "~/data/SessionProvider";
 import type { Cell } from "~/logic/chart";
 import { t } from "~/logic/strings";
 
+import { ToothIn } from "./file/FileMotion";
 import { Press } from "./Press";
 import { Tooth } from "./Tooth";
 import { Txt } from "./Txt";
@@ -17,12 +18,14 @@ import { Txt } from "./Txt";
 export type MouthChartData = { UR: Cell[]; UL: Cell[]; LR: Cell[]; LL: Cell[] };
 type Chart = MouthChartData;
 
-function Half({ cells, onTap }: { cells: Cell[]; onTap: (fdi: string) => void }) {
+function Half({ cells, onTap, fillIn }: { cells: Cell[]; onTap: (fdi: string) => void; fillIn: boolean }) {
   return (
     <View style={{ flex: 1, flexDirection: "row", gap: 1 }}>
-      {cells.map((c) => (
+      {cells.map((c, i) => (
         <Press key={c.fdi} onPress={() => onTap(c.fdi)} accessibilityLabel={c.aria} accessibilityState={{ selected: c.picked }} style={{ flex: 1, aspectRatio: 80 / 124 }}>
-          <Tooth layers={c.layers} flip={c.flip} width="100%" height="100%" />
+          <ToothIn index={i} on={fillIn} style={{ flex: 1 }}>
+            <Tooth layers={c.layers} flip={c.flip} width="100%" height="100%" />
+          </ToothIn>
         </Press>
       ))}
     </View>
@@ -41,15 +44,15 @@ function Numbers({ cells }: { cells: Cell[] }) {
   );
 }
 
-function Mouth({ chart, onTap }: { chart: Chart; onTap: (fdi: string) => void }) {
+function Mouth({ chart, onTap, fillIn }: { chart: Chart; onTap: (fdi: string) => void; fillIn: boolean }) {
   // Always left-to-right: a chart is a picture of the mouth, not a line of text.
   const row = { flexDirection: "row", gap: 7, direction: "ltr" } as const;
   return (
     <View>
       <View style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: "#CBD5E1" }} />
       <View style={row}>
-        <Half cells={chart.UR} onTap={onTap} />
-        <Half cells={chart.UL} onTap={onTap} />
+        <Half cells={chart.UR} onTap={onTap} fillIn={fillIn} />
+        <Half cells={chart.UL} onTap={onTap} fillIn={fillIn} />
       </View>
       <View style={[row, { paddingTop: 4 }]}>
         <Numbers cells={chart.UR} />
@@ -61,8 +64,8 @@ function Mouth({ chart, onTap }: { chart: Chart; onTap: (fdi: string) => void })
         <Numbers cells={chart.LL} />
       </View>
       <View style={row}>
-        <Half cells={chart.LR} onTap={onTap} />
-        <Half cells={chart.LL} onTap={onTap} />
+        <Half cells={chart.LR} onTap={onTap} fillIn={fillIn} />
+        <Half cells={chart.LL} onTap={onTap} fillIn={fillIn} />
       </View>
     </View>
   );
@@ -78,8 +81,8 @@ function RoundButton({ label, plus, off, onPress }: { label: string; plus?: bool
   );
 }
 
-/** `hint`: what a tap does, said under the chart while it is at its normal size. */
-export function MouthChart({ chart, onTap, hint }: { chart: Chart; onTap: (fdi: string) => void; hint: string }) {
+/** `hint`: what a tap does, said under the chart while it is at its normal size. `fillIn`: the teeth appear one after the other (the patient file). */
+export function MouthChart({ chart, onTap, hint, fillIn }: { chart: Chart; onTap: (fdi: string) => void; hint: string; fillIn?: boolean }) {
   const { lang } = useSession();
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
@@ -92,13 +95,13 @@ export function MouthChart({ chart, onTap, hint }: { chart: Chart; onTap: (fdi: 
             <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>
               <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}>
                 <View style={{ width: Math.max(1, width) * zoom }}>
-                  <Mouth chart={chart} onTap={tap} />
+                  <Mouth chart={chart} onTap={tap} fillIn={!!fillIn} />
                 </View>
               </ScrollView>
             </ScrollView>
           ) : (
             <>
-              <Mouth chart={chart} onTap={tap} />
+              <Mouth chart={chart} onTap={tap} fillIn={!!fillIn} />
               {(["UR", "UL", "LR", "LL"] as const).map((c) => (
                 <Txt key={c} size={9} weight="700" color="#94A3B8" style={[corner, c[1] === "R" ? { left: 10 } : { right: 10 }, c[0] === "U" ? { top: 8 } : { bottom: 6 }]}>
                   {c}

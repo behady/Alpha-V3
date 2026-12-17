@@ -1,5 +1,6 @@
 /** The History tab — design/prototype/Profile.dc.html: one card of visits, newest first, with its own search. */
 import { Image } from "expo-image";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { useSession } from "~/data/SessionProvider";
@@ -9,9 +10,16 @@ import { t } from "~/logic/strings";
 import { Press } from "../Press";
 import { Txt } from "../Txt";
 import { Chips, Say, SearchBox, ToothBadge, cardShadow } from "./Bits";
+import { Fresh, VisitDrop, VisitLine } from "./FileMotion";
 
-export function HistoryTab({ view, q, onQ, onChip, onOpenMedia }: { view: HistoryView; q: string; onQ: (v: string) => void; onChip: (c: HistChip) => void; onOpenMedia: (m: FileMedia) => void }) {
+/** `known`: every treatment in the file, by id — one that arrives after the tab opened was just saved, and glows once. */
+export function HistoryTab({ view, q, onQ, onChip, onOpenMedia, known }: { view: HistoryView; q: string; onQ: (v: string) => void; onChip: (c: HistChip) => void; onOpenMedia: (m: FileMedia) => void; known: string[] }) {
   const { lang } = useSession();
+  const [first] = useState(known);
+  // The drop-in is for opening the tab, not for every letter typed into its search.
+  const [opened] = useState({ q, chip: view.chips.find((c) => c.on)?.id });
+  const [still, setStill] = useState(false);
+  if (!still && (q !== opened.q || view.chips.find((c) => c.on)?.id !== opened.chip)) setStill(true);
   if (!view.anyVisits) return <Say text={t("file.noVisits", lang)} />;
   return (
     <View style={{ gap: 12 }}>
@@ -42,8 +50,8 @@ export function HistoryTab({ view, q, onQ, onChip, onOpenMedia }: { view: Histor
             {view.title}
           </Txt>
           {view.visits.map((v, i) => (
-            <View key={v.key} style={{ paddingBottom: 20, paddingStart: 28, gap: 12 }}>
-              {i < view.visits.length - 1 ? <View style={{ position: "absolute", start: 4, top: 24, bottom: 0, width: 2, backgroundColor: "#E2E8F0" }} /> : null}
+            <VisitDrop key={v.key} index={i} still={still} style={{ paddingBottom: 20, paddingStart: 28, gap: 12 }}>
+              {i < view.visits.length - 1 ? <VisitLine index={i} still={still} style={{ position: "absolute", start: 4, top: 24, bottom: 0, width: 2, backgroundColor: "#E2E8F0" }} /> : null}
               <View style={[{ position: "absolute", start: 0, top: 5, width: 10, height: 10, borderRadius: 5, backgroundColor: v.dot }, v.ring === "dashed" ? { borderWidth: 1.5, borderStyle: "dashed", borderColor: "#64748B" } : null]} />
               <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
                 <Txt m weight="700">
@@ -54,7 +62,7 @@ export function HistoryTab({ view, q, onQ, onChip, onOpenMedia }: { view: Histor
                 </Txt>
               </View>
               {v.rows.map((r) => (
-                <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 }}>
+                <Fresh key={r.id} on={!first.includes(r.id)} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 }}>
                   <ToothBadge tooth={r.tooth} art={r.art} />
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <Txt lh={1.35}>{r.name}</Txt>
@@ -67,7 +75,7 @@ export function HistoryTab({ view, q, onQ, onChip, onOpenMedia }: { view: Histor
                       {r.price}
                     </Txt>
                   ) : null}
-                </View>
+                </Fresh>
               ))}
               {v.notes.map((n) => (
                 <View key={n.id} style={{ paddingVertical: 4, paddingStart: 12, borderStartWidth: 3, borderStartColor: "#E2E8F0", gap: 4 }}>
@@ -99,7 +107,7 @@ export function HistoryTab({ view, q, onQ, onChip, onOpenMedia }: { view: Histor
                   </View>
                 </View>
               ) : null}
-            </View>
+            </VisitDrop>
           ))}
         </View>
       ) : null}

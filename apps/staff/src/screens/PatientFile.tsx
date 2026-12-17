@@ -52,6 +52,7 @@ import {
 import { planSheetHtml, sendResult } from "~/logic/planSheet";
 import { alertsOf } from "~/logic/patients";
 import { t } from "~/logic/strings";
+import { AlertBeat, Cake, Wave } from "~/ui/file/FileMotion";
 import { HistoryTab } from "~/ui/file/HistoryTab";
 import { MoneyTab } from "~/ui/file/MoneyTab";
 import { NotebookCard, NotebookPage } from "~/ui/file/Notebook";
@@ -75,6 +76,8 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const file = usePatientFile(patientId);
   const canMoney = seesPatientMoney(role, permissions);
   const [tab, setTab] = useState<FileTab>("history");
+  /** The chart fills in tooth by tooth the first time the Teeth tab is opened, not every time. */
+  const [teethSeen, setTeethSeen] = useState(false);
   const [hq, setHq] = useState("");
   const [hk, setHk] = useState<HistChip>("all");
   const [sel, setSel] = useState<string | null>(null);
@@ -283,16 +286,8 @@ export function PatientFile({ patientId }: { patientId: string }) {
                 <Txt m size={20} weight="700" lh={1.2} style={{ flexShrink: 1 }}>
                   {name}
                 </Txt>
-                {isNew ? (
-                  <Txt size={20} accessibilityLabel={t("file.new", lang)}>
-                    👋
-                  </Txt>
-                ) : null}
-                {birthday ? (
-                  <Txt size={20} accessibilityLabel={t("file.birthday", lang)}>
-                    🎂
-                  </Txt>
-                ) : null}
+                {isNew ? <Wave label={t("file.new", lang)} /> : null}
+                {birthday ? <Cake label={t("file.birthday", lang)} /> : null}
               </View>
               {facts ? (
                 <Txt size={13} color="#64748B">
@@ -303,7 +298,13 @@ export function PatientFile({ patientId }: { patientId: string }) {
           </View>
           <View style={{ flexDirection: "row", gap: 4, padding: 4, borderRadius: 16, backgroundColor: "#FFFFFF", boxShadow: "0px 1px 2px rgba(15,23,42,0.04)" }}>
             {tabs.map((x) => (
-              <Press key={x.id} onPress={() => setTab(x.id)} accessibilityState={{ selected: shownTab === x.id }} style={{ flex: 1, height: 44, borderRadius: 12, backgroundColor: shownTab === x.id ? "#111318" : "transparent", alignItems: "center", justifyContent: "center" }}>
+              <Press
+                key={x.id}
+                onPress={() => {
+                  if (shownTab === "teeth" && x.id !== "teeth") setTeethSeen(true);
+                  setTab(x.id);
+                }}
+                accessibilityState={{ selected: shownTab === x.id }} style={{ flex: 1, height: 44, borderRadius: 12, backgroundColor: shownTab === x.id ? "#111318" : "transparent", alignItems: "center", justifyContent: "center" }}>
                 <Txt size={13} weight="600" color={shownTab === x.id ? "#FFFFFF" : "#475569"} numberOfLines={1}>
                   {x.label}
                 </Txt>
@@ -314,10 +315,7 @@ export function PatientFile({ patientId }: { patientId: string }) {
 
         <View style={{ paddingTop: 4, paddingHorizontal: 16, paddingBottom: 24 + insets.bottom, gap: 12 }}>
           {alerts.length ? (
-            <View accessibilityRole="alert" style={{ flexDirection: "row", gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 16, backgroundColor: "#FEF2F2", borderWidth: 1, borderColor: "#FECACA" }}>
-              <View style={{ marginTop: 1 }}>
-                <Icon name="alert" size={22} color="#991B1B" width={2.2} />
-              </View>
+            <AlertBeat icon={<Icon name="alert" size={22} color="#991B1B" width={2.2} />} style={{ flexDirection: "row", gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 16, backgroundColor: "#FEF2F2", borderWidth: 1, borderColor: "#FECACA" }}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Txt size={13} weight="600" color="#991B1B">
                   {t("file.alert", lang)}
@@ -328,7 +326,7 @@ export function PatientFile({ patientId }: { patientId: string }) {
                   </Txt>
                 ))}
               </View>
-            </View>
+            </AlertBeat>
           ) : null}
 
           {chips.length ? (
@@ -346,9 +344,10 @@ export function PatientFile({ patientId }: { patientId: string }) {
           <NotebookCard view={notebook} onOpen={() => setNb(true)} />
 
           {shownTab === "history" ? (
-            <HistoryTab view={historyView({ notes, appts: file.appts, media, today, q: hq, chip: hk, numbering: file.numbering, lang, showMoney: canMoney })} q={hq} onQ={setHq} onChip={setHk} onOpenMedia={openMedia} />
+            <HistoryTab view={historyView({ notes, appts: file.appts, media, today, q: hq, chip: hk, numbering: file.numbering, lang, showMoney: canMoney })} q={hq} onQ={setHq} onChip={setHk} onOpenMedia={openMedia} known={notes.map((n) => n.id)} />
           ) : shownTab === "teeth" ? (
             <TeethTab
+              fillIn={!teethSeen}
               chart={chartView(marks, sel, file.numbering, lang)}
               sel={selView(sel, marks, file.numbering, lang)}
               view={clinicalView({ notes, appts: file.appts, marks, sel, q: tq, chip: tk, insurer, numbering: file.numbering, lang, showMoney: canMoney, today })}

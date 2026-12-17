@@ -42,8 +42,11 @@ export const EASE = Easing.inOut(Easing.ease);
  * (0 = the first keyframe, 1 = the last), so a still drawing is the prototype's still drawing.
  */
 export function useRun(ms: number, on: boolean, opts: { delay?: number; once?: boolean; rest?: number; js?: boolean; ease?: (t: number) => number } = {}): Animated.Value {
-  const { delay = 0, once = false, rest = 0, js = false, ease = Easing.linear } = opts;
+  const { delay = 0, once = false, rest = 0, js = false } = opts;
   const [v] = useState(() => new Animated.Value(on ? 0 : rest));
+  // The curve a thing moves on never changes; held from the first draw, so a caller that writes its
+  // curve in place (a new function every draw) cannot restart the movement by being drawn again.
+  const [ease] = useState(() => opts.ease ?? Easing.linear);
   useEffect(() => {
     if (!on) {
       v.setValue(rest);

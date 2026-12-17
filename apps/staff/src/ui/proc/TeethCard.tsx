@@ -7,6 +7,7 @@ import { t } from "~/logic/strings";
 
 import { MouthChart } from "../MouthChart";
 import { Press } from "../Press";
+import { useMoves } from "../Motion";
 import { Txt } from "../Txt";
 
 export const procCard = { backgroundColor: "#FFFFFF", borderRadius: 20, boxShadow: "0px 8px 24px rgba(17,19,24,0.06)" } as const;
@@ -20,6 +21,7 @@ const LEGEND = [
 /** `onTap`: a bridge picks its span (first tooth, then last) instead of single teeth. */
 export function TeethCard({ view, state, set, onTap }: { view: ProcView; state: ProcState; set: (next: ProcState) => void; onTap?: (fdi: string) => void }) {
   const { lang } = useSession();
+  const moving = useMoves();
   return (
     <View style={[procCard, { paddingTop: 20, paddingHorizontal: 12, paddingBottom: 16, gap: 12 }]}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 4 }}>
@@ -91,6 +93,7 @@ export function TeethCard({ view, state, set, onTap }: { view: ProcView; state: 
             <View style={[{ width: 14, height: 8, borderRadius: 3 }, look]} />
             <Txt size={13} color="#64748B">
               {t(key, lang)}
+              {key === "proc.legendOngoing" && moving ? (lang === "ar" ? " · بيتحرك" : " · moves") : ""}
             </Txt>
           </View>
         ))}

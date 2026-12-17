@@ -11,6 +11,7 @@ import { t } from "~/logic/strings";
 import { shadow } from "~/theme";
 
 import { Icon } from "./Icon";
+import { Ring } from "./Motion";
 import { Press } from "./Press";
 import { Spinner } from "./Spinner";
 import { Txt } from "./Txt";
@@ -24,7 +25,14 @@ export function ClockCard() {
   return (
     <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 20, paddingHorizontal: 16, gap: 16, borderWidth: card.warn ? 2 : 1, borderColor: card.warn ? "#FDE68A" : "transparent" }, shadow.hairline]}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: card.dot }} />
+        {/* mePulse: clocked in, the green dot breathes a soft ring. */}
+        {isIn ? (
+          <Ring color="#16A34A" reach={8} ms={1800}>
+            <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: card.dot }} />
+          </Ring>
+        ) : (
+          <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: card.dot }} />
+        )}
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Txt m size={18} weight="700">
             {card.title}
