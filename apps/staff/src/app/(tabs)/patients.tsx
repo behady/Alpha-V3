@@ -80,7 +80,9 @@ export default function Patients() {
   const top = insets.top + 24;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: "#F5F6F8" }} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled">
+    <View style={{ flex: 1, backgroundColor: "#F5F6F8" }}>
+      {/* The header sits ABOVE the scrolling list, not pinned inside it: on Android a button in a pinned
+          (sticky) header stops answering taps once the list has scrolled (react-native issue 51290). */}
       <View
         style={[
           { backgroundColor: "rgba(245,246,248,0.9)", paddingTop: top, paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
@@ -113,6 +115,7 @@ export default function Patients() {
         </View>
       </View>
 
+      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
       <View style={{ paddingTop: 4, paddingHorizontal: 16, paddingBottom: 32, gap: 16 }}>
         {typed ? (
           loading && !hits.length ? (
@@ -146,6 +149,7 @@ export default function Patients() {
           </>
         )}
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }

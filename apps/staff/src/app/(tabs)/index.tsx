@@ -150,7 +150,8 @@ export default function Today() {
 
   return (
     <View style={{ flex: 1, backgroundColor: "#F5F6F8" }}>
-    <ScrollView style={{ flex: 1, backgroundColor: "#F5F6F8" }} stickyHeaderIndices={[0]}>
+      {/* The header sits ABOVE the scrolling list, not pinned inside it: on Android a button in a pinned
+          (sticky) header stops answering taps once the list has scrolled (react-native issue 51290). */}
       <View
         style={[
           { backgroundColor: "rgba(245,246,248,0.86)", paddingTop: top, paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
@@ -187,6 +188,7 @@ export default function Today() {
         </View>
       </View>
 
+    <ScrollView style={{ flex: 1 }}>
       {/* 15 at the bottom, not 16: the prototype's bottom bar overlaps its list by its 1 px top line. */}
       <View style={{ padding: 16, paddingBottom: 15, gap: 12 }}>
         <DueCard due={due} me={viewer} today={today} onOpen={setDueNote} />

@@ -331,7 +331,8 @@ export function PatientFile({ patientId }: { patientId: string }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: "#F5F6F8" }}>
-      <ScrollView style={{ flex: 1 }} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled">
+        {/* The header sits ABOVE the scrolling list, not pinned inside it: on Android a button in a pinned
+            (sticky) header stops answering taps once the list has scrolled (react-native issue 51290). */}
         <View style={[{ backgroundColor: "rgba(245,246,248,0.9)", paddingTop: top, paddingHorizontal: 16, paddingBottom: 12, gap: 12 }, Platform.OS === "web" ? ({ backdropFilter: "blur(16px)" } as object) : null]}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             {backButton}
@@ -368,6 +369,7 @@ export function PatientFile({ patientId }: { patientId: string }) {
           </ScrollView>
         </View>
 
+      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
         <View style={{ paddingTop: 4, paddingHorizontal: 16, paddingBottom: 24 + insets.bottom, gap: 12 }}>
           {alerts.length && !switches.hideAlert ? (
             <Press onPress={() => setMedical(true)} accessibilityLabel={`${t("file.alert", lang)} · ${alerts.join(" · ")}`}>
