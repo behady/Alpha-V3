@@ -1,6 +1,7 @@
 // The Patients tab's rules: what a patient row says, who is found, and whose patients are "mine".
 import assert from "node:assert/strict";
-import { alertsOf, avatarOf, foundTitle, myGroups, patientFromDoc, patientRowView, phoneShown, searchBook, shownHits } from "../../apps/staff/src/logic/patients";
+import { alertsOf, avatarOf, medicalForm, medicalPatch, foundTitle, myGroups, patientFromDoc, patientRowView, phoneShown, searchBook, shownHits } from "../../apps/staff/src/logic/patients";
+import { readSwitches } from "../../apps/staff/src/logic/switches";
 
 // A patient document, as the website saves it.
 const mona = patientFromDoc("p1", { name: "Mona Adel", phone: "+201002457781", allergies: "Penicillin", medicalHistory: "Diabetes, Blood thinner — Warfarin" }, "en");
@@ -8,6 +9,29 @@ assert.deepEqual(mona, { id: "p1", name: "Mona Adel", phone: "+201002457781", al
 assert.deepEqual(alertsOf({ medicalHistory: "None (Healthy)" }, "en"), [], "healthy is not an alert");
 assert.deepEqual(alertsOf({ allergies: "  " }, "en"), []);
 assert.deepEqual(alertsOf({ allergies: "بنسلين" }, "ar"), ["حساسية: بنسلين"]);
+
+// ── Editing the medical alert (the website's own two boxes, and its byline) ──
+assert.deepEqual(medicalForm({ allergies: " Penicillin ", medicalHistory: "None (Healthy)" }), { allergies: "Penicillin", history: "" });
+assert.deepEqual(medicalForm({ medicalHistory: "Diabetes, Asthma" }), { allergies: "", history: "Diabetes, Asthma" });
+assert.deepEqual(medicalForm(null), { allergies: "", history: "" });
+const at = "2026-12-17T09:00:00.000Z";
+assert.deepEqual(medicalPatch({ allergies: "Penicillin", medicalHistory: "Diabetes" }, { allergies: " Penicillin, latex ", history: "Diabetes" }, "Dr Ali", at), {
+  allergies: "Penicillin, latex", medicalHistory: "Diabetes", medicalNotesBy: "Dr Ali", medicalNotesAt: at,
+});
+// Nothing changed: nothing is written, so nobody is named as the author of words they did not write.
+assert.equal(medicalPatch({ allergies: "Penicillin", medicalHistory: "Diabetes" }, { allergies: "Penicillin ", history: " Diabetes" }, "Dr Ali", at), null);
+// Clearing both boxes is a real change; "healthy" is never written by the phone (nobody said so).
+assert.deepEqual(medicalPatch({ allergies: "Penicillin" }, { allergies: "", history: "" }, "Dr Ali", at), { allergies: "", medicalHistory: "", medicalNotesBy: "Dr Ali", medicalNotesAt: at });
+assert.equal(medicalPatch({ medicalHistory: "None (Healthy)" }, { allergies: "", history: "" }, "Dr Ali", at), null);
+assert.equal(medicalPatch({}, { allergies: "x".repeat(900), history: "" }, "Dr Ali", at)!.allergies.length, 500);
+
+// ── The person's own switches (users/{uid}.appSwitches) ──────────────────────
+assert.deepEqual(readSwitches(undefined, "Dentist"), { hideAlert: false, allBookings: false });
+assert.deepEqual(readSwitches(undefined, "Owner"), { hideAlert: false, allBookings: true });
+assert.deepEqual(readSwitches({}, "Admin"), { hideAlert: false, allBookings: true });
+assert.deepEqual(readSwitches({ hideAlert: true, allBookings: true }, "Dentist"), { hideAlert: true, allBookings: true });
+assert.deepEqual(readSwitches({ allBookings: false }, "Owner"), { hideAlert: false, allBookings: false });
+assert.deepEqual(readSwitches({ hideAlert: "yes", allBookings: 1 }, "Dentist"), { hideAlert: false, allBookings: false }, "only a real yes or no counts");
 assert.equal(patientFromDoc("p9", { mobile: "01095550000" }, "en").name, "", "a file with no name keeps an empty name, never 'undefined'");
 assert.equal(patientFromDoc("p9", { mobile: "01095550000" }, "en").phone, "01095550000", "any of the website's phone fields");
 

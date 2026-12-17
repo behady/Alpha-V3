@@ -31,5 +31,13 @@ assert.equal(say(404, { reason: "notFound" }), "Not saved · this is no longer t
 assert.equal(say(401, {}), "Not saved · sign in again");
 // A reason the app has no sentence for still says it was not saved.
 assert.equal(say(400, { reason: "somethingNew" }), "Not saved · try again");
+// A refusal always says why: the branch gate's own sentence, else the website's own words.
+assert.equal(say(400, { ok: false, code: "branch_required", error: "Pick a branch" }), "Not saved · this clinic has branches and none was chosen");
+assert.equal(say(400, { ok: false, code: "branch_required" }, "ar"), "لم يُحفظ · العيادة فيها فروع ومفيش فرع متحدد");
+assert.equal(say(400, { ok: false, code: "BAD_BODY", error: "units must be a whole number of 1 or more" }), "Not saved · units must be a whole number of 1 or more");
+assert.equal(say(400, { ok: false, code: "BAD_BODY", error: "  " }), "Not saved · try again");
+assert.equal(say(400, { ok: false, error: "x".repeat(300) }).length, "Not saved · ".length + 140);
+// A crash on the website never shows its own words.
+assert.equal(say(500, { error: "TypeError: boom" }), "Not saved · try again");
 assert.equal(saveErrorText({ ok: true, data: {} }, "en"), "");
 console.log("staff app api: ok");

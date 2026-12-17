@@ -2,7 +2,7 @@
 // stage each booking is at, and a day that rolls over at midnight. The stages and their words are
 // the approved prototype's (design/prototype/Main.dc.html).
 import assert from "node:assert/strict";
-import { dayCacheKey, dayKeys, dayStatus, dayView, heroLabel, mainAction, movedFrom, staleDayKeys, stageLabel, stageOf } from "../../apps/staff/src/logic/today";
+import { dentistOf, dayCacheKey, dayKeys, dayStatus, dayView, heroLabel, mainAction, movedFrom, staleDayKeys, stageLabel, stageOf } from "../../apps/staff/src/logic/today";
 
 type Row = Record<string, unknown>;
 const me = { staffId: "s1", name: "Dr Mona", commissionPct: 0 };
@@ -52,6 +52,20 @@ assert.equal(v.hero?.id, "chair");
 // The rest in time order, finished ones in their place, an unreadable time last.
 assert.deepEqual(ids(v.items), ["early", "out", "gone", "in", "late", "byName", "junk"]);
 
+// "Every dentist's bookings" on: the others' join the list in time order, named, but the day's
+// count and the big card stay my own.
+const everyone = dayView(day, me, true, null, true);
+assert.deepEqual([everyone.total, everyone.done, everyone.hero?.id], [7, 2, "chair"]);
+assert.deepEqual(ids(everyone.items), ["other", "early", "out", "gone", "in", "late", "byName", "junk"]);
+assert.deepEqual(everyone.theirs, ["other"]);
+assert.deepEqual(v.theirs, []);
+// Nothing of mine, only a colleague's: no big card for somebody else's patient.
+const onlyTheirs = dayView([{ id: "o1", doctorId: "s2", doctor: "Dr Sara", time: "09:00 AM", status: "Checked In" }, { id: "o2", doctorId: "s2", time: "10:00 AM", status: "Cancelled" }], me, true, null, true);
+assert.deepEqual([onlyTheirs.hero, ids(onlyTheirs.items), onlyTheirs.theirs, onlyTheirs.total], [null, ["o1"], ["o1"], 0]);
+assert.equal(dentistOf({ doctor: " Dr Sara " }), "Dr Sara");
+assert.equal(dentistOf({ doctorName: "Dr Omar" }), "Dr Omar");
+assert.equal(dentistOf({}), "");
+
 // Nobody in the chair: the patient in the waiting room outranks an earlier booking not here yet.
 assert.equal(dayView([a("in", "02:00 PM", "Checked In"), a("b", "09:00 AM", "Scheduled")], me, true).hero?.id, "in");
 // Two waiting: the earlier booking first.
@@ -67,9 +81,9 @@ assert.deepEqual([fin.total, fin.done], [2, 2]);
 const tom = dayView([a("t2", "11:00 AM", "Scheduled"), a("t1", "09:00 AM", "Scheduled")], me, false);
 assert.equal(tom.hero, null);
 assert.deepEqual(ids(tom.items), ["t1", "t2"]);
-assert.deepEqual(dayView([], me, true), { total: 0, done: 0, hero: null, items: [] });
+assert.deepEqual(dayView([], me, true), { total: 0, done: 0, hero: null, items: [], theirs: [] });
 // Another dentist's day never leaks in.
-assert.deepEqual(dayView([{ id: "o", doctorId: "s2", time: "09:00 AM", status: "In Chair" }], me, true), { total: 0, done: 0, hero: null, items: [] });
+assert.deepEqual(dayView([{ id: "o", doctorId: "s2", time: "09:00 AM", status: "In Chair" }], me, true), { total: 0, done: 0, hero: null, items: [], theirs: [] });
 
 // --- words ----------------------------------------------------------------------------------
 assert.equal(heroLabel("booked", null, "en"), "Not arrived yet");

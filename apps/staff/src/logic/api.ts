@@ -33,6 +33,7 @@ export function readApiAnswer<T>(status: number, body: unknown): ApiResult<T> {
 const SENTENCE: Record<string, StringKey> = {
   wrongStage: "save.wrongStage",
   branch_forbidden: "save.branch",
+  branch_required: "save.branchNeeded",
   no_permission: "save.noPermission",
   notYours: "save.notYours",
   locked: "save.locked",
@@ -44,5 +45,9 @@ const SENTENCE: Record<string, StringKey> = {
 export function saveErrorText(result: ApiResult<unknown>, lang: Lang): string {
   if (result.ok) return "";
   if (result.kind === "offline") return t("save.offline", lang);
-  return t(SENTENCE[result.reason] ?? "save.failed", lang);
+  const known = SENTENCE[result.reason];
+  if (known) return t(known, lang);
+  // A refusal the app has no sentence for: the website's own words, so the reason is never hidden.
+  const said = result.kind === "refused" && typeof result.data.error === "string" ? result.data.error.trim().slice(0, 140) : "";
+  return said ? `${t("save.notSaved", lang)} · ${said}` : t("save.failed", lang);
 }

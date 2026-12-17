@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
-import { assertBranchAllowed } from "@/lib/server/branchAccess";
+import { assertBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
 import { logActivityServer } from "@/lib/server/systemLog";
 import { reportServerError } from "@/lib/server/reportError";
 import { BRIDGE_KINDS, branchCodeFor, statusFor, type LabCase, type LabCaseStatus } from "@/lib/labCases";
@@ -186,7 +186,16 @@ export async function POST(request: Request) {
         if (typeof raw.status !== "string") return badBody("status is required");
         if (body.date !== undefined && !isYmd(body.date)) return badBody("date must be yyyy-mm-dd");
 
-        const branch = await assertBranchAllowed({ clinicId, uid: authz.uid, role: authz.role, branchId: body.branchId });
+        // An order to the desk from the chair (the phone) names no branch: it takes the patient's
+        // own, else the clinic's first. What the desk itself sends or drafts must still name one.
+        const toDesk = raw.status === "requested";
+        const branch = await assertBranchAllowed({
+          clinicId,
+          uid: authz.uid,
+          role: authz.role,
+          branchId: body.branchId,
+          ...(toDesk ? { fallback: (branches) => automaticBranch(clinicId, branches, { patientId: typeof raw.patientId === "string" ? raw.patientId : null }) } : {}),
+        });
         if (!branch.ok) return branch.response;
         const index = branch.branch ? branch.branches.indexOf(branch.branch) : 0;
 

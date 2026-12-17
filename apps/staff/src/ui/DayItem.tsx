@@ -15,7 +15,7 @@ import { Icon } from "./Icon";
 import { NoteBox } from "./NoteBox";
 import { Press } from "./Press";
 import { Tags } from "./Tags";
-import { CardButtons } from "./ProfileButton";
+import { CardButtons, ProfileButton } from "./ProfileButton";
 import { TreatBox } from "./TreatBox";
 import { Txt } from "./Txt";
 
@@ -27,6 +27,7 @@ export function DayItem({
   isToday,
   onWrite,
   onEditLine,
+  dentist = "",
 }: {
   row: Row;
   stage: Stage;
@@ -36,6 +37,8 @@ export function DayItem({
   isToday: boolean;
   onWrite?: () => void;
   onEditLine?: (line: { id: string; text: string }) => void;
+  /** Another dentist's booking: their name is shown, and the visit is looked at, not worked on. */
+  dentist?: string;
 }) {
   const { lang } = useSession();
   const [open, setOpen] = useState(false);
@@ -60,6 +63,13 @@ export function DayItem({
             {String(row.patientName || "")}
           </Txt>
           {row.treatment ? <Txt color="#475569">{String(row.treatment)}</Txt> : null}
+          {dentist ? (
+            <View style={{ alignSelf: "flex-start", height: 24, paddingHorizontal: 8, borderRadius: 8, backgroundColor: "#F1F5F9", justifyContent: "center", maxWidth: "100%" }}>
+              <Txt size={12} weight="600" color="#475569" numberOfLines={1}>
+                {dentist}
+              </Txt>
+            </View>
+          ) : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: look.dot }} />
             <Txt size={13} color="#64748B">
@@ -72,9 +82,10 @@ export function DayItem({
         </View>
       </Press>
       <Tags tags={tags} />
-      {open ? <NoteBox row={row} now={now} look={{ bg: "#F5F6F8", label: "#64748B", ink: "#0F172A", sub: "#64748B", pen: "#FFFFFF" }} onWrite={onWrite} onEditLine={onEditLine} /> : null}
-      {open ? <TreatBox patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} isToday={isToday} /> : null}
-      {open ? <CardButtons patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} /> : null}
+      {open ? <NoteBox row={row} now={now} look={{ bg: "#F5F6F8", label: "#64748B", ink: "#0F172A", sub: "#64748B", pen: "#FFFFFF" }} onWrite={dentist ? undefined : onWrite} onEditLine={dentist ? undefined : onEditLine} /> : null}
+      {open && !dentist ? <TreatBox patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} isToday={isToday} /> : null}
+      {open && dentist ? <ProfileButton patientId={String(row.patientId || "")} /> : null}
+      {open && !dentist ? <CardButtons patientId={String(row.patientId || "")} patientName={String(row.patientName || "")} apptId={String(row.id || "")} time={time12(row.time, lang)} /> : null}
     </View>
   );
 }

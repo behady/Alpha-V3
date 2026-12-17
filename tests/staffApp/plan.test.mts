@@ -16,6 +16,9 @@ import {
   sentFields,
   sheetOf,
   chooseFields,
+  defaultVisits,
+  stepVisits,
+  visitsFor,
   jobRequest,
   lastOptionId,
   lineFromForm,
@@ -175,6 +178,7 @@ assert.deepEqual(startJob(input, "pl-run", "ln-fill"), {
   charges: true,
   step: { op: "create", lineId: "ln-fill", status: "Ongoing" },
   ref: { planId: "pl-run", optionId: "opt-run", lineId: "ln-fill", visit: 1 },
+  note: "",
 });
 // A later visit carries on from the visit before it, at no charge.
 const carry = startJob(input, "pl-run", "ln-rct");
@@ -191,6 +195,18 @@ assert.deepEqual(jobRequest(carry, at), {
   action: "continue", clinicId: "c-1", noteId: "n-rct1", plan: { planId: "pl-run", optionId: "opt-run", lineId: "ln-rct", visit: 2 }, requestKey: "pv_pl-run_ln-rct_2",
 });
 assert.equal(jobRequest(startJob(input, "pl-run", "nope"), at), null);
+// The note written on the plan's treatment opens as the new procedure's note.
+{
+  const noted = { ...runOpt, lines: runOpt.lines.map((l) => (l.id === "ln-fill" ? { ...l, note: "Deep — warn about sensitivity" } : l)) };
+  const withNote = { ...input, plans: input.plans.map((d) => (d.id === "pl-run" ? doc("pl-run", plan({ title: "Lower left", planStatus: "active", chosenOptionId: "opt-run", options: [noted] }), 100) : d)) };
+  const job = startJob(withNote, "pl-run", "ln-fill");
+  assert.equal(job.note, "Deep — warn about sensitivity");
+  assert.equal(jobRequest(job, at)!.note, "Deep — warn about sensitivity");
+  assert.equal("note" in jobRequest(startJob(input, "pl-run", "ln-fill"), at)!, false);
+  // The option's sheet shows it once, under the treatment's first visit.
+  const notes = optionSheet(withNote, "pl-run", "opt-run")!.visits.flatMap((v) => v.steps.map((x) => x.note)).filter(Boolean);
+  assert.deepEqual(notes, ["Deep — warn about sensitivity"]);
+}
 // Booked for today: the new note lands on that visit.
 const today = startJob({ ...input, appts: [{ id: "a-today", date: TODAY, status: "Checked In", planItems: [{ planId: "pl-run", optionId: "opt-run", lineId: "ln-fill", visit: 1, serviceName: "Composite filling", teeth: [37], minutes: 30 }] }] }, "pl-run", "ln-fill");
 assert.deepEqual(today.step, { op: "create", lineId: "ln-fill", status: "Ongoing", appointmentId: "a-today" });
@@ -206,6 +222,25 @@ assert.deepEqual(
   [made.serviceId, made.serviceName, made.teeth, made.pricingMode, made.unitPrice, made.discount, made.visits, made.waitDays, made.minutes, made.payerId],
   ["sv-rct", "Root canal", [47, 46], "per_tooth", 2400, { value: 10, mode: "pct" }, 3, 7, 60, ""],
 );
+// The dentist's own number of visits and a note travel with the treatment; with neither it is as before.
+const mine = lineFromForm({ service: svc, teeth: ["46"], price: 2400, discount: 300, dmode: "egp", payerId: "private", visits: 2, note: "  Calcified canals — book long visits " });
+assert.deepEqual([mine.visits, mine.note, mine.discount], [2, "Calcified canals — book long visits", { value: 300, mode: "amount" }]);
+assert.equal("note" in made, false);
+assert.equal(lineFromForm({ service: svc, teeth: ["46"], price: 2400, discount: 0, dmode: "egp", payerId: "private", visits: 0 }).visits, 3, "0 visits is not a number of visits: the price list's own");
+assert.equal(lineFromForm({ service: svc, teeth: ["46"], price: 2400, discount: 0, dmode: "egp", payerId: "private", visits: 99 }).visits, 20);
+assert.equal(defaultVisits(svc, 2), 3);
+assert.equal(defaultVisits({ ...svc, visits: undefined }, 1), 1);
+// A one-visit treatment on several teeth is one tooth a visit until the dentist says otherwise; it
+// splits evenly, so four fillings are 1, 2 or 4 visits — never 3.
+const fill: Svc = { id: "sv-fill", name: "Composite filling", nameAr: "", price: 900, prices: null, mode: "per_tooth", visits: 1, waitDays: 0, durationMinutes: 30 };
+const four = ["14", "15", "16", "17"];
+assert.equal(defaultVisits(fill, 4), 4);
+assert.deepEqual([1, 2, 3, 4, 9].map((w) => visitsFor(fill, 4, w)), [{ visits: 1, perVisit: 4 }, { visits: 2, perVisit: 2 }, { visits: 2, perVisit: 2 }, { visits: 4, perVisit: 1 }, { visits: 4, perVisit: 1 }]);
+assert.deepEqual([stepVisits(fill, 4, null, -1), stepVisits(fill, 4, 2, -1), stepVisits(fill, 4, 1, -1), stepVisits(fill, 4, 2, 1), stepVisits(fill, 4, 4, 1)], [2, 1, 1, 4, 4]);
+assert.deepEqual([stepVisits(svc, 1, null, 1), stepVisits(svc, 1, null, -1), stepVisits(svc, 1, 1, -1), stepVisits(svc, 1, 20, 1)], [4, 2, 1, 20]);
+const halves = lineFromForm({ service: fill, teeth: four, price: 900, discount: 0, dmode: "egp", payerId: "private", visits: 2 });
+assert.deepEqual([halves.visits, halves.perVisit], [2, 2]);
+assert.deepEqual([made.visits, made.perVisit], [3, 1]);
 const added = addLineFields(input, "pl-compare", "opt-a", made);
 assert.ok(added.fields);
 assert.equal(hasUndefined(added.fields), false);

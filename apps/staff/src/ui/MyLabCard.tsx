@@ -13,7 +13,7 @@ import { shadow } from "~/theme";
 
 import { Icon } from "./Icon";
 import { Press } from "./Press";
-import { Txt } from "./Txt";
+import { Txt, alignFor } from "./Txt";
 
 const GROUPS: Array<["open" | LabStage, string, string]> = [
   ["open", "Open", "المفتوحة"],
@@ -82,7 +82,7 @@ export function MyLabCard() {
               {l.sub}
             </Txt>
           </View>
-          <Txt size={13} weight="700" color={l.ink} style={{ maxWidth: 120, textAlign: "right" }}>
+          <Txt size={13} weight="700" color={l.ink} style={{ maxWidth: 120, textAlign: alignFor(lang, "end") }}>
             {l.status}
           </Txt>
         </Press>

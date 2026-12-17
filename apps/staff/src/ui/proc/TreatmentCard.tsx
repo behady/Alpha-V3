@@ -16,7 +16,7 @@ const noOutline = Platform.OS === "web" ? ({ outlineStyle: "none" } as object) :
 const digits = (v: string, dot: boolean) => (dot ? v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") : v.replace(/[^0-9]/g, ""));
 const field = { height: 56, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", justifyContent: "center", gap: 2 } as const;
 
-/** `option`: a step of a plan option — private price only, no discount (those are given on the website). */
+/** `option`: a step of a plan option — the patient's own (private) price, with the dentist's discount; no insurer. */
 export function TreatmentCard({ view, state, set, catalog, planOnly, option }: { view: ProcView; state: ProcState; set: (next: ProcState) => void; catalog: Catalog; planOnly: boolean; option?: boolean }) {
   const { lang } = useSession();
   const ar = lang === "ar";
@@ -61,7 +61,7 @@ export function TreatmentCard({ view, state, set, catalog, planOnly, option }: {
               {t("proc.planOnly", lang)}
             </Txt>
           ) : null}
-          {view.showMoney && !option ? (
+          {view.showMoney ? (
             <>
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <View style={[field, { flex: 1, minWidth: 0 }]}>

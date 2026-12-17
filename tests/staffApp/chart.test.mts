@@ -64,6 +64,10 @@ assert.deepEqual(c.groups.map((g) => [g.title, g.sub, g.rows.length]), [
 assert.deepEqual([c.groups[1].warn, c.groups[0].warn, c.groups[0].ring, c.groups[2].dot], [true, false, "dashed", "#111318"]);
 const rctRow = c.groups[2].rows[0];
 assert.deepEqual([rctRow.tooth, rctRow.name, rctRow.pill.label, rctRow.pill.bg, rctRow.ins?.name, rctRow.ins?.mono, rctRow.price], ["UR6", "Root canal", "Ongoing", "#DBEAFE", "AXA", "AX", "2,400 EGP"]);
+// A row carries what was written on the treatment, and how it opens.
+assert.deepEqual([rctRow.tap, rctRow.text], ["edit", notes.find((n) => n.id === rctRow.id)!.text]);
+assert.equal(c.groups[1].rows[0].tap, "do");
+assert.equal(clinicalView({ ...base, canWrite: false }).groups[2].rows[0].tap, "");
 assert.deepEqual(c.chips.map((x) => x.label), ["All 8", "Ongoing 1", "Planned 2", "Done 5"]);
 assert.deepEqual(c.insChips, [{ name: "AXA", label: "AXA 1", mono: "AX", bg: "#1D4ED8", on: false }]);
 assert.equal(c.empty, "");

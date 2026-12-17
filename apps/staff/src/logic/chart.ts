@@ -6,7 +6,7 @@
 import { matchesTokenizedSubstring } from "@/lib/flexibleSearch";
 import { toothLabel, type ToothNumbering } from "@/lib/toothNumbering";
 
-import { artOf, dayTitle, money, palmerCode, shownTooth, toothAsked, type FileNote, type FilterChip, type Stage3 } from "./file";
+import { artOf, dayTitle, money, noteTap, palmerCode, shownTooth, toothAsked, type FileNote, type FilterChip, type NoteTap, type Stage3 } from "./file";
 import { dayShort, time12, type Lang } from "./format";
 import { flipOf, kindOf, shapeOf, toothLayers, type Layer, type ToothRec } from "./toothArt";
 
@@ -111,6 +111,9 @@ export type ClinRow = {
   pill: { label: string; bg: string; ink: string };
   ins: { name: string; mono: string; bg: string } | null;
   price: string;
+  /** What was written on the treatment; "" when nothing was. */
+  text: string;
+  tap: NoteTap;
 };
 export type ClinGroup = { key: string; title: string; sub: string; warn: boolean; dot: string; ring: "none" | "dashed"; rows: ClinRow[] };
 export type InsChip = { name: string; label: string; mono: string; bg: string; on: boolean };
@@ -125,7 +128,7 @@ const INSURER_INK: Record<string, string> = { GASCO: "#0E7490", AXA: "#1D4ED8", 
 const insOf = (payer: string) => (payer ? { name: payer, mono: [...payer].slice(0, 2).join("").toUpperCase(), bg: INSURER_INK[payer] || "#475569" } : null);
 const OVER = new Set(["Completed", "Checking Out", "Cancelled", "No Show", "Rescheduled"]);
 
-export type ClinicalInput = { notes: FileNote[]; appts: Row[]; marks: Marks; sel: string | null; q: string; chip: ClinChip; insurer: string | null; numbering: ToothNumbering; lang: Lang; showMoney: boolean; today: string };
+export type ClinicalInput = { notes: FileNote[]; appts: Row[]; marks: Marks; sel: string | null; q: string; chip: ClinChip; insurer: string | null; numbering: ToothNumbering; lang: Lang; showMoney: boolean; today: string; canWrite?: boolean };
 
 export function clinicalView(input: ClinicalInput): ClinicalView {
   const { notes, appts, marks, sel, chip, insurer, numbering, lang, showMoney, today } = input;
@@ -167,7 +170,7 @@ export function clinicalView(input: ClinicalInput): ClinicalView {
       groups.set(key, g);
     }
     const pill = PILL[n.stage];
-    g.rows.push({ id: n.id, tooth: shownTooth(n, numbering, lang), art: artOf(n), name: n.name, pill: { label: pill[lang], bg: pill.bg, ink: pill.ink }, ins: insOf(n.payer), price: money(n.cost, showMoney, lang) });
+    g.rows.push({ id: n.id, tooth: shownTooth(n, numbering, lang), art: artOf(n), name: n.name, pill: { label: pill[lang], bg: pill.bg, ink: pill.ink }, ins: insOf(n.payer), price: money(n.cost, showMoney, lang), text: n.text, tap: noteTap(n, input.canWrite !== false) });
   }
   const list = [...groups.values()].sort((a, b) => (a.order < b.order ? -1 : 1));
   for (const g of list) if (g.key[0] === "d") g.sub = ar ? `${g.rows.length} ملاحظة` : `${g.rows.length} ${g.rows.length === 1 ? "note" : "notes"}`;

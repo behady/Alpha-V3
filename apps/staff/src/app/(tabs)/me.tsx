@@ -3,6 +3,7 @@
  * the settings card (phone alerts, language, clinic, sign out).
  */
 import type { CallReminder, NoteViewer } from "@/lib/callReminders";
+import { holdsPermission } from "@/lib/permissions";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
@@ -18,6 +19,7 @@ import { initialsOf } from "~/logic/card";
 import { motionView } from "~/logic/motion";
 import { alertsBlockedLine, type PushPermission } from "~/logic/push";
 import { roleLabel, t } from "~/logic/strings";
+import type { Switches } from "~/logic/switches";
 import { ClockCard } from "~/ui/ClockCard";
 import { DueNoteSheet } from "~/ui/DueNoteSheet";
 import { MyLabCard } from "~/ui/MyLabCard";
@@ -31,7 +33,9 @@ import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
 export default function Me() {
-  const { session, lang, access, mutes, setMutes, setLanguage, motion, chooseClinic, signOut } = useSession();
+  const { session, lang, access, permissions, mutes, setMutes, setLanguage, motion, switches, setSwitch, chooseClinic, signOut } = useSession();
+  /** A switch as just tapped, until the saved one catches up. */
+  const [flipped, setFlipped] = useState<Partial<Switches>>({});
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<"alerts" | "lang" | "clinic" | "out" | null>(null);
@@ -102,6 +106,21 @@ export default function Me() {
     </Press>
   );
 
+  const shown: Switches = { ...switches, ...flipped };
+  const flipSwitch = (name: keyof Switches) => {
+    const next = !shown[name];
+    setFlipped((f) => ({ ...f, [name]: next }));
+    void setSwitch(name, next).then((ok) => {
+      // Saved: the saved one stands. Not saved: back to what it was, and say so.
+      setFlipped((f) => {
+        const rest = { ...f };
+        delete rest[name];
+        return rest;
+      });
+      if (!ok) notSaved();
+    });
+  };
+
   const row = (label: string, value: string, onPress: (() => void) | null, first: boolean, danger = false) => (
     <Press
       onPress={onPress ?? (() => {})}
@@ -148,6 +167,8 @@ export default function Me() {
             {row(ar ? "تنبيهات الموبايل" : "Phone alerts", alertSummary(muted, lang), () => setSheet("alerts"), true)}
             {row(ar ? "اللغة" : "Language", ar ? "العربية" : "English", () => setSheet("lang"), false)}
             {row(ar ? "حركة الرسومات" : "Chart animations", motionView(motion, lang, "").countLine, () => router.push("/animations"), false)}
+            {holdsPermission(role, permissions, "access.appointments") ? row(ar ? "حجوزات كل الدكاترة" : "Every dentist's bookings", shown.allBookings ? (ar ? "ظاهرة" : "Shown") : ar ? "حجوزاتي بس" : "Mine only", () => flipSwitch("allBookings"), false) : null}
+            {row(ar ? "التنبيه الطبي في ملف المريض" : "Medical alert in the file", shown.hideAlert ? (ar ? "مخفي" : "Hidden") : ar ? "ظاهر" : "Shown", () => flipSwitch("hideAlert"), false)}
             {row(t("me.clinic", lang), session.clinicName, canSwitch ? () => setSheet("clinic") : null, false)}
             {row(t("me.signOut", lang), "", () => setSheet("out"), false, true)}
           </View>

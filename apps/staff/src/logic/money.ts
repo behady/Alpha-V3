@@ -8,9 +8,13 @@ import type { ToothNumbering } from "@/lib/toothNumbering";
 import { dayTitle, money, shownTooth, type FileNote } from "./file";
 import type { Lang } from "./format";
 
+import type { OrthoCaseAnswer } from "./ortho";
+
 export type MoneyAnswer = {
   totals: { cost: number; paid: number; awaitingInsurer: number; balance: number };
   rows: Array<{ id: string; type: "procedure" | "payment"; date: string; description: string; cost?: number; paid?: number; doctorName?: string; payerName?: string }>;
+  /** The patient's braces case(s): only when the clinic has the ortho add-on and the patient has one. */
+  ortho?: OrthoCaseAnswer[];
 };
 
 export type MoneyRow = { id: string; tag: string; tagBg: string; tagInk: string; name: string; meta: string; amount: string; ink: string };

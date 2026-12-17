@@ -16,7 +16,7 @@ import { Sheet } from "../Sheet";
 import { Spinner } from "../Spinner";
 import { sheetShown } from "../Toast";
 import { Tooth } from "../Tooth";
-import { Txt } from "../Txt";
+import { Txt, alignFor } from "../Txt";
 import { cardShadow } from "./Bits";
 import { PILL } from "./PlanTab";
 
@@ -167,6 +167,11 @@ export function OptionSheet({
                     {s.price ? (
                       <Txt size={13} color="#64748B">
                         {s.price}
+                      </Txt>
+                    ) : null}
+                    {s.note ? (
+                      <Txt size={13} color="#475569" lh={1.45} numberOfLines={3}>
+                        {s.note}
                       </Txt>
                     ) : null}
                   </View>
@@ -353,7 +358,7 @@ export function ShowOptions({
                   <Txt m size={28} weight="700" numberOfLines={1} style={{ flexShrink: 0 }}>
                     {c.total}
                   </Txt>
-                  <Txt size={13} color="#475569" style={{ flex: 1, minWidth: 0, textAlign: ar ? "left" : "right" }}>
+                  <Txt size={13} color="#475569" style={{ flex: 1, minWidth: 0, textAlign: alignFor(lang, "end") }}>
                     {c.meta}
                   </Txt>
                 </View>

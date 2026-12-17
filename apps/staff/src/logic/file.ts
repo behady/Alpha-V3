@@ -76,6 +76,17 @@ export function noteFromDoc(id: string, data: Row): FileNote {
   };
 }
 
+/**
+ * How a treatment opens from the phone: a planned one to be done ("do"), any other to be read and
+ * changed ("edit"). "" = it does not open: this login may not write treatments, or it is an
+ * insurer's approval, which is changed on its own screen.
+ */
+export type NoteTap = "edit" | "do" | "";
+export function noteTap(note: Pick<FileNote, "stage" | "claimId">, canWrite: boolean): NoteTap {
+  if (!canWrite || note.claimId) return "";
+  return note.stage === "planned" ? "do" : "edit";
+}
+
 /** The yellow badge: the tooth in the clinic's numbering; "+1" for more teeth; "Full" for the whole mouth. */
 export function shownTooth(note: Pick<FileNote, "teeth">, numbering: ToothNumbering, lang: Lang): string {
   if (!note.teeth.length) return lang === "ar" ? "عام" : "Full";
@@ -186,10 +197,14 @@ export function chipsOf(info: { birthday: boolean; next: string; isNew: boolean;
   return out;
 }
 
-export type FileTab = "history" | "teeth" | "photos" | "plan" | "money";
+export type FileTab = "history" | "teeth" | "photos" | "plan" | "rx" | "ortho" | "money";
 
-/** Prototype order. Plan carries how much is still to do; Money only for a dentist the owner allowed. */
-export function tabsOf(counts: { photos: number; plan?: number }, canMoney: boolean, lang: Lang): Array<{ id: FileTab; label: string }> {
+/**
+ * Prototype order, then the two tabs added after the first phone test (Prescriptions, Ortho). Plan
+ * carries how much is still to do; Money only for a dentist the owner allowed; Ortho for someone
+ * the owner lets into the ortho pages.
+ */
+export function tabsOf(counts: { photos: number; plan?: number; rx?: number }, canMoney: boolean, lang: Lang, canOrtho = false): Array<{ id: FileTab; label: string }> {
   const ar = lang === "ar";
   const tabs: Array<{ id: FileTab; label: string }> = [
     { id: "history", label: ar ? "السجل" : "History" },
@@ -197,6 +212,8 @@ export function tabsOf(counts: { photos: number; plan?: number }, canMoney: bool
     { id: "photos", label: (ar ? "الصور" : "Photos") + (counts.photos ? ` ${counts.photos}` : "") },
     { id: "plan", label: (ar ? "الخطة" : "Plan") + (counts.plan ? ` ${counts.plan}` : "") },
   ];
+  tabs.push({ id: "rx", label: (ar ? "روشتات" : "Rx") + (counts.rx ? ` ${counts.rx}` : "") });
+  if (canOrtho) tabs.push({ id: "ortho", label: ar ? "التقويم" : "Ortho" });
   if (canMoney) tabs.push({ id: "money", label: ar ? "الحساب" : "Money" });
   return tabs;
 }
@@ -226,7 +243,7 @@ export function mediaFromDocs(docs: Row[], notes: FileNote[], lang: Lang): FileM
 
 export type HistChip = "all" | "ongoing" | "planned" | "done" | "notes" | "pics";
 export type FilterChip<T extends string> = { id: T; label: string; on: boolean; stage: Stage3 | null };
-export type HistRow = { id: string; tooth: string; art: { layers: Layer[]; flip: string } | null; name: string; meta: string; stage: Stage3; price: string };
+export type HistRow = { id: string; tooth: string; art: { layers: Layer[]; flip: string } | null; name: string; meta: string; stage: Stage3; price: string; tap: NoteTap };
 export type Visit = {
   key: string;
   date: string;
@@ -247,7 +264,8 @@ function plural(n: number, one: string, many: string, ar: string, lang: Lang): s
   return lang === "ar" ? `${n} ${ar}` : `${n} ${n === 1 ? one : many}`;
 }
 
-export type HistoryInput = { notes: FileNote[]; appts: Row[]; media: FileMedia[]; today: string; q: string; chip: HistChip; numbering: ToothNumbering; lang: Lang; showMoney: boolean };
+/** `canWrite`: this login may write treatments (the website's `clinical.edit`); left out = yes. */
+export type HistoryInput = { notes: FileNote[]; appts: Row[]; media: FileMedia[]; today: string; q: string; chip: HistChip; numbering: ToothNumbering; lang: Lang; showMoney: boolean; canWrite?: boolean };
 
 export function historyView(input: HistoryInput): HistoryView {
   const { notes, appts, media, today, chip, numbering, lang, showMoney } = input;
@@ -270,7 +288,7 @@ export function historyView(input: HistoryInput): HistoryView {
     const meta = STAGE_WORD[n.stage][lang];
     if (hit(`${tooth} ${n.teeth.join(" ")} ${n.name} ${meta}`, n.teeth)) {
       count[n.stage] += 1;
-      if (chip === "all" || chip === n.stage) day(n.stage === "planned" ? PLANNED_KEY : n.ymd).rows.push({ id: n.id, tooth, art: artOf(n), name: n.name, meta, stage: n.stage, price: money(n.cost, showMoney, lang) });
+      if (chip === "all" || chip === n.stage) day(n.stage === "planned" ? PLANNED_KEY : n.ymd).rows.push({ id: n.id, tooth, art: artOf(n), name: n.name, meta, stage: n.stage, price: money(n.cost, showMoney, lang), tap: noteTap(n, input.canWrite !== false) });
     }
     if (n.text && n.stage !== "planned") {
       const sign = `— ${[n.doctor, dayTitle(n.ymd, today, lang)].filter(Boolean).join(" · ")}`;

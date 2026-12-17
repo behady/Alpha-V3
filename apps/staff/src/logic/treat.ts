@@ -4,7 +4,7 @@
  */
 import type { ToothNumbering } from "@/lib/toothNumbering";
 
-import { artOf, dayTitle, money, shownTooth, type FileNote } from "./file";
+import { artOf, dayTitle, money, noteTap, shownTooth, type FileNote } from "./file";
 import type { Lang } from "./format";
 import type { Layer } from "./toothArt";
 
@@ -38,9 +38,8 @@ export function treatView(notes: FileNote[], apptId: string, o: TreatOptions): T
   const left = notes.filter((n) => n.stage === "planned" && n !== next);
   // An insurer's approval is changed on its own screen, not as a loose note. A plan's visit that
   // already has its note opens like any other (its money was settled when it was started).
-  const free = (n: FileNote) => o.canWrite !== false && !n.claimId;
   const row = (n: FileNote, meta: string): TreatRow => {
-    const tap = !free(n) ? "" : n.stage === "planned" ? "do" : "edit";
+    const tap = noteTap(n, o.canWrite !== false);
     return { id: n.id, tooth: shownTooth(n, o.numbering, o.lang), art: artOf(n), name: n.name, meta: tap === "do" ? `${meta} · ${ar ? "اضغط للتنفيذ" : "tap to do it"}` : meta, price: money(n.cost, o.showMoney, o.lang), tap };
   };
   const groups: TreatView["groups"] = [

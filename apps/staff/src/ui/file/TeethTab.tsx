@@ -3,10 +3,12 @@ import { View } from "react-native";
 
 import { useSession } from "~/data/SessionProvider";
 import type { ClinChip, ClinicalView } from "~/logic/chart";
+import type { NoteTap } from "~/logic/file";
 import type { Chip } from "~/logic/lab";
 import type { Layer } from "~/logic/toothArt";
 import { t } from "~/logic/strings";
 
+import { Icon } from "../Icon";
 import { MouthChart, type MouthChartData } from "../MouthChart";
 import { Press } from "../Press";
 import { Tooth } from "../Tooth";
@@ -25,6 +27,7 @@ export function TeethTab({
   onChip,
   onInsurer,
   onTooth,
+  onOpenRow,
   labChips,
 }: {
   fillIn: boolean;
@@ -36,6 +39,8 @@ export function TeethTab({
   onChip: (c: ClinChip) => void;
   onInsurer: (name: string | null) => void;
   onTooth: (fdi: string | null) => void;
+  /** A treatment tapped: it opens, and its note is read and changed there. */
+  onOpenRow: (id: string, tap: NoteTap) => void;
   /** Where a treatment's lab work is, by the treatment's id. */
   labChips?: Map<string, Chip>;
 }) {
@@ -117,7 +122,7 @@ export function TeethTab({
               </View>
             </View>
             {g.rows.map((r) => (
-              <View key={r.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: "#EEF2F6" }}>
+              <Press key={r.id} onPress={() => onOpenRow(r.id, r.tap)} disabled={!r.tap} accessibilityLabel={`${r.name} · ${t(r.tap === "do" ? "file.openDo" : "file.openEdit", lang)}`} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: "#EEF2F6" }}>
                 <ToothBadge small tooth={r.tooth} art={r.art} />
                 <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                   <Txt lh={1.35}>{r.name}</Txt>
@@ -147,13 +152,27 @@ export function TeethTab({
                       </View>
                     ) : null}
                   </View>
+                  {r.text ? (
+                    <View style={{ paddingStart: 10, borderStartWidth: 3, borderStartColor: "#E2E8F0" }}>
+                      <Txt size={14} color="#475569" lh={1.45} numberOfLines={3}>
+                        {r.text}
+                      </Txt>
+                    </View>
+                  ) : r.tap === "edit" ? (
+                    <Txt size={13} color="#94A3B8">
+                      {t("file.noNoteYet", lang)}
+                    </Txt>
+                  ) : null}
                 </View>
-                {r.price ? (
-                  <Txt m size={15} weight="600" style={{ paddingTop: 2 }}>
-                    {r.price}
-                  </Txt>
-                ) : null}
-              </View>
+                <View style={{ alignItems: "flex-end", gap: 6, paddingTop: 2 }}>
+                  {r.price ? (
+                    <Txt m size={15} weight="600">
+                      {r.price}
+                    </Txt>
+                  ) : null}
+                  {r.tap ? <Icon name="pencil" size={16} color="#94A3B8" /> : null}
+                </View>
+              </Press>
             ))}
           </View>
         ))}

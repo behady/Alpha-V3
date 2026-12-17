@@ -1,5 +1,6 @@
 /** Today — design/prototype/Main.dc.html: the day, and acting on it (Start, Done, the visit note, the notes due, any other day). */
 import type { CallReminder } from "@/lib/callReminders";
+import { holdsPermission } from "@/lib/permissions";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
@@ -17,7 +18,7 @@ import { isFinished } from "~/logic/card";
 import { countLabel, dayHeader } from "~/logic/format";
 import { dueNotes } from "~/logic/notes";
 import { t } from "~/logic/strings";
-import { dayView, stageOf, type Stage } from "~/logic/today";
+import { dayView, dentistOf, stageOf, type Stage } from "~/logic/today";
 import { CalendarSheet } from "~/ui/CalendarSheet";
 import { DayItem } from "~/ui/DayItem";
 import { DueCard } from "~/ui/DueCard";
@@ -52,7 +53,7 @@ function Loading({ text, top }: { text: string; top: number }) {
 }
 
 export default function Today() {
-  const { session, lang, access } = useSession();
+  const { session, lang, access, role, permissions, switches } = useSession();
   const insets = useSafeAreaInsets();
   const { now, today, tomorrow } = useClock();
   const [tab, setTab] = useState<Tab>("today");
@@ -88,12 +89,14 @@ export default function Today() {
 
   const me = { staffId: session.me.staffId, name: session.me.name, commissionPct: session.me.commissionPct };
   const todayRows = accepted ? todayDay.rows.map((r) => (String(r.id) === accepted.id ? { ...r, status: accepted.status } : r)) : todayDay.rows;
-  const todayView = dayView(todayRows, me, true, heldId);
-  const tomorrowView = dayView(tomorrowDay.rows, me, false);
+  // The other dentists' bookings too, for someone who may see the clinic's calendar and wants them.
+  const everyone = switches.allBookings && holdsPermission(role, permissions, "access.appointments");
+  const todayView = dayView(todayRows, me, true, heldId, everyone);
+  const tomorrowView = dayView(tomorrowDay.rows, me, false, null, everyone);
   const isToday = tab === "today";
   const shownYmd = isToday ? today : tab === "tomorrow" ? tomorrow : (pickedYmd ?? today);
   const day = isToday ? todayDay : tab === "tomorrow" ? tomorrowDay : pickedDay;
-  const view = isToday ? todayView : tab === "tomorrow" ? tomorrowView : dayView(pickedDay.rows, me, false);
+  const view = isToday ? todayView : tab === "tomorrow" ? tomorrowView : dayView(pickedDay.rows, me, false, null, everyone);
   // Whose notes are mine: named to me, or to my role at a branch I work in (the website's own rule).
   const viewer = { uid: session.uid, role: access?.find((a) => a.clinicId === clinicId)?.role ?? "Dentist", branchIds: staffRow.branchIds };
   const due = dueNotes(openNotes, viewer, today);
@@ -223,7 +226,7 @@ export default function Today() {
           </View>
         ) : null}
         {view.items.map((row, i) => (
-          <DayItem key={`${tab}:${String(row.id)}`} row={row} stage={stageFor(row)} firstOpen={i === firstOpenIndex} now={now} isToday={tab === "today"} onWrite={writeFor(row)} onEditLine={editFor(row)} />
+          <DayItem key={`${tab}:${String(row.id)}`} row={row} stage={stageFor(row)} firstOpen={i === firstOpenIndex} now={now} isToday={tab === "today"} onWrite={writeFor(row)} onEditLine={editFor(row)} dentist={view.theirs.includes(String(row.id)) ? dentistOf(row) || (lang === "ar" ? "دكتور تاني" : "Another dentist") : ""} />
         ))}
       </View>
     </ScrollView>

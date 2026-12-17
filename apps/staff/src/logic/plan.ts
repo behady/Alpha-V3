@@ -21,6 +21,7 @@ import {
   blankOption,
   buildSchedule,
   hasUndefined,
+  LINE_NOTE_MAX,
   isActiveLine,
   isLiveLine,
   isPlanV2,
@@ -268,7 +269,8 @@ export function planTabView(input: PlanInput): PlanTabView {
 
 // ── One option, opened ───────────────────────────────────────────────────────
 
-export type SheetStep = { key: string; tooth: string; name: string; price: string };
+/** `note`: what the dentist wrote on the treatment — shown once, with its first visit. */
+export type SheetStep = { key: string; tooth: string; name: string; price: string; note: string };
 export type OptionSheetView = {
   planId: string;
   optionId: string;
@@ -306,6 +308,7 @@ function visitsOf(o: Opened, option: PlanOption, input: PlanInput): OptionSheetV
           name: line.serviceName.trim() + (s.stepName ? ` · ${s.stepName}` : ""),
           // Charged once, with the first visit.
           price: money(s.step === 0 ? lineChargeFigures(option, o.plan.planDiscount, line.id).charge : 0, input.showMoney, lang),
+          note: s.step === 0 ? (line.note ?? "").trim() : "",
         },
       ];
     }),
@@ -436,24 +439,64 @@ function sortTeeth(t: number[]): number[] {
   return t.slice().sort((a, b) => rank(a) - rank(b));
 }
 
-/** A plan line from the treatment form: price-list visits, wait and minutes, as the website fills them. */
-export function lineFromForm(args: { service: Svc; teeth: string[]; price: number; discount: number; dmode: "egp" | "pct"; payerId: string }): PlanLine {
+/** The most visits a treatment may take (the website's own limit). */
+const MOST_VISITS = 20;
+
+/**
+ * The visits a treatment takes, as the plan can hold them. `wanted` is the dentist's own number
+ * (null = not said: the price list's). A one-visit treatment on several teeth is split evenly
+ * ("2 a visit"), so four fillings are 1, 2 or 4 visits — never 3.
+ */
+export function visitsFor(service: Svc, teethCount: number, wanted: number | null): { visits: number; perVisit: number } {
+  const base = Math.max(1, lineDefaults(service).visits);
+  const n = service.mode === "flat" ? 0 : teethCount;
+  const want = wanted !== null && Number.isFinite(wanted) && wanted >= 1 ? Math.min(MOST_VISITS, Math.round(wanted)) : null;
+  if (service.mode === "per_tooth" && base === 1 && n > 1) {
+    const perVisit = want ? Math.ceil(n / Math.min(want, n)) : 1;
+    return { visits: Math.ceil(n / perVisit), perVisit };
+  }
+  return { visits: want ?? base, perVisit: 1 };
+}
+
+/** The visits a treatment takes before the dentist says anything. */
+export function defaultVisits(service: Svc, teethCount: number): number {
+  return visitsFor(service, teethCount, null).visits;
+}
+
+/** One press of − or +: the next number of visits the plan can hold that way; the same number when there is none. */
+export function stepVisits(service: Svc, teethCount: number, wanted: number | null, dir: 1 | -1): number {
+  const now = visitsFor(service, teethCount, wanted).visits;
+  for (let w = now + dir; w >= 1 && w <= MOST_VISITS; w += dir) {
+    const next = visitsFor(service, teethCount, w).visits;
+    if (next !== now) return next;
+  }
+  return now;
+}
+
+/**
+ * A plan line from the treatment form: price-list wait and minutes, as the website fills them.
+ * `visits`: the dentist's own number (left out or 0 = the price list's). `note`: what he wrote on it.
+ */
+export function lineFromForm(args: { service: Svc; teeth: string[]; price: number; discount: number; dmode: "egp" | "pct"; payerId: string; visits?: number | null; note?: string }): PlanLine {
   const { service } = args;
   const d = lineDefaults(service);
   const teeth = service.mode === "flat" ? [] : sortTeeth(args.teeth.map(Number).filter((n) => Number.isInteger(n) && n >= 11 && n <= 85));
   const value = Math.max(0, Number(args.discount) || 0);
+  const span = visitsFor(service, teeth.length, args.visits ?? null);
+  const note = (args.note ?? "").trim().slice(0, LINE_NOTE_MAX);
   return blankLine({
     serviceId: service.id,
     serviceName: service.name,
     teeth,
     pricingMode: service.mode,
-    perVisit: 1,
-    visits: autoVisits(d.visits, service.mode, teeth.length, 1),
+    perVisit: span.perVisit,
+    visits: span.visits,
     waitDays: d.waitDays,
     minutes: d.minutes,
     payerId: args.payerId === "private" ? "" : args.payerId,
     unitPrice: Math.max(0, Number(args.price) || 0),
     discount: { value: args.dmode === "pct" ? Math.min(100, value) : value, mode: args.dmode === "pct" ? "pct" : "amount" },
+    ...(note ? { note } : {}),
   });
 }
 
@@ -614,6 +657,8 @@ export type StartJob = {
   charges: boolean;
   step: JobStep | null;
   ref: PlanJobRef | null;
+  /** What was written on the plan's treatment: it opens as the new procedure's note. */
+  note: string;
 };
 
 /** What "Start" does for one agreed treatment, by the website's own rules. */
@@ -622,7 +667,7 @@ export function startJob(input: PlanInput, planId: string, lineId: string): Star
   const o = opened(input).find((x) => x.id === planId);
   const option = o ? chosenOf(o.plan) : null;
   const line = option ? option.lines.find((l) => l.id === lineId) : undefined;
-  const none: StartJob = { why: say(PLAN_JOB_WORDS.changed, lang), title: "", price: "", charges: false, step: null, ref: null };
+  const none: StartJob = { why: say(PLAN_JOB_WORDS.changed, lang), title: "", price: "", charges: false, step: null, ref: null, note: "" };
   if (!o || !option || !line) return none;
   const teeth = teethOf(line);
   const label = teeth.length ? teeth.map((t) => toothLabel(t, input.numbering)).join(", ") : "";
@@ -641,6 +686,7 @@ export function startJob(input: PlanInput, planId: string, lineId: string): Star
     charges,
     step,
     ref: { planId: o.id, optionId: option.id, lineId: line.id, visit },
+    note: (line.note ?? "").trim(),
   };
 }
 
@@ -663,6 +709,7 @@ export function jobRequest(job: StartJob, ctx: { clinicId: string; patientId: st
       status: step.status,
       date: ctx.today,
       ...(step.appointmentId ? { appointmentId: step.appointmentId } : {}),
+      ...(job.note ? { note: job.note } : {}),
       plan: { ...ref, visit: 1 },
     };
   }

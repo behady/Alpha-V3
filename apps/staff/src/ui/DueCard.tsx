@@ -14,7 +14,7 @@ import { shadow } from "~/theme";
 
 import { Icon } from "./Icon";
 import { Press } from "./Press";
-import { Txt } from "./Txt";
+import { Txt, alignFor } from "./Txt";
 
 export function DueCard({ due, me, today, onOpen }: { due: CallReminder[]; me: NoteViewer; today: string; onOpen: (note: CallReminder) => void }) {
   const { lang } = useSession();
@@ -73,7 +73,7 @@ export function DueCard({ due, me, today, onOpen }: { due: CallReminder[]; me: N
                     </Txt>
                   ) : null}
                 </View>
-                <Txt size={13} weight="700" color={row.whenInk} style={{ maxWidth: 96, textAlign: lang === "ar" ? "left" : "right" }}>
+                <Txt size={13} weight="700" color={row.whenInk} style={{ maxWidth: 96, textAlign: alignFor(lang, "end") }}>
                   {row.when}
                 </Txt>
               </Press>

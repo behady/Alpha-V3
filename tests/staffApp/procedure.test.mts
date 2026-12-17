@@ -93,6 +93,15 @@ assert.deepEqual(pricing(off10, catalog), { mode: "per_tooth", units: 2, unit: 2
 assert.deepEqual([view(off10).payNote, view(off10).payTotal, view(off10).over, view(off10).discLine], ["2,400 × 2 teeth = 4,800 EGP · 10% off", "4,320 EGP", false, "Your discount limit: up to 10% · set by the owner"]);
 const off25 = { ...off10, discount: "25" };
 assert.deepEqual([view(off25).over, view(off25).payTotal, view(off25).payNote, view(off25).saveLabel, view(off25).discLine], [true, "4,800 EGP", "Saved at full price until the owner approves · asking for 25% off", "Save · ask the owner", "Over your 10% limit · the owner must approve this discount"]);
+// A step of a plan option: the same discount box, but a plan has no "ask the owner" — a discount
+// over the dentist's limit is not added, and no reason is asked for.
+const opt10 = { ...off10, reason: "" };
+assert.deepEqual([view(opt10, { option: true }).canSave, view(opt10, { option: true }).reasons, view(opt10, { option: true }).payTotal, view(opt10, { option: true }).footHint], [true, [], "4,320 EGP", "Signed automatically · Dr Ali Samir"]);
+assert.equal(view(opt10).canSave, false, "a procedure note still asks for the reason");
+const opt25 = { ...off25, reason: "" };
+assert.deepEqual([view(opt25, { option: true }).canSave, view(opt25, { option: true }).over, view(opt25, { option: true }).discLine, view(opt25, { option: true }).payNote], [false, true, "Over your 10% limit · lower it to add this to the plan", "2,400 × 2 teeth = 4,800 EGP · 25% off"]);
+assert.equal(view(opt25, { option: true, lang: "ar" }).discLine, "أعلى من حدّك 10% · قلّله عشان يتضاف للخطة");
+assert.equal(view(opt25, { option: true, role: "Owner" }).canSave, true);
 const egp = { ...tapTooth(tapTooth(newState(catalog.payers, null), "16"), "16"), teeth: ["16"], service: "Root canal", price: "2400", discount: "200", dmode: "egp" as const, reason: "Staff" };
 assert.deepEqual([view(egp).payNote, view(egp).payTotal], ["Patient pays · 200 EGP off", "2,200 EGP"]);
 assert.equal(view({ ...egp, payerId: "gasco" }).payNote, "Billed to GASCO · 200 EGP off");

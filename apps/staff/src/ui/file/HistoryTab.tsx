@@ -4,16 +4,17 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { useSession } from "~/data/SessionProvider";
-import type { FileMedia, HistChip, HistoryView } from "~/logic/file";
+import type { FileMedia, HistChip, HistoryView, NoteTap } from "~/logic/file";
 import { t } from "~/logic/strings";
 
+import { Icon } from "../Icon";
 import { Press } from "../Press";
 import { Txt } from "../Txt";
 import { Chips, Say, SearchBox, ToothBadge, cardShadow } from "./Bits";
 import { Fresh, VisitDrop, VisitLine } from "./FileMotion";
 
 /** `known`: every treatment in the file, by id — one that arrives after the tab opened was just saved, and glows once. */
-export function HistoryTab({ view, q, onQ, onChip, onOpenMedia, known }: { view: HistoryView; q: string; onQ: (v: string) => void; onChip: (c: HistChip) => void; onOpenMedia: (m: FileMedia) => void; known: string[] }) {
+export function HistoryTab({ view, q, onQ, onChip, onOpenMedia, onOpenRow, known }: { view: HistoryView; q: string; onQ: (v: string) => void; onChip: (c: HistChip) => void; onOpenMedia: (m: FileMedia) => void; onOpenRow: (id: string, tap: NoteTap) => void; known: string[] }) {
   const { lang } = useSession();
   const [first] = useState(known);
   // The drop-in is for opening the tab, not for every letter typed into its search.
@@ -62,19 +63,23 @@ export function HistoryTab({ view, q, onQ, onChip, onOpenMedia, known }: { view:
                 </Txt>
               </View>
               {v.rows.map((r) => (
-                <Fresh key={r.id} on={!first.includes(r.id)} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 }}>
-                  <ToothBadge tooth={r.tooth} art={r.art} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Txt lh={1.35}>{r.name}</Txt>
-                    <Txt size={13} color="#64748B">
-                      {r.meta}
-                    </Txt>
-                  </View>
-                  {r.price ? (
-                    <Txt m weight="600">
-                      {r.price}
-                    </Txt>
-                  ) : null}
+                <Fresh key={r.id} on={!first.includes(r.id)}>
+                  {/* A treatment opens: its note is read and changed there. */}
+                  <Press onPress={() => onOpenRow(r.id, r.tap)} disabled={!r.tap} accessibilityLabel={`${r.name} · ${t(r.tap === "do" ? "file.openDo" : "file.openEdit", lang)}`} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 }}>
+                    <ToothBadge tooth={r.tooth} art={r.art} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Txt lh={1.35}>{r.name}</Txt>
+                      <Txt size={13} color="#64748B">
+                        {r.meta}
+                      </Txt>
+                    </View>
+                    {r.price ? (
+                      <Txt m weight="600">
+                        {r.price}
+                      </Txt>
+                    ) : null}
+                    {r.tap ? <Icon name="pencil" size={16} color="#94A3B8" /> : null}
+                  </Press>
                 </Fresh>
               ))}
               {v.notes.map((n) => (

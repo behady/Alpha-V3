@@ -1,6 +1,6 @@
 // The patient file's rules: the header, the visits timeline, and its search.
 import assert from "node:assert/strict";
-import { chipsOf, dayTitle, factsOf, historyView, isBirthday, mediaFromDocs, money, nextVisit, noteFromDoc, shownTooth, tabsOf, toothAsked } from "../../apps/staff/src/logic/file";
+import { chipsOf, dayTitle, factsOf, historyView, isBirthday, mediaFromDocs, money, nextVisit, noteFromDoc, noteTap, shownTooth, tabsOf, toothAsked } from "../../apps/staff/src/logic/file";
 
 const TODAY = "2026-12-16";
 
@@ -72,8 +72,11 @@ assert.deepEqual(chipsOf({ birthday: true, next: "Today 10:30 AM", isNew: false,
   { label: "GASCO", bg: "#EEF2FF", ink: "#3730A3" },
   { label: "Next · Today 10:30 AM", bg: "#FEF3C7", ink: "#7A5C00" },
 ]);
-assert.deepEqual(tabsOf({ photos: 3 }, true, "en").map((t) => [t.id, t.label]), [["history", "History"], ["teeth", "Teeth"], ["photos", "Photos 3"], ["plan", "Plan"], ["money", "Money"]]);
-assert.deepEqual(tabsOf({ photos: 0, plan: 4 }, false, "ar").map((t) => t.label), ["السجل", "الأسنان", "الصور", "الخطة 4"]);
+assert.deepEqual(tabsOf({ photos: 3 }, true, "en").map((t) => [t.id, t.label]), [["history", "History"], ["teeth", "Teeth"], ["photos", "Photos 3"], ["plan", "Plan"], ["rx", "Rx"], ["money", "Money"]]);
+// Prescriptions is always there; Ortho for someone the owner lets into the ortho pages.
+assert.deepEqual(tabsOf({ photos: 0, rx: 2 }, true, "en", true).map((t) => [t.id, t.label]), [["history", "History"], ["teeth", "Teeth"], ["photos", "Photos"], ["plan", "Plan"], ["rx", "Rx 2"], ["ortho", "Ortho"], ["money", "Money"]]);
+assert.deepEqual(tabsOf({ photos: 0 }, false, "ar", true).map((t) => t.label), ["السجل", "الأسنان", "الصور", "الخطة", "روشتات", "التقويم"]);
+assert.deepEqual(tabsOf({ photos: 0, plan: 4 }, false, "ar").map((t) => t.label), ["السجل", "الأسنان", "الصور", "الخطة 4", "روشتات"]);
 
 // Pictures: the gallery's own, plus the photographs attached to a treatment. Newest first.
 const media = mediaFromDocs(
@@ -104,6 +107,11 @@ assert.deepEqual(h.visits[2].notes.map((n) => [n.text, n.sign]), [["Canals dress
 assert.equal(h.visits[2].mediaTitle, "Picture from this visit · tap to open");
 assert.deepEqual([h.visits[0].ring, h.visits[0].dot, h.visits[1].dot], ["dashed", "#FFFFFF", "#111318"]);
 assert.deepEqual(h.chips.map((c) => [c.id, c.label, c.on]), [["all", "All 9", true], ["ongoing", "Ongoing 1", false], ["planned", "Planned 1", false], ["done", "Done 2", false], ["notes", "Notes 2", false], ["pics", "Pictures 3", false]]);
+// Every treatment opens from the History: a planned one to be done, any other to be read and changed.
+assert.deepEqual(h.visits[2].rows.map((r) => r.tap), ["edit", "edit"]);
+assert.equal(h.visits[0].rows[0].tap, "do");
+assert.deepEqual(historyView({ ...base, canWrite: false }).visits[2].rows.map((r) => r.tap), ["", ""], "a login that may not write treatments opens none");
+assert.equal(noteTap(noteFromDoc("c1", { claimId: "cl-1", status: "Completed" }), true), "", "an insurer's approval is changed on its own screen");
 
 // A chip keeps only its kind.
 const onlyNotes = historyView({ ...base, chip: "notes" });

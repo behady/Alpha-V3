@@ -1,11 +1,11 @@
 /**
  * One patient's file, live: the patient, their bookings, clinical notes, pictures and notebook —
- * the website's own queries (each a single `patientId ==`, so no extra index). Nothing is written
- * from here.
+ * the website's own queries (each a single `patientId ==`, so no extra index). The one thing
+ * written from here is the medical alert, as the website's "Edit patient" writes it.
  */
 import { PATIENT_NOTEBOOK_COLLECTION, notebookEntryFrom, type NotebookEntry } from "@/lib/patientNotebook";
 import type { ToothNumbering } from "@/lib/toothNumbering";
-import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
+import { collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
 
 import type { Row } from "~/logic/access";
@@ -23,6 +23,15 @@ export type PatientFileData = Lists & {
   patient: Row | null;
   numbering: ToothNumbering;
 };
+
+/**
+ * Saves the patient's allergies and medical history. `queued`: no signal — the phone keeps it and
+ * sends it by itself when the signal is back. A refusal (no permission to edit patients) throws.
+ */
+export function savePatientMedical(clinicId: string, patientId: string, patch: Record<string, unknown>): Promise<"saved" | "queued"> {
+  const write = updateDoc(doc(db, "clinics", clinicId, "patients", patientId), patch);
+  return Promise.race([write.then(() => "saved" as const), new Promise<"queued">((done) => setTimeout(() => done("queued"), 8000))]);
+}
 
 export function usePatientFile(patientId: string): PatientFileData {
   const { session } = useSession();

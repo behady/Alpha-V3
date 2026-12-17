@@ -22,5 +22,7 @@
   "src/lib/planBooking.ts",
   "src/lib/labCases.ts",
   "src/lib/dentistHome.ts",
-  "src/components/patients/plan-v2/jobActions.ts"
+  "src/components/patients/plan-v2/jobActions.ts",
+  "src/lib/drugList.ts",
+  "src/lib/drugCatalog.ts"
 ]

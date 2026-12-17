@@ -29,6 +29,27 @@ export function alertsOf(data: Row | null | undefined, lang: Lang): string[] {
   return out;
 }
 
+/** The two boxes the website's "Edit patient" has: allergies, and the medical history as one line. */
+export type MedicalForm = { allergies: string; history: string };
+const MEDICAL_MAX = 500;
+const tidy = (v: unknown): string => (typeof v === "string" ? v.trim().slice(0, MEDICAL_MAX) : "");
+
+export function medicalForm(data: Row | null | undefined): MedicalForm {
+  const history = tidy(data?.medicalHistory);
+  return { allergies: tidy(data?.allergies), history: history === HEALTHY ? "" : history };
+}
+
+/**
+ * What a save writes, as the website writes it: both boxes and who wrote them. `null` when nothing
+ * changed — a save that changes nothing must not put this person's name on somebody else's words.
+ */
+export function medicalPatch(before: Row | null | undefined, form: MedicalForm, by: string, nowIso: string): { allergies: string; medicalHistory: string; medicalNotesBy: string; medicalNotesAt: string } | null {
+  const was = medicalForm(before);
+  const next = { allergies: tidy(form.allergies), history: tidy(form.history) };
+  if (was.allergies === next.allergies && was.history === next.history) return null;
+  return { allergies: next.allergies, medicalHistory: next.history, medicalNotesBy: by, medicalNotesAt: nowIso };
+}
+
 export function patientFromDoc(id: string, data: Row | null | undefined, lang: Lang): PatientLite {
   const name = data && typeof data.name === "string" ? data.name.trim() : "";
   return { id, name, phone: pickPatientPhone(data), alerts: alertsOf(data, lang) };

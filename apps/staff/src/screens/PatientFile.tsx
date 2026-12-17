@@ -16,14 +16,17 @@ import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { usePatientFile } from "~/data/usePatientFile";
 import { usePatientMoney } from "~/data/usePatientMoney";
+import { usePrescriptions } from "~/data/usePrescriptions";
 import { useLabCases } from "~/data/useLab";
 import { askAiPlan, clinicCard, sendPlanSheet } from "~/data/planExtras";
 import { useCatalog } from "~/data/useCatalog";
 import { createPlan, savePlan, usePlans } from "~/data/usePlans";
 import { saveErrorText } from "~/logic/api";
 import { chartView, clinicalView, marksOf, selView, type ClinChip } from "~/logic/chart";
-import { chipsOf, factsOf, historyView, isBirthday, mediaFromDocs, nextVisit, noteFromDoc, tabsOf, type FileMedia, type FileTab, type HistChip } from "~/logic/file";
+import { chipsOf, factsOf, historyView, isBirthday, mediaFromDocs, nextVisit, noteFromDoc, tabsOf, type FileMedia, type FileTab, type HistChip, type NoteTap } from "~/logic/file";
 import { moneyView } from "~/logic/money";
+import { orthoView } from "~/logic/ortho";
+import { rxListView } from "~/logic/rx";
 import { notebookView } from "~/logic/notebook";
 import { dayHeader } from "~/logic/format";
 import {
@@ -54,7 +57,10 @@ import { alertsOf } from "~/logic/patients";
 import { t } from "~/logic/strings";
 import { AlertBeat, Cake, Wave } from "~/ui/file/FileMotion";
 import { HistoryTab } from "~/ui/file/HistoryTab";
+import { MedicalSheet } from "~/ui/file/MedicalSheet";
 import { MoneyTab } from "~/ui/file/MoneyTab";
+import { OrthoTab } from "~/ui/file/OrthoTab";
+import { RxTab } from "~/ui/file/RxTab";
 import { NotebookCard, NotebookPage } from "~/ui/file/Notebook";
 import { PhotosTab } from "~/ui/file/PhotosTab";
 import { OptionSheet, ShowOptions, StartSheet } from "~/ui/file/PlanSheets";
@@ -69,7 +75,8 @@ import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 export function PatientFile({ patientId }: { patientId: string }) {
-  const { session, lang, uid, role, permissions } = useSession();
+  const { session, lang, uid, role, permissions, switches } = useSession();
+  const [medical, setMedical] = useState(false);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { today } = useClock();
@@ -87,7 +94,9 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const [nb, setNb] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const money = usePatientMoney(patientId, canMoney && tab === "money");
+  // The ortho case comes with the money answer (the website keeps both behind the same permission).
+  const money = usePatientMoney(patientId, canMoney && (tab === "money" || tab === "ortho"));
+  const rxDocs = usePrescriptions(patientId);
   const plans = usePlans(patientId);
   const catalog = useCatalog();
   const [aiBusy, setAiBusy] = useState(false);
@@ -133,9 +142,13 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const chips = chipsOf({ birthday, next: next ? next.label : "", isNew, insurers: notes.map((n) => n.payer) }, lang);
   const facts = factsOf(patient, today, lang);
   const canWrite = holdsPermission(role, permissions, "clinical.edit");
+  const canEditPatient = holdsPermission(role, permissions, "patients.edit");
+  // The card folded away (the person's own switch): a small chip still opens it. No alert yet:
+  // someone who may edit the patient gets a quiet chip to write one.
+  const medChip = alerts.length ? (switches.hideAlert ? t("file.alert", lang) : "") : canEditPatient ? (lang === "ar" ? "تنبيه طبي" : "Medical alert") : "";
   const planInput: PlanInput = { plans: plans ?? [], notes: file.notes.map((n) => ({ id: String(n.id), data: n })), appts: file.appts, showMoney: canMoney, numbering: file.numbering, lang, today };
   const plan = planTabView(planInput);
-  const tabs = tabsOf({ photos: media.length, plan: plan.count }, canMoney, lang);
+  const tabs = tabsOf({ photos: media.length, plan: plan.count, rx: rxDocs ? rxDocs.length : 0 }, canMoney, lang, role === "Dentist" || holdsPermission(role, permissions, "access.ortho"));
   const shownTab = tabs.some((x) => x.id === tab) ? tab : "history";
   const notebook = notebookView(file.notebook, { uid, role }, { name, gender: typeof patient.gender === "string" ? patient.gender : "" }, session.me.name, today, lang);
   const marks = marksOf(notes, patient.teethData, today, lang);
@@ -156,6 +169,10 @@ export function PatientFile({ patientId }: { patientId: string }) {
 
   const ar = lang === "ar";
   const openNote = (noteId: string) => router.push({ pathname: "/procedure", params: { patientId, name, jobId: noteId } });
+  /** A treatment tapped in History or Teeth: a planned one opens to be done, any other to be read and changed. */
+  const openRow = (id: string, tap: NoteTap) => {
+    if (tap) router.push({ pathname: "/procedure", params: { patientId, name, ...(tap === "do" ? { jobId: id } : { noteId: id }) } });
+  };
   const onJob = (tap: JobTap) => {
     setPlanError("");
     if (tap.kind === "note") openNote(tap.noteId);
@@ -296,7 +313,8 @@ export function PatientFile({ patientId }: { patientId: string }) {
               ) : null}
             </View>
           </View>
-          <View style={{ flexDirection: "row", gap: 4, padding: 4, borderRadius: 16, backgroundColor: "#FFFFFF", boxShadow: "0px 1px 2px rgba(15,23,42,0.04)" }}>
+          {/* Six or seven tabs do not fit a phone: the strip slides sideways, each tab as wide as its word. */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ borderRadius: 16, backgroundColor: "#FFFFFF", boxShadow: "0px 1px 2px rgba(15,23,42,0.04)" }} contentContainerStyle={{ flexDirection: "row", gap: 4, padding: 4, minWidth: "100%" }}>
             {tabs.map((x) => (
               <Press
                 key={x.id}
@@ -304,33 +322,44 @@ export function PatientFile({ patientId }: { patientId: string }) {
                   if (shownTab === "teeth" && x.id !== "teeth") setTeethSeen(true);
                   setTab(x.id);
                 }}
-                accessibilityState={{ selected: shownTab === x.id }} style={{ flex: 1, height: 44, borderRadius: 12, backgroundColor: shownTab === x.id ? "#111318" : "transparent", alignItems: "center", justifyContent: "center" }}>
+                accessibilityState={{ selected: shownTab === x.id }} style={{ flexGrow: 1, height: 44, paddingHorizontal: 14, borderRadius: 12, backgroundColor: shownTab === x.id ? "#111318" : "transparent", alignItems: "center", justifyContent: "center" }}>
                 <Txt size={13} weight="600" color={shownTab === x.id ? "#FFFFFF" : "#475569"} numberOfLines={1}>
                   {x.label}
                 </Txt>
               </Press>
             ))}
-          </View>
+          </ScrollView>
         </View>
 
         <View style={{ paddingTop: 4, paddingHorizontal: 16, paddingBottom: 24 + insets.bottom, gap: 12 }}>
-          {alerts.length ? (
-            <AlertBeat icon={<Icon name="alert" size={22} color="#991B1B" width={2.2} />} style={{ flexDirection: "row", gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 16, backgroundColor: "#FEF2F2", borderWidth: 1, borderColor: "#FECACA" }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Txt size={13} weight="600" color="#991B1B">
-                  {t("file.alert", lang)}
-                </Txt>
-                {alerts.map((a) => (
-                  <Txt key={a} weight="600" lh={1.35} color="#991B1B">
-                    {a}
+          {alerts.length && !switches.hideAlert ? (
+            <Press onPress={() => setMedical(true)} accessibilityLabel={`${t("file.alert", lang)} · ${alerts.join(" · ")}`}>
+              <AlertBeat icon={<Icon name="alert" size={22} color="#991B1B" width={2.2} />} style={{ flexDirection: "row", gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 16, backgroundColor: "#FEF2F2", borderWidth: 1, borderColor: "#FECACA" }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Txt size={13} weight="600" color="#991B1B">
+                    {t("file.alert", lang)}
                   </Txt>
-                ))}
-              </View>
-            </AlertBeat>
+                  {alerts.map((a) => (
+                    <Txt key={a} weight="600" lh={1.35} color="#991B1B">
+                      {a}
+                    </Txt>
+                  ))}
+                </View>
+                {canEditPatient ? <Icon name="pencil" size={18} color="#991B1B" width={2} /> : null}
+              </AlertBeat>
+            </Press>
           ) : null}
 
-          {chips.length ? (
+          {chips.length || medChip ? (
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              {medChip ? (
+                <Press onPress={() => setMedical(true)} style={{ height: 32, paddingHorizontal: 12, borderRadius: 999, backgroundColor: alerts.length ? "#FEF2F2" : "#FFFFFF", borderWidth: 1, borderColor: alerts.length ? "#FECACA" : "#E2E8F0", flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Icon name={alerts.length ? "alert" : "plus"} size={14} color={alerts.length ? "#991B1B" : "#475569"} width={2.4} />
+                  <Txt size={13} weight="600" color={alerts.length ? "#991B1B" : "#475569"}>
+                    {medChip}
+                  </Txt>
+                </Press>
+              ) : null}
               {chips.map((c) => (
                 <View key={c.label} style={{ height: 32, paddingHorizontal: 12, borderRadius: 999, backgroundColor: c.bg, justifyContent: "center" }}>
                   <Txt size={13} weight="600" color={c.ink}>
@@ -344,17 +373,18 @@ export function PatientFile({ patientId }: { patientId: string }) {
           <NotebookCard view={notebook} onOpen={() => setNb(true)} />
 
           {shownTab === "history" ? (
-            <HistoryTab view={historyView({ notes, appts: file.appts, media, today, q: hq, chip: hk, numbering: file.numbering, lang, showMoney: canMoney })} q={hq} onQ={setHq} onChip={setHk} onOpenMedia={openMedia} known={notes.map((n) => n.id)} />
+            <HistoryTab view={historyView({ notes, appts: file.appts, media, today, q: hq, chip: hk, numbering: file.numbering, lang, showMoney: canMoney, canWrite })} q={hq} onQ={setHq} onChip={setHk} onOpenMedia={openMedia} onOpenRow={openRow} known={notes.map((n) => n.id)} />
           ) : shownTab === "teeth" ? (
             <TeethTab
               fillIn={!teethSeen}
               chart={chartView(marks, sel, file.numbering, lang)}
               sel={selView(sel, marks, file.numbering, lang)}
-              view={clinicalView({ notes, appts: file.appts, marks, sel, q: tq, chip: tk, insurer, numbering: file.numbering, lang, showMoney: canMoney, today })}
+              view={clinicalView({ notes, appts: file.appts, marks, sel, q: tq, chip: tk, insurer, numbering: file.numbering, lang, showMoney: canMoney, today, canWrite })}
               q={tq}
               onQ={setTq}
               onChip={setTk}
               onInsurer={setInsurer}
+              onOpenRow={openRow}
               onTooth={(fdi) => setSel((old) => (fdi && old !== fdi ? fdi : null))}
               labChips={chipsByNote(labCases ?? [], { numbering: file.numbering, lang, today })}
             />
@@ -380,6 +410,10 @@ export function PatientFile({ patientId }: { patientId: string }) {
                 setShow(true);
               }}
             />
+          ) : shownTab === "rx" ? (
+            <RxTab cards={rxDocs ? rxListView(rxDocs, today, lang) : null} canWrite={canWrite} onNew={() => router.push({ pathname: "/prescription", params: { patientId, name } })} />
+          ) : shownTab === "ortho" ? (
+            <OrthoTab money={money} cards={orthoView(money.answer?.ortho, today, lang)} canMoney={canMoney} />
           ) : (
             <MoneyTab money={money} view={money.answer ? moneyView(money.answer, notes, file.numbering, today, lang) : null} />
           )}
@@ -433,6 +467,7 @@ export function PatientFile({ patientId }: { patientId: string }) {
       {starting ? <StartSheet job={starting} busy={planBusy === "job"} error={planError} onClose={() => setJob(null)} onGo={start} /> : null}
       {show ? <ShowOptions name={name} cards={showCards(planInput)} chosen={picked} busy={planBusy} error={planError} onChoose={(c) => void choose(c.planId, c.optionId, setPicked)} onClose={() => setShow(false)} /> : null}
       <NewNoteSheet key={follow ? "open" : "closed"} target={follow} onClose={() => setFollow(null)} />
+      {medical ? <MedicalSheet patientId={patientId} patient={patient} name={name} canEdit={canEditPatient} onClose={() => setMedical(false)} /> : null}
       {nb ? <NotebookPage view={notebook} patientId={patientId} onClose={() => setNb(false)} /> : null}
       {viewAt >= 0 ? <Viewer media={media} at={viewAt} today={today} onAt={(i) => setViewing(media[i]?.id ?? null)} onClose={() => setViewing(null)} /> : null}
     </View>

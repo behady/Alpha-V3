@@ -205,6 +205,11 @@ export function pricing(state: ProcState, catalog: Catalog): Pricing {
 // ── The screen ─────────────────────────────────────────────────────────────
 
 export type ProcCtx = {
+  /**
+   * A step of a plan option, not a procedure: no reason is asked for a discount, and there is no
+   * "ask the owner" — a discount over the dentist's limit is simply not added.
+   */
+  option?: boolean;
   catalog: Catalog;
   /** Every note of this patient (the chart), and the open ones offered as one-tap cards. */
   notes: FileNote[];
@@ -312,7 +317,7 @@ export function procView(state: ProcState, ctx: ProcCtx): ProcView {
   const billLine = p.mode === "flat" || p.units === 1 ? "" : `${grouped(p.unit)} × ${p.units} ${unitWord} = ${grouped(p.base)} ${egp}`;
   const payerName = payer && !(ar && !payer.nameAr && payer.id === PRIVATE_PAYER_ID) ? (ar && payer.nameAr ? payer.nameAr : payer.name) : ar ? "خاص" : "Private";
   const lead = billLine || (state.payerId === PRIVATE_PAYER_ID ? (ar ? "يدفع المريض" : "Patient pays") : ar ? `على حساب ${payerName}` : `Billed to ${payerName}`);
-  const payNote = over
+  const payNote = over && !ctx.option
     ? ar
       ? `يُحفظ بالسعر الكامل حتى يوافق المالك · المطلوب خصم ${offWord}`
       : `Saved at full price until the owner approves · asking for ${offWord} off`
@@ -334,8 +339,8 @@ export function procView(state: ProcState, ctx: ProcCtx): ProcView {
       : [];
 
   const teethOk = state.teeth.length > 0 || !!state.noteId;
-  const reasonOk = !hasOff || !!state.reason;
-  const ready = !!state.service && teethOk && reasonOk;
+  const reasonOk = !!ctx.option || !hasOff || !!state.reason;
+  const ready = !!state.service && teethOk && reasonOk && !(ctx.option && over);
   const failed = !!ctx.error;
 
   return {
@@ -373,14 +378,18 @@ export function procView(state: ProcState, ctx: ProcCtx): ProcView {
       dmax === null
         ? ""
         : over
-          ? ar
-            ? `أعلى من حدّك ${dmax}% · لازم موافقة المالك على هذا الخصم`
-            : `Over your ${dmax}% limit · the owner must approve this discount`
+          ? ctx.option
+            ? ar
+              ? `أعلى من حدّك ${dmax}% · قلّله عشان يتضاف للخطة`
+              : `Over your ${dmax}% limit · lower it to add this to the plan`
+            : ar
+              ? `أعلى من حدّك ${dmax}% · لازم موافقة المالك على هذا الخصم`
+              : `Over your ${dmax}% limit · the owner must approve this discount`
           : ar
             ? `حدّ الخصم عندك: حتى ${dmax}% · يحدده المالك`
             : `Your discount limit: up to ${dmax}% · set by the owner`,
     over,
-    reasons: hasOff ? catalog.discounts.reasons.map((r) => ({ id: r, label: discountReasonLabel(r, ar), on: state.reason === r })) : [],
+    reasons: hasOff && !ctx.option ? catalog.discounts.reasons.map((r) => ({ id: r, label: discountReasonLabel(r, ar), on: state.reason === r })) : [],
     payNote,
     payTotal: money(over ? p.base : p.final, ctx.showMoney, lang),
     statuses: (["planned", "ongoing", "done"] as const).map((id) => ({ id, label: ar ? WORD[id].ar : id === "planned" ? "Planned" : id === "ongoing" ? "Ongoing" : "Done", dot: id === "done" ? "#16A34A" : DOT[id], on: state.status === id })),

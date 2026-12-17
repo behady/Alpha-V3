@@ -17,7 +17,7 @@ import { shadow } from "~/theme";
 
 import { Icon } from "./Icon";
 import { Press } from "./Press";
-import { Txt } from "./Txt";
+import { Txt, alignFor } from "./Txt";
 
 /** `openId`: a note to open by itself (a tap on its phone alert); `onOpened` says it was found and opened. */
 export function MyNotesCard({ onOpen, openId = "", onOpened }: { onOpen: (note: CallReminder, me: NoteViewer) => void; openId?: string; onOpened?: () => void }) {
@@ -90,7 +90,7 @@ export function MyNotesCard({ onOpen, openId = "", onOpened }: { onOpen: (note: 
               </Txt>
             ) : null}
           </View>
-          <Txt size={13} weight="700" color={row.whenInk} style={{ maxWidth: 96, textAlign: ar ? "left" : "right" }}>
+          <Txt size={13} weight="700" color={row.whenInk} style={{ maxWidth: 96, textAlign: alignFor(lang, "end") }}>
             {row.when}
           </Txt>
         </Press>
