@@ -80,7 +80,7 @@ assert.equal(view({ ...s, mostUsed: undefined } as ProcState, { catalog: { ...ca
 s = pickService(s, svc("Root canal"), catalog);
 assert.deepEqual([s.service, s.price, s.query], ["Root canal", "2400", ""]);
 assert.equal(view(s).payerLabel, "Private");
-let axa = nextPayer(s, catalog);
+const axa = nextPayer(s, catalog);
 assert.deepEqual([axa.payerId, axa.price, view(axa).payerLabel], ["axa", "2040", "AXA · needs approval"]);
 const gasco = nextPayer(axa, catalog);
 assert.deepEqual([gasco.payerId, gasco.price, view(gasco).payerLabel], ["gasco", "2400", "GASCO"]);
