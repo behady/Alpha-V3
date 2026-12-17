@@ -16,7 +16,9 @@ const seconds = (v: unknown): number => {
   return typeof s === "number" ? s : 0;
 };
 
-export type RxCard = { id: string; day: string; doctor: string; diagnosis: string; drugs: Array<{ name: string; dose: string }>; empty: string };
+/** `sheet`: the record as the printed sheet needs it — every line, both languages. */
+export type RxSheetDoc = { date: string; doctor: string; diagnosis: string; items: Array<{ name: string; dose: string; doseAr: string; note: string; noteAr: string }> };
+export type RxCard = { id: string; day: string; doctor: string; diagnosis: string; drugs: Array<{ name: string; dose: string; note: string }>; empty: string; sheet: RxSheetDoc };
 
 /** Newest first. A prescription kept as a photo has no typed medicines: it says where to open it. */
 export function rxListView(docs: Row[], today: string, lang: Lang): RxCard[] {
@@ -25,9 +27,10 @@ export function rxListView(docs: Row[], today: string, lang: Lang): RxCard[] {
     .slice()
     .sort((a, b) => seconds(b.createdAt) - seconds(a.createdAt) || (str(a.date) < str(b.date) ? 1 : -1))
     .map((d) => {
-      const drugs = (Array.isArray(d.drugs) ? (d.drugs as Row[]) : [])
-        .map((x) => ({ name: str(x?.name), dose: (ar && str(x?.doseAr)) || str(x?.dose) }))
+      const items = (Array.isArray(d.drugs) ? (d.drugs as Row[]) : [])
+        .map((x) => ({ name: str(x?.name), dose: str(x?.dose), doseAr: str(x?.doseAr), note: str(x?.note), noteAr: str(x?.noteAr) }))
         .filter((x) => x.name);
+      const drugs = items.map((x) => ({ name: x.name, dose: (ar && x.doseAr) || x.dose || x.doseAr, note: (ar && x.noteAr) || x.note || x.noteAr }));
       return {
         id: String(d.id),
         day: dayTitle(str(d.date), today, lang),
@@ -35,13 +38,14 @@ export function rxListView(docs: Row[], today: string, lang: Lang): RxCard[] {
         diagnosis: str(d.diagnosis),
         drugs,
         empty: drugs.length ? "" : ar ? "مفيش أدوية مكتوبة · افتحها من الموقع" : "No medicines typed · open it on the website",
+        sheet: { date: str(d.date), doctor: str(d.doctor), diagnosis: str(d.diagnosis), items },
       };
     });
 }
 
 // ── A new prescription ───────────────────────────────────────────────────────
 
-export type RxItem = { id: string; name: string; dose: string; doseAr: string };
+export type RxItem = { id: string; name: string; dose: string; doseAr: string; note: string; noteAr: string };
 export type RxDraft = { diagnosis: string; items: RxItem[] };
 export type DrugChoice = { key: string; name: string; dose: string; doseAr: string; sub: string };
 
@@ -64,12 +68,46 @@ export function drugChoices(all: DrugListEntry[], query: string, picked: RxItem[
 export function addDrug(draft: RxDraft, choice: DrugChoice, stamp: number): RxDraft {
   const name = choice.name.trim().slice(0, 120);
   if (!name || draft.items.length >= RX_MAX_DRUGS) return draft;
-  return { ...draft, items: [...draft.items, { id: `${stamp}-${draft.items.length}`, name, dose: choice.dose.trim(), doseAr: choice.doseAr.trim() }] };
+  return { ...draft, items: [...draft.items, { id: `${stamp}-${draft.items.length}`, name, dose: choice.dose.trim(), doseAr: choice.doseAr.trim(), note: "", noteAr: "" }] };
+}
+
+const ARABIC = /[\u0600-\u06FF]/;
+/**
+ * A line the dentist typed goes on the sheet's Arabic line when it is Arabic and on the English
+ * one otherwise: the website prints each on its own line, in its own direction.
+ */
+function typedLine(text: string, max: number): { en: string; ar: string } {
+  const v = text.slice(0, max);
+  return ARABIC.test(v) ? { en: "", ar: v } : { en: v, ar: "" };
+}
+
+/** A medicine written by hand: its name, how to take it, and anything else to tell the patient. */
+export function addOwnDrug(draft: RxDraft, own: { name: string; dose: string; note: string }, stamp: number): RxDraft {
+  const name = own.name.trim().slice(0, 120);
+  if (!name || draft.items.length >= RX_MAX_DRUGS) return draft;
+  const dose = typedLine(own.dose.trim(), 200);
+  const note = typedLine(own.note.trim(), 200);
+  return { ...draft, items: [...draft.items, { id: `${stamp}-${draft.items.length}`, name, dose: dose.en, doseAr: dose.ar, note: note.en, noteAr: note.ar }] };
+}
+
+/** What a medicine's box shows: the line in the app's language when there is one, else the other. */
+export function doseText(item: RxItem, lang: Lang): string {
+  return (lang === "ar" && item.doseAr) || item.dose || item.doseAr;
+}
+export function noteText(item: RxItem, lang: Lang): string {
+  return (lang === "ar" && item.noteAr) || item.note || item.noteAr;
 }
 
 export function setDose(draft: RxDraft, id: string, dose: string): RxDraft {
-  // A dose typed here replaces both lines: the Arabic one would otherwise print the old words.
-  return { ...draft, items: draft.items.map((i) => (i.id === id ? { ...i, dose: dose.slice(0, 200), doseAr: "" } : i)) };
+  // A dose typed here replaces both lines: the other language would otherwise print the old words.
+  const line = typedLine(dose, 200);
+  return { ...draft, items: draft.items.map((i) => (i.id === id ? { ...i, dose: line.en, doseAr: line.ar } : i)) };
+}
+
+/** The extra line under the dose ("after food", "stop if a rash shows"). */
+export function setNote(draft: RxDraft, id: string, note: string): RxDraft {
+  const line = typedLine(note, 200);
+  return { ...draft, items: draft.items.map((i) => (i.id === id ? { ...i, note: line.en, noteAr: line.ar } : i)) };
 }
 
 export function dropDrug(draft: RxDraft, id: string): RxDraft {
@@ -89,7 +127,7 @@ export function rxFields(draft: RxDraft, ctx: { patientId: string; patientName: 
     // `doctor` is the name printed on the prescription; on the phone it is the dentist holding it.
     doctor: ctx.doctor,
     diagnosis: draft.diagnosis.trim().slice(0, 300),
-    drugs: draft.items.map((i) => ({ id: i.id, name: i.name, dose: i.dose.trim(), doseAr: i.doseAr.trim(), note: "", noteAr: "" })),
+    drugs: draft.items.map((i) => ({ id: i.id, name: i.name, dose: i.dose.trim(), doseAr: i.doseAr.trim(), note: i.note.trim(), noteAr: i.noteAr.trim() })),
     mode: "typed",
     createdByUid: ctx.uid,
     createdByName: ctx.doctor,

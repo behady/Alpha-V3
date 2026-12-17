@@ -24,5 +24,8 @@
   "src/lib/dentistHome.ts",
   "src/components/patients/plan-v2/jobActions.ts",
   "src/lib/drugList.ts",
-  "src/lib/drugCatalog.ts"
+  "src/lib/drugCatalog.ts",
+  "src/lib/rxText.ts",
+  "src/lib/ortho/schedule.ts",
+  "src/lib/ortho/types.ts"
 ]

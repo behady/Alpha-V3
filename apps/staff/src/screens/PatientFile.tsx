@@ -16,7 +16,8 @@ import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { usePatientFile } from "~/data/usePatientFile";
 import { usePatientMoney } from "~/data/usePatientMoney";
-import { usePrescriptions } from "~/data/usePrescriptions";
+import { printHtml } from "~/data/pdf";
+import { sendRxSheet, usePrescriptions } from "~/data/usePrescriptions";
 import { useLabCases } from "~/data/useLab";
 import { askAiPlan, clinicCard, sendPlanSheet } from "~/data/planExtras";
 import { useCatalog } from "~/data/useCatalog";
@@ -26,7 +27,9 @@ import { chartView, clinicalView, marksOf, selView, type ClinChip } from "~/logi
 import { chipsOf, factsOf, historyView, isBirthday, mediaFromDocs, nextVisit, noteFromDoc, tabsOf, type FileMedia, type FileTab, type HistChip, type NoteTap } from "~/logic/file";
 import { moneyView } from "~/logic/money";
 import { orthoView } from "~/logic/ortho";
-import { rxListView } from "~/logic/rx";
+import { orthoStartOffer } from "~/logic/orthoStart";
+import { rxListView, type RxCard } from "~/logic/rx";
+import { ageSexLabel, rxSendText, rxSheetHtml } from "~/logic/rxSheet";
 import { notebookView } from "~/logic/notebook";
 import { dayHeader } from "~/logic/format";
 import {
@@ -75,7 +78,7 @@ import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 export function PatientFile({ patientId }: { patientId: string }) {
-  const { session, lang, uid, role, permissions, switches } = useSession();
+  const { session, lang, uid, role, permissions, switches, orthoOn } = useSession();
   const [medical, setMedical] = useState(false);
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -109,6 +112,8 @@ export function PatientFile({ patientId }: { patientId: string }) {
   const [show, setShow] = useState(false);
   const [picked, setPicked] = useState<{ letter: string; title: string } | null>(null);
   const [planBusy, setPlanBusy] = useState("");
+  const [rxBusy, setRxBusy] = useState("");
+  const [rxError, setRxError] = useState<{ id: string; text: string } | null>(null);
   const [planError, setPlanError] = useState("");
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/patients"));
@@ -254,6 +259,38 @@ export function PatientFile({ patientId }: { patientId: string }) {
     if (out.kind === "open") void Linking.openURL(out.url).catch(() => say(ar ? "واتساب مش موجود على الموبايل ده." : "WhatsApp is not on this phone."));
     const shown = sentFields(planInput, planId);
     if (shown) void savePlan(session.clinicId, planId, shown).catch(() => {});
+  };
+  /** A saved prescription as the sheet of paper: the clinic's heading read fresh, the dentist named on it. */
+  const rxHtml = async (card: RxCard) => {
+    const clinic = await clinicCard(session.clinicId, session.clinicName);
+    return rxSheetHtml({ clinic, patientName: name, ageSex: ageSexLabel(patient, today), rx: { ...card.sheet, doctor: card.sheet.doctor || session.me.name } });
+  };
+  /** "PDF / Print": Android's own print window — "Save as PDF" keeps the file, a printer prints it. */
+  const rxPdf = async (card: RxCard) => {
+    setRxBusy(`pdf:${card.id}`);
+    setRxError(null);
+    const ok = await rxHtml(card)
+      .then(printHtml)
+      .then(() => true)
+      .catch(() => false);
+    setRxBusy("");
+    if (!ok) setRxError({ id: card.id, text: ar ? "الموبايل ما قدرش يفتح ملف الـ PDF." : "This phone could not open the PDF." });
+  };
+  /** "WhatsApp": the same sheet as a PDF through the website's own route, from the clinic's number. */
+  const rxSend = async (card: RxCard) => {
+    setRxBusy(`send:${card.id}`);
+    setRxError(null);
+    const res = await rxHtml(card)
+      .then((html) => sendRxSheet({ clinicId: session.clinicId, patientId, html }))
+      .catch(() => null);
+    setRxBusy("");
+    if (!res) return setRxError({ id: card.id, text: ar ? "الموبايل ما قدرش يعمل ملف الـ PDF." : "This phone could not make the PDF." });
+    if (!res.ok && (res.kind !== "refused" || res.reason)) return setRxError({ id: card.id, text: saveErrorText(res, lang) });
+    const out = sendResult(res.data, lang);
+    const text = rxSendText(out.kind, out.text, lang);
+    if (out.kind === "failed") return setRxError({ id: card.id, text });
+    say(text);
+    if (out.kind === "open") void Linking.openURL(out.url).catch(() => say(ar ? "واتساب مش موجود على الموبايل ده." : "WhatsApp is not on this phone."));
   };
   /** "✦ Suggest with AI": the website's plan assistant reads the chart; its options join the plan being compared. */
   const suggest = async () => {
@@ -411,9 +448,15 @@ export function PatientFile({ patientId }: { patientId: string }) {
               }}
             />
           ) : shownTab === "rx" ? (
-            <RxTab cards={rxDocs ? rxListView(rxDocs, today, lang) : null} canWrite={canWrite} onNew={() => router.push({ pathname: "/prescription", params: { patientId, name } })} />
+            <RxTab cards={rxDocs ? rxListView(rxDocs, today, lang) : null} canWrite={canWrite} busy={rxBusy} error={rxError} onNew={() => router.push({ pathname: "/prescription", params: { patientId, name } })} onSend={(c) => void rxSend(c)} onPdf={(c) => void rxPdf(c)} />
           ) : shownTab === "ortho" ? (
-            <OrthoTab money={money} cards={orthoView(money.answer?.ortho, today, lang)} canMoney={canMoney} />
+            <OrthoTab
+              money={money}
+              cards={orthoView(money.answer?.ortho, today, lang)}
+              canMoney={canMoney}
+              offer={orthoStartOffer({ moduleOn: orthoOn, hasActive: (money.answer?.ortho ?? []).some((c) => c.status === "active"), canAdd: holdsPermission(role, permissions, "finance.add") }, lang)}
+              onStart={() => router.push({ pathname: "/ortho-start", params: { patientId, name } })}
+            />
           ) : (
             <MoneyTab money={money} view={money.answer ? moneyView(money.answer, notes, file.numbering, today, lang) : null} />
           )}

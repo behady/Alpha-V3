@@ -10,7 +10,7 @@ import { callApi } from "./api";
 import { db } from "./firebase";
 import { htmlToPdfBase64 } from "./pdf";
 
-export type ClinicCard = { name: string; address: string; phone: string; currency: string };
+export type ClinicCard = { name: string; address: string; phone: string; currency: string; rxHeader: string; logoUrl: string };
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** The clinic's name, address and phone for the sheet's heading (the website prints the same ones). */
@@ -18,7 +18,7 @@ export async function clinicCard(clinicId: string, fallbackName: string): Promis
   const info = await getDoc(doc(db, "clinics", clinicId, "settings", "clinic_info"))
     .then((s) => (s.data() ?? {}) as Record<string, unknown>)
     .catch(() => ({}) as Record<string, unknown>);
-  return { name: text(info.name) || text(info.clinicName) || fallbackName, address: text(info.address), phone: text(info.phone), currency: text(info.currency) || "EGP" };
+  return { name: text(info.name) || text(info.clinicName) || fallbackName, address: text(info.address), phone: text(info.phone), currency: text(info.currency) || "EGP", rxHeader: text(info.rxHeader), logoUrl: text(info.logoUrl) };
 }
 
 /** The website's plan assistant: reads the chart and answers up to three options, priced on the clinic's list. Uses the clinic's AI credits. */

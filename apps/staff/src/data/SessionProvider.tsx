@@ -47,6 +47,8 @@ type Value = {
   setMotion: (next: MotionPrefs) => Promise<boolean>;
   /** This person's own switches (`appSwitches`): the medical-alert card, every dentist's bookings. */
   switches: Switches;
+  /** The clinic has the ortho-plans add-on (the website's own switch on the clinic record). */
+  orthoOn: boolean;
   setSwitch: (name: keyof Switches, on: boolean) => Promise<boolean>;
   chooseClinic: (clinicId: string) => void;
   leaveClinic: () => void;
@@ -75,6 +77,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [authName, setAuthName] = useState("");
   const [userDoc, setUserDoc] = useState<Row | null | undefined>(undefined);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [orthoBy, setOrthoBy] = useState<Record<string, boolean>>({});
   const [staff, setStaff] = useState<Record<string, StaffMe | null>>({});
   const [chosenClinicId, setChosen] = useState<string | null>(null);
   const [lastClinicId, setLast] = useState<string | null>(null);
@@ -144,6 +147,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           if (!snap.exists() && snap.metadata.fromCache) return;
           const name = snap.exists() ? snap.data().name : "";
           setNames((old) => ({ ...old, [clinicId]: typeof name === "string" && name.trim() ? name.trim() : "Clinic" }));
+          const on = snap.exists() && snap.data().features?.orthoPlans === true;
+          setOrthoBy((old) => (old[clinicId] === on ? old : { ...old, [clinicId]: on }));
         },
         () => setNames((old) => ({ ...old, [clinicId]: old[clinicId] ?? "Clinic" }))
       ),
@@ -253,11 +258,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const hideRaw = rawSwitches?.hideAlert;
   const allRaw = rawSwitches?.allBookings;
   const switches = useMemo(() => readSwitches({ hideAlert: hideRaw, allBookings: allRaw }, role), [hideRaw, allRaw, role]);
+  const orthoOn = session.phase === "in" && orthoBy[session.clinicId] === true;
   // Merged: flipping one switch leaves the other as it was.
   const setSwitch = useCallback((name: keyof Switches, on: boolean) => saveMine({ appSwitches: { [name]: on } }), [saveMine]);
   const value = useMemo<Value>(
-    () => ({ session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, switches, setSwitch, chooseClinic, leaveClinic, signOut }),
-    [session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, switches, setSwitch, chooseClinic, leaveClinic, signOut]
+    () => ({ session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, switches, orthoOn, setSwitch, chooseClinic, leaveClinic, signOut }),
+    [session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, switches, orthoOn, setSwitch, chooseClinic, leaveClinic, signOut]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

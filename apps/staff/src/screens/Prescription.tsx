@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { savePrescription, useDrugList } from "~/data/usePrescriptions";
-import { addDrug, canSaveRx, dropDrug, drugChoices, newRx, rxFields, setDose, RX_MAX_DRUGS } from "~/logic/rx";
+import { addDrug, addOwnDrug, canSaveRx, doseText, dropDrug, drugChoices, newRx, noteText, rxFields, setDose, setNote, RX_MAX_DRUGS } from "~/logic/rx";
 import { t } from "~/logic/strings";
 import { fonts } from "~/theme";
 import { Icon } from "~/ui/Icon";
@@ -32,6 +32,8 @@ export function Prescription({ patientId, name }: { patientId: string; name: str
   const all = useDrugList();
   const [rx, setRx] = useState(newRx);
   const [q, setQ] = useState("");
+  // "Write it yourself": a medicine that is on no list, typed whole.
+  const [own, setOwn] = useState<{ name: string; dose: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (session.phase !== "in") return null;
@@ -42,6 +44,8 @@ export function Prescription({ patientId, name }: { patientId: string; name: str
   const full = rx.items.length >= RX_MAX_DRUGS;
   const choices = full ? [] : drugChoices(all, q, rx.items, lang);
   const typed = q.trim();
+  // Arabic typed inside the English app still takes Cairo: the Latin face has no Arabic letters.
+  const face = (text: string) => (ar || /[\u0600-\u06FF]/.test(text) ? { fontFamily: fonts.ar } : null);
   const input = { borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 14, paddingHorizontal: 16, fontSize: 16, color: "#0F172A", fontFamily: ar ? fonts.ar : fonts.body, textAlign: ar ? "right" : "left", backgroundColor: "#FFFFFF" } as const;
 
   const save = async () => {
@@ -108,7 +112,8 @@ export function Prescription({ patientId, name }: { patientId: string; name: str
                       <Icon name="x" size={16} width={2.4} color="#475569" />
                     </Press>
                   </View>
-                  <TextInput value={(ar && it.doseAr) || it.dose} onChangeText={(v) => setRx(setDose(rx, it.id, v))} maxLength={200} multiline placeholder={ar ? "الجرعة: مثال قرص كل ٨ ساعات" : "Dose: for example 1 tablet every 8 hours"} placeholderTextColor="#94A3B8" accessibilityLabel={ar ? `جرعة ${it.name}` : `Dose of ${it.name}`} style={[input, { minHeight: 48, paddingVertical: 12, lineHeight: 22 }, noOutline]} />
+                  <TextInput value={doseText(it, lang)} onChangeText={(v) => setRx(setDose(rx, it.id, v))} maxLength={200} multiline placeholder={ar ? "الجرعة: مثال قرص كل ٨ ساعات" : "Dose: for example 1 tablet every 8 hours"} placeholderTextColor="#94A3B8" accessibilityLabel={ar ? `جرعة ${it.name}` : `Dose of ${it.name}`} style={[input, { minHeight: 48, paddingVertical: 12, lineHeight: 22 }, face(doseText(it, lang)), noOutline]} />
+                  <TextInput value={noteText(it, lang)} onChangeText={(v) => setRx(setNote(rx, it.id, v))} maxLength={200} multiline placeholder={ar ? "تعليمات · اختياري: مثال بعد الأكل" : "Instructions · optional: for example after food"} placeholderTextColor="#94A3B8" accessibilityLabel={ar ? `تعليمات ${it.name}` : `Instructions for ${it.name}`} style={[input, { minHeight: 48, paddingVertical: 12, lineHeight: 22, fontSize: 15 }, face(noteText(it, lang)), noOutline]} />
                 </View>
               ))}
               {full ? (
@@ -117,6 +122,49 @@ export function Prescription({ patientId, name }: { patientId: string; name: str
                 </Txt>
               ) : (
                 <>
+                  {own ? (
+                    <View style={{ padding: 12, borderRadius: 14, borderWidth: 1.5, borderColor: "#111318", backgroundColor: "#FFFFFF", gap: 8 }}>
+                      <Txt size={13} weight="600" color="#475569">
+                        {ar ? "اكتب الدوا بنفسك" : "Write the medicine yourself"}
+                      </Txt>
+                      <TextInput value={own.name} onChangeText={(v) => setOwn({ ...own, name: v })} maxLength={120} autoFocus placeholder={ar ? "اسم الدوا" : "Medicine name"} placeholderTextColor="#94A3B8" accessibilityLabel={ar ? "اسم الدوا" : "Medicine name"} style={[input, { height: 52 }, face(own.name), noOutline]} />
+                      <View>
+                        <TextInput value={own.dose} onChangeText={(v) => setOwn({ ...own, dose: v })} maxLength={200} multiline placeholder={ar ? "الجرعة: مثال قرص كل ٨ ساعات" : "Dose: for example 1 tablet every 8 hours"} placeholderTextColor="#94A3B8" accessibilityLabel={ar ? "الجرعة" : "Dose"} style={[input, { minHeight: 52, paddingVertical: 14, paddingEnd: 60, lineHeight: 22 }, face(own.dose), noOutline]} />
+                        <View style={{ position: "absolute", end: 6, top: 4 }}>
+                          <SpeakButton shape="round" value={own.dose} onChange={(v) => setOwn({ ...own, dose: v })} max={200} label={ar ? "قول الجرعة" : "Speak the dose"} />
+                        </View>
+                      </View>
+                      <View>
+                        <TextInput value={own.note} onChangeText={(v) => setOwn({ ...own, note: v })} maxLength={200} multiline placeholder={ar ? "تعليمات · اختياري" : "Instructions · optional"} placeholderTextColor="#94A3B8" accessibilityLabel={ar ? "تعليمات" : "Instructions"} style={[input, { minHeight: 52, paddingVertical: 14, paddingEnd: 60, lineHeight: 22 }, face(own.note), noOutline]} />
+                        <View style={{ position: "absolute", end: 6, top: 4 }}>
+                          <SpeakButton shape="round" value={own.note} onChange={(v) => setOwn({ ...own, note: v })} max={200} label={ar ? "قول التعليمات" : "Speak the instructions"} />
+                        </View>
+                      </View>
+                      <View style={{ flexDirection: "row", gap: 8 }}>
+                        <Press onPress={() => setOwn(null)} style={{ flex: 1, height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}>
+                          <Txt weight="600" color="#475569">
+                            {ar ? "إلغاء" : "Cancel"}
+                          </Txt>
+                        </Press>
+                        <Press
+                          onPress={() => {
+                            setRx(addOwnDrug(rx, own, Date.now()));
+                            setOwn(null);
+                          }}
+                          disabled={!own.name.trim()}
+                          style={{ flex: 1, height: 48, borderRadius: 14, backgroundColor: "#111318", alignItems: "center", justifyContent: "center", opacity: own.name.trim() ? 1 : 0.45 }}>
+                          <Txt weight="700" color="#FFFFFF">
+                            {ar ? "أضف للروشتة" : "Add to prescription"}
+                          </Txt>
+                        </Press>
+                      </View>
+                    </View>
+                  ) : (
+                    <Press onPress={() => setOwn({ name: q.trim(), dose: "", note: "" })} style={{ height: 52, borderRadius: 14, backgroundColor: "#F1F5F9", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                      <Icon name="pencil" size={18} width={2.2} />
+                      <Txt weight="700">{ar ? "اكتب الدوا بنفسك" : "Write a medicine yourself"}</Txt>
+                    </Press>
+                  )}
                   <TextInput value={q} onChangeText={setQ} maxLength={120} placeholder={ar ? "دوّر على دوا أو اكتب اسمه" : "Search a medicine or type its name"} placeholderTextColor="#94A3B8" accessibilityLabel={ar ? "دوّر على دوا" : "Search a medicine"} style={[input, { height: 52 }, noOutline]} />
                   {typed && !choices.some((c) => c.name.toLowerCase() === typed.toLowerCase()) ? (
                     <Press
@@ -168,7 +216,7 @@ export function Prescription({ patientId, name }: { patientId: string; name: str
               </Txt>
             </Press>
             <Txt size={13} color="#64748B" center>
-              {canSaveRx(rx) ? (ar ? "الطباعة والإرسال واتساب من الموقع." : "Printing and sending by WhatsApp are on the website.") : ar ? "أضف دوا واحد على الأقل." : "Add at least one medicine."}
+              {canSaveRx(rx) ? (ar ? "بعد الحفظ: ابعتها واتساب أو افتحها PDF من قائمة الروشتات." : "After saving: send it on WhatsApp or open the PDF from the list.") : ar ? "أضف دوا واحد على الأقل." : "Add at least one medicine."}
             </Txt>
           </View>
         </>

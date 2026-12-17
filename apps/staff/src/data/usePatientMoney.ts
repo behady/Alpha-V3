@@ -12,12 +12,26 @@ import { useSession } from "./SessionProvider";
 
 export type PatientMoney = { phase: "idle" | "loading" | "ready" | "refused" | "offline" | "failed"; answer: MoneyAnswer | null; retry: () => void };
 
+const askers = new Set<() => void>();
+/** Ask again wherever a patient's money is on screen (a braces case was just started). */
+export function refreshPatientMoney(): void {
+  askers.forEach((ask) => ask());
+}
+
 export function usePatientMoney(patientId: string, on: boolean): PatientMoney {
   const { session } = useSession();
   const clinicId = session.phase === "in" ? session.clinicId : "";
   const [round, setRound] = useState(0);
   const key = on && clinicId && patientId ? `${clinicId}:${patientId}:${round}` : "";
   const [state, setState] = useState<{ key: string; phase: PatientMoney["phase"]; answer: MoneyAnswer | null } | null>(null);
+
+  useEffect(() => {
+    const ask = () => setRound((n) => n + 1);
+    askers.add(ask);
+    return () => {
+      askers.delete(ask);
+    };
+  }, []);
 
   useEffect(() => {
     if (!key) return;

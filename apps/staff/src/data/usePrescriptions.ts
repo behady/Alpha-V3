@@ -8,8 +8,11 @@ import { addDoc, collection, limit, onSnapshot, query, serverTimestamp, where } 
 import { useEffect, useMemo, useState } from "react";
 
 import type { Row } from "~/logic/access";
+import type { ApiResult } from "~/logic/api";
 
+import { callApi } from "./api";
 import { db } from "./firebase";
+import { htmlToPdfBase64 } from "./pdf";
 import { useSession } from "./SessionProvider";
 
 /** `null` until the first answer. */
@@ -51,4 +54,14 @@ export function useDrugList(): DrugListEntry[] {
 export function savePrescription(clinicId: string, fields: Record<string, unknown>): Promise<"saved" | "queued"> {
   const write = addDoc(collection(db, "clinics", clinicId, "prescriptions"), { ...fields, createdAt: serverTimestamp() }).then(() => "saved" as const);
   return Promise.race([write, new Promise<"queued">((done) => setTimeout(() => done("queued"), 8000))]);
+}
+
+/**
+ * The sheet as a PDF, handed to the website's own route: it sends the file from the clinic's
+ * WhatsApp number, or — when the clinic has no connected number — hands back a ready message with a
+ * link to the file. Throws only when the phone could not make the PDF.
+ */
+export async function sendRxSheet(args: { clinicId: string; patientId: string; html: string }): Promise<ApiResult<Record<string, unknown>>> {
+  const pdfBase64 = await htmlToPdfBase64(args.html);
+  return callApi("/api/whatsapp/send-prescription-pdf", { clinicId: args.clinicId, patientId: args.patientId, pdfBase64 });
 }

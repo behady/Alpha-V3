@@ -74,7 +74,8 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       user("u-omar", "omar@test.example", "Dr Omar New", { "c-one": "Dentist" }),
     ],
     clinics: [
-      { id: "c-one", doc: { name: "Alpha Dental Clinic", status: "Active", subscriptionTier: "Premium" } },
+      // Ortho plans are an add-on: switched on here so the patient file's Ortho tab can be checked.
+      { id: "c-one", doc: { name: "Alpha Dental Clinic", status: "Active", subscriptionTier: "Premium", features: { orthoPlans: true } } },
       { id: "c-two", doc: { name: "Smile Care Clinic", status: "Active", subscriptionTier: "Premium" } },
     ],
     staff: [

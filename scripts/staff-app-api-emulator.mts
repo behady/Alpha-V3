@@ -40,6 +40,7 @@ const routes: Record<string, Handler> = {
   "/api/clinical/procedures": (await import("../src/app/api/clinical/procedures/route")).POST,
   "/api/lab/cases": (await import("../src/app/api/lab/cases/route")).POST,
   "/api/notifications/raise": (await import("../src/app/api/notifications/raise/route")).POST,
+  "/api/ortho": (await import("../src/app/api/ortho/route")).POST,
   // Stand-ins, NOT the real routes: the real ones call an AI model and WhatsApp, which a local check
   // must never do. They answer in the real routes' shapes so the phone's own side can be checked.
   "/api/ai/treatment-plan": standIn(() => ({
@@ -74,6 +75,11 @@ const routes: Record<string, Handler> = {
     const pdf = Buffer.from(String(body.pdfBase64 || ""), "base64");
     if (pdf.length < 32 || pdf.subarray(0, 5).toString() !== "%PDF-") return { status: 400, ok: false, error: "Not a PDF" };
     return body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: "Your treatment plan from Alpha Dental Clinic.", asLink: true };
+  }),
+  "/api/whatsapp/send-prescription-pdf": standIn((body) => {
+    const pdf = Buffer.from(String(body.pdfBase64 || ""), "base64");
+    if (pdf.length < 32 || pdf.subarray(0, 5).toString() !== "%PDF-") return { status: 400, ok: false, error: "File is not a valid PDF" };
+    return body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: "Your prescription from Alpha Dental Clinic.", asLink: true };
   }),
 };
 

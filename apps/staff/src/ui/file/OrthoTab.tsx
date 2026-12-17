@@ -9,11 +9,12 @@ import type { PatientMoney } from "~/data/usePatientMoney";
 import type { OrthoCard } from "~/logic/ortho";
 import { t } from "~/logic/strings";
 
+import { Icon } from "../Icon";
 import { Press } from "../Press";
 import { Txt } from "../Txt";
 import { Say, cardShadow } from "./Bits";
 
-export function OrthoTab({ money, cards, canMoney }: { money: PatientMoney; cards: OrthoCard[]; canMoney: boolean }) {
+export function OrthoTab({ money, cards, canMoney, offer, onStart }: { money: PatientMoney; cards: OrthoCard[]; canMoney: boolean; offer: { button: boolean; note: string }; onStart: () => void }) {
   const { lang } = useSession();
   const ar = lang === "ar";
   if (!canMoney) return <Say text={ar ? "حساب التقويم بيظهر للي مسموح له يشوف حساب المريض. اطلبها من المالك." : "The ortho account shows for someone allowed to see patient money. Ask the owner."} />;
@@ -30,9 +31,25 @@ export function OrthoTab({ money, cards, canMoney }: { money: PatientMoney; card
       </Say>
     );
   }
-  if (!cards.length) return <Say text={ar ? "مفيش حالة تقويم للمريض ده. الحالة بتبدأ من الموقع." : "No ortho case for this patient. A case is started on the website."} />;
+  const start = offer.button ? (
+    <Press onPress={onStart} style={{ height: 56, borderRadius: 16, backgroundColor: "#111318", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+      <Icon name="plus" size={18} width={2.4} color="#FFFFFF" />
+      <Txt weight="600" color="#FFFFFF">
+        {ar ? "ابدأ حالة تقويم" : "Start an ortho case"}
+      </Txt>
+    </Press>
+  ) : null;
+  if (!cards.length) {
+    return (
+      <View style={{ gap: 12 }}>
+        {start}
+        <Say text={[ar ? "مفيش حالة تقويم للمريض ده." : "No ortho case for this patient.", offer.note].filter(Boolean).join(" ")} />
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 12 }}>
+      {start}
       {cards.map((c, i) => (
         <View key={i} style={[{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 16, gap: 12 }, cardShadow]}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -51,8 +68,9 @@ export function OrthoTab({ money, cards, canMoney }: { money: PatientMoney; card
                 <Txt size={12} weight="600" color="#64748B" numberOfLines={1}>
                   {b.label}
                 </Txt>
-                <Txt m size={15} weight="700" numberOfLines={1}>
-                  {b.value}
+                {/* The figure alone: three tiles are too narrow for the currency word, and the line under them carries it. */}
+                <Txt m size={15} weight="700" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                  {b.value.replace(/\s+\D+$/, "")}
                 </Txt>
               </View>
             ))}
