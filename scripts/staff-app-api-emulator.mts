@@ -35,6 +35,8 @@ const routes: Record<string, Handler> = {
   "/api/appointments/note-lines": (await import("../src/app/api/appointments/note-lines/route")).POST,
   "/api/finance/ledger": (await import("../src/app/api/finance/ledger/route")).POST,
   "/api/finance/receipts": (await import("../src/app/api/finance/receipts/route")).POST,
+  "GET /api/finance/dues-followup": (await import("../src/app/api/finance/dues-followup/route")).GET,
+  "/api/patients/create": (await import("../src/app/api/patients/create/route")).POST,
   "/api/call-reminders": (await import("../src/app/api/call-reminders/route")).POST,
   "/api/attendance/punch": (await import("../src/app/api/attendance/punch/route")).POST,
   "/api/patients/notebook": notebook.POST,

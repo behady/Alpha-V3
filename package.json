@@ -131,6 +131,7 @@
     "test:appt-status-route": "npx tsx tests/appointmentStatusRoute.test.mts",
     "test:desk-book": "npx tsx tests/deskBooking.test.mts",
     "test:desk-book-route": "npx tsx tests/deskBookingRoute.test.mts",
+    "test:desk-patient-route": "npx tsx tests/deskPatientRoute.test.mts",
     "test:delivery-claim": "npx tsx tests/inboundDeliveryClaim.test.mts",
     "test:followup-guard": "npx tsx tests/leadFollowupGuard.test.mts",
     "test:care-note": "npx tsx tests/careNote.test.mts",

@@ -11,6 +11,8 @@ import { sessionFor } from "../../apps/staff/src/logic/session";
 import * as cal from "../../apps/staff/src/logic/desk/calendar";
 import { parseClinicSchedule } from "../../src/lib/clinicSchedule";
 import * as visit from "../../apps/staff/src/logic/desk/visit";
+import * as pats from "../../apps/staff/src/logic/desk/patients";
+import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
 
 // --- who may open it ---------------------------------------------------------------------------
 const row = { staffId: "s1", name: "Hoda", isDentist: false, commissionPct: 0 };
@@ -395,6 +397,76 @@ assert.equal(empty.seats.length, 0);
   assert.equal(visit.shortDate("2026-12-18", "2026-12-18", "ar"), "النهارده");
   assert.equal(visit.shortDate("2025-03-02", "2026-12-18", "en"), "2 Mar 2025");
   assert.equal(visit.methodWord("InstaPay", "ar"), "إنستاباي");
+}
+
+// --- part 5: the Patients page -------------------------------------------------------------------
+{
+  const now = Date.parse("2026-12-18T10:00:00Z");
+  const P = (id: string, o: Partial<pats.ListPatient> = {}): pats.ListPatient => ({ id, name: id, phone: "", alerts: [], fileId: "", createdMs: 0, insured: false, ...o });
+  const all = [
+    P("mona", { name: "Mona Adel", phone: "+201001234567", fileId: "PT-1043", alerts: ["Allergy: Penicillin"] }),
+    P("omar", { name: "Omar Hassan", phone: "01112223333", insured: true, createdMs: now - 2 * 86400000 }),
+    P("laila", { name: "Laila Samir", phone: "", createdMs: now - 30 * 86400000 }),
+  ];
+  const t = (s: string) => ({ "10:30 AM": 630, "09:00 AM": 540 })[s] ?? 9999;
+  const today = pats.todayMap([
+    { patientId: "omar", time: "10:30 AM", status: "Scheduled" },
+    { patientId: "mona", time: "09:00 AM", status: "Confirmed" },
+    { patientId: "laila", time: "09:00 AM", status: "Cancelled" },
+    { patientId: "omar", time: "09:00 AM", status: "Rescheduled" },
+  ], t);
+  assert.deepEqual([...today.entries()].sort(), [["mona", "09:00 AM"], ["omar", "10:30 AM"]], "cancelled and moved bookings are not today's");
+  const owes = pats.owesMap([{ patientId: "mona", items: [{ left: 500 }, { left: 250.5 }] }, { patientId: "x", items: [] }, null]);
+  assert.deepEqual([...owes], [["mona", 750.5]]);
+  const f: pats.Facts = { today, owes, nowMs: now };
+  assert.deepEqual(pats.shownPatients(all, "today", "", f, t).map((p) => p.id), ["mona", "omar"], "today's by their time");
+  assert.deepEqual(pats.shownPatients(all, "owes", "", f, t).map((p) => p.id), ["mona"]);
+  assert.deepEqual(pats.shownPatients(all, "ins", "", f, t).map((p) => p.id), ["omar"]);
+  assert.deepEqual(pats.shownPatients(all, "new", "", f, t).map((p) => p.id), ["omar"], "a month-old file is not new this week");
+  assert.equal(pats.chipCount(all, "all", f), 3);
+  // Search: name, phone (any part, with or without the code), file number with or without PT-.
+  assert.deepEqual(pats.shownPatients(all, "all", "1043", f, t).map((p) => p.id), ["mona"]);
+  assert.deepEqual(pats.shownPatients(all, "all", "pt-1043", f, t).map((p) => p.id), ["mona"]);
+  assert.deepEqual(pats.shownPatients(all, "all", "0100123", f, t).map((p) => p.id), ["mona"]);
+  assert.deepEqual(pats.shownPatients(all, "all", "laila", f, t).map((p) => p.id), ["laila"]);
+  const tags = pats.tagsOf(all[0], f, "en", (n) => `${n} EGP`).map((x) => x.text);
+  assert.deepEqual(tags, ["! Allergy: Penicillin", "Owes 750.5 EGP", "Today 09:00 AM"]);
+  assert.deepEqual(pats.tagsOf(all[1], f, "ar", String).map((x) => x.text), ["النهارده 10:30 AM", "تأمين", "جديد"]);
+  assert.equal(pats.headLine(3, 2, "en"), "3 patients · 2 booked today");
+  // Next visit: the nearest one still on, from today.
+  const nv = pats.nextVisit([
+    { id: "1", date: "2026-12-10", time: "09:00 AM", status: "Scheduled" },
+    { id: "2", date: "2026-12-25", time: "10:30 AM", status: "Scheduled" },
+    { id: "3", date: "2026-12-20", time: "10:30 AM", status: "Cancelled" },
+    { id: "4", date: "2026-12-25", time: "09:00 AM", status: "Confirmed" },
+  ], "2026-12-18", t);
+  assert.equal(nv?.id, "4");
+  assert.equal(pats.waDigits("0100 123 4567"), "201001234567");
+  assert.equal(pats.waDigits("+20 100 123 4567"), "201001234567");
+  // New patient form.
+  assert.deepEqual(pats.sameNumber(all, "0100 123 4567"), { id: "mona", name: "Mona Adel" }, "the same mobile typed without the code");
+  assert.equal(pats.sameNumber(all, "0100"), null, "a half-typed number warns about nobody");
+  const form = { ...pats.EMPTY_FORM, name: "Hana", phone: "01003334444" };
+  assert.equal(pats.formProblem({ ...form, name: " " }, 2026, "en"), "Type the patient's name.");
+  assert.equal(pats.formProblem({ ...form, phone: "" }, 2026, "ar"), "اكتب رقم الموبايل.");
+  assert.equal(pats.formProblem({ ...form, birthYear: "1890" }, 2026, "en"), "That birth year does not look right.");
+  assert.equal(pats.formProblem({ ...form, birthYear: "1996" }, 2026, "en"), "");
+  assert.deepEqual(pats.createBody("c1", { ...form, gender: "", birthYear: "1996", referral: "Google" }, "k1", false), { clinicId: "c1", name: "Hana", phone: "01003334444", gender: "Male", birthYear: 1996, referral: "Google", allowDuplicate: false, requestKey: "k1" });
+  assert.equal(pats.nextFileId(1043), "PT-1044");
+  assert.equal(pats.nextFileId(undefined), "PT-1000");
+  // The server's side of it (lib/deskPatient): what is stored, never an undefined value.
+  const parsed = parseNewPatientBody({ clinicId: "c1", name: " Hana ", phone: "0100 333 4444", gender: "Female", birthYear: "1996", payerId: "axa", memberNumber: " A1 ", requestKey: "abcdefgh1" }, 2026);
+  assert.ok(parsed.ok);
+  if (parsed.ok) {
+    const d = newPatientDoc(parsed.input, "PT-1000", 2026);
+    assert.equal(d.phone, "+201003334444");
+    assert.equal(d.age, 30);
+    assert.deepEqual(d.insurance, { axa: { memberNumber: "A1" } });
+    assert.equal(d.gender, "Female");
+    for (const [k, v] of Object.entries(d)) assert.notEqual(v, undefined, `${k} must not be undefined`);
+  }
+  assert.equal((parseNewPatientBody({ clinicId: "c1", name: "X", phone: "01003334444", requestKey: "short" }, 2026) as { reason: string }).reason, "badKey");
+  assert.equal((parseNewPatientBody({ clinicId: "c1", name: "X", phone: "01003334444", payerId: "Bad Id!", requestKey: "abcdefgh1" }, 2026) as { reason: string }).reason, "badPayer");
 }
 
 console.log("desk app: ok");
