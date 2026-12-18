@@ -10,6 +10,7 @@
  * Pure, so the route and its tests share one rule. The written shape is saveBooking's own, so every
  * screen that reads a booking reads one made on the phone the same way.
  */
+import { buildE164FromCountryCode, DEFAULT_COUNTRY_CODE } from "@/lib/phoneNumber";
 import { minutesToTimeKey, normalizeDateKey, normalizeTimeKey, parseApptTimeToMinutes } from "./appointmentTime";
 import { normalizeAppointmentStatus } from "./appointmentStages";
 import { normalizePatientKind, normalizeWorkKind, type PatientKind, type WorkKind } from "./visitKind";
@@ -270,10 +271,12 @@ export function judgeEdit(prev: Record<string, unknown>, input: EditInput, docto
 
 /** A new patient's record, as saveBooking makes one from the booking pop-up. */
 export function newPatientFields(np: NewPatient, fileId: string): Record<string, unknown> {
+  // Stored with the country code, as the website's new-patient form stores it ("+201001234567").
+  const phone = buildE164FromCountryCode(DEFAULT_COUNTRY_CODE, np.phone) || np.phone;
   return {
     fileId,
     name: np.name,
-    phone: np.phone,
+    phone,
     address: "",
     dateOfBirth: "",
     gender: "Male",
@@ -281,7 +284,7 @@ export function newPatientFields(np: NewPatient, fileId: string): Record<string,
     medicalHistory: "",
     status: "New",
     searchableName: np.name.toLowerCase(),
-    searchablePhone: np.phone.replace(/\D/g, ""),
+    searchablePhone: phone.replace(/\D/g, ""),
     teethData: {},
   };
 }
