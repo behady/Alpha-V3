@@ -5,7 +5,7 @@
  *  - an x-ray, or a picture taken from the Photos tab, is filed in the patient's gallery
  *    (`patient_media`), exactly as the website's own gallery files it.
  */
-import { clinicalNotePhotoPath, expenseReceiptPath, labShadePhotoPath, patientMediaPath } from "@/lib/storagePaths";
+import { clinicalNotePhotoPath, expenseReceiptPath, insuranceDocPath, labShadePhotoPath, patientMediaPath } from "@/lib/storagePaths";
 import * as ImagePicker from "expo-image-picker";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
@@ -80,4 +80,12 @@ export async function uploadExpenseReceipt(clinicId: string, shot: Shot): Promis
   const receiptId = `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
   const path = expenseReceiptPath(clinicId, receiptId, `receipt.${extOf(shot.mime)}`);
   return { receiptId, path, url: await upload(path, shot) };
+}
+
+/** An insurer's approval paper, put where /api/insurance/read reads it (lib/storagePaths insuranceDocPath). */
+export async function uploadApprovalPaper(clinicId: string, shot: Shot): Promise<{ docId: string; docPath: string }> {
+  const docId = `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 12)}`;
+  const docPath = insuranceDocPath(clinicId, docId, `approval.${extOf(shot.mime)}`);
+  await upload(docPath, shot);
+  return { docId, docPath };
 }

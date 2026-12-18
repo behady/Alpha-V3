@@ -26,6 +26,7 @@ import { Spinner } from "~/ui/Spinner";
 import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
+import { ApprovalScan } from "./ApprovalScan";
 import { BookingSheet, type BookingOpen } from "./BookingSheet";
 import { PatientSheet, type PatientMode } from "./Patients";
 
@@ -50,6 +51,8 @@ export function Insurance() {
   const line = monthLine(claims, today, lang);
   const groups = sendGroups(claims, payers, today, lang);
   const canSend = holdsPermission(role, permissions, "insurance.send");
+  const canScan = holdsPermission(role, permissions, "patients.edit");
+  const [scanning, setScanning] = useState(false);
 
   if (!holdsPermission(role, permissions, "access.finance")) {
     return (
@@ -64,13 +67,23 @@ export function Insurance() {
   return (
     <View style={{ flex: 1, backgroundColor: "#F5F6F8" }}>
       <ScrollView contentContainerStyle={{ paddingTop: Math.max(20, insets.top + 8), paddingHorizontal: 16, paddingBottom: 120 + insets.bottom, gap: 14 }}>
-        <View style={{ gap: 2 }}>
-          <Txt m size={22} weight="700">
-            {a ? "التأمين" : "Insurance"}
-          </Txt>
-          <Txt size={13} color="#64748B">
-            {line || (a ? "موافقات شركات التأمين" : "The insurers' approvals")}
-          </Txt>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt m size={22} weight="700">
+              {a ? "التأمين" : "Insurance"}
+            </Txt>
+            <Txt size={13} color="#64748B">
+              {line || (a ? "موافقات شركات التأمين" : "The insurers' approvals")}
+            </Txt>
+          </View>
+          {canScan ? (
+            <Press accessibilityLabel={a ? "موافقة جديدة" : "New approval"} onPress={() => setScanning(true)} style={{ height: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Icon name="plus" size={16} />
+              <Txt size={14} weight="600">
+                {a ? "موافقة" : "Approval"}
+              </Txt>
+            </Press>
+          ) : null}
         </View>
 
         <View style={{ flexDirection: "row", gap: 8 }}>
@@ -158,6 +171,19 @@ export function Insurance() {
           </Txt>
         </View>
       </ScrollView>
+      {scanning ? (
+        <ApprovalScan
+          payers={payers}
+          onClose={() => setScanning(false)}
+          onSaved={(pid) => {
+            setScanning(false);
+            if (pid) {
+              setMode("ins");
+              setOpenId(pid);
+            }
+          }}
+        />
+      ) : null}
       {openId ? (
         <PatientSheet
           id={openId}

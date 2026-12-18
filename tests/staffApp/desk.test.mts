@@ -21,6 +21,7 @@ import * as agreed from "../../apps/staff/src/logic/desk/agreed";
 import * as ins from "../../apps/staff/src/logic/desk/insurance";
 import * as ptabs from "../../apps/staff/src/logic/desk/patientTabs";
 import * as nudge from "../../apps/staff/src/logic/desk/nudge";
+import * as scan from "../../apps/staff/src/logic/desk/approvalScan";
 import { parsePayers } from "../../src/lib/payers";
 import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
 import { toLabCase } from "../../src/lib/labCases";
@@ -936,6 +937,47 @@ assert.equal(empty.seats.length, 0);
   assert.equal(nudge.dentistUid({ uid: "u1" }, new Map([["s1", "u2"]]), "s1"), "u1", "the staff row's own account first");
   assert.equal(nudge.dentistUid({}, new Map([["s1", "u2"]]), "s1"), "u2");
   assert.equal(nudge.dentistUid(null, new Map(), "s1"), "", "no account: nothing to ring");
+}
+
+// --- New approval from its paper ----------------------------------------------------------------------
+{
+  const payers = [
+    { id: "private", name: "Private", active: true },
+    { id: "axa", name: "AXA", active: true, format: "axa" },
+    { id: "old", name: "Old", active: false, format: "metlife" },
+  ] as never[];
+  assert.deepEqual(scan.scanPayers(payers).map((p: { id: string }) => p.id), ["axa"], "only active insurers with a known paper");
+  assert.equal(scan.readingOf({ ok: true }, "axa"), null, "no extraction: not a reading");
+  const line = (description: string, gross: number, share: number) => ({ code: "D1", description, unitsRequested: 1, grossPerUnit: gross, grossTotal: gross, unitsApproved: 1, patientShare: share, approvedAmount: gross - share, comment: "", confidence: 1 });
+  const r = scan.readingOf(
+    {
+      docId: "d1",
+      format: "axa",
+      extraction: { header: { approvalNumber: "7300125", paperPatientName: "KARIM" }, lines: [line("Filling", 1000, 200), line("Scaling", 500, 100)] },
+      checks: [{ id: "a", severity: "soft", field: "x", en: "soft one", ar: "خفيفة" }, { id: "b", severity: "hard", field: "y", en: "hard one", ar: "تقيلة" }],
+      match: { kind: "candidates", candidates: [{ patientId: "pt-9", name: "Karim", score: 0.95 }] },
+    },
+    "metlife",
+  )!;
+  assert.equal(r.format, "axa");
+  assert.deepEqual(scan.hardChecks(r).map((c) => c.id), ["b"]);
+  assert.deepEqual(scan.softChecks(r).map((c) => c.id), ["a"]);
+  assert.equal(scan.checkText(scan.hardChecks(r)[0], "ar"), "تقيلة");
+  assert.deepEqual(scan.reviewTotals(r), { approved: 1200, share: 300 });
+  assert.deepEqual(scan.firstChoice(r), { kind: "existing", patientId: "pt-9" }, "a close candidate is picked first");
+  assert.deepEqual(scan.firstChoice({ ...r, match: { kind: "none" } }), { kind: "new", name: "KARIM", phone: "" }, "no match: a new file in the paper's name");
+  const body = scan.scanSaveBody({ clinicId: "c1", payerId: "axa", docPath: "clinics/c1/insurance_docs/d1/approval.jpg", r, who: { kind: "new", name: " Karim ", phone: "" }, dentistId: "s-ali" });
+  assert.deepEqual(body.patient, { create: { name: "Karim" } }, "an empty phone is not sent");
+  assert.deepEqual(body.lines, { 0: { dentistId: "s-ali", status: "Planned" }, 1: { dentistId: "s-ali", status: "Planned" } });
+  assert.equal(body.docId, "d1");
+  assert.equal(body.status, undefined, "no status: the server saves the paper as the website does");
+  const same = scan.scanSaveBody({ clinicId: "c1", payerId: "axa", docPath: "p", r, who: { kind: "new", name: "K", phone: "010" }, dentistId: "", allowSameCard: true });
+  assert.deepEqual(same.patient, { create: { name: "K", phone: "010", allowSameCard: true } });
+  assert.equal((same.lines as Record<number, { dentistId: string | null }>)[0].dentistId, null, "no dentist chosen: nobody yet");
+  assert.equal(scan.saveRefusal(409, { duplicate: { claimId: "x" } }, "en").text, "This approval is already saved.");
+  const taken = scan.saveRefusal(409, { reason: "card_taken", owners: [{ id: "pt-1", name: "Mona", fileId: "A-1" }] }, "en");
+  assert.equal(taken.owners?.[0].id, "pt-1");
+  assert.equal(scan.saveRefusal(400, { checks: [{ id: "b", severity: "hard", en: "Totals do not add up", ar: "" }] }, "en").text, "Totals do not add up");
 }
 
 console.log("desk app: ok");

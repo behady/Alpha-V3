@@ -50,6 +50,7 @@ const routes: Record<string, Handler> = {
   "/api/notifications/raise": (await import("../src/app/api/notifications/raise/route")).POST,
   "/api/ortho": (await import("../src/app/api/ortho/route")).POST,
   "PATCH /api/insurance/claims": (await import("../src/app/api/insurance/claims/route")).PATCH,
+  "/api/insurance/claims": (await import("../src/app/api/insurance/claims/route")).POST,
   "/api/push/nudge": (await import("../src/app/api/push/nudge/route")).POST,
   // Stand-ins, NOT the real routes: the real ones call an AI model and WhatsApp, which a local check
   // must never do. They answer in the real routes' shapes so the phone's own side can be checked.
@@ -90,6 +91,18 @@ const routes: Record<string, Handler> = {
   "/api/whatsapp/send-patient-message": standIn((body) =>
     body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: String(body.message || "") },
   ),
+  // "New approval": the real reader calls a paid AI model, so a made-up AXA paper is answered here,
+  // checked by the REAL checks; the save that follows goes through the real claims route.
+  "/api/insurance/read": standIn(async (body) => {
+    const { checkApproval } = await import("../src/lib/insurance/formats");
+    const today = new Date().toISOString().slice(0, 10);
+    const line = (code: string, description: string, gross: number, share: number) => ({ code, description, unitsRequested: 1, grossPerUnit: gross, grossTotal: gross, unitsApproved: 1, patientShare: share, approvedAmount: gross - share, comment: "", confidence: 0.97, teeth: [] as string[] });
+    const extraction = {
+      header: { approvalNumber: "7300125", approvalDate: today, policyNumber: "", employer: "", certificateNumber: "AXA-1-234567", dependentCode: "", paperPatientName: "KARIM HASSAN", paperPatientNameAr: "كريم حسن", providerCode: "", physician: "", statusText: "completed", diagnosisCode: "", estimatedCost: null, requestedTotal: 1500, approvedTotal: 1200, patientShareTotal: 300, collectNote: null, terminationDate: null, comment: "", confidence: {}, copayPercent: 20 },
+      lines: [line("D2391", "Composite filling", 1000, 200), line("D1110", "Scaling and polish", 500, 100)],
+    };
+    return { ok: true, docId: String(body.docId || ""), format: "axa", extraction, checks: checkApproval("axa", extraction as never, { today } as never), match: { kind: "exact", patientId: "pt-p2" }, duplicate: null, inBin: null, wording: {} };
+  }),
   // "Call the desk": the phone ring is never sent here; the summon itself is written by the app.
   "/api/push/summon": standIn(() => ({ ok: true, skipped: true, reason: "emulator" })),
   // The bot switch is the real route: it only writes the chat's own fields.
@@ -119,11 +132,11 @@ const routes: Record<string, Handler> = {
 };
 
 /** A canned answer for a signed-in caller, in the real route's shape. */
-function standIn(answer: (body: Record<string, unknown>) => Record<string, unknown>): Handler {
+function standIn(answer: (body: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>): Handler {
   return async (request) => {
     if (!(request.headers.get("authorization") || "").startsWith("Bearer ")) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const { status, ...rest } = answer(body) as { status?: number };
+    const { status, ...rest } = (await answer(body)) as { status?: number };
     return Response.json(rest, { status: status ?? 200 });
   };
 }
