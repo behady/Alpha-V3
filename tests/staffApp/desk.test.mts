@@ -16,6 +16,7 @@ import * as cash from "../../apps/staff/src/logic/desk/money";
 import * as chats from "../../apps/staff/src/logic/desk/chats";
 import * as rec from "../../apps/staff/src/logic/desk/recalls";
 import * as deskLab from "../../apps/staff/src/logic/desk/lab";
+import * as alerts from "../../apps/staff/src/logic/desk/alerts";
 import { toLabCase } from "../../src/lib/labCases";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
 
@@ -675,6 +676,31 @@ assert.equal(empty.seats.length, 0);
   assert.equal(deskLab.labNumber(labs, { labId: "lab-1", labName: "" }), "0100");
   assert.equal(deskLab.labNumber(labs, { labId: "", labName: "Cairo Lab" }), "0111");
   assert.equal(deskLab.labNumber(labs, { labId: "x", labName: "y" }), "");
+}
+
+// --- part 10: alerts and "Call the desk" -------------------------------------------------------------
+{
+  assert.equal(alerts.deskAlertPath({ screen: "chats" }), "/chats");
+  assert.equal(alerts.deskAlertPath({ screen: "day" }), "/calendar");
+  assert.equal(alerts.deskAlertPath({ screen: "lab" }), "/lab");
+  assert.equal(alerts.deskAlertPath({ screen: "settings" }), "/");
+  assert.equal(alerts.deskAlertPath(null), "/");
+  assert.equal(alerts.summonTitle("Dr Ali", "en"), "Dr Ali is calling you");
+  assert.equal(alerts.summonTitle(" ", "ar"), "الدكتور بيطلبك");
+  assert.equal(alerts.summonAgo(0, 1000, "en"), "Just now");
+  assert.equal(alerts.summonAgo(1000, 1000 + 3 * 60000, "en"), "3 min ago");
+  const people = alerts.deskPeople(
+    [
+      { id: "s1", data: { role: "Assistant", name: "Amr", uid: "u1" } },
+      { id: "s2", data: { role: "Receptionist", name: "Hoda" } },
+      { id: "s3", data: { role: "Receptionist", name: "Aya", uid: "u3", status: "Inactive" } },
+      { id: "s4", data: { role: "Dentist", name: "Dr Ali", uid: "u4" } },
+      { id: "s5", data: { role: "Receptionist", name: "No login" } },
+    ],
+    new Map([["s2", "u2"]]),
+  );
+  assert.deepEqual(people.map((p) => p.name), ["Hoda", "Amr"]);
+  assert.equal(people[0].uid, "u2");
 }
 
 console.log("desk app: ok");

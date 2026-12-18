@@ -88,6 +88,8 @@ const routes: Record<string, Handler> = {
   "/api/whatsapp/send-patient-message": standIn((body) =>
     body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: String(body.message || "") },
   ),
+  // "Call the desk": the phone ring is never sent here; the summon itself is written by the app.
+  "/api/push/summon": standIn(() => ({ ok: true, skipped: true, reason: "emulator" })),
   // The bot switch is the real route: it only writes the chat's own fields.
   "/api/whatsapp/bot-switch": (await import("../src/app/api/whatsapp/bot-switch/route")).POST,
   // A chat reply: never a real message. The line lands in the thread as the real route files it;

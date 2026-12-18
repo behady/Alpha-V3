@@ -13,6 +13,7 @@ import { useEffect } from "react";
 import { View } from "react-native";
 
 import { SessionProvider, useSession } from "~/data/SessionProvider";
+import { DeskPushHost, SummonCard } from "~/desk/DeskAlerts";
 import { Gate } from "~/screens/Gate";
 import { PickClinic } from "~/screens/PickClinic";
 import { SignIn } from "~/screens/SignIn";
@@ -38,6 +39,7 @@ function Door() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>
       {screen}
+      {session.phase === "in" ? <SummonCard /> : null}
       <ToastHost />
     </View>
   );
@@ -65,6 +67,7 @@ export default function DeskRootLayout() {
       <MotionGate>
         <StatusBar style="dark" />
         <Door />
+        <DeskPushHost />
       </MotionGate>
     </SessionProvider>
   );

@@ -20,6 +20,7 @@ import { dueNotes } from "~/logic/notes";
 import { t } from "~/logic/strings";
 import { dayView, dentistOf, stageOf, type Stage } from "~/logic/today";
 import { CalendarSheet } from "~/ui/CalendarSheet";
+import { CallDeskSheet } from "~/ui/CallDeskSheet";
 import { DayItem } from "~/ui/DayItem";
 import { DueCard } from "~/ui/DueCard";
 import { DueNoteSheet } from "~/ui/DueNoteSheet";
@@ -59,6 +60,7 @@ export default function Today() {
   const [tab, setTab] = useState<Tab>("today");
   const [pickedYmd, setPickedYmd] = useState<string | null>(null);
   const [calendar, setCalendar] = useState(false);
+  const [callDesk, setCallDesk] = useState(false);
   const [dueNote, setDueNote] = useState<CallReminder | null>(null);
   const todayDay = useDay(today);
   const tomorrowDay = useDay(tomorrow);
@@ -168,6 +170,12 @@ export default function Today() {
             </Txt>
           </View>
           <Press
+            onPress={() => setCallDesk(true)}
+            accessibilityLabel={lang === "ar" ? "نادي الاستقبال" : "Call the desk"}
+            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", boxShadow: "0px 2px 8px rgba(17,19,24,0.08)" }}>
+            <Icon name="bell" size={20} />
+          </Press>
+          <Press
             onPress={() => setCalendar(true)}
             accessibilityLabel={t("cal.title", lang)}
             style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", boxShadow: "0px 2px 8px rgba(17,19,24,0.08)" }}>
@@ -250,6 +258,7 @@ export default function Today() {
         }
       }}
     />
+    <CallDeskSheet open={callDesk} onClose={() => setCallDesk(false)} />
     </View>
   );
 }
