@@ -7,15 +7,16 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { holdsPermission } from "@/lib/permissions";
 import { assertRowBranchAllowed } from "@/lib/server/branchAccess";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
-import { judgeStatusChange, statusChangeFields } from "@/lib/appointmentStatusChange";
+import { isPhoneStatus, judgeStatusChange, statusChangeFields, statusVia } from "@/lib/appointmentStatusChange";
 import { CLAIMS_COLLECTION, parseClaim } from "@/lib/insurance/claims";
 import { lineSyncPatch, parseClaimLinks } from "@/lib/insurance/appointments";
 import { PATCH as patchClaimRoute } from "@/app/api/insurance/claims/route";
 
 /**
- * Start and Done from the chair, for the dentist phone app.
+ * Status changes from the phone apps: Start and Done from the chair (Dentist app), Arrived and
+ * Mark confirmed from the desk (Desk app).
  *
- *   POST { clinicId, appointmentId, status: "In Chair" | "Checking Out" }
+ *   POST { clinicId, appointmentId, status: "In Chair" | "Checking Out" | "Checked In" | "Confirmed" }
  *     200 { ok: true, status, changed, insurance: "none" | "ok" | "failed" }
  *     409 { ok: false, reason: "wrongStage", current }   the visit is no longer where the phone thought
  *
@@ -23,8 +24,8 @@ import { PATCH as patchClaimRoute } from "@/app/api/insurance/claims/route";
  * reception dashboards) and are not switched to this route. It writes exactly what they write
  * (`statusChangeFields`), so the trail on a booking is the same whichever screen made it.
  *
- * - Only these two changes pass (`judgeStatusChange`): check-in stays the desk's, and a visit the
- *   desk already closed, cancelled or marked no-show is not reopened. Asking for the stage a
+ * - Only these four changes pass (`judgeStatusChange`): a visit is never moved backwards, and one
+ *   the desk already closed, cancelled or marked no-show is not reopened. Asking for the stage a
  *   booking is already at succeeds without writing, so a double tap leaves one trail.
  * - Who: anyone at the clinic who may see appointments (`access.appointments`; admins pass), on a
  *   booking of a branch they work in (`assertRowBranchAllowed`). As on the website, a dentist may
@@ -32,6 +33,9 @@ import { PATCH as patchClaimRoute } from "@/app/api/insurance/claims/route";
  * - The name on the trail is the server's: the caller's staff row at this clinic, else their profile.
  * - One transaction reads the booking again, judges, and writes the booking and the clinic's
  *   history together.
+ *
+ * Arrived writes what the dashboards write on check-in: `checkInTime` (kept if already stamped), a
+ * "neutral" waiting mood when none is set, and a new `attendance` row, in the same transaction.
  *
  * Done on a visit booked for an approved insurance service marks that service done on its approval,
  * with this visit's dentist: what the browser does after its own write (lib/insurance/
@@ -50,8 +54,8 @@ export async function POST(request: Request) {
     if (!clinicId || clinicId.includes("/") || !appointmentId || appointmentId.includes("/")) {
       return NextResponse.json({ ok: false, error: "clinicId and appointmentId are required" }, { status: 400 });
     }
-    if (body.status !== "In Chair" && body.status !== "Checking Out") {
-      return NextResponse.json({ ok: false, reason: "badStatus", error: 'status must be "In Chair" or "Checking Out"' }, { status: 400 });
+    if (!isPhoneStatus(body.status)) {
+      return NextResponse.json({ ok: false, reason: "badStatus", error: 'status must be "In Chair", "Checking Out", "Checked In" or "Confirmed"' }, { status: 400 });
     }
     const next = body.status;
 
@@ -89,11 +93,24 @@ export async function POST(request: Request) {
         updatedAt: FieldValue.serverTimestamp(),
         statusHistory: FieldValue.arrayUnion(fields.statusHistoryEntry),
         ...(fields.stampCheckOut ? { checkOutTime: FieldValue.serverTimestamp() } : {}),
+        ...(fields.stampCheckIn ? { checkInTime: FieldValue.serverTimestamp() } : {}),
+        ...(fields.setWaitingMood ? { waitingMood: "neutral" } : {}),
       });
+      if (next === "Checked In") {
+        // The dashboards' attendance row for this arrival (read by the patient time tracker).
+        tx.set(adminClinicCollection(clinicId, "attendance").doc(), {
+          patientId: appointment.patientId ?? null,
+          patientName: appointment.patientName ?? null,
+          appointmentId,
+          checkInTime: FieldValue.serverTimestamp(),
+          doctor: appointment.doctor ?? null,
+          status: "waiting",
+        });
+      }
       addHistoryToBatch(tx, {
         clinicId, kind: "change", action: "update", area: "appointment", collection: "appointments", docId: appointmentId,
         patientId: str(appointment.patientId) || null, patientName: str(appointment.patientName) || null,
-        by: actorOf(staff), via: `appointments/status:${next === "In Chair" ? "start" : "done"}`, source: "server",
+        by: actorOf(staff), via: statusVia(next), source: "server",
         changes: [{ field: "status", from: str(appointment.status) || null, to: next }],
       });
       return { kind: "changed" as const, appointment };

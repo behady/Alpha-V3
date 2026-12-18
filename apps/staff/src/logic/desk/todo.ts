@@ -28,6 +28,8 @@ export type BookingItem = {
   chip: Look;
   tag: Look | null;
   stage: Stage;
+  /** The buttons under a booking not here yet (prototype bookRow): Arrived within the hour, else Mark confirmed. */
+  act: { main: "arrive" | "confirm" | null; call: boolean };
   row: Row;
 };
 
@@ -40,6 +42,7 @@ export type TaskItem = {
   name: string;
   sub: string;
   call: boolean;
+  note: CallReminder;
 };
 
 export type Seat = { id: string; name: string; minutes: number; restless: boolean; scene: Scene; row: Row };
@@ -154,8 +157,19 @@ function bookingItem(row: Row, nowMs: number, nowMin: number, lang: Lang): Booki
     chip: deskChip(row, stage, at, nowMs, nowMin, lang),
     tag: firstTag ? { text: firstTag.label, bg: "#F1F5F9", ink: "#334155" } : null,
     stage,
+    act: actFor(row, stage, at, nowMin),
     row,
   };
+}
+
+/** Arrived shows from an hour before the booking; earlier, an unconfirmed booking offers Mark confirmed. */
+export const ARRIVE_FROM_MIN = 60;
+
+function actFor(row: Row, stage: Stage, at: number, nowMin: number): BookingItem["act"] {
+  if (stage !== "booked") return { main: null, call: false };
+  if (!Number.isFinite(at) || nowMin - at > -ARRIVE_FROM_MIN) return { main: "arrive", call: true };
+  if (String(row.status || "") !== "Confirmed") return { main: "confirm", call: true };
+  return { main: null, call: false };
 }
 
 function taskItem(r: CallReminder, today: string, lang: Lang): TaskItem {
@@ -166,7 +180,7 @@ function taskItem(r: CallReminder, today: string, lang: Lang): TaskItem {
   const who = r.patientName.trim();
   const name = call ? (who ? (ar(lang) ? `اتصل بـ ${who}` : `Call ${who}`) : ar(lang) ? "مكالمة" : "Call") : who || (ar(lang) ? "تذكير" : "Reminder");
   const by = r.createdBy?.name ? (ar(lang) ? ` · من ${r.createdBy.name}` : ` · asked by ${r.createdBy.name}`) : "";
-  return { kind: "task", id: r.id, at, time: timed ?? { t: word, ap: "" }, name, sub: `${r.reason}${by}`, call };
+  return { kind: "task", id: r.id, at, time: timed ?? { t: word, ap: "" }, name, sub: `${r.reason}${by}`, call, note: r };
 }
 
 const byTime = <T extends { at: number }>(list: T[]): T[] =>

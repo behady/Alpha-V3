@@ -5,7 +5,7 @@
  *   (or FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npm run test:appt-status-route with an emulator already up)
  *
  * The real route, nothing mocked but the login check (the same tiny lookup server as
- * noteLinesRoute.test.mts). The story: Dr Ali presses Start on the phone for a patient the desk
+ * noteLinesRoute.test.mts). The desk confirms a patient and marks them arrived. Dr Ali presses Start on the phone for a patient the desk
  * checked in, presses it again by mistake, then presses Done. The trail is the one the website's
  * dashboards leave. Nobody without the appointments permission, from another clinic or another
  * branch gets through, and a visit the desk already closed is not reopened. A visit booked for an
@@ -187,8 +187,46 @@ await check("a visit the desk closed is not reopened, and the answer says where 
   assert.equal((await call(ALI, { clinicId: "N1", appointmentId: "a6", status: "Checking Out" })).status, 409);
 });
 
-await check("only Start and Done pass through this door", async () => {
-  for (const status of ["Checked In", "Completed", "Cancelled", "No Show", "", undefined]) {
+await check("the desk's Mark confirmed, then Arrived: the dashboards' check-in, one attendance row, no double", async () => {
+  await db.doc("clinics/N1/appointments/a10").set(booking({ status: "Scheduled" }));
+  const conf = await call(MONA, { clinicId: "N1", appointmentId: "a10", status: "Confirmed" });
+  assert.equal(conf.status, 200, JSON.stringify(await conf.clone().json()));
+  let d = (await appt("a10")) as Appt & { waitingMood?: string };
+  assert.equal(d.status, "Confirmed");
+  assert.equal(d.modifiedBy, "Mona Adel");
+  assert.equal(d.checkInTime, undefined, "confirming is not arriving");
+  const res = await call(MONA, { clinicId: "N1", appointmentId: "a10", status: "Checked In" });
+  const a = await res.json();
+  assert.deepEqual(a, { ok: true, status: "Checked In", changed: true, insurance: "none" });
+  d = (await appt("a10")) as Appt & { waitingMood?: string };
+  assert.equal(d.status, "Checked In");
+  assert.ok(d.checkInTime);
+  assert.equal(d.waitingMood, "neutral");
+  assert.equal(d.statusHistory?.length, 2);
+  const rows = async () => (await db.collection("clinics/N1/attendance").where("appointmentId", "==", "a10").get()).docs.map((x) => x.data());
+  const att = await rows();
+  assert.equal(att.length, 1);
+  assert.equal(att[0].status, "waiting");
+  assert.equal(att[0].patientId, "p1");
+  assert.equal(att[0].doctor, "Dr Ali");
+  assert.deepEqual((await historyRows("a10")).map((r) => r.via).sort(), ["appointments/status:arrived", "appointments/status:confirmed"]);
+  // A second tap changes nothing; confirming a patient who is already here is refused.
+  assert.equal((await (await call(MONA, { clinicId: "N1", appointmentId: "a10", status: "Checked In" })).json()).changed, false);
+  assert.equal((await rows()).length, 1);
+  assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a10", status: "Confirmed" })).status, 409);
+  // A mood the desk set, and a check-in time already stamped, are kept.
+  const early = new Date("2026-12-16T07:00:00Z");
+  await db.doc("clinics/N1/appointments/a11").set(booking({ status: "Delayed", waitingMood: "happy", checkInTime: early }));
+  assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a11", status: "Checked In" })).status, 200);
+  const kept = (await appt("a11")) as Appt & { waitingMood?: string };
+  assert.equal(kept.waitingMood, "happy");
+  assert.equal((kept.checkInTime as { toMillis: () => number }).toMillis(), early.getTime());
+  // A closed visit does not arrive again.
+  assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a2", status: "Checked In" })).status, 409);
+});
+
+await check("only Start, Done, Arrived and Mark confirmed pass through this door", async () => {
+  for (const status of ["Completed", "Cancelled", "No Show", "Scheduled", "", undefined]) {
     const res = await call(ALI, { clinicId: "N1", appointmentId: "a6", status });
     assert.equal(res.status, 400, String(status));
     assert.equal((await res.json()).reason, "badStatus");

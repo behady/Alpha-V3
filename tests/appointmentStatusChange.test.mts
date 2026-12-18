@@ -1,10 +1,10 @@
 /**
- * The two status changes a dentist makes from the chair (website dentist home and the phone app):
- * Start seats the patient, Done sends them to the desk. Pure rules; the route is tested separately
+ * The status changes the phone apps make: Start and Done from the chair, Arrived and Mark
+ * confirmed from the desk. Pure rules; the route is tested separately
  * (tests/appointmentStatusRoute.test.mts).
  */
 import assert from "node:assert/strict";
-import { judgeStatusChange, statusChangeFields } from "../src/lib/appointmentStatusChange";
+import { judgeStatusChange, statusChangeFields, statusVia } from "../src/lib/appointmentStatusChange";
 
 // Start: from anything before the chair.
 for (const from of ["Scheduled", "Confirmed", "Delayed", "Checked In", "Late", "Pending", "Arrived", "", undefined, null]) {
@@ -28,8 +28,24 @@ for (const from of ["Scheduled", "Confirmed", "Checked In", "Completed", "Cancel
 // A missing status reads as Scheduled, the way every screen reads it.
 assert.deepEqual(judgeStatusChange(undefined, "Checking Out"), { ok: false, reason: "wrongStage", current: "Scheduled" });
 
-// Nothing else may be set through this door: not check-in (the desk's), not Completed, not Cancelled.
-for (const next of ["Checked In", "Completed", "Cancelled", "No Show", "Scheduled", "", null, 7, "in chair"]) {
+// Arrived and Mark confirmed: only before the patient is here.
+for (const from of ["Scheduled", "Confirmed", "Delayed", "Late", "Pending", "", undefined]) {
+  assert.equal(judgeStatusChange(from, "Checked In").ok, true, `Arrived from ${String(from)}`);
+}
+for (const from of ["Scheduled", "Delayed", "Late", "Pending"]) {
+  assert.deepEqual(judgeStatusChange(from, "Confirmed"), { ok: true, noop: false, next: "Confirmed" }, `Confirm from ${from}`);
+}
+assert.deepEqual(judgeStatusChange("Arrived", "Checked In"), { ok: true, noop: true, next: "Checked In" });
+assert.deepEqual(judgeStatusChange("Confirmed", "Confirmed"), { ok: true, noop: true, next: "Confirmed" });
+for (const from of ["In Chair", "Checking Out", "Completed", "Cancelled", "No Show", "Rescheduled"]) {
+  assert.equal(judgeStatusChange(from, "Checked In").ok, false, `Arrived from ${from}`);
+  assert.equal(judgeStatusChange(from, "Confirmed").ok, false, `Confirm from ${from}`);
+}
+// A patient who is already here is not "confirmed" back.
+assert.deepEqual(judgeStatusChange("Checked In", "Confirmed"), { ok: false, reason: "wrongStage", current: "Checked In" });
+
+// Nothing else may be set through this door: not Completed, not Cancelled, not back to Scheduled.
+for (const next of ["Completed", "Cancelled", "No Show", "Scheduled", "", null, 7, "in chair"]) {
   const verdict = judgeStatusChange("In Chair", next);
   assert.equal(verdict.ok, false, `next ${String(next)}`);
   assert.equal(!verdict.ok && verdict.reason, "badStatus");
@@ -43,7 +59,18 @@ assert.deepEqual(start, {
   modifiedBy: "Ali Samir",
   statusHistoryEntry: { status: "In Chair", timestamp: now, modifiedBy: "Ali Samir" },
   stampCheckOut: false,
+  stampCheckIn: false,
+  setWaitingMood: false,
 });
+// Arrived stamps the check-in and a neutral mood, once.
+const arrive = statusChangeFields("Checked In", { status: "Scheduled" }, "Mona", now);
+assert.equal(arrive.stampCheckIn, true);
+assert.equal(arrive.setWaitingMood, true);
+assert.equal(statusChangeFields("Checked In", { checkInTime: now, waitingMood: "happy" }, "Mona", now).stampCheckIn, false);
+assert.equal(statusChangeFields("Checked In", { checkInTime: now, waitingMood: "happy" }, "Mona", now).setWaitingMood, false);
+assert.equal(statusChangeFields("Confirmed", {}, "Mona", now).stampCheckIn, false);
+assert.equal(statusVia("Checked In"), "appointments/status:arrived");
+assert.equal(statusVia("In Chair"), "appointments/status:start");
 // Done stamps the check-out time once: a time the desk already stamped is kept.
 assert.equal(statusChangeFields("Checking Out", { status: "In Chair" }, "Ali Samir", now).stampCheckOut, true);
 assert.equal(statusChangeFields("Checking Out", { status: "In Chair", checkOutTime: new Date() }, "Ali Samir", now).stampCheckOut, false);

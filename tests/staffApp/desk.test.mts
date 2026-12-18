@@ -6,6 +6,7 @@ import type { CallReminder } from "../../src/lib/callReminders";
 import { gateFor, mayUseApp, mayUseDeskApp } from "../../apps/staff/src/logic/access";
 import { deskPages } from "../../apps/staff/src/logic/desk/pages";
 import { CALM_SCENES, dentistColor, minutesWord, RESTLESS_SCENES, sceneFor, todoDate, todoView } from "../../apps/staff/src/logic/desk/todo";
+import { answerBody, answerLabel, answerToast, CALL_ANSWERS, dialable, mainLabel, statusBody, statusToast } from "../../apps/staff/src/logic/desk/actions";
 import { sessionFor } from "../../apps/staff/src/logic/session";
 
 // --- who may open it ---------------------------------------------------------------------------
@@ -133,6 +134,35 @@ assert.deepEqual(v.lastTime, { t: "12:30", ap: "PM" });
 const va = todoView(rows, [], now, "2026-12-18", "ar");
 const aChip = va.inClinic.find((b) => b.id === "b4");
 assert.equal(aChip?.chip.text, "منتظر · 18 د");
+
+// The buttons under a booking: Arrived from an hour before (or late, or no time), else Mark confirmed while unconfirmed.
+const actOf = (id: string) => {
+  const x = chip(id);
+  return x && x.kind === "booking" ? x.act : null;
+};
+assert.deepEqual(actOf("b6"), { main: "arrive", call: true });
+assert.deepEqual(actOf("b7"), { main: "arrive", call: true }); // 12:00 is 58 min away
+assert.deepEqual(actOf("b8"), { main: "confirm", call: true });
+assert.deepEqual(actOf("b4"), { main: null, call: false });
+const later = todoView([appt("x1", "15:00", "Confirmed"), appt("x2", "", "Scheduled")], [], now, "2026-12-18", "en");
+assert.deepEqual(later.upcoming.map((b) => (b.kind === "booking" ? [b.id, b.act.main] : [])), [["x1", null], ["x2", "arrive"]]);
+
+// What the buttons send and say.
+assert.deepEqual(statusBody("c-one", "b6", "arrive"), { clinicId: "c-one", appointmentId: "b6", status: "Checked In" });
+assert.deepEqual(statusBody("c-one", "b8", "confirm"), { clinicId: "c-one", appointmentId: "b8", status: "Confirmed" });
+assert.equal(statusToast("arrive", "Mona Adel", "Dr Ali", "en"), "Mona is in the waiting room · Dr Ali told");
+assert.equal(statusToast("confirm", "Mona Adel", "", "en"), "Mona confirmed");
+assert.equal(mainLabel("arrive", "ar"), "وصل");
+const n = note("c9", "2026-12-18", null);
+assert.deepEqual(answerBody("later", "c-one", n, "2026-12-19", "en"), { clinicId: "c-one", action: "reschedule", id: "c9", date: "2026-12-19", time: null, note: "Asked to be called later." });
+assert.deepEqual(answerBody("noAnswer", "c-one", n, "2026-12-19", "en"), { clinicId: "c-one", action: "reschedule", id: "c9", date: "2026-12-19", time: null, note: "No answer." });
+assert.deepEqual(answerBody("booked", "c-one", n, "2026-12-19", "en"), { clinicId: "c-one", action: "done", id: "c9", note: "Booked a visit." });
+assert.deepEqual(answerBody("done", "c-one", n, "2026-12-19", "en"), { clinicId: "c-one", action: "done", id: "c9", note: "" });
+assert.equal(answerToast("noAnswer", n, "en"), "No answer · moved to tomorrow");
+assert.deepEqual(CALL_ANSWERS.map((a) => answerLabel(a, "en")), ["Booked", "Call later", "No answer", "Done"]);
+assert.equal(dialable("+20 100 123-4567"), "+201001234567");
+assert.equal(dialable("0100 123 4567"), "01001234567");
+assert.equal(dialable(undefined), "");
 
 // An empty day.
 const empty = todoView([], [], now, "2026-12-18", "en");

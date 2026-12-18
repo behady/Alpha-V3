@@ -26,7 +26,7 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | Part | What the desk can do after it | Website work it needs |
 |---|---|---|
 | **1. Foundation + To-do (look only)** — built 2026-12-18 | Sign in, desk gate, clinic choice, the scrolling page bar (pages by permission; unbuilt ones say "coming soon"), To-do: date and progress, "Now" strip (patients waiting 15+ min), the waiting room drawn still, the timeline (in the clinic now, the Now line, bookings and the desk's notes), "Earlier today"; Me: language, clinic, sign out | none |
-| 2. To-do, acting | Arrived, Mark confirmed, Call, call answers (Booked / Call later / No answer / Done), Remind the dentist | The status route accepts "Checked In" and "Confirmed" (today: "In Chair" / "Checking Out" only); notes answers are live (`/api/call-reminders`) |
+| **2. To-do, acting** — built 2026-12-18 | Arrived (from an hour before the booking) or Mark confirmed, Call (the phone's dialer), "Call now" on a call note then Booked / Call later / No answer / Done (later and no answer move it to tomorrow), Done on a reminder | `/api/appointments/status` also takes "Checked In" (writes what the dashboards write: check-in time, neutral mood, attendance row) and "Confirmed"; notes through `/api/call-reminders` |
 | 3. Calendar + booking pop-up (Appointment tab) | One dentist at a time on the phone, all side by side on a tablet; book, move, cancel | Website part 6: routes for booking create / move / status |
 | 4. Booking pop-up: Service, Payment, History | Add a treatment with the teeth chart, take a payment, receipt on WhatsApp / print | Payment route (money: owner's yes) |
 | 5. Patients | Search, patient card, new patient with "Scan the card" | Website part 6: patient create / edit routes |
@@ -34,8 +34,13 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | 7. Chats | WhatsApp chats, bot on/off per chat | Reply and bot switch routes are live |
 | 8. Calls & reminders + Recalls | The Notes list, recalls work-list | Live (part 3 of the website plan) |
 | 9. Lab + Insurance | The desk's half of lab cases, approvals, claims | Lab route live (part 4); insurance routes check |
-| 10. Phone alerts, "Dentist calls the desk", movement, tablet layout | Alerts per group, the dentist's "Call the desk", moving waiting room and booking motion, wide layout | Website part 5 |
+| 10. Phone alerts, "Dentist calls the desk", movement, tablet layout | Alerts per group, the dentist's "Call the desk", "Remind the dentist" on a long wait, moving waiting room and booking motion, wide layout | Website part 5 |
 | 11. Plan tab | Start / remove / change dentist / give a visit (spec §5.3) | Website part 7 (plan actions on the server) |
+
+## Known gaps after part 2
+
+- In a web browser "Call" jumps the page to a `tel:` link (react-native-web). On the phone it opens the dialer. To test in a browser, use a patient with no number.
+- "Booked" on a call closes the note; the booking itself is made on the website until the Calendar part.
 
 ## Known gaps after part 1
 

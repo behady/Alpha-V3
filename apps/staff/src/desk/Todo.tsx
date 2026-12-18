@@ -4,17 +4,26 @@
  * timeline: who is in the clinic now, the red "Now" line, and every booking and desk note still to
  * come. Finished visits fold under "Earlier today".
  *
- * Look only in this part: the buttons on each row (Arrived, Call, Take payment…) come with the
- * parts that save through the website's routes.
+ * Buttons (part 2): Arrived / Mark confirmed and Call under a booking not here yet, saved through
+ * the website's /api/appointments/status; "Call now" on a call note dials and asks how the call
+ * went, saved through /api/call-reminders. Take payment, Next visit and Remind the dentist come
+ * with later parts.
  */
-import { useState, type ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { pickPatientPhone } from "@/lib/patientPhone";
+import { doc, getDoc } from "firebase/firestore";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { callApi } from "~/data/api";
+import { db } from "~/data/firebase";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { useDay } from "~/data/useDay";
 import { useOpenNotes } from "~/data/useMyNotes";
+import { useStaffRow } from "~/data/useStaffRow";
+import { saveErrorText } from "~/logic/api";
+import { answerBody, answerLabel, answerToast, CALL_ANSWERS, dialable, mainLabel, statusBody, statusToast, type CallAnswer } from "~/logic/desk/actions";
 import { time12 } from "~/logic/format";
 import { dueNotes } from "~/logic/notes";
 import { todoDate, todoView, type BookingItem, type NowCard, type TaskItem } from "~/logic/desk/todo";
@@ -22,6 +31,7 @@ import { roleLabel } from "~/logic/strings";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
 import { Spinner } from "~/ui/Spinner";
+import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
@@ -59,7 +69,18 @@ function TimeCol({ t, ap }: { t: string; ap: string }) {
   );
 }
 
-function BookingRow({ b, lang }: { b: BookingItem; lang: "en" | "ar" }) {
+type RowAct = { busy: boolean; error: string; hide: boolean; onMain: () => void; onCall: () => void };
+
+function ErrorLine({ text }: { text: string }) {
+  return text ? (
+    <Txt size={13} color="#B91C1C" accessibilityLiveRegion="polite">
+      {text}
+    </Txt>
+  ) : null;
+}
+
+function BookingRow({ b, lang, act }: { b: BookingItem; lang: "en" | "ar"; act?: RowAct }) {
+  const main = act && !act.hide ? b.act.main : null;
   return (
     <View style={{ flexDirection: "row", gap: 12 }}>
       <TimeCol t={b.time?.t ?? "—"} ap={b.time?.ap ?? ""} />
@@ -87,16 +108,45 @@ function BookingRow({ b, lang }: { b: BookingItem; lang: "en" | "ar" }) {
             </Txt>
           </View>
         ) : null}
+        {main && act ? (
+          <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
+            <Press
+              onPress={act.onMain}
+              disabled={act.busy}
+              accessibilityState={{ busy: act.busy }}
+              style={{ flex: 1, height: 44, borderRadius: 12, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+              {act.busy ? (
+                <Spinner size={20} />
+              ) : (
+                <Txt size={14} weight="600" color="#111318" center>
+                  {mainLabel(main, lang)}
+                </Txt>
+              )}
+            </Press>
+            {b.act.call ? (
+              <Press onPress={act.onCall} style={{ height: 44, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                <Txt size={14} weight="600" center>
+                  {lang === "ar" ? "اتصال" : "Call"}
+                </Txt>
+              </Press>
+            ) : null}
+          </View>
+        ) : null}
+        {act ? <ErrorLine text={act.error} /> : null}
       </View>
     </View>
   );
 }
 
-function TaskRow({ k }: { k: TaskItem }) {
+type TaskAct = { open: boolean; busy: CallAnswer | "" ; error: string; onOpen: () => void; onAnswer: (a: CallAnswer) => void };
+
+function TaskRow({ k, lang, act }: { k: TaskItem; lang: "en" | "ar"; act: TaskAct }) {
+  const ar = lang === "ar";
   return (
     <View style={{ flexDirection: "row", gap: 12 }}>
       <TimeCol t={k.time.t} ap={k.time.ap} />
-      <View style={{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", borderWidth: 1, borderStyle: "dashed", borderColor: "#CBD5E1", borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+      <View style={{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", borderWidth: 1, borderStyle: "dashed", borderColor: "#CBD5E1", borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, gap: 10 }}>
+       <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
         <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: k.call ? "#E0E7FF" : "#FEF3C7", alignItems: "center", justifyContent: "center" }}>
           <PathIcon d={k.call ? IC.call : IC.bell} size={18} color={k.call ? "#3730A3" : "#92400E"} />
         </View>
@@ -108,6 +158,40 @@ function TaskRow({ k }: { k: TaskItem }) {
             {k.sub}
           </Txt>
         </View>
+       </View>
+        {!act.open ? (
+          <Press
+            onPress={act.onOpen}
+            style={{ height: 44, borderRadius: 12, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+            <Txt size={14} weight="600" center>
+              {k.call ? (ar ? "اتصل الآن" : "Call now") : ar ? "تم" : "Done"}
+            </Txt>
+          </Press>
+        ) : (
+          <View style={{ gap: 8 }}>
+            <Txt size={13} color="#64748B">
+              {ar ? "المكالمة كانت إزاي؟" : "How did the call go?"}
+            </Txt>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {CALL_ANSWERS.map((a) => (
+                <Press
+                  key={a}
+                  onPress={() => act.onAnswer(a)}
+                  disabled={!!act.busy}
+                  style={{ flexBasis: "47%", flexGrow: 1, height: 44, borderRadius: 12, backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center" }}>
+                  {act.busy === a ? (
+                    <Spinner size={20} />
+                  ) : (
+                    <Txt size={14} weight="600" center>
+                      {answerLabel(a, lang)}
+                    </Txt>
+                  )}
+                </Press>
+              ))}
+            </View>
+          </View>
+        )}
+        <ErrorLine text={act.error} />
       </View>
     </View>
   );
@@ -154,14 +238,75 @@ function NowStrip({ cards, lang }: { cards: NowCard[]; lang: "en" | "ar" }) {
 export default function Todo() {
   const { session, lang, role } = useSession();
   const insets = useSafeAreaInsets();
-  const { now, today } = useClock();
+  const ar = lang === "ar";
+  const { now, today, tomorrow } = useClock();
   const day = useDay(today);
   const open = useOpenNotes();
+  const staffRow = useStaffRow();
   const [earlierOpen, setEarlierOpen] = useState(false);
+  /** The row a save is running on, and what each row last failed with. */
+  const [busy, setBusy] = useState<{ id: string; what: string } | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  /** Saved, waiting for the live list to show it: the buttons stay away meanwhile. */
+  const [accepted, setAccepted] = useState<Record<string, true>>({});
+  const [callOpen, setCallOpen] = useState<string | null>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   if (session.phase !== "in") return null;
-  const ar = lang === "ar";
+  const clinicId = session.clinicId;
+  const setError = (id: string, text: string) => setErrors((e) => ({ ...e, [id]: text }));
+
+  const dial = async (phone: unknown, patientId: unknown) => {
+    let number = dialable(phone);
+    if (!number && typeof patientId === "string" && patientId && !patientId.includes("/")) {
+      const snap = await getDoc(doc(db, "clinics", clinicId, "patients", patientId)).catch(() => null);
+      number = dialable(pickPatientPhone(snap?.exists() ? (snap.data() as Record<string, unknown>) : null));
+    }
+    if (!number) {
+      say(ar ? "مفيش رقم محفوظ للمريض" : "No phone number saved for this patient");
+      return;
+    }
+    await Linking.openURL(`tel:${number}`).catch(() => say(ar ? "الموبايل ده مش بيعمل مكالمات" : "This device cannot make calls"));
+  };
+
+  const pressMain = async (b: BookingItem) => {
+    const which = b.act.main;
+    if (!which || busy) return;
+    setBusy({ id: b.id, what: which });
+    setError(b.id, "");
+    const result = await callApi("/api/appointments/status", statusBody(clinicId, b.id, which));
+    setBusy(null);
+    if (!result.ok) {
+      // The visit moved on elsewhere (another screen saved first): the live list already shows where it stands.
+      if (result.reason === "wrongStage") return;
+      setError(b.id, saveErrorText(result, lang));
+      return;
+    }
+    setAccepted((a) => ({ ...a, [b.id]: true }));
+    timers.current.push(setTimeout(() => setAccepted(({ [b.id]: _gone, ...rest }) => rest), 8000));
+    say(statusToast(which, b.name, b.dentist, lang));
+  };
+
+  const answer = async (k: TaskItem, a: CallAnswer) => {
+    if (busy) return;
+    setBusy({ id: k.id, what: a });
+    setError(k.id, "");
+    const result = await callApi("/api/call-reminders", answerBody(a, clinicId, k.note, tomorrow, lang));
+    setBusy(null);
+    if (!result.ok) {
+      setError(k.id, saveErrorText(result, lang));
+      return;
+    }
+    setCallOpen(null);
+    say(answerToast(a, k.note, lang));
+  };
+  const openTask = (k: TaskItem) => {
+    if (!k.call) return void answer(k, "done");
+    setCallOpen(k.id);
+    void dial(k.note.patientPhone, k.note.patientId);
+  };
   const nowDate = new Date(now);
-  const notes = dueNotes(open, { uid: session.uid, role }, today);
+  const notes = dueNotes(open, { uid: session.uid, role, branchIds: staffRow.branchIds }, today);
   const v = todoView(day.rows, notes, nowDate, today, lang);
   const nowLabel = time12(`${String(nowDate.getHours()).padStart(2, "0")}:${String(nowDate.getMinutes()).padStart(2, "0")}`, lang);
   const who = [session.me.name, roleLabel(role, lang), session.clinicName].filter(Boolean).join(" · ");
@@ -263,7 +408,29 @@ export default function Todo() {
             </Txt>
           </View>
 
-          {v.upcoming.map((x) => (x.kind === "booking" ? <BookingRow key={x.id} b={x} lang={lang} /> : <TaskRow key={x.id} k={x} />))}
+          {v.upcoming.map((x) =>
+            x.kind === "booking" ? (
+              <BookingRow
+                key={x.id}
+                b={x}
+                lang={lang}
+                act={{ busy: busy?.id === x.id, error: errors[x.id] ?? "", hide: !!accepted[x.id], onMain: () => void pressMain(x), onCall: () => void dial(x.row.patientPhone, x.row.patientId) }}
+              />
+            ) : (
+              <TaskRow
+                key={x.id}
+                k={x}
+                lang={lang}
+                act={{
+                  open: callOpen === x.id,
+                  busy: busy?.id === x.id ? (busy.what as CallAnswer) : "",
+                  error: errors[x.id] ?? "",
+                  onOpen: () => openTask(x),
+                  onAnswer: (a) => void answer(x, a),
+                }}
+              />
+            ),
+          )}
 
           <Indented>
           <Txt size={13} color="#94A3B8" style={{ paddingTop: 8, flex: 1 }}>
