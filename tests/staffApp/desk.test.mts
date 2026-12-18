@@ -19,6 +19,7 @@ import * as deskLab from "../../apps/staff/src/logic/desk/lab";
 import * as alerts from "../../apps/staff/src/logic/desk/alerts";
 import * as agreed from "../../apps/staff/src/logic/desk/agreed";
 import * as ins from "../../apps/staff/src/logic/desk/insurance";
+import * as ptabs from "../../apps/staff/src/logic/desk/patientTabs";
 import { parsePayers } from "../../src/lib/payers";
 import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
 import { toLabCase } from "../../src/lib/labCases";
@@ -814,6 +815,45 @@ assert.equal(empty.seats.length, 0);
   assert.match(month[0].when, /^Finished /);
   assert.equal(ins.monthLine(claims, today, "en"), "This month: 600 EGP approved, not sent yet");
   assert.equal(ins.monthLine([], today, "en"), "");
+}
+
+// --- Patient file: Finance, Insurance, Notes tabs ---------------------------------------------------
+{
+  const rows = [
+    { id: "t1", type: "procedure", date: "2026-12-01", description: "Root canal · 46", cost: 3000, doctorName: "Dr Ali" },
+    { id: "t2", type: "procedure", date: "2026-12-10", description: "Filling · 47", cost: 800 },
+    { id: "p1", type: "payment", date: "2026-12-02", paid: 1000, method: "Cash", procedureId: "t1" },
+    { id: "p2", type: "payment", date: "2026-12-05", paid: 2000, method: "InstaPay", procedureId: "t1" },
+    { id: "p3", type: "payment", date: "2026-12-11", paid: 300, method: "Cash" },
+    { id: "gone", type: "procedure", date: "2026-12-12", description: "X", cost: 100, status: "deleted" },
+  ];
+  const f = ptabs.financeOf(rows);
+  assert.deepEqual(f.lines.map((l) => l.id), ["t2", "t1"], "newest first, deleted left out");
+  const rct = f.lines.find((l) => l.id === "t1")!;
+  assert.deepEqual([rct.part, rct.paid, rct.left], [3000, 3000, 0]);
+  assert.deepEqual(rct.pays.map((p) => p.id), ["p2", "p1"]);
+  assert.deepEqual(f.loose.map((p) => p.id), ["p3"]);
+  assert.deepEqual(ptabs.finFilter(f.lines, "open").map((l) => l.id), ["t2"]);
+  assert.deepEqual(ptabs.finFilter(f.lines, "paid").map((l) => l.id), ["t1"]);
+  assert.equal(ptabs.methodName("InstaPay", "ar"), "إنستاباي");
+
+  const line = (description: string, approvedAmount: number, patientShare: number) => ({ code: "D0", description, unitsRequested: 1, grossPerUnit: approvedAmount + patientShare, grossTotal: approvedAmount + patientShare, unitsApproved: 1, patientShare, approvedAmount, comment: "", confidence: 1 });
+  const cards = ptabs.claimCards([{ id: "c1", data: { insurer: "axa", payerId: "axa", patientId: "p", approvalNumber: "AX-1", approvalDate: "2026-12-10", status: "approved", treatedDate: null, metlife: {}, lines: [line("Root canal", 2000, 300), line("Filling", 800, 0)], removedLines: { 1: { at: 1, by: "x" } } } }], [{ id: "axa", name: "AXA" } as never], "en");
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].company, "AXA");
+  assert.equal(cards[0].status, "Approved · not done yet");
+
+  const notes = ptabs.notesOf(
+    {
+      clinical: [{ id: "n1", data: { note: "Canal cleaned", procedure: "Root canal", tooth: "46", date: "2026-12-01", createdByName: "Dr Ali" } }, { id: "n2", data: { note: "" } }],
+      bookings: [{ id: "b1", date: "2026-12-10", treatment: "Filling", noteLines: [{ id: "l1", text: "Scared of needles", uid: "u", name: "Hoda", role: "Receptionist", at: Date.parse("2026-12-09T10:00:00") }] }],
+      patient: { allergies: "Penicillin", teethData: { "16": { notes: "Crack" } } },
+    },
+    "en",
+  );
+  assert.deepEqual(notes.map((n) => n.kind), ["visit", "clinical", "tooth", "file"]);
+  assert.equal(notes[0].who, "Hoda");
+  assert.equal(notes[1].chips[0], "Tooth 46");
 }
 
 console.log("desk app: ok");

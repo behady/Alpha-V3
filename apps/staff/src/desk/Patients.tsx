@@ -53,7 +53,11 @@ import { say, sheetShown } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 import { BookingSheet, Card, Chip, Label, newKey, type BookingOpen } from "./BookingSheet";
+import { FinanceTab, InsuranceTab, NotesTab } from "./PatientTabs";
 import { VisitPane } from "./VisitTabs";
+
+/** The patient file's tabs: the card, Finance, Insurance, Notes, History, and the Payment screen. */
+export type PatientMode = "card" | "pay" | "hist" | "fin" | "ins" | "notes";
 
 const timeOf = (s: string) => {
   const m = parseApptTimeToMinutes(s);
@@ -152,7 +156,7 @@ export function Patients() {
 
   const [q, setQ] = useState("");
   const [chip, setChip] = useState<ChipId>("all");
-  const [open, setOpen] = useState<{ id: string; mode: "card" | "pay" | "hist" } | null>(null);
+  const [open, setOpen] = useState<{ id: string; mode: PatientMode } | null>(null);
   const [booking, setBooking] = useState<BookingOpen | null>(null);
   const [adding, setAdding] = useState<{ name: string } | null>(null);
   const [fresh, setFresh] = useState<Fresh | null>(null);
@@ -403,12 +407,12 @@ export function PatientSheet({
   onBook,
 }: {
   id: string;
-  mode: "card" | "pay" | "hist";
+  mode: PatientMode;
   fresh: Fresh | null;
   today: string;
   owes: number | null;
   payerName: (id: string) => string;
-  onMode: (m: "card" | "pay" | "hist") => void;
+  onMode: (m: PatientMode) => void;
   onClose: () => void;
   onBook: () => void;
 }) {
@@ -448,12 +452,34 @@ export function PatientSheet({
     Linking.openURL(`https://wa.me/${waDigits(phone)}`).catch(() => say(a ? "مقدرناش نفتح واتساب" : "Could not open WhatsApp"));
   };
 
-  const sub = [fileId ? (a ? `ملف ${fileId}` : `File ${fileId}`) : "", mode === "pay" ? (a ? "الدفع" : "Payment") : mode === "hist" ? (a ? "اللي فات" : "History") : ""].filter(Boolean).join(" · ");
+  const sub = [fileId ? (a ? `ملف ${fileId}` : `File ${fileId}`) : "", mode === "pay" ? (a ? "الدفع" : "Payment") : ""].filter(Boolean).join(" · ");
+  const TABS: Array<[PatientMode, string]> = [
+    ["card", a ? "الملف" : "Overview"],
+    ...(seeMoney ? ([["fin", a ? "الحسابات" : "Finance"]] as Array<[PatientMode, string]>) : []),
+    ["ins", a ? "التأمين" : "Insurance"],
+    ["notes", a ? "الملاحظات" : "Notes"],
+    ["hist", a ? "الزيارات" : "History"],
+  ];
 
   return (
     <Sheet onClose={onClose} label={a ? "اقفل الملف" : "Close the file"}>
-      <SheetHead title={name || (a ? "مريض" : "Patient")} sub={sub} onClose={mode === "card" ? onClose : () => onMode("card")} closeLabel={mode === "card" ? (a ? "اقفل" : "Close") : a ? "ارجع للملف" : "Back to the file"} avatar={av} />
-      {mode !== "card" ? (
+      <SheetHead title={name || (a ? "مريض" : "Patient")} sub={sub} onClose={mode === "pay" ? () => onMode("card") : onClose} closeLabel={mode === "pay" ? (a ? "ارجع للملف" : "Back to the file") : a ? "اقفل" : "Close"} avatar={av} />
+      {mode !== "pay" ? (
+        <View style={{ borderBottomWidth: 1, borderBottomColor: "#E7EAF0" }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 8 }}>
+            {TABS.map(([m, t]) => (
+              <Chip key={m} h={38} on={mode === m} onPress={() => onMode(m)} label={t} />
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+      {mode === "fin" ? (
+        <FinanceTab visit={visit} today={today} canPay={can("finance.add")} onPay={() => onMode("pay")} />
+      ) : mode === "ins" ? (
+        <InsuranceTab patientId={id} insurers={insurers.map(payerName).join(" · ")} />
+      ) : mode === "notes" ? (
+        <NotesTab patientId={id} visit={visit} />
+      ) : mode === "pay" || mode === "hist" ? (
         <VisitPane tab={mode} booking={standIn} today={today} onGoTab={() => onMode("card")} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 + insets.bottom }}>

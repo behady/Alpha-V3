@@ -25,7 +25,7 @@ import { Spinner } from "~/ui/Spinner";
 import { Txt } from "~/ui/Txt";
 
 import { BookingSheet, type BookingOpen } from "./BookingSheet";
-import { PatientSheet } from "./Patients";
+import { PatientSheet, type PatientMode } from "./Patients";
 
 export function Insurance() {
   const { lang, role, permissions } = useSession();
@@ -36,7 +36,7 @@ export function Insurance() {
   const schedule = useClinicSchedule();
   const day = useDay(today);
   const columns = useMemo(() => columnsFor(team, day.rows, lang), [team, day.rows, lang]);
-  const [mode, setMode] = useState<"card" | "pay" | "hist">("card");
+  const [mode, setMode] = useState<PatientMode>("card");
   const [booking, setBooking] = useState<BookingOpen | null>(null);
   const book = usePatientBook();
   const { ready, claims, payers } = useDeskClaims(`${today.slice(0, 7)}-01`);

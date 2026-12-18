@@ -52,7 +52,7 @@ import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 import { BookingSheet, type BookingOpen } from "./BookingSheet";
-import { PatientSheet, Sheet, SheetHead } from "./Patients";
+import { PatientSheet, Sheet, SheetHead, type PatientMode } from "./Patients";
 
 export function Chats() {
   const { session, lang, uid } = useSession();
@@ -217,7 +217,7 @@ function Thread({ chat, claimMs, facts, today, onClose }: { chat: Chat; claimMs:
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<"" | "send" | "photo" | "template" | "bot">("");
   const [readyOpen, setReadyOpen] = useState(false);
-  const [patientOpen, setPatientOpen] = useState<"card" | "pay" | "hist" | null>(null);
+  const [patientOpen, setPatientOpen] = useState<PatientMode | null>(null);
   const [booking, setBooking] = useState<BookingOpen | null>(null);
   const custom = useCustomReady(readyOpen);
   const team = useDeskTeam();
