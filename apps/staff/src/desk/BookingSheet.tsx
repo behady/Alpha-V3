@@ -58,7 +58,7 @@ import { Txt } from "~/ui/Txt";
 import { VisitPane, type VisitTab } from "./VisitTabs";
 
 export type BookingOpen =
-  | { mode: "new"; column: string; date: string; time: number | null }
+  | { mode: "new"; column: string; date: string; time: number | null; patientId?: string }
   | { mode: "edit"; row: Row };
 
 const DESK_STATUSES: DeskStatus[] = [
@@ -69,7 +69,7 @@ const DESK_STATUSES: DeskStatus[] = [
   "Cancelled",
 ];
 
-function pill(on: boolean) {
+export function pill(on: boolean) {
   return {
     backgroundColor: on ? "#111318" : "#FFFFFF",
     borderColor: on ? "#111318" : "#E2E8F0",
@@ -77,7 +77,7 @@ function pill(on: boolean) {
   };
 }
 
-function Chip({
+export function Chip({
   on,
   onPress,
   label,
@@ -123,7 +123,7 @@ function Chip({
   );
 }
 
-function Card({
+export function Card({
   children,
   gap = 14,
 }: {
@@ -139,7 +139,7 @@ function Card({
   );
 }
 
-function Label({ children }: { children: string }) {
+export function Label({ children }: { children: string }) {
   return (
     <Txt size={13} weight="600" color="#64748B">
       {children}
@@ -147,7 +147,7 @@ function Label({ children }: { children: string }) {
   );
 }
 
-const newKey = () =>
+export const newKey = () =>
   `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
 export function BookingSheet({
@@ -193,7 +193,7 @@ export function BookingSheet({
           note: "",
         }
       : {
-          patientId: null,
+          patientId: open.mode === "new" && open.patientId ? open.patientId : null,
           newPatient: null,
           column: open.mode === "new" ? open.column : "",
           date: open.mode === "new" ? open.date : today,
