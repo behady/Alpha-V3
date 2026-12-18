@@ -1,15 +1,17 @@
 /**
  * The live waiting room on To-do — design/desk-prototype/Main.dc.html ("Waiting room" card): a drawn
  * room (clock, plant, door), up to four seated people, one per waiting patient, with the first name
- * and minutes under each; at least three chairs, the free ones faded. Drawn still in this part;
- * the scenes move in a later part.
+ * and minutes under each; at least three chairs, the free ones faded. The people move (desk part 10):
+ * a newcomer slides into the chair, the calm ones breathe, the dozer nods, the restless fidget — the
+ * prototype's slideIn / bob / doze / buzz, on the whole figure. Still when moving drawings are off.
  */
-import { createElement, type ComponentType } from "react";
-import { View } from "react-native";
+import { createElement, type ComponentType, type ReactNode } from "react";
+import { Animated, View } from "react-native";
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from "react-native-svg";
 
 import { useSession } from "~/data/SessionProvider";
 import { minutesWord, type Seat } from "~/logic/desk/todo";
+import { EASE, frames, useMoves, useRun } from "~/ui/Motion";
 import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
@@ -33,6 +35,33 @@ function Person({ art, faded }: { art: ArtEl[]; faded?: boolean }) {
         {art.map(([tag, attrs], i) => createElement(TAGS[tag], { key: i, ...propsOf(attrs) }))}
       </G>
     </Svg>
+  );
+}
+
+/** Each scene's way of moving: [ms, keyframes on the whole figure]. */
+const MOVES: Record<string, { ms: number; prop: "rotate" | "translateX" | "translateY"; list: Array<[number, number | string]> }> = {
+  doze: { ms: 3200, prop: "rotate", list: [[0, "0deg"], [0.6, "5deg"], [0.68, "-1deg"], [0.8, "0deg"], [1, "0deg"]] },
+  shake: { ms: 1600, prop: "translateX", list: [[0, 0], [0.7, 0], [0.74, -2], [0.78, 2], [0.82, -2], [0.86, 2], [0.9, 0], [1, 0]] },
+  cross: { ms: 2000, prop: "translateY", list: [[0, 0], [0.5, 1.5], [1, 0]] },
+  watch: { ms: 2600, prop: "rotate", list: [[0, "0deg"], [0.36, "-3deg"], [0.72, "-3deg"], [0.88, "0deg"], [1, "0deg"]] },
+  music: { ms: 900, prop: "rotate", list: [[0, "-2deg"], [0.5, "2deg"], [1, "-2deg"]] },
+};
+const BREATHE = { ms: 2600, prop: "translateY" as const, list: [[0, 0], [0.5, -1.5], [1, 0]] as Array<[number, number | string]> };
+
+function Moving({ scene, children }: { scene: string; children: ReactNode }) {
+  const on = useMoves();
+  const m = MOVES[scene] ?? BREATHE;
+  const loop = useRun(m.ms, on);
+  const arrive = useRun(450, on, { once: true, rest: 1, ease: EASE });
+  const move = { [m.prop]: frames(loop, m.list) } as Record<string, Animated.AnimatedInterpolation<number | string>>;
+  return (
+    <Animated.View
+      style={{
+        opacity: arrive,
+        transform: [{ translateX: arrive.interpolate({ inputRange: [0, 1], outputRange: [60, 0] }) }, { scale: arrive.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }, move],
+      }}>
+      {children}
+    </Animated.View>
   );
 }
 
@@ -96,7 +125,13 @@ export function WaitingRoom({ seats, count, longest }: { seats: Seat[]; count: n
                 accessible
                 accessibilityLabel={s ? `${s.name} · ${minutesWord(s.minutes, lang)}` : ar ? "كرسي فاضي" : "Free seat"}
                 style={{ width: 56, alignItems: "center" }}>
-                <Person art={ROOM_ART[s ? s.scene : "empty"] ?? ROOM_ART.empty} faded={!s} />
+                {s ? (
+                  <Moving scene={s.scene}>
+                    <Person art={ROOM_ART[s.scene] ?? ROOM_ART.empty} />
+                  </Moving>
+                ) : (
+                  <Person art={ROOM_ART.empty} faded />
+                )}
                 <View style={{ height: 36, paddingTop: 2, alignItems: "center" }}>
                   <Txt size={13} weight="600" lh={1.25} color={s ? "#0F172A" : "#94A3B8"} center numberOfLines={1}>
                     {s ? s.name : ar ? "فاضي" : "Free"}

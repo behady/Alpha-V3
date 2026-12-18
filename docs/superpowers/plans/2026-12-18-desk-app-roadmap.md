@@ -36,7 +36,7 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | **9a. Lab** — built 2026-12-18 | To send (the dentists' orders: pick a lab from Settings → Labs and the due date — the lab's usual turnaround filled in; the lab's agreed price for that work goes with it, as the website's case window does), At the lab (late first; Mark back at clinic, Back for try-in, Call the lab), Back (Book the fitting, Mark fitted, Back to the lab) | None new: `/api/lab/cases` update + advance (live) |
 | 9b. Insurance — NOT BUILT | Approvals, claims, the monthly company sheet | Needs the owner first: a new approval is read from a photo of the paper by AI (`/api/insurance/read`, his yes before any AI call), and the company sheet is worked out in the browser from many collections — a large port. The page stays "Soon" and points to the website. |
 | **10a. Phone alerts + "Call the desk"** — built 2026-12-18 | The desk app now gives the website its phone token (it never did), so the clinic's alerts reach the reception phone; a tap opens the right desk page (chats, calendar, lab, calls, money). The dentist app's home has a bell, "Call the desk": pick who, their phone rings (`/api/push/summon`), a full-screen card says "Dr … is calling you" until "I'm coming", and the dentist sees "… is coming ✓" | None new: `staff_summons` (any member may write, as the website's summon panel does) + `/api/push/summon` (live) |
-| 10b. Movement + tablet layout — NOT BUILT | Moving waiting room, booking motion, wide layout, "Remind the dentist" on a long wait | Look only |
+| **10b. Movement + tablet layout** — built 2026-12-18 | The waiting room's people move (a newcomer slides in, the calm breathe, the dozer nods, the restless fidget; still when moving drawings are off). On a tablet every page but the Calendar keeps a 760-wide column in the middle. Not done: "Remind the dentist" on a long wait (the dentist app has no card for a call from the desk yet) | Look only |
 | 11. Plan tab | Start / remove / change dentist / give a visit (spec §5.3) | Website part 7 (plan actions on the server) |
 
 ## Known gaps after part 9
@@ -95,5 +95,4 @@ per part built on GitHub, checked in a browser against the emulators before the 
 
 - Bookings of every branch show together (the Dentist app reads the day the same way). Branch scoping
   comes with the calendar part.
-- The waiting-room figures stand still; they move in part 10.
 - No search button in the header yet (Patients part).
