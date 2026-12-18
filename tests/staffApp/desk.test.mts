@@ -13,6 +13,7 @@ import { parseClinicSchedule } from "../../src/lib/clinicSchedule";
 import * as visit from "../../apps/staff/src/logic/desk/visit";
 import * as pats from "../../apps/staff/src/logic/desk/patients";
 import * as cash from "../../apps/staff/src/logic/desk/money";
+import * as chats from "../../apps/staff/src/logic/desk/chats";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
 
 // --- who may open it ---------------------------------------------------------------------------
@@ -515,6 +516,77 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(cash.closeBody("c1", "2026-12-18", 1460, 1550, "Counting mistake", notes), { action: "close", clinicId: "c1", date: "2026-12-18", countedCash: 1460, expectedCash: 1550, reason: "Counting mistake", notes });
   assert.deepEqual(cash.closeBody("c1", "2026-12-18", 1550, 1550, " ", null), { action: "close", clinicId: "c1", date: "2026-12-18", countedCash: 1550, expectedCash: 1550 });
   assert.equal(cash.closeRefusal("numbers-changed", "en"), "New money came in meanwhile. Count again.");
+}
+
+// --- part 7: Chats ------------------------------------------------------------------------------------
+{
+  const NOW = new Date("2026-12-18T12:00:00").getTime();
+  const m = 60_000;
+  const list: chats.Chat[] = [
+    { id: "201001", patientName: "Mona Adel", phone: "+201002457781", lastAt: NOW - 4 * m, unreadCount: 2, needsHuman: true, channel: "meta", lastInboundAt: NOW - 4 * m },
+    { id: "201002", waName: "Ahmed Gamal", phone: "+201112223333", lastAt: NOW - 12 * m, unreadCount: 1, lastDirection: "out", lastAuthor: "bot", lastText: "Hi" },
+    { id: "201003", patientName: "Karim", phone: "+201114502266", lastAt: NOW - 120 * m, assignedTo: "u-hoda", assignedName: "Hoda", botPaused: true, botPausedManual: true },
+    { id: "201004", patientName: "Old", lastAt: NOW - 5 * m, archived: true },
+    { id: "play_u-hoda", lastAt: NOW - m },
+    { id: "201005", staffLine: true, lastAt: NOW - m },
+    { id: "201006", patientName: "Never spoke" },
+  ];
+  assert.deepEqual(chats.shownChats(list, "all", "", "u-hoda").map((c) => c.id), ["201001", "201002", "201003"]);
+  assert.deepEqual(chats.shownChats(list, "unread", "", "u-hoda").map((c) => c.id), ["201001", "201002"]);
+  assert.deepEqual(chats.shownChats(list, "needs", "", "u-hoda").map((c) => c.id), ["201001"]);
+  assert.deepEqual(chats.shownChats(list, "mine", "", "u-hoda").map((c) => c.id), ["201003"]);
+  assert.deepEqual(chats.shownChats(list, "mine", "", "").map((c) => c.id), []);
+  // The number as the desk says it finds the stored +20 number.
+  assert.deepEqual(chats.shownChats(list, "all", "0111 450", "u-hoda").map((c) => c.id), ["201003"]);
+  assert.deepEqual(chats.shownChats(list, "all", "ahmed", "u-hoda").map((c) => c.id), ["201002"]);
+  assert.equal(chats.chipCountChats(list, "unread", "u-hoda"), 2);
+  assert.equal(chats.chatName(list[1], "en"), "Ahmed Gamal");
+  assert.equal(chats.chatName({ id: "x" }, "en"), "Hidden number");
+  assert.equal(chats.previewOf(list[1], "en"), "Bot: Hi");
+  assert.equal(chats.previewOf({ id: "x", lastText: "Hello", lastDirection: "out", lastAuthor: "staff" }, "ar"), "إنت: Hello");
+  assert.deepEqual(chats.chatTags(list[2], NOW, "en").map((t) => t.text), ["Bot off", "Hoda"]);
+  assert.deepEqual(chats.chatTags(list[0], NOW, "en").map((t) => t.text), ["Needs you"]);
+  assert.equal(chats.whenWord(NOW - 4 * m, NOW, "en"), "11:56 AM");
+  assert.equal(chats.whenWord(NOW - 24 * 60 * m, NOW, "en"), "Yesterday");
+  assert.equal(chats.whenWord(new Date("2026-12-04T10:00:00").getTime(), NOW, "en"), "4 Dec");
+
+  // Lines: mixed time kinds, day breaks, ticks.
+  const ts = { toMillis: () => NOW - 30 * m };
+  const l1 = chats.lineOf("a", { direction: "in", author: "patient", text: "Hi", at: ts });
+  const l2 = chats.lineOf("b", { direction: "out", author: "bot", text: "Hello", at: NOW - 29 * m, status: "read" });
+  const l0 = chats.lineOf("c", { direction: "in", text: "Old", at: NOW - 2 * 24 * 60 * m, mime: "image/jpeg", mediaUrl: "u" });
+  assert.equal(l1.at, NOW - 30 * m);
+  assert.equal(l1.author, "patient");
+  assert.equal(chats.authorWord(l2, "en"), "Bot");
+  assert.equal(chats.authorWord(l1, "en"), "");
+  assert.deepEqual(chats.tickOf("read"), { mark: "✓✓", color: "#0EA5E9" });
+  assert.equal(chats.tickOf(""), null);
+  assert.equal(chats.mediaWord(l0, "en"), "📷 Photo");
+  const groups = chats.dayGroups([l2, l0, l1], NOW, "en");
+  assert.deepEqual(groups.map((g) => [g.day, g.lines.map((l) => l.id)]), [["16 Dec", ["c"]], ["Today", ["a", "b"]]]);
+
+  // The box: Meta's 24 hours, a hidden number, an opt-out; the other gateway always sends.
+  assert.deepEqual(chats.boxState(list[0], NOW, "en"), { blocked: false, why: "", template: false });
+  assert.equal(chats.boxState({ id: "x", channel: "meta", lastInboundAt: NOW - 25 * 60 * m }, NOW, "en").template, true);
+  assert.equal(chats.boxState({ id: "x", channel: "wapilot", lastInboundAt: NOW - 25 * 60 * m }, NOW, "en").blocked, false);
+  assert.equal(chats.boxState({ id: "lid_1", channel: "meta" }, NOW, "en").blocked, true);
+  assert.equal(chats.boxState({ id: "x", optedOut: true }, NOW, "en").template, false);
+
+  // The bot: off by hand, handed over, a staff reply's minutes, or nothing.
+  assert.equal(chats.botQuiet(list[2], [], NOW, chats.DEFAULT_CLAIM_MS), true);
+  assert.equal(chats.botQuiet(list[0], [], NOW, chats.DEFAULT_CLAIM_MS), true);
+  assert.equal(chats.botQuiet({ id: "x", humanActiveAtMs: NOW - 5 * m }, [], NOW, chats.DEFAULT_CLAIM_MS), true);
+  assert.equal(chats.botQuiet({ id: "x", humanActiveAtMs: NOW - 20 * m }, [], NOW, chats.DEFAULT_CLAIM_MS), false);
+  assert.equal(chats.botQuiet(list[1], [], NOW, chats.DEFAULT_CLAIM_MS), false);
+  // An old pause without the hand flag lapses after 12 hours, as the bot reads it.
+  assert.equal(chats.botQuiet({ id: "x", botPaused: true, botPausedAtMs: NOW - 13 * 60 * m }, [], NOW, chats.DEFAULT_CLAIM_MS), false);
+
+  // Ready answers and the reply body.
+  const ready = chats.readyAnswers({ consultation: "300 EGP", parking: " " }, [{ id: "q1", title: "Hi", text: "Hello {name}" }, { id: "q2", title: "Empty", text: " " }], "en");
+  assert.deepEqual(ready.map((r) => r.title), ["Consultation", "Hi"]);
+  assert.equal(chats.fillReady("Good morning {name}, welcome", "Mona Adel"), "Good morning Mona, welcome");
+  assert.equal(chats.fillReady("Hi {name}!", ""), "Hi !");
+  assert.deepEqual(chats.replyBody("c-one", list[0], { text: "Hi" }), { clinicId: "c-one", phone: "+201002457781", patientId: "", patientName: "Mona Adel", text: "Hi" });
 }
 
 console.log("desk app: ok");

@@ -36,5 +36,8 @@
   "src/lib/ledgerInsurer.ts",
   "src/lib/ortho/isOrthoRow.ts",
   "src/lib/ledgerProcedureParse.ts",
-  "src/lib/expenseCategories.ts"
+  "src/lib/expenseCategories.ts",
+  "src/lib/bot/botSwitch.ts",
+  "src/lib/bot/staffHold.ts",
+  "src/lib/patientMessaging.ts"
 ]
