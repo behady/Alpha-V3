@@ -6,6 +6,7 @@
  * cashSummary; `/api/finance/dues-followup`: the Follow-up dues page's sums). This file only words
  * and shapes them. Prototype: apps/staff/design/desk-prototype/Money.dc.html.
  */
+import { RECEIPT_CATEGORY_IDS } from "@/lib/receiptScan";
 import { categoryLabel } from "@/lib/expenseCategories";
 import { isDeletedLedger } from "@/lib/patientLedgerBalance";
 
@@ -36,7 +37,7 @@ export function readSummary(v: unknown): Summary {
 /** A ledger row as read, with the time it was written in ms (0 when not yet stamped). */
 export type MoneyRow = Record<string, unknown> & { id: string; atMs: number };
 
-export type Move = { key: string; kind: "pay" | "exp" | "inc"; title: string; sub: string; amount: number; atMs: number; patientId: string };
+export type Move = { key: string; kind: "pay" | "exp" | "inc"; title: string; sub: string; amount: number; atMs: number; patientId: string; date: string; method: string };
 
 const clockOf = (ms: number, lang: Lang) => {
   if (!ms) return "";
@@ -79,6 +80,8 @@ export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
         amount: value,
         atMs: r.atMs,
         patientId: str(r.patientId),
+        date: str(r.date),
+        method: method || "Cash",
       };
       if (gid) groups.set(gid, m);
       out.push(m);
@@ -96,10 +99,78 @@ export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
         amount: num(exp ? (r.cost ?? r.amount) : (r.paid ?? r.amount)),
         atMs: r.atMs,
         patientId: "",
+        date: str(r.date),
+        method: method || "Cash",
       });
     }
   }
   return out.sort((x, y) => y.atMs - x.atMs);
+}
+
+/**
+ * Whether a ledger row is that branch's money, as the day-close route counts it (lib/dayClose
+ * drawerBranchOf): a row with no branch belongs to the first branch. No branch chosen → every row.
+ */
+export function inBranch(row: Record<string, unknown>, branchId: string, firstBranchId: string): boolean {
+  if (!branchId) return true;
+  const own = typeof row.branchId === "string" && row.branchId ? row.branchId : firstBranchId;
+  return own === branchId;
+}
+
+// --- The month -----------------------------------------------------------------------------------
+
+/** "2026-12" → first and last day keys. */
+export function monthRange(ym: string): { first: string; last: string } {
+  const [y, m] = ym.split("-").map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { first: `${ym}-01`, last: `${ym}-${String(days).padStart(2, "0")}` };
+}
+
+export function shiftMonth(ym: string, by: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + by, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function monthName(ym: string, lang: Lang): string {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+export type KindFilter = "all" | "pay" | "exp" | "inc";
+export type MethodFilter = "all" | "Cash" | "Card" | "InstaPay" | "other";
+
+const methodGroup = (m: string): MethodFilter => (m === "Cash" || m === "Card" || m === "InstaPay" ? m : "other");
+
+export type MonthDay = { date: string; moves: Move[]; inn: number; out: number };
+
+/**
+ * The month as days, newest first, after the two filters. The totals are of what is shown:
+ * money in (payments and other income) and money out (expenses).
+ */
+export function monthView(moves: readonly Move[], kind: KindFilter, method: MethodFilter): { days: MonthDay[]; inn: number; out: number; count: number } {
+  const byDay = new Map<string, MonthDay>();
+  let inn = 0;
+  let out = 0;
+  let count = 0;
+  for (const m of moves) {
+    if (kind !== "all" && m.kind !== kind) continue;
+    if (method !== "all" && methodGroup(m.method) !== method) continue;
+    const day = byDay.get(m.date) ?? { date: m.date, moves: [], inn: 0, out: 0 };
+    byDay.set(m.date, day);
+    day.moves.push(m);
+    count++;
+    if (m.kind === "exp") {
+      day.out = money(day.out + m.amount);
+      out = money(out + m.amount);
+    } else {
+      day.inn = money(day.inn + m.amount);
+      inn = money(inn + m.amount);
+    }
+  }
+  const days = [...byDay.values()].sort((x, y) => (x.date < y.date ? 1 : -1));
+  for (const d of days) d.moves.sort((x, y) => y.atMs - x.atMs);
+  return { days, inn, out, count };
 }
 
 /** The four boxes on Today. */
@@ -142,8 +213,12 @@ export function remindText(d: { name: string; amount: number }, clinicName: stri
 
 // --- Expenses -----------------------------------------------------------------------------------
 
-/** The desk's usual six, as the website's ids (lib/expenseCategories); the rest stay on the website. */
-export const EXPENSE_CHOICES = ["Supplies", "Lab", "Cleaning", "Transport", "Maintenance", "Other"] as const;
+
+/**
+ * The expense reasons, as the website's list (lib/expenseCategories) — every one the website's
+ * receipt form offers (Salary is paid on the Team page; General is "Other" here).
+ */
+export const EXPENSE_LIST: readonly string[] = RECEIPT_CATEGORY_IDS;
 
 export type ExpenseForm = { category: string; note: string; from: "Drawer" | "Card"; amount: string };
 export const EMPTY_EXPENSE: ExpenseForm = { category: "", note: "", from: "Drawer", amount: "" };
@@ -165,10 +240,11 @@ export function expenseProblem(f: ExpenseForm, lang: Lang): string {
 }
 
 /** POST /api/finance/ledger create-entry. "From the drawer" is Cash; "by card" is Card. */
-export function expenseBody(clinicId: string, f: ExpenseForm): Record<string, unknown> {
+export function expenseBody(clinicId: string, f: ExpenseForm, branchId = ""): Record<string, unknown> {
   return {
     action: "create-entry",
     clinicId,
+    ...(branchId ? { branchId } : {}),
     type: "expense",
     amount: amountOf(f.amount),
     description: f.note.trim(),
@@ -213,10 +289,11 @@ export function diffWord(counted: number, expected: number, lang: Lang): { text:
 }
 
 /** The close call's body; notes only when the desk counted them. */
-export function closeBody(clinicId: string, date: string, counted: number, expected: number, reason: string, notes: Notes | null): Record<string, unknown> {
+export function closeBody(clinicId: string, date: string, counted: number, expected: number, reason: string, notes: Notes | null, branchId = ""): Record<string, unknown> {
   return {
     action: "close",
     clinicId,
+    ...(branchId ? { branchId } : {}),
     date,
     countedCash: counted,
     expectedCash: expected,
@@ -242,4 +319,21 @@ export function closeRefusal(error: string, lang: Lang): string {
     default:
       return a ? "مقدرناش نقفل اليوم. جرّب تاني." : "Could not close the day. Try again.";
   }
+}
+
+/**
+ * POST /api/finance/ledger create-receipt-entries: the same expense with its receipt photo, which the
+ * phone has already put in the clinic's receipts folder (lib/receiptScan receiptFolder).
+ */
+export function expenseWithPhotoBody(clinicId: string, f: ExpenseForm, photo: { receiptId: string; path: string; url: string }, branchId = ""): Record<string, unknown> {
+  return {
+    action: "create-receipt-entries",
+    clinicId,
+    ...(branchId ? { branchId } : {}),
+    receiptId: photo.receiptId,
+    receiptPath: photo.path,
+    receiptImageUrl: photo.url,
+    method: f.from === "Drawer" ? "Cash" : "Card",
+    lines: [{ category: f.category, amount: amountOf(f.amount), description: f.note.trim() }],
+  };
 }

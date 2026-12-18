@@ -5,7 +5,7 @@
  *  - an x-ray, or a picture taken from the Photos tab, is filed in the patient's gallery
  *    (`patient_media`), exactly as the website's own gallery files it.
  */
-import { clinicalNotePhotoPath, labShadePhotoPath, patientMediaPath } from "@/lib/storagePaths";
+import { clinicalNotePhotoPath, expenseReceiptPath, labShadePhotoPath, patientMediaPath } from "@/lib/storagePaths";
 import * as ImagePicker from "expo-image-picker";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
@@ -72,4 +72,12 @@ export async function attachShadePhoto(clinicId: string, caseId: string, shot: S
   const url = await upload(path, shot);
   const res = await callApi("/api/lab/cases", { clinicId, action: "photo", caseId, kind: "shade", path, url });
   if (!res.ok) throw new Error("shade photo not attached");
+}
+
+/** An expense's receipt photo, put in the clinic's receipts folder for /api/finance/ledger. */
+export async function uploadExpenseReceipt(clinicId: string, shot: Shot): Promise<{ receiptId: string; path: string; url: string }> {
+  // Not lib/receiptScan's newReceiptId: crypto.getRandomValues is not on every phone.
+  const receiptId = `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+  const path = expenseReceiptPath(clinicId, receiptId, `receipt.${extOf(shot.mime)}`);
+  return { receiptId, path, url: await upload(path, shot) };
 }

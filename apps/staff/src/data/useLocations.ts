@@ -12,6 +12,11 @@ import { useSession } from "./SessionProvider";
 import { useStaffRow } from "./useStaffRow";
 
 export function useLocations(): ClinicBranch[] {
+  return useLocationsState().branches;
+}
+
+/** The same, and whether the list has been read yet (an empty list before it is means nothing). */
+export function useLocationsState(): { branches: ClinicBranch[]; ready: boolean } {
   const { session } = useSession();
   const clinicId = session.phase === "in" ? session.clinicId : "";
   const mine = useStaffRow().branchIds;
@@ -26,9 +31,11 @@ export function useLocations(): ClinicBranch[] {
   }, [clinicId]);
   const all = got && got.key === clinicId ? got.branches : [];
   const mineKey = mine.join(",");
-  return useMemo(() => {
+  const ready = !!got && got.key === clinicId;
+  const branches = useMemo(() => {
     const ids = mineKey ? mineKey.split(",") : [];
     const own = ids.length ? all.filter((b) => ids.includes(b.id)) : all;
     return own.length ? own : all;
   }, [all, mineKey]);
+  return useMemo(() => ({ branches, ready }), [branches, ready]);
 }

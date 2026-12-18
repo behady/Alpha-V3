@@ -10,13 +10,15 @@
 import { categoryLabel } from "@/lib/expenseCategories";
 import { holdsPermission } from "@/lib/permissions";
 import { useMemo, useRef, useState } from "react";
-import { Linking, Platform, ScrollView, TextInput, View } from "react-native";
+import { Image, Linking, Platform, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { callApi } from "~/data/api";
+import { takeShot, uploadExpenseReceipt, type Shot } from "~/data/media";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
-import { useDeskMoney } from "~/data/useDeskMoney";
+import { useDeskMoney, useMonthRows } from "~/data/useDeskMoney";
+import { useLocationsState } from "~/data/useLocations";
 import { saveErrorText } from "~/logic/api";
 import {
   boxes,
@@ -28,8 +30,9 @@ import {
   diffWord,
   EMPTY_EXPENSE,
   EMPTY_NOTES,
-  EXPENSE_CHOICES,
+  EXPENSE_LIST,
   expenseBody,
+  expenseWithPhotoBody,
   expenseProblem,
   movesOf,
   NOTE_VALUES,
@@ -38,6 +41,13 @@ import {
   type Debtor,
   type ExpenseForm,
   type Move,
+  inBranch,
+  type KindFilter,
+  type MethodFilter,
+  monthName,
+  monthRange,
+  monthView,
+  shiftMonth,
   type Notes,
 } from "~/logic/desk/money";
 import { waDigits } from "~/logic/desk/patients";
@@ -53,7 +63,7 @@ import { Txt } from "~/ui/Txt";
 import { Card, Chip, Label } from "./BookingSheet";
 import { Field, PatientSheet, Sheet, SheetHead } from "./Patients";
 
-type Tab = "today" | "owe" | "exp";
+type Tab = "today" | "month" | "owe" | "exp";
 
 function MoveRow({ m, lang, first }: { m: Move; lang: "en" | "ar"; first: boolean }) {
   const out = m.kind === "exp";
@@ -81,15 +91,29 @@ export function Money() {
   const a = lang === "ar";
   const insets = useSafeAreaInsets();
   const { today } = useClock();
-  const day = useDeskMoney(today);
+  // A clinic with two or more branches: one drawer a branch, so the desk picks which one.
+  const { branches, ready: placesReady } = useLocationsState();
+  const [pickedBranch, setBranch] = useState("");
+  const branchId = branches.length > 1 ? (branches.some((b) => b.id === pickedBranch) ? pickedBranch : branches[0].id) : "";
+  const firstBranch = branches[0]?.id ?? "";
+  const day = useDeskMoney(today, branchId, placesReady);
   const can = (p: string) => holdsPermission(role, permissions, p);
   const [tab, setTab] = useState<Tab>("today");
   const [adding, setAdding] = useState(false);
   const [closing, setClosing] = useState(false);
   const [remind, setRemind] = useState<Debtor | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
+  const [ym, setYm] = useState(() => today.slice(0, 7));
+  const [kind, setKind] = useState<KindFilter>("all");
+  const [method, setMethod] = useState<MethodFilter>("all");
+  const range = monthRange(ym);
+  const monthRows = useMonthRows(range.first, range.last, tab === "month");
+  const month = useMemo(
+    () => (monthRows ? monthView(movesOf(monthRows.filter((r) => inBranch(r, branchId, firstBranch)), lang), kind, method) : null),
+    [monthRows, lang, kind, method, branchId, firstBranch],
+  );
 
-  const moves = useMemo(() => movesOf(day.rows, lang), [day.rows, lang]);
+  const moves = useMemo(() => movesOf(day.rows.filter((r) => inBranch(r, branchId, firstBranch)), lang), [day.rows, lang, branchId, firstBranch]);
   const expenses = moves.filter((m) => m.kind === "exp");
   const spent = expenses.reduce((s, m) => s + m.amount, 0);
   const debtors = useMemo(() => debtorsOf(day.debtors), [day.debtors]);
@@ -101,7 +125,8 @@ export function Money() {
 
   const TABS: Array<{ id: Tab; t: string; n?: number }> = [
     { id: "today", t: a ? "النهارده" : "Today" },
-    { id: "owe", t: a ? "مين عليه" : "Who owes", n: debtors.length },
+    { id: "month", t: a ? "الشهر" : "Month" },
+    { id: "owe", t: a ? "عليهم" : "Owes", n: debtors.length },
     { id: "exp", t: a ? "المصاريف" : "Expenses" },
   ];
 
@@ -126,6 +151,14 @@ export function Money() {
             </Press>
           ) : null}
         </View>
+
+        {branches.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {branches.map((b) => (
+              <Chip key={b.id} h={38} on={branchId === b.id} onPress={() => setBranch(b.id)} label={b.name} />
+            ))}
+          </ScrollView>
+        ) : null}
 
         {/* The drawer */}
         <View style={[{ backgroundColor: "#111318", borderRadius: 24, padding: 18, gap: 12 }, shadow.card]}>
@@ -193,6 +226,99 @@ export function Money() {
                 </Txt>
               )}
             </Card>
+          </>
+        ) : tab === "month" ? (
+          <>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Press accessibilityLabel={a ? "الشهر اللي فات" : "Previous month"} onPress={() => setYm(shiftMonth(ym, -1))} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                <Txt size={18} weight="700">
+                  {a ? "›" : "‹"}
+                </Txt>
+              </Press>
+              <Txt size={17} weight="700" center style={{ flex: 1 }}>
+                {monthName(ym, lang)}
+              </Txt>
+              <Press
+                accessibilityLabel={a ? "الشهر اللي بعده" : "Next month"}
+                disabled={ym >= today.slice(0, 7)}
+                onPress={() => setYm(shiftMonth(ym, 1))}
+                style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", opacity: ym >= today.slice(0, 7) ? 0.35 : 1 }}
+              >
+                <Txt size={18} weight="700">
+                  {a ? "‹" : "›"}
+                </Txt>
+              </Press>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {(
+                [
+                  ["all", a ? "الكل" : "All"],
+                  ["pay", a ? "مدفوعات" : "Payments"],
+                  ["exp", a ? "مصاريف" : "Expenses"],
+                  ["inc", a ? "إيراد تاني" : "Other income"],
+                ] as Array<[KindFilter, string]>
+              ).map(([k, t]) => (
+                <Chip key={k} h={38} on={kind === k} onPress={() => setKind(k)} label={t} />
+              ))}
+            </ScrollView>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {(
+                [
+                  ["all", a ? "كل الطرق" : "Any way"],
+                  ["Cash", a ? "كاش" : "Cash"],
+                  ["Card", a ? "فيزا" : "Card"],
+                  ["InstaPay", a ? "إنستاباي" : "InstaPay"],
+                  ["other", a ? "غير كده" : "Other"],
+                ] as Array<[MethodFilter, string]>
+              ).map(([k, t]) => (
+                <Chip key={k} h={38} on={method === k} onPress={() => setMethod(k)} label={t} />
+              ))}
+            </ScrollView>
+            {!month ? (
+              <Spinner size={24} />
+            ) : (
+              <>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {[
+                    [a ? "دخل" : "Money in", month.inn, "#166534"],
+                    [a ? "اتصرف" : "Spent", month.out, "#B91C1C"],
+                    [a ? "الصافي" : "Net", month.inn - month.out, "#0F172A"],
+                  ].map(([k, v, ink]) => (
+                    <View key={String(k)} style={{ flex: 1, backgroundColor: "#FFFFFF", borderRadius: 18, padding: 12, gap: 4 }}>
+                      <Txt size={12} color="#64748B">
+                        {String(k)}
+                      </Txt>
+                      <Txt size={15} weight="700" color={String(ink)}>
+                        {egp(Number(v), lang)}
+                      </Txt>
+                    </View>
+                  ))}
+                </View>
+                {month.days.length === 0 ? (
+                  <Card>
+                    <Txt size={15} color="#475569">
+                      {a ? "مفيش حاجة هنا." : "Nothing here."}
+                    </Txt>
+                  </Card>
+                ) : (
+                  month.days.map((d) => (
+                    <Card key={d.date} gap={0}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Txt size={14} weight="700" style={{ flex: 1 }}>
+                          {shortDate(d.date, today, lang)}
+                        </Txt>
+                        <Txt size={12} color="#64748B">
+                          {[d.inn ? `+${egp(d.inn, lang)}` : "", d.out ? `−${egp(d.out, lang)}` : ""].filter(Boolean).join("  ")}
+                        </Txt>
+                      </View>
+                      {d.moves.map((m) => (
+                        <MoveRow key={m.key} m={m} lang={lang} first={false} />
+                      ))}
+                    </Card>
+                  ))
+                )}
+              </>
+            )}
           </>
         ) : tab === "owe" ? (
           !day.debtorsReady ? (
@@ -289,6 +415,7 @@ export function Money() {
 
       {adding ? (
         <ExpenseSheet
+          branchId={branchId}
           onClose={() => setAdding(false)}
           onSaved={() => {
             setAdding(false);
@@ -299,6 +426,7 @@ export function Money() {
       ) : null}
       {closing ? (
         <CloseSheet
+          branchId={branchId}
           date={day.date}
           expected={day.summary.expectedCash}
           onClose={() => setClosing(false)}
@@ -335,12 +463,14 @@ export function Money() {
   );
 }
 
-function ExpenseSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function ExpenseSheet({ branchId, onClose, onSaved }: { branchId: string; onClose: () => void; onSaved: () => void }) {
   const { session, lang } = useSession();
   const clinicId = session.phase === "in" ? session.clinicId : "";
   const a = lang === "ar";
   const insets = useSafeAreaInsets();
   const [f, setF] = useState<ExpenseForm>(EMPTY_EXPENSE);
+  const [listOpen, setListOpen] = useState(false);
+  const [shot, setShot] = useState<Shot | null>(null);
   const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState("");
   const sent = useRef(false);
@@ -354,7 +484,18 @@ function ExpenseSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () =
     if (sent.current) return;
     sent.current = true;
     setBusy(true);
-    const res = await callApi<{ id: string; movedFromClosedDay?: string }>("/api/finance/ledger", expenseBody(clinicId, f));
+    let body = expenseBody(clinicId, f, branchId);
+    if (shot) {
+      try {
+        body = expenseWithPhotoBody(clinicId, f, await uploadExpenseReceipt(clinicId, shot), branchId);
+      } catch {
+        sent.current = false;
+        setBusy(false);
+        setWarn(a ? "صورة الإيصال ما اترفعتش. جرّب تاني، أو شيل الصورة واحفظ." : "The receipt photo did not upload. Try again, or remove the photo and save.");
+        return;
+      }
+    }
+    const res = await callApi<{ id: string; movedFromClosedDay?: string }>("/api/finance/ledger", body);
     setBusy(false);
     if (res.ok) {
       say(res.data.movedFromClosedDay ? (a ? "اتحفظ على شيت بكره" : "Saved on tomorrow's sheet") : a ? "المصروف اتحفظ" : "Expense saved");
@@ -370,11 +511,37 @@ function ExpenseSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () =
       <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 6 }}>
           <Label>{a ? "لإيه؟" : "What for?"}</Label>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {EXPENSE_CHOICES.map((c) => (
-              <Chip key={c} h={44} on={f.category === c} onPress={() => set({ category: c })} label={categoryLabel(c, a)} />
-            ))}
-          </View>
+          <Press
+            onPress={() => setListOpen((o) => !o)}
+            accessibilityState={{ expanded: listOpen }}
+            style={{ height: 52, borderRadius: 14, borderWidth: 1, borderColor: f.category ? "#111318" : "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 }}
+          >
+            <Txt size={15} weight="600" color={f.category ? "#0F172A" : "#94A3B8"} style={{ flex: 1 }}>
+              {f.category ? categoryLabel(f.category, a) : a ? "اختار السبب…" : "Choose the reason…"}
+            </Txt>
+            <Txt size={14} color="#64748B">
+              {listOpen ? "▴" : "▾"}
+            </Txt>
+          </Press>
+          {listOpen ? (
+            <View style={{ borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", overflow: "hidden" }}>
+              {EXPENSE_LIST.map((c, i) => (
+                <Press
+                  key={c}
+                  onPress={() => {
+                    set({ category: c });
+                    setListOpen(false);
+                  }}
+                  accessibilityState={{ selected: f.category === c }}
+                  style={{ minHeight: 46, paddingHorizontal: 14, justifyContent: "center", borderTopWidth: i ? 1 : 0, borderTopColor: "#F1F5F9", backgroundColor: f.category === c ? "#F1F5F9" : "#FFFFFF" }}
+                >
+                  <Txt size={15} weight={f.category === c ? "700" : "400"}>
+                    {categoryLabel(c, a)}
+                  </Txt>
+                </Press>
+              ))}
+            </View>
+          ) : null}
         </View>
         <Field a={a} label={a ? "ملاحظة (لو حابب)" : "Note (optional)"} value={f.note} onChange={(v) => set({ note: v })} max={200} />
         <View style={{ gap: 6 }}>
@@ -385,6 +552,39 @@ function ExpenseSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () =
           </View>
         </View>
         <Field a={a} label={a ? "المبلغ (جنيه)" : "Amount (EGP)"} value={f.amount} onChange={(v) => set({ amount: v })} keyboard="number-pad" max={10} />
+        <View style={{ gap: 6 }}>
+          <Label>{a ? "صورة الإيصال (لو موجود)" : "Receipt photo (optional)"}</Label>
+          {shot ? (
+            <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+              <Image source={{ uri: shot.uri }} style={{ width: 88, height: 88, borderRadius: 12, backgroundColor: "#F1F5F9" }} accessibilityLabel={a ? "صورة الإيصال" : "Receipt photo"} />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Press onPress={async () => setShot((await takeShot("photo")) ?? shot)} style={{ height: 40, borderRadius: 12, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}>
+                  <Txt size={14} weight="600">
+                    {a ? "صوّر تاني" : "Retake"}
+                  </Txt>
+                </Press>
+                <Press onPress={() => setShot(null)} style={{ height: 40, borderRadius: 12, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}>
+                  <Txt size={14} weight="600" color="#B91C1C">
+                    {a ? "شيل الصورة" : "Remove"}
+                  </Txt>
+                </Press>
+              </View>
+            </View>
+          ) : (
+            <Press
+              onPress={async () => {
+                const s2 = await takeShot("photo");
+                if (s2) setShot(s2);
+              }}
+              style={{ height: 52, borderRadius: 14, borderWidth: 1, borderStyle: "dashed", borderColor: "#94A3B8", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}
+            >
+              <Icon name="camera" size={18} />
+              <Txt size={15} weight="600">
+                {a ? "صوّر الإيصال" : "Take a photo of the receipt"}
+              </Txt>
+            </Press>
+          )}
+        </View>
       </ScrollView>
       <View style={{ padding: 16, paddingBottom: 16 + insets.bottom, gap: 8, backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0" }}>
         {warn ? (
@@ -406,7 +606,7 @@ function ExpenseSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () =
   );
 }
 
-function CloseSheet({ date, expected, onClose, onClosed }: { date: string; expected: number; onClose: () => void; onClosed: () => void }) {
+function CloseSheet({ branchId, date, expected, onClose, onClosed }: { branchId: string; date: string; expected: number; onClose: () => void; onClosed: () => void }) {
   const { session, lang } = useSession();
   const clinicId = session.phase === "in" ? session.clinicId : "";
   const a = lang === "ar";
@@ -431,7 +631,7 @@ function CloseSheet({ date, expected, onClose, onClosed }: { date: string; expec
     if (counted === null) return;
     if (diff && !diff.ok && !reason.trim()) return setWarn(closeRefusal("reason-needed", lang));
     setBusy(true);
-    const res = await callApi<{ alertSent?: boolean; error?: string }>("/api/finance/day-close", closeBody(clinicId, date, counted, expected, reason, typed.trim() ? null : notes));
+    const res = await callApi<{ alertSent?: boolean; error?: string }>("/api/finance/day-close", closeBody(clinicId, date, counted, expected, reason, typed.trim() ? null : notes, branchId));
     setBusy(false);
     if (res.ok) {
       setWarn("");

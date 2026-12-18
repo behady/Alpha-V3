@@ -856,4 +856,47 @@ assert.equal(empty.seats.length, 0);
   assert.equal(notes[1].chips[0], "Tooth 46");
 }
 
+// --- Money: the month, expense reasons, receipt photo ---------------------------------------------
+{
+  assert.deepEqual(cash.monthRange("2026-02"), { first: "2026-02-01", last: "2026-02-28" });
+  assert.deepEqual(cash.monthRange("2026-12"), { first: "2026-12-01", last: "2026-12-31" });
+  assert.equal(cash.shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(cash.shiftMonth("2026-12", 1), "2027-01");
+  const rows = [
+    { id: "a", type: "payment", date: "2026-12-01", paid: 500, method: "Cash", patientName: "Mona", atMs: 1 },
+    { id: "b", type: "payment", date: "2026-12-03", paid: 700, method: "InstaPay", patientName: "Salma", atMs: 3 },
+    { id: "c", type: "expense", date: "2026-12-03", cost: 200, method: "Cash", category: "Lab", atMs: 4 },
+    { id: "d", type: "income", date: "2026-12-02", amount: 50, method: "Vodafone Cash", atMs: 2 },
+    { id: "e", type: "payment", date: "2026-12-02", paid: 900, method: "Insurance", atMs: 2 },
+  ];
+  const moves = cash.movesOf(rows, "en");
+  const all = cash.monthView(moves, "all", "all");
+  assert.deepEqual(all.days.map((d) => d.date), ["2026-12-03", "2026-12-02", "2026-12-01"]);
+  assert.deepEqual([all.inn, all.out, all.count], [1250, 200, 4], "insurer money left out");
+  assert.deepEqual(all.days[0].moves.map((m) => m.key), ["e:c", "p:b"]);
+  assert.equal(cash.monthView(moves, "exp", "all").count, 1);
+  assert.equal(cash.monthView(moves, "all", "InstaPay").inn, 700);
+  assert.equal(cash.monthView(moves, "all", "other").days[0].date, "2026-12-02");
+
+  assert.equal(cash.inBranch({ branchId: "b2" }, "b2", "b1"), true);
+  assert.equal(cash.inBranch({}, "b1", "b1"), true, "a row with no branch is the first branch's");
+  assert.equal(cash.inBranch({}, "b2", "b1"), false);
+  assert.equal(cash.inBranch({ branchId: "b2" }, "", "b1"), true, "no branch chosen: every row");
+  assert.equal((cash.expenseBody("c1", { category: "Lab", note: "", from: "Drawer", amount: "9" }, "b2") as { branchId?: string }).branchId, "b2");
+  assert.equal("branchId" in cash.expenseBody("c1", { category: "Lab", note: "", from: "Drawer", amount: "9" }), false);
+  assert.equal((cash.closeBody("c1", "2026-12-18", 100, 100, "", null, "b2") as { branchId?: string }).branchId, "b2");
+  assert.ok(cash.EXPENSE_LIST.includes("Rent") && cash.EXPENSE_LIST.includes("Lab"));
+  assert.ok(!cash.EXPENSE_LIST.includes("Salary"), "salaries are paid on the Team page");
+  const f = { category: "Supplies", note: " Gloves ", from: "Drawer" as const, amount: "250" };
+  assert.deepEqual(cash.expenseWithPhotoBody("c1", f, { receiptId: "r1", path: "clinics/c1/expense_receipts/r1/receipt.jpg", url: "u" }), {
+    action: "create-receipt-entries",
+    clinicId: "c1",
+    receiptId: "r1",
+    receiptPath: "clinics/c1/expense_receipts/r1/receipt.jpg",
+    receiptImageUrl: "u",
+    method: "Cash",
+    lines: [{ category: "Supplies", amount: 250, description: "Gloves" }],
+  });
+}
+
 console.log("desk app: ok");

@@ -5,7 +5,7 @@
  *   - the day's ledger rows, live (date == the money day the route names);
  *   - who owes, from `/api/finance/dues-followup`.
  */
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { collection, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { readSummary, EMPTY_SUMMARY, type MoneyRow, type Summary } from "~/logic/desk/money";
@@ -34,7 +34,7 @@ const millis = (v: unknown): number => {
   return 0;
 };
 
-export function useDeskMoney(today: string): DayMoney {
+export function useDeskMoney(today: string, branchId = "", on = true): DayMoney {
   const { session } = useSession();
   const clinicId = session.phase === "in" ? session.clinicId : "";
   const [status, setStatus] = useState<{ key: string; date: string; enabled: boolean; closure: Closure | null; summary: Summary } | null>(null);
@@ -46,20 +46,20 @@ export function useDeskMoney(today: string): DayMoney {
 
   // The figures: once now, then again a moment after the day's rows change.
   useEffect(() => {
-    if (!clinicId) return;
+    if (!clinicId || !on) return;
     let alive = true;
-    callApi<{ date: string; enabled: boolean; closure: Closure | null; summary: unknown }>("/api/finance/day-close", { action: "status", clinicId }).then((res) => {
+    callApi<{ date: string; enabled: boolean; closure: Closure | null; summary: unknown }>("/api/finance/day-close", { action: "status", clinicId, ...(branchId ? { branchId } : {}) }).then((res) => {
       if (!alive) return;
       if (!res.ok) return setFailed(true);
       setFailed(false);
-      setStatus({ key: clinicId, date: res.data.date, enabled: res.data.enabled === true, closure: res.data.closure ?? null, summary: readSummary(res.data.summary) });
+      setStatus({ key: `${clinicId}:${branchId}`, date: res.data.date, enabled: res.data.enabled === true, closure: res.data.closure ?? null, summary: readSummary(res.data.summary) });
     });
     return () => {
       alive = false;
     };
-  }, [clinicId, turn]);
+  }, [clinicId, branchId, on, turn]);
 
-  const date = status && status.key === clinicId ? status.date : today;
+  const date = status && status.key === `${clinicId}:${branchId}` ? status.date : today;
 
   useEffect(() => {
     if (!clinicId || !date) return;
@@ -96,7 +96,7 @@ export function useDeskMoney(today: string): DayMoney {
   }, []);
 
   const refresh = useCallback(() => setTurn((t) => t + 1), []);
-  const mine = status && status.key === clinicId ? status : null;
+  const mine = status && status.key === `${clinicId}:${branchId}` ? status : null;
   const myRows = rows && rows.key === `${clinicId}:${date}` ? rows.rows : [];
   return {
     ready: !!mine,
@@ -110,4 +110,21 @@ export function useDeskMoney(today: string): DayMoney {
     debtorsReady: !!dues && dues.key === clinicId,
     refresh,
   };
+}
+
+/** Every ledger row of one month (first..last day keys), live; null while loading. */
+export function useMonthRows(first: string, last: string, on: boolean): MoneyRow[] | null {
+  const { session } = useSession();
+  const clinicId = session.phase === "in" ? session.clinicId : "";
+  const key = `${clinicId}:${first}:${last}`;
+  const [rows, setRows] = useState<{ key: string; rows: MoneyRow[] } | null>(null);
+  useEffect(() => {
+    if (!clinicId || !on) return;
+    return onSnapshot(
+      query(collection(db, "clinics", clinicId, "ledger"), where("date", ">=", first), where("date", "<=", last), orderBy("date", "desc")),
+      (snap) => setRows({ key, rows: snap.docs.map((d) => ({ ...(d.data() as Record<string, unknown>), id: d.id, atMs: millis(d.data().createdAt) })) }),
+      () => setRows({ key, rows: [] }),
+    );
+  }, [clinicId, first, last, on, key]);
+  return rows && rows.key === key ? rows.rows : null;
 }
