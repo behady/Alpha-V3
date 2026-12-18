@@ -75,7 +75,7 @@ export function RxTab({ cards, canWrite, busy, error, onNew, onSend, onPdf }: { 
                     accessibilityLabel={ar ? `ابعت روشتة ${c.day} واتساب` : `Send the ${c.day} prescription on WhatsApp`}
                     style={{ flex: 1, height: 48, borderRadius: 14, backgroundColor: "#DCFCE7", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, opacity: busy && !sending ? 0.5 : 1 }}>
                     <Icon name="chat" size={18} width={2.2} color="#166534" />
-                    <Txt weight="700" color="#166534">
+                    <Txt weight="700" color="#166534" numberOfLines={1}>
                       {sending ? (ar ? "بيبعت…" : "Sending…") : ar ? "واتساب" : "WhatsApp"}
                     </Txt>
                   </Press>
@@ -86,7 +86,7 @@ export function RxTab({ cards, canWrite, busy, error, onNew, onSend, onPdf }: { 
                   accessibilityLabel={ar ? `افتح روشتة ${c.day} PDF` : `Open the ${c.day} prescription as a PDF`}
                   style={{ flex: 1, height: 48, borderRadius: 14, backgroundColor: "#F1F5F9", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, opacity: busy && !making ? 0.5 : 1 }}>
                   <Icon name="download" size={18} width={2.2} color="#111318" />
-                  <Txt weight="700">{making ? (ar ? "بيجهّز…" : "Opening…") : ar ? "PDF / طباعة" : "PDF / Print"}</Txt>
+                  <Txt weight="700" numberOfLines={1}>{making ? (ar ? "بيجهّز…" : "Opening…") : ar ? "PDF / طباعة" : "PDF / Print"}</Txt>
                 </Press>
               </View>
             ) : null}

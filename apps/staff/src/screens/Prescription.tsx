@@ -142,7 +142,7 @@ export function Prescription({ patientId, name }: { patientId: string; name: str
                       </View>
                       <View style={{ flexDirection: "row", gap: 8 }}>
                         <Press onPress={() => setOwn(null)} style={{ flex: 1, height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}>
-                          <Txt weight="600" color="#475569">
+                          <Txt weight="600" color="#475569" center numberOfLines={1}>
                             {ar ? "إلغاء" : "Cancel"}
                           </Txt>
                         </Press>
@@ -152,9 +152,11 @@ export function Prescription({ patientId, name }: { patientId: string; name: str
                             setOwn(null);
                           }}
                           disabled={!own.name.trim()}
-                          style={{ flex: 1, height: 48, borderRadius: 14, backgroundColor: "#111318", alignItems: "center", justifyContent: "center", opacity: own.name.trim() ? 1 : 0.45 }}>
-                          <Txt weight="700" color="#FFFFFF">
-                            {ar ? "أضف للروشتة" : "Add to prescription"}
+                          accessibilityLabel={ar ? "أضف الدوا للروشتة" : "Add the medicine to the prescription"}
+                          style={{ flex: 1, height: 48, borderRadius: 14, paddingHorizontal: 12, backgroundColor: "#111318", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, opacity: own.name.trim() ? 1 : 0.45 }}>
+                          <Icon name="plus" size={18} width={2.4} color="#FFFFFF" />
+                          <Txt weight="700" color="#FFFFFF" numberOfLines={1}>
+                            {ar ? "أضف" : "Add"}
                           </Txt>
                         </Press>
                       </View>

@@ -76,13 +76,20 @@ export function Chips<T extends string>({ chips, onPick, extra }: { chips: Array
 
 /** The yellow tooth badge with the small drawing under it. */
 export function ToothBadge({ tooth, art, small }: { tooth: string; art: { layers: Layer[]; flip: string } | null; small?: boolean }) {
+  // "UR6 +2": the badge holds the first tooth; "+2 more" sits under it, so the tooth is never cut.
+  const [first, more] = tooth.split(" +");
   return (
-    <View style={{ width: 48, alignItems: "center", gap: small ? 4 : 6 }}>
-      <View style={{ minWidth: 44, height: small ? 26 : 28, paddingHorizontal: small ? 6 : 8, borderRadius: 8, backgroundColor: "#FEF3C7", alignItems: "center", justifyContent: "center" }}>
-        <Txt m size={small ? 12 : 13} weight="700" color="#7A5C00" numberOfLines={1}>
-          {tooth}
+    <View style={{ width: small ? 52 : 58, alignItems: "center", gap: small ? 4 : 6 }}>
+      <View style={{ alignSelf: "stretch", height: small ? 26 : 28, paddingHorizontal: 4, borderRadius: 8, backgroundColor: "#FEF3C7", alignItems: "center", justifyContent: "center" }}>
+        <Txt m size={small ? 12 : 13} weight="700" color="#7A5C00" center numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          {first}
         </Txt>
       </View>
+      {more ? (
+        <Txt size={11} weight="600" color="#7A5C00" center numberOfLines={1} style={{ marginTop: -2 }}>
+          +{more}
+        </Txt>
+      ) : null}
       {art ? <Tooth layers={art.layers} flip={art.flip} width={small ? 26 : 30} height={small ? 40 : 46} /> : null}
     </View>
   );
