@@ -12,8 +12,9 @@
  *   3. Money that settles no treatment — a payment on account, a payment whose treatment was
  *      deleted, or the overshoot of a payment larger than what was left — is spent on the
  *      patient's treatments oldest first.
- * So the items always add up to charged − paid, the same balance the Outstanding Balances
- * report and the Collect dues page show for that patient.
+ * So for private work the items add up to charged − paid, the same balance the Outstanding
+ * Balances report shows. Insurance work (an approval's treatment, or one billed to a company)
+ * is left out entirely, with the payments recorded on it (owner 2026-12-18).
  *
  * Ortho money is never mixed in (it belongs to the ortho case). When the clinic uses ortho cases,
  * each case adds ONE line: its late instalments — the only part owed now. Future months are not.
@@ -21,7 +22,7 @@
  * Pure: no Firebase. The route loads the rows; the page filters and sorts.
  */
 
-import { patientPortion } from "@/lib/ledgerInsurer";
+import { isApprovalRow, isCompanyRow, patientPortion } from "@/lib/ledgerInsurer";
 import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
 import { groupOrthoPayments, safeOrthoState } from "@/lib/ortho/workRows";
 import type { OrthoCase } from "@/lib/ortho/types";
@@ -86,7 +87,13 @@ export function unpaidTreatments(rows: readonly Row[]): DueItem[] {
   const live = rows.filter((r) => !isDeleted(r) && !isOrthoRow(r));
   const procedures = live
     .filter((r) => r.type === "procedure")
-    .map((r) => ({ row: r, id: String(r.id || ""), date: rowDay(r), owed: money(patientPortion({ ...r, cost: num(r.cost) || num(r.amount), amount: 0 })) }))
+    .map((r) => ({
+      row: r,
+      id: String(r.id || ""),
+      date: rowDay(r),
+      owed: money(patientPortion({ ...r, cost: num(r.cost) || num(r.amount), amount: 0 })),
+      insurance: isApprovalRow(r) || isCompanyRow(r),
+    }))
     .sort((a, b) => (a.date === b.date ? a.id.localeCompare(b.id) : a.date < b.date ? -1 : 1));
   const byId = new Map(procedures.map((p) => [p.id, p]));
 
@@ -101,6 +108,10 @@ export function unpaidTreatments(rows: readonly Row[]): DueItem[] {
   }
 
   const lefts = procedures.map((p) => {
+    // Insurance work is left off this list (owner 2026-12-18): an approval's or a company's
+    // treatment is followed up on the Insurance page. Its payments stay with it, so they never
+    // lower the patient's private treatments here.
+    if (p.insurance) return 0;
     const left = p.owed - (linked.get(p.id) || 0);
     if (left < 0) pool += -left; // a payment bigger than what was left: the rest is still paid money
     return Math.max(0, left);

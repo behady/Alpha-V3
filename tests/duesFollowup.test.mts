@@ -58,10 +58,16 @@ const pay = (id: string, pid: string, date: string, paid: number, procedureId?: 
   eq(unpaidTreatments(rows).map((i) => [i.id, i.left]), [["t1", 750]], "orphan payment on account, deleted rows out");
 }
 
-// 4. Insurance: the insurer's unpaid part is not the patient's debt.
+// 4. Insurance work is left out: approval treatments and company treatments, with their payments.
 {
-  const rows = [proc("t1", "p1", "2026-10-01", 2000, "Root canal", { insurerCovered: 1500, claimId: "c1" })];
-  eq(unpaidTreatments(rows).map((i) => [i.id, i.left]), [["t1", 500]], "patient part only");
+  const rows = [
+    proc("t0", "p1", "2026-09-01", 800, "Filling"),
+    proc("t1", "p1", "2026-10-01", 2000, "Root canal", { insurerCovered: 1500, claimId: "c1" }),
+    proc("t2", "p1", "2026-10-02", 900, "Crown", { payerId: "gasco", payerName: "GASCO" }),
+    pay("y1", "p1", "2026-10-03", 700, "t1"), // more than the patient's 500 share: must not spill onto t0
+    pay("y2", "p1", "2026-10-04", 900, "t2"),
+  ];
+  eq(unpaidTreatments(rows).map((i) => [i.id, i.left]), [["t0", 800]], "insurance rows and their payments left out");
 }
 
 // 5. Ortho payments never settle normal treatments.
@@ -83,7 +89,8 @@ const pay = (id: string, pid: string, date: string, paid: number, procedureId?: 
   ];
   const patients = [{ id: "pa", name: "أحمد علي", phone: "+201001234567" }, { id: "pb", name: "Paid Up" }, { id: "pc", name: "Mona", phone: "01112223334" }];
   const list = buildDuesFollowup({ ledger, patients, today: TODAY });
-  const report = receivables(ledger, patients, TODAY);
+  // The balance check below is for private work only, so it is run without the insurance row.
+  const report = receivables(ledger.filter((r) => !("claimId" in r)), patients, TODAY);
   eq(list.map((p) => p.patientId).sort(), ["pa", "pc"], "only people who owe");
   for (const line of report.lines) {
     const mine = list.find((p) => p.patientId === line.patientId)!;
@@ -97,9 +104,9 @@ const pay = (id: string, pid: string, date: string, paid: number, procedureId?: 
   eq(applyDuesView(list, view({ search: "احمد" })).map((p) => p.patientId), ["pa"], "Arabic name search, hamza folded");
   eq(applyDuesView(list, view({ search: "0100123" })).map((p) => p.patientId), ["pa"], "local number finds +20 number");
   eq(applyDuesView(list, view({ search: "0111" })).map((p) => p.patientId), ["pc"], "phone search");
-  eq(applyDuesView(list, view({ from: "2026-07-10", to: "2026-07-31" })).map((p) => [p.patientId, p.items.map((i) => i.id)]), [["pc", ["c2"]]], "date range by treatment date");
-  eq(applyDuesView(list, view({ hidden: new Set(["Filling", "Root canal"]) })).map((p) => p.patientId), ["pa"], "hidden services drop rows and patients");
-  eq(servicesOnList(list).sort(), ["Crown", "Filling", "Root canal"], "services picker");
+  eq(applyDuesView(list, view({ from: "2026-06-25", to: "2026-07-05" })).map((p) => [p.patientId, p.items.map((i) => i.id)]), [["pc", ["c1"]]], "date range by treatment date");
+  eq(applyDuesView(list, view({ hidden: new Set(["Filling"]) })).map((p) => p.patientId), ["pa"], "hidden services drop rows and patients");
+  eq(servicesOnList(list).sort(), ["Crown", "Filling"], "services picker (insurance root canal left out)");
 }
 
 // 7. Ortho cases: one line with the late instalments only.
