@@ -194,7 +194,14 @@ reason `arriving`). Do **not** call markHandoff.
 with no branch, say kindly where the clinic is, send the map, and offer a booking. Never pass this to
 the team.
 
+**Campaign welcome:** in `engine.ts`, where an ad-referral first message is handled
+(`adReferral.ts` / `adGreeting.ts`), a live clinic with a non-empty `welcome` (Task 2) sends those
+bubbles verbatim through `bubbles.ts`, 3 s apart, instead of the model's first reply. With no active
+offer, the turn goes to the model as today. Chooser:
+`welcomeBubbles(welcome: string[], isAdFirstMessage: boolean): string[] | null`.
+
 - [ ] **Step 1: Write failing tests:**
+  - `welcomeBubbles` returns the bubbles only when both inputs are present, and null otherwise.
   - `isArriving` is true for each of the 7 phrases.
   - It is false for `"انا جاى بكره"`, `"جاي الساعة 7"` and `"انتو في الطريق ده فين؟"`.
   - `quickIntent("بالطريق")` is `"arriving"`.
