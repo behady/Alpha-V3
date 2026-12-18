@@ -18,6 +18,8 @@ import * as rec from "../../apps/staff/src/logic/desk/recalls";
 import * as deskLab from "../../apps/staff/src/logic/desk/lab";
 import * as alerts from "../../apps/staff/src/logic/desk/alerts";
 import * as agreed from "../../apps/staff/src/logic/desk/agreed";
+import * as ins from "../../apps/staff/src/logic/desk/insurance";
+import { parsePayers } from "../../src/lib/payers";
 import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
 import { toLabCase } from "../../src/lib/labCases";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
@@ -741,6 +743,38 @@ assert.equal(empty.seats.length, 0);
   assert.equal(agreed.reasonFor([rct, { ...rct, lineId: "y" }]), "Root canal");
   assert.equal(agreed.itemLine(rct, "fdi", "en"), "Root canal · 46");
   assert.deepEqual(agreed.agreedOffer([draft], [], [], today, null), []);
+}
+
+// --- part 9b: Insurance (read only) -------------------------------------------------------------------
+{
+  const today = "2026-12-18";
+  const line = (description: string, approvedAmount: number, patientShare: number) => ({ code: "D0", description, unitsRequested: 1, grossPerUnit: approvedAmount + patientShare, grossTotal: approvedAmount + patientShare, unitsApproved: 1, patientShare, approvedAmount, comment: "", confidence: 1 });
+  const c = (id: string, x: Record<string, unknown>) => ({ id, data: { insurer: "axa", payerId: "axa", patientId: "p-" + id, patientName: "P " + id, approvalNumber: "AX-" + id, approvalDate: "2026-12-10", status: "approved", treatedDate: null, metlife: {}, lines: [line("Root canal", 2000, 300), line("Filling", 800, 0)], ...x } });
+  const claims = ins.readClaims([
+    c("1", {}),
+    c("2", { approvalDate: "2026-12-15" }),
+    c("3", { status: "treated", treatedDate: "2026-12-17", finishedDate: "2026-12-17", lines: [line("Scaling", 600, 0)] }),
+    c("4", { status: "sent", treatedDate: "2026-11-20", finishedDate: "2026-11-20" }),
+    c("5", { status: "cancelled" }),
+    c("1", { patientName: "dup" }),
+    { id: "bad", data: { insurer: "nope" } },
+  ]);
+  assert.equal(claims.length, 5);
+  const payers = parsePayers({ payers: [{ id: "axa", name: "AXA", active: true }] });
+  assert.deepEqual(ins.insCounts(claims, today), { open: 2, month: 1 });
+  const open = ins.insRows(claims, payers, "open", today, "en");
+  assert.deepEqual(open.map((r) => r.id), ["2", "1"]);
+  assert.equal(open[0].company, "AXA");
+  assert.equal(open[0].line, "Root canal + 1 more");
+  assert.equal(open[0].amount, "2,800 EGP");
+  assert.equal(open[0].share, "Patient's share 300 EGP");
+  assert.match(open[0].when, /^Approval AX-2 · /);
+  const month = ins.insRows(claims, payers, "month", today, "en");
+  assert.deepEqual(month.map((r) => r.id), ["3"]);
+  assert.equal(month[0].share, "");
+  assert.match(month[0].when, /^Finished /);
+  assert.equal(ins.monthLine(claims, today, "en"), "This month: 600 EGP approved, not sent yet");
+  assert.equal(ins.monthLine([], today, "en"), "");
 }
 
 console.log("desk app: ok");

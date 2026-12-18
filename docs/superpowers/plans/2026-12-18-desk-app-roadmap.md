@@ -34,14 +34,14 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | **7. Chats** — built 2026-12-18 | The clinic's WhatsApp as the website shows it: All / Unread / Needs you / Mine, search by name or number (0100… finds +20100…); a thread with the patient's, the bot's and the desk's lines, day breaks and ticks; send words, a photo or a ready answer (`{name}` filled); the bot's on/off switch; Call, Open patient, Book; on the official line after 24 hours only the ready follow-up goes; opening reads the chat and the first reply claims it | None new: `/api/whatsapp/reply` and `/api/whatsapp/bot-switch` (live) |
 | **8. Calls & reminders + Recalls** — built 2026-12-18 | Calls: this person's and their role's follow-up notes in the five groups (Today, Late, Upcoming, Done, I asked others) with the dentist app's note sheets; New reminder starts from a patient search. Recalls: Check-up due, Unfinished plan, Missed and not rebooked, Owes money (money people only); Call, WhatsApp from the phone, Book now (answers "Booked" when saved), No answer, Call later (in an hour / tomorrow / in a week), Not interested (reason chips) with Undo | None new: `/api/call-reminders`, `GET /api/recalls`, `/api/recalls/outcome` (all live) |
 | **9a. Lab** — built 2026-12-18 | To send (the dentists' orders: pick a lab from Settings → Labs and the due date — the lab's usual turnaround filled in; the lab's agreed price for that work goes with it, as the website's case window does), At the lab (late first; Mark back at clinic, Back for try-in, Call the lab), Back (Book the fitting, Mark fitted, Back to the lab) | None new: `/api/lab/cases` update + advance (live) |
-| 9b. Insurance — NOT BUILT | Approvals, claims, the monthly company sheet | Needs the owner first: a new approval is read from a photo of the paper by AI (`/api/insurance/read`, his yes before any AI call), and the company sheet is worked out in the browser from many collections — a large port. The page stays "Soon" and points to the website. |
+| **9b. Insurance (read only)** — built 2026-12-18 | Open approvals (newest first) and this month's finished ones, with the company, approval number, services, approved amount and the patient's share; a row opens the patient card (Book, Take payment). Reading a new approval from its paper (AI — needs the owner's yes before any AI call), taking the share and the month's sheet stay on the website; the page says so | None new: reads `insurance_claims` through the website's `parseClaim` |
 | **10a. Phone alerts + "Call the desk"** — built 2026-12-18 | The desk app now gives the website its phone token (it never did), so the clinic's alerts reach the reception phone; a tap opens the right desk page (chats, calendar, lab, calls, money). The dentist app's home has a bell, "Call the desk": pick who, their phone rings (`/api/push/summon`), a full-screen card says "Dr … is calling you" until "I'm coming", and the dentist sees "… is coming ✓" | None new: `staff_summons` (any member may write, as the website's summon panel does) + `/api/push/summon` (live) |
 | **10b. Movement + tablet layout** — built 2026-12-18 | The waiting room's people move (a newcomer slides in, the calm breathe, the dozer nods, the restless fidget; still when moving drawings are off). On a tablet every page but the Calendar keeps a 760-wide column in the middle. Not done: "Remind the dentist" on a long wait (the dentist app has no card for a call from the desk yet) | Look only |
 | **11. Plan in the booking pop-up** — built 2026-12-18 | "Agreed work" in the booking pop-up, as the website's booking window has it: the patient's agreed plan jobs not booked yet, by plan visit, the next visit ticked; ticking sets the reason and (new booking) the length; saved as `planItems` on the booking. Booking never charges (owner, decision 6). A cancelled / no-show / passed booking lets its jobs go by itself | `/api/appointments/book` takes `planItems` on create and edit (lib/deskBooking) |
 
 ## Known gaps after part 9
 
-- Insurance (9b) is not built — see the row above.
+- Insurance (9b) only lists approvals: scanning a paper, the share button and the month's sheet are on the website.
 - The lab case window's other fields (price by hand, how it travels, printed order, remakes, change requests) stay on the website.
 
 ## Known gaps after part 8
@@ -74,7 +74,7 @@ per part built on GitHub, checked in a browser against the emulators before the 
 
 ## Known gaps after part 4
 
-- The Insurance tab is not there yet (part 9b). Plans are made by the dentist; the desk only books them.
+- Plans are made by the dentist; the desk only books them.
 - A payment is taken at the desk person's first branch rule: the website decides the branch from the treatment it settles.
 - The receipt print is the app's own small slip, not the website's printed letterhead.
 

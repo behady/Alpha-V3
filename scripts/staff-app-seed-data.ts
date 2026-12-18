@@ -334,6 +334,16 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
       ],
     }),
     one("settings/discounts", { maxDiscountPercentNonAdmin: 20 }),
+    // Two made-up AXA approvals (desk Insurance page): one open, one finished this month.
+    ...(() => {
+      const line = (description: string, approvedAmount: number, patientShare: number) => ({ code: "D0000", description, unitsRequested: 1, grossPerUnit: approvedAmount + patientShare, grossTotal: approvedAmount + patientShare, unitsApproved: 1, patientShare, approvedAmount, comment: "", confidence: 1 });
+      const claim = (id: string, patientId: string, patientName: string, approvalNumber: string, status: string, lines: ReturnType<typeof line>[], extra: Record<string, unknown> = {}) =>
+        one(`insurance_claims/${id}`, { insurer: "axa", payerId: "axa", patientId, patientName, paperPatientName: patientName.toUpperCase(), approvalNumber, approvalDate: dayFrom(today, -3), status, treatedDate: null, metlife: {}, lines, ...extra });
+      return [
+        claim("cl-open", "pt-p4", "Youssef Fathy", "AX-55120", "approved", [line("Root canal treatment", 2040, 360), line("Composite filling", 800, 0)]),
+        claim("cl-done", "pt-p2", "Karim Hassan", "AX-55004", "treated", [line("Scaling and polish", 600, 0)], { treatedDate: today, finishedDate: today }),
+      ];
+    })(),
     // The second clinic: a short price list, so a dentist who may not see money can still write a note there.
     two("services/sv2-rct", { name: "Root canal", nameAr: "حشو عصب", price: 2600, pricingMode: "per_tooth" }),
     two("services/sv2-fill", { name: "Composite filling", nameAr: "حشو كومبوزيت", price: 950, pricingMode: "per_tooth" }),
