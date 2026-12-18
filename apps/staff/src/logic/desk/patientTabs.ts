@@ -13,7 +13,7 @@
  *   medical history.
  */
 import { INSURER_PAYMENT_METHOD, isCompanyRow, patientPortion } from "@/lib/ledgerInsurer";
-import { parseClaim, type InsuranceClaim } from "@/lib/insurance/claims";
+import { parseClaim, shareStillOpen, type InsuranceClaim } from "@/lib/insurance/claims";
 import { linesOf } from "@/lib/noteLines";
 import { findPayer, type Payer } from "@/lib/payers";
 
@@ -115,6 +115,14 @@ export type ClaimCard = {
   lines: Array<{ text: string; approved: number; share: number }>;
   approved: number;
   share: number;
+  /** What the patient still owes of the share: null while the rows load, 0 when nothing. */
+  openShare: number | null;
+  /** The share can be taken now (a treated or sent approval with share still open). */
+  canCollect: boolean;
+  /** "Collected on 2026-12-03" when the Collect button was used. */
+  collectedOn: string;
+  /** The services still on the approval with no dentist chosen: the share cannot be taken until one is. */
+  noDentist: number[];
 };
 
 const CLAIM_WORD: Record<InsuranceClaim["status"], [string, string, string]> = {
@@ -124,8 +132,12 @@ const CLAIM_WORD: Record<InsuranceClaim["status"], [string, string, string]> = {
   cancelled: ["Cancelled", "اتلغت", "#94A3B8"],
 };
 
-export function claimCards(docs: ReadonlyArray<{ id: string; data: unknown }>, payers: readonly Payer[], lang: Lang): ClaimCard[] {
+export function claimCards(docs: ReadonlyArray<{ id: string; data: unknown }>, payers: readonly Payer[], lang: Lang, ledger: readonly LedgerRow[] | null = null): ClaimCard[] {
   const a = lang === "ar";
+  // The patient's own rows decide what is still open (lib/insurance/claims shareStillOpen):
+  // a row that is gone reads as null, as the claims route skips it.
+  const byId = new Map<string, Record<string, unknown> | null>();
+  if (ledger) for (const r of ledger) byId.set(r.id, r);
   return docs
     .map((d) => parseClaim(d.id, d.data))
     .filter((c): c is InsuranceClaim => !!c)
@@ -145,6 +157,14 @@ export function claimCards(docs: ReadonlyArray<{ id: string; data: unknown }>, p
           .map(({ l }) => ({ text: l.description || l.code, approved: l.approvedAmount, share: l.patientShare })),
         approved: c.totals.approved,
         share: c.totals.patientShare,
+        ...(() => {
+          if (!ledger) return { openShare: null, canCollect: false };
+          const rows = new Map(Object.values(c.ledgerIds).map((l) => [l.ledgerId, byId.get(l.ledgerId) ?? null] as const));
+          const open = shareStillOpen(c, rows);
+          return { openShare: open, canCollect: (c.status === "treated" || c.status === "sent") && (open ?? 0) > 0.009 };
+        })(),
+        collectedOn: c.shareCollected?.date ?? "",
+        noDentist: c.lines.map((_, i) => i).filter((i) => !c.removedLines[i] && !c.dentists[i]),
       };
     });
 }

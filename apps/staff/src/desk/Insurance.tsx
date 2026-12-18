@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { callApi } from "~/data/api";
 import { usePatientBook } from "~/data/PatientBook";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
@@ -17,11 +18,12 @@ import { useDay } from "~/data/useDay";
 import { useClinicSchedule, useDeskTeam } from "~/data/useDeskCalendar";
 import { columnsFor } from "~/logic/desk/calendar";
 import { useDeskClaims } from "~/data/useDeskClaims";
-import { INS_TABS, insCounts, insRows, monthLine, type InsTab } from "~/logic/desk/insurance";
+import { INS_TABS, insCounts, insRows, monthLine, sendGroups, sentPatchBody, type InsTab, type SendGroup } from "~/logic/desk/insurance";
 import { shadow } from "~/theme";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
 import { Spinner } from "~/ui/Spinner";
+import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 import { BookingSheet, type BookingOpen } from "./BookingSheet";
@@ -46,6 +48,8 @@ export function Insurance() {
   const rows = insRows(claims, payers, tab, today, lang);
   const meta = INS_TABS.find((t) => t.id === tab)!;
   const line = monthLine(claims, today, lang);
+  const groups = sendGroups(claims, payers, today, lang);
+  const canSend = holdsPermission(role, permissions, "insurance.send");
 
   if (!holdsPermission(role, permissions, "access.finance")) {
     return (
@@ -90,6 +94,8 @@ export function Insurance() {
           })}
         </View>
 
+        {ready && tab === "month" && canSend ? groups.map((g) => <SendCard key={g.payerId} g={g} />) : null}
+
         {!ready ? (
           <View style={{ padding: 24, alignItems: "center" }}>
             <Spinner size={22} />
@@ -99,7 +105,7 @@ export function Insurance() {
             <Press key={r.id} accessibilityLabel={`${r.name} · ${r.company}`} onPress={() => {
               if (!r.patientId) return;
               book.open();
-              setMode("card");
+              setMode("ins");
               setOpenId(r.patientId);
             }} style={[{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 14, gap: 6 }, shadow.card]}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -147,8 +153,8 @@ export function Insurance() {
           <Icon name="info" size={18} color="#475569" />
           <Txt size={13} color="#475569" style={{ flex: 1 }}>
             {a
-              ? "تسجيل موافقة جديدة من الورقة، وتحصيل نصيب المريض، وشيت الشهر للشركة — على الموقع دلوقتي."
-              : "Saving a new approval from its paper, taking the patient's share and the month's sheet for the company are on the website for now."}
+              ? "نصيب المريض بيتحصّل من ملفه (التأمين). ملف الإكسل للشركة على الموقع."
+              : "Take a patient's share from their file (Insurance tab). The company's Excel sheet is on the website."}
           </Txt>
         </View>
       </ScrollView>
@@ -183,6 +189,72 @@ export function Insurance() {
           onSaved={() => setBooking(null)}
         />
       ) : null}
+    </View>
+  );
+}
+
+/** One insurer's finished month: tap, then confirm, and every approval in it is marked as sent. */
+function SendCard({ g }: { g: SendGroup }) {
+  const { session, lang } = useSession();
+  const clinicId = session.phase === "in" ? session.clinicId : "";
+  const a = lang === "ar";
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const n = g.ids.length;
+  const send = async () => {
+    setBusy(true);
+    let failed = 0;
+    // One after another, as the website does: a failure halfway leaves a clear line.
+    for (const id of g.ids) {
+      const res = await callApi("/api/insurance/claims", sentPatchBody(clinicId, id), "PATCH");
+      if (!res.ok) failed += 1;
+    }
+    setBusy(false);
+    setAsking(false);
+    say(failed ? (a ? `${failed} ما اتعلّمتش. جرّب تاني.` : `${failed} not marked. Try again.`) : a ? `اتعلّم ${n} إنها اتبعتت` : `${n} marked as sent`);
+  };
+  return (
+    <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 14, gap: 10 }, shadow.card]}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Txt size={16} weight="700">
+            {g.company}
+          </Txt>
+          <Txt size={13} color="#64748B">
+            {a ? `${n} موافقة خلصت · ${g.totalText}` : `${n} finished · ${g.totalText}`}
+          </Txt>
+        </View>
+      </View>
+      {asking ? (
+        <View style={{ gap: 8 }}>
+          <Txt size={14} weight="600">
+            {a ? `بعتّ شيت الشهر لـ ${g.company}؟ هنعلّم الـ ${n} إنها اتبعتت.` : `Sent this month's sheet to ${g.company}? All ${n} will be marked as sent.`}
+          </Txt>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Press disabled={busy} onPress={() => setAsking(false)} style={{ flex: 1, height: 46, borderRadius: 23, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}>
+              <Txt size={14} weight="600">
+                {a ? "لأ" : "Not yet"}
+              </Txt>
+            </Press>
+            <Press disabled={busy} onPress={send} style={{ flex: 2, height: 46, borderRadius: 23, backgroundColor: "#111318", alignItems: "center", justifyContent: "center", opacity: busy ? 0.6 : 1 }}>
+              {busy ? (
+                <Spinner size={18} color="#FFFFFF" />
+              ) : (
+                <Txt size={14} weight="700" color="#FFFFFF">
+                  {a ? "أيوه، اتبعتت" : "Yes, it's sent"}
+                </Txt>
+              )}
+            </Press>
+          </View>
+        </View>
+      ) : (
+        <Press onPress={() => setAsking(true)} style={{ height: 46, borderRadius: 23, backgroundColor: "#F1F5F9", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+          <Icon name="tick" size={16} />
+          <Txt size={14} weight="600">
+            {a ? "علّم الشهر إنه اتبعت" : "Mark the month as sent"}
+          </Txt>
+        </Press>
+      )}
     </View>
   );
 }

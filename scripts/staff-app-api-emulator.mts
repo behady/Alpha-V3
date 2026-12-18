@@ -49,6 +49,7 @@ const routes: Record<string, Handler> = {
   "/api/lab/cases": (await import("../src/app/api/lab/cases/route")).POST,
   "/api/notifications/raise": (await import("../src/app/api/notifications/raise/route")).POST,
   "/api/ortho": (await import("../src/app/api/ortho/route")).POST,
+  "PATCH /api/insurance/claims": (await import("../src/app/api/insurance/claims/route")).PATCH,
   // Stand-ins, NOT the real routes: the real ones call an AI model and WhatsApp, which a local check
   // must never do. They answer in the real routes' shapes so the phone's own side can be checked.
   "/api/ai/treatment-plan": standIn(() => ({
@@ -128,7 +129,7 @@ function standIn(answer: (body: Record<string, unknown>) => Record<string, unkno
 
 const PORT = Number(process.env.STAFF_APP_API_PORT || 3096);
 const STORAGE_PORT = 9196;
-const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS" };
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS" };
 
 createServer((req, res) => {
   const path = (req.url || "").split("?")[0];

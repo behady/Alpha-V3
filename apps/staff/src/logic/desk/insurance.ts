@@ -88,3 +88,28 @@ export function monthLine(claims: readonly InsuranceClaim[], today: string, lang
   const sum = rows.reduce((t, c) => t + c.totals.approved, 0);
   return lang === "ar" ? `الشهر ده: ${money(sum, lang)} موافق عليها، لسه ما اتبعتتش` : `This month: ${money(sum, lang)} approved, not sent yet`;
 }
+
+// --- Mark the month as sent -----------------------------------------------------------------------
+
+export type SendGroup = { payerId: string; company: string; ids: string[]; total: number; totalText: string };
+
+/**
+ * This month's finished approvals not sent yet, one group per insurer, biggest first — what the
+ * website's "Mark all as sent" marks for that insurer's month.
+ */
+export function sendGroups(claims: readonly InsuranceClaim[], payers: readonly Payer[], today: string, lang: Lang): SendGroup[] {
+  const by = new Map<string, SendGroup>();
+  for (const c of claims) {
+    if (c.status !== "treated" || !inTab(c, "month", today)) continue;
+    const g = by.get(c.payerId) ?? { payerId: c.payerId, company: findPayer(payers, c.payerId)?.name || c.payerId, ids: [], total: 0, totalText: "" };
+    by.set(c.payerId, g);
+    g.ids.push(c.id);
+    g.total += c.totals.approved;
+  }
+  return [...by.values()].sort((x, y) => y.total - x.total).map((g) => ({ ...g, totalText: money(g.total, lang) }));
+}
+
+/** PATCH /api/insurance/claims: one approval marked as sent (as the website's ClaimsExportBar). */
+export function sentPatchBody(clinicId: string, claimId: string): Record<string, unknown> {
+  return { clinicId, claimId, patch: { status: "sent" } };
+}

@@ -899,4 +899,30 @@ assert.equal(empty.seats.length, 0);
   });
 }
 
+// --- Insurance: mark the month as sent, take the patient's share ------------------------------------
+{
+  const line = (description: string, approvedAmount: number, patientShare: number) => ({ code: "D0", description, unitsRequested: 1, grossPerUnit: approvedAmount + patientShare, grossTotal: approvedAmount + patientShare, unitsApproved: 1, patientShare, approvedAmount, comment: "", confidence: 1 });
+  const doc = (id: string, payerId: string, status: string, extra: Record<string, unknown> = {}) => ({ id, data: { insurer: payerId, payerId, patientId: "p", approvalNumber: id, approvalDate: "2026-12-01", status, treatedDate: "2026-12-10", finishedDate: "2026-12-10", metlife: {}, lines: [line("Root canal", 2000, 300), line("Filling", 800, 0)], ...extra } });
+  const payers = [{ id: "axa", name: "AXA" }, { id: "metlife", name: "MetLife" }] as never;
+  const claims = ins.readClaims([doc("a1", "axa", "treated"), doc("a2", "axa", "treated"), doc("m1", "metlife", "treated"), doc("a3", "axa", "sent"), doc("a4", "axa", "approved")]);
+  const groups = ins.sendGroups(claims, payers, "2026-12-18", "en");
+  assert.deepEqual(groups.map((g) => [g.company, g.ids.length]), [["AXA", 2], ["MetLife", 1]], "only treated, this month, biggest first");
+  assert.deepEqual(ins.sentPatchBody("c1", "a1"), { clinicId: "c1", claimId: "a1", patch: { status: "sent" } });
+  assert.equal(ins.sendGroups(claims, payers, "2027-01-05", "en").length, 0, "last month's work is not this month's");
+
+  const withRows = doc("s1", "axa", "treated", { ledgerIds: { 0: { ledgerId: "L0", noteId: "N0" }, 1: { ledgerId: "L1", noteId: "N1" } }, dentists: { 1: { staffId: "d1", name: "Dr A" } } });
+  const ledger = [
+    { id: "L0", type: "procedure", cost: 2300, insurerCovered: 2000, paid: 0 },
+    { id: "L1", type: "procedure", cost: 800, insurerCovered: 800, paid: 0 },
+  ];
+  const [card] = ptabs.claimCards([withRows], payers, "en", ledger);
+  assert.equal(card.openShare, 300);
+  assert.equal(card.canCollect, true);
+  assert.deepEqual(card.noDentist, [0], "the root canal has no dentist yet");
+  assert.equal(ptabs.claimCards([withRows], payers, "en")[0].openShare, null, "rows still loading");
+  const paid = ptabs.claimCards([withRows], payers, "en", [{ ...ledger[0], paid: 300 }, ledger[1]])[0];
+  assert.deepEqual([paid.openShare, paid.canCollect], [0, false], "paid at the counter: nothing to take");
+  assert.equal(ptabs.claimCards([doc("ap", "axa", "approved")], payers, "en", [])[0].canCollect, false, "not done yet");
+}
+
 console.log("desk app: ok");

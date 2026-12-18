@@ -476,7 +476,7 @@ export function PatientSheet({
       {mode === "fin" ? (
         <FinanceTab visit={visit} today={today} canPay={can("finance.add")} onPay={() => onMode("pay")} />
       ) : mode === "ins" ? (
-        <InsuranceTab patientId={id} insurers={insurers.map(payerName).join(" · ")} />
+        <InsuranceTab patientId={id} insurers={insurers.map(payerName).join(" · ")} visit={visit} />
       ) : mode === "notes" ? (
         <NotesTab patientId={id} visit={visit} />
       ) : mode === "pay" || mode === "hist" ? (

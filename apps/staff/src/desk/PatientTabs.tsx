@@ -6,14 +6,21 @@ import { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { callApi } from "~/data/api";
 import { useSession } from "~/data/SessionProvider";
+import { useDeskTeam } from "~/data/useDeskCalendar";
+import { useLocationsState } from "~/data/useLocations";
+import { isDentistMember } from "~/logic/desk/calendar";
 import type { Visit } from "~/data/useDeskVisit";
 import { usePatientNotesRaw } from "~/data/usePatientNotes";
 import { usePatientClaims, usePatientRecord } from "~/data/usePatientTabs";
-import { claimCards, finFilter, financeOf, methodName, money, noteDate, notesOf, type FinFilter } from "~/logic/desk/patientTabs";
+import { saveErrorText } from "~/logic/api";
+import { holdsPermission } from "@/lib/permissions";
+import { claimCards, type ClaimCard, finFilter, financeOf, methodName, money, noteDate, notesOf, type FinFilter } from "~/logic/desk/patientTabs";
 import { shortDate, totalsOf } from "~/logic/desk/visit";
 import { Press } from "~/ui/Press";
 import { Spinner } from "~/ui/Spinner";
+import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 import { Card, Chip, Label } from "./BookingSheet";
@@ -162,13 +169,14 @@ export function FinanceTab({ visit, today, onPay, canPay }: { visit: Visit; toda
   );
 }
 
-export function InsuranceTab({ patientId, insurers }: { patientId: string; insurers: string }) {
-  const { lang } = useSession();
+export function InsuranceTab({ patientId, insurers, visit }: { patientId: string; insurers: string; visit: Visit }) {
+  const { lang, role, permissions } = useSession();
   const a = lang === "ar";
   const insets = useSafeAreaInsets();
   const { claims, payers } = usePatientClaims(patientId, true);
+  const canTake = holdsPermission(role, permissions, "finance.add");
   if (!claims) return <Loading />;
-  const cards = claimCards(claims, payers, lang);
+  const cards = claimCards(claims, payers, lang, visit.ready ? visit.ledger : null);
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 + insets.bottom }}>
       <Card gap={4}>
@@ -206,6 +214,17 @@ export function InsuranceTab({ patientId, insurers }: { patientId: string; insur
               {a ? `نصيب المريض ${money(c.share, lang)}` : `Patient's share ${money(c.share, lang)}`}
             </Txt>
           </View>
+          {c.collectedOn ? (
+            <Txt size={13} weight="600" color="#166534">
+              {a ? `النصيب اتحصّل يوم ${c.collectedOn} ✓` : `Share collected on ${c.collectedOn} ✓`}
+            </Txt>
+          ) : c.canCollect && canTake ? (
+            <TakeShare card={c} />
+          ) : c.share > 0 && c.openShare === 0 ? (
+            <Txt size={13} weight="600" color="#166534">
+              {a ? "النصيب اتدفع ✓" : "Share paid ✓"}
+            </Txt>
+          ) : null}
         </Card>
       ))}
     </ScrollView>
@@ -254,5 +273,97 @@ export function NotesTab({ patientId, visit }: { patientId: string; visit: Visit
         );
       })}
     </ScrollView>
+  );
+}
+
+/**
+ * "Take the patient's share": the website's Collect button (PATCH /api/insurance/claims
+ * collectShare), which records the cash on today's sheet against the approval's rows, capped at
+ * what is still open. A clinic with two or more branches says which drawer it went into.
+ */
+function TakeShare({ card }: { card: ClaimCard }) {
+  const { session, lang } = useSession();
+  const clinicId = session.phase === "in" ? session.clinicId : "";
+  const a = lang === "ar";
+  const { branches } = useLocationsState();
+  const team = useDeskTeam();
+  const dentists = team.filter((m) => m.active && isDentistMember(m));
+  const [asking, setAsking] = useState(false);
+  const [branch, setBranch] = useState("");
+  const [doc, setDoc] = useState("");
+  const needDoc = card.noDentist.length > 0;
+  const [busy, setBusy] = useState(false);
+  const many = branches.length > 1;
+  const amount = money(card.openShare ?? 0, lang);
+  const take = async () => {
+    if (many && !branch) return say(a ? "اختار الفرع" : "Choose the branch");
+    if (needDoc && !doc) return say(a ? "اختار الدكتور اللي عمل الشغل" : "Choose the dentist who did the work");
+    setBusy(true);
+    if (needDoc) {
+      // The services with no dentist yet get this one (the website's pick: one visit, one dentist).
+      const picks = Object.fromEntries(card.noDentist.map((i) => [String(i), doc]));
+      const set = await callApi("/api/insurance/claims", { clinicId, claimId: card.id, patch: { dentists: picks } }, "PATCH");
+      if (!set.ok) {
+        setBusy(false);
+        return say(saveErrorText(set, lang));
+      }
+    }
+    const res = await callApi("/api/insurance/claims", { clinicId, claimId: card.id, patch: { collectShare: true }, ...(branch ? { branchId: branch } : {}) }, "PATCH");
+    setBusy(false);
+    if (res.ok) {
+      setAsking(false);
+      say(a ? "نصيب المريض اتسجّل في كاش النهارده" : "Patient's share recorded in today's cash");
+    } else say(saveErrorText(res, lang));
+  };
+  if (!asking) {
+    return (
+      <Press onPress={() => setAsking(true)} style={{ height: 46, borderRadius: 23, backgroundColor: "#111318", alignItems: "center", justifyContent: "center" }}>
+        <Txt size={14} weight="700" color="#FFFFFF">
+          {a ? `حصّل نصيب المريض · ${amount}` : `Take the patient's share · ${amount}`}
+        </Txt>
+      </Press>
+    );
+  }
+  return (
+    <View style={{ gap: 8, padding: 12, borderRadius: 14, backgroundColor: "#F8FAFC" }}>
+      <Txt size={14} weight="600">
+        {a ? `المريض دفع ${amount} كاش لموافقة ${card.number}؟` : `Did the patient pay ${amount} cash for approval ${card.number}?`}
+      </Txt>
+      {needDoc ? (
+        <View style={{ gap: 6 }}>
+          <Txt size={13} color="#64748B">
+            {a ? "مين الدكتور اللي عمل الشغل؟" : "Which dentist did the work?"}
+          </Txt>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {dentists.map((d) => (
+              <Chip key={d.id} h={36} on={doc === d.id} onPress={() => setDoc(d.id)} label={d.name} />
+            ))}
+          </View>
+        </View>
+      ) : null}
+      {many ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {branches.map((b) => (
+            <Chip key={b.id} h={36} on={branch === b.id} onPress={() => setBranch(b.id)} label={b.name} />
+          ))}
+        </View>
+      ) : null}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Press disabled={busy} onPress={() => setAsking(false)} style={{ flex: 1, height: 44, borderRadius: 22, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}>
+          <Txt size={14} weight="600">
+            {a ? "لأ" : "No"}
+          </Txt>
+        </Press>
+        <Press disabled={busy} onPress={take} style={{ flex: 2, height: 44, borderRadius: 22, backgroundColor: "#111318", alignItems: "center", justifyContent: "center", opacity: busy ? 0.6 : 1 }}>
+          {busy ? (
+            <Spinner size={18} color="#FFFFFF" />
+          ) : (
+            <Txt size={14} weight="700" color="#FFFFFF">
+              {a ? "أيوه، دفع" : "Yes, paid"}
+            </Txt>
+          )}
+        </Press>
+      </View>
+    </View>
   );
 }
