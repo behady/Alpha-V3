@@ -9,6 +9,7 @@ import {
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
 
+import type { Row } from "~/logic/access";
 import type { TeamMember } from "~/logic/desk/calendar";
 
 import { db } from "./firebase";
@@ -110,4 +111,22 @@ export function useBookedDays(first: string, last: string): Set<string> {
     );
   }, [key, clinicId, first, last]);
   return state && state.key === key ? state.days : NO_DAYS;
+}
+
+const NO_ROWS: Row[] = [];
+
+/** Every booking from `first` to `last`, live — for the week view; off (no listener) when `on` is false. */
+export function useWeekRows(first: string, last: string, on: boolean): Row[] {
+  const clinicId = useClinicId();
+  const key = on && clinicId ? `${clinicId}|${first}|${last}` : "";
+  const [state, setState] = useState<{ key: string; rows: Row[] } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    return onSnapshot(
+      query(collection(db, "clinics", clinicId, "appointments"), where("date", ">=", first), where("date", "<=", last)),
+      (snap) => setState({ key, rows: snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Row) }),
+      () => setState({ key, rows: NO_ROWS }),
+    );
+  }, [key, clinicId, first, last]);
+  return state && state.key === key ? state.rows : NO_ROWS;
 }

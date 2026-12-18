@@ -224,11 +224,13 @@ assert.equal(empty.seats.length, 0);
   assert.equal(cal.clock(615, "en"), "10:15 AM");
   assert.equal(cal.clock(0, "ar"), "12:00 ص");
   assert.equal(cal.hourLabels(b, "en")[0].t, "9 AM");
-  // Blocks: Dr Sara's two (cancelled hidden), placed 64 px an hour.
+  // Blocks: Dr Sara's two (cancelled hidden), placed cal.PX (112) px an hour.
   const sara = cal.blocksFor(day, "st-sara", team, b, Date.now(), "en");
   assert.deepEqual(sara.map((x) => x.id), ["a1", "a6"]);
-  assert.equal(sara[0].y, 64 + 1);
-  assert.equal(sara[0].h, 46);
+  assert.equal(sara[0].y, cal.PX + 1);
+  assert.equal(sara[0].h, (45 / 60) * cal.PX - 2);
+  // A half hour is tall enough for the name and the time on two lines.
+  assert.ok((30 / 60) * cal.PX - 2 >= cal.COMPACT_H);
   assert.equal(sara[0].sub, "10:00 AM · Check-up");
   assert.equal(sara[0].kind, "ok");
   assert.equal(sara[1].kind, "no");
@@ -245,8 +247,8 @@ assert.equal(empty.seats.length, 0);
   assert.equal(free.find((s) => s.t === 540)!.past, true);
   assert.equal(free.find((s) => s.t === 660)!.past, false, "11:00 is still running at 11:05");
   // A held booking moves in quarter hours, inside the day.
-  assert.equal(cal.snapMove(600, 45, 64, b), 660);
-  assert.equal(cal.snapMove(600, 45, 20, b), 615);
+  assert.equal(cal.snapMove(600, 45, cal.PX, b), 660);
+  assert.equal(cal.snapMove(600, 45, cal.PX / 4, b), 615);
   assert.equal(cal.snapMove(600, 45, -9999, b), 540);
   assert.equal(cal.snapMove(600, 45, 99999, b), 1380 - 45);
   // The week runs Saturday to Friday.
@@ -255,6 +257,16 @@ assert.equal(empty.seats.length, 0);
   assert.equal(cal.shortWeekday("2026-12-19", "en"), "Sat");
   assert.equal(cal.dayLabel("2026-12-18", "2026-12-18", 6, "Dr Sara", "en"), "Friday 18 Dec · today · 6 bookings with Dr Sara");
   assert.equal(cal.dayLabel("2026-12-19", "2026-12-18", 1, null, "ar"), "السبت 19 ديسمبر · حجز واحد");
+  // The week view: each day's bookings by time, all dentists or one.
+  const dated = day.map((r, i) => ({ ...r, date: i % 2 ? "2026-12-15" : "2026-12-14" }));
+  const wk = cal.weekAgenda(dated, cal.weekDays("2026-12-14"), team, null, Date.now(), "en");
+  assert.equal(wk.length, 7);
+  const withRows = wk.find((d) => d.items.length)!;
+  assert.deepEqual(withRows.items.map((x) => x.at), [...withRows.items.map((x) => x.at)].sort((p, q) => p - q));
+  assert.ok(withRows.items.every((x) => x.row.status !== "Cancelled"));
+  const saraWeek = cal.weekAgenda(dated, cal.weekDays("2026-12-14"), team, "st-sara", Date.now(), "en").flatMap((d) => d.items.map((x) => x.id));
+  assert.deepEqual(saraWeek.sort(), ["a1", "a6"]);
+  assert.equal(cal.weekLabel("2026-12-12", "2026-12-18", 3, "en"), "12 – 18 Dec · 3 bookings");
   // Day chips: today, then open days (Friday off), and the booking's own day.
   const days = cal.bookingDays("2026-12-17", sched, null, 4);
   assert.deepEqual(days, ["2026-12-17", "2026-12-19", "2026-12-20", "2026-12-21"]);

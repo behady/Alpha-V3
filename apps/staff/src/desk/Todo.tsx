@@ -20,12 +20,14 @@ import { db } from "~/data/firebase";
 import { useSession } from "~/data/SessionProvider";
 import { useClock } from "~/data/useClock";
 import { useDay } from "~/data/useDay";
+import { useClinicSchedule, useDeskTeam } from "~/data/useDeskCalendar";
 import { useOpenNotes } from "~/data/useMyNotes";
 import { useStaffRow } from "~/data/useStaffRow";
 import { saveErrorText } from "~/logic/api";
 import { answerBody, answerLabel, answerToast, CALL_ANSWERS, dialable, mainLabel, statusBody, statusToast, type CallAnswer } from "~/logic/desk/actions";
 import { time12 } from "~/logic/format";
 import { dueNotes } from "~/logic/notes";
+import { columnsFor } from "~/logic/desk/calendar";
 import { todoDate, todoView, type BookingItem, type NowCard, type TaskItem } from "~/logic/desk/todo";
 import { roleLabel } from "~/logic/strings";
 import { Icon } from "~/ui/Icon";
@@ -35,6 +37,7 @@ import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
+import { BookingSheet, type BookingOpen } from "./BookingSheet";
 import { PathIcon } from "./PathIcon";
 import { WaitingRoom } from "./WaitingRoom";
 
@@ -79,12 +82,12 @@ function ErrorLine({ text }: { text: string }) {
   ) : null;
 }
 
-function BookingRow({ b, lang, act }: { b: BookingItem; lang: "en" | "ar"; act?: RowAct }) {
+function BookingRow({ b, lang, act, onOpen }: { b: BookingItem; lang: "en" | "ar"; act?: RowAct; onOpen: () => void }) {
   const main = act && !act.hide ? b.act.main : null;
   return (
     <View style={{ flexDirection: "row", gap: 12 }}>
       <TimeCol t={b.time?.t ?? "—"} ap={b.time?.ap ?? ""} />
-      <View style={[{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, gap: 6 }, shadow.card]}>
+      <Press onPress={onOpen} accessibilityLabel={`${b.name} · ${lang === "ar" ? "افتح الزيارة" : "open the visit"}`} style={[{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, gap: 6 }, shadow.card]}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <Txt size={16} weight="600" numberOfLines={1} style={{ flex: 1 }}>
             {b.name}
@@ -133,7 +136,7 @@ function BookingRow({ b, lang, act }: { b: BookingItem; lang: "en" | "ar"; act?:
           </View>
         ) : null}
         {act ? <ErrorLine text={act.error} /> : null}
-      </View>
+      </Press>
     </View>
   );
 }
@@ -250,6 +253,9 @@ export default function Todo() {
   /** Saved, waiting for the live list to show it: the buttons stay away meanwhile. */
   const [accepted, setAccepted] = useState<Record<string, true>>({});
   const [callOpen, setCallOpen] = useState<string | null>(null);
+  const team = useDeskTeam();
+  const schedule = useClinicSchedule();
+  const [booking, setBooking] = useState<BookingOpen | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   if (session.phase !== "in") return null;
@@ -398,6 +404,7 @@ export default function Todo() {
               key={b.id}
               b={b}
               lang={lang}
+              onOpen={() => setBooking({ mode: "edit", row: b.row })}
               act={{ busy: busy?.id === b.id, error: errors[b.id] ?? "", hide: !!accepted[b.id], onMain: () => void pressMain(b), onCall: () => void dial(b.row.patientPhone, b.row.patientId) }}
             />
           ))}
@@ -419,6 +426,7 @@ export default function Todo() {
                 key={x.id}
                 b={x}
                 lang={lang}
+                onOpen={() => setBooking({ mode: "edit", row: x.row })}
                 act={{ busy: busy?.id === x.id, error: errors[x.id] ?? "", hide: !!accepted[x.id], onMain: () => void pressMain(x), onCall: () => void dial(x.row.patientPhone, x.row.patientId) }}
               />
             ) : (
@@ -452,6 +460,18 @@ export default function Todo() {
           </Indented>
         </View>
       </ScrollView>
+      {booking ? (
+        <BookingSheet
+          open={booking}
+          columns={columnsFor(team, day.rows, lang)}
+          team={team}
+          schedule={schedule}
+          today={today}
+          nowMin={new Date(now).getHours() * 60 + new Date(now).getMinutes()}
+          onClose={() => setBooking(null)}
+          onSaved={() => setBooking(null)}
+        />
+      ) : null}
     </View>
   );
 }

@@ -17,8 +17,13 @@ import type { Lang } from "../format";
 import { dentistOf, stageOf, type Row } from "../today";
 import { dentistColor } from "./todo";
 
-/** Pixels per hour (prototype PX). */
-export const PX = 64;
+/**
+ * Pixels per hour. The prototype's 64 left a half-hour booking 30 px tall — too short for a name and
+ * its time in Cairo (owner, 2026-12-18: "the name is not fully shown"). 112 gives a half hour 54 px.
+ */
+export const PX = 112;
+/** A booking shorter than this shows its name and time on one line. */
+export const COMPACT_H = 46;
 /** A held booking moves in quarter hours. */
 export const SNAP_MIN = 15;
 export const LENGTHS = [15, 30, 45, 60, 90] as const;
@@ -278,7 +283,7 @@ export function blocksFor(
         at,
         len,
         y: ((at - b.start) / 60) * PX + 1,
-        h: Math.max(30, (len / 60) * PX - 2),
+        h: Math.max(26, (len / 60) * PX - 2),
         kind,
         look: lookOf(kind, lang),
         movable: movable(kind),
@@ -794,3 +799,38 @@ export const firstName = (name: string) =>
   String(name || "")
     .trim()
     .split(/\s+/)[0] || name;
+
+/** The week view (owner, 2026-12-18): each day's bookings, by time, for every dentist or one. */
+export type WeekDay = { ymd: string; items: Array<{ id: string; at: number; time: string; name: string; dentist: string; color: string; what: string; look: Look; row: Row }> };
+
+export function weekAgenda(rows: readonly Row[], days: readonly string[], team: TeamMember[], column: string | null, now: number, lang: Lang): WeekDay[] {
+  return days.map((ymd) => {
+    const mine = rows.filter((r) => String(r.date || "") === ymd && onCalendar(r) && (column === null || columnOf(r, team) === column));
+    const items = mine
+      .map((r) => {
+        const at = minutesOf(r) ?? 0;
+        const col = columnOf(r, team);
+        const dentist = dentistOf(r) || team.find((m) => m.id === col)?.name || "";
+        return {
+          id: String(r.id ?? ""),
+          at,
+          time: clock(at, lang),
+          name: String(r.patientName || "").trim() || (lang === "ar" ? "مريض" : "Patient"),
+          dentist,
+          color: col === GENERAL ? "#94A3B8" : dentistColor(dentist || col),
+          what: String(r.treatment || r.reason || "").trim(),
+          look: lookOf(blockKind(r, now), lang),
+          row: r,
+        };
+      })
+      .sort((x, y) => x.at - y.at);
+    return { ymd, items };
+  });
+}
+
+/** The week view's line under the title: "12 – 18 Dec · 23 bookings". */
+export function weekLabel(first: string, last: string, count: number, lang: Lang): string {
+  const l = ar(lang);
+  const range = `${dayNumber(first)} – ${dayNumber(last)} ${(l ? MON_AR : MON_EN)[parts(last)[1] - 1]}`;
+  return l ? `${range} · ${count} حجز` : `${range} · ${count} booking${count === 1 ? "" : "s"}`;
+}

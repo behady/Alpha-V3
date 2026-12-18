@@ -1,6 +1,7 @@
 /**
  * Calendar — design/desk-prototype/Calendar.dc.html. The week strip, the dentists with their
- * counts, and one dentist's day as an hour grid (every dentist side by side on a tablet). A free
+ * counts, and the day as an hour grid: every dentist side by side by default (owner, 2026-12-18),
+ * or one dentist when picked; a Week switch lists the week's bookings day by day. A free
  * half-hour opens the booking pop-up at that time; a booking opens it to edit; a booking held for a
  * moment can be dragged up or down, and "Move X?" asks before it is saved. Swipe sideways for the
  * next dentist. The yellow Book button books without a time.
@@ -23,11 +24,14 @@ import {
   useBookedDays,
   useClinicSchedule,
   useDeskTeam,
+  useWeekRows,
 } from "~/data/useDeskCalendar";
 import { saveErrorText } from "~/logic/api";
 import {
+  addDays,
   blocksFor,
   clock,
+  COMPACT_H,
   columnOf,
   columnsFor,
   dayBounds,
@@ -42,7 +46,9 @@ import {
   PX,
   shortWeekday,
   snapMove,
+  weekAgenda,
   weekDays,
+  weekLabel,
   type Block,
   type Column,
 } from "~/logic/desk/calendar";
@@ -71,8 +77,11 @@ function BlockView({
   onDrop,
   snapTo,
   lang,
+  narrow,
 }: {
   b: Block;
+  /** A column too thin for the status word: the border colour says it. */
+  narrow?: boolean;
   left: number;
   right: number;
   drag: Drag;
@@ -152,8 +161,8 @@ function BlockView({
           borderStyle: b.look.dashed ? "dashed" : "solid",
           borderColor: b.look.border,
           backgroundColor: b.look.bg,
-          paddingVertical: 6,
-          paddingHorizontal: 12,
+          paddingVertical: b.h < COMPACT_H ? 3 : 6,
+          paddingHorizontal: narrow ? 8 : 12,
           gap: 1,
           overflow: "hidden",
           transform: [{ translateY: dy }, { scale: lifted ? 1.03 : 1 }],
@@ -163,26 +172,30 @@ function BlockView({
           : { boxShadow: "0px 1px 2px rgba(17,19,24,0.04)" },
       ]}
     >
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 8,
-        }}
-      >
-        <Txt size={14} weight="600" numberOfLines={1} style={{ flex: 1 }}>
+      {b.h < COMPACT_H && !lifted ? (
+        <Txt size={13} weight="600" numberOfLines={1}>
           {b.name}
+          <Txt size={11} color="#475569">
+            {`  ${clock(b.at, lang)}`}
+          </Txt>
         </Txt>
-        <Txt size={11} weight="600" color={b.look.ink}>
-          {b.look.text}
-        </Txt>
-      </View>
-      <Txt size={12} color="#475569" numberOfLines={1}>
-        {lifted
-          ? `→ ${clock(landAt, lang)}${b.what ? ` · ${b.what}` : ""}`
-          : b.sub}
-      </Txt>
+      ) : (
+        <>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
+            <Txt size={14} weight="600" numberOfLines={b.h >= 80 ? 2 : 1} style={{ flex: 1 }}>
+              {b.name}
+            </Txt>
+            {narrow ? null : (
+              <Txt size={11} weight="600" color={b.look.ink}>
+                {b.look.text}
+              </Txt>
+            )}
+          </View>
+          <Txt size={12} color="#475569" numberOfLines={1}>
+            {lifted ? `→ ${clock(landAt, lang)}${b.what ? ` · ${b.what}` : ""}` : b.sub}
+          </Txt>
+        </>
+      )}
     </View>
   );
 }
@@ -199,7 +212,9 @@ export function Calendar() {
   const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
 
   const [ymd, setYmd] = useState(today);
+  /** null = every dentist (the default); an id = that dentist only. */
   const [col, setCol] = useState<string | null>(null);
+  const [mode, setMode] = useState<"day" | "week">("day");
   const [drag, setDrag] = useState<Drag>(null);
   const [move, setMove] = useState<{ b: Block; to: number } | null>(null);
   const [tell, setTell] = useState(true);
@@ -213,13 +228,15 @@ export function Calendar() {
   const schedule = useClinicSchedule();
   const week = weekDays(ymd);
   const booked = useBookedDays(week[0], week[6]);
+  const weekRows = useWeekRows(week[0], week[6], mode === "week");
 
   const rows = day.rows;
   const columns = useMemo(
     () => columnsFor(team, rows, lang),
     [team, rows, lang],
   );
-  const current = columns.find((c) => c.id === col) ?? columns[0];
+  const current = col === null ? null : (columns.find((c) => c.id === col) ?? null);
+  const wide = !current;
   const bounds = useMemo(() => dayBounds(schedule, rows), [schedule, rows]);
   const isToday = ymd === today;
   const lineY = isToday ? nowY(nowMin, bounds) : null;
@@ -228,7 +245,7 @@ export function Calendar() {
   const countOf = (c: Column) =>
     rows.filter((r) => onCalendar(r) && columnOf(r, team) === c.id).length;
 
-  const shown: Column[] = tablet ? columns : current ? [current] : [];
+  const shown: Column[] = current ? [current] : columns;
   const step = (dir: 1 | -1) => {
     if (!current || columns.length < 2) return;
     const i = columns.findIndex((c) => c.id === current.id);
@@ -243,7 +260,7 @@ export function Calendar() {
   const onTouchEnd = (e: GestureResponderEvent) => {
     const s = touch.current;
     touch.current = null;
-    if (!s || tablet || drag) return;
+    if (!s || wide || drag) return;
     const dx = e.nativeEvent.pageX - s.x;
     const dy = e.nativeEvent.pageY - s.y;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5)
@@ -292,9 +309,10 @@ export function Calendar() {
     setMove(null);
   };
 
-  const colWidth = tablet
-    ? Math.max(170, (width - TIME_COL - 24) / Math.max(1, shown.length))
+  const colWidth = shown.length > 1
+    ? Math.max(tablet ? 170 : 138, (width - TIME_COL - (tablet ? 24 : 16)) / shown.length)
     : width - TIME_COL - 16;
+  const narrow = colWidth < 190;
   const empty = shown.every((c) => countOf(c) === 0);
 
   return (
@@ -324,19 +342,26 @@ export function Calendar() {
               {a ? "المواعيد" : "Calendar"}
             </Txt>
             <Txt size={13} color="#64748B" numberOfLines={1}>
-              {dayLabel(
-                ymd,
-                today,
-                tablet
-                  ? rows.filter(onCalendar).length
-                  : current
-                    ? countOf(current)
-                    : 0,
-                tablet || !current ? null : current.name,
-                lang,
-              )}
+              {mode === "week"
+                ? weekLabel(week[0], week[6], weekRows.filter(onCalendar).filter((r) => !current || columnOf(r, team) === current.id).length, lang)
+                : dayLabel(ymd, today, current ? countOf(current) : rows.filter(onCalendar).length, current ? current.name : null, lang)}
             </Txt>
           </View>
+          <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+          <Press
+            onPress={() => setYmd(addDays(ymd, -7))}
+            accessibilityLabel={a ? "الأسبوع اللي فات" : "Previous week"}
+            style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }, { boxShadow: "0px 2px 8px rgba(17,19,24,0.08)" }]}
+          >
+            <Txt size={18} weight="700">{a ? "›" : "‹"}</Txt>
+          </Press>
+          <Press
+            onPress={() => setYmd(addDays(ymd, 7))}
+            accessibilityLabel={a ? "الأسبوع الجاي" : "Next week"}
+            style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }, { boxShadow: "0px 2px 8px rgba(17,19,24,0.08)" }]}
+          >
+            <Txt size={18} weight="700">{a ? "‹" : "›"}</Txt>
+          </Press>
           <Press
             onPress={() => setYmd(today)}
             style={[
@@ -354,15 +379,19 @@ export function Calendar() {
               {a ? "النهارده" : "Today"}
             </Txt>
           </Press>
+          </View>
         </View>
         <View style={{ flexDirection: "row", gap: 4 }}>
           {week.map((d) => {
-            const on = d === ymd;
+            const on = d === ymd && mode === "day";
             const has = booked.has(d) || (d === ymd && rows.some(onCalendar));
             return (
               <Press
                 key={d}
-                onPress={() => setYmd(d)}
+                onPress={() => {
+                  setYmd(d);
+                  setMode("day");
+                }}
                 accessibilityState={{ selected: on }}
                 style={{
                   flex: 1,
@@ -407,18 +436,47 @@ export function Calendar() {
             );
           })}
         </View>
-        {!tablet ? (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {(["day", "week"] as const).map((m) => {
+            const on = mode === m;
+            return (
+              <Press
+                key={m}
+                onPress={() => setMode(m)}
+                accessibilityState={{ selected: on }}
+                style={{ flex: 1, height: 38, borderRadius: 19, borderWidth: 1, borderColor: on ? "#111318" : "#E2E8F0", backgroundColor: on ? "#111318" : "#FFFFFF", alignItems: "center", justifyContent: "center" }}
+              >
+                <Txt size={13} weight="600" color={on ? "#FFFFFF" : "#0F172A"}>
+                  {m === "day" ? (a ? "يوم" : "Day") : a ? "أسبوع" : "Week"}
+                </Txt>
+              </Press>
+            );
+          })}
+        </View>
+        {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 8, flexGrow: 1 }}
           >
+            <Press
+              onPress={() => setCol(null)}
+              accessibilityState={{ selected: !current }}
+              style={{ minWidth: 92, height: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1, borderColor: !current ? "#111318" : "#E2E8F0", backgroundColor: !current ? "#111318" : "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}
+            >
+              <Txt size={14} weight="600" color={!current ? "#FFFFFF" : "#0F172A"}>
+                {a ? "كل الدكاترة" : "All dentists"}
+              </Txt>
+              <Txt size={12} color={!current ? "#FFFFFF" : "#0F172A"} opacity={0.7}>
+                {String(rows.filter(onCalendar).length)}
+              </Txt>
+            </Press>
             {columns.map((c) => {
               const on = current?.id === c.id;
               return (
                 <Press
                   key={c.id || "general"}
-                  onPress={() => setCol(c.id)}
+                  onPress={() => setCol(current?.id === c.id ? null : c.id)}
                   accessibilityState={{ selected: on }}
                   style={{
                     flexGrow: 1,
@@ -462,10 +520,66 @@ export function Calendar() {
               );
             })}
           </ScrollView>
-        ) : null}
+        }
       </View>
 
-      {/* The day */}
+      {mode === "week" ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 14 }}>
+          {weekAgenda(weekRows, week, team, current ? current.id : null, now, lang).map((d) => (
+            <View key={d.ymd} style={{ gap: 8 }}>
+              <Press
+                onPress={() => {
+                  setYmd(d.ymd);
+                  setMode("day");
+                }}
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
+                <Txt size={15} weight="700" color={d.ymd === today ? "#111318" : d.ymd < today ? "#94A3B8" : "#0F172A"}>
+                  {`${shortWeekday(d.ymd, lang)} ${dayNumber(d.ymd)}`}
+                </Txt>
+                {d.ymd === today ? (
+                  <View style={{ paddingHorizontal: 8, height: 22, borderRadius: 11, backgroundColor: "#FACC15", justifyContent: "center" }}>
+                    <Txt size={11} weight="700">
+                      {a ? "النهارده" : "Today"}
+                    </Txt>
+                  </View>
+                ) : null}
+                <Txt size={13} color="#64748B">
+                  {d.items.length ? (a ? `${d.items.length} حجز` : `${d.items.length} booking${d.items.length === 1 ? "" : "s"}`) : a ? "مفيش حجوزات" : "No bookings"}
+                </Txt>
+              </Press>
+              {d.items.map((x) => (
+                <Press
+                  key={x.id}
+                  onPress={() => {
+                    setSheetKey((k) => k + 1);
+                    setSheet({ mode: "edit", row: x.row });
+                  }}
+                  style={[{ flexDirection: "row", gap: 12, backgroundColor: x.look.bg, borderWidth: 1, borderColor: x.look.border, borderRadius: 16, padding: 12 }]}
+                >
+                  <Txt m size={13} weight="700" style={{ width: 64 }}>
+                    {x.time}
+                  </Txt>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Txt size={15} weight="600">
+                      {x.name}
+                    </Txt>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: x.color }} />
+                      <Txt size={12} color="#475569" numberOfLines={1} style={{ flex: 1 }}>
+                        {[x.dentist, x.what].filter(Boolean).join(" · ")}
+                      </Txt>
+                    </View>
+                  </View>
+                  <Txt size={11} weight="600" color={x.look.ink}>
+                    {x.look.text}
+                  </Txt>
+                </Press>
+              ))}
+            </View>
+          ))}
+        </ScrollView>
+      ) : (
       <ScrollView
         scrollEnabled={!drag}
         style={{ flex: 1 }}
@@ -473,7 +587,7 @@ export function Calendar() {
       >
         <ScrollView
           horizontal
-          scrollEnabled={tablet && !drag}
+          scrollEnabled={shown.length > 1 && !drag}
           showsHorizontalScrollIndicator={false}
         >
           <View
@@ -481,10 +595,10 @@ export function Calendar() {
             onTouchEnd={onTouchEnd}
             style={{
               width: TIME_COL + colWidth * shown.length + 12,
-              paddingTop: tablet ? 0 : 12,
+              paddingTop: shown.length > 1 ? 0 : 12,
             }}
           >
-            {tablet ? (
+            {shown.length > 1 ? (
               <View
                 style={{
                   flexDirection: "row",
@@ -585,7 +699,7 @@ export function Calendar() {
                           left: 0,
                           right: 4,
                           top: s.y + 1,
-                          height: 30,
+                          height: PX / 2 - 2,
                           borderRadius: 10,
                           backgroundColor: s.past ? "#F1F5F9" : "transparent",
                           opacity: s.past ? 0.6 : 1,
@@ -602,6 +716,7 @@ export function Calendar() {
                         snapTo={(dy) => snapMove(b.at, b.len, dy, bounds)}
                         left={4}
                         right={4}
+                        narrow={narrow}
                         drag={drag}
                         onTap={() => openEdit(b)}
                         onLift={() => setDrag({ id: b.id, dy: 0 })}
@@ -668,9 +783,10 @@ export function Calendar() {
           </View>
         </ScrollView>
       </ScrollView>
+      )}
 
       {/* The hint and the Book button */}
-      {!tablet ? (
+      {!tablet && mode === "day" ? (
         <View
           pointerEvents="none"
           style={[
@@ -690,13 +806,17 @@ export function Calendar() {
         >
           <Txt size={12} color="#475569" numberOfLines={2}>
             {a
-              ? "اسحب للدكتور اللي بعده · اضغط مطوّل على حجز عشان تنقله"
-              : "Swipe for the next dentist · hold a booking to move it"}
+              ? current
+                ? "اسحب للدكتور اللي بعده · اضغط مطوّل على حجز عشان تنقله"
+                : "اسحب يمين وشمال للدكاترة · اضغط مطوّل على حجز عشان تنقله"
+              : current
+                ? "Swipe for the next dentist · hold a booking to move it"
+                : "Scroll sideways for more dentists · hold a booking to move it"}
           </Txt>
         </View>
       ) : null}
       <Press
-        onPress={() => openNew(current?.id ?? "", null)}
+        onPress={() => openNew(current?.id ?? columns[0]?.id ?? "", null)}
         style={[
           {
             position: "absolute",
