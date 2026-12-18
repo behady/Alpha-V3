@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession } from "~/data/SessionProvider";
 import { t } from "~/logic/strings";
 import { colors } from "~/theme";
+import { APP } from "~/variant";
 
 import { Txt } from "./Txt";
 
@@ -39,7 +40,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
             </Txt>
             <View style={{ alignSelf: "flex-start", height: 24, paddingHorizontal: 10, borderRadius: 999, backgroundColor: colors.accentChip, justifyContent: "center" }}>
               <Txt size={13} weight="600" color={colors.accentInk}>
-                {t("brand.dentist", lang)}
+                {t(APP === "desk" ? "brand.desk" : "brand.dentist", lang)}
               </Txt>
             </View>
           </View>

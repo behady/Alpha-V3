@@ -1,0 +1,45 @@
+# Alpha Dental Desk — reception phone app build roadmap (Android)
+
+Date: 2026-12-18 · Spec: `docs/superpowers/specs/2026-12-09-desk-app-design.md` · Prototype (approved
+2026-12-09): https://claude.ai/artifact/7zmnYfh4hZHZTA1t72TmLL, saved as
+`apps/staff/design/desk-prototype/*.dc.html` · Website parts: `2026-12-09-desk-website-parts.md`
+(1–4 live, 5–7 not built).
+
+The owner asked on 2026-12-18 to start building the Android app. Same way of working as the Dentist
+app (`2026-12-16-dentist-app-roadmap.md`): look exactly like the prototype, Android first, an APK
+per part built on GitHub, checked in a browser against the emulators before the phone.
+
+## Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Where | `apps/staff`, the Dentist app's project, `APP_VARIANT=desk` | Owner: one project, two store apps. Sign-in, data layer, look, tests shared |
+| Screens | Desk routes in `src/app-desk` (expo-router `root` option), desk code in `src/desk` and `src/logic/desk` | The two apps never mix pages; the dentist app's files are left alone |
+| App id | `com.alphadental.desk`, name "Alpha Dental Desk", phones and tablets | Spec §2 |
+| Who enters | Receptionist and Admin (spec §3) **and the Owner**, no Team row needed | The owner must be able to try it on his own phone. Dentists see "This app is for the desk" |
+| Reads | Live listeners, the same queries as the Dentist app and the website | Spec §2 |
+| Writes | Only through website routes | Spec §2. New routes are live data writes: the owner says yes before they go live |
+| APK | `.github/workflows/desk-apk.yml`, same key as the Dentist app | Needs the Firebase Android app `com.alphadental.desk` first (owner's yes) |
+
+## Parts
+
+| Part | What the desk can do after it | Website work it needs |
+|---|---|---|
+| **1. Foundation + To-do (look only)** — built 2026-12-18 | Sign in, desk gate, clinic choice, the scrolling page bar (pages by permission; unbuilt ones say "coming soon"), To-do: date and progress, "Now" strip (patients waiting 15+ min), the waiting room drawn still, the timeline (in the clinic now, the Now line, bookings and the desk's notes), "Earlier today"; Me: language, clinic, sign out | none |
+| 2. To-do, acting | Arrived, Mark confirmed, Call, call answers (Booked / Call later / No answer / Done), Remind the dentist | The status route accepts "Checked In" and "Confirmed" (today: "In Chair" / "Checking Out" only); notes answers are live (`/api/call-reminders`) |
+| 3. Calendar + booking pop-up (Appointment tab) | One dentist at a time on the phone, all side by side on a tablet; book, move, cancel | Website part 6: routes for booking create / move / status |
+| 4. Booking pop-up: Service, Payment, History | Add a treatment with the teeth chart, take a payment, receipt on WhatsApp / print | Payment route (money: owner's yes) |
+| 5. Patients | Search, patient card, new patient with "Scan the card" | Website part 6: patient create / edit routes |
+| 6. Money | Today, who owes, expenses, Close the day | Close the day is live; expense route check |
+| 7. Chats | WhatsApp chats, bot on/off per chat | Reply and bot switch routes are live |
+| 8. Calls & reminders + Recalls | The Notes list, recalls work-list | Live (part 3 of the website plan) |
+| 9. Lab + Insurance | The desk's half of lab cases, approvals, claims | Lab route live (part 4); insurance routes check |
+| 10. Phone alerts, "Dentist calls the desk", movement, tablet layout | Alerts per group, the dentist's "Call the desk", moving waiting room and booking motion, wide layout | Website part 5 |
+| 11. Plan tab | Start / remove / change dentist / give a visit (spec §5.3) | Website part 7 (plan actions on the server) |
+
+## Known gaps after part 1
+
+- Bookings of every branch show together (the Dentist app reads the day the same way). Branch scoping
+  comes with the calendar part.
+- The waiting-room figures stand still; they move in part 10.
+- No search button in the header yet (Patients part).

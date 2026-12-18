@@ -10,6 +10,7 @@ import type { Lang } from "./format";
 export const STRINGS = {
   "brand.name": { en: "Alpha Dental", ar: "Alpha Dental" },
   "brand.dentist": { en: "Dentist", ar: "طبيب" },
+  "brand.desk": { en: "Desk", ar: "الاستقبال" },
 
   "signIn.title": { en: "Sign in", ar: "تسجيل الدخول" },
   "signIn.sub": { en: "Use the same account you use on alphadental.app.", ar: "استخدم نفس حسابك على alphadental.app." },
@@ -55,6 +56,15 @@ export const STRINGS = {
   "gate.none.bodyNoClinic": {
     en: "You signed in as {name}. This account is not on any clinic's team as a dentist. For now, please use the website.",
     ar: "سجّلت الدخول باسم {name}. هذا الحساب ليس ضمن فريق أي عيادة كطبيب. استخدم الموقع حاليًا.",
+  },
+  "gate.desk.title": { en: "This app is for the desk", ar: "هذا التطبيق للاستقبال" },
+  "gate.desk.body": {
+    en: "You signed in as {name}, {role} at {clinic}. Dentists use the Alpha Dental Dentist app. Everyone else, please use the website.",
+    ar: "سجّلت الدخول باسم {name}، {role} في {clinic}. الأطباء يستخدمون تطبيق Alpha Dental Dentist. غير ذلك، استخدم الموقع.",
+  },
+  "gate.desk.bodyNoClinic": {
+    en: "You signed in as {name}. This account is not on any clinic's team at the desk. Please use the website.",
+    ar: "سجّلت الدخول باسم {name}. هذا الحساب ليس ضمن فريق الاستقبال في أي عيادة. استخدم الموقع.",
   },
   "gate.none.open": { en: "Open alphadental.app", ar: "افتح alphadental.app" },
   "gate.other": { en: "Use another account", ar: "استخدم حسابًا آخر" },

@@ -1,4 +1,9 @@
-# Alpha Dental Dentist — the phone app
+# Alpha Dental Dentist and Alpha Dental Desk — the phone apps
+
+One project, two apps. `APP_VARIANT=desk` builds the reception app (routes in `src/app-desk`, code in
+`src/desk` and `src/logic/desk`, plan `docs/superpowers/plans/2026-12-18-desk-app-roadmap.md`, prototype
+`design/desk-prototype`). Without it you get the Dentist app (`src/app`). After switching variant, start the
+bundler with `--clear`.
 
 Expo SDK 58 (React Native 0.88), Expo Router, TypeScript. Android first; iPhone is the last part.
 Plan: `docs/superpowers/plans/2026-12-16-dentist-app-roadmap.md`. Spec:

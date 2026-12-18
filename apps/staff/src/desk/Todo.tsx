@@ -1,0 +1,285 @@
+/**
+ * To-do — the desk app's first page, design/desk-prototype/Main.dc.html: the day's date and who is
+ * at the desk, the progress line, the "Now" strip, the live waiting room, then the day as a
+ * timeline: who is in the clinic now, the red "Now" line, and every booking and desk note still to
+ * come. Finished visits fold under "Earlier today".
+ *
+ * Look only in this part: the buttons on each row (Arrived, Call, Take payment…) come with the
+ * parts that save through the website's routes.
+ */
+import { useState, type ReactNode } from "react";
+import { ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useSession } from "~/data/SessionProvider";
+import { useClock } from "~/data/useClock";
+import { useDay } from "~/data/useDay";
+import { useOpenNotes } from "~/data/useMyNotes";
+import { time12 } from "~/logic/format";
+import { dueNotes } from "~/logic/notes";
+import { todoDate, todoView, type BookingItem, type NowCard, type TaskItem } from "~/logic/desk/todo";
+import { roleLabel } from "~/logic/strings";
+import { Icon } from "~/ui/Icon";
+import { Press } from "~/ui/Press";
+import { Spinner } from "~/ui/Spinner";
+import { Txt } from "~/ui/Txt";
+import { shadow } from "~/theme";
+
+import { PathIcon } from "./PathIcon";
+import { WaitingRoom } from "./WaitingRoom";
+
+const IC = {
+  wait: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
+  call: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0",
+};
+
+/** Lines up with the cards, past the 64-wide time column, on whichever side the language starts. */
+function Indented({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ flexDirection: "row" }}>
+      <View style={{ width: 64 }} />
+      {children}
+    </View>
+  );
+}
+
+function TimeCol({ t, ap }: { t: string; ap: string }) {
+  return (
+    <View style={{ width: 52, alignItems: "flex-end", paddingTop: 14 }}>
+      <Txt m size={15} weight="700" style={{ textAlign: "right" }}>
+        {t}
+      </Txt>
+      {ap ? (
+        <Txt size={12} color="#64748B" style={{ textAlign: "right" }}>
+          {ap}
+        </Txt>
+      ) : null}
+    </View>
+  );
+}
+
+function BookingRow({ b, lang }: { b: BookingItem; lang: "en" | "ar" }) {
+  return (
+    <View style={{ flexDirection: "row", gap: 12 }}>
+      <TimeCol t={b.time?.t ?? "—"} ap={b.time?.ap ?? ""} />
+      <View style={[{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, gap: 6 }, shadow.card]}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <Txt size={16} weight="600" numberOfLines={1} style={{ flex: 1 }}>
+            {b.name}
+          </Txt>
+          <View style={{ height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: b.chip.bg, justifyContent: "center" }}>
+            <Txt size={12} weight="600" color={b.chip.ink}>
+              {b.chip.text}
+            </Txt>
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: b.dentistColor }} />
+          <Txt size={13} color="#475569" numberOfLines={1} style={{ flex: 1 }}>
+            {[b.dentist || (lang === "ar" ? "بدون طبيب" : "No dentist"), b.what].filter(Boolean).join(" · ")}
+          </Txt>
+        </View>
+        {b.tag ? (
+          <View style={{ alignSelf: "flex-start", height: 22, paddingHorizontal: 8, borderRadius: 6, backgroundColor: b.tag.bg, justifyContent: "center" }}>
+            <Txt size={12} weight="600" color={b.tag.ink}>
+              {b.tag.text}
+            </Txt>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function TaskRow({ k }: { k: TaskItem }) {
+  return (
+    <View style={{ flexDirection: "row", gap: 12 }}>
+      <TimeCol t={k.time.t} ap={k.time.ap} />
+      <View style={{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF", borderWidth: 1, borderStyle: "dashed", borderColor: "#CBD5E1", borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: k.call ? "#E0E7FF" : "#FEF3C7", alignItems: "center", justifyContent: "center" }}>
+          <PathIcon d={k.call ? IC.call : IC.bell} size={18} color={k.call ? "#3730A3" : "#92400E"} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Txt size={15} weight="600">
+            {k.name}
+          </Txt>
+          <Txt size={13} lh={1.35} color="#475569">
+            {k.sub}
+          </Txt>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function NowStrip({ cards, lang }: { cards: NowCard[]; lang: "en" | "ar" }) {
+  const ar = lang === "ar";
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={{ paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Txt m size={16} weight="700">
+          {ar ? "الآن" : "Now"}
+        </Txt>
+        <View style={{ minWidth: 22, height: 22, paddingHorizontal: 7, borderRadius: 11, backgroundColor: "#111318", alignItems: "center", justifyContent: "center" }}>
+          <Txt size={12} weight="600" color="#FFFFFF" center>
+            {String(cards.length)}
+          </Txt>
+        </View>
+        <Txt size={13} color="#64748B">
+          {ar ? "يبقى حتى تتعامل معه" : "stays until you handle it"}
+        </Txt>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingTop: 4, paddingHorizontal: 16, paddingBottom: 12 }}>
+        {cards.map((c) => (
+          <View key={c.id} style={[{ width: 268, padding: 14, borderRadius: 20, backgroundColor: "#FFFBEB", borderWidth: 1, borderColor: "#FDE68A", flexDirection: "row", gap: 12, alignItems: "flex-start" }, shadow.card]}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#FEF3C7", alignItems: "center", justifyContent: "center" }}>
+              <PathIcon d={IC.wait} size={20} color="#92400E" />
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Txt size={15} weight="600" lh={1.3} color="#78350F">
+                {c.title}
+              </Txt>
+              <Txt size={13} lh={1.35} color="#475569">
+                {c.sub}
+              </Txt>
+            </View>
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+export default function Todo() {
+  const { session, lang, role } = useSession();
+  const insets = useSafeAreaInsets();
+  const { now, today } = useClock();
+  const day = useDay(today);
+  const open = useOpenNotes();
+  const [earlierOpen, setEarlierOpen] = useState(false);
+  if (session.phase !== "in") return null;
+  const ar = lang === "ar";
+  const nowDate = new Date(now);
+  const notes = dueNotes(open, { uid: session.uid, role }, today);
+  const v = todoView(day.rows, notes, nowDate, today, lang);
+  const nowLabel = time12(`${String(nowDate.getHours()).padStart(2, "0")}:${String(nowDate.getMinutes()).padStart(2, "0")}`, lang);
+  const who = [session.me.name, roleLabel(role, lang), session.clinicName].filter(Boolean).join(" · ");
+  const pct = v.total ? Math.round((v.done / v.total) * 100) : 0;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: "#F5F6F8" }}>
+      {/* The header stays put above the list (a sticky header inside a list stops answering taps on Android). */}
+      <View style={{ paddingTop: Math.max(24, insets.top + 8), paddingHorizontal: 16, paddingBottom: 12, gap: 12, backgroundColor: "#F5F6F8" }}>
+        <View style={{ gap: 2 }}>
+          <Txt m size={20} weight="700">
+            {todoDate(nowDate, lang)}
+          </Txt>
+          <Txt size={13} color="#64748B" numberOfLines={1}>
+            {who}
+          </Txt>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: "#E2E8F0", overflow: "hidden" }}>
+            <View style={{ height: 4, borderRadius: 2, backgroundColor: "#111318", width: `${pct}%` }} />
+          </View>
+          <Txt size={13} weight="600" color="#64748B">
+            {ar ? `${v.done} من ${v.total} تم` : `${v.done} of ${v.total} done`}
+          </Txt>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ paddingTop: 4, paddingBottom: 24, gap: 20 }}>
+        {day.from === "saved" ? (
+          <View style={{ marginHorizontal: 16, padding: 12, borderRadius: 14, backgroundColor: "#FFF7ED" }}>
+            <Txt size={13} color="#9A3412">
+              {ar ? "بدون إنترنت · هذه آخر قائمة محفوظة" : "No internet · this is the last saved list"}
+            </Txt>
+          </View>
+        ) : null}
+
+        {v.nowCards.length ? <NowStrip cards={v.nowCards} lang={lang} /> : null}
+
+        <WaitingRoom seats={v.seats} count={v.waitingCount} longest={v.longestWait} />
+
+        <View style={{ paddingHorizontal: 16, gap: 12 }}>
+          {day.loading && !day.rows.length ? (
+            <View style={{ paddingVertical: 24, alignItems: "center" }}>
+              <Spinner />
+            </View>
+          ) : null}
+
+          {v.earlier.length ? (
+            <Press
+              onPress={() => setEarlierOpen((o) => !o)}
+              accessibilityState={{ expanded: earlierOpen }}
+              style={{ height: 44, borderRadius: 14, backgroundColor: "#EEF2F6", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14 }}>
+              <Txt size={14} weight="600" color="#334155">
+                {ar ? `في وقت سابق اليوم · ${v.earlier.length} انتهت` : `Earlier today · ${v.earlier.length} finished`}
+              </Txt>
+              <View style={{ transform: [{ rotate: earlierOpen ? "180deg" : "0deg" }] }}>
+                <Icon name="chevronDown" size={18} color="#334155" />
+              </View>
+            </Press>
+          ) : null}
+          {earlierOpen
+            ? v.earlier.map((e) => (
+                <View key={e.id} style={{ flexDirection: "row", gap: 10, alignItems: "center", paddingHorizontal: 4 }}>
+                  <Txt m size={13} weight="700" color="#64748B" style={{ width: 62 }}>
+                    {e.time ? `${e.time.t} ${e.time.ap}` : "—"}
+                  </Txt>
+                  <Txt size={14} weight="600" numberOfLines={1} style={{ flex: 1 }}>
+                    {e.name}
+                  </Txt>
+                  <Txt size={14} color="#475569" numberOfLines={1}>
+                    {e.dentist}
+                  </Txt>
+                  <Txt size={14} weight="600" color={e.stage === "noShow" ? "#991B1B" : "#166534"}>
+                    {e.chip.text}
+                  </Txt>
+                </View>
+              ))
+            : null}
+
+          {v.inClinic.length ? (
+            <Indented>
+              <Txt size={13} weight="600" color="#64748B" style={{ paddingTop: 4, letterSpacing: ar ? 0 : 0.26 }}>
+                {ar ? "في العيادة الآن" : "IN THE CLINIC NOW"}
+              </Txt>
+            </Indented>
+          ) : null}
+          {v.inClinic.map((b) => (
+            <BookingRow key={b.id} b={b} lang={lang} />
+          ))}
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
+            <Txt size={13} weight="700" color="#DC2626" style={{ width: 52, textAlign: "right" }}>
+              {ar ? "الآن" : "Now"}
+            </Txt>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#DC2626" }} />
+            <View style={{ flex: 1, height: 2, backgroundColor: "#DC2626", opacity: 0.35 }} />
+            <Txt m size={13} weight="700" color="#DC2626">
+              {nowLabel}
+            </Txt>
+          </View>
+
+          {v.upcoming.map((x) => (x.kind === "booking" ? <BookingRow key={x.id} b={x} lang={lang} /> : <TaskRow key={x.id} k={x} />))}
+
+          <Indented>
+          <Txt size={13} color="#94A3B8" style={{ paddingTop: 8, flex: 1 }}>
+            {v.total === 0 && !day.loading
+              ? ar
+                ? "لا مواعيد اليوم"
+                : "No bookings today"
+              : v.lastTime
+                ? ar
+                  ? `نهاية اليوم · آخر موعد ${v.lastTime.t} ${v.lastTime.ap}`
+                  : `End of today · ${v.lastTime.t} ${v.lastTime.ap} is the last booking`
+                : ""}
+          </Txt>
+          </Indented>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}

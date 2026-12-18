@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk app — Money</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'IBM Plex Sans',system-ui,sans-serif}.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;transition:transform .15s ease,background .25s ease,opacity .2s ease}button:active{transform:scale(.97)}button:disabled{cursor:default}
+input,textarea{font-family:inherit;color:#0F172A}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.sc{animation:rise .35s ease-out both}
+@keyframes rowIn{0%{opacity:0;transform:translateY(-10px);background:#FEE2E2}60%{opacity:1;transform:none;background:#FEE2E2}100%{background:transparent}}.rowIn{animation:rowIn 1.4s ease-out both}
+@keyframes up{from{opacity:0;transform:translateY(48px)}to{opacity:1;transform:none}}.up{animation:up .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes fade{from{opacity:0}to{opacity:1}}.fade{animation:fade .25s ease-out both}
+@keyframes popIn{0%{opacity:0;transform:scale(.4)}70%{opacity:1;transform:scale(1.08)}100%{transform:none}}.pop{animation:popIn .5s cubic-bezier(.2,.8,.2,1) both}
+@keyframes draw{from{stroke-dashoffset:40}to{stroke-dashoffset:0}}.draw{stroke-dasharray:40;stroke-dashoffset:0;animation:draw .45s .3s ease-out both}
+@keyframes ripple{from{transform:scale(.8);opacity:.6}to{transform:scale(1.6);opacity:0}}.ripple{animation:ripple 1s .35s ease-out both}
+@keyframes flash{0%{opacity:0}15%{opacity:1}100%{opacity:0}}.flash{animation:flash .45s ease-out both}
+@keyframes thumb{from{opacity:0;transform:scale(.6) rotate(-6deg)}to{opacity:1;transform:none}}.thumb{animation:thumb .4s cubic-bezier(.2,.8,.2,1) both}
+@keyframes nudge{0%,100%{transform:none}30%{transform:translateY(-3px)}60%{transform:translateY(2px)}}.nudge{animation:nudge .5s ease-out}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;height:{{H}}px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A">
+
+<div style="position:absolute;left:0;right:0;top:0;z-index:4;background:rgba(245,246,248,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 16px 12px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 0 #E7EAF0">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:46px">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">Money</span><span style="font-size:13px;color:#64748B">{{subLine}}</span></div>
+<sc-if value="{{showPill}}" hint-placeholder-val="{{ true }}"><button onClick="{{openAdd}}" style="height:44px;padding:0 14px;border-radius:999px;border:none;background:#FFFFFF;box-shadow:0 2px 8px rgba(17,19,24,.08);color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Expense</button></sc-if>
+</div>
+<div role="tablist" aria-label="Money sections" style="display:flex;gap:8px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button onClick="{{t.go}}" role="tab" aria-selected="{{t.sel}}" style="flex:1;height:44px;border-radius:22px;border:{{t.border}};background:{{t.bg}};color:{{t.ink}};font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px">{{t.label}}<sc-if value="{{t.hasN}}" hint-placeholder-val="{{ false }}"><span style="min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:{{t.nBg}};color:{{t.nInk}};font-size:12px;font-weight:700;display:grid;place-items:center">{{t.n}}</span></sc-if></button></sc-for>
+</div>
+</div>
+
+<div style="position:absolute;left:0;right:0;top:138px;bottom:0;overflow-y:auto;overflow-x:hidden">
+<div style="padding:14px 16px 32px;display:flex;flex-direction:column;gap:14px">
+
+<sc-if value="{{isToday}}" hint-placeholder-val="{{ true }}"><div class="sc" style="display:flex;flex-direction:column;gap:14px">
+<div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:4px">
+<span style="font-size:14px;font-weight:600;color:#64748B">Cash in drawer</span>
+<span style="display:flex;align-items:baseline;gap:6px"><span class="m" style="font-size:36px;font-weight:700;letter-spacing:-.5px;color:{{drawerInk}};transition:color .4s ease">{{drawer}}</span><span style="font-size:15px;font-weight:600;color:#64748B">EGP</span></span>
+<span style="font-size:13px;color:#64748B">{{drawerSub}}</span>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<sc-for list="{{cards}}" as="g" hint-placeholder-count="4"><div style="background:#FFFFFF;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#64748B">{{g.label}}</span><span class="m" style="font-size:20px;font-weight:700;color:{{g.ink}}">{{g.val}}</span><span style="font-size:12px;color:#94A3B8">{{g.sub}}</span></div></sc-for>
+</div>
+
+<sc-if value="{{open}}" hint-placeholder-val="{{ true }}"><button onClick="{{openClose}}" style="height:56px;border-radius:18px;border:none;background:#FACC15;color:#1A1206;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 8px 20px rgba(17,19,24,.12)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Close the day</button></sc-if>
+<sc-if value="{{closed}}" hint-placeholder-val="{{ false }}"><div class="sc" style="background:#DCFCE7;border-radius:20px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start">
+<span style="width:40px;height:40px;flex:none;border-radius:50%;background:#16A34A;color:#FFFFFF;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3"></path></svg></span>
+<span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600;color:#166534">{{closedTitle}}</span><span style="font-size:13px;color:#166534;line-height:1.4">{{closedSub}}</span></span>
+</div></sc-if>
+
+<div style="background:#FFFFFF;border-radius:20px;padding:14px 16px 6px;display:flex;flex-direction:column">
+<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:6px"><span class="m" style="font-size:16px;font-weight:700">Today's money</span><span style="display:flex;align-items:center;gap:6px;font-size:13px;color:#64748B"><sc-if value="{{closed}}" hint-placeholder-val="{{ false }}"><span style="display:flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:12px;background:#F1F5F9;color:#475569;font-size:12px;font-weight:600"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Locked</span></sc-if>{{movesCount}}</span></div>
+<sc-for list="{{moves}}" as="m" hint-placeholder-count="6"><button onClick="{{m.open}}" class="{{m.cls}}" aria-label="{{m.aria}}" style="width:100%;min-height:64px;border:none;border-top:1px solid {{m.line}};background:transparent;display:flex;align-items:center;gap:12px;padding:10px 0;text-align:left;color:#0F172A">
+<span style="width:40px;height:40px;flex:none;border-radius:50%;background:{{m.iBg}};color:{{m.iInk}};display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg></span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{m.title}}</span><span style="font-size:13px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{m.sub}}</span></span>
+<span class="m" style="flex:none;font-size:16px;font-weight:700;color:{{m.ink}}">{{m.amt}}</span>
+</button></sc-for>
+</div>
+
+<sc-if value="{{hasNext}}" hint-placeholder-val="{{ false }}"><div class="sc" style="background:#FFFFFF;border-radius:20px;padding:14px 16px 6px;display:flex;flex-direction:column">
+<div style="display:flex;flex-direction:column;gap:2px;padding-bottom:6px"><span class="m" style="font-size:16px;font-weight:700">After closing</span><span style="font-size:13px;color:#64748B">These go on tomorrow's sheet · Wed 10 Dec</span></div>
+<sc-for list="{{nextMoves}}" as="nm" hint-placeholder-count="1"><button onClick="{{nm.open}}" style="width:100%;min-height:64px;border:none;border-top:1px solid #EEF1F5;background:transparent;display:flex;align-items:center;gap:12px;padding:10px 0;text-align:left;color:#0F172A">
+<span style="width:40px;height:40px;flex:none;border-radius:50%;background:{{nm.iBg}};color:{{nm.iInk}};display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{nm.icon}}"></path></svg></span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">{{nm.title}}</span><span style="font-size:13px;color:#64748B">{{nm.sub}}</span></span>
+<span class="m" style="flex:none;font-size:16px;font-weight:700;color:{{nm.ink}}">{{nm.amt}}</span>
+</button></sc-for>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{isOwe}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px"><span style="font-size:14px;color:#64748B">{{oweLine}}</span><span style="font-size:13px;color:#94A3B8">Biggest first</span></div>
+<sc-for list="{{owes}}" as="o" hint-placeholder-count="4"><div style="background:#FFFFFF;border-radius:20px;padding:14px 16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
+<span style="min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600">{{o.name}}</span><span style="font-size:13px;color:#64748B;line-height:1.35">{{o.tx}}</span></span>
+<span style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="m" style="font-size:19px;font-weight:700">{{o.amt}}</span><span style="font-size:12px;color:#94A3B8">EGP</span></span>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:6px">
+<span style="height:26px;padding:0 10px;border-radius:13px;background:{{o.tagBg}};color:{{o.tagInk}};font-size:12px;font-weight:600;display:flex;align-items:center">{{o.last}}</span>
+<sc-if value="{{o.sent}}" hint-placeholder-val="{{ false }}"><span class="sc" style="height:26px;padding:0 10px;border-radius:13px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:600;display:flex;align-items:center">Reminder sent today</span></sc-if>
+</div>
+<div style="display:flex;gap:8px">
+<button onClick="{{o.call}}" aria-label="{{o.callL}}" style="width:48px;height:48px;flex:none;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg></button>
+<button onClick="{{o.wa}}" aria-label="{{o.waL}}" style="width:48px;height:48px;flex:none;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#16A34A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"></path></svg></button>
+<button onClick="{{o.take}}" style="flex:1;height:48px;border-radius:14px;border:none;background:#111318;color:#FFFFFF;font-size:15px;font-weight:600">Take payment</button>
+</div>
+</div></sc-for>
+</div></sc-if>
+
+<sc-if value="{{isExp}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:14px">
+<div style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;justify-content:space-between;gap:12px">
+<span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600;color:#64748B">Spent today</span><span class="m" style="font-size:28px;font-weight:700;color:#DC2626">{{spent}}</span><span style="font-size:13px;color:#64748B">{{spentSub}}</span></span>
+<span style="display:flex;flex-direction:column;gap:2px;align-items:flex-end;text-align:right"><span style="font-size:14px;font-weight:600;color:#64748B">Cash in drawer</span><span class="m" style="font-size:20px;font-weight:700;color:{{drawerInk}};transition:color .4s ease">{{drawer}}</span></span>
+</div>
+<button onClick="{{openAdd}}" style="height:56px;border-radius:18px;border:none;background:#FACC15;color:#1A1206;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 8px 20px rgba(17,19,24,.12)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add expense</button>
+<div style="background:#FFFFFF;border-radius:20px;padding:14px 16px 6px;display:flex;flex-direction:column">
+<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:6px"><span class="m" style="font-size:16px;font-weight:700">Today's expenses</span><span style="font-size:13px;color:#64748B">{{expCount}}</span></div>
+<sc-for list="{{exps}}" as="e" hint-placeholder-count="3"><button onClick="{{e.open}}" class="{{e.cls}}" style="width:100%;min-height:64px;border:none;border-top:1px solid #EEF1F5;background:transparent;display:flex;align-items:center;gap:12px;padding:10px 0;text-align:left;color:#0F172A">
+<span style="width:40px;height:40px;flex:none;border-radius:12px;background:#FEE2E2;color:#DC2626;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{e.icon}}"></path></svg></span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{e.title}}</span><span style="font-size:13px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{e.sub}}</span></span>
+<sc-if value="{{e.photo}}" hint-placeholder-val="{{ true }}"><span aria-label="Has a receipt photo" style="width:26px;height:32px;flex:none;border-radius:4px;background:#F1F5F9;border:1px solid #E2E8F0;display:flex;flex-direction:column;gap:3px;padding:5px 4px;box-sizing:border-box"><span style="height:2px;background:#CBD5E1"></span><span style="height:2px;background:#CBD5E1"></span><span style="height:2px;width:60%;background:#CBD5E1"></span></span></sc-if>
+<span style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="m" style="font-size:16px;font-weight:700;color:#DC2626">{{e.amt}}</span><sc-if value="{{e.tmr}}" hint-placeholder-val="{{ false }}"><span style="font-size:11px;font-weight:600;color:#B45309">Tomorrow</span></sc-if></span>
+</button></sc-for>
+</div>
+</div></sc-if>
+
+</div>
+</div>
+
+<sc-if value="{{hasSheet}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:flex-end">
+<button onClick="{{closeSheet}}" aria-label="Close" class="fade" style="position:absolute;inset:0;border:none;background:rgba(15,23,42,.45);cursor:default"></button>
+<div class="up" role="dialog" aria-label="{{sheetTitle}}" style="position:relative;max-height:{{sheetMax}}px;overflow-y:auto;background:#FFFFFF;border-radius:24px 24px 0 0;padding:10px 16px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1"></div>
+<sc-if value="{{hasHead}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:3px"><span class="m" style="font-size:18px;font-weight:700;line-height:1.3">{{sheetTitle}}</span><span style="font-size:13px;color:#64748B;line-height:1.4">{{sheetSub}}</span></div></sc-if>
+
+<sc-if value="{{sRcpt}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:10px">
+<div style="border-radius:16px;background:#F5F6F8;padding:12px 14px;display:flex;flex-direction:column;gap:4px;font-size:14px"><span style="font-weight:600">{{rcptFor}}</span><span style="color:#64748B">{{rcptNo}}</span></div>
+<button onClick="{{rcptWa}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"></path></svg>{{rcptWaLabel}}</button>
+<button onClick="{{rcptPrint}}" style="height:52px;border-radius:16px;border:1px solid #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6 M6 18H4v-7h16v7h-2 M7 14h10v7H7z"></path></svg>Print receipt</button>
+</div></sc-if>
+
+<sc-if value="{{sExpD}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{expLines}}" as="xl" hint-placeholder-count="3"><div style="display:flex;justify-content:space-between;gap:12px;font-size:15px;padding:4px 0;border-bottom:1px solid #EEF1F5"><span style="color:#64748B">{{xl.k}}</span><span style="font-weight:600;text-align:right">{{xl.v}}</span></div></sc-for>
+<sc-if value="{{expHasPhoto}}" hint-placeholder-val="{{ true }}"><div style="display:flex;align-items:center;gap:12px;padding-top:4px"><span style="width:72px;height:92px;flex:none;border-radius:10px;background:#D9CBB0;display:grid;place-items:center"><span style="width:48px;height:72px;background:#FFFFFF;border-radius:2px;display:flex;flex-direction:column;gap:5px;padding:8px 6px;box-sizing:border-box;transform:rotate(-4deg);box-shadow:0 2px 6px rgba(0,0,0,.15)"><span style="height:3px;background:#94A3B8"></span><span style="height:2px;background:#CBD5E1"></span><span style="height:2px;background:#CBD5E1"></span><span style="height:2px;width:70%;background:#CBD5E1"></span><span style="height:3px;width:50%;background:#475569;margin-top:auto;align-self:flex-end"></span></span></span><span style="font-size:14px;color:#64748B">Receipt photo · kept with this expense</span></div></sc-if>
+<sc-if value="{{expNoPhoto}}" hint-placeholder-val="{{ false }}"><span style="font-size:14px;color:#B45309;background:#FEF3C7;border-radius:12px;padding:10px 12px">No receipt photo for this one</span></sc-if>
+<button onClick="{{closeSheet}}" style="height:52px;border-radius:16px;border:1px solid #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:16px;font-weight:600">Close</button>
+</div></sc-if>
+
+<sc-if value="{{sWa}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:10px">
+<textarea value="{{waMsg}}" onInput="{{onWa}}" rows="6" aria-label="Message" style="border-radius:16px;border:1px solid #E2E8F0;background:#F0FDF4;padding:12px 14px;font-size:15px;line-height:1.5;resize:none;outline:none"></textarea>
+<span style="font-size:12px;color:#94A3B8">You can change the words before sending.</span>
+<button onClick="{{waSend}}" disabled="{{waDis}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600;opacity:{{waOp}};display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"></path></svg>Send on WhatsApp</button>
+</div></sc-if>
+
+<sc-if value="{{sAdd}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:14px">
+<label style="display:flex;align-items:center;gap:8px;height:60px;border-radius:16px;border:1.5px solid #E2E8F0;padding:0 16px"><input value="{{addAmt}}" onInput="{{onAddAmt}}" inputmode="numeric" placeholder="0" aria-label="Amount" class="m" style="flex:1;min-width:0;border:none;background:transparent;font-size:26px;font-weight:700;outline:none"><span style="font-size:15px;font-weight:600;color:#64748B">EGP</span></label>
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#475569">What for?</span>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{cats}}" as="k" hint-placeholder-count="6"><button onClick="{{k.pick}}" aria-pressed="{{k.on}}" style="height:44px;border-radius:22px;border:1px solid {{k.bd}};background:{{k.bg}};color:{{k.ink}};font-size:14px;font-weight:600">{{k.t}}</button></sc-for></div></div>
+<input value="{{addNote}}" onInput="{{onAddNote}}" placeholder="Note (optional) · e.g. Delta Lab" aria-label="Note" style="height:48px;border-radius:14px;border:1px solid #E2E8F0;padding:0 14px;font-size:15px;outline:none">
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#475569">Paid from</span>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><sc-for list="{{froms}}" as="fr" hint-placeholder-count="2"><button onClick="{{fr.pick}}" aria-pressed="{{fr.on}}" style="height:48px;border-radius:14px;border:1px solid {{fr.bd}};background:{{fr.bg}};color:{{fr.ink}};font-size:15px;font-weight:600">{{fr.t}}</button></sc-for></div></div>
+<sc-if value="{{camOff}}" hint-placeholder-val="{{ true }}"><button onClick="{{camOpen}}" style="height:52px;border-radius:14px;border:1.5px dashed #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z M12 10.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"></path></svg>Take a photo of the receipt</button></sc-if>
+<sc-if value="{{camLive}}" hint-placeholder-val="{{ false }}"><div class="fade" style="position:relative;height:168px;border-radius:16px;background:#1F2329;overflow:hidden;display:flex">
+<div style="position:relative;flex:1;display:grid;place-items:center">
+<span style="width:78px;height:112px;background:#F8F5EE;border-radius:3px;transform:rotate(-5deg);display:flex;flex-direction:column;gap:6px;padding:12px 9px;box-sizing:border-box;box-shadow:0 6px 18px rgba(0,0,0,.4)"><span style="height:4px;background:#94A3B8"></span><span style="height:3px;background:#CBD5E1"></span><span style="height:3px;background:#CBD5E1"></span><span style="height:3px;width:70%;background:#CBD5E1"></span><span style="height:4px;width:50%;background:#475569;margin-top:auto;align-self:flex-end"></span></span>
+<span style="position:absolute;left:14px;top:14px;width:22px;height:22px;border-left:3px solid #FFFFFF;border-top:3px solid #FFFFFF;border-radius:4px 0 0 0"></span><span style="position:absolute;right:14px;top:14px;width:22px;height:22px;border-right:3px solid #FFFFFF;border-top:3px solid #FFFFFF;border-radius:0 4px 0 0"></span><span style="position:absolute;left:14px;bottom:14px;width:22px;height:22px;border-left:3px solid #FFFFFF;border-bottom:3px solid #FFFFFF;border-radius:0 0 0 4px"></span><span style="position:absolute;right:14px;bottom:14px;width:22px;height:22px;border-right:3px solid #FFFFFF;border-bottom:3px solid #FFFFFF;border-radius:0 0 4px 0"></span>
+</div>
+<div style="width:88px;flex:none;background:#15181D;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
+<button onClick="{{camSnap}}" aria-label="Take the photo" style="width:60px;height:60px;border-radius:50%;border:4px solid rgba(255,255,255,.5);background:#FFFFFF;background-clip:padding-box"></button>
+<span style="font-size:12px;font-weight:600;color:#CBD5E1">Tap</span>
+</div>
+<sc-if value="{{camFlash}}" hint-placeholder-val="{{ false }}"><span class="flash" style="position:absolute;inset:0;background:#FFFFFF;pointer-events:none"></span></sc-if>
+</div></sc-if>
+<sc-if value="{{camDone}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:12px;border-radius:14px;background:#F5F6F8;padding:8px 10px">
+<span class="thumb" style="width:52px;height:64px;flex:none;border-radius:8px;background:#D9CBB0;display:grid;place-items:center"><span style="width:32px;height:48px;background:#FFFFFF;border-radius:2px;display:flex;flex-direction:column;gap:3px;padding:5px 4px;box-sizing:border-box;transform:rotate(-4deg)"><span style="height:2px;background:#94A3B8"></span><span style="height:2px;background:#CBD5E1"></span><span style="height:2px;width:70%;background:#CBD5E1"></span></span></span>
+<span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600;color:#166534">Receipt photo added</span><span style="font-size:12px;color:#64748B">Saved with this expense</span></span>
+<button onClick="{{camOpen}}" style="height:44px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">Retake</button>
+</div></sc-if>
+<button onClick="{{addSave}}" disabled="{{addDis}}" style="height:54px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:700;opacity:{{addOp}}">{{addLabel}}</button>
+</div></sc-if>
+
+<sc-if value="{{sClose}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:14px">
+<sc-if value="{{hasHead}}" hint-placeholder-val="{{ true }}"><div style="display:flex;gap:6px"><sc-for list="{{steps}}" as="sp" hint-placeholder-count="3"><span style="flex:1;height:4px;border-radius:2px;background:{{sp.bg}};transition:background .3s ease"></span></sc-for></div></sc-if>
+
+<sc-if value="{{cs1}}" hint-placeholder-val="{{ true }}"><div class="sc" style="display:flex;flex-direction:column;gap:12px">
+<span style="font-size:13px;font-weight:600;color:#475569">Type the total in the drawer</span>
+<label style="display:flex;align-items:center;gap:8px;height:60px;border-radius:16px;border:1.5px solid #E2E8F0;padding:0 16px"><input value="{{typed}}" onInput="{{onTyped}}" inputmode="numeric" placeholder="0" aria-label="Cash counted" class="m" style="flex:1;min-width:0;border:none;background:transparent;font-size:26px;font-weight:700;outline:none"><span style="font-size:15px;font-weight:600;color:#64748B">EGP</span></label>
+<span style="font-size:13px;font-weight:600;color:#475569">Or count the notes · it adds up for you</span>
+<div style="display:flex;flex-direction:column;gap:6px"><sc-for list="{{notes}}" as="n" hint-placeholder-count="6"><div style="height:50px;border-radius:14px;background:{{n.bg}};display:flex;align-items:center;gap:6px;padding:0 3px 0 14px;transition:background .2s ease">
+<span class="m" style="width:52px;font-size:16px;font-weight:700">{{n.v}}</span><span style="flex:1;font-size:13px;color:#64748B">{{n.sum}}</span>
+<button onClick="{{n.minus}}" disabled="{{n.zero}}" aria-label="{{n.lessL}}" style="width:44px;height:44px;border-radius:12px;border:none;background:#FFFFFF;color:#0F172A;font-size:22px;font-weight:600;opacity:{{n.mOp}}">−</button>
+<span class="m" style="width:28px;text-align:center;font-size:17px;font-weight:700">{{n.c}}</span>
+<button onClick="{{n.plus}}" aria-label="{{n.moreL}}" style="width:44px;height:44px;border-radius:12px;border:none;background:#FFFFFF;color:#0F172A;font-size:22px;font-weight:600">+</button>
+</div></sc-for></div>
+<button onClick="{{goStep2}}" disabled="{{s1Dis}}" style="height:54px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:700;opacity:{{s1Op}}">Next · check it</button>
+</div></sc-if>
+
+<sc-if value="{{cs2}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:12px">
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<div style="border-radius:16px;background:#F5F6F8;padding:12px 14px;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:#64748B">Should be</span><span class="m" style="font-size:22px;font-weight:700">{{expected}}</span></div>
+<div style="border-radius:16px;background:#F5F6F8;padding:12px 14px;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:#64748B">You counted</span><span class="m" style="font-size:22px;font-weight:700">{{counted}}</span></div>
+</div>
+<div class="pop" style="height:56px;border-radius:16px;background:{{diffBg}};color:{{diffInk}};display:flex;align-items:center;justify-content:center;gap:8px;font-size:18px;font-weight:700"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{diffIcon}}"></path></svg>{{diffText}}</div>
+<sc-if value="{{hasDiff}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px">
+<span style="font-size:13px;font-weight:600;color:#475569">Why is it different? · needed</span>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{reasons}}" as="r" hint-placeholder-count="3"><button onClick="{{r.pick}}" style="height:40px;padding:0 14px;border-radius:20px;border:1px solid {{r.bd}};background:{{r.bg}};color:{{r.ink}};font-size:14px;font-weight:600">{{r.t}}</button></sc-for></div>
+<textarea value="{{reason}}" onInput="{{onReason}}" rows="2" placeholder="Write a short reason" aria-label="Reason" style="border-radius:14px;border:1px solid {{reasonBd}};padding:10px 14px;font-size:15px;line-height:1.45;resize:none;outline:none"></textarea>
+</div></sc-if>
+<div style="display:flex;gap:10px"><button onClick="{{goStep1}}" style="height:54px;padding:0 18px;border-radius:16px;border:1px solid #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:15px;font-weight:600">Back</button><button onClick="{{goStep3}}" disabled="{{s2Dis}}" style="flex:1;height:54px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:700;opacity:{{s2Op}}">Next</button></div>
+</div></sc-if>
+
+<sc-if value="{{cs3}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:12px">
+<div style="border-radius:16px;background:#F5F6F8;padding:6px 14px;display:flex;flex-direction:column">
+<sc-for list="{{sumLines}}" as="sl" hint-placeholder-count="5"><div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid {{sl.line}};font-size:15px"><span style="color:#475569">{{sl.k}}</span><span style="font-weight:600;text-align:right;color:{{sl.ink}}">{{sl.v}}</span></div></sc-for>
+</div>
+<span style="font-size:13px;color:#64748B;line-height:1.45">After closing, today's list is locked. Anything new goes on tomorrow's sheet. The owner gets this summary on WhatsApp.</span>
+<div style="display:flex;gap:10px"><button onClick="{{goStep2b}}" style="height:56px;padding:0 18px;border-radius:16px;border:1px solid #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:15px;font-weight:600">Back</button><button onClick="{{doClose}}" style="flex:1;height:56px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:17px;font-weight:700">Close the day</button></div>
+</div></sc-if>
+
+<sc-if value="{{csDone}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 0 4px;text-align:center">
+<span style="position:relative;width:88px;height:88px;display:grid;place-items:center"><span class="ripple" style="position:absolute;inset:0;border-radius:50%;background:#16A34A"></span><span class="pop" style="position:relative;width:88px;height:88px;border-radius:50%;background:#16A34A;display:grid;place-items:center"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="draw" d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span></span>
+<span class="m" style="font-size:20px;font-weight:700;padding-top:6px">Day closed</span>
+<span style="font-size:15px;color:#475569">Summary sent to the owner</span>
+<span style="font-size:13px;color:#94A3B8">{{doneSub}}</span>
+<button onClick="{{closeSheet}}" style="align-self:stretch;margin-top:10px;height:54px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:700">Done</button>
+</div></sc-if>
+</div></sc-if>
+
+</div>
+</div></sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="sc" role="status" style="position:absolute;left:16px;right:16px;bottom:16px;z-index:40;display:flex;justify-content:center;pointer-events:none"><span style="padding:10px 16px;border-radius:999px;background:#111318;color:#FFFFFF;font-size:14px;text-align:center;line-height:1.4">{{toast}}</span></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"height":{"editor":null},"onBook":{"editor":null},"$preview":{"width":390,"height":768}}'>
+const egp = (n) => String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const digits = (v) => String(v == null ? '' : v).replace(/[^\d]/g, '').slice(0, 7);
+function hm(t) { const h = Math.floor(t / 60), m = t % 60; return (((h + 11) % 12) + 1) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+const IC = {
+  Cash: 'M3 7h18v10H3z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  Card: 'M3 6h18v12H3z M3 10h18 M7 15h3',
+  InstaPay: 'M8 3h8v18H8z M11 18h2',
+  exp: 'M6 12h12'
+};
+const ME = 'Hoda', NOW_T = 1275, CLOSE_AT = '9:42 PM';
+const PAYS = [
+  { id: 'r1', name: 'Salma Fathy', tx: 'Cleaning', method: 'Cash', amt: 400, t: 560, by: 'Hoda', no: 'R-2036' },
+  { id: 'r2', name: 'Omar Nabil', pid: 'p3', tx: 'Root canal · UL6', method: 'Card', amt: 600, t: 605, by: 'Hoda', no: 'R-2037' },
+  { id: 'r3', name: 'Tarek Mansour', tx: 'Filling · UR5', method: 'InstaPay', amt: 700, t: 640, by: 'Hoda', no: 'R-2038' },
+  { id: 'r4', name: 'Karim Adel', pid: 'p4', tx: 'Crown fit and cement · UR6', method: 'Cash', amt: 1800, t: 690, by: 'Hoda', no: 'R-2039' },
+  { id: 'r5', name: 'Nour Hassan', pid: 'p7', tx: 'Root canal · UL6 · MetLife share', method: 'Cash', amt: 360, t: 795, by: 'Mariam', no: 'R-2040' },
+  { id: 'r6', name: 'Ahmed Gamal', pid: 'p1', tx: 'Crown · UR6 · first part', method: 'Card', amt: 1000, t: 1040, by: 'Hoda', no: 'R-2041' },
+  { id: 'r7', name: 'Rania Saad', tx: 'Check-up', method: 'InstaPay', amt: 300, t: 1125, by: 'Hoda', no: 'R-2042' },
+  { id: 'r8', name: 'Mona Adel', pid: 'p2', tx: 'Fillings · part payment', method: 'Cash', amt: 500, t: 1210, by: 'Hoda', no: 'R-2043' }
+];
+const EXPS = [
+  { id: 'e1', cat: 'Lab', note: 'Delta Lab · crown for Karim', from: 'Drawer', amt: 1200, t: 730, by: 'Hoda', photo: true },
+  { id: 'e2', cat: 'Food', note: 'Staff lunch', from: 'Drawer', amt: 240, t: 900, by: 'Mariam', photo: false },
+  { id: 'e3', cat: 'Supplies', note: 'Gloves and masks', from: 'Card', amt: 350, t: 1170, by: 'Hoda', photo: true }
+];
+const OWES = [
+  { id: 'w1', name: 'Laila Kamal', phone: '0109 441 2087', tx: 'Braces · monthly visits · Dr Ehab', amt: 3600, last: 'Last paid 2 Oct', old: true },
+  { id: 'w2', name: 'Karim Adel', pid: 'p4', phone: '0106 771 2290', tx: 'Crown fit and cement · UR6 · Dr Sara', amt: 2400, last: 'Paid 1,800 today' },
+  { id: 'w3', name: 'Mona Adel', pid: 'p2', phone: '0111 555 0192', tx: 'Fillings · Dr Sara', amt: 1400, last: 'Paid 500 today' },
+  { id: 'w4', name: 'Omar Nabil', pid: 'p3', phone: '0122 908 4410', tx: 'Root canal · UL6 · Dr Ehab', amt: 1200, last: 'Paid 600 today' },
+  { id: 'w5', name: 'Samir Fouad', phone: '0127 330 9154', tx: 'Root canal · LL6 · Dr Ali', amt: 950, last: 'Last paid 28 Oct', old: true },
+  { id: 'w6', name: 'Dina Fawzy', phone: '0112 604 7731', tx: 'Filling · LL5 · Dr Ehab', amt: 450, last: 'Last paid 1 Dec' }
+];
+const CATS = ['Lab', 'Supplies', 'Cleaning', 'Food', 'Transport', 'Other'];
+const CAT_IC = {
+  Lab: 'M9 3h6 M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3 M7.5 15h9',
+  Supplies: 'M3 8l9-5 9 5v8l-9 5-9-5z M3 8l9 5 9-5 M12 13v8',
+  Cleaning: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6 6l2.5 2.5 M15.5 15.5L18 18 M6 18l2.5-2.5 M15.5 8.5L18 6',
+  Food: 'M4 10h13v4a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z M17 11h1.5a2.5 2.5 0 0 1 0 5H17 M8 3v3 M12 3v3',
+  Transport: 'M5 16V9l2-4h10l2 4v7z M5 12h14 M7 16v3 M17 16v3 M8 14h.01 M16 14h.01',
+  Other: 'M6 12h.01 M12 12h.01 M18 12h.01'
+};
+const NOTES = [200, 100, 50, 20, 10, 5];
+const REASONS = ['Gave wrong change', 'Paid something, no receipt', 'Counting mistake'];
+const waText = (o) => 'Hello ' + o.name.split(' ')[0] + ', this is Alpha Dental Clinic. A friendly reminder that ' + egp(o.amt) + ' EGP is still open on your file. You can pay at your next visit, or by InstaPay. Thank you!';
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      tab: 'today', pays: PAYS, exps: EXPS, later: [], sheet: null, toast: '', closed: null,
+      dAnim: null, fresh: null, sentRcpt: {}, sentWa: {},
+      typed: '', notes: { 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0 }, reason: '', step: 1,
+      add: null, waMsg: '', clock: NOW_T
+    };
+  }
+  componentWillUnmount() { (this.tm || []).forEach(clearTimeout); clearTimeout(this.tT); }
+  later(fn, ms) { (this.tm = this.tm || []).push(setTimeout(fn, ms)); }
+  say(t) { this.setState({ toast: t }); clearTimeout(this.tT); this.tT = setTimeout(() => this.setState({ toast: '' }), 4000); }
+  book(o) { if (this.props.onBook) this.props.onBook(o); else this.say('Opens the booking pop-up'); }
+  sums(s) {
+    const cash = s.pays.filter(p => p.method === 'Cash').reduce((a, p) => a + p.amt, 0);
+    const card = s.pays.filter(p => p.method === 'Card').reduce((a, p) => a + p.amt, 0);
+    const insta = s.pays.filter(p => p.method === 'InstaPay').reduce((a, p) => a + p.amt, 0);
+    const exDr = s.exps.filter(e => e.from === 'Drawer').reduce((a, e) => a + e.amt, 0);
+    const exCd = s.exps.filter(e => e.from === 'Card').reduce((a, e) => a + e.amt, 0);
+    return { cash, card, insta, exDr, exCd, ex: exDr + exCd, drawer: cash - exDr, net: cash + card + insta - exDr - exCd };
+  }
+  counted(s) { const d = digits(s.typed); return d === '' ? null : Number(d); }
+  countDown(from, to) {
+    const n = 12; this.setState({ dAnim: from });
+    for (let i = 1; i <= n; i++) this.later(() => this.setState({ dAnim: i === n ? null : Math.round(from - (from - to) * i / n) }), 45 * i);
+  }
+  setNote(v, d) {
+    const notes = Object.assign({}, this.state.notes); notes[v] = Math.max(0, notes[v] + d);
+    const sum = NOTES.reduce((a, k) => a + k * notes[k], 0);
+    this.setState({ notes, typed: sum ? egp(sum) : '' });
+  }
+  saveExpense() {
+    const s = this.state, a = s.add, amt = Number(digits(a.amt));
+    const clock = s.clock + 3;
+    const row = { id: 'n' + clock, cat: a.cat, note: a.note.trim(), from: a.from, amt, t: clock, by: ME, photo: a.cam === 3 };
+    if (s.closed) {
+      this.setState({ later: [row].concat(s.later), sheet: null, add: null, clock });
+      this.say('Saved for tomorrow · today is closed');
+      return;
+    }
+    const before = this.sums(s).drawer;
+    this.setState({ exps: s.exps.concat([row]), sheet: null, add: null, fresh: row.id, clock });
+    if (a.from === 'Drawer') this.countDown(before, before - amt);
+    this.say('Expense saved · ' + egp(amt) + ' EGP ' + (a.from === 'Drawer' ? 'from the drawer' : 'by card'));
+    this.later(() => this.setState({ fresh: null }), 1500);
+  }
+  renderVals() {
+    const s = this.state, H = this.props.height || 768, x = this.sums(s);
+    const closed = !!s.closed;
+    const drawerVal = s.dAnim != null ? s.dAnim : x.drawer;
+    const tabs = [['today', 'Today'], ['owe', 'Who owes'], ['exp', 'Expenses']].map(([id, label]) => {
+      const on = s.tab === id, n = id === 'owe' ? OWES.length : 0;
+      return { label, sel: on ? 'true' : 'false', bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '1px solid #111318' : '1px solid #E2E8F0',
+        hasN: n > 0, n: String(n), nBg: on ? '#FFFFFF' : '#F1F5F9', nInk: '#0F172A', go: () => this.setState({ tab: id }) };
+    });
+    const cards = [
+      { label: 'Card', val: egp(x.card), ink: '#0F172A', sub: s.pays.filter(p => p.method === 'Card').length + ' payments' },
+      { label: 'InstaPay', val: egp(x.insta), ink: '#0F172A', sub: s.pays.filter(p => p.method === 'InstaPay').length + ' payments' },
+      { label: 'Expenses today', val: '−' + egp(x.ex), ink: '#DC2626', sub: s.exps.length + ' expenses' },
+      { label: 'Net today', val: egp(x.net), ink: '#0F172A', sub: 'All money in − out' }
+    ];
+    const payRow = (p) => {
+      const sent = s.sentRcpt[p.id];
+      return { k: 'pay', t: p.t, id: p.id, title: p.name, sub: p.method + ' · ' + hm(p.t) + ' · ' + p.by + (sent ? ' · receipt sent' : ''), amt: '+' + egp(p.amt), ink: '#0F172A',
+        icon: IC[p.method], iBg: p.method === 'Cash' ? '#DCFCE7' : '#DBEAFE', iInk: p.method === 'Cash' ? '#166534' : '#1E40AF',
+        aria: p.name + ' paid ' + egp(p.amt) + ' by ' + p.method, open: () => this.setState({ sheet: { kind: 'rcpt', id: p.id } }) };
+    };
+    const expRow = (e, tmr) => ({ k: 'exp', t: e.t, id: e.id, title: e.cat + (e.note ? ' · ' + e.note : ''), sub: 'Expense · ' + (e.from === 'Drawer' ? 'from drawer' : 'by card') + ' · ' + hm(e.t) + ' · ' + e.by,
+      amt: '−' + egp(e.amt), ink: '#DC2626', icon: IC.exp, iBg: '#FEE2E2', iInk: '#DC2626', aria: 'Expense ' + e.cat + ' ' + egp(e.amt),
+      open: () => this.setState({ sheet: { kind: 'expd', id: e.id, tmr: !!tmr } }) });
+    const all = s.pays.map(payRow).concat(s.exps.map(e => expRow(e))).sort((a, b) => b.t - a.t);
+    const moves = all.map((m, i) => Object.assign(m, { line: i === 0 ? 'transparent' : '#EEF1F5', cls: s.fresh === m.id ? 'rowIn' : '' }));
+    const nextMoves = s.later.map(e => expRow(e, true));
+
+    const owes = OWES.map(o => ({
+      name: o.name, tx: o.tx, amt: egp(o.amt), last: o.last, tagBg: o.old ? '#FEF3C7' : '#F1F5F9', tagInk: o.old ? '#B45309' : '#475569',
+      sent: !!s.sentWa[o.id], callL: 'Call ' + o.name, waL: 'WhatsApp ' + o.name,
+      call: () => this.say('Calling ' + o.phone + ' …'),
+      wa: () => this.setState({ sheet: { kind: 'wa', id: o.id }, waMsg: waText(o) }),
+      take: () => this.book(o.pid ? { mode: 'edit', pid: o.pid, tab: 'pay' } : { mode: 'edit', name: o.name, tab: 'pay' })
+    }));
+    const oweTotal = OWES.reduce((a, o) => a + o.amt, 0);
+
+    const expsAll = s.exps.slice().sort((a, b) => b.t - a.t).map(e => ({ e, tmr: false })).concat(s.later.map(e => ({ e, tmr: true })));
+    const exps = expsAll.map(({ e, tmr }) => ({ icon: CAT_IC[e.cat], title: e.note || e.cat, sub: e.cat + ' · ' + (e.from === 'Drawer' ? 'Drawer' : 'Card') + ' · ' + hm(e.t),
+      amt: '−' + egp(e.amt), photo: !!e.photo, tmr, cls: s.fresh === e.id ? 'rowIn' : '', open: () => this.setState({ sheet: { kind: 'expd', id: e.id, tmr } }) }));
+
+    // sheets
+    const sh = s.sheet, kind = sh ? sh.kind : '';
+    let sheetTitle = '', sheetSub = '';
+    let rc = null, ex = null, ow = null;
+    if (kind === 'rcpt') { rc = s.pays.find(p => p.id === sh.id); sheetTitle = rc.name + ' paid ' + egp(rc.amt) + ' EGP'; sheetSub = rc.method + ' · ' + hm(rc.t) + ' · taken by ' + rc.by; }
+    if (kind === 'expd') { ex = s.exps.concat(s.later).find(e => e.id === sh.id); sheetTitle = ex.cat + ' · ' + egp(ex.amt) + ' EGP'; sheetSub = sh.tmr ? 'Goes on tomorrow\'s sheet · Wed 10 Dec' : 'Expense · today'; }
+    if (kind === 'wa') { ow = OWES.find(o => o.id === sh.id); sheetTitle = 'Reminder to ' + ow.name; sheetSub = ow.phone + ' · WhatsApp · owes ' + egp(ow.amt) + ' EGP'; }
+    const a = s.add;
+    if (kind === 'add') { sheetTitle = 'Add expense'; sheetSub = closed ? 'Today is closed · this goes on tomorrow\'s sheet' : 'Money that left the clinic today'; }
+    const cnt = this.counted(s), diff = cnt == null ? 0 : cnt - x.drawer, hasDiff = diff !== 0;
+    if (kind === 'close') {
+      sheetTitle = 'Close the day';
+      sheetSub = s.step === 1 ? 'Step 1 of 3 · Count the cash in the drawer' : s.step === 2 ? 'Step 2 of 3 · Check the difference' : 'Step 3 of 3 · Confirm';
+    }
+    const reasonOk = !hasDiff || s.reason.trim().length > 0;
+    const diffLabel = diff === 0 ? 'Matches' : diff < 0 ? 'Short ' + egp(diff) + ' EGP' : 'Over ' + egp(diff) + ' EGP';
+    const addOk = a && Number(digits(a.amt)) > 0 && !!a.cat;
+    const cam = a ? a.cam : 0;
+    const csDone = kind === 'close' && s.step === 4;
+
+    return {
+      H, subLine: 'Tuesday 9 Dec · ' + ME + ' · Reception', showPill: s.tab !== 'exp', openAdd: () => this.setState({ sheet: { kind: 'add' }, add: { amt: '', cat: '', note: '', from: 'Drawer', cam: 0 } }),
+      tabs, isToday: s.tab === 'today', isOwe: s.tab === 'owe', isExp: s.tab === 'exp',
+      drawer: egp(drawerVal), drawerInk: s.dAnim != null ? '#DC2626' : '#0F172A', drawerSub: 'Cash taken ' + egp(x.cash) + ' − paid from drawer ' + egp(x.exDr),
+      cards, open: !closed, closed,
+      closedTitle: closed ? 'Day closed at ' + s.closed.at + ' by ' + s.closed.by : '',
+      closedSub: closed ? 'Counted ' + egp(s.closed.counted) + ' EGP · ' + (s.closed.diff === 0 ? 'matches' : (s.closed.diff < 0 ? 'short ' : 'over ') + egp(s.closed.diff)) + ' · summary sent to the owner' : '',
+      openClose: () => this.setState({ sheet: { kind: 'close' }, step: 1, typed: '', reason: '', notes: { 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0 } }),
+      moves, movesCount: moves.length + ' today', hasNext: closed && s.later.length > 0, nextMoves,
+      owes, oweLine: OWES.length + ' patients · ' + egp(oweTotal) + ' EGP open',
+      spent: '−' + egp(x.ex), spentSub: 'From drawer ' + egp(x.exDr) + ' · By card ' + egp(x.exCd), exps, expCount: exps.length + (exps.length === 1 ? ' expense' : ' expenses'),
+
+      hasSheet: !!sh, sheetTitle, sheetSub, hasHead: !csDone, sheetMax: H - 24,
+      closeSheet: () => this.setState({ sheet: null, add: null }),
+      sRcpt: kind === 'rcpt', rcptFor: rc ? rc.tx : '', rcptNo: rc ? 'Receipt ' + rc.no : '',
+      rcptWaLabel: rc && s.sentRcpt[rc.id] ? 'Send again on WhatsApp' : 'Send receipt on WhatsApp',
+      rcptWa: () => { if (!rc) return; this.setState({ sheet: null, sentRcpt: Object.assign({}, s.sentRcpt, { [rc.id]: true }) }); this.say('Receipt sent to ' + rc.name.split(' ')[0] + ' on WhatsApp'); },
+      rcptPrint: () => { if (!rc) return; this.setState({ sheet: null }); this.say('Printing receipt ' + rc.no + ' …'); },
+      sExpD: kind === 'expd', expHasPhoto: !!(ex && ex.photo), expNoPhoto: !!(ex && !ex.photo),
+      expLines: ex ? [{ k: 'What for', v: ex.cat }, { k: 'Note', v: ex.note || '—' }, { k: 'Paid from', v: ex.from === 'Drawer' ? 'Drawer (cash)' : 'Card' }, { k: 'When', v: hm(ex.t) + ' · ' + ex.by }] : [],
+      sWa: kind === 'wa', waMsg: s.waMsg, onWa: e => this.setState({ waMsg: e.target.value }), waDis: !s.waMsg.trim(), waOp: s.waMsg.trim() ? 1 : 0.4,
+      waSend: () => { if (!ow || !s.waMsg.trim()) return; this.setState({ sheet: null, sentWa: Object.assign({}, s.sentWa, { [ow.id]: true }) }); this.say('Reminder sent to ' + ow.name.split(' ')[0] + ' on WhatsApp'); },
+
+      sAdd: kind === 'add', addAmt: a ? a.amt : '', addNote: a ? a.note : '',
+      onAddAmt: e => { const d = digits(e.target.value); this.setState({ add: Object.assign({}, this.state.add, { amt: d ? egp(Number(d)) : '' }) }); },
+      onAddNote: e => this.setState({ add: Object.assign({}, this.state.add, { note: e.target.value }) }),
+      cats: CATS.map(c => { const on = !!a && a.cat === c; return { t: c, on: on ? 'true' : 'false', bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ add: Object.assign({}, this.state.add, { cat: c }) }) }; }),
+      froms: ['Drawer', 'Card'].map(f => { const on = !!a && a.from === f; return { t: f === 'Drawer' ? 'Drawer (cash)' : 'Card', on: on ? 'true' : 'false', bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ add: Object.assign({}, this.state.add, { from: f }) }) }; }),
+      camOff: cam === 0, camLive: cam === 1 || cam === 2, camFlash: cam === 2, camDone: cam === 3,
+      camOpen: () => this.setState({ add: Object.assign({}, this.state.add, { cam: 1 }) }),
+      camSnap: () => { this.setState({ add: Object.assign({}, this.state.add, { cam: 2 }) }); this.later(() => { if (this.state.add) this.setState({ add: Object.assign({}, this.state.add, { cam: 3 }) }); }, 420); },
+      addDis: !addOk, addOp: addOk ? 1 : 0.4, addLabel: a && Number(digits(a.amt)) > 0 ? 'Save · ' + egp(Number(digits(a.amt))) + ' EGP' : 'Save',
+      addSave: () => { if (addOk) this.saveExpense(); },
+
+      sClose: kind === 'close', cs1: s.step === 1, cs2: s.step === 2, cs3: s.step === 3, csDone,
+      steps: [1, 2, 3].map(i => ({ bg: s.step >= i ? '#111318' : '#E2E8F0' })),
+      typed: s.typed, onTyped: e => { const d = digits(e.target.value); this.setState({ typed: d ? egp(Number(d)) : '', notes: { 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0 } }); },
+      notes: NOTES.map(v => { const c = s.notes[v]; return { v: String(v), c: String(c), sum: c ? '× ' + c + ' = ' + egp(v * c) : '', zero: c === 0, mOp: c === 0 ? 0.35 : 1, bg: c ? '#FEF9E6' : '#F5F6F8',
+        lessL: 'One less ' + v + ' note', moreL: 'One more ' + v + ' note', minus: () => this.setNote(v, -1), plus: () => this.setNote(v, 1) }; }),
+      s1Dis: cnt == null, s1Op: cnt == null ? 0.4 : 1, goStep2: () => { if (this.counted(this.state) != null) this.setState({ step: 2 }); },
+      expected: egp(x.drawer), counted: cnt == null ? '—' : egp(cnt), hasDiff,
+      diffText: diffLabel, diffBg: hasDiff ? '#FEF3C7' : '#DCFCE7', diffInk: hasDiff ? '#B45309' : '#166534', diffIcon: hasDiff ? 'M12 8v5 M12 16.5v.5 M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z' : 'M5 12.5l4.5 4.5L19 7.5',
+      reasons: REASONS.map(r => { const on = s.reason === r; return { t: r, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ reason: r }) }; }),
+      reason: s.reason, onReason: e => this.setState({ reason: e.target.value }), reasonBd: reasonOk ? '#E2E8F0' : '#FCD34D',
+      s2Dis: !reasonOk, s2Op: reasonOk ? 1 : 0.4, goStep1: () => this.setState({ step: 1 }), goStep3: () => { if (reasonOk) this.setState({ step: 3 }); }, goStep2b: () => this.setState({ step: 2 }),
+      sumLines: [
+        { k: 'Cash counted', v: (cnt == null ? '—' : egp(cnt)) + ' EGP', ink: '#0F172A' },
+        { k: 'Difference', v: diffLabel, ink: hasDiff ? '#B45309' : '#166534' }
+      ].concat(hasDiff ? [{ k: 'Reason', v: s.reason.trim(), ink: '#0F172A' }] : []).concat([
+        { k: 'Card', v: egp(x.card) + ' EGP', ink: '#0F172A' },
+        { k: 'InstaPay', v: egp(x.insta) + ' EGP', ink: '#0F172A' },
+        { k: 'Expenses', v: '−' + egp(x.ex) + ' EGP', ink: '#DC2626' }
+      ]).map((l, i) => Object.assign(l, { line: i === 0 ? 'transparent' : '#E7EAF0' })),
+      doClose: () => { const c2 = this.counted(this.state); this.setState({ step: 4, closed: { at: CLOSE_AT, by: ME, counted: c2, diff: c2 - x.drawer, reason: this.state.reason.trim() } }); },
+      doneSub: closed ? 'Closed at ' + s.closed.at + ' by ' + s.closed.by : '',
+
+      hasToast: !!s.toast, toast: s.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk app — Calendar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'IBM Plex Sans',system-ui,sans-serif}.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;transition:transform .15s ease,background .25s ease}button:active{transform:scale(.97)}
+.hs{scrollbar-width:none}.hs::-webkit-scrollbar{display:none}.sh>*{flex-shrink:0}
+@keyframes fromR{from{opacity:0;transform:translateX(70px)}to{opacity:1;transform:none}}@keyframes fromL{from{opacity:0;transform:translateX(-70px)}to{opacity:1;transform:none}}.fromR{animation:fromR .36s cubic-bezier(.2,.8,.2,1) both}.fromL{animation:fromL .36s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.sc{animation:rise .35s ease-out both}
+@keyframes up{from{opacity:0;transform:translateY(48px)}to{opacity:1;transform:none}}.up{animation:up .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes land{0%{transform:scale(1.08)}60%{transform:scale(.97)}100%{transform:none}}.land{animation:land .45s ease-out}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}.pulse{animation:pulse 1.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;height:{{H}}px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A">
+
+<div style="position:absolute;left:0;right:0;top:0;z-index:4;background:rgba(245,246,248,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 16px 10px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 0 #E7EAF0">
+<div style="display:flex;justify-content:space-between;align-items:center"><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">Calendar</span><span style="font-size:13px;color:#64748B">{{dayLabel}}</span></div>
+<button onClick="{{goToday}}" style="height:40px;padding:0 14px;border-radius:999px;border:none;background:#FFFFFF;box-shadow:0 2px 8px rgba(17,19,24,.08);font-size:13px;font-weight:600;color:#0F172A">Today</button></div>
+<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">
+<sc-for list="{{week}}" as="d" hint-placeholder-count="7"><button onClick="{{d.pick}}" aria-pressed="{{d.on}}" style="height:54px;border-radius:14px;border:none;background:{{d.bg}};color:{{d.ink}};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-size:11px;font-weight:600;opacity:.75">{{d.wd}}</span><span class="m" style="font-size:16px;font-weight:700">{{d.n}}</span><span style="width:4px;height:4px;border-radius:50%;background:{{d.dot}}"></span></button></sc-for>
+</div>
+<div style="display:flex;gap:8px">
+<sc-for list="{{drs}}" as="d" hint-placeholder-count="3"><button onClick="{{d.pick}}" aria-pressed="{{d.on}}" style="flex:1;height:44px;border-radius:22px;border:{{d.border}};background:{{d.bg}};color:{{d.ink}};font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:{{d.c}}"></span>{{d.n}}<span style="font-size:12px;opacity:.7">{{d.count}}</span></button></sc-for>
+</div>
+</div>
+
+<div onPointerDown="{{swDown}}" onPointerUp="{{swUp}}" style="position:absolute;left:0;right:0;top:204px;bottom:0;overflow-y:auto;overflow-x:hidden">
+<div class="{{anim}}" style="position:relative;height:{{gridH}}px;margin:12px 12px 96px 0">
+<sc-for list="{{hours}}" as="h" hint-placeholder-count="12"><div style="position:absolute;left:0;right:0;top:{{h.y}}px;display:flex;align-items:flex-start;gap:8px"><span style="width:52px;text-align:right;font-size:11px;font-weight:600;color:#94A3B8;transform:translateY(-7px)">{{h.t}}</span><span style="flex:1;height:1px;background:#E2E8F0"></span></div></sc-for>
+<sc-for list="{{slots}}" as="s" hint-placeholder-count="24"><button onClick="{{s.pick}}" disabled="{{s.past}}" aria-label="{{s.label}}" style="position:absolute;left:62px;right:0;top:{{s.y}}px;height:32px;border:none;border-radius:10px;background:{{s.bg}};color:#64748B;font-size:13px;font-weight:600;text-align:left;padding:0 12px;cursor:{{s.cur}}">{{s.ghost}}</button></sc-for>
+<sc-if value="{{showNow}}" hint-placeholder-val="{{ true }}"><div style="position:absolute;left:46px;right:0;top:{{nowY}}px;z-index:2;display:flex;align-items:center;pointer-events:none"><span style="width:10px;height:10px;border-radius:50%;background:#DC2626"></span><span style="flex:1;height:2px;background:#DC2626"></span></div></sc-if>
+<sc-for list="{{blocks}}" as="b" hint-placeholder-count="5"><button onPointerDown="{{b.down}}" onPointerMove="{{b.move}}" onPointerUp="{{b.up}}" onPointerCancel="{{b.cancel}}" class="{{b.cls}}" aria-label="{{b.aria}}" style="position:absolute;left:66px;right:4px;top:{{b.y}}px;height:{{b.h}}px;z-index:{{b.z}};box-sizing:border-box;border-radius:14px;border:{{b.border}};background:{{b.bg}};box-shadow:{{b.shadow}};transform:{{b.tf}};transition:box-shadow .2s ease,transform .2s ease;touch-action:none;text-align:left;padding:6px 12px;display:flex;flex-direction:column;gap:1px;overflow:hidden;color:#0F172A">
+<span style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{b.name}}</span><span style="flex:none;font-size:11px;font-weight:600;color:{{b.stInk}}">{{b.st}}</span></span>
+<span style="font-size:12px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{b.sub}}</span>
+</button></sc-for>
+</div>
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><span style="position:absolute;left:0;right:0;top:60px;text-align:center;font-size:14px;color:#64748B;pointer-events:none">No bookings yet · tap a time to book</span></sc-if>
+</div>
+
+<div style="position:absolute;left:16px;bottom:16px;z-index:3;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.94);box-shadow:0 2px 8px rgba(17,19,24,.08);font-size:12px;color:#475569;pointer-events:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"></path></svg>Swipe for the next dentist · hold a booking to move it</div>
+<button onClick="{{newBook}}" style="position:absolute;right:16px;bottom:16px;z-index:3;height:56px;padding:0 20px;border-radius:28px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:600;box-shadow:0 8px 20px rgba(17,19,24,.18);display:flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Book</button>
+
+<sc-if value="{{hasMove}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;z-index:20;background:rgba(15,23,42,.4);display:flex;flex-direction:column;justify-content:flex-end">
+<div class="up" style="background:#FFFFFF;border-radius:24px 24px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1"></div>
+<span class="m" style="font-size:18px;font-weight:700">Move {{mvName}}?</span>
+<div style="display:flex;align-items:center;gap:10px;font-size:15px"><span style="color:#64748B;text-decoration:line-through">{{mvFrom}}</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F172A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg><span style="font-weight:600">{{mvTo}}</span></div>
+<button onClick="{{togTell}}" aria-pressed="{{tell}}" style="min-height:52px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:15px;color:#0F172A"><span>Tell {{mvFirst}} on WhatsApp</span><span style="width:46px;height:28px;border-radius:14px;background:{{tellBg}};position:relative;transition:background .2s"><span style="position:absolute;top:3px;left:{{tellX}}px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;transition:left .2s"></span></span></button>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><button onClick="{{mvCancel}}" style="height:52px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:16px;font-weight:600;color:#0F172A">Keep it</button><button onClick="{{mvOk}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">Move</button></div>
+</div></div></sc-if>
+
+<sc-if value="{{hasBk}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;z-index:30"><dc-import name="Booking" bk="{{bk}}" height="{{H}}" wa-auto="{{waAuto}}" on-close="{{bkClose}}" on-saved="{{bkSaved}}" hint-size="390px,768px"></dc-import></div></sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="sc" role="status" style="position:absolute;left:16px;right:16px;bottom:84px;z-index:40;display:flex;justify-content:center"><span style="padding:10px 16px;border-radius:999px;background:#111318;color:#FFFFFF;font-size:14px;text-align:center">{{toast}}</span></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"height":{"editor":null},"onBooked":{"editor":null},"waAuto":{"editor":null},"$preview":{"width":390,"height":768}}'>
+const DRS = [{ id: 'sara', n: 'Dr Sara', c: '#2563EB' }, { id: 'ehab', n: 'Dr Ehab', c: '#EA580C' }, { id: 'ali', n: 'Dr Ali', c: '#0D9488' }];
+const PX = 64, START = 540, END = 1260, NOW = 662;
+const PID = { 'Ahmed Gamal': 'p1', 'Mona Adel': 'p2', 'Omar Nabil': 'p3', 'Karim Adel': 'p4', 'Youssef Ali': 'p5', 'Hana Mostafa': 'p6', 'Nour Hassan': 'p7' };
+function hm(t) { const h = Math.floor(t / 60), m = t % 60; return (((h + 11) % 12) + 1) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+const ST = {
+  done: { st: 'Finished', ink: '#166534', bg: '#F1F5F9', border: '1px solid #E2E8F0' },
+  chair: { st: 'In chair', ink: '#1E40AF', bg: '#DBEAFE', border: '1px solid #BFDBFE' },
+  waiting: { st: 'Waiting', ink: '#92400E', bg: '#FEF3C7', border: '1px solid #FDE68A' },
+  ok: { st: 'Confirmed', ink: '#166534', bg: '#FFFFFF', border: '1px solid #E2E8F0' },
+  no: { st: 'Not confirmed', ink: '#9A3412', bg: '#FFFFFF', border: '1.5px dashed #FDBA74' }
+};
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      day: 3, dr: 'sara', anim: '', toast: '', bk: null, move: null, tell: true, drag: null, fresh: null,
+      list: [
+        { id: 'a1', day: 3, dr: 'sara', t: 540, len: 30, name: 'Salma Fathy', tx: 'Cleaning', s: 'done' },
+        { id: 'a2', day: 3, dr: 'sara', t: 630, len: 45, name: 'Karim Adel', tx: 'Crown fit · UR6', s: 'chair' },
+        { id: 'a3', day: 3, dr: 'sara', t: 675, len: 30, name: 'Mona Adel', tx: 'Check-up', s: 'ok' },
+        { id: 'a4', day: 3, dr: 'sara', t: 720, len: 60, name: 'Hana Mostafa', tx: 'Whitening · new patient', s: 'ok' },
+        { id: 'a5', day: 3, dr: 'sara', t: 810, len: 60, name: 'Ahmed Gamal', tx: 'Plan A · Visit 2 · GASCO', s: 'ok' },
+        { id: 'a6', day: 3, dr: 'sara', t: 1110, len: 30, name: 'Mariam Fouad', tx: 'Implant check', s: 'ok' },
+        { id: 'b1', day: 3, dr: 'ehab', t: 570, len: 30, name: 'Tarek Mansour', tx: 'Filling · UR5', s: 'done' },
+        { id: 'b2', day: 3, dr: 'ehab', t: 600, len: 45, name: 'Omar Nabil', tx: 'Root canal · UL6', s: 'done' },
+        { id: 'b3', day: 3, dr: 'ehab', t: 645, len: 45, name: 'Dina Fawzy', tx: 'Filling · LL5', s: 'waiting' },
+        { id: 'b4', day: 3, dr: 'ehab', t: 690, len: 30, name: 'Youssef Ali', tx: 'Extraction · LR8', s: 'no' },
+        { id: 'b5', day: 3, dr: 'ehab', t: 960, len: 30, name: 'Laila Kamal', tx: 'Braces adjust', s: 'no' },
+        { id: 'c0', day: 3, dr: 'ali', t: 570, len: 60, name: 'Nour Hassan', tx: 'Root canal UL6 · MetLife', s: 'done' },
+        { id: 'c1', day: 3, dr: 'ali', t: 660, len: 30, name: 'Rania Saad', tx: 'Check-up', s: 'ok' },
+        { id: 'c2', day: 3, dr: 'ali', t: 1020, len: 45, name: 'Samir Fouad', tx: 'Root canal · LL6', s: 'ok' },
+        { id: 'd1', day: 4, dr: 'sara', t: 600, len: 30, name: 'Dina Hamdy', tx: 'Check-up', s: 'ok' },
+        { id: 'd2', day: 4, dr: 'sara', t: 720, len: 60, name: 'Ahmed Gamal', tx: 'Plan A · Visit 3', s: 'no' }
+      ]
+    };
+  }
+  componentWillUnmount() { (this.tm || []).forEach(clearTimeout); clearTimeout(this.hold); }
+  later(fn, ms) { (this.tm = this.tm || []).push(setTimeout(fn, ms)); }
+  say(t) { this.setState({ toast: t }); clearTimeout(this.tT); this.tT = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  switchDr(dir) {
+    const i = DRS.findIndex(d => d.id === this.state.dr), j = (i + dir + DRS.length) % DRS.length;
+    this.setState({ dr: DRS[j].id, anim: '' }); this.later(() => this.setState({ anim: dir > 0 ? 'fromR' : 'fromL' }), 16);
+  }
+  openBk(bk) { this.setState({ bk }); }
+  renderVals() {
+    const s = this.state, H = this.props.height || 768;
+    const mine = s.list.filter(a => a.day === s.day && a.dr === s.dr);
+    const week = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((wd, i) => { const on = s.day === i, has = s.list.some(a => a.day === i); return { wd, n: 6 + i, on, bg: on ? '#111318' : 'transparent', ink: on ? '#FFFFFF' : (i === 6 ? '#94A3B8' : '#0F172A'), dot: has ? (on ? '#FACC15' : '#94A3B8') : 'transparent', pick: () => this.setState({ day: i, anim: '' }) }; });
+    const drs = DRS.map(d => { const on = s.dr === d.id, n = s.list.filter(a => a.day === s.day && a.dr === d.id).length; return { n: d.n, c: d.c, count: n, on, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '1px solid #111318' : '1px solid #E2E8F0', pick: () => { const i = DRS.findIndex(x => x.id === s.dr), j = DRS.findIndex(x => x.id === d.id); if (i !== j) { this.setState({ dr: d.id, anim: '' }); this.later(() => this.setState({ anim: j > i ? 'fromR' : 'fromL' }), 16); } } }; });
+    const hours = []; for (let t = START; t <= END; t += 60) hours.push({ y: (t - START) / 60 * PX, t: hm(t).replace(':00', '') });
+    const dname = DRS.find(d => d.id === s.dr).n, today = s.day === 3;
+    const slots = []; for (let t = START; t < END; t += 30) { const past = today && t + 30 <= NOW, busy = mine.some(a => t < a.t + a.len && t + 30 > a.t), g = s.ghost === t;
+      if (busy) continue;
+      slots.push({ y: (t - START) / 60 * PX, past, label: 'Book ' + hm(t) + ' with ' + dname, bg: past ? 'repeating-linear-gradient(135deg,#F1F5F9 0 6px,transparent 6px 12px)' : g ? '#FEF9C3' : 'transparent', ghost: g ? '+ ' + hm(t) : '', cur: past ? 'default' : 'pointer',
+        pick: () => { if (Date.now() - (this.swiped || 0) < 400) return; this.setState({ ghost: t }); this.later(() => { this.setState({ ghost: null }); this.openBk({ mode: 'new', dr: s.dr, t, tab: 'app', oy: 60 }); }, 260); } }); }
+    const blocks = mine.map(a => {
+      const st = ST[a.s], dragging = s.drag && s.drag.id === a.id, lifted = dragging && s.drag.lift;
+      const dy = lifted ? s.drag.dy : 0, snapT = lifted ? Math.max(START, Math.min(END - a.len, a.t + Math.round(dy / PX * 60 / 15) * 15)) : a.t;
+      return {
+        name: a.name, sub: (lifted ? '→ ' + hm(snapT) : hm(a.t)) + ' · ' + a.tx, st: st.st, stInk: st.ink, aria: a.name + ' at ' + hm(a.t),
+        y: (a.t - START) / 60 * PX + 1 + (lifted ? (snapT - a.t) / 60 * PX : 0), h: Math.max(30, a.len / 60 * PX - 2), z: lifted ? 9 : 1,
+        bg: st.bg, border: st.border, shadow: lifted ? '0 16px 32px rgba(17,19,24,.22)' : '0 1px 2px rgba(17,19,24,.04)', tf: lifted ? 'scale(1.03)' : 'none', cls: s.fresh === a.id ? 'land' : '',
+        down: e => { e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {} this.y0 = e.clientY; this.setState({ drag: { id: a.id, lift: false, dy: 0 } }); clearTimeout(this.hold); this.hold = setTimeout(() => { if (this.state.drag && this.state.drag.id === a.id && a.s !== 'done' && a.s !== 'chair') { this.setState({ drag: { id: a.id, lift: true, dy: 0 } }); if (navigator.vibrate) navigator.vibrate(12); } }, 320); },
+        move: e => { const d = this.state.drag; if (!d || d.id !== a.id) return; const dy = e.clientY - this.y0; if (d.lift) this.setState({ drag: { id: a.id, lift: true, dy } }); else if (Math.abs(dy) > 8) { clearTimeout(this.hold); this.setState({ drag: null }); } },
+        up: e => { e.stopPropagation(); clearTimeout(this.hold); const d = this.state.drag; this.setState({ drag: null }); if (!d || d.id !== a.id) return;
+          if (!d.lift) { if (a.s === 'done') return this.openBk({ mode: 'edit', pid: PID[a.name], name: a.name, dr: a.dr, t: a.t, tab: 'pay', oy: 50 }); return this.openBk({ mode: 'edit', pid: PID[a.name], name: a.name, dr: a.dr, t: a.t, len: a.len, tab: 'app', reason: a.tx.split(' · ')[0], status: a.s === 'ok' ? 'Confirmed' : a.s === 'no' ? 'Booked' : a.s === 'waiting' ? 'Arrived' : 'In chair', oy: 50 }); }
+          const nt = Math.max(START, Math.min(END - a.len, a.t + Math.round(d.dy / PX * 60 / 15) * 15)); if (nt !== a.t) this.setState({ move: { id: a.id, t: nt } }); },
+        cancel: () => { clearTimeout(this.hold); this.setState({ drag: null }); }
+      };
+    });
+    const mv = s.move ? s.list.find(a => a.id === s.move.id) : null;
+    const dayNames = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    return {
+      H, waAuto: !!this.props.waAuto, week, drs, hours, slots, blocks, anim: s.anim, gridH: (END - START) / 60 * PX, empty: mine.length === 0,
+      dayLabel: dayNames[s.day] + ' ' + (6 + s.day) + ' Dec' + (today ? ' · today' : '') + ' · ' + mine.length + (mine.length === 1 ? ' booking' : ' bookings') + ' with ' + dname,
+      showNow: today, nowY: (NOW - START) / 60 * PX - 5,
+      goToday: () => this.setState({ day: 3 }),
+      swDown: e => { this.sx = e.clientX; this.sy = e.clientY; },
+      swUp: e => { if (this.sx == null) return; const dx = e.clientX - this.sx, dy = e.clientY - this.sy; this.sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { this.swiped = Date.now(); this.switchDr(dx < 0 ? 1 : -1); } },
+      newBook: () => this.openBk({ mode: 'new', dr: s.dr, t: null, tab: 'app', oy: 95 }),
+      hasMove: !!mv, mvName: mv ? mv.name : '', mvFirst: mv ? mv.name.split(' ')[0] : '', mvFrom: mv ? hm(mv.t) : '', mvTo: mv ? hm(s.move.t) + ' · ' + DRS.find(d => d.id === mv.dr).n : '',
+      tell: s.tell ? 'true' : 'false', tellBg: s.tell ? '#16A34A' : '#CBD5E1', tellX: s.tell ? 21 : 3, togTell: () => this.setState({ tell: !s.tell }),
+      mvCancel: () => this.setState({ move: null }),
+      mvOk: () => { const m = s.move; this.setState({ list: s.list.map(a => a.id === m.id ? Object.assign({}, a, { t: m.t }) : a), move: null, fresh: m.id }); this.say('Moved to ' + hm(m.t) + (s.tell ? ' · WhatsApp sent' : '')); this.later(() => this.setState({ fresh: null }), 600); },
+      hasBk: !!s.bk, bk: s.bk, bkClose: () => this.setState({ bk: null }),
+      bkSaved: r => {
+        const exist = s.list.find(a => a.name === r.name && a.day === s.day && a.t === (s.bk && s.bk.t) && s.bk.mode === 'edit');
+        const day = r.date - 6;
+        const id = exist ? exist.id : 'n' + Date.now();
+        const row = { id, day, dr: r.dr, t: r.t, len: r.len, name: r.name, tx: r.reason, s: 'ok' };
+        const list = exist ? s.list.map(a => a.id === exist.id ? Object.assign({}, a, row, { s: a.s }) : a) : s.list.concat([row]);
+        this.setState({ list, bk: null, day: day > 6 ? s.day : day, dr: r.dr, fresh: id });
+        this.say(r.mode === 'new' ? r.name.split(' ')[0] + ' booked · ' + hm(r.t) + ' · WhatsApp confirmation sent' : 'Saved');
+        if (this.props.onBooked) this.props.onBooked(r);
+        this.later(() => this.setState({ fresh: null }), 600);
+      },
+      hasToast: !!s.toast, toast: s.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

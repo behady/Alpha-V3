@@ -1,10 +1,13 @@
 import type { ExpoConfig } from "expo/config";
 
 /**
- * One Expo project, two store apps later (owner decision): `APP_VARIANT=dentist` now, `desk` when the
- * reception app is built. Only the dentist variant exists today.
+ * One Expo project, two store apps (owner decision): `APP_VARIANT=dentist` (the default) builds
+ * Alpha Dental Dentist, `APP_VARIANT=desk` builds Alpha Dental Desk, the reception app. Each has
+ * its own name, app id and set of screens: the dentist's routes live in `src/app`, the desk's in
+ * `src/app-desk`. Switching variant on one machine needs `expo start --clear` (the bundler caches).
  */
-const variant = process.env.APP_VARIANT ?? "dentist";
+const variant = process.env.APP_VARIANT === "desk" ? "desk" : "dentist";
+const desk = variant === "desk";
 
 /**
  * `google-services.json` (Google sign-in needs it for the Android build) is NOT in the repo, which is
@@ -12,17 +15,19 @@ const variant = process.env.APP_VARIANT ?? "dentist";
  * so the JavaScript still bundles without it (CI).
  */
 const config: ExpoConfig = {
-  name: "Alpha Dental Dentist",
-  slug: "alpha-dental-dentist",
+  name: desk ? "Alpha Dental Desk" : "Alpha Dental Dentist",
+  slug: desk ? "alpha-dental-desk" : "alpha-dental-dentist",
   version: "0.1.0",
-  orientation: "portrait",
+  // A desk tablet may stand either way; the dentist app is held upright.
+  orientation: desk ? "default" : "portrait",
   icon: "./assets/images/icon.png",
-  scheme: "alphadentist",
+  scheme: desk ? "alphadesk" : "alphadentist",
   // Light only in version 1 (spec section 9).
   userInterfaceStyle: "light",
-  ios: { bundleIdentifier: "com.alphadental.dentist", supportsTablet: false },
+  // The desk app is for phones and tablets (spec 2026-12-09 section 2).
+  ios: { bundleIdentifier: desk ? "com.alphadental.desk" : "com.alphadental.dentist", supportsTablet: desk },
   android: {
-    package: "com.alphadental.dentist",
+    package: desk ? "com.alphadental.desk" : "com.alphadental.dentist",
     googleServicesFile: "./google-services.json",
     adaptiveIcon: {
       backgroundColor: "#FFFFFF",
@@ -33,11 +38,12 @@ const config: ExpoConfig = {
   },
   web: { output: "single", favicon: "./assets/images/favicon.png" },
   plugins: [
-    "expo-router",
+    desk ? ["expo-router", { root: "./src/app-desk" }] : "expo-router",
     ["expo-splash-screen", { backgroundColor: "#F5F6F8", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
     "expo-localization",
     // The speak button: Android's own speech service listens; nothing is recorded or kept.
-    ["expo-speech-recognition", { microphonePermission: "Alpha Dental listens only after you tap a note's speak button, and stops when you tap it again or stop talking.", speechRecognitionPermission: "Alpha Dental turns what you say into a note's text.", androidSpeechServicePackages: ["com.google.android.googlequicksearchbox", "com.google.android.tts"] }],
+    // The desk app has no speak button, so it does not ask for the microphone.
+    ...(desk ? [] : [["expo-speech-recognition", { microphonePermission: "Alpha Dental listens only after you tap a note's speak button, and stops when you tap it again or stop talking.", speechRecognitionPermission: "Alpha Dental turns what you say into a note's text.", androidSpeechServicePackages: ["com.google.android.googlequicksearchbox", "com.google.android.tts"] }] as [string, unknown]]),
     // Phone alerts: the small white icon in the status bar, and the channel for alerts the website sends without one.
     ["expo-notifications", { icon: "./assets/images/notification-icon.png", color: "#111318", defaultChannel: "alpha_general" }],
     "@react-native-google-signin/google-signin",

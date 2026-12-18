@@ -235,7 +235,7 @@ jobs:
           done
           echo "all functions/*.js parse"
 
-  # The dentist phone app (apps/staff) is its own project with its own packages. This job proves it
+  # The phone apps (apps/staff: Dentist, and Desk for reception) are their own project with their own packages. This job proves it
   # still typechecks and still bundles for Android, with no key file present: the repo is public and
   # google-services.json and .env never live in it.
   staff-app:
@@ -256,6 +256,11 @@ jobs:
         run: npx tsc --noEmit
       - name: Bundle for Android
         run: npx expo export --platform android --output-dir dist-android
+      # The same project builds the reception app (Alpha Dental Desk) with its own screens, src/app-desk.
+      - name: Bundle the desk app for Android
+        run: npx expo export --platform android --output-dir dist-android-desk --clear
+        env:
+          APP_VARIANT: desk
 
   rules:
     name: Firestore rules in the emulator

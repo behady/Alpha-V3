@@ -16,6 +16,7 @@ import { langFor, type Lang } from "~/logic/format";
 import { readMotion, writeMotion, type MotionPrefs } from "~/logic/motion";
 import { readSwitches, type Switches } from "~/logic/switches";
 import { sessionFor, type SavedSession, type Session } from "~/logic/session";
+import { APP } from "~/variant";
 
 import { auth, db } from "./firebase";
 import { signOutGoogle } from "./googleSignIn";
@@ -189,8 +190,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const offline = net.isConnected === false;
   const session = useMemo(
-    () => sessionFor({ authReady, uid, userDoc, access, lastClinicId, chosenClinicId, saved: offline || waited ? saved : null }),
-    [authReady, uid, userDoc, access, lastClinicId, chosenClinicId, saved, offline, waited]
+    () => sessionFor({ authReady, uid, userDoc, access, lastClinicId, chosenClinicId, saved: offline || waited ? saved : null, app: APP, personName: fallbackName || authName }),
+    [authReady, uid, userDoc, access, lastClinicId, chosenClinicId, saved, offline, waited, fallbackName, authName]
   );
 
   // Remember where this login got in — or forget it, the moment live data says it may not.

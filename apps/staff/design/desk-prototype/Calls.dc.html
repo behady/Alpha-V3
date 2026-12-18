@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk app — Calls &amp; reminders</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'IBM Plex Sans',system-ui,sans-serif}.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;transition:transform .15s ease,background .25s ease,color .25s ease}button:active{transform:scale(.97)}button:disabled{cursor:default;opacity:.45}
+input,textarea{font:inherit}
+.hs{scrollbar-width:none}.hs::-webkit-scrollbar{display:none}.sh>*{flex-shrink:0}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.sc{animation:rise .35s ease-out both}
+@keyframes up{from{opacity:0;transform:translateY(48px)}to{opacity:1;transform:none}}.up{animation:up .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes land{0%{transform:scale(1.05);box-shadow:0 0 0 3px #FACC15}60%{transform:scale(.98)}100%{transform:none}}.land{animation:land .5s ease-out}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}.fadeIn{animation:fadeIn .2s ease-out both}
+@keyframes pop{0%{transform:scale(0)}60%{transform:scale(1.2)}100%{transform:scale(1)}}.pop{animation:pop .4s cubic-bezier(.2,.8,.2,1) both}
+@keyframes draw{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}.draw{stroke-dasharray:24;animation:draw .35s .15s ease-out both}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(22,163,74,.45)}100%{box-shadow:0 0 0 22px rgba(22,163,74,0)}}.ring{animation:ring 1.2s ease-out infinite}
+@keyframes flip{0%{transform:rotateX(90deg);opacity:0}100%{transform:none;opacity:1}}.flip{animation:flip .35s ease-out both}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;height:{{H}}px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A">
+
+<div style="position:absolute;inset:0;overflow-y:auto;overflow-x:hidden">
+<div style="position:sticky;top:0;z-index:5;background:rgba(245,246,248,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 0 10px;display:flex;flex-direction:column;gap:12px">
+<div style="padding:0 16px;display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">Calls &amp; reminders</span><span style="font-size:13px;color:#64748B">{{sub}}</span></div>
+<div class="hs sh" style="display:flex;gap:6px;overflow-x:auto;padding:0 16px">
+<sc-for list="{{chips}}" as="ch" hint-placeholder-count="4"><button onClick="{{ch.pick}}" aria-pressed="{{ch.on}}" style="height:44px;padding:0 13px;border-radius:22px;border:{{ch.border}};background:{{ch.bg}};color:{{ch.ink}};font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px">{{ch.label}}<span style="font-size:12px;opacity:.7">{{ch.count}}</span></button></sc-for>
+</div>
+</div>
+
+<div style="padding:6px 16px 110px;display:flex;flex-direction:column;gap:18px">
+
+<sc-if value="{{hasConf}}" hint-placeholder-val="{{ true }}"><div class="sc" style="background:#FFFFFF;border-radius:20px;padding:14px;box-shadow:0 8px 24px rgba(17,19,24,.06);display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;gap:12px;align-items:flex-start">
+<span style="width:40px;height:40px;flex:none;border-radius:50%;background:{{confIconBg}};color:{{confIconInk}};display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{confIcon}}"></path></svg></span>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:15px;font-weight:600">{{confTitle}}</span><span style="font-size:13px;color:#475569;line-height:1.4">{{confSub}}</span></div>
+</div>
+<sc-if value="{{confIdle}}" hint-placeholder-val="{{ true }}"><button onClick="{{openConf}}" style="height:48px;border-radius:14px;border:none;background:#111318;color:#FFFFFF;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"></path></svg>{{confBtn}}</button></sc-if>
+</div></sc-if>
+
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3"><div style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:8px;padding:0 4px"><span style="width:8px;height:8px;border-radius:50%;background:{{g.dot}}"></span><span class="m" style="font-size:16px;font-weight:700;color:{{g.ink}}">{{g.title}}</span><span style="min-width:22px;height:22px;padding:0 7px;box-sizing:border-box;border-radius:11px;background:{{g.badgeBg}};color:{{g.badgeInk}};font-size:12px;font-weight:600;display:grid;place-items:center">{{g.count}}</span></div>
+<sc-for list="{{g.cards}}" as="c" hint-placeholder-count="3"><div class="{{c.cls}}" style="position:relative;background:#FFFFFF;border-radius:20px;padding:14px;box-shadow:0 8px 24px rgba(17,19,24,.06);display:flex;flex-direction:column;gap:12px;overflow:hidden">
+<div style="display:flex;gap:12px;align-items:flex-start">
+<span style="width:40px;height:40px;flex:none;border-radius:50%;background:{{c.iconBg}};color:{{c.iconInk}};display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.icon}}"></path></svg></span>
+<div style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0">
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><span style="font-size:15px;font-weight:600;line-height:1.3">{{c.title}}</span><sc-if value="{{c.hasTry}}" hint-placeholder-val="{{ false }}"><span style="flex:none;height:22px;padding:0 8px;border-radius:11px;background:#FEF3C7;color:#B45309;font-size:12px;font-weight:600;display:flex;align-items:center">{{c.tryText}}</span></sc-if></div>
+<span style="font-size:13px;color:#475569;line-height:1.4">{{c.why}}</span>
+<span style="font-size:12px;color:#64748B;line-height:1.4"><span style="font-weight:600;color:{{c.dueInk}}">{{c.due}}</span> · {{c.meta}}</span>
+</div>
+</div>
+<sc-if value="{{c.isCall}}" hint-placeholder-val="{{ true }}"><button onClick="{{c.call}}" style="height:44px;border-radius:12px;border:none;background:#F1F5F9;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg>{{c.callLabel}}</button></sc-if>
+<sc-if value="{{c.isRem}}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:8px">
+<button onClick="{{c.done}}" style="flex:1;height:44px;border-radius:12px;border:none;background:#F1F5F9;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg>Done</button>
+<button onClick="{{c.snooze}}" style="height:44px;padding:0 16px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">Snooze</button>
+</div></sc-if>
+<sc-if value="{{c.ticking}}" hint-placeholder-val="{{ false }}"><div class="fadeIn" style="position:absolute;inset:0;border-radius:20px;background:rgba(220,252,231,.94);display:flex;align-items:center;justify-content:center;gap:10px;color:#166534;font-size:16px;font-weight:600"><span class="pop" style="width:44px;height:44px;border-radius:50%;background:#16A34A;display:grid;place-items:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="draw" d="M5 12l5 5L20 7"></path></svg></span>Done</div></sc-if>
+</div></sc-for>
+</div></sc-for>
+
+<sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}"><div class="sc" style="padding:40px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center"><span style="width:52px;height:52px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:grid;place-items:center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></span><span style="font-size:16px;font-weight:600">All caught up</span><span style="font-size:13px;color:#64748B">Nothing waiting here.</span></div></sc-if>
+
+<sc-if value="{{hasDone}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:8px">
+<button onClick="{{toggleDone}}" aria-expanded="{{doneOpen}}" style="height:44px;border:none;border-radius:14px;background:#EEF2F6;color:#334155;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:space-between;padding:0 14px"><span>{{doneLabel}}</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="transform:{{doneTurn}};transition:transform .25s ease"><path d="M6 9l6 6 6-6"></path></svg></button>
+<sc-if value="{{doneOpen}}" hint-placeholder-val="{{ false }}"><div class="sc" style="background:#FFFFFF;border-radius:20px;padding:4px 14px;display:flex;flex-direction:column">
+<sc-for list="{{doneList}}" as="d" hint-placeholder-count="2"><div style="display:flex;align-items:center;gap:10px;min-height:56px;border-bottom:1px solid #F1F5F9">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M5 12l5 5L20 7"></path></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:1px;min-width:0"><span style="font-size:14px;font-weight:600;color:#475569;text-decoration:line-through;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{d.title}}</span><span style="font-size:12px;color:#64748B">{{d.how}}</span></div>
+<button onClick="{{d.undo}}" style="height:44px;padding:0 12px;border:none;border-radius:12px;background:transparent;color:#2563EB;font-size:14px;font-weight:600">Undo</button>
+</div></sc-for>
+</div></sc-if>
+</div></sc-if>
+</div>
+</div>
+
+<button onClick="{{openNew}}" style="position:absolute;right:16px;bottom:16px;z-index:6;height:56px;padding:0 20px;border-radius:28px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:600;box-shadow:0 8px 20px rgba(17,19,24,.18);display:flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New reminder</button>
+
+<sc-if value="{{hasSheet}}" hint-placeholder-val="{{ false }}"><div class="fadeIn" style="position:absolute;inset:0;z-index:20;background:rgba(15,23,42,.4);display:flex;flex-direction:column;justify-content:flex-end">
+<button onClick="{{closeSheet}}" aria-label="Close" style="flex:1;min-height:40px;border:none;background:transparent"></button>
+<div class="up" style="background:#FFFFFF;border-radius:24px 24px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:12px;max-height:{{sheetMax}}px;overflow-y:auto;box-sizing:border-box">
+<div style="align-self:center;width:40px;height:4px;flex:none;border-radius:2px;background:#CBD5E1"></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:18px;font-weight:700">{{shTitle}}</span><sc-if value="{{hasShSub}}" hint-placeholder-val="{{ true }}"><span style="font-size:13px;color:#64748B;line-height:1.4">{{shSub}}</span></sc-if></div>
+
+<sc-if value="{{sRing}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;align-items:center;gap:14px;padding:8px 0 4px">
+<span class="ring" style="width:72px;height:72px;border-radius:50%;background:#16A34A;color:#FFFFFF;display:grid;place-items:center"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg></span>
+<span class="m" style="font-size:18px;font-weight:700">{{ringPhone}}</span>
+<button onClick="{{endCall}}" style="width:100%;height:52px;border-radius:16px;border:none;background:#DC2626;color:#FFFFFF;font-size:16px;font-weight:600">Call ended</button>
+</div></sc-if>
+
+<sc-if value="{{sOut}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<sc-for list="{{outcomes}}" as="oc" hint-placeholder-count="4"><button onClick="{{oc.fn}}" style="min-height:76px;border-radius:16px;border:none;background:{{oc.bg}};color:{{oc.ink}};text-align:left;padding:12px;display:flex;flex-direction:column;gap:6px;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{oc.icon}}"></path></svg><span style="display:flex;flex-direction:column;gap:1px"><span style="font-size:15px;font-weight:600">{{oc.t}}</span><span style="font-size:12px;opacity:.75">{{oc.sub}}</span></span></button></sc-for>
+</div></sc-if>
+
+<sc-if value="{{sTimes}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:8px">
+<sc-for list="{{timeRows}}" as="tr" hint-placeholder-count="3"><button onClick="{{tr.fn}}" aria-pressed="{{tr.on}}" style="min-height:52px;border-radius:14px;border:{{tr.border}};background:{{tr.bg}};color:#0F172A;padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:600"><span>{{tr.t}}</span><span style="font-size:13px;font-weight:400;color:#64748B">{{tr.sub}}</span></button></sc-for>
+<sc-if value="{{pickOpen}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{pickDays}}" as="dy" hint-placeholder-count="6"><button onClick="{{dy.fn}}" style="height:56px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-size:12px;color:#64748B;font-weight:600">{{dy.wd}}</span><span class="m" style="font-size:15px;font-weight:700">{{dy.n}}</span></button></sc-for>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{sReason}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{reasons}}" as="rs" hint-placeholder-count="4"><button onClick="{{rs.fn}}" aria-pressed="{{rs.on}}" style="height:44px;padding:0 14px;border-radius:22px;border:{{rs.border}};background:{{rs.bg}};color:{{rs.ink}};font-size:14px;font-weight:600">{{rs.t}}</button></sc-for>
+</div>
+<input value="{{otherReason}}" onInput="{{typeReason}}" placeholder="Or write a short reason" aria-label="Other reason" style="height:48px;border-radius:14px;border:1px solid #E2E8F0;padding:0 14px;font-size:15px;color:#0F172A;outline:none">
+<button onClick="{{saveReason}}" disabled="{{reasonDis}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">Save</button>
+</div></sc-if>
+
+<sc-if value="{{sConf}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:10px">
+<div style="border-radius:16px;border:1px solid #E7EAF0;padding:0 12px;display:flex;flex-direction:column">
+<sc-for list="{{confRows}}" as="cr" hint-placeholder-count="6"><div style="min-height:50px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #F1F5F9">
+<span class="m" style="width:68px;flex:none;white-space:nowrap;font-size:13px;font-weight:700;color:#64748B">{{cr.time}}</span>
+<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-size:14px;font-weight:600">{{cr.name}}</span><span style="font-size:12px;color:#64748B">{{cr.dr}}</span></span>
+<span class="{{cr.cls}}" style="flex:none;height:26px;padding:0 10px;border-radius:13px;background:{{cr.stBg}};color:{{cr.stInk}};font-size:12px;font-weight:600;display:flex;align-items:center">{{cr.st}}</span>
+</div></sc-for>
+</div>
+<button onClick="{{sendAll}}" disabled="{{sendDis}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">{{sendLabel}}</button>
+</div></sc-if>
+
+<sc-if value="{{sSnooze}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:8px">
+<sc-for list="{{snoozes}}" as="sn" hint-placeholder-count="3"><button onClick="{{sn.fn}}" style="min-height:52px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:600"><span>{{sn.t}}</span><span style="font-size:13px;font-weight:400;color:#64748B">{{sn.sub}}</span></button></sc-for>
+</div></sc-if>
+
+<sc-if value="{{sNew}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:14px">
+<textarea value="{{nText}}" onInput="{{typeText}}" rows="2" placeholder="What needs doing? e.g. Call Omar about his pain" aria-label="Reminder text" style="border-radius:14px;border:1px solid #E2E8F0;padding:12px 14px;font-size:15px;line-height:1.4;color:#0F172A;resize:none;outline:none"></textarea>
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#64748B">Type</span><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<sc-for list="{{types}}" as="ty" hint-placeholder-count="2"><button onClick="{{ty.fn}}" aria-pressed="{{ty.on}}" style="height:44px;border-radius:22px;border:{{ty.border}};background:{{ty.bg}};color:{{ty.ink}};font-size:14px;font-weight:600">{{ty.t}}</button></sc-for>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#64748B">For whom</span><div style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{whoOpts}}" as="wo" hint-placeholder-count="5"><button onClick="{{wo.fn}}" aria-pressed="{{wo.on}}" style="height:44px;padding:0 14px;border-radius:22px;border:{{wo.border}};background:{{wo.bg}};color:{{wo.ink}};font-size:14px;font-weight:600">{{wo.t}}</button></sc-for>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#64748B">Patient (if any)</span>
+<sc-if value="{{hasPt}}" hint-placeholder-val="{{ false }}"><div style="height:48px;border-radius:14px;background:#F1F5F9;padding:0 6px 0 14px;display:flex;align-items:center;justify-content:space-between"><span style="font-size:15px;font-weight:600">{{ptName}}</span><button onClick="{{clearPt}}" aria-label="Remove patient" style="width:40px;height:40px;border:none;border-radius:50%;background:transparent;color:#64748B;font-size:18px">✕</button></div></sc-if>
+<sc-if value="{{noPt}}" hint-placeholder-val="{{ true }}"><input value="{{ptQ}}" onInput="{{typePt}}" placeholder="Search name or phone" aria-label="Search patient" style="height:48px;border-radius:14px;border:1px solid #E2E8F0;padding:0 14px;font-size:15px;color:#0F172A;outline:none"></sc-if>
+<sc-for list="{{ptMatches}}" as="pm" hint-placeholder-count="0"><button onClick="{{pm.fn}}" style="min-height:48px;border-radius:12px;border:none;background:#F8FAFC;color:#0F172A;padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:600"><span>{{pm.name}}</span><span style="font-size:13px;font-weight:400;color:#64748B">{{pm.phone}}</span></button></sc-for>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600;color:#64748B">When</span><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{whenOpts}}" as="wh" hint-placeholder-count="3"><button onClick="{{wh.fn}}" aria-pressed="{{wh.on}}" style="height:44px;border-radius:22px;border:{{wh.border}};background:{{wh.bg}};color:{{wh.ink}};font-size:14px;font-weight:600">{{wh.t}}</button></sc-for>
+</div>
+<sc-if value="{{newPickOpen}}" hint-placeholder-val="{{ false }}"><div class="hs sh sc" style="display:flex;gap:8px;overflow-x:auto">
+<sc-for list="{{newDays}}" as="nd" hint-placeholder-count="6"><button onClick="{{nd.fn}}" aria-pressed="{{nd.on}}" style="width:56px;height:56px;border-radius:14px;border:{{nd.border}};background:{{nd.bg}};color:{{nd.ink}};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-size:12px;font-weight:600;opacity:.75">{{nd.wd}}</span><span class="m" style="font-size:15px;font-weight:700">{{nd.n}}</span></button></sc-for>
+</div></sc-if>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{timeOpts}}" as="tm" hint-placeholder-count="3"><button onClick="{{tm.fn}}" aria-pressed="{{tm.on}}" style="height:44px;border-radius:12px;border:{{tm.border}};background:{{tm.bg}};color:{{tm.ink}};font-size:14px;font-weight:600">{{tm.t}}</button></sc-for>
+</div></div>
+<button onClick="{{saveNew}}" disabled="{{newDis}}" style="height:52px;flex:none;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">{{newLabel}}</button>
+</div></sc-if>
+</div>
+</div></sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="sc" role="status" style="position:absolute;left:16px;right:16px;{{toastPos}};z-index:40;display:flex;justify-content:center;pointer-events:none"><span style="padding:10px 16px;border-radius:999px;background:#111318;color:#FFFFFF;font-size:14px;line-height:1.35;text-align:center">{{toast}}</span></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"height":{"editor":null},"onBook":{"editor":null},"$preview":{"width":390,"height":768}}'>
+const NOW = 662;
+const DAYS = [['Tue', 9], ['Wed', 10], ['Thu', 11], ['Fri', 12], ['Sat', 13], ['Sun', 14], ['Mon', 15], ['Tue', 16]];
+const IC = {
+  call: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
+  rem: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+  lab: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 14h9',
+  staff: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
+  wa: 'M4 20l1.3-3.9A8 8 0 1 1 8 19zM9 10c0 3 2 5 5 5l1.5-1.5-2-1-1 1c-1 0-2-1-2-2l1-1-1-2z',
+  ok: 'M5 12l5 5L20 7', cal: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8 3v4M16 3v4M3 10h18',
+  clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2', miss: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2M15 3l6 6M21 3l-6 6',
+  no: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M6 6l12 12'
+};
+const WHO = { me: 'Me', ali: 'Dr Ali', sara: 'Dr Sara', ehab: 'Dr Ehab', all: 'Everyone' };
+const PTS = [
+  { id: 'p1', name: 'Ahmed Gamal', phone: '0100 234 5678' }, { id: 'p2', name: 'Mona Adel', phone: '0111 555 0192' },
+  { id: 'p3', name: 'Omar Nabil', phone: '0122 908 4410' }, { id: 'p4', name: 'Karim Adel', phone: '0106 771 2290' },
+  { id: 'p5', name: 'Youssef Ali', phone: '0128 300 4417' }, { id: 'p6', name: 'Hana Mostafa', phone: '0155 120 7781' },
+  { id: 'p7', name: 'Nour Hassan', phone: '0114 620 3381' }, { name: 'Ahmed Samy', phone: '0109 442 7810' },
+  { name: 'Hesham Ragab', phone: '0127 610 3354' }, { name: 'Rania Saad', phone: '0112 873 0046' },
+  { name: 'Salma Fathy', phone: '0100 915 2263' }, { name: 'Laila Kamal', phone: '0155 302 9918' }, { name: 'Dina Fawzy', phone: '0120 448 1175' }
+];
+function hm(t) { const h = Math.floor(t / 60), m = t % 60; return (((h + 11) % 12) + 1) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+function dayName(d) { return d === -1 ? 'Yesterday' : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : DAYS[d][0] + ' ' + DAYS[d][1] + ' Dec'; }
+function nth(n) { return n + (n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
+function abs(it) { return it.day * 1440 + it.t; }
+function pill(on) { return { on, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '1px solid #111318' : '1px solid #E2E8F0' }; }
+function phoneOf(name) { const p = PTS.find(x => x.name === name); return p ? p.phone : '0100 482 1937'; }
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      chip: 'all', toast: '', sheet: null, ticking: null, fresh: null, doneOpen: false, seq: 0,
+      conf: 'idle', confSent: 0,
+      confList: [
+        { name: 'Tarek Mansour', t: 570, dr: 'Dr Ehab' }, { name: 'Sherif Lotfy', t: 660, dr: 'Dr Ali' },
+        { name: 'Ahmed Gamal', t: 720, dr: 'Dr Sara' }, { name: 'Ola Hamed', t: 810, dr: 'Dr Sara' },
+        { name: 'Samir Fouad', t: 960, dr: 'Dr Ali' }, { name: 'Amr Saleh', t: 1080, dr: 'Dr Ehab' }
+      ],
+      nw: null,
+      items: [
+        { id: 'as', kind: 'call', name: 'Ahmed Samy', title: 'Call Ahmed Samy', why: 'Wisdom tooth out on Sunday · any swelling or pain?', day: 0, t: 600, by: 'Dr Sara', who: 'me', tries: 1 },
+        { id: 'kl', kind: 'staff', title: "Remind Dr Sara about Karim's lab case", why: 'Karim Adel · crown UR6 · the lab says it is ready', day: 0, t: 570, by: 'Dr Ali', who: 'me', tries: 0 },
+        { id: 'lb', kind: 'lab', title: "Chase Nile Lab · Ahmed Gamal's crowns", why: 'UR6 + UR7 were due back today at 10:30', day: 0, t: 630, by: 'Dr Sara', who: 'all', tries: 0 },
+        { id: 'hr', kind: 'call', name: 'Hesham Ragab', title: 'Call Hesham Ragab', why: 'Asked for implant prices on WhatsApp · call him back', day: -1, t: 960, by: 'you', who: 'me', tries: 0 },
+        { id: 'hn', kind: 'rem', pid: 'p6', name: 'Hana Mostafa', title: 'Ask Hana Mostafa to bring her old x-rays', why: 'New patient · comes today at 12:00 PM', day: 0, t: 690, by: 'Dr Sara', who: 'me', tries: 0 },
+        { id: 'mo', kind: 'call', pid: 'p2', name: 'Mona Adel', title: 'Call Mona Adel', why: 'Wants the whitening price · call after 12', day: 0, t: 720, by: 'you', who: 'me', tries: 0 },
+        { id: 'rs', kind: 'call', name: 'Rania Saad', title: 'Call Rania Saad', why: 'Owes 800 EGP · promised to pay this week', day: 0, t: 840, by: 'Dr Ali', who: 'me', tries: 0 },
+        { id: 'gl', kind: 'staff', title: 'Order gloves size M', why: 'Only 2 boxes left in the cupboard', day: 0, t: 900, by: 'Dr Ali', who: 'all', tries: 0 },
+        { id: 'lk', kind: 'staff', title: "Sign Laila Kamal's braces consent", why: 'Paper is in the blue folder at the desk', day: 0, t: 960, by: 'you', who: 'ehab', tries: 0 },
+        { id: 'nh', kind: 'call', pid: 'p7', name: 'Nour Hassan', title: 'Call Nour Hassan', why: 'MetLife approved the LR6 root canal · book the visit', day: 1, t: 600, by: 'you', who: 'me', tries: 0 },
+        { id: 'on', kind: 'call', pid: 'p3', name: 'Omar Nabil', title: 'Call Omar Nabil', why: '2 days after the root canal (UL6) · any pain?', day: 2, t: 660, by: 'Dr Ehab', who: 'me', tries: 0 },
+        { id: 'eh', kind: 'staff', title: 'Dr Ehab is off on Sunday', why: 'Move his 2 Sunday bookings to Monday', day: 4, t: 600, by: 'Dr Ehab', who: 'me', tries: 0 },
+        { id: 'df', kind: 'call', name: 'Dina Fawzy', title: 'Call Dina Fawzy', why: 'Filling LL5 · book her a time', day: 0, t: 560, by: 'Dr Ehab', who: 'me', tries: 0, done: true, how: 'Booked · 9:40 AM', doneAt: 580 }
+      ]
+    };
+  }
+  componentWillUnmount() { (this.tm || []).forEach(clearTimeout); clearTimeout(this.tT); }
+  later(fn, ms) { (this.tm = this.tm || []).push(setTimeout(fn, ms)); }
+  say(t) { this.setState({ toast: t }); clearTimeout(this.tT); this.tT = setTimeout(() => this.setState({ toast: '' }), 4000); }
+  item(id) { return this.state.items.find(i => i.id === id); }
+  patch(id, p) { this.setState(s => ({ items: s.items.map(i => i.id === id ? Object.assign({}, i, p) : i) })); }
+  flash(id) { this.setState({ fresh: id }); this.later(() => this.setState(s => s.fresh === id ? { fresh: null } : {}), 700); }
+  finish(id, how) { const it = this.item(id); this.patch(id, { done: true, how, doneAt: NOW, prev: { day: it.day, t: it.t, tries: it.tries } }); }
+  book(o) { if (this.props.onBook) this.props.onBook(o); else this.say('Opens the booking pop-up'); }
+  moveTo(id, day, t, msg) { this.patch(id, { day, t }); this.setState({ sheet: null }); this.flash(id); this.say(msg + ' · ' + dayName(day) + ' ' + hm(t)); }
+  startCall(it) {
+    this.say('Calling ' + phoneOf(it.name) + ' …');
+    this.setState({ sheet: { k: 'call', id: it.id, step: 'ring' } });
+    this.later(() => this.setState(s => s.sheet && s.sheet.id === it.id && s.sheet.step === 'ring' ? { sheet: Object.assign({}, s.sheet, { step: 'out' }) } : {}), 2400);
+  }
+  tickDone(id) { this.setState({ ticking: id }); this.later(() => { this.finish(id, 'Done · ' + hm(NOW)); this.setState({ ticking: null }); this.say('Done · moved to Done today'); }, 750); }
+  renderVals() {
+    const s = this.state, H = this.props.height || 768, sh = s.sheet;
+    const open = s.items.filter(i => !i.done);
+    const fits = (i, c) => c === 'all' || (c === 'calls' && i.kind === 'call') || (c === 'rem' && i.kind !== 'call') || (c === 'mine' && (i.who === 'me' || i.who === 'all'));
+    const chips = [['all', 'All'], ['calls', 'Calls'], ['rem', 'Reminders'], ['mine', 'Mine']].map(([id, label]) => Object.assign(pill(s.chip === id), { label, count: open.filter(i => fits(i, id)).length, pick: () => this.setState({ chip: id }) }));
+    const shown = open.filter(i => fits(i, s.chip)).sort((a, b) => abs(a) - abs(b));
+    const card = it => {
+      const isCall = it.kind === 'call', late = abs(it) < NOW;
+      const lateBy = NOW - abs(it);
+      const due = it.day === 0 ? (late ? hm(it.t) + ' · ' + (lateBy < 60 ? lateBy + ' min late' : Math.floor(lateBy / 60) + ' h late') : hm(it.t)) : dayName(it.day) + ' ' + hm(it.t);
+      const by = it.by === 'you' ? 'Added by you' : 'Added by ' + it.by;
+      const ic = { call: ['#DBEAFE', '#2563EB'], rem: ['#FEF3C7', '#B45309'], lab: ['#F1F5F9', '#334155'], staff: ['#F1F5F9', '#334155'] }[it.kind];
+      return {
+        title: it.title, why: it.why, due, dueInk: late ? '#DC2626' : '#0F172A', meta: by + (it.who !== 'me' ? ' · for ' + WHO[it.who] : ''),
+        icon: IC[it.kind], iconBg: late ? '#FEE2E2' : ic[0], iconInk: late ? '#DC2626' : ic[1],
+        hasTry: it.tries > 0, tryText: nth(it.tries + 1) + ' try',
+        isCall, isRem: !isCall, callLabel: 'Call ' + (it.name || '').split(' ')[0], ticking: s.ticking === it.id,
+        cls: s.fresh === it.id ? 'land' : 'sc',
+        call: () => this.startCall(it), done: () => this.tickDone(it.id), snooze: () => this.setState({ sheet: { k: 'snooze', id: it.id } })
+      };
+    };
+    const G = [
+      ['Overdue', i => abs(i) < NOW, '#DC2626', '#DC2626', '#FEE2E2', '#DC2626'],
+      ['Today', i => i.day === 0 && abs(i) >= NOW, '#111318', '#0F172A', '#111318', '#FFFFFF'],
+      ['Upcoming', i => i.day > 0, '#94A3B8', '#0F172A', '#E2E8F0', '#334155']
+    ];
+    const groups = G.map(([title, f, dot, ink, badgeBg, badgeInk]) => { const l = shown.filter(f); return { title, dot, ink, badgeBg, badgeInk, count: l.length, cards: l.map(card) }; }).filter(g => g.count);
+    const dn = s.items.filter(i => i.done).sort((a, b) => b.doneAt - a.doneAt);
+    const doneList = dn.map(i => ({ title: i.title, how: i.how, undo: () => { this.patch(i.id, Object.assign({ done: false, how: '' }, i.prev || {})); this.flash(i.id); this.say('Back on the list'); } }));
+    const overdue = open.filter(i => abs(i) < NOW).length, today = open.filter(i => i.day === 0 && abs(i) >= NOW).length;
+    const cl = s.confList, n = cl.length;
+    const confShow = s.chip !== 'calls';
+    const v = {
+      H, chips, groups, sub: 'Tuesday 9 Dec · ' + overdue + ' overdue · ' + today + ' later today',
+      isEmpty: groups.length === 0, toast: s.toast, toastPos: sh ? 'top:16px' : 'bottom:84px', hasToast: !!s.toast,
+      hasDone: dn.length > 0, doneOpen: s.doneOpen, doneLabel: 'Done today · ' + dn.length, doneTurn: s.doneOpen ? 'rotate(180deg)' : 'none', doneList,
+      toggleDone: () => this.setState({ doneOpen: !s.doneOpen }),
+      hasConf: confShow, confIdle: s.conf === 'idle',
+      confTitle: s.conf === 'done' ? 'Tomorrow · all ' + n + ' reminded' : 'Tomorrow · ' + n + ' bookings not confirmed',
+      confSub: s.conf === 'done' ? 'WhatsApp reminders sent at ' + hm(NOW) + '. Replies show up in Chats.' : cl.map(c => c.name.split(' ')[0] + ' ' + hm(c.t).replace(':00', '').replace(' ', '')).join(' · '),
+      confIcon: s.conf === 'done' ? IC.ok : IC.wa, confIconBg: s.conf === 'done' ? '#DCFCE7' : '#F1F5F9', confIconInk: s.conf === 'done' ? '#16A34A' : '#334155',
+      confBtn: 'Send reminders to all ' + n,
+      openConf: () => this.setState({ sheet: { k: 'conf' } }),
+      openNew: () => this.setState({ sheet: { k: 'new' }, nw: { text: '', type: 'rem', who: 'me', pt: null, q: '', when: 'today', day: 0, ti: 1 } }),
+      closeSheet: () => { if (s.conf === 'sending') return; this.setState({ sheet: null }); },
+      hasSheet: !!sh, sheetMax: H - 40,
+      sRing: !!sh && sh.k === 'call' && sh.step === 'ring', sOut: !!sh && sh.k === 'call' && sh.step === 'out',
+      sTimes: !!sh && sh.k === 'call' && sh.step === 'later', sReason: !!sh && sh.k === 'call' && sh.step === 'reason',
+      sConf: !!sh && sh.k === 'conf', sSnooze: !!sh && sh.k === 'snooze', sNew: !!sh && sh.k === 'new',
+      shTitle: '', shSub: '', hasShSub: false, ringPhone: '', endCall: () => {}, outcomes: [], timeRows: [], pickOpen: false, pickDays: [],
+      reasons: [], otherReason: '', typeReason: () => {}, saveReason: () => {}, reasonDis: true,
+      confRows: [], sendAll: () => {}, sendDis: false, sendLabel: '', snoozes: [],
+      nText: '', typeText: () => {}, types: [], whoOpts: [], hasPt: false, noPt: true, ptName: '', clearPt: () => {}, ptQ: '', typePt: () => {}, ptMatches: [],
+      whenOpts: [], newPickOpen: false, newDays: [], timeOpts: [], saveNew: () => {}, newDis: true, newLabel: 'Save'
+    };
+    if (sh && (sh.k === 'call' || sh.k === 'snooze')) {
+      const it = this.item(sh.id), first = (it.name || '').split(' ')[0];
+      const setStep = (step, extra) => this.setState({ sheet: Object.assign({}, sh, { step }, extra || {}) });
+      if (sh.k === 'call') {
+        Object.assign(v, {
+          shTitle: sh.step === 'ring' ? 'Calling ' + it.name : sh.step === 'out' ? 'How did the call go?' : sh.step === 'later' ? 'When should we call again?' : 'Why not interested?',
+          hasShSub: sh.step !== 'ring', shSub: it.name + ' · ' + it.why, ringPhone: phoneOf(it.name), endCall: () => setStep('out'),
+          outcomes: [
+            { t: 'Booked', sub: 'Open the booking', icon: IC.cal, bg: '#DCFCE7', ink: '#166534', fn: () => { this.setState({ sheet: null }); this.finish(it.id, 'Booked · ' + hm(NOW)); this.book({ mode: 'new', pid: it.pid, name: it.name, reason: it.why.split(' · ')[0] }); } },
+            { t: 'Call later', sub: 'Pick a time', icon: IC.clock, bg: '#DBEAFE', ink: '#1E40AF', fn: () => setStep('later', { pick: false }) },
+            { t: 'No answer', sub: 'Try again in 2 hours', icon: IC.miss, bg: '#FEF3C7', ink: '#92400E', fn: () => { this.patch(it.id, { tries: it.tries + 1, day: 0, t: NOW + 120 }); this.setState({ sheet: null }); this.flash(it.id); this.say('No answer · try again at ' + hm(NOW + 120)); } },
+            { t: 'Not interested', sub: 'Add a short reason', icon: IC.no, bg: '#F1F5F9', ink: '#334155', fn: () => setStep('reason', { reason: '', other: '' }) }
+          ]
+        });
+        if (sh.step === 'later') {
+          v.timeRows = [
+            { t: 'In 1 hour', sub: hm(NOW + 60), fn: () => this.moveTo(it.id, 0, NOW + 60, 'Call ' + first + ' again') },
+            { t: 'Tomorrow', sub: 'Wed 10 Dec · 10:00 AM', fn: () => this.moveTo(it.id, 1, 600, 'Call ' + first + ' again') },
+            { t: 'Pick a day', sub: sh.pick ? '' : 'Choose', fn: () => setStep('later', { pick: !sh.pick }) }
+          ].map((r, i) => Object.assign({ on: i === 2 && !!sh.pick, bg: i === 2 && sh.pick ? '#F1F5F9' : '#FFFFFF', border: '1px solid #E2E8F0' }, r));
+          v.pickOpen = !!sh.pick;
+          v.pickDays = [2, 3, 4, 5, 6, 7].map(d => ({ wd: DAYS[d][0], n: DAYS[d][1] + ' Dec', fn: () => this.moveTo(it.id, d, 600, 'Call ' + first + ' again') }));
+        }
+        if (sh.step === 'reason') {
+          v.reasons = ['Feels fine now', 'Too expensive', 'Went to another clinic', 'Busy · will call us'].map(t => Object.assign(pill(sh.reason === t), { t, fn: () => setStep('reason', { reason: sh.reason === t ? '' : t }) }));
+          v.otherReason = sh.other || '';
+          v.typeReason = e => setStep('reason', { other: e.target.value });
+          const why = (sh.other || '').trim() || sh.reason;
+          v.reasonDis = !why;
+          v.saveReason = () => { if (!why) return; this.setState({ sheet: null }); this.finish(it.id, 'Not interested · ' + why); this.say(first + ' marked not interested'); };
+        }
+      } else {
+        Object.assign(v, { shTitle: 'Snooze until…', hasShSub: true, shSub: it.title,
+          snoozes: [
+            { t: 'In 1 hour', sub: hm(NOW + 60), fn: () => this.moveTo(it.id, 0, NOW + 60, 'Snoozed') },
+            { t: 'This evening', sub: '6:00 PM', fn: () => this.moveTo(it.id, 0, 1080, 'Snoozed') },
+            { t: 'Tomorrow morning', sub: 'Wed 10 Dec · 10:00 AM', fn: () => this.moveTo(it.id, 1, 600, 'Snoozed') }
+          ] });
+      }
+    }
+    if (sh && sh.k === 'conf') {
+      const sending = s.conf === 'sending', done = s.conf === 'done';
+      Object.assign(v, {
+        shTitle: done ? 'All ' + n + ' reminders sent' : 'Send ' + n + ' WhatsApp reminders?', hasShSub: true,
+        shSub: done ? 'Confirmed bookings will turn green in the Calendar.' : 'Each patient gets their time and dentist, with Confirm and Change buttons.',
+        confRows: cl.map((c, i) => { const sent = i < s.confSent, now = sending && i === s.confSent; return { name: c.name, time: hm(c.t), dr: c.dr, st: sent ? 'Sent ✓' : now ? 'Sending…' : 'Not sent', stBg: sent ? '#DCFCE7' : now ? '#DBEAFE' : '#F1F5F9', stInk: sent ? '#166534' : now ? '#1E40AF' : '#64748B', cls: sent ? 'flip' : '' }; }),
+        sendDis: sending, sendLabel: done ? 'Close' : sending ? 'Sending ' + Math.min(s.confSent + 1, n) + ' of ' + n + '…' : 'Send ' + n + ' reminders',
+        sendAll: () => {
+          if (done) return this.setState({ sheet: null });
+          if (sending) return;
+          this.setState({ conf: 'sending', confSent: 0 });
+          cl.forEach((c, i) => this.later(() => this.setState({ confSent: i + 1 }), 450 * (i + 1)));
+          this.later(() => { this.setState({ conf: 'done' }); this.say(n + ' reminders sent on WhatsApp'); }, 450 * n + 200);
+        }
+      });
+    }
+    if (sh && sh.k === 'new' && s.nw) {
+      const w = s.nw, set = p => this.setState({ nw: Object.assign({}, w, p) });
+      const q = w.q.trim().toLowerCase().replace(/\s/g, '');
+      const tOpts = w.when === 'today' ? [['In 1 hour', NOW + 60], ['2 PM', 840], ['6 PM', 1080]] : [['10 AM', 600], ['2 PM', 840], ['6 PM', 1080]];
+      const t = tOpts[w.ti][1];
+      const ok = !!(w.text.trim() || (w.type === 'call' && w.pt));
+      Object.assign(v, {
+        shTitle: 'New reminder', hasShSub: false,
+        nText: w.text, typeText: e => set({ text: e.target.value }),
+        types: [['call', 'Call'], ['rem', 'Reminder']].map(([id, tt]) => Object.assign(pill(w.type === id), { t: tt, fn: () => set({ type: id }) })),
+        whoOpts: Object.keys(WHO).map(id => Object.assign(pill(w.who === id), { t: WHO[id], fn: () => set({ who: id }) })),
+        hasPt: !!w.pt, noPt: !w.pt, ptName: w.pt ? w.pt.name : '', clearPt: () => set({ pt: null, q: '' }), ptQ: w.q, typePt: e => set({ q: e.target.value }),
+        ptMatches: w.pt || !q ? [] : PTS.filter(p => p.name.toLowerCase().replace(/\s/g, '').includes(q) || p.phone.replace(/\s/g, '').includes(q)).slice(0, 3).map(p => ({ name: p.name, phone: p.phone, fn: () => set({ pt: p, q: '' }) })),
+        whenOpts: [['today', 'Today', 0], ['tomorrow', 'Tomorrow', 1], ['pick', 'Pick a day', 2]].map(([id, tt, d]) => Object.assign(pill(w.when === id), { t: tt, fn: () => set({ when: id, day: id === 'pick' ? Math.max(2, w.day) : d }) })),
+        newPickOpen: w.when === 'pick',
+        newDays: [2, 3, 4, 5, 6, 7].map(d => Object.assign(pill(w.day === d), { wd: DAYS[d][0], n: DAYS[d][1], fn: () => set({ day: d }) })),
+        timeOpts: tOpts.map(([tt], i) => Object.assign(pill(w.ti === i), { t: tt, fn: () => set({ ti: i }) })),
+        newDis: !ok, newLabel: 'Save · ' + dayName(w.day) + ' ' + hm(t),
+        saveNew: () => {
+          if (!ok) return;
+          const id = 'n' + (s.seq + 1), name = w.pt ? w.pt.name : '';
+          const title = w.type === 'call' ? (name ? 'Call ' + name : w.text.trim()) : w.text.trim();
+          const why = w.type === 'call' && name ? (w.text.trim() || 'Follow-up call') : (name ? 'Patient: ' + name : 'Note from you');
+          const it = { id, kind: w.type, pid: w.pt && w.pt.id, name, title, why, day: w.day, t, by: 'you', who: w.who, tries: 0 };
+          this.setState({ items: s.items.concat([it]), sheet: null, nw: null, seq: s.seq + 1, chip: 'all' });
+          this.flash(id);
+          this.say('Saved · for ' + (w.who === 'me' ? 'you' : WHO[w.who]) + ' · ' + dayName(w.day) + ' ' + hm(t));
+        }
+      });
+    }
+    return v;
+  }
+}
+</script>
+</body>
+</html>
