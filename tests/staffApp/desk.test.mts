@@ -14,6 +14,7 @@ import * as visit from "../../apps/staff/src/logic/desk/visit";
 import * as pats from "../../apps/staff/src/logic/desk/patients";
 import * as cash from "../../apps/staff/src/logic/desk/money";
 import * as chats from "../../apps/staff/src/logic/desk/chats";
+import * as rec from "../../apps/staff/src/logic/desk/recalls";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
 
 // --- who may open it ---------------------------------------------------------------------------
@@ -587,6 +588,48 @@ assert.equal(empty.seats.length, 0);
   assert.equal(chats.fillReady("Good morning {name}, welcome", "Mona Adel"), "Good morning Mona, welcome");
   assert.equal(chats.fillReady("Hi {name}!", ""), "Hi !");
   assert.deepEqual(chats.replyBody("c-one", list[0], { text: "Hi" }), { clinicId: "c-one", phone: "+201002457781", patientId: "", patientName: "Mona Adel", text: "Hi" });
+}
+
+// --- part 8: Recalls ----------------------------------------------------------------------------------
+{
+  const got = rec.readRecalls({
+    months: 6,
+    includesMoney: false,
+    groups: {
+      checkup: [{ patientId: "p1", name: "Mona Adel", phone: "+201002457781", group: "checkup", whatsappOptOut: false, detail: { lastVisitDate: "2026-05-01", daysOverdue: 47 }, answer: { outcome: "no_answer", tries: 2, atMs: 1, byName: "Hoda" } }],
+      plan: [{ patientId: "p2", name: "Karim", phone: "", group: "plan", detail: { planTitle: "Crowns", planTotal: 9000 } }, { name: "no id" }],
+      missed: [],
+    },
+  });
+  assert.deepEqual(Object.keys(got.groups), ["checkup", "plan", "missed"]);
+  assert.equal(got.groups.plan?.length, 1);
+  assert.equal(got.includesMoney, false);
+  const mona = got.groups.checkup![0];
+  assert.equal(rec.detailLine(mona, "2026-12-18", "en", false), "Last visit 1 May · 47 days overdue");
+  assert.equal(rec.detailLine(mona, "2026-12-18", "ar", false), "آخر زيارة 1 مايو · متأخر 47 يوم");
+  assert.equal(rec.answerLine(mona, "en"), "No answer ×2 · Hoda");
+  const karim = got.groups.plan![0];
+  assert.equal(rec.detailLine(karim, "2026-12-18", "en", false), "Crowns");
+  assert.equal(rec.detailLine(karim, "2026-12-18", "en", true), "Crowns · 9,000 EGP");
+  const missed: rec.RecallCard = { patientId: "p3", name: "S", phone: "", whatsappOptOut: false, group: "missed", detail: { missedDate: "2025-12-01", missedStatus: "Cancelled" } };
+  assert.equal(rec.detailLine(missed, "2026-12-18", "en", false), "Cancelled the visit on 1 Dec 2025");
+  const owes: rec.RecallCard = { ...missed, group: "owes", detail: { balance: 1250.4 } };
+  assert.equal(rec.detailLine(owes, "2026-12-18", "en", true), "Owes 1,250 EGP");
+  assert.equal(rec.readRecalls(null).months, 6);
+
+  const NOW = Date.parse("2026-12-18T08:00:00Z");
+  assert.equal(rec.laterUntil("hour", "2026-12-18", NOW), NOW + 3600_000);
+  // 10 AM Cairo (UTC+2 in December) the next day and a week on.
+  assert.equal(new Date(rec.laterUntil("tomorrow", "2026-12-18", NOW)).toISOString(), "2026-12-19T08:00:00.000Z");
+  assert.equal(new Date(rec.laterUntil("week", "2026-12-18", NOW)).toISOString(), "2026-12-25T08:00:00.000Z");
+
+  assert.deepEqual(rec.outcomeBody("c1", mona, "no_answer"), { clinicId: "c1", patientId: "p1", group: "checkup", outcome: "no_answer" });
+  assert.deepEqual(rec.outcomeBody("c1", mona, "call_later", { laterUntilMs: 5 }), { clinicId: "c1", patientId: "p1", group: "checkup", outcome: "call_later", laterUntilMs: 5 });
+  assert.deepEqual(rec.outcomeBody("c1", mona, "not_interested", { reason: "  Too expensive " }), { clinicId: "c1", patientId: "p1", group: "checkup", outcome: "not_interested", reason: "Too expensive" });
+  assert.deepEqual(rec.outcomeBody("c1", mona, "not_interested", { reason: " " }), { clinicId: "c1", patientId: "p1", group: "checkup", outcome: "not_interested" });
+  assert.deepEqual(rec.undoBody("c1", mona), { clinicId: "c1", patientId: "p1", group: "checkup", undo: true });
+  assert.match(rec.recallText(mona, "Alpha Dental", "en"), /^Hello Mona, this is Alpha Dental\. Your regular check-up is due/);
+  assert.match(rec.recallText(karim, "", "ar"), /^أهلاً Karim، معاك العيادة/);
 }
 
 console.log("desk app: ok");

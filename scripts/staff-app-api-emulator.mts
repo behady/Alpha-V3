@@ -38,6 +38,8 @@ const routes: Record<string, Handler> = {
   "/api/finance/day-close": (await import("../src/app/api/finance/day-close/route")).POST,
   "GET /api/finance/dues-followup": (await import("../src/app/api/finance/dues-followup/route")).GET,
   "/api/patients/create": (await import("../src/app/api/patients/create/route")).POST,
+  "GET /api/recalls": (await import("../src/app/api/recalls/route")).GET,
+  "/api/recalls/outcome": (await import("../src/app/api/recalls/outcome/route")).POST,
   "/api/call-reminders": (await import("../src/app/api/call-reminders/route")).POST,
   "/api/attendance/punch": (await import("../src/app/api/attendance/punch/route")).POST,
   "/api/patients/notebook": notebook.POST,
