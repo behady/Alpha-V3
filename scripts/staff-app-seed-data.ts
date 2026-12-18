@@ -112,6 +112,9 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       appt("c-one", "f1", "s-ali", "Dr Ali Samir", dayFrom(today, 7), "01:30 PM", "Scheduled", "Mona Adel", "Crown prep · UR6", { patientId: "pt-p1" }),
       // Seen three days ago and not booked again: the Patients tab's "Recently seen".
       appt("c-one", "r1", "s-ali", "Dr Ali Samir", dayFrom(today, -3), "02:00 PM", "Completed", "Hala Mostafa", "Composite filling · LL6"),
+      // The Recalls page (desk part 8): seen eight months ago and never since; missed three weeks ago, not rebooked.
+      appt("c-one", "rc1", "s-ali", "Dr Ali Samir", dayFrom(today, -250), "11:00 AM", "Completed", "Mona Sherif", "Scaling and polish", { patientId: "pt-x3" }),
+      appt("c-one", "rc2", "s-ali", "Dr Ali Samir", dayFrom(today, -20), "04:00 PM", "No Show", "Mohamed Abdel Rahman", "Consultation", { patientId: "pt-x2" }),
 
       // --- Smile Care Clinic: every awkward state of a real day, nine bookings for Dr Ali ---
       appt("c-two", "a1", "s-ali2", "Dr Ali Samir", today, "01:00 PM", "In Chair", "Laila Mansour", "Root canal · LR6", {
