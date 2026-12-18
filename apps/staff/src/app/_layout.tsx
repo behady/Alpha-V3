@@ -15,6 +15,7 @@ import { PickClinic } from "~/screens/PickClinic";
 import { SignIn } from "~/screens/SignIn";
 import { colors } from "~/theme";
 import { MotionGate } from "~/ui/Motion";
+import { NudgeCard } from "~/ui/NudgeCard";
 import { PushHost } from "~/ui/PushHost";
 import { ToastHost } from "~/ui/Toast";
 
@@ -40,6 +41,7 @@ function Door() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>
       {screen}
+      {session.phase === "in" ? <NudgeCard /> : null}
       <PushHost />
       <ToastHost />
     </View>

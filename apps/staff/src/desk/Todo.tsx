@@ -22,9 +22,11 @@ import { useClock } from "~/data/useClock";
 import { useDay } from "~/data/useDay";
 import { useClinicSchedule, useDeskTeam } from "~/data/useDeskCalendar";
 import { useOpenNotes } from "~/data/useMyNotes";
+import { remindDentist, useNudgeStatus } from "~/data/useNudge";
 import { useStaffRow } from "~/data/useStaffRow";
 import { saveErrorText } from "~/logic/api";
 import { answerBody, answerLabel, answerToast, CALL_ANSWERS, dialable, mainLabel, statusBody, statusToast, type CallAnswer } from "~/logic/desk/actions";
+import { nudgeButton } from "~/logic/desk/nudge";
 import { time12 } from "~/logic/format";
 import { dueNotes } from "~/logic/notes";
 import { columnsFor } from "~/logic/desk/calendar";
@@ -200,6 +202,40 @@ function TaskRow({ k, lang, act }: { k: TaskItem; lang: "en" | "ar"; act: TaskAc
   );
 }
 
+/** "Remind Dr Ali": rings the dentist's phone, then shows their answer. */
+function RemindButton({ card, lang }: { card: NowCard; lang: "en" | "ar" }) {
+  const { session } = useSession();
+  const clinicId = session.phase === "in" ? session.clinicId : "";
+  const [sentId, setSentId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const status = useNudgeStatus(clinicId, sentId);
+  const state = sentId ? status.state || "pending" : "";
+  const send = async () => {
+    if (busy || sentId || session.phase !== "in") return;
+    setBusy(true);
+    const id = await remindDentist(
+      clinicId,
+      { appointmentId: String(card.row.id || ""), dentistId: card.dentistId, dentistName: card.dentist, patientName: card.patient, waitedMin: card.minutes },
+      { uid: session.uid, name: session.me?.name ?? "" },
+    );
+    setBusy(false);
+    if (id) setSentId(id);
+    else say(lang === "ar" ? "الدكتور ملوش حساب على التطبيق، أو مفيش نت." : "The dentist has no app account, or there is no signal.");
+  };
+  return (
+    <Press
+      disabled={busy || !!sentId}
+      onPress={send}
+      accessibilityLabel={nudgeButton(card.dentist, state, status.reply, lang)}
+      style={{ marginTop: 8, alignSelf: "flex-start", minHeight: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: state === "seen" ? "#DCFCE7" : sentId ? "#FFFFFF" : "#111318", justifyContent: "center", opacity: busy ? 0.6 : 1 }}
+    >
+      <Txt size={13} weight="600" color={state === "seen" ? "#166534" : sentId ? "#475569" : "#FFFFFF"}>
+        {busy ? "…" : nudgeButton(card.dentist, state, status.reply, lang)}
+      </Txt>
+    </Press>
+  );
+}
+
 function NowStrip({ cards, lang }: { cards: NowCard[]; lang: "en" | "ar" }) {
   const ar = lang === "ar";
   return (
@@ -230,6 +266,7 @@ function NowStrip({ cards, lang }: { cards: NowCard[]; lang: "en" | "ar" }) {
               <Txt size={13} lh={1.35} color="#475569">
                 {c.sub}
               </Txt>
+              {c.dentistId ? <RemindButton card={c} lang={lang} /> : null}
             </View>
           </View>
         ))}

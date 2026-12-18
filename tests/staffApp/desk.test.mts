@@ -20,6 +20,7 @@ import * as alerts from "../../apps/staff/src/logic/desk/alerts";
 import * as agreed from "../../apps/staff/src/logic/desk/agreed";
 import * as ins from "../../apps/staff/src/logic/desk/insurance";
 import * as ptabs from "../../apps/staff/src/logic/desk/patientTabs";
+import * as nudge from "../../apps/staff/src/logic/desk/nudge";
 import { parsePayers } from "../../src/lib/payers";
 import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
 import { toLabCase } from "../../src/lib/labCases";
@@ -923,6 +924,18 @@ assert.equal(empty.seats.length, 0);
   const paid = ptabs.claimCards([withRows], payers, "en", [{ ...ledger[0], paid: 300 }, ledger[1]])[0];
   assert.deepEqual([paid.openShare, paid.canCollect], [0, false], "paid at the counter: nothing to take");
   assert.equal(ptabs.claimCards([doc("ap", "axa", "approved")], payers, "en", [])[0].canCollect, false, "not done yet");
+}
+
+// --- Remind the dentist -------------------------------------------------------------------------------
+{
+  assert.equal(nudge.nudgeButton("Dr Ali", "", "", "en"), "Remind Dr Ali");
+  assert.equal(nudge.nudgeButton("Dr Ali", "pending", "", "en"), "Sent to Dr Ali · waiting");
+  assert.equal(nudge.nudgeButton("Dr Ali", "seen", "five", "en"), "Dr Ali: 5 more minutes ✓");
+  assert.equal(nudge.nudgeButton("Dr Ali", "seen", "", "ar"), "Dr Ali شاف ✓");
+  assert.equal(nudge.nudgeTitle("Mona", 25, "en"), "Mona has waited 25 min");
+  assert.equal(nudge.dentistUid({ uid: "u1" }, new Map([["s1", "u2"]]), "s1"), "u1", "the staff row's own account first");
+  assert.equal(nudge.dentistUid({}, new Map([["s1", "u2"]]), "s1"), "u2");
+  assert.equal(nudge.dentistUid(null, new Map(), "s1"), "", "no account: nothing to ring");
 }
 
 console.log("desk app: ok");

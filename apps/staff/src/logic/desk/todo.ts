@@ -48,7 +48,17 @@ export type TaskItem = {
 };
 
 export type Seat = { id: string; name: string; minutes: number; restless: boolean; scene: Scene; row: Row };
-export type NowCard = { id: string; title: string; sub: string; row: Row };
+export type NowCard = {
+  id: string;
+  title: string;
+  sub: string;
+  row: Row;
+  /** For "Remind the dentist": the visit's dentist (staff id + name), the patient and the wait. */
+  dentistId: string;
+  dentist: string;
+  patient: string;
+  minutes: number;
+};
 
 export type TodoView = {
   done: number;
@@ -223,6 +233,10 @@ export function todoView(appointments: Row[], notes: CallReminder[], now: Date, 
       title: `${b.name} · ${ar(lang) ? "منتظر" : "waiting"} ${minutesWord(m, lang)}`,
       sub: [b.dentist, b.what].filter(Boolean).join(" · "),
       row: b.row,
+      dentistId: typeof b.row.doctorId === "string" ? b.row.doctorId.trim() : "",
+      dentist: b.dentist,
+      patient: b.name,
+      minutes: m,
     }));
 
   const counted = items.filter((b) => b.stage !== "noShow");

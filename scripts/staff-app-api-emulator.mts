@@ -50,6 +50,7 @@ const routes: Record<string, Handler> = {
   "/api/notifications/raise": (await import("../src/app/api/notifications/raise/route")).POST,
   "/api/ortho": (await import("../src/app/api/ortho/route")).POST,
   "PATCH /api/insurance/claims": (await import("../src/app/api/insurance/claims/route")).PATCH,
+  "/api/push/nudge": (await import("../src/app/api/push/nudge/route")).POST,
   // Stand-ins, NOT the real routes: the real ones call an AI model and WhatsApp, which a local check
   // must never do. They answer in the real routes' shapes so the phone's own side can be checked.
   "/api/ai/treatment-plan": standIn(() => ({
