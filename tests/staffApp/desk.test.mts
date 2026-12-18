@@ -15,6 +15,8 @@ import * as pats from "../../apps/staff/src/logic/desk/patients";
 import * as cash from "../../apps/staff/src/logic/desk/money";
 import * as chats from "../../apps/staff/src/logic/desk/chats";
 import * as rec from "../../apps/staff/src/logic/desk/recalls";
+import * as deskLab from "../../apps/staff/src/logic/desk/lab";
+import { toLabCase } from "../../src/lib/labCases";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
 
 // --- who may open it ---------------------------------------------------------------------------
@@ -630,6 +632,49 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(rec.undoBody("c1", mona), { clinicId: "c1", patientId: "p1", group: "checkup", undo: true });
   assert.match(rec.recallText(mona, "Alpha Dental", "en"), /^Hello Mona, this is Alpha Dental\. Your regular check-up is due/);
   assert.match(rec.recallText(karim, "", "ar"), /^أهلاً Karim، معاك العيادة/);
+}
+
+// --- part 9: Lab ----------------------------------------------------------------------------------------
+{
+  const today = "2026-12-18";
+  const base = { code: "MAD-0001", codeNumber: 1, patientId: "pt-1", patientName: "Mona Adel", doctorName: "Dr Ali", workType: "zirconia", teeth: [26], agreedPrice: 0, needsTryIn: false, labId: "", labName: "", status: "at_lab" };
+  const cases = [
+    toLabCase("c1", { ...base, status: "requested" }),
+    toLabCase("c2", { ...base, code: "MAD-0002", codeNumber: 2, status: "at_lab", labId: "lab-1", labName: "Smile Lab", dueDate: "2026-12-25" }),
+    toLabCase("c3", { ...base, code: "MAD-0003", codeNumber: 3, status: "at_lab", labId: "lab-1", labName: "Smile Lab", dueDate: "2026-12-15" }),
+    toLabCase("c4", { ...base, code: "MAD-0004", codeNumber: 4, status: "back", labName: "Smile Lab" }),
+    toLabCase("c5", { ...base, code: "MAD-0005", codeNumber: 5, status: "fitted" }),
+    toLabCase("c6", { ...base, code: "MAD-0006", codeNumber: 6, status: "returned_to_lab", dueDate: "2026-12-18", needsTryIn: true }),
+  ];
+  const ctx = { numbering: "fdi" as const, lang: "en" as const, today };
+  const n = deskLab.labCounts(cases, today);
+  assert.deepEqual(n, { send: 1, at: 3, back: 1, late: 1 });
+  assert.equal(deskLab.headLine(n, "en"), "1 late at the lab");
+  assert.equal(deskLab.headLine({ send: 0, at: 0, back: 2, late: 0 }, "en"), "2 back · call the patient");
+  const at = deskLab.deskCases(cases, "at", ctx);
+  assert.deepEqual(at.map((r) => r.id), ["c3", "c6", "c2"]);
+  assert.equal(at[0].late, true);
+  assert.match(at[0].when, /^Late · was due/);
+  assert.equal(at[1].when, "Due back today");
+  assert.equal(at[1].tryIn, true);
+  assert.match(at[2].when, /^Due back/);
+  assert.match(at[2].sub, /Smile Lab · Dr Ali · MAD-0002$/);
+  assert.equal(deskLab.deskCases(cases, "send", ctx)[0].when, "Dentist's order");
+  assert.equal(deskLab.deskCases(cases, "back", ctx)[0].when, "Ready to fit");
+
+  const labs = [{ id: "lab-1", name: "Smile Lab", phone: "0100", turnaroundDays: 5, prices: { zirconia: 1800 } }, { id: "lab-2", name: "Cairo Lab", whatsapp: "0111" }];
+  assert.equal(deskLab.defaultDue(labs[0], today), "2026-12-23");
+  assert.equal(deskLab.defaultDue(null, today), "2026-12-25");
+  const [update, advance] = deskLab.sendBodies("c-one", cases[0], labs[0], "2026-12-23", today);
+  assert.deepEqual(update, { clinicId: "c-one", action: "update", caseId: "c1", patch: { labId: "lab-1", labName: "Smile Lab", dueDate: "2026-12-23", agreedPrice: 1800 } });
+  assert.deepEqual(advance, { clinicId: "c-one", action: "advance", caseId: "c1", next: "at_lab", date: today });
+  // No agreed price with that lab: no price is sent.
+  assert.equal("agreedPrice" in (deskLab.sendBodies("c-one", cases[0], labs[1], "2026-12-23", today)[0].patch as object), false);
+  assert.deepEqual(deskLab.advanceBody("c-one", "c4", "fitted", today), { clinicId: "c-one", action: "advance", caseId: "c4", next: "fitted", date: today });
+  assert.equal(deskLab.advanceToast("back", "Mona", "en"), "Back at the clinic · call Mona");
+  assert.equal(deskLab.labNumber(labs, { labId: "lab-1", labName: "" }), "0100");
+  assert.equal(deskLab.labNumber(labs, { labId: "", labName: "Cairo Lab" }), "0111");
+  assert.equal(deskLab.labNumber(labs, { labId: "x", labName: "y" }), "");
 }
 
 console.log("desk app: ok");

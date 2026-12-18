@@ -3,8 +3,9 @@
  * clinic's rules, as on the website; without it the lists stay empty and the lab pieces hide.
  * Every write goes through the website's `POST /api/lab/cases` (see the screens).
  */
+import { LABS_SETTINGS_DOC, parseDentalLabs, type DentalLab } from "@/lib/dentalLabs";
 import { toLabCase, type LabCase } from "@/lib/labCases";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, onSnapshot, query, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
 
 import type { TeamRow } from "~/logic/notes";
@@ -76,3 +77,23 @@ export function useTeam(on: boolean): TeamRow[] {
   }, [key]);
   return state && state.key === key ? state.team : NO_TEAM;
 }
+
+/** The clinic's labs (`settings/labs`), for the desk's "Send to the lab". Read once a clinic. */
+export function useClinicLabs(): DentalLab[] {
+  const { session } = useSession();
+  const clinicId = session.phase === "in" ? session.clinicId : "";
+  const [state, setState] = useState<{ key: string; labs: DentalLab[] } | null>(null);
+  useEffect(() => {
+    if (!clinicId) return;
+    let alive = true;
+    getDoc(doc(db, "clinics", clinicId, "settings", LABS_SETTINGS_DOC))
+      .then((snap) => alive && setState({ key: clinicId, labs: parseDentalLabs(snap.data()) }))
+      .catch(() => alive && setState({ key: clinicId, labs: [] }));
+    return () => {
+      alive = false;
+    };
+  }, [clinicId]);
+  return state && state.key === clinicId ? state.labs : NO_LABS;
+}
+
+const NO_LABS: DentalLab[] = [];
