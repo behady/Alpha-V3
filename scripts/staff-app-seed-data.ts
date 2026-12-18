@@ -287,6 +287,10 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
     money("lg-pay2", "payment", d14, "Card payment", 1000, { method: "Card" }),
     money("lg-pay3", "payment", dayFrom(today, -20), "GASCO payment", 500, { payerId: "gasco", payerName: "GASCO", method: "Insurance" }),
 
+    // WhatsApp chats, as the bot's webhook files them (desk part 7). Line times are mixed on
+    // purpose — a plain ms number on some, a Timestamp on others — as the real threads are.
+    ...chatSeed(now),
+
     // --- Smile Care Clinic: names only; the clinic counts teeth the Palmer way ---
     ...p(
       [
@@ -328,5 +332,36 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
     // The second clinic: a short price list, so a dentist who may not see money can still write a note there.
     two("services/sv2-rct", { name: "Root canal", nameAr: "حشو عصب", price: 2600, pricingMode: "per_tooth" }),
     two("services/sv2-fill", { name: "Composite filling", nameAr: "حشو كومبوزيت", price: 950, pricingMode: "per_tooth" }),
+  ];
+}
+
+function chatSeed(now: number): Seed["file"] {
+  const one = (path: string, doc: Row) => ({ clinicId: "c-one", path, doc });
+  const ago = (m: number) => now - m * min;
+  const line = (chat: string, id: string, direction: "in" | "out", author: string, text: string, ms: number, more: Row = {}) =>
+    one(`whatsapp_conversations/${chat}/messages/${id}`, { direction, author, text, at: id.endsWith("t") ? at(ms) : ms, ...more });
+  return [
+    // Mona asked for a person: the bot handed her over; two lines unread.
+    one("whatsapp_conversations/201002457781", { phone: "+201002457781", patientId: "pt-p1", patientName: "Mona Adel", channel: "meta", lastText: "Can someone call me please?", lastAt: ago(4), lastDirection: "in", lastAuthor: "patient", lastInboundAt: ago(4), unreadCount: 2, needsHuman: true, handoffReason: "asked_for_human", handoffAtMs: ago(4) }),
+    line("201002457781", "m1", "in", "patient", "Hello, can I move my appointment to Sunday?", ago(30)),
+    line("201002457781", "m2t", "out", "bot", "Sure. Sunday has 11:00 AM and 4:30 PM free. Which one suits you?", ago(29), { status: "read" }),
+    line("201002457781", "m3", "in", "patient", "Neither works for me.", ago(6)),
+    line("201002457781", "m4t", "in", "patient", "Can someone call me please?", ago(4)),
+    // A new number from an ad: the bot is answering, nobody has it yet.
+    one("whatsapp_conversations/201112223333", { phone: "+201112223333", waName: "Ahmed Gamal", channel: "meta", lastText: "Our consultation is 300 EGP. Would you like to book?", lastAt: ago(12), lastDirection: "out", lastAuthor: "bot", lastInboundAt: ago(13), unreadCount: 1 }),
+    line("201112223333", "a1", "in", "patient", "How much is the consultation?", ago(13)),
+    line("201112223333", "a2", "out", "bot", "Our consultation is 300 EGP. Would you like to book?", ago(12), { status: "delivered" }),
+    // Karim: the bot switched off by hand, and Hoda has the chat (the other gateway: no 24-hour rule).
+    one("whatsapp_conversations/201114502266", { phone: "+201114502266", patientId: "pt-p2", patientName: "Karim Hassan", channel: "wapilot", lastText: "Thank you, see you tomorrow.", lastAt: ago(120), lastDirection: "in", lastAuthor: "patient", lastInboundAt: ago(120), unreadCount: 0, botPaused: true, botPausedManual: true, botPausedAtMs: ago(180), assignedTo: "u-hoda", assignedName: "Hoda", assignedAtMs: ago(180) }),
+    line("201114502266", "k1", "out", "staff", "Your crown is ready. Can you come tomorrow at 5 PM?", ago(150), { status: "read" }),
+    line("201114502266", "k2", "in", "patient", "Thank you, see you tomorrow.", ago(120)),
+    // Nour wrote three days ago: on the official line only the ready follow-up can reach her now.
+    one("whatsapp_conversations/201550123456", { phone: "+201550123456", patientId: "pt-t1", patientName: "Nour Khaled", channel: "meta", lastText: "Thanks!", lastAt: ago(3 * 24 * 60), lastDirection: "in", lastAuthor: "patient", lastInboundAt: ago(3 * 24 * 60), unreadCount: 0 }),
+    line("201550123456", "n1", "in", "patient", "Thanks!", ago(3 * 24 * 60)),
+    // Never on the desk's list: a staff rehearsal and the owner's own line.
+    one("whatsapp_conversations/play_u-hoda", { lastText: "test", lastAt: ago(60) }),
+    one("whatsapp_conversations/201000000099", { phone: "+201000000099", staffLine: true, lastText: "Send me today's report", lastAt: ago(2) }),
+    one("settings/whatsapp", { botHumanClaimMinutes: 15, botFacts: { consultation: "Our consultation is 300 EGP, paid at the desk.", mapsUrl: "https://maps.example.com/alpha", installments: "We split big treatments over up to 6 months." } }),
+    one("whatsapp_quick_replies/q1", { title: "Good morning", text: "Good morning {name}, how can we help?", createdAt: at(ago(5000)) }),
   ];
 }

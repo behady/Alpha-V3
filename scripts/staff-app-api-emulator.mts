@@ -86,6 +86,25 @@ const routes: Record<string, Handler> = {
   "/api/whatsapp/send-patient-message": standIn((body) =>
     body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: String(body.message || "") },
   ),
+  // The bot switch is the real route: it only writes the chat's own fields.
+  "/api/whatsapp/bot-switch": (await import("../src/app/api/whatsapp/bot-switch/route")).POST,
+  // A chat reply: never a real message. The line lands in the thread as the real route files it;
+  // a reply to Karim (no gateway story) answers "queued", as a clinic with no WhatsApp line does.
+  "/api/whatsapp/reply": async (request) => {
+    if (!(request.headers.get("authorization") || "").startsWith("Bearer ")) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const clinicId = String(body.clinicId || "");
+    const key = String(body.phone || "").replace(/\D/g, "");
+    if (!clinicId || !key) return Response.json({ ok: false, error: "phone is required" }, { status: 400 });
+    const { adminDb } = await import("../src/lib/firebaseAdmin");
+    const now = Date.now();
+    const text = body.template === "followup" ? "Hello, this is Alpha Dental Clinic following up on your visit." : String(body.text || "");
+    const media = body.media && typeof body.media === "object" ? (body.media as Record<string, unknown>) : null;
+    const chat = adminDb().doc(`clinics/${clinicId}/whatsapp_conversations/${key}`);
+    await chat.collection("messages").add({ direction: "out", author: "staff", text, at: now, status: "sent", ...(media ? { mediaUrl: String(media.url || ""), mime: String(media.mime || ""), kind: String(media.kind || "") } : {}) });
+    await chat.set({ lastText: text || "📷", lastAt: now, lastDirection: "out", lastAuthor: "staff", humanActiveAtMs: now }, { merge: true });
+    return Response.json(key.endsWith("0005") ? { ok: true, mode: "queued" } : { ok: true, mode: "sent" });
+  },
   "/api/whatsapp/send-prescription-pdf": standIn((body) => {
     const pdf = Buffer.from(String(body.pdfBase64 || ""), "base64");
     if (pdf.length < 32 || pdf.subarray(0, 5).toString() !== "%PDF-") return { status: 400, ok: false, error: "File is not a valid PDF" };
