@@ -1,0 +1,245 @@
+/**
+ * The desk app's Money page (desk part 6), pure: today's moves, the drawer figures, who owes,
+ * the expense form, and Close the day's count.
+ *
+ * The figures come from the live routes (`/api/finance/day-close` status: the website's own
+ * cashSummary; `/api/finance/dues-followup`: the Follow-up dues page's sums). This file only words
+ * and shapes them. Prototype: apps/staff/design/desk-prototype/Money.dc.html.
+ */
+import { categoryLabel } from "@/lib/expenseCategories";
+import { isDeletedLedger } from "@/lib/patientLedgerBalance";
+
+import { egp } from "./visit";
+
+type Lang = "en" | "ar";
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const num = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const money = (n: number) => Math.round(n * 100) / 100;
+
+/** A way of paying as the desk says it; one the desk does not know, as stored. */
+function methodWord(m: string, lang: Lang): string {
+  if (lang !== "ar") return m;
+  return ({ Cash: "كاش", Card: "فيزا", InstaPay: "إنستاباي" } as Record<string, string>)[m] ?? m;
+}
+
+export type Summary = { cashIn: number; cashOut: number; cardIn: number; instapayIn: number; expectedCash: number };
+export const EMPTY_SUMMARY: Summary = { cashIn: 0, cashOut: 0, cardIn: 0, instapayIn: 0, expectedCash: 0 };
+
+export function readSummary(v: unknown): Summary {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  return { cashIn: num(o.cashIn), cashOut: num(o.cashOut), cardIn: num(o.cardIn), instapayIn: num(o.instapayIn), expectedCash: num(o.expectedCash) };
+}
+
+/** A ledger row as read, with the time it was written in ms (0 when not yet stamped). */
+export type MoneyRow = Record<string, unknown> & { id: string; atMs: number };
+
+export type Move = { key: string; kind: "pay" | "exp" | "inc"; title: string; sub: string; amount: number; atMs: number; patientId: string };
+
+const clockOf = (ms: number, lang: Lang) => {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, "0");
+  const ap = lang === "ar" ? (h >= 12 ? "م" : "ص") : h >= 12 ? "PM" : "AM";
+  return `${((h + 11) % 12) + 1}:${m} ${ap}`;
+};
+
+/**
+ * Today's list, newest first: payments (one line per receipt, as the History tab groups them),
+ * expenses and other income. Deleted rows, procedures and the insurer's own money are left out.
+ */
+export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
+  const a = lang === "ar";
+  const out: Move[] = [];
+  const groups = new Map<string, Move>();
+  for (const r of rows) {
+    if (r.deleted === true || isDeletedLedger(r)) continue;
+    const type = str(r.type);
+    const method = str(r.method);
+    const by = str(r.addedBy);
+    const at = clockOf(r.atMs, lang);
+    if (type === "payment") {
+      if (method === "Insurance") continue;
+      const value = num(r.paid ?? r.amount);
+      const gid = str(r.receiptGroupId);
+      const was = gid ? groups.get(gid) : undefined;
+      if (was) {
+        was.amount = money(was.amount + value);
+        was.atMs = Math.max(was.atMs, r.atMs);
+        continue;
+      }
+      const m: Move = {
+        key: `p:${gid || r.id}`,
+        kind: "pay",
+        title: str(r.patientName) || (a ? "دفعة" : "Payment"),
+        sub: [methodWord(method || "Cash", lang), at, by].filter(Boolean).join(" · "),
+        amount: value,
+        atMs: r.atMs,
+        patientId: str(r.patientId),
+      };
+      if (gid) groups.set(gid, m);
+      out.push(m);
+    } else if (type === "expense" || type === "income") {
+      const exp = type === "expense";
+      const cat = categoryLabel(str(r.category), a);
+      const note = str(r.description);
+      out.push({
+        key: `e:${r.id}`,
+        kind: exp ? "exp" : "inc",
+        title: [cat, note && note !== "No Description" ? note : ""].filter(Boolean).join(" · "),
+        sub: [exp ? (a ? "مصروف" : "Expense") : a ? "إيراد" : "Income", exp ? (method === "Cash" ? (a ? "من الدرج" : "from drawer") : methodWord(method, lang)) : methodWord(method || "Cash", lang), at, by]
+          .filter(Boolean)
+          .join(" · "),
+        amount: num(exp ? (r.cost ?? r.amount) : (r.paid ?? r.amount)),
+        atMs: r.atMs,
+        patientId: "",
+      });
+    }
+  }
+  return out.sort((x, y) => y.atMs - x.atMs);
+}
+
+/** The four boxes on Today. */
+export function boxes(s: Summary, lang: Lang): Array<{ key: string; label: string; value: string }> {
+  const a = lang === "ar";
+  return [
+    { key: "card", label: a ? "فيزا" : "Card", value: egp(s.cardIn, lang) },
+    { key: "insta", label: a ? "إنستاباي" : "InstaPay", value: egp(s.instapayIn, lang) },
+    { key: "in", label: a ? "كاش دخل" : "Cash in", value: egp(s.cashIn, lang) },
+    { key: "out", label: a ? "اتصرف" : "Spent", value: egp(s.cashOut, lang) },
+  ];
+}
+
+// --- Who owes -----------------------------------------------------------------------------------
+
+export type Debtor = { patientId: string; name: string; phone: string; amount: number; since: string; count: number };
+
+/** The dues list (Follow-up dues page) as one line a patient, biggest first. */
+export function debtorsOf(patients: unknown): Debtor[] {
+  if (!Array.isArray(patients)) return [];
+  const out: Debtor[] = [];
+  for (const p of patients) {
+    if (!p || typeof p !== "object") continue;
+    const row = p as { patientId?: unknown; name?: unknown; phone?: unknown; items?: unknown };
+    const items = Array.isArray(row.items) ? (row.items as Array<{ left?: unknown; date?: unknown }>) : [];
+    const amount = money(items.reduce((s, it) => s + num(it?.left), 0));
+    if (!str(row.patientId) || amount <= 0) continue;
+    const since = items.map((it) => str(it?.date)).filter(Boolean).sort()[0] ?? "";
+    out.push({ patientId: str(row.patientId), name: str(row.name), phone: str(row.phone), amount, since, count: items.length });
+  }
+  return out.sort((x, y) => y.amount - x.amount || x.name.localeCompare(y.name));
+}
+
+/** The reminder the desk sends from its own WhatsApp; the desk can change the words first. */
+export function remindText(d: { name: string; amount: number }, clinicName: string, lang: Lang): string {
+  const first = d.name.split(/\s+/)[0] || d.name;
+  if (lang === "ar") return `أهلاً ${first}، معاك ${clinicName}. بنفكّرك إن لسه فيه ${egp(d.amount, lang)} مفتوحين على ملفك. تقدر تدفعهم في زيارتك الجاية أو بإنستاباي. شكراً!`;
+  return `Hello ${first}, this is ${clinicName}. A friendly reminder that ${egp(d.amount, lang)} is still open on your file. You can pay at your next visit, or by InstaPay. Thank you!`;
+}
+
+// --- Expenses -----------------------------------------------------------------------------------
+
+/** The desk's usual six, as the website's ids (lib/expenseCategories); the rest stay on the website. */
+export const EXPENSE_CHOICES = ["Supplies", "Lab", "Cleaning", "Transport", "Maintenance", "Other"] as const;
+
+export type ExpenseForm = { category: string; note: string; from: "Drawer" | "Card"; amount: string };
+export const EMPTY_EXPENSE: ExpenseForm = { category: "", note: "", from: "Drawer", amount: "" };
+
+/** "1,250" / "١٢٥٠" → 1250; anything else → NaN. */
+export function amountOf(text: string): number {
+  const t = text.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return NaN;
+  return Number(t);
+}
+
+export function expenseProblem(f: ExpenseForm, lang: Lang): string {
+  const a = lang === "ar";
+  if (!f.category) return a ? "اختار المصروف ده لإيه." : "Choose what it was for.";
+  const n = amountOf(f.amount);
+  if (!(n > 0)) return a ? "اكتب المبلغ." : "Type the amount.";
+  if (n > 1_000_000) return a ? "المبلغ كبير قوي." : "That amount is too big.";
+  return "";
+}
+
+/** POST /api/finance/ledger create-entry. "From the drawer" is Cash; "by card" is Card. */
+export function expenseBody(clinicId: string, f: ExpenseForm): Record<string, unknown> {
+  return {
+    action: "create-entry",
+    clinicId,
+    type: "expense",
+    amount: amountOf(f.amount),
+    description: f.note.trim(),
+    category: f.category,
+    method: f.from === "Drawer" ? "Cash" : "Card",
+  };
+}
+
+// --- Close the day --------------------------------------------------------------------------------
+
+export const NOTE_VALUES = [200, 100, 50, 20, 10, 5] as const;
+export type Notes = Record<string, number>;
+export const EMPTY_NOTES: Notes = { "200": 0, "100": 0, "50": 0, "20": 0, "10": 0, "5": 0 };
+
+export function notesSum(n: Notes): number {
+  return NOTE_VALUES.reduce((s, v) => s + v * (n[String(v)] || 0), 0);
+}
+
+/** What the desk counted: the typed total, else the notes; null when neither. */
+export function countedOf(typed: string, notes: Notes): number | null {
+  if (typed.trim()) {
+    const n = amountOf(typed);
+    return Number.isFinite(n) ? n : null;
+  }
+  const s = notesSum(notes);
+  return s > 0 ? s : null;
+}
+
+export const DIFF_REASONS: Array<{ en: string; ar: string }> = [
+  { en: "Gave wrong change", ar: "الباقي اتدّى غلط" },
+  { en: "Paid something, no receipt", ar: "اتدفع حاجة من غير إيصال" },
+  { en: "Counting mistake", ar: "غلط في العد" },
+];
+
+/** "50 EGP short", "20 EGP over", "Matches". */
+export function diffWord(counted: number, expected: number, lang: Lang): { text: string; ok: boolean } {
+  const d = money(counted - expected);
+  if (d === 0) return { text: lang === "ar" ? "مظبوط" : "Matches", ok: true };
+  const n = egp(Math.abs(d), lang);
+  if (lang === "ar") return { text: d < 0 ? `ناقص ${n}` : `زيادة ${n}`, ok: false };
+  return { text: d < 0 ? `${n} short` : `${n} over`, ok: false };
+}
+
+/** The close call's body; notes only when the desk counted them. */
+export function closeBody(clinicId: string, date: string, counted: number, expected: number, reason: string, notes: Notes | null): Record<string, unknown> {
+  return {
+    action: "close",
+    clinicId,
+    date,
+    countedCash: counted,
+    expectedCash: expected,
+    ...(reason.trim() ? { reason: reason.trim() } : {}),
+    ...(notes && notesSum(notes) > 0 ? { notes } : {}),
+  };
+}
+
+/** The route's refusals in the desk's words. */
+export function closeRefusal(error: string, lang: Lang): string {
+  const a = lang === "ar";
+  switch (error) {
+    case "already-closed":
+      return a ? "اليوم ده اتقفل خلاص." : "This day is already closed.";
+    case "numbers-changed":
+      return a ? "فيه فلوس جديدة اتسجلت. اعدّ تاني." : "New money came in meanwhile. Count again.";
+    case "reason-needed":
+      return a ? "اكتب سبب الفرق." : "Say why it is different.";
+    case "not-enabled":
+      return a ? "قفل اليوم مش متشغّل في العيادة دي." : "Close the day is off for this clinic.";
+    case "bad-count":
+      return a ? "العد مش مظبوط." : "That count does not look right.";
+    default:
+      return a ? "مقدرناش نقفل اليوم. جرّب تاني." : "Could not close the day. Try again.";
+  }
+}

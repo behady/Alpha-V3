@@ -71,7 +71,7 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       user("u-ali", "ali@test.example", "Dr Ali Samir", { "c-one": "Dentist", "c-two": "Dentist" }, { "c-two": ["no:finance.see"] }),
       user("u-karim", "karim@test.example", "Dr Karim Owner", { "c-two": "Owner" }),
       // What the Team page gives a receptionist who books: the desk app books, moves and cancels with these.
-      user("u-hoda", "hoda@test.example", "Hoda", { "c-one": "Receptionist" }, { "c-one": ["appointments.add", "appointments.edit", "patients.add", "finance.add"] }),
+      user("u-hoda", "hoda@test.example", "Hoda", { "c-one": "Receptionist" }, { "c-one": ["appointments.add", "appointments.edit", "patients.add", "finance.add", "access.finance"] }),
       user("u-omar", "omar@test.example", "Dr Omar New", { "c-one": "Dentist" }),
     ],
     clinics: [
@@ -158,6 +158,8 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       // Alpha: clock in only inside a 100 m circle (the prototype's), from any phone. Smile Care checks nothing.
       { clinicId: "c-one", id: "clinic_info", doc: { attendanceLat: "30.0444", attendanceLng: "31.2357", attendanceRadius: "100", attendanceRequireDevice: false } },
       { clinicId: "c-two", id: "clinic_info", doc: { attendanceRequireLocation: false, attendanceRequireDevice: false, toothNumbering: "palmer" } },
+      // Close the day is on at Alpha (the desk app's Money page closes it), at midnight.
+      { clinicId: "c-one", id: "dayClose", doc: { enabled: true, closingTime: "00:00" } },
     ],
     file: fileSeed(today, now, dayFrom),
   };
