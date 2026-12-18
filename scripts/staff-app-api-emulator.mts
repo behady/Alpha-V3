@@ -33,6 +33,8 @@ const routes: Record<string, Handler> = {
   "/api/appointments/status": (await import("../src/app/api/appointments/status/route")).POST,
   "/api/appointments/book": (await import("../src/app/api/appointments/book/route")).POST,
   "/api/appointments/note-lines": (await import("../src/app/api/appointments/note-lines/route")).POST,
+  "/api/finance/ledger": (await import("../src/app/api/finance/ledger/route")).POST,
+  "/api/finance/receipts": (await import("../src/app/api/finance/receipts/route")).POST,
   "/api/call-reminders": (await import("../src/app/api/call-reminders/route")).POST,
   "/api/attendance/punch": (await import("../src/app/api/attendance/punch/route")).POST,
   "/api/patients/notebook": notebook.POST,
@@ -77,6 +79,10 @@ const routes: Record<string, Handler> = {
     if (pdf.length < 32 || pdf.subarray(0, 5).toString() !== "%PDF-") return { status: 400, ok: false, error: "Not a PDF" };
     return body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: "Your treatment plan from Alpha Dental Clinic.", asLink: true };
   }),
+  // The desk's receipt on WhatsApp: a stand-in, never a real message. Mona is "sent"; anyone else is manual.
+  "/api/whatsapp/send-patient-message": standIn((body) =>
+    body.patientId === "pt-p1" ? { ok: true } : { ok: true, manual: true, phone: "201000000002", text: String(body.message || "") },
+  ),
   "/api/whatsapp/send-prescription-pdf": standIn((body) => {
     const pdf = Buffer.from(String(body.pdfBase64 || ""), "base64");
     if (pdf.length < 32 || pdf.subarray(0, 5).toString() !== "%PDF-") return { status: 400, ok: false, error: "File is not a valid PDF" };

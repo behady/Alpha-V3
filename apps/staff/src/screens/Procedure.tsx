@@ -41,9 +41,19 @@ import { raiseLabDesk } from "./LabOrder";
 
 const noOutline = Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null;
 
-type Props = { patientId: string; name: string; apptId: string; time: string; noteId: string; jobId: string; startStatus: Stage3 | null };
+type Props = {
+  patientId: string;
+  name: string;
+  apptId: string;
+  time: string;
+  noteId: string;
+  jobId: string;
+  startStatus: Stage3 | null;
+  /** The desk app adds a treatment for the visit's dentist (no lab order: that is the dentist's). */
+  dentistId?: string;
+};
 
-export function Procedure({ patientId, name, apptId, time, noteId, jobId, startStatus }: Props) {
+export function Procedure({ patientId, name, apptId, time, noteId, jobId, startStatus, dentistId }: Props) {
   const { session, lang, role, permissions } = useSession();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -135,6 +145,7 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
     patient: { id: patientId, name: patientName },
     time,
     me,
+    ...(dentistId ? { dentistId } : {}),
     role,
     permissions: permissions ?? [],
     showMoney: seesPatientMoney(role, permissions),
@@ -151,7 +162,7 @@ export function Procedure({ patientId, name, apptId, time, noteId, jobId, startS
   const view = procView(state, ctx);
   // Lab work rides on a new treatment that is being done (not one only agreed), for a login with "Lab".
   const ctxLab: LabCtx = { numbering, lang, today };
-  const labShown = !noteId && holdsPermission(role, permissions, "access.lab") && !!state.service && isLabService(state.service) && state.status !== "planned";
+  const labShown = !dentistId && !noteId && holdsPermission(role, permissions, "access.lab") && !!state.service && isLabService(state.service) && state.status !== "planned";
   const isBridge = labShown && lab.on && /bridge|جسر|كوبري/i.test(state.service ?? "");
   const order: LabState = { ...lab, bridge: isBridge };
   const labReady = labShown && lab.on ? orderReady(order, state.teeth, ctxLab) : { ok: true, hint: "" };
