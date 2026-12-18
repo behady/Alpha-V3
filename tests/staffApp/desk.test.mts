@@ -10,6 +10,7 @@ import { answerBody, answerLabel, answerToast, CALL_ANSWERS, dialable, mainLabel
 import { sessionFor } from "../../apps/staff/src/logic/session";
 import * as cal from "../../apps/staff/src/logic/desk/calendar";
 import { parseClinicSchedule } from "../../src/lib/clinicSchedule";
+import * as visit from "../../apps/staff/src/logic/desk/visit";
 
 // --- who may open it ---------------------------------------------------------------------------
 const row = { staffId: "s1", name: "Hoda", isDentist: false, commissionPct: 0 };
@@ -282,6 +283,118 @@ assert.equal(empty.seats.length, 0);
   assert.equal(cal.savedToast("edit", "Mona", 600, "none", { ...form, status: "Cancelled" }, "en"), "Booking cancelled");
   assert.equal(cal.moveToast(660, false, "en"), "Moved to 11:00 AM");
   assert.equal(cal.firstName("Mona Adel"), "Mona");
+}
+
+// --- Booking pop-up: Service, Payment, History (part 4) ----------------------------------------
+{
+  const L = (id: string, x: Record<string, unknown>) => ({ id, ...x });
+  const rows = [
+    L("c1", { type: "procedure", date: "2026-12-01", description: "Root canal (T: 26)", cost: 2000, doctorName: "Dr Ali" }),
+    L("c2", { type: "procedure", date: "2026-12-10", description: "Filling (T: 14)", cost: 600, doctorName: "Dr Ali", appointmentId: "ap1" }),
+    L("c3", { type: "procedure", date: "2026-12-11", description: "Crown", cost: 3000, insurerCovered: 2000, doctorName: "Dr Ali" }),
+    L("c4", { type: "procedure", date: "2026-12-12", description: "Scaling", cost: 400, status: "deleted" }),
+    L("c5", { type: "procedure", date: "2026-12-12", description: "Company check-up", cost: 500, payerId: "gasco" }),
+    L("p1", { type: "payment", date: "2026-12-02", paid: 1500, method: "Cash", procedureId: "c1" }),
+    L("p2", { type: "payment", date: "2026-12-12", paid: 2000, method: "Insurance", procedureId: "c3" }),
+    L("o1", { type: "payment", date: "2026-12-12", paid: 999, orthoCaseId: "oc1" }),
+  ];
+  const owing = visit.owingOf(rows);
+  // Root canal 500 left; filling 600; crown: the patient's part is 1000 (the insurer's 2000 is theirs);
+  // the deleted scaling and the company row are not the patient's to pay.
+  assert.deepEqual(owing.map((o) => [o.id, o.due]), [["c1", 500], ["c2", 600], ["c3", 1000]]);
+  assert.equal(owing[0].service, "Root canal");
+  assert.equal(owing[0].teeth, "26");
+  assert.equal(owing[0].linked, 1500);
+
+  const t = visit.totalsOf(rows);
+  assert.equal(t.paid, 3500, "ortho money is the ortho case's");
+  assert.ok(t.total >= 6100);
+
+  // Service tab: the booking's own rows (linked, or same day + dentist with no booking).
+  const svc = visit.visitServices(rows, { id: "ap1", date: "2026-12-10", doctorName: "Dr Ali" }, "en");
+  assert.deepEqual(svc.map((s) => [s.id, s.tooth, s.tx, s.price]), [["c2", "14", "Filling", "600 EGP"]]);
+
+  const base = { clinicId: "c-one", patient: { id: "pt1", name: "Mona Adel" }, owing, method: "Cash" as const, lang: "en" as const };
+  // Nothing typed.
+  assert.deepEqual(visit.payCall({ ...base, ticked: ["c1"], amount: "" }), { ok: false, warn: "Type the amount" });
+  // One ticked, the money fits it: one row linked to it.
+  const one = visit.payCall({ ...base, ticked: ["c1"], amount: "500" });
+  assert.ok(one.ok);
+  if (one.ok) {
+    assert.equal(one.body.procedureId, "c1");
+    assert.equal(one.body.category, "Treatment Payment");
+    assert.equal(one.body.action, "create-payment");
+    assert.equal(one.body.amount, 500);
+    assert.equal(one.body.allocations, undefined);
+  }
+  // Two ticked, 800: oldest first — root canal 500, filling 300, one receipt.
+  const two = visit.payCall({ ...base, ticked: ["c2", "c1"], amount: "800" });
+  assert.ok(two.ok);
+  if (two.ok) {
+    assert.deepEqual(two.body.allocations, [
+      { procedureId: "c1", amount: 500 },
+      { procedureId: "c2", amount: 300 },
+    ]);
+    assert.equal(two.body.procedureId, null);
+  }
+  // More than the one ticked owes: the rest goes on account under the same receipt.
+  const over = visit.payCall({ ...base, ticked: ["c1"], amount: "700" });
+  assert.ok(over.ok);
+  if (over.ok) assert.deepEqual(over.body.allocations, [{ procedureId: "c1", amount: 500 }, { procedureId: null, amount: 200 }]);
+  assert.equal(visit.overLine(owing, ["c1"], "700", "en"), "200 EGP more goes on account");
+  assert.equal(visit.overLine(owing, ["c1"], "500", "en"), "");
+  // Nothing ticked: an advance on account.
+  const adv = visit.payCall({ ...base, ticked: [], amount: "300" });
+  assert.ok(adv.ok);
+  if (adv.ok) {
+    assert.equal(adv.body.category, "Advance Payment");
+    assert.equal(adv.body.procedureId, null);
+  }
+  assert.equal(visit.tickedTotal(owing, ["c1", "c2"]), 1100);
+  // Money on account: the box never asks for more than the patient owes in all.
+  assert.equal(visit.startAmount(owing, ["c1", "c2"], 700), 700);
+  assert.equal(visit.startAmount(owing, ["c1"], 5000), 500);
+  assert.equal(visit.startAmount(owing, ["c1"], -200), 0);
+  assert.equal(visit.creditLine(owing, 1500, "Mona", "en"), "Mona already has 600 EGP paid on account");
+  assert.equal(visit.creditLine(owing, 2100, "Mona", "en"), "");
+
+  // The receipt, from what was sent and what the website answered.
+  if (two.ok) {
+    const r = visit.receiptOf(two, owing, { id: "pay123", receiptNumber: "R-2026-0042", date: "2026-12-18" }, "2026-12-18");
+    assert.equal(r.number, "R-2026-0042");
+    assert.deepEqual(r.lines.map((l) => [l.service, l.amount]), [["Root canal", 500], ["Filling", 300]]);
+    const text = visit.receiptText(r, { clinicName: "Alpha", patientName: "Mona Adel", lang: "en" });
+    assert.ok(text.includes("Receipt no: R-2026-0042"));
+    assert.ok(text.includes("• Root canal (tooth 26): ‎500 EGP"));
+    assert.ok(text.includes("Date: 18/12/2026"));
+    const ar = visit.receiptText(r, { clinicName: "ألفا", patientName: "منى", lang: "ar" });
+    assert.ok(ar.includes("التاريخ: ١٨/١٢/٢٠٢٦"));
+    const html = visit.receiptHtml(r, { clinicName: "A<b>", patientName: "Mona", takenBy: "Hoda", lang: "en" });
+    assert.ok(html.includes("A&lt;b&gt;") && html.includes("Taken by Hoda"));
+  }
+
+  // History: bookings and payments, newest first.
+  const hist = visit.historyOf(
+    [
+      { id: "b1", date: "2026-12-01", time: "10:00 AM", treatment: "Root canal", status: "Completed", doctorName: "Dr Ali" },
+      { id: "b2", date: "2026-12-20", time: "11:00 AM", treatment: "Check-up", status: "Scheduled", doctorName: "Dr Ali" },
+      { id: "b3", date: "2026-12-05", time: "09:00 AM", treatment: "Filling", status: "No Show" },
+    ],
+    rows,
+    "2026-12-18",
+    "en",
+  );
+  assert.equal(hist[0].key, "b:b2");
+  assert.equal(hist[0].what, "Check-up · Booked");
+  assert.equal(hist[0].dot, "#FACC15");
+  assert.ok(hist.some((h) => h.what === "Filling · No-show"));
+  assert.ok(hist.some((h) => h.what === "Paid 1,500 EGP · Cash"));
+  assert.ok(!hist.some((h) => h.what.includes("999")), "ortho money stays on the ortho tab");
+  const grouped = visit.historyOf([], [L("g1", { type: "payment", date: "2026-12-18", paid: 800, method: "Cash", receiptGroupId: "rg" }), L("g2", { type: "payment", date: "2026-12-18", paid: 700, method: "Cash", receiptGroupId: "rg" })], "2026-12-18", "en");
+  assert.deepEqual(grouped.map((h) => h.what), ["Paid 1,500 EGP · Cash"], "one receipt, one line");
+  assert.equal(visit.shortDate("2026-12-18", "2026-12-18", "ar"), "النهارده");
+  assert.equal(visit.shortDate("2025-03-02", "2026-12-18", "en"), "2 Mar 2025");
+  assert.equal(visit.methodWord("InstaPay", "ar"), "إنستاباي");
 }
 
 console.log("desk app: ok");

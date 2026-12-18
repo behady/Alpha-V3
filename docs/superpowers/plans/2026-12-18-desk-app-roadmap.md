@@ -28,7 +28,7 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | **1. Foundation + To-do (look only)** — built 2026-12-18 | Sign in, desk gate, clinic choice, the scrolling page bar (pages by permission; unbuilt ones say "coming soon"), To-do: date and progress, "Now" strip (patients waiting 15+ min), the waiting room drawn still, the timeline (in the clinic now, the Now line, bookings and the desk's notes), "Earlier today"; Me: language, clinic, sign out | none |
 | **2. To-do, acting** — built 2026-12-18 | Arrived (from an hour before the booking) or Mark confirmed, Call (the phone's dialer), "Call now" on a call note then Booked / Call later / No answer / Done (later and no answer move it to tomorrow), Done on a reminder | `/api/appointments/status` also takes "Checked In" (writes what the dashboards write: check-in time, neutral mood, attendance row) and "Confirmed"; notes through `/api/call-reminders` |
 | **3. Calendar + booking pop-up (Appointment tab)** — built 2026-12-18 | Week strip, dentists with counts, the hour grid (one dentist on a phone, swipe for the next; all side by side on a tablet), red Now line, tap a free half-hour or Book; hold and drag a booking, "Move X?" with Tell on WhatsApp; the pop-up's Appointment tab: patient search or a new patient (name + mobile), dentist, day, length, time (taken = red), reason, new/old, new work/follow-up, Status (Confirmed, Arrived, No-show, Cancelled), visit note | New `/api/appointments/book` (create / edit / cancel / no-show; saveBooking's shape, history row, owner alerts, patient WhatsApp through the clinic's own gates, a move waits for the clinic's delayed "moved" message); Confirmed / Arrived through `/api/appointments/status` |
-| 4. Booking pop-up: Service, Payment, History | Add a treatment with the teeth chart, take a payment, receipt on WhatsApp / print | Payment route (money: owner's yes) |
+| **4. Booking pop-up: Service, Payment, History** — built 2026-12-18 | Service: this visit's charges, "+ Add a treatment" opens the Dentist app's teeth chart for the visit's dentist (needs "clinical.edit"). Payment: Owed · Paid · Total (the patient file header's), tick what it is for, Cash / Card / InstaPay, amount (never more than the patient owes in all), one payment split oldest first under one receipt, then Print or Send on WhatsApp; Me → Settings "Send receipts on WhatsApp by themselves" (off). History: bookings and payments, newest first | None new: `/api/finance/ledger` create-payment, `/api/finance/receipts`, `/api/whatsapp/send-patient-message` kind "receipt", `/api/clinical/procedures` (already live) |
 | 5. Patients | Search, patient card, new patient with "Scan the card" | Website part 6: patient create / edit routes |
 | 6. Money | Today, who owes, expenses, Close the day | Close the day is live; expense route check |
 | 7. Chats | WhatsApp chats, bot on/off per chat | Reply and bot switch routes are live |
@@ -36,6 +36,12 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | 9. Lab + Insurance | The desk's half of lab cases, approvals, claims | Lab route live (part 4); insurance routes check |
 | 10. Phone alerts, "Dentist calls the desk", movement, tablet layout | Alerts per group, the dentist's "Call the desk", "Remind the dentist" on a long wait, moving waiting room and booking motion, wide layout | Website part 5 |
 | 11. Plan tab | Start / remove / change dentist / give a visit (spec §5.3) | Website part 7 (plan actions on the server) |
+
+## Known gaps after part 4
+
+- The Plan and Insurance tabs are not there yet (parts 9 and 11).
+- A payment is taken at the desk person's first branch rule: the website decides the branch from the treatment it settles.
+- The receipt print is the app's own small slip, not the website's printed letterhead.
 
 ## Known gaps after part 3
 

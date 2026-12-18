@@ -4,8 +4,8 @@
  * work/follow-up, Status when editing, and the visit note. "Book · {when}" or "Save changes".
  *
  * Saved through the website: /api/appointments/book (book, move, cancel, no-show) and
- * /api/appointments/status (Confirmed, Arrived). The other tabs (Service, Plan, Payment,
- * Insurance, History) come with later parts.
+ * /api/appointments/status (Confirmed, Arrived). A saved booking also has Service, Payment and
+ * History (./VisitTabs); Plan and Insurance come with later parts.
  */
 import { linesOf } from "@/lib/noteLines";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -54,6 +54,8 @@ import { Press } from "~/ui/Press";
 import { Spinner } from "~/ui/Spinner";
 import { say, sheetShown } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
+
+import { VisitPane, type VisitTab } from "./VisitTabs";
 
 export type BookingOpen =
   | { mode: "new"; column: string; date: string; time: number | null }
@@ -214,6 +216,17 @@ export function BookingSheet({
   const [saved, setSaved] = useState(false);
   const [lineDraft, setLineDraft] = useState("");
   const [lines, setLines] = useState(() => (before ? linesOf(before) : []));
+  /** Service, Payment and History need a saved booking with a patient on file. */
+  const [tab, setTab] = useState<"app" | VisitTab>("app");
+  const withFile = !!before && !!String(before.patientId || "");
+  const TABS: Array<{ id: "app" | VisitTab; en: string; ar: string }> = withFile
+    ? [
+        { id: "app", en: "Appointment", ar: "الميعاد" },
+        { id: "svc", en: "Service", ar: "العلاج" },
+        { id: "pay", en: "Payment", ar: "الدفع" },
+        { id: "hist", en: "History", ar: "اللي فات" },
+      ]
+    : [{ id: "app", en: "Appointment", ar: "الميعاد" }];
   const set = (patch: Partial<BookForm>) => {
     setForm((f) => ({ ...f, ...patch }));
     setWarn("");
@@ -538,32 +551,36 @@ export function BookingSheet({
               </View>
             </View>
           ) : null}
-          <View style={{ flexDirection: "row" }}>
-            <View
-              style={{
-                height: 46,
-                paddingHorizontal: 13,
-                justifyContent: "center",
-              }}
-            >
-              <Txt size={14} weight="600">
-                {a ? "الميعاد" : "Appointment"}
-              </Txt>
-              <View
-                style={{
-                  position: "absolute",
-                  left: 13,
-                  right: 13,
-                  bottom: 0,
-                  height: 3,
-                  borderRadius: 2,
-                  backgroundColor: "#111318",
-                }}
-              />
-            </View>
-          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: "row" }}>
+            {TABS.map((t) => {
+              const on = t.id === tab;
+              return (
+                <Press
+                  key={t.id}
+                  onPress={() => {
+                    setTab(t.id);
+                    setWarn("");
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  style={{ height: 46, paddingHorizontal: 13, justifyContent: "center" }}
+                >
+                  <Txt size={14} weight="600" color={on ? "#111318" : "#64748B"}>
+                    {a ? t.ar : t.en}
+                  </Txt>
+                  {on ? (
+                    <View style={{ position: "absolute", left: 13, right: 13, bottom: 0, height: 3, borderRadius: 2, backgroundColor: "#111318" }} />
+                  ) : null}
+                </Press>
+              );
+            })}
+          </ScrollView>
         </View>
 
+        {tab !== "app" && before ? (
+          <VisitPane tab={tab} booking={before as Row & { id: string }} today={today} onGoTab={setTab} />
+        ) : (
+        <>
         <ScrollView
           contentContainerStyle={{ padding: 16, gap: 16 }}
           keyboardShouldPersistTaps="handled"
@@ -1224,6 +1241,8 @@ export function BookingSheet({
               )}
             </Press>
           </View>
+        )}
+        </>
         )}
       </View>
     </View>

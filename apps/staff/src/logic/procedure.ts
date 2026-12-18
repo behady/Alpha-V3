@@ -221,6 +221,8 @@ export type ProcCtx = {
   /** The visit's time ("10:30 AM"), or "" when the note is not written from a booking. */
   time: string;
   me: { staffId: string; name: string };
+  /** The desk adds a treatment for the visit's dentist: the charge is theirs, the desk person signs. */
+  dentistId?: string;
   role: string;
   permissions: string[];
   showMoney: boolean;
@@ -478,7 +480,7 @@ export function saveBody(state: ProcState, ctx: ProcCtx): Record<string, unknown
       ...(kept.pricingMode ? { pricingMode: kept.pricingMode } : {}),
     };
   }
-  return { action: "create", ...common, appointmentId: ctx.apptId || null, procedures: [state.service], doctorId: ctx.me.staffId || null, date: ctx.today, requestKey: ctx.requestKey };
+  return { action: "create", ...common, appointmentId: ctx.apptId || null, procedures: [state.service], doctorId: ctx.dentistId || ctx.me.staffId || null, date: ctx.today, requestKey: ctx.requestKey };
 }
 
 /** The line shown once the website has answered a save. */
