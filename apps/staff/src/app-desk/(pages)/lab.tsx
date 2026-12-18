@@ -1,5 +1,5 @@
-import { Soon } from "~/desk/Soon";
+import { Lab } from "~/desk/Lab";
 
 export default function Page() {
-  return <Soon id="lab" />;
+  return <Lab />;
 }

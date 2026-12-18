@@ -60,7 +60,7 @@ export function stageOf(c: Pick<LabCase, "status">): LabStage {
   return s === "fitted" ? "fitted" : "cancelled";
 }
 
-const isLate = (c: LabCase, today: string) => dueStateFor(c, today) === "overdue";
+export const isLate = (c: LabCase, today: string) => dueStateFor(c, today) === "overdue";
 
 const STATE: Record<LabStage, [string, string]> = {
   requested: ["Waiting for the desk", "مستنية الاستقبال"],
@@ -135,8 +135,8 @@ export function chipsByNote(cases: LabCase[], ctx: LabCtx): Map<string, Chip> {
   return out;
 }
 
-const workOf = (c: LabCase, lang: Lang) => c.workDescription || workTypeLabel(c.workType, lang);
-const teethOf = (c: LabCase, ctx: LabCtx) => (c.teeth.length ? teethLabel(c.teeth, ctx.numbering) : "");
+export const workOf = (c: LabCase, lang: Lang) => c.workDescription || workTypeLabel(c.workType, lang);
+export const teethOf = (c: LabCase, ctx: LabCtx) => (c.teeth.length ? teethLabel(c.teeth, ctx.numbering) : "");
 
 /** This patient's cases that are not cancelled, the newest first — the chips on the lab order screen. */
 export function fileCases(cases: LabCase[], ctx: LabCtx): Array<Chip & { id: string; bd: string }> {

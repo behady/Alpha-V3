@@ -275,6 +275,8 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
     lab("lc-wait", 7, "requested", "zirconia", [26], { bodyShade: "A2", notes: "Deep margin on the distal." }),
     lab("lc-late", 5, "at_lab", "pfm", [36], { labId: "lab-1", labName: "Smile Lab", dueDate: dayFrom(today, -3), sentAt: dayFrom(today, -12), bodyShade: "A3" }),
     lab("lc-back", 4, "back", "night_guard", [], { labId: "lab-1", labName: "Smile Lab", receivedAt: dayFrom(today, -1) }),
+    // The clinic's labs (Settings → Labs): the desk app's Lab page sends a dentist's order to one.
+    one("settings/labs", { labs: [{ id: "lab-1", name: "Smile Lab", phone: "01001234567", turnaroundDays: 5, prices: { zirconia: 1800 } }, { id: "lab-2", name: "Cairo Dental Lab", phone: "01007654321" }] }),
     media("pm-pa", d14, "X-Ray", "Periapical UR6"),
     media("pm-photo", d14, "Clinical Photo", "Before the root canal"),
     media("pm-pano", d65, "Panoramic", ""),

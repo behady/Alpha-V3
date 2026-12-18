@@ -39,5 +39,6 @@
   "src/lib/expenseCategories.ts",
   "src/lib/bot/botSwitch.ts",
   "src/lib/bot/staffHold.ts",
-  "src/lib/patientMessaging.ts"
+  "src/lib/patientMessaging.ts",
+  "src/lib/dentalLabs.ts"
 ]
