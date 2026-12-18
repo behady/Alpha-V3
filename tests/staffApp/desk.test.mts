@@ -8,6 +8,8 @@ import { deskPages } from "../../apps/staff/src/logic/desk/pages";
 import { CALM_SCENES, dentistColor, minutesWord, RESTLESS_SCENES, sceneFor, todoDate, todoView } from "../../apps/staff/src/logic/desk/todo";
 import { answerBody, answerLabel, answerToast, CALL_ANSWERS, dialable, mainLabel, statusBody, statusToast } from "../../apps/staff/src/logic/desk/actions";
 import { sessionFor } from "../../apps/staff/src/logic/session";
+import * as cal from "../../apps/staff/src/logic/desk/calendar";
+import { parseClinicSchedule } from "../../src/lib/clinicSchedule";
 
 // --- who may open it ---------------------------------------------------------------------------
 const row = { staffId: "s1", name: "Hoda", isDentist: false, commissionPct: 0 };
@@ -169,5 +171,117 @@ const empty = todoView([], [], now, "2026-12-18", "en");
 assert.equal(empty.total, 0);
 assert.equal(empty.lastTime, null);
 assert.equal(empty.seats.length, 0);
+
+// --- Calendar (part 3) --------------------------------------------------------------------------
+{
+  const team: cal.TeamMember[] = [
+    { id: "st-sara", name: "Dr Sara", role: "Dentist", active: true },
+    { id: "st-ali", name: "Dr Ali", role: "Dentist", active: true },
+    { id: "st-own", name: "Dr Owner", role: "Owner", isDentist: true, active: true },
+    { id: "st-boss", name: "Boss", role: "Owner", active: true },
+    { id: "st-old", name: "Dr Gone", role: "Dentist", active: false },
+    { id: "st-hoda", name: "Hoda", role: "Receptionist", active: true },
+  ];
+  const day = [
+    { id: "a1", doctorId: "st-sara", doctor: "Dr Sara", patientName: "Mona Adel", time: "10:00 AM", duration: 45, status: "Confirmed", treatment: "Check-up" },
+    { id: "a2", doctor: "Dr Ali", patientName: "Omar", time: "11:30 AM", status: "Scheduled" },
+    { id: "a3", patientName: "Walk in", time: "07:00 PM", status: "Scheduled" },
+    { id: "a4", doctorId: "st-sara", patientName: "Gone", time: "12:00 PM", status: "Cancelled" },
+    { id: "a5", doctor: "Dr Hand", patientName: "Typed", time: "01:00 PM", status: "Scheduled" },
+    { id: "a6", doctorId: "st-sara", patientName: "Late night", time: "10:30 PM", duration: 30, status: "Scheduled" },
+  ];
+  // Columns: dentists by name, an unknown dentist, then General. Cancelled bookings are off the grid.
+  const cols = cal.columnsFor(team, day, "en");
+  assert.deepEqual(cols.map((c) => c.id), ["st-ali", "st-own", "st-sara", "name:dr hand", "" ]);
+  assert.equal(cols.at(-1)!.name, "General");
+  assert.equal(cal.columnOf(day[1], team), "st-ali", "matched by name when there is no doctorId");
+  assert.equal(cal.columnsFor([], [], "ar")[0].name, "عام", "an empty clinic still has a column to book in");
+  // The drawn day: the clinic's hours, stretched to a late booking.
+  const sched = parseClinicSchedule({ schedule: { start: "09:30", end: "21:00", slotDuration: "30", offDays: ["friday"] } });
+  const b = cal.dayBounds(sched, day);
+  assert.deepEqual(b, { start: 540, end: 1380 });
+  assert.equal(cal.clock(615, "en"), "10:15 AM");
+  assert.equal(cal.clock(0, "ar"), "12:00 ص");
+  assert.equal(cal.hourLabels(b, "en")[0].t, "9 AM");
+  // Blocks: Dr Sara's two (cancelled hidden), placed 64 px an hour.
+  const sara = cal.blocksFor(day, "st-sara", team, b, Date.now(), "en");
+  assert.deepEqual(sara.map((x) => x.id), ["a1", "a6"]);
+  assert.equal(sara[0].y, 64 + 1);
+  assert.equal(sara[0].h, 46);
+  assert.equal(sara[0].sub, "10:00 AM · Check-up");
+  assert.equal(sara[0].kind, "ok");
+  assert.equal(sara[1].kind, "no");
+  assert.equal(sara[1].look.dashed, true);
+  assert.equal(cal.blockKind({ status: "In Chair", inChairAt: Date.now() }, Date.now()), "chair");
+  assert.equal(cal.blockKind({ status: "Checked In" }, Date.now()), "waiting");
+  assert.equal(cal.blockKind({ status: "Completed" }, Date.now()), "done");
+  assert.equal(cal.movable("chair"), false);
+  assert.equal(cal.movable("no"), true);
+  // Free half-hours skip the booked ones; on today the past ones are marked.
+  const free = cal.freeSlots(sara, b, true, 11 * 60 + 5);
+  assert.ok(!free.some((s) => s.t === 600 || s.t === 630), "10:00 and 10:30 are Mona's (45 min)");
+  assert.ok(free.some((s) => s.t === 660));
+  assert.equal(free.find((s) => s.t === 540)!.past, true);
+  assert.equal(free.find((s) => s.t === 660)!.past, false, "11:00 is still running at 11:05");
+  // A held booking moves in quarter hours, inside the day.
+  assert.equal(cal.snapMove(600, 45, 64, b), 660);
+  assert.equal(cal.snapMove(600, 45, 20, b), 615);
+  assert.equal(cal.snapMove(600, 45, -9999, b), 540);
+  assert.equal(cal.snapMove(600, 45, 99999, b), 1380 - 45);
+  // The week runs Saturday to Friday.
+  assert.deepEqual(cal.weekDays("2026-12-18"), ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]);
+  assert.equal(cal.weekStart("2026-12-19"), "2026-12-19");
+  assert.equal(cal.shortWeekday("2026-12-19", "en"), "Sat");
+  assert.equal(cal.dayLabel("2026-12-18", "2026-12-18", 6, "Dr Sara", "en"), "Friday 18 Dec · today · 6 bookings with Dr Sara");
+  assert.equal(cal.dayLabel("2026-12-19", "2026-12-18", 1, null, "ar"), "السبت 19 ديسمبر · حجز واحد");
+  // Day chips: today, then open days (Friday off), and the booking's own day.
+  const days = cal.bookingDays("2026-12-17", sched, null, 4);
+  assert.deepEqual(days, ["2026-12-17", "2026-12-19", "2026-12-20", "2026-12-21"]);
+  assert.equal(cal.bookingDays("2026-12-17", sched, "2026-12-01", 2)[0], "2026-12-01");
+  assert.equal(cal.dayChipWord("2026-12-18", "2026-12-17", "ar"), "بكرة");
+  // Time slots for 45 minutes with Dr Sara: anything overlapping Mona is taken; the past too.
+  const groups = cal.slotGroups({ schedule: sched, rows: day, column: "st-sara", team, len: 45, exceptId: null, isToday: false, nowMin: 0, picked: 660, lang: "en" });
+  assert.deepEqual(groups.map((g) => g.key), ["morning", "afternoon", "evening"]);
+  const cells = groups.flatMap((g) => g.slots);
+  assert.equal(cells[0].t, 570, "the clinic opens at 9:30");
+  assert.equal(cells.find((c) => c.t === 570)!.taken, true, "9:30 + 45 min would run into Mona at 10:00");
+  assert.equal(cells.find((c) => c.t === 600)!.taken, true);
+  assert.equal(cells.find((c) => c.t === 690)!.taken, false, "Mona is gone by 10:45");
+  assert.equal(cells.find((c) => c.t === 630)!.taken, true);
+  assert.equal(cells.find((c) => c.t === 660)!.picked, true);
+  assert.equal(cells.find((c) => c.t === 600)!.label, "10:00");
+  // Editing Mona herself frees her own time; General is never taken.
+  assert.equal(cal.slotGroups({ schedule: sched, rows: day, column: "st-sara", team, len: 45, exceptId: "a1", isToday: false, nowMin: 0, picked: null, lang: "en" }).flatMap((g) => g.slots).find((c) => c.t === 600)!.taken, false);
+  assert.equal(cal.slotGroups({ schedule: sched, rows: day, column: "", team, len: 30, exceptId: null, isToday: true, nowMin: 600, picked: null, lang: "en" }).flatMap((g) => g.slots).find((c) => c.t === 630)!.taken, false);
+  // Status chips.
+  assert.equal(cal.deskStatusOf({ status: "Scheduled" }), "Booked");
+  assert.equal(cal.deskStatusOf({ status: "Arrived" }), "Arrived");
+  assert.equal(cal.deskStatusOf({ status: "In Chair" }), null);
+  assert.equal(cal.deskStatusWord("No Show", "ar"), "مجاش");
+  // What Book sends.
+  const form: cal.BookForm = { patientId: "p1", newPatient: null, column: "st-sara", date: "2026-12-20", time: 930, len: 30, reason: "Check-up", patientKind: "old", workKind: "new", status: "Booked", note: " hi " };
+  const create = cal.saveCalls(form, null, team, "key-12345678");
+  assert.deepEqual(create, { book: { action: "create", patientId: "p1", doctorId: "st-sara", date: "2026-12-20", time: "15:30", duration: 30, treatment: "Check-up", patientKind: "old", workKind: "new", note: "hi", requestKey: "key-12345678" }, status: null });
+  assert.deepEqual(cal.saveCalls({ ...form, column: "" }, null, team, "k") as cal.SaveCalls, { ...(create as cal.SaveCalls), book: { ...(create as cal.SaveCalls).book!, doctorId: null, requestKey: "k" } });
+  assert.deepEqual(cal.saveCalls({ ...form, patientId: null }, null, team, "k"), { missing: "patient" });
+  assert.deepEqual(cal.saveCalls({ ...form, time: null }, null, team, "k"), { missing: "time" });
+  assert.deepEqual(cal.saveCalls({ ...form, patientId: null, newPatient: { name: " ", phone: "" } }, null, team, "k"), { missing: "name" });
+  const np = cal.saveCalls({ ...form, patientId: null, newPatient: { name: " Salma ", phone: "010" } }, null, team, "k") as cal.SaveCalls;
+  assert.deepEqual(np.book!.newPatient, { name: "Salma", phone: "010" });
+  // Editing: only what changed; Cancel through the booking, Confirmed / Arrived through the status door.
+  const mona = { ...day[0], date: "2026-12-20" };
+  const same: cal.BookForm = { ...form, column: "st-sara", date: "2026-12-20", time: 600, len: 45, reason: "Check-up", status: "Confirmed", note: "" };
+  assert.deepEqual(cal.saveCalls(same, mona, team, "k"), { book: null, status: null });
+  assert.deepEqual(cal.saveCalls({ ...same, time: 660, column: "" }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", time: "11:00", doctorId: null }, status: null });
+  assert.deepEqual(cal.saveCalls({ ...same, status: "Cancelled" }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", status: "Cancelled" }, status: null });
+  assert.deepEqual(cal.saveCalls({ ...same, status: "Arrived" }, mona, team, "k"), { book: null, status: { status: "Checked In" } });
+  assert.deepEqual(cal.saveCalls({ ...same, patientKind: "new" }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", patientKind: "new" }, status: null });
+  // Toasts.
+  assert.equal(cal.savedToast("new", "Mona", 600, "sent", form, "en"), "Mona booked · 10:00 AM · WhatsApp sent");
+  assert.equal(cal.savedToast("new", "Mona", 600, "skipped", form, "en"), "Mona booked · 10:00 AM");
+  assert.equal(cal.savedToast("edit", "Mona", 600, "none", { ...form, status: "Cancelled" }, "en"), "Booking cancelled");
+  assert.equal(cal.moveToast(660, false, "en"), "Moved to 11:00 AM");
+  assert.equal(cal.firstName("Mona Adel"), "Mona");
+}
 
 console.log("desk app: ok");

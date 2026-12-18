@@ -31,6 +31,7 @@ const notebook = await import("../src/app/api/patients/notebook/route");
 /** A path alone is a POST; one that reads or takes away names its method first. */
 const routes: Record<string, Handler> = {
   "/api/appointments/status": (await import("../src/app/api/appointments/status/route")).POST,
+  "/api/appointments/book": (await import("../src/app/api/appointments/book/route")).POST,
   "/api/appointments/note-lines": (await import("../src/app/api/appointments/note-lines/route")).POST,
   "/api/call-reminders": (await import("../src/app/api/call-reminders/route")).POST,
   "/api/attendance/punch": (await import("../src/app/api/attendance/punch/route")).POST,

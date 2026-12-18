@@ -1,5 +1,5 @@
-import { Soon } from "~/desk/Soon";
+import { Calendar } from "~/desk/Calendar";
 
 export default function Page() {
-  return <Soon id="calendar" />;
+  return <Calendar />;
 }

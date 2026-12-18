@@ -77,7 +77,7 @@ const { POST } = await import("../src/app/api/appointments/status/route");
 const db = adminDb();
 
 // A run against an emulator that is already up starts clean: an earlier run's trail would be counted.
-for (const path of ["clinic_history/N1/rows", "clinics/N1/appointments", "clinics/N1/insurance_claims"]) {
+for (const path of ["clinic_history/N1/rows", "clinics/N1/appointments", "clinics/N1/insurance_claims", "clinics/N1/attendance"]) {
   for (const d of (await db.collection(path).get()).docs) await d.ref.delete();
 }
 

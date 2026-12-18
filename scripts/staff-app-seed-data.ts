@@ -70,7 +70,8 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       // At Smile Care the owner switched "See patient money" off for him: that file has no Money tab.
       user("u-ali", "ali@test.example", "Dr Ali Samir", { "c-one": "Dentist", "c-two": "Dentist" }, { "c-two": ["no:finance.see"] }),
       user("u-karim", "karim@test.example", "Dr Karim Owner", { "c-two": "Owner" }),
-      user("u-hoda", "hoda@test.example", "Hoda", { "c-one": "Receptionist" }),
+      // What the Team page gives a receptionist who books: the desk app books, moves and cancels with these.
+      user("u-hoda", "hoda@test.example", "Hoda", { "c-one": "Receptionist" }, { "c-one": ["appointments.add", "appointments.edit", "patients.add"] }),
       user("u-omar", "omar@test.example", "Dr Omar New", { "c-one": "Dentist" }),
     ],
     clinics: [

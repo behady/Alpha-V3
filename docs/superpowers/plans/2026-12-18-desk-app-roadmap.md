@@ -27,7 +27,7 @@ per part built on GitHub, checked in a browser against the emulators before the 
 |---|---|---|
 | **1. Foundation + To-do (look only)** — built 2026-12-18 | Sign in, desk gate, clinic choice, the scrolling page bar (pages by permission; unbuilt ones say "coming soon"), To-do: date and progress, "Now" strip (patients waiting 15+ min), the waiting room drawn still, the timeline (in the clinic now, the Now line, bookings and the desk's notes), "Earlier today"; Me: language, clinic, sign out | none |
 | **2. To-do, acting** — built 2026-12-18 | Arrived (from an hour before the booking) or Mark confirmed, Call (the phone's dialer), "Call now" on a call note then Booked / Call later / No answer / Done (later and no answer move it to tomorrow), Done on a reminder | `/api/appointments/status` also takes "Checked In" (writes what the dashboards write: check-in time, neutral mood, attendance row) and "Confirmed"; notes through `/api/call-reminders` |
-| 3. Calendar + booking pop-up (Appointment tab) | One dentist at a time on the phone, all side by side on a tablet; book, move, cancel | Website part 6: routes for booking create / move / status |
+| **3. Calendar + booking pop-up (Appointment tab)** — built 2026-12-18 | Week strip, dentists with counts, the hour grid (one dentist on a phone, swipe for the next; all side by side on a tablet), red Now line, tap a free half-hour or Book; hold and drag a booking, "Move X?" with Tell on WhatsApp; the pop-up's Appointment tab: patient search or a new patient (name + mobile), dentist, day, length, time (taken = red), reason, new/old, new work/follow-up, Status (Confirmed, Arrived, No-show, Cancelled), visit note | New `/api/appointments/book` (create / edit / cancel / no-show; saveBooking's shape, history row, owner alerts, patient WhatsApp through the clinic's own gates, a move waits for the clinic's delayed "moved" message); Confirmed / Arrived through `/api/appointments/status` |
 | 4. Booking pop-up: Service, Payment, History | Add a treatment with the teeth chart, take a payment, receipt on WhatsApp / print | Payment route (money: owner's yes) |
 | 5. Patients | Search, patient card, new patient with "Scan the card" | Website part 6: patient create / edit routes |
 | 6. Money | Today, who owes, expenses, Close the day | Close the day is live; expense route check |
@@ -37,10 +37,18 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | 10. Phone alerts, "Dentist calls the desk", movement, tablet layout | Alerts per group, the dentist's "Call the desk", "Remind the dentist" on a long wait, moving waiting room and booking motion, wide layout | Website part 5 |
 | 11. Plan tab | Start / remove / change dentist / give a visit (spec §5.3) | Website part 7 (plan actions on the server) |
 
+## Known gaps after part 3
+
+- A desk person who belongs to several branches books into the first of them.
+- Dragging changes the time only; another dentist or day is changed in the pop-up.
+- A new patient gets a name and a mobile only; the full form and "Scan the card" come with Patients (part 5).
+- Swiping between dentists is a finger gesture: in a desktop browser use the dentist chips.
+- Not yet tried on a real phone.
+
 ## Known gaps after part 2
 
 - In a web browser "Call" jumps the page to a `tel:` link (react-native-web). On the phone it opens the dialer. To test in a browser, use a patient with no number.
-- "Booked" on a call closes the note; the booking itself is made on the website until the Calendar part.
+- "Booked" on a call closes the note; the booking itself is made in the Calendar (part 3).
 
 ## Known gaps after part 1
 
