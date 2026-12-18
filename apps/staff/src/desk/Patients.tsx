@@ -61,7 +61,7 @@ const timeOf = (s: string) => {
 };
 
 /** The sheet frame the booking pop-up uses: dimmed page, a rounded panel from below. */
-function Sheet({ onClose, label, children }: { onClose: () => void; label: string; children: React.ReactNode }) {
+export function Sheet({ onClose, label, children }: { onClose: () => void; label: string; children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   useEffect(() => {
     sheetShown(true);
@@ -87,7 +87,7 @@ function Sheet({ onClose, label, children }: { onClose: () => void; label: strin
   );
 }
 
-function SheetHead({ title, sub, onClose, closeLabel, avatar }: { title: string; sub: string; onClose: () => void; closeLabel: string; avatar?: { initials: string; bg: string; ink: string } }) {
+export function SheetHead({ title, sub, onClose, closeLabel, avatar }: { title: string; sub: string; onClose: () => void; closeLabel: string; avatar?: { initials: string; bg: string; ink: string } }) {
   return (
     <View style={{ backgroundColor: "#FFFFFF", paddingTop: 10, paddingHorizontal: 16, paddingBottom: 14, gap: 12, borderBottomWidth: 1, borderBottomColor: "#E7EAF0" }}>
       <View style={{ alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: "#CBD5E1" }} />
@@ -391,7 +391,7 @@ function RoundButton({ label, icon, onPress, tint }: { label: string; icon: "pho
   );
 }
 
-function PatientSheet({
+export function PatientSheet({
   id,
   mode,
   fresh,
@@ -565,7 +565,7 @@ function PatientSheet({
   );
 }
 
-function Field({ label, value, onChange, placeholder, keyboard, a, max }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; keyboard?: "phone-pad" | "number-pad"; a: boolean; max?: number }) {
+export function Field({ label, value, onChange, placeholder, keyboard, a, max }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; keyboard?: "phone-pad" | "number-pad"; a: boolean; max?: number }) {
   return (
     <View style={{ gap: 6 }}>
       <Label>{label}</Label>

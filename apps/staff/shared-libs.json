@@ -35,5 +35,6 @@
   "src/lib/patientLedgerBalance.ts",
   "src/lib/ledgerInsurer.ts",
   "src/lib/ortho/isOrthoRow.ts",
-  "src/lib/ledgerProcedureParse.ts"
+  "src/lib/ledgerProcedureParse.ts",
+  "src/lib/expenseCategories.ts"
 ]

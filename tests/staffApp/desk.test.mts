@@ -12,6 +12,7 @@ import * as cal from "../../apps/staff/src/logic/desk/calendar";
 import { parseClinicSchedule } from "../../src/lib/clinicSchedule";
 import * as visit from "../../apps/staff/src/logic/desk/visit";
 import * as pats from "../../apps/staff/src/logic/desk/patients";
+import * as cash from "../../apps/staff/src/logic/desk/money";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
 
 // --- who may open it ---------------------------------------------------------------------------
@@ -467,6 +468,53 @@ assert.equal(empty.seats.length, 0);
   }
   assert.equal((parseNewPatientBody({ clinicId: "c1", name: "X", phone: "01003334444", requestKey: "short" }, 2026) as { reason: string }).reason, "badKey");
   assert.equal((parseNewPatientBody({ clinicId: "c1", name: "X", phone: "01003334444", payerId: "Bad Id!", requestKey: "abcdefgh1" }, 2026) as { reason: string }).reason, "badPayer");
+}
+
+// --- part 6: the Money page ------------------------------------------------------------------------
+{
+  const R = (id: string, o: Record<string, unknown>, atMs = 0) => ({ id, atMs, ...o });
+  const at = (h: number, m = 0) => new Date(2026, 11, 18, h, m).getTime();
+  const moves = cash.movesOf([
+    R("p1", { type: "payment", patientName: "Mona Adel", patientId: "pt-p1", paid: 800, method: "Cash", receiptGroupId: "rg1", addedBy: "Hoda" }, at(10, 5)),
+    R("p2", { type: "payment", patientName: "Mona Adel", patientId: "pt-p1", paid: 700, method: "Cash", receiptGroupId: "rg1", addedBy: "Hoda" }, at(10, 5)),
+    R("p3", { type: "payment", patientName: "Karim", paid: 300, method: "InstaPay", addedBy: "Hoda" }, at(11, 30)),
+    R("p4", { type: "payment", patientName: "AXA", paid: 5000, method: "Insurance" }, at(12)),
+    R("e1", { type: "expense", category: "Supplies", description: "Gloves", cost: 250, amount: 250, method: "Cash", addedBy: "Hoda" }, at(12, 15)),
+    R("e2", { type: "expense", category: "Lab", description: "No Description", cost: 900, method: "Card", status: "deleted" }, at(13)),
+    R("x1", { type: "procedure", cost: 2500 }, at(9)),
+  ], "en");
+  assert.deepEqual(moves.map((m) => [m.kind, m.title, m.amount]), [["exp", "Supplies · Gloves", 250], ["pay", "Karim", 300], ["pay", "Mona Adel", 1500]], "newest first; one receipt one line; no insurer money, deleted rows or charges");
+  assert.equal(moves[0].sub, "Expense · from drawer · 12:15 PM · Hoda");
+  assert.equal(cash.movesOf([R("p", { type: "payment", patientName: "م", paid: 1, method: "Card" }, at(9))], "ar")[0].sub, "فيزا · 9:00 ص");
+  assert.deepEqual(cash.readSummary({ cashIn: 1800, cashOut: 250, cardIn: 0, instapayIn: 300, expectedCash: 1550 }).expectedCash, 1550);
+  assert.deepEqual(cash.boxes(cash.EMPTY_SUMMARY, "ar").map((b) => b.label), ["فيزا", "إنستاباي", "كاش دخل", "اتصرف"]);
+  // Who owes: one line a patient, biggest first.
+  const debtors = cash.debtorsOf([
+    { patientId: "a", name: "Ali", phone: "+201001112222", items: [{ left: 200, date: "2026-11-02" }] },
+    { patientId: "b", name: "Badr", phone: "", items: [{ left: 500, date: "2026-12-01" }, { left: 250, date: "2026-10-05" }] },
+    { patientId: "c", name: "Cyrine", items: [{ left: 0 }] },
+  ]);
+  assert.deepEqual(debtors.map((d) => [d.patientId, d.amount, d.since]), [["b", 750, "2026-10-05"], ["a", 200, "2026-11-02"]]);
+  assert.match(cash.remindText({ name: "Badr Salem", amount: 750 }, "Alpha Dental", "en"), /^Hello Badr, this is Alpha Dental\. .*750 EGP/);
+  assert.match(cash.remindText({ name: "بدر", amount: 750 }, "ألفا", "ar"), /^أهلاً بدر، معاك ألفا/);
+  // Expense form.
+  assert.equal(cash.expenseProblem(cash.EMPTY_EXPENSE, "en"), "Choose what it was for.");
+  assert.equal(cash.expenseProblem({ ...cash.EMPTY_EXPENSE, category: "Lab", amount: "abc" }, "ar"), "اكتب المبلغ.");
+  assert.equal(cash.amountOf("١٬٢٥٠".replace("٬", "")), 1250);
+  assert.equal(cash.amountOf("1,250.5"), 1250.5);
+  assert.deepEqual(cash.expenseBody("c1", { category: "Supplies", note: " Gloves ", from: "Card", amount: "250" }), { action: "create-entry", clinicId: "c1", type: "expense", amount: 250, description: "Gloves", category: "Supplies", method: "Card" });
+  assert.equal((cash.expenseBody("c1", { category: "Lab", note: "", from: "Drawer", amount: "90" }) as { method: string }).method, "Cash");
+  // Close the day.
+  const notes = { ...cash.EMPTY_NOTES, "200": 7, "50": 1, "5": 2 };
+  assert.equal(cash.notesSum(notes), 1460);
+  assert.equal(cash.countedOf("", notes), 1460);
+  assert.equal(cash.countedOf("1500", notes), 1500, "a typed total wins");
+  assert.equal(cash.countedOf("", cash.EMPTY_NOTES), null);
+  assert.deepEqual(cash.diffWord(1500, 1550, "en"), { text: "50 EGP short", ok: false });
+  assert.deepEqual(cash.diffWord(1550, 1550, "ar"), { text: "مظبوط", ok: true });
+  assert.deepEqual(cash.closeBody("c1", "2026-12-18", 1460, 1550, "Counting mistake", notes), { action: "close", clinicId: "c1", date: "2026-12-18", countedCash: 1460, expectedCash: 1550, reason: "Counting mistake", notes });
+  assert.deepEqual(cash.closeBody("c1", "2026-12-18", 1550, 1550, " ", null), { action: "close", clinicId: "c1", date: "2026-12-18", countedCash: 1550, expectedCash: 1550 });
+  assert.equal(cash.closeRefusal("numbers-changed", "en"), "New money came in meanwhile. Count again.");
 }
 
 console.log("desk app: ok");
