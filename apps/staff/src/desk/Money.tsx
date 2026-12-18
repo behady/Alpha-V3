@@ -196,10 +196,31 @@ export function Money() {
           ) : null}
         </View>
 
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          {TABS.map((t) => (
-            <Chip key={t.id} grow h={44} on={tab === t.id} onPress={() => setTab(t.id)} label={t.n ? `${t.t} ${t.n}` : t.t} />
-          ))}
+        {/* The four tabs: one line each, the count in a small badge (no wrapping on a narrow phone). */}
+        <View style={{ flexDirection: "row", gap: 4, padding: 4, borderRadius: 24, backgroundColor: "#E9ECF1" }}>
+          {TABS.map((t) => {
+            const on = tab === t.id;
+            return (
+              <Press
+                key={t.id}
+                onPress={() => setTab(t.id)}
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={t.n ? `${t.t} ${t.n}` : t.t}
+                style={{ flex: 1, height: 40, borderRadius: 20, backgroundColor: on ? "#111318" : "transparent", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4 }}
+              >
+                <Txt size={13} weight="600" color={on ? "#FFFFFF" : "#0F172A"} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ flexShrink: 1 }}>
+                  {t.t}
+                </Txt>
+                {t.n ? (
+                  <View style={{ minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, backgroundColor: on ? "#FACC15" : "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                    <Txt m size={11} weight="700" color="#111318" numberOfLines={1}>
+                      {String(t.n)}
+                    </Txt>
+                  </View>
+                ) : null}
+              </Press>
+            );
+          })}
         </View>
 
         {tab === "today" ? (
@@ -210,7 +231,7 @@ export function Money() {
                   <Txt size={12} color="#64748B">
                     {b.label}
                   </Txt>
-                  <Txt size={17} weight="700">
+                  <Txt size={17} weight="700" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                     {b.value}
                   </Txt>
                 </View>
@@ -288,7 +309,7 @@ export function Money() {
                       <Txt size={12} color="#64748B">
                         {String(k)}
                       </Txt>
-                      <Txt size={15} weight="700" color={String(ink)}>
+                      <Txt size={15} weight="700" color={String(ink)} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                         {egp(Number(v), lang)}
                       </Txt>
                     </View>

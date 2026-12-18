@@ -29,6 +29,7 @@ import {
 import { saveErrorText } from "~/logic/api";
 import {
   addDays,
+  ALL_COLUMN,
   blocksFor,
   clock,
   COMPACT_H,
@@ -40,6 +41,8 @@ import {
   firstName,
   freeSlots,
   hourLabels,
+  mergedBlocks,
+  mergedFree,
   moveToast,
   nowY,
   onCalendar,
@@ -151,8 +154,9 @@ function BlockView({
       style={[
         {
           position: "absolute",
-          left,
-          right,
+          // Arabic: the hour labels sit on the right, so the sides swap (by hand: start/end are not
+          // honoured the same on every platform).
+          ...(lang === "ar" ? { right: left, left: right } : { left, right }),
           top: b.y,
           height: b.h,
           zIndex: lifted ? 9 : 1,
@@ -174,6 +178,7 @@ function BlockView({
     >
       {b.h < COMPACT_H && !lifted ? (
         <Txt size={13} weight="600" numberOfLines={1}>
+          {b.color ? <Txt size={13} color={b.color}>{"● "}</Txt> : null}
           {b.name}
           <Txt size={11} color="#475569">
             {`  ${clock(b.at, lang)}`}
@@ -182,6 +187,7 @@ function BlockView({
       ) : (
         <>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
+            {b.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: b.color, marginTop: 6 }} /> : null}
             <Txt size={14} weight="600" numberOfLines={b.h >= 80 ? 2 : 1} style={{ flex: 1 }}>
               {b.name}
             </Txt>
@@ -243,9 +249,13 @@ export function Calendar() {
   const gridH = ((bounds.end - bounds.start) / 60) * PX;
   const hours = hourLabels(bounds, lang);
   const countOf = (c: Column) =>
-    rows.filter((r) => onCalendar(r) && columnOf(r, team) === c.id).length;
+    c.id === ALL_COLUMN
+      ? rows.filter(onCalendar).length
+      : rows.filter((r) => onCalendar(r) && columnOf(r, team) === c.id).length;
 
-  const shown: Column[] = current ? [current] : columns;
+  /** Every dentist (the default) is ONE column: all bookings by time, the dentist's colour on each. */
+  const ALL: Column = { id: ALL_COLUMN, name: a ? "كل الدكاترة" : "All dentists", color: "#111318" };
+  const shown: Column[] = current ? [current] : [ALL];
   const step = (dir: 1 | -1) => {
     if (!current || columns.length < 2) return;
     const i = columns.findIndex((c) => c.id === current.id);
@@ -670,8 +680,13 @@ export function Calendar() {
                 </View>
               ))}
               {shown.map((c, ci) => {
-                const blocks = blocksFor(rows, c.id, team, bounds, now, lang);
-                const free = freeSlots(blocks, bounds, isToday, nowMin);
+                const merged = c.id === ALL_COLUMN;
+                const blocks = merged
+                  ? mergedBlocks(rows, columns, team, bounds, now, lang)
+                  : blocksFor(rows, c.id, team, bounds, now, lang);
+                const free = merged
+                  ? mergedFree(rows, columns, team, bounds, isToday, nowMin, now, lang)
+                  : freeSlots(blocks, bounds, isToday, nowMin).map((f) => ({ ...f, column: c.id }));
                 const x = TIME_COL + ci * colWidth;
                 return (
                   <View
@@ -680,7 +695,7 @@ export function Calendar() {
                       position: "absolute",
                       top: 0,
                       bottom: 0,
-                      left: x,
+                      ...(a ? { right: x } : { left: x }),
                       width: colWidth,
                     }}
                   >
@@ -688,16 +703,15 @@ export function Calendar() {
                       <Press
                         key={s.t}
                         disabled={s.past}
-                        onPress={() => openNew(c.id, s.t)}
+                        onPress={() => openNew(s.column, s.t)}
                         accessibilityLabel={
                           a
-                            ? `احجز ${clock(s.t, lang)} مع ${c.name}`
-                            : `Book ${clock(s.t, lang)} with ${c.name}`
+                            ? `احجز ${clock(s.t, lang)}`
+                            : `Book ${clock(s.t, lang)}`
                         }
                         style={{
                           position: "absolute",
-                          left: 0,
-                          right: 4,
+                          ...(a ? { right: 0, left: 4 } : { left: 0, right: 4 }),
                           top: s.y + 1,
                           height: PX / 2 - 2,
                           borderRadius: 10,
@@ -708,15 +722,20 @@ export function Calendar() {
                         <View />
                       </Press>
                     ))}
-                    {blocks.map((b) => (
+                    {blocks.map((b) => {
+                      // Side by side when bookings share a time (the one-column view).
+                      const lanes = b.lanes ?? 1;
+                      const laneW = (colWidth - 8) / lanes;
+                      const lane = b.lane ?? 0;
+                      return (
                       <BlockView
                         key={b.id}
                         b={b}
                         lang={lang}
                         snapTo={(dy) => snapMove(b.at, b.len, dy, bounds)}
-                        left={4}
-                        right={4}
-                        narrow={narrow}
+                        left={4 + lane * laneW + (lane ? 2 : 0)}
+                        right={colWidth - 4 - (lane + 1) * laneW + (lane < lanes - 1 ? 2 : 0)}
+                        narrow={narrow || laneW < 190}
                         drag={drag}
                         onTap={() => openEdit(b)}
                         onLift={() => setDrag({ id: b.id, dy: 0 })}
@@ -731,7 +750,8 @@ export function Calendar() {
                           }
                         }}
                       />
-                    ))}
+                      );
+                    })}
                   </View>
                 );
               })}
@@ -740,8 +760,7 @@ export function Calendar() {
                   pointerEvents="none"
                   style={{
                     position: "absolute",
-                    left: 46,
-                    right: 0,
+                    ...(a ? { right: 46, left: 0 } : { left: 46, right: 0 }),
                     top: lineY - 5,
                     zIndex: 2,
                     flexDirection: "row",
@@ -808,10 +827,10 @@ export function Calendar() {
             {a
               ? current
                 ? "اسحب للدكتور اللي بعده · اضغط مطوّل على حجز عشان تنقله"
-                : "اسحب يمين وشمال للدكاترة · اضغط مطوّل على حجز عشان تنقله"
+                : "اختار دكتور فوق عشان تشوف حجوزاته بس · اضغط مطوّل على حجز عشان تنقله"
               : current
                 ? "Swipe for the next dentist · hold a booking to move it"
-                : "Scroll sideways for more dentists · hold a booking to move it"}
+                : "Pick a dentist above to see only theirs · hold a booking to move it"}
           </Txt>
         </View>
       ) : null}

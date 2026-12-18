@@ -171,7 +171,7 @@ assert.deepEqual(actOf("b4"), { main: "send", call: false });
   assert.equal(mainLabel("done", "en"), "Done");
 }
 const later = todoView([appt("x1", "15:00", "Confirmed"), appt("x2", "", "Scheduled")], [], now, "2026-12-18", "en");
-assert.deepEqual(later.upcoming.map((b) => (b.kind === "booking" ? [b.id, b.act.main] : [])), [["x1", null], ["x2", "arrive"]]);
+assert.deepEqual(later.upcoming.map((b) => (b.kind === "booking" ? [b.id, b.act.main] : [])), [["x1", "arrive"], ["x2", "arrive"]]);
 
 // What the buttons send and say.
 assert.deepEqual(statusBody("c-one", "b6", "arrive"), { clinicId: "c-one", appointmentId: "b6", status: "Checked In" });
@@ -238,6 +238,25 @@ assert.equal(empty.seats.length, 0);
   assert.equal(sara[0].kind, "ok");
   assert.equal(sara[1].kind, "no");
   assert.equal(sara[1].look.dashed, true);
+  // All dentists = ONE column: every booking by time, side by side only when they share a time.
+  {
+    const busy = [
+      ...day,
+      { id: "m1", doctorId: "st-ali", patientName: "Same time", time: "10:00 AM", duration: 30, status: "Scheduled" },
+      { id: "m2", doctorId: "st-own", patientName: "Overlap", time: "10:15 AM", duration: 30, status: "Scheduled" },
+    ];
+    const one = cal.mergedBlocks(busy, cal.columnsFor(team, busy, "en"), team, b, Date.now(), "en");
+    assert.deepEqual(one.map((x) => x.id), ["a1", "m1", "m2", "a2", "a5", "a3", "a6"]);
+    const at = (id: string) => one.find((x) => x.id === id)!;
+    assert.deepEqual([at("a1").lane, at("m1").lane, at("m2").lane, at("a1").lanes], [0, 1, 2, 3]);
+    assert.deepEqual([at("a2").lane, at("a2").lanes], [0, 1], "a booking alone takes the whole width");
+    assert.equal(at("m1").sub, "10:00 AM · Dr Ali");
+    assert.equal(at("a3").dentist, "", "no dentist: no name on it");
+    // A free half hour books the first dentist free then.
+    const free = cal.mergedFree(busy, cal.columnsFor(team, busy, "en"), team, b, false, 0, Date.now(), "en");
+    assert.equal(free.find((f) => f.t === 600), undefined, "10:00: every dentist is busy");
+    assert.equal(free.find((f) => f.t === 540)?.column, "st-ali");
+  }
   assert.equal(cal.blockKind({ status: "In Chair", inChairAt: Date.now() }, Date.now()), "chair");
   assert.equal(cal.blockKind({ status: "Checked In" }, Date.now()), "waiting");
   assert.equal(cal.blockKind({ status: "Completed" }, Date.now()), "done");

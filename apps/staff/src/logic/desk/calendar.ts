@@ -255,6 +255,11 @@ export type Block = {
   look: Look;
   movable: boolean;
   row: Row;
+  /** The one-column "all dentists" view: whose booking it is, and its place among bookings at the same time. */
+  dentist?: string;
+  color?: string;
+  lane?: number;
+  lanes?: number;
 };
 
 export function blocksFor(
@@ -290,6 +295,83 @@ export function blocksFor(
         row: r,
       };
     });
+}
+
+/** The id of the one column that holds every dentist's bookings (the default view). */
+export const ALL_COLUMN = "*all*";
+
+/**
+ * Every dentist's bookings in one column, in time order. Bookings at the same time sit side by
+ * side (lanes); each carries its dentist's name and colour.
+ */
+export function mergedBlocks(
+  rows: Row[],
+  columns: Column[],
+  team: TeamMember[],
+  b: { start: number },
+  nowMs: number,
+  lang: Lang,
+): Block[] {
+  const all = columns
+    .flatMap((c) =>
+      blocksFor(rows, c.id, team, b, nowMs, lang).map((x) => ({
+        ...x,
+        dentist: c.id === GENERAL ? "" : c.name,
+        color: c.color,
+        sub: [clock(x.at, lang), c.id === GENERAL ? "" : c.name, x.what].filter(Boolean).join(" · "),
+      })),
+    )
+    .sort((p, q) => p.at - q.at || p.name.localeCompare(q.name));
+  // Groups of bookings that overlap each other; inside a group, each takes the first free lane.
+  const out: Block[] = [];
+  let group: Block[] = [];
+  let groupEnd = -1;
+  let laneEnds: number[] = [];
+  const close = () => {
+    for (const x of group) out.push({ ...x, lanes: laneEnds.length });
+    group = [];
+    laneEnds = [];
+  };
+  for (const x of all) {
+    if (group.length && x.at >= groupEnd) close();
+    let lane = laneEnds.findIndex((end) => end <= x.at);
+    if (lane < 0) {
+      lane = laneEnds.length;
+      laneEnds.push(0);
+    }
+    laneEnds[lane] = x.at + x.len;
+    group.push({ ...x, lane });
+    groupEnd = group.length === 1 ? x.at + x.len : Math.max(groupEnd, x.at + x.len);
+  }
+  close();
+  return out;
+}
+
+/**
+ * The free half-hours of the one-column view: a half hour is free when at least one dentist is
+ * free then, and a tap books it with the first such dentist.
+ */
+export function mergedFree(
+  rows: Row[],
+  columns: Column[],
+  team: TeamMember[],
+  b: { start: number; end: number },
+  isToday: boolean,
+  nowMin: number,
+  nowMs: number,
+  lang: Lang,
+): Array<{ t: number; y: number; past: boolean; column: string }> {
+  // The clinic's own dentists (not General, not a name typed by hand on an old booking).
+  const dentists = columns.filter((c) => c.id !== GENERAL && !c.id.startsWith("name:"));
+  const pool = dentists.length ? dentists : columns;
+  const per = pool.map((c) => ({ id: c.id, slots: new Set(freeSlots(blocksFor(rows, c.id, team, b, nowMs, lang), b, isToday, nowMin).map((x) => x.t)) }));
+  const out: Array<{ t: number; y: number; past: boolean; column: string }> = [];
+  for (let t = b.start; t < b.end; t += 30) {
+    const hit = per.find((c) => c.slots.has(t));
+    if (!hit) continue;
+    out.push({ t, y: ((t - b.start) / 60) * PX, past: isToday && t + 30 <= nowMin, column: hit.id });
+  }
+  return out;
 }
 
 /** The free half-hours of one column; on today the ones gone by are shown striped and cannot be tapped. */

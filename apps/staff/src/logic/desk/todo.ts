@@ -174,7 +174,7 @@ function bookingItem(row: Row, nowMs: number, nowMin: number, lang: Lang): Booki
   };
 }
 
-/** Arrived shows from an hour before the booking; earlier, an unconfirmed booking offers Mark confirmed. */
+/** Arrived shows from an hour before the booking; earlier, an unconfirmed booking offers Mark confirmed first, a confirmed one Arrived. */
 export const ARRIVE_FROM_MIN = 60;
 
 function actFor(row: Row, stage: Stage, at: number, nowMin: number): BookingItem["act"] {
@@ -184,7 +184,8 @@ function actFor(row: Row, stage: Stage, at: number, nowMin: number): BookingItem
   if (stage !== "booked") return { main: null, call: false };
   if (!Number.isFinite(at) || nowMin - at > -ARRIVE_FROM_MIN) return { main: "arrive", call: true };
   if (String(row.status || "") !== "Confirmed") return { main: "confirm", call: true };
-  return { main: null, call: false };
+  // Confirmed and still early: the next step is Arrived, so it is always one tap away.
+  return { main: "arrive", call: true };
 }
 
 function taskItem(r: CallReminder, today: string, lang: Lang): TaskItem {
