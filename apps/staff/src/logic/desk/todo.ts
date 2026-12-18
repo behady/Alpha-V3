@@ -13,6 +13,8 @@ import { timeParts, type Lang } from "../format";
 import { msOf } from "../plain";
 import { dentistOf, LATE_AFTER_MIN, stageOf, type Row, type Stage } from "../today";
 
+import type { MainAct } from "./actions";
+
 export type Look = { text: string; bg: string; ink: string };
 
 export type BookingItem = {
@@ -29,7 +31,7 @@ export type BookingItem = {
   tag: Look | null;
   stage: Stage;
   /** The buttons under a booking not here yet (prototype bookRow): Arrived within the hour, else Mark confirmed. */
-  act: { main: "arrive" | "confirm" | null; call: boolean };
+  act: { main: MainAct | null; call: boolean };
   row: Row;
 };
 
@@ -166,6 +168,9 @@ function bookingItem(row: Row, nowMs: number, nowMin: number, lang: Lang): Booki
 export const ARRIVE_FROM_MIN = 60;
 
 function actFor(row: Row, stage: Stage, at: number, nowMin: number): BookingItem["act"] {
+  if (stage === "waiting" || stage === "late") return { main: "send", call: false };
+  if (stage === "chair") return { main: "done", call: false };
+  if (stage === "leaving") return { main: "left", call: false };
   if (stage !== "booked") return { main: null, call: false };
   if (!Number.isFinite(at) || nowMin - at > -ARRIVE_FROM_MIN) return { main: "arrive", call: true };
   if (String(row.status || "") !== "Confirmed") return { main: "confirm", call: true };

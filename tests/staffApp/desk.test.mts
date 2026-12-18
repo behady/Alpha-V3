@@ -158,7 +158,15 @@ const actOf = (id: string) => {
 assert.deepEqual(actOf("b6"), { main: "arrive", call: true });
 assert.deepEqual(actOf("b7"), { main: "arrive", call: true }); // 12:00 is 58 min away
 assert.deepEqual(actOf("b8"), { main: "confirm", call: true });
-assert.deepEqual(actOf("b4"), { main: null, call: false });
+// In the clinic: waiting → Send in, in the chair → Done, at the desk → Left.
+assert.deepEqual(actOf("b4"), { main: "send", call: false });
+{
+  const inside = todoView([appt("c1", "09:00", "In Chair"), appt("c2", "09:00", "Checking Out")], [], now, "2026-12-18", "en").inClinic;
+  assert.deepEqual(inside.map((b) => [b.id, b.act.main]).sort(), [["c1", "done"], ["c2", "left"]]);
+  assert.deepEqual(statusBody("c", "a", "send").status, "In Chair");
+  assert.deepEqual(statusBody("c", "a", "left").status, "Completed");
+  assert.equal(mainLabel("done", "en"), "Done");
+}
 const later = todoView([appt("x1", "15:00", "Confirmed"), appt("x2", "", "Scheduled")], [], now, "2026-12-18", "en");
 assert.deepEqual(later.upcoming.map((b) => (b.kind === "booking" ? [b.id, b.act.main] : [])), [["x1", null], ["x2", "arrive"]]);
 
@@ -269,7 +277,11 @@ assert.equal(empty.seats.length, 0);
   // Status chips.
   assert.equal(cal.deskStatusOf({ status: "Scheduled" }), "Booked");
   assert.equal(cal.deskStatusOf({ status: "Arrived" }), "Arrived");
-  assert.equal(cal.deskStatusOf({ status: "In Chair" }), null);
+  assert.equal(cal.deskStatusOf({ status: "In Chair" }), "In Chair");
+  assert.equal(cal.deskStatusOf({ status: "Completed" }), "Left");
+  assert.equal(cal.deskStatusOf({ status: "Rescheduled" }), null);
+  assert.deepEqual(cal.deskStatusChoices("In Chair"), ["In Chair", "Done", "Left"]);
+  assert.deepEqual(cal.deskStatusChoices("Left"), []);
   assert.equal(cal.deskStatusWord("No Show", "ar"), "مجاش");
   // What Book sends.
   const form: cal.BookForm = { patientId: "p1", newPatient: null, column: "st-sara", date: "2026-12-20", time: 930, len: 30, reason: "Check-up", patientKind: "old", workKind: "new", status: "Booked", note: " hi " };
@@ -279,6 +291,21 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(cal.saveCalls({ ...form, patientId: null }, null, team, "k"), { missing: "patient" });
   assert.deepEqual(cal.saveCalls({ ...form, time: null }, null, team, "k"), { missing: "time" });
   assert.deepEqual(cal.saveCalls({ ...form, patientId: null, newPatient: { name: " ", phone: "" } }, null, team, "k"), { missing: "name" });
+  // A new booking may start Confirmed or Arrived (one status call after the booking), at a branch and room.
+  const walkIn = cal.saveCalls({ ...form, status: "Arrived", branchId: "br-1", roomId: "rm-1" }, null, team, "k") as cal.SaveCalls;
+  assert.deepEqual(walkIn.status, { status: "Checked In" });
+  assert.equal(walkIn.book!.branchId, "br-1");
+  assert.equal(walkIn.book!.roomId, "rm-1");
+  assert.equal((cal.saveCalls(form, null, team, "k") as cal.SaveCalls).status, null);
+  // In the chair: only the stage moves, the booking is not sent.
+  const seated = { id: "a9", status: "In Chair", date: "2026-12-20", time: "09:30", doctorId: "st-sara", duration: 30, treatment: "Check-up" };
+  assert.deepEqual(cal.saveCalls({ ...form, status: "Left", date: "2026-12-25" }, seated, team, "k"), { book: null, status: { status: "Completed" } });
+  assert.deepEqual(cal.saveCalls({ ...form, status: "In Chair" }, seated, team, "k"), { book: null, status: null });
+  // Moving a booking to another room.
+  const roomed = { ...seated, status: "Scheduled", branchId: "br-1", roomId: "rm-1" };
+  const moveRoom = cal.saveCalls({ ...form, time: 570, status: "Booked", branchId: "br-1", roomId: "rm-2" }, roomed, team, "k") as cal.SaveCalls;
+  assert.equal(moveRoom.book!.roomId, "rm-2");
+  assert.equal("branchId" in moveRoom.book!, false);
   const np = cal.saveCalls({ ...form, patientId: null, newPatient: { name: " Salma ", phone: "010" } }, null, team, "k") as cal.SaveCalls;
   assert.deepEqual(np.book!.newPatient, { name: "Salma", phone: "010" });
   // Editing: only what changed; Cancel through the booking, Confirmed / Arrived through the status door.

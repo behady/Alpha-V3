@@ -26,13 +26,17 @@ import { usePatientNotesRaw, useToothNumbering } from "~/data/usePatientNotes";
 import { usePlans } from "~/data/usePlans";
 import { agreedOffer, firstTicks, groupTitle, isTicked, itemLine, lengthFor, reasonFor, toggle } from "~/logic/desk/agreed";
 import { useSession } from "~/data/SessionProvider";
+import { useLocations } from "~/data/useLocations";
 import { saveErrorText } from "~/logic/api";
 import {
   bookingDays,
   dayChipWord,
   dayNumber,
+  deskStatusChoices,
   deskStatusOf,
   deskStatusWord,
+  inTheChair,
+  NEW_BOOKING_STATUSES,
   firstName,
   kindOf,
   lengthOf,
@@ -67,13 +71,6 @@ export type BookingOpen =
   | { mode: "new"; column: string; date: string; time: number | null; patientId?: string }
   | { mode: "edit"; row: Row };
 
-const DESK_STATUSES: DeskStatus[] = [
-  "Booked",
-  "Confirmed",
-  "Arrived",
-  "No Show",
-  "Cancelled",
-];
 
 export function pill(on: boolean) {
   return {
@@ -182,6 +179,7 @@ export function BookingSheet({
   const book = usePatientBook();
   const before = open.mode === "edit" ? open.row : null;
   const requestKey = useRef(newKey()).current;
+  const branches = useLocations();
 
   const [form, setForm] = useState<BookForm>(() =>
     before
@@ -197,6 +195,8 @@ export function BookingSheet({
           workKind: workOf(before),
           status: deskStatusOf(before) ?? "Booked",
           note: "",
+          branchId: typeof before.branchId === "string" && before.branchId ? before.branchId : null,
+          roomId: typeof before.roomId === "string" && before.roomId ? before.roomId : null,
         }
       : {
           patientId: open.mode === "new" && open.patientId ? open.patientId : null,
@@ -252,11 +252,59 @@ export function BookingSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const closed = before
-    ? deskStatusOf(before) === null ||
-      deskStatusOf(before) === "Cancelled" ||
-      deskStatusOf(before) === "No Show"
-    : false;
+  const was = before ? deskStatusOf(before) : null;
+  /** Ended (left, cancelled, no-show): nothing to change here. */
+  const closed = before ? deskStatusChoices(was).length === 0 : false;
+  /** In the chair or done: only the stage moves. */
+  const chairOnly = !!before && inTheChair(was);
+  const statusChoices = before ? deskStatusChoices(was) : NEW_BOOKING_STATUSES;
+  const branch = branches.find((b) => b.id === form.branchId) ?? null;
+  // A new booking starts at this person's first branch, and in its room when it has only one.
+  useEffect(() => {
+    if (before || form.branchId !== undefined || !branches.length) return;
+    const first = branches[0];
+    setForm((f) => ({ ...f, branchId: first.id, roomId: first.rooms.length === 1 ? first.rooms[0].id : null }));
+  }, [before, branches, form.branchId]);
+  const statusCard = (
+    <View style={{ gap: 8 }}>
+      <Label>{a ? "الحالة" : "Status"}</Label>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+        {statusChoices.map((s) => (
+          <Chip key={s} h={40} on={form.status === s} onPress={() => set({ status: s })} label={deskStatusWord(s, lang)} />
+        ))}
+      </ScrollView>
+    </View>
+  );
+  const placeCard =
+    branches.length > 1 || (branch && branch.rooms.length > 0) ? (
+      <Card>
+        {branches.length > 1 ? (
+          <View style={{ gap: 8 }}>
+            <Label>{a ? "الفرع" : "Branch"}</Label>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {branches.map((b) => (
+                <Chip
+                  key={b.id}
+                  on={form.branchId === b.id}
+                  onPress={() => set({ branchId: b.id, roomId: b.rooms.length === 1 ? b.rooms[0].id : null })}
+                  label={b.name}
+                />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+        {branch && branch.rooms.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <Label>{a ? "الأوضة / الكرسي" : "Room / chair"}</Label>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {branch.rooms.map((r) => (
+                <Chip key={r.id} on={form.roomId === r.id} onPress={() => set({ roomId: form.roomId === r.id ? null : r.id })} label={r.name} />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+      </Card>
+    ) : null;
   const patient = form.patientId ? book.byId.get(form.patientId) : null;
   const name = before
     ? String(before.patientName || "").trim()
@@ -789,7 +837,14 @@ export function BookingSheet({
             </Press>
           ) : null}
 
-          {closed ? (
+          {chairOnly ? (
+            <Card gap={6}>
+              <Txt size={13} color="#64748B">
+                {a ? "المريض على الكرسي: الميعاد نفسه مش بيتغير، الحالة بس." : "The patient is in the chair: the booking stays as it is, only the stage moves."}
+              </Txt>
+              {statusCard}
+            </Card>
+          ) : closed ? (
             <Card gap={6}>
               <Txt size={15} weight="600">
                 {a
@@ -1129,27 +1184,9 @@ export function BookingSheet({
                     </Press>
                   ))}
                 </View>
-                {before ? (
-                  <View style={{ gap: 8 }}>
-                    <Label>{a ? "الحالة" : "Status"}</Label>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{ gap: 6 }}
-                    >
-                      {DESK_STATUSES.map((s) => (
-                        <Chip
-                          key={s}
-                          h={40}
-                          on={form.status === s}
-                          onPress={() => set({ status: s })}
-                          label={deskStatusWord(s, lang)}
-                        />
-                      ))}
-                    </ScrollView>
-                  </View>
-                ) : null}
+                {statusCard}
               </Card>
+              {placeCard}
             </>
           )}
 
@@ -1219,7 +1256,7 @@ export function BookingSheet({
           </Card>
         </ScrollView>
 
-        {closed ? null : (
+        {closed && !chairOnly ? null : (
           <View
             style={{
               backgroundColor: "#FFFFFF",

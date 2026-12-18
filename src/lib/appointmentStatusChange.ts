@@ -4,20 +4,21 @@
  * - from the chair (Dentist app): Start seats the patient ("In Chair"), Done sends them to the desk
  *   ("Checking Out");
  * - from the desk (Desk app): Arrived checks the patient in ("Checked In"), Mark confirmed
- *   ("Confirmed").
+ *   ("Confirmed"), Send in ("In Chair"), Done ("Checking Out") and Completed — the patient has
+ *   paid and left (as the reception dashboards set it; it stamps `checkOutTime` once).
  *
  * Pure, so the route and its tests share one rule. The stages a Start may come from are the
  * dentist home's own (`SEATABLE` in DentistHome.tsx), and the fields are the ones both reception
  * dashboards write for a status change (`handleStatusChange` in DesktopDashboard.tsx), so a change
  * made from a phone leaves the same trail as one made on the website.
  *
- * Nothing here can set "Completed", "Cancelled", "No Show" or move a visit backwards.
+ * Nothing here can set "Cancelled" or "No Show" (the booking route does) or move a visit backwards.
  */
 import { normalizeAppointmentStatus } from "./appointmentStages";
 
-export type PhoneStatus = "In Chair" | "Checking Out" | "Checked In" | "Confirmed";
+export type PhoneStatus = "In Chair" | "Checking Out" | "Checked In" | "Confirmed" | "Completed";
 
-export const PHONE_STATUSES: readonly PhoneStatus[] = ["In Chair", "Checking Out", "Checked In", "Confirmed"];
+export const PHONE_STATUSES: readonly PhoneStatus[] = ["In Chair", "Checking Out", "Checked In", "Confirmed", "Completed"];
 
 export function isPhoneStatus(v: unknown): v is PhoneStatus {
   return typeof v === "string" && (PHONE_STATUSES as readonly string[]).includes(v);
@@ -33,6 +34,8 @@ const FROM: Record<PhoneStatus, (stage: string) => boolean> = {
   "Checking Out": (s) => s === "In Chair",
   "Checked In": (s) => NOT_HERE_YET.has(s),
   Confirmed: (s) => NOT_HERE_YET.has(s),
+  // The patient leaves: from the chair or from checking out.
+  Completed: (s) => s === "In Chair" || s === "Checking Out",
 };
 
 export type StatusVerdict =
@@ -66,7 +69,7 @@ export function statusChangeFields(next: PhoneStatus, appointment: Record<string
     status: next,
     modifiedBy,
     statusHistoryEntry: { status: next, timestamp: now, modifiedBy },
-    stampCheckOut: next === "Checking Out" && !appointment.checkOutTime,
+    stampCheckOut: (next === "Checking Out" || next === "Completed") && !appointment.checkOutTime,
     stampCheckIn: next === "Checked In" && !appointment.checkInTime,
     setWaitingMood: next === "Checked In" && !appointment.waitingMood,
   };
@@ -74,6 +77,6 @@ export function statusChangeFields(next: PhoneStatus, appointment: Record<string
 
 /** The name on the clinic's history row: which button made the change. */
 export function statusVia(next: PhoneStatus): string {
-  const word = next === "In Chair" ? "start" : next === "Checking Out" ? "done" : next === "Checked In" ? "arrived" : "confirmed";
+  const word = next === "In Chair" ? "start" : next === "Checking Out" ? "done" : next === "Checked In" ? "arrived" : next === "Completed" ? "completed" : "confirmed";
   return `appointments/status:${word}`;
 }

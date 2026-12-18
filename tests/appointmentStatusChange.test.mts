@@ -44,8 +44,16 @@ for (const from of ["In Chair", "Checking Out", "Completed", "Cancelled", "No Sh
 // A patient who is already here is not "confirmed" back.
 assert.deepEqual(judgeStatusChange("Checked In", "Confirmed"), { ok: false, reason: "wrongStage", current: "Checked In" });
 
-// Nothing else may be set through this door: not Completed, not Cancelled, not back to Scheduled.
-for (const next of ["Completed", "Cancelled", "No Show", "Scheduled", "", null, 7, "in chair"]) {
+// Completed (the desk: paid and left) from the chair or from checking out; never before.
+assert.deepEqual(judgeStatusChange("Checking Out", "Completed"), { ok: true, noop: false, next: "Completed" });
+assert.deepEqual(judgeStatusChange("In Chair", "Completed"), { ok: true, noop: false, next: "Completed" });
+for (const from of ["Scheduled", "Confirmed", "Checked In", "Cancelled", "No Show"]) assert.equal(judgeStatusChange(from, "Completed").ok, false, from);
+assert.deepEqual(judgeStatusChange("Completed", "Completed"), { ok: true, noop: true, next: "Completed" });
+assert.equal(statusVia("Completed"), "appointments/status:completed");
+assert.equal(statusChangeFields("Completed", { status: "Checking Out" }, "Hoda", new Date()).stampCheckOut, true);
+
+// Nothing else may be set through this door: not Cancelled, not back to Scheduled.
+for (const next of ["No Show", "Scheduled", "", null, 7, "in chair"]) {
   const verdict = judgeStatusChange("In Chair", next);
   assert.equal(verdict.ok, false, `next ${String(next)}`);
   assert.equal(!verdict.ok && verdict.reason, "badStatus");

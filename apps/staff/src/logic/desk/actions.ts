@@ -10,23 +10,45 @@ import type { Lang } from "../format";
 const ar = (lang: Lang) => lang === "ar";
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
-export type DeskStatus = "Checked In" | "Confirmed";
+export type DeskStatus = "Checked In" | "Confirmed" | "In Chair" | "Checking Out" | "Completed";
 
-export function statusBody(clinicId: string, appointmentId: string, which: "arrive" | "confirm"): { clinicId: string; appointmentId: string; status: DeskStatus } {
-  return { clinicId, appointmentId, status: which === "arrive" ? "Checked In" : "Confirmed" };
+/**
+ * A card's one button, by where the visit stands: booked → Arrived (or Mark confirmed while it is
+ * still early), waiting → Send in, in the chair → Done, at the desk → Left.
+ */
+export type MainAct = "arrive" | "confirm" | "send" | "done" | "left";
+
+const STATUS_OF: Record<MainAct, DeskStatus> = { arrive: "Checked In", confirm: "Confirmed", send: "In Chair", done: "Checking Out", left: "Completed" };
+
+export function statusBody(clinicId: string, appointmentId: string, which: MainAct): { clinicId: string; appointmentId: string; status: DeskStatus } {
+  return { clinicId, appointmentId, status: STATUS_OF[which] };
 }
 
 /** The line that shows after the save. */
-export function statusToast(which: "arrive" | "confirm", name: string, dentist: string, lang: Lang): string {
+export function statusToast(which: MainAct, name: string, dentist: string, lang: Lang): string {
   const who = firstName(name);
   if (which === "confirm") return ar(lang) ? `${who} اتأكد` : `${who} confirmed`;
+  if (which === "send") return ar(lang) ? `${who} دخل الكرسي` : `${who} is in the chair`;
+  if (which === "done") return ar(lang) ? `${who} خلص · مستني عند الاستقبال` : `${who} is done · at the desk`;
+  if (which === "left") return ar(lang) ? `${who} مشي` : `${who} has left`;
   if (ar(lang)) return dentist ? `${who} في غرفة الانتظار · ${dentist} اتبلغ` : `${who} في غرفة الانتظار`;
   return dentist ? `${who} is in the waiting room · ${dentist} told` : `${who} is in the waiting room`;
 }
 
-export function mainLabel(which: "arrive" | "confirm", lang: Lang): string {
-  if (which === "arrive") return ar(lang) ? "وصل" : "Arrived";
-  return ar(lang) ? "تأكيد الحجز" : "Mark confirmed";
+export function mainLabel(which: MainAct, lang: Lang): string {
+  const l = ar(lang);
+  switch (which) {
+    case "arrive":
+      return l ? "وصل" : "Arrived";
+    case "confirm":
+      return l ? "تأكيد الحجز" : "Mark confirmed";
+    case "send":
+      return l ? "دخّله الكرسي" : "Send in";
+    case "done":
+      return l ? "خلص الكشف" : "Done";
+    case "left":
+      return l ? "مشي" : "Left";
+  }
 }
 
 export type CallAnswer = "booked" | "later" | "noAnswer" | "done";

@@ -394,7 +394,12 @@ export default function Todo() {
             </Indented>
           ) : null}
           {v.inClinic.map((b) => (
-            <BookingRow key={b.id} b={b} lang={lang} />
+            <BookingRow
+              key={b.id}
+              b={b}
+              lang={lang}
+              act={{ busy: busy?.id === b.id, error: errors[b.id] ?? "", hide: !!accepted[b.id], onMain: () => void pressMain(b), onCall: () => void dial(b.row.patientPhone, b.row.patientId) }}
+            />
           ))}
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>

@@ -41,5 +41,6 @@
   "src/lib/bot/staffHold.ts",
   "src/lib/patientMessaging.ts",
   "src/lib/dentalLabs.ts",
-  "src/lib/insurance/claims.ts"
+  "src/lib/insurance/claims.ts",
+  "src/lib/clinicLocations.ts"
 ]

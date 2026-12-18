@@ -225,8 +225,11 @@ await check("the desk's Mark confirmed, then Arrived: the dashboards' check-in, 
   assert.equal((await call(MONA, { clinicId: "N1", appointmentId: "a2", status: "Checked In" })).status, 409);
 });
 
-await check("only Start, Done, Arrived and Mark confirmed pass through this door", async () => {
-  for (const status of ["Completed", "Cancelled", "No Show", "Scheduled", "", undefined]) {
+await check("only Start, Done, Arrived, Mark confirmed and Completed pass through this door", async () => {
+  // Completed (left) only once the patient was seated.
+  const early = await call(ALI, { clinicId: "N1", appointmentId: "a6", status: "Completed" });
+  assert.equal(early.status, 409);
+  for (const status of ["Cancelled", "No Show", "Scheduled", "", undefined]) {
     const res = await call(ALI, { clinicId: "N1", appointmentId: "a6", status });
     assert.equal(res.status, 400, String(status));
     assert.equal((await res.json()).reason, "badStatus");

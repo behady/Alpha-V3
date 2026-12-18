@@ -16,7 +16,7 @@ import { PATCH as patchClaimRoute } from "@/app/api/insurance/claims/route";
  * Status changes from the phone apps: Start and Done from the chair (Dentist app), Arrived and
  * Mark confirmed from the desk (Desk app).
  *
- *   POST { clinicId, appointmentId, status: "In Chair" | "Checking Out" | "Checked In" | "Confirmed" }
+ *   POST { clinicId, appointmentId, status: "In Chair" | "Checking Out" | "Checked In" | "Confirmed" | "Completed" }
  *     200 { ok: true, status, changed, insurance: "none" | "ok" | "failed" }
  *     409 { ok: false, reason: "wrongStage", current }   the visit is no longer where the phone thought
  *
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "clinicId and appointmentId are required" }, { status: 400 });
     }
     if (!isPhoneStatus(body.status)) {
-      return NextResponse.json({ ok: false, reason: "badStatus", error: 'status must be "In Chair", "Checking Out", "Checked In" or "Confirmed"' }, { status: 400 });
+      return NextResponse.json({ ok: false, reason: "badStatus", error: 'status must be "In Chair", "Checking Out", "Checked In", "Confirmed" or "Completed"' }, { status: 400 });
     }
     const next = body.status;
 

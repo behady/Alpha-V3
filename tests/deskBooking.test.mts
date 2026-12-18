@@ -118,4 +118,21 @@ assert.equal(ownerLine("sameDayCancel", { patientName: "Mona", date: "2026-12-20
   assert.ok(cleared.ok && !cleared.ownerSees);
 }
 
+// Branch and room (desk booking pop-up).
+{
+  const made = ok({ action: "create", clinicId: "c1", patientId: "p1", doctorId: null, date: "2026-12-20", time: "10:00", branchId: "br-main", roomId: "rm-2" }) as CreateInput;
+  assert.equal(made.roomId, "rm-2");
+  const f = newAppointmentFields(made, { patientId: "p1", patientName: "Mona", doctor: "", branchName: "Main", roomName: "Chair 2", by: "Hoda", now: new Date(0) });
+  assert.deepEqual([f.branchId, f.branchName, f.roomId, f.roomName], ["br-main", "Main", "rm-2", "Chair 2"]);
+  // A room the layout does not have is not written.
+  const g = newAppointmentFields(made, { patientId: "p1", patientName: "Mona", doctor: "", branchName: "Main", roomName: null, by: "Hoda", now: new Date(0) });
+  assert.deepEqual([g.roomId, g.roomName], [null, null]);
+  const prev = { ...booked, branchId: "br-main", branchName: "Main", roomId: "rm-1", roomName: "Chair 1" };
+  const moved = judgeEdit(prev, ok({ action: "edit", clinicId: "c1", appointmentId: "a1", roomId: "rm-2" }) as EditInput, "", { branchName: "Main", roomName: "Chair 2" });
+  assert.ok(moved.ok && moved.fields.roomId === "rm-2" && moved.fields.roomName === "Chair 2" && !("branchId" in moved.fields));
+  const other = judgeEdit(prev, ok({ action: "edit", clinicId: "c1", appointmentId: "a1", branchId: "br-2", roomId: null }) as EditInput, "", { branchName: "Zayed", roomName: null });
+  assert.ok(other.ok && other.fields.branchId === "br-2" && other.fields.branchName === "Zayed" && other.fields.roomId === null);
+  assert.deepEqual(judgeEdit(prev, ok({ action: "edit", clinicId: "c1", appointmentId: "a1", branchId: "br-main", roomId: "rm-1" }) as EditInput, "", { branchName: "Main", roomName: "Chair 1" }), { ok: false, reason: "nothing", current: "Scheduled" });
+}
+
 console.log("desk booking: ok");

@@ -570,12 +570,15 @@ export const REASONS: Array<{ en: string; ar: string }> = [
 ];
 
 export type DeskStatus =
-  "Booked" | "Confirmed" | "Arrived" | "No Show" | "Cancelled";
+  "Booked" | "Confirmed" | "Arrived" | "In Chair" | "Done" | "Left" | "No Show" | "Cancelled";
 
-/** What the Status chips show for a booking (the chips the desk may set). null = not one of them (in the chair, finished). */
+/** What the Status chips show for a booking. null = a stage the desk does not handle (rescheduled). */
 export function deskStatusOf(row: Row): DeskStatus | null {
   const s = String(row.status || "Scheduled");
   if (s === "Confirmed") return "Confirmed";
+  if (s === "In Chair" || s === "Seated") return "In Chair";
+  if (s === "Checking Out") return "Done";
+  if (s === "Completed") return "Left";
   if (s === "Checked In" || s === "Arrived" || s === "Waiting")
     return "Arrived";
   if (s === "No Show") return "No Show";
@@ -596,11 +599,51 @@ export function deskStatusWord(s: DeskStatus, lang: Lang): string {
     Booked: ["Booked", "محجوز"],
     Confirmed: ["Confirmed", "مؤكد"],
     Arrived: ["Arrived", "وصل"],
+    "In Chair": ["In the chair", "على الكرسي"],
+    Done: ["Done", "خلص"],
+    Left: ["Left", "مشي"],
     "No Show": ["No-show", "مجاش"],
     Cancelled: ["Cancelled", "اتلغى"],
   };
   return w[s][ar(lang) ? 1 : 0];
 }
+
+/**
+ * The Status chips a booking offers, by where it stands now: a visit only moves forward, and once
+ * the patient is in the chair only the chair's stages are left. [] = nothing to change (it ended).
+ * A new booking may start Booked, Confirmed or Arrived (a walk-in).
+ */
+export function deskStatusChoices(was: DeskStatus | null): DeskStatus[] {
+  switch (was) {
+    case null:
+      return [];
+    case "Booked":
+      return ["Booked", "Confirmed", "Arrived", "In Chair", "No Show", "Cancelled"];
+    case "Confirmed":
+      return ["Confirmed", "Arrived", "In Chair", "No Show", "Cancelled"];
+    case "Arrived":
+      return ["Arrived", "In Chair", "Cancelled"];
+    case "In Chair":
+      return ["In Chair", "Done", "Left"];
+    case "Done":
+      return ["Done", "Left"];
+    default:
+      return [];
+  }
+}
+export const NEW_BOOKING_STATUSES: DeskStatus[] = ["Booked", "Confirmed", "Arrived"];
+
+/** The stages after which only the stage may change (the booking itself is fixed). */
+export const inTheChair = (s: DeskStatus | null) => s === "In Chair" || s === "Done";
+
+/** What the status route is asked for each chip (Booked, No-show and Cancelled go by the booking route). */
+const STATUS_ROUTE: Partial<Record<DeskStatus, "Confirmed" | "Checked In" | "In Chair" | "Checking Out" | "Completed">> = {
+  Confirmed: "Confirmed",
+  Arrived: "Checked In",
+  "In Chair": "In Chair",
+  Done: "Checking Out",
+  Left: "Completed",
+};
 
 export type BookForm = {
   patientId: string | null;
@@ -616,6 +659,9 @@ export type BookForm = {
   note: string;
   /** The agreed plan jobs ticked for this booking (desk part 11); undefined = the box was never shown. */
   planItems?: PlanItem[];
+  /** settings/locations: null = none (a clinic with no branches never shows the pickers). */
+  branchId?: string | null;
+  roomId?: string | null;
 };
 
 const samePlanItems = (a: readonly PlanItem[], b: readonly PlanItem[]) => a.map(planItemKey).sort().join(",") === b.map(planItemKey).sort().join(",");
@@ -624,7 +670,7 @@ export type SaveCalls = {
   /** POST /api/appointments/book */
   book: Record<string, unknown> | null;
   /** POST /api/appointments/status, after the book call. */
-  status: { status: "Confirmed" | "Checked In" } | null;
+  status: { status: "Confirmed" | "Checked In" | "In Chair" | "Checking Out" | "Completed" } | null;
 };
 
 /** A booking saved without them reads as an old patient and new work (the pop-up's own defaults). */
@@ -670,9 +716,17 @@ export function saveCalls(
         note: form.note.trim(),
         requestKey,
         ...(form.planItems?.length ? { planItems: form.planItems } : {}),
+        ...(form.branchId ? { branchId: form.branchId } : {}),
+        ...(form.roomId ? { roomId: form.roomId } : {}),
       },
-      status: null,
+      status: form.status === "Confirmed" || form.status === "Arrived" ? { status: STATUS_ROUTE[form.status]! } : null,
     };
+  }
+  const was = deskStatusOf(before);
+  // In the chair or done: the booking itself is fixed (the server refuses to move it); only the stage moves.
+  if (inTheChair(was)) {
+    const to = form.status !== was ? STATUS_ROUTE[form.status] : undefined;
+    return { book: null, status: to ? { status: to } : null };
   }
   if (form.time === null) return { missing: "time" };
   const edit: Record<string, unknown> = {};
@@ -687,22 +741,16 @@ export function saveCalls(
   if (form.patientKind !== kindOf(before)) edit.patientKind = form.patientKind;
   if (form.workKind !== workOf(before)) edit.workKind = form.workKind;
   if (form.planItems !== undefined && !samePlanItems(form.planItems, toPlanItems(before.planItems))) edit.planItems = form.planItems;
-  const was = deskStatusOf(before);
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  if (form.branchId !== undefined && form.branchId !== str(before.branchId)) edit.branchId = form.branchId;
+  if (form.roomId !== undefined && form.roomId !== str(before.roomId)) edit.roomId = form.roomId;
   if (
     form.status !== was &&
     (form.status === "Cancelled" || form.status === "No Show")
   )
     edit.status = form.status;
-  const status =
-    form.status !== was &&
-    (form.status === "Confirmed" || form.status === "Arrived")
-      ? {
-          status:
-            form.status === "Arrived"
-              ? ("Checked In" as const)
-              : ("Confirmed" as const),
-        }
-      : null;
+  const route = form.status !== was ? STATUS_ROUTE[form.status] : undefined;
+  const status = route ? { status: route } : null;
   return {
     book: Object.keys(edit).length
       ? { action: "edit", appointmentId: String(before.id ?? ""), ...edit }

@@ -46,6 +46,8 @@ export type CreateInput = {
   workKind: WorkKind | null;
   note: string;
   branchId: string | null;
+  /** The room / chair (settings/locations), when the clinic has rooms. */
+  roomId: string | null;
   tell: boolean;
   requestKey: string;
   /** The agreed plan jobs this booking is for (planBooking) — recorded only, never charged. */
@@ -67,8 +69,14 @@ export type EditInput = {
   status?: DeskEditStatus;
   /** The plan jobs this booking is for; absent keeps what is stored, [] clears them. */
   planItems?: PlanItem[];
+  /** Branch and room: absent keeps what is stored, null clears. */
+  branchId?: string | null;
+  roomId?: string | null;
   tell: boolean;
 };
+
+/** The names of the branch and room a booking names, read from settings/locations by the route. */
+export type Place = { branchName: string | null; roomName: string | null };
 
 export type BookInput = CreateInput | EditInput;
 export type Parsed = { ok: true; input: BookInput } | { ok: false; reason: string; error: string };
@@ -139,6 +147,7 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
         workKind: normalizeWorkKind(body.workKind),
         note: str(body.note).slice(0, NOTE_MAX),
         branchId: isId(branchId) ? branchId : null,
+        roomId: isId(str(body.roomId)) ? str(body.roomId) : null,
         tell, requestKey,
         planItems: parsePlanItems(body.planItems),
       },
@@ -173,6 +182,8 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
     if (body.patientKind !== undefined) input.patientKind = normalizePatientKind(body.patientKind);
     if (body.workKind !== undefined) input.workKind = normalizeWorkKind(body.workKind);
     if (body.planItems !== undefined) input.planItems = parsePlanItems(body.planItems);
+    if (body.branchId !== undefined) input.branchId = isId(str(body.branchId)) ? str(body.branchId) : null;
+    if (body.roomId !== undefined) input.roomId = isId(str(body.roomId)) ? str(body.roomId) : null;
     if (body.status !== undefined) {
       if (!EDIT_STATUSES.includes(String(body.status))) return bad("badStatus", 'status must be "Cancelled" or "No Show"');
       input.status = body.status as DeskEditStatus;
@@ -186,7 +197,7 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
 /** The new booking, as saveBooking writes one (money fields empty: the Service tab comes later). */
 export function newAppointmentFields(
   input: CreateInput,
-  ctx: { patientId: string; patientName: string; doctor: string; branchName: string | null; by: string; now: Date },
+  ctx: { patientId: string; patientName: string; doctor: string; branchName: string | null; roomName?: string | null; by: string; now: Date },
 ): Record<string, unknown> {
   return {
     patientId: ctx.patientId,
@@ -199,8 +210,8 @@ export function newAppointmentFields(
     duration: input.duration,
     branchId: input.branchId,
     branchName: input.branchId ? ctx.branchName : null,
-    roomId: null,
-    roomName: null,
+    roomId: input.roomId && ctx.roomName ? input.roomId : null,
+    roomName: input.roomId && ctx.roomName ? ctx.roomName : null,
     type: "consult",
     patientKind: input.patientKind,
     workKind: input.workKind,
@@ -244,7 +255,7 @@ export type EditJudgement =
  * What an edit writes. `doctor` is the name of `input.doctorId` (looked up by the route). A
  * finished visit, or one in the chair, is refused: the phone does not move or cancel those.
  */
-export function judgeEdit(prev: Record<string, unknown>, input: EditInput, doctor: string): EditJudgement {
+export function judgeEdit(prev: Record<string, unknown>, input: EditInput, doctor: string, place: Place = { branchName: null, roomName: null }): EditJudgement {
   const current = normalizeAppointmentStatus(str(prev.status) || "Scheduled");
   if (CLOSED.has(current)) return { ok: false, reason: "closed", current };
   const fields: Record<string, unknown> = {};
@@ -264,6 +275,18 @@ export function judgeEdit(prev: Record<string, unknown>, input: EditInput, docto
   if (input.planItems !== undefined) {
     const was = toPlanItems(prev.planItems).map(planItemKey).sort().join(",");
     if (input.planItems.map(planItemKey).sort().join(",") !== was) fields.planItems = planItemsPayload(input.planItems);
+  }
+  const prevBranch = typeof prev.branchId === "string" && prev.branchId ? prev.branchId : null;
+  if (input.branchId !== undefined && input.branchId !== prevBranch) {
+    fields.branchId = input.branchId;
+    fields.branchName = input.branchId ? place.branchName : null;
+  }
+  const prevRoom = typeof prev.roomId === "string" && prev.roomId ? prev.roomId : null;
+  // A room the clinic's layout no longer has (no name found) is not written.
+  const room = input.roomId && place.roomName ? input.roomId : null;
+  if (input.roomId !== undefined && room !== prevRoom && (room || input.roomId === null || "branchId" in fields)) {
+    fields.roomId = room;
+    fields.roomName = room ? place.roomName : null;
   }
   const becameCancelled = input.status === "Cancelled" && current !== "Cancelled";
   const becameNoShow = input.status === "No Show" && current !== "No Show";

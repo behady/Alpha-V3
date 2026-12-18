@@ -7,7 +7,8 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { holdsPermission } from "@/lib/permissions";
 import { assertRowBranchAllowed } from "@/lib/server/branchAccess";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
-import { judgeEdit, newAppointmentFields, newPatientFields, ownerLine, parseBookBody, type CreateInput, type EditInput } from "@/lib/deskBooking";
+import { parseClinicBranches } from "@/lib/clinicLocations";
+import { judgeEdit, newAppointmentFields, newPatientFields, ownerLine, parseBookBody, type CreateInput, type EditInput, type Place } from "@/lib/deskBooking";
 import { movedFromFields } from "@/lib/movedFrom";
 import { newBookingNoteFields } from "@/lib/noteLines";
 import { phoneIndexFields } from "@/lib/patientPhone";
@@ -18,7 +19,7 @@ import { deliverClinicNotification } from "@/lib/notificationDelivery";
  * Book, move and cancel from the desk phone app — the Appointment tab of the booking pop-up.
  *
  *   POST { action: "create", clinicId, patientId | newPatient: { name, phone }, doctorId | null,
- *          date "YYYY-MM-DD", time, duration, treatment?, patientKind?, workKind?, note?, branchId?,
+ *          date "YYYY-MM-DD", time, duration, treatment?, patientKind?, workKind?, note?, branchId?, roomId?,
  *          tell?, requestKey? }
  *     200 { ok: true, appointmentId, patientId, repeat, whatsapp }
  *   POST { action: "edit", clinicId, appointmentId, date?, time?, doctorId?, duration?, treatment?,
@@ -82,12 +83,14 @@ async function dentistName(clinicId: string, doctorId: string | null): Promise<s
   return snap.exists ? str(snap.data()?.name) : null;
 }
 
-async function branchNameOf(clinicId: string, branchId: string | null): Promise<string | null> {
-  if (!branchId) return null;
+/** The branch's and room's names from settings/locations; a room counts only inside its branch. */
+async function placeOf(clinicId: string, branchId: string | null | undefined, roomId: string | null | undefined): Promise<Place> {
+  if (!branchId && !roomId) return { branchName: null, roomName: null };
   const snap = await adminClinicDoc(clinicId, "settings", "locations").get();
-  const branches = (snap.data()?.branches ?? []) as Array<{ id?: unknown; name?: unknown }>;
-  const hit = branches.find((b) => b && b.id === branchId);
-  return hit ? str(hit.name) || null : null;
+  const branches = parseClinicBranches(snap.data());
+  const branch = branchId ? branches.find((b) => b.id === branchId) : undefined;
+  const room = roomId ? (branch ? branch.rooms : branches.flatMap((b) => b.rooms)).find((r) => r.id === roomId) : undefined;
+  return { branchName: branch?.name || null, roomName: room?.name || null };
 }
 
 /** Sent after the save; a messaging problem never makes a saved booking look unsaved. */
@@ -119,7 +122,7 @@ async function create(input: CreateInput, staff: Staff, by: string, lang: "en" |
 
   const doctor = await dentistName(clinicId, input.doctorId);
   if (doctor === null) return refuse(400, "badDentist", "That dentist is not on this clinic's team.");
-  const branchName = await branchNameOf(clinicId, input.branchId);
+  const { branchName, roomName } = await placeOf(clinicId, input.branchId, input.roomId);
 
   // A repeat of the same request is the booking it made, never a second one.
   const ref = input.requestKey ? adminClinicCollection(clinicId, "appointments").doc(`desk_${input.requestKey}`) : adminClinicCollection(clinicId, "appointments").doc();
@@ -153,7 +156,7 @@ async function create(input: CreateInput, staff: Staff, by: string, lang: "en" |
       patientId = pRef.id;
       patientName = input.newPatient.name;
     }
-    const fields = newAppointmentFields(input, { patientId, patientName, doctor, branchName, by, now });
+    const fields = newAppointmentFields(input, { patientId, patientName, doctor, branchName, roomName, by, now });
     tx.set(ref, {
       ...fields,
       ...newBookingNoteFields(input.note, { uid: staff.uid, name: by, role: staff.role || "" }, now.getTime()),
@@ -194,6 +197,11 @@ async function edit(input: EditInput, staff: Staff, by: string, lang: "en" | "ar
   if (!before.exists) return refuse(404, "notFound");
   const gate = await assertRowBranchAllowed({ clinicId, uid: staff.uid, role: staff.role, rowBranchId: before.data()?.branchId });
   if (!gate.ok) return refuse(403, "branch_forbidden", "This booking belongs to another branch.");
+  if (input.branchId) {
+    const to = await assertRowBranchAllowed({ clinicId, uid: staff.uid, role: staff.role, rowBranchId: input.branchId });
+    if (!to.ok) return refuse(403, "branch_forbidden", "This branch is not yours.");
+  }
+  const place = await placeOf(clinicId, input.branchId !== undefined ? input.branchId : str(before.data()?.branchId) || null, input.roomId);
   const doctor = input.doctorId !== undefined ? await dentistName(clinicId, input.doctorId) : "";
   if (doctor === null) return refuse(400, "badDentist", "That dentist is not on this clinic's team.");
 
@@ -202,7 +210,7 @@ async function edit(input: EditInput, staff: Staff, by: string, lang: "en" | "ar
     const snap = await tx.get(ref);
     if (!snap.exists) return { kind: "notFound" as const };
     const prev = snap.data() || {};
-    const verdict = judgeEdit(prev, input, doctor);
+    const verdict = judgeEdit(prev, input, doctor, place);
     if (!verdict.ok) return { kind: "refused" as const, reason: verdict.reason, current: verdict.current };
     const status = verdict.fields.status as string | undefined;
     tx.update(ref, {
