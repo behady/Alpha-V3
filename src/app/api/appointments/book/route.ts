@@ -181,6 +181,12 @@ async function create(input: CreateInput, staff: Staff, by: string, lang: "en" |
   return NextResponse.json({ ok: true, appointmentId: ref.id, patientId: outcome.patientId, repeat: outcome.repeat, whatsapp });
 }
 
+/** A history line's value: plain values as they are, a list (the plan jobs) as how many. */
+function logValue(v: unknown): string | number | null {
+  if (Array.isArray(v)) return `${v.length} plan job${v.length === 1 ? "" : "s"}`;
+  return (v as string | number | null | undefined) ?? null;
+}
+
 async function edit(input: EditInput, staff: Staff, by: string, lang: "en" | "ar") {
   const { clinicId, appointmentId } = input;
   const ref = adminClinicDoc(clinicId, "appointments", appointmentId);
@@ -211,7 +217,7 @@ async function edit(input: EditInput, staff: Staff, by: string, lang: "en" | "ar
       clinicId, kind: "change", action: "update", area: "appointment", collection: "appointments", docId: appointmentId,
       patientId: str(prev.patientId) || null, patientName: str(prev.patientName) || null,
       by: actorOf(staff), via: `appointments/book:${status === "Cancelled" ? "cancel" : status === "No Show" ? "noShow" : "edit"}`, source: "server",
-      changes: Object.keys(verdict.fields).map((field) => ({ field, from: (prev[field] as string | number | null | undefined) ?? null, to: verdict.fields[field] as string | number | null })),
+      changes: Object.keys(verdict.fields).map((field) => ({ field, from: logValue(prev[field]), to: logValue(verdict.fields[field]) })),
     });
     return { kind: "changed" as const, prev, verdict };
   });

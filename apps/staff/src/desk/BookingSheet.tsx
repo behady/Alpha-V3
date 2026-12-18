@@ -21,6 +21,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { callApi } from "~/data/api";
 import { usePatientBook } from "~/data/PatientBook";
 import { useDay } from "~/data/useDay";
+import { useDeskVisit } from "~/data/useDeskVisit";
+import { usePatientNotesRaw, useToothNumbering } from "~/data/usePatientNotes";
+import { usePlans } from "~/data/usePlans";
+import { agreedOffer, firstTicks, groupTitle, isTicked, itemLine, lengthFor, reasonFor, toggle } from "~/logic/desk/agreed";
 import { useSession } from "~/data/SessionProvider";
 import { saveErrorText } from "~/logic/api";
 import {
@@ -54,6 +58,8 @@ import { Press } from "~/ui/Press";
 import { Spinner } from "~/ui/Spinner";
 import { say, sheetShown } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
+
+import type { PlanItem } from "@/lib/planBooking";
 
 import { VisitPane, type VisitTab } from "./VisitTabs";
 
@@ -1017,6 +1023,28 @@ export function BookingSheet({
                 </View>
               </Card>
 
+              {form.patientId ? (
+                <AgreedWork
+                  key={form.patientId}
+                  patientId={form.patientId}
+                  before={before}
+                  today={today}
+                  ticked={form.planItems}
+                  onTick={(items) =>
+                    setForm((f) => {
+                      const was = f.planItems ?? [];
+                      const auto = !f.reason || f.reason === reasonFor(was);
+                      return {
+                        ...f,
+                        planItems: items,
+                        ...(auto ? { reason: reasonFor(items) } : {}),
+                        ...(!before && lengthFor(items) ? { len: lengthFor(items)! } : {}),
+                      };
+                    })
+                  }
+                />
+              ) : null}
+
               <Card>
                 <View style={{ gap: 8 }}>
                   <Label>{a ? "سبب الزيارة" : "Reason for the visit"}</Label>
@@ -1246,5 +1274,79 @@ export function BookingSheet({
         )}
       </View>
     </View>
+  );
+}
+
+/**
+ * "Agreed work" (desk part 11): the patient's plan jobs not booked yet, by plan visit, with ticks.
+ * Ticking records which jobs this booking is for; booking never charges (the dentist's Start does).
+ * Hidden when the patient has nothing agreed.
+ */
+function AgreedWork({ patientId, before, today, ticked, onTick }: { patientId: string; before: Row | null; today: string; ticked: PlanItem[] | undefined; onTick: (items: PlanItem[]) => void }) {
+  const { lang } = useSession();
+  const a = lang === "ar";
+  const numbering = useToothNumbering();
+  const plans = usePlans(patientId);
+  const notes = usePatientNotesRaw(patientId, true);
+  const visit = useDeskVisit(patientId);
+  const editingId = before ? String(before.id ?? "") : null;
+  const ready = plans !== null && notes !== null && visit.ready;
+  const offer = useMemo(
+    () => (ready ? agreedOffer(plans ?? [], notes ?? [], visit.bookings.map((b) => ({ id: String(b.id ?? ""), data: b as Record<string, unknown> })), today, editingId) : []),
+    [ready, plans, notes, visit.bookings, today, editingId],
+  );
+  // The first ticks, once the offer is known (a new booking: the next plan visit).
+  const started = useRef(false);
+  useEffect(() => {
+    if (!ready || started.current || ticked !== undefined) return;
+    started.current = true;
+    if (offer.length) onTick(firstTicks(offer, before));
+  }, [ready, offer, ticked, before, onTick]);
+  if (!offer.length) return null;
+  const on = ticked ?? [];
+  return (
+    <Card gap={10}>
+      <Label>{a ? "الشغل المتفق عليه" : "Agreed work"}</Label>
+      <Txt size={13} color="#64748B">
+        {a ? "علّم اللي هيتعمل في الميعاد ده. الحجز مش بيحسب فلوس." : "Tick what this visit is for. Booking does not charge anything."}
+      </Txt>
+      {offer.map((g) => (
+        <View key={`${g.planId}:${g.visit}`} style={{ gap: 6 }}>
+          <Txt size={13} weight="700" color="#475569">
+            {groupTitle(g, lang)}
+          </Txt>
+          {g.items.map((it) => {
+            const yes = isTicked(on, it);
+            const label = itemLine(it, numbering, lang);
+            return (
+              <Press
+                key={`${it.lineId}:${it.visit}`}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: yes }}
+                accessibilityLabel={label}
+                onPress={() => onTick(toggle(on, it))}
+                style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: yes ? "#111318" : "#E2E8F0", backgroundColor: yes ? "#F8FAFC" : "#FFFFFF", flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12 }}
+              >
+                <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: "#111318", backgroundColor: yes ? "#111318" : "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                  {yes ? (
+                    <Txt size={13} weight="700" color="#FFFFFF">
+                      ✓
+                    </Txt>
+                  ) : null}
+                </View>
+                <Txt size={15} weight="600" style={{ flex: 1 }}>
+                  {label}
+                </Txt>
+                {it.minutes ? (
+                  <Txt size={13} color="#64748B">
+                    {a ? `${it.minutes} د` : `${it.minutes} min`}
+                  </Txt>
+                ) : null}
+              </Press>
+            );
+          })}
+        </View>
+      ))}
+    </Card>
   );
 }

@@ -6,6 +6,7 @@
  *
  * Pure: the screen hands in the live rows, the team, the clinic's hours and the clock.
  */
+import { planItemKey, toPlanItems, type PlanItem } from "@/lib/planBooking";
 import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import {
   clinicDayBoundsMinutes,
@@ -613,7 +614,11 @@ export type BookForm = {
   workKind: "new" | "followup";
   status: DeskStatus;
   note: string;
+  /** The agreed plan jobs ticked for this booking (desk part 11); undefined = the box was never shown. */
+  planItems?: PlanItem[];
 };
+
+const samePlanItems = (a: readonly PlanItem[], b: readonly PlanItem[]) => a.map(planItemKey).sort().join(",") === b.map(planItemKey).sort().join(",");
 
 export type SaveCalls = {
   /** POST /api/appointments/book */
@@ -664,6 +669,7 @@ export function saveCalls(
         workKind: form.workKind,
         note: form.note.trim(),
         requestKey,
+        ...(form.planItems?.length ? { planItems: form.planItems } : {}),
       },
       status: null,
     };
@@ -680,6 +686,7 @@ export function saveCalls(
     edit.treatment = form.reason;
   if (form.patientKind !== kindOf(before)) edit.patientKind = form.patientKind;
   if (form.workKind !== workOf(before)) edit.workKind = form.workKind;
+  if (form.planItems !== undefined && !samePlanItems(form.planItems, toPlanItems(before.planItems))) edit.planItems = form.planItems;
   const was = deskStatusOf(before);
   if (
     form.status !== was &&

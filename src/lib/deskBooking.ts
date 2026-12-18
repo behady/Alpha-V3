@@ -14,6 +14,7 @@ import { buildE164FromCountryCode, DEFAULT_COUNTRY_CODE } from "@/lib/phoneNumbe
 import { minutesToTimeKey, normalizeDateKey, normalizeTimeKey, parseApptTimeToMinutes } from "./appointmentTime";
 import { normalizeAppointmentStatus } from "./appointmentStages";
 import { normalizePatientKind, normalizeWorkKind, type PatientKind, type WorkKind } from "./visitKind";
+import { planItemKey, planItemsPayload, toPlanItems, type PlanItem } from "./planBooking";
 
 export const NAME_MAX = 120;
 export const TREATMENT_MAX = 120;
@@ -47,6 +48,8 @@ export type CreateInput = {
   branchId: string | null;
   tell: boolean;
   requestKey: string;
+  /** The agreed plan jobs this booking is for (planBooking) — recorded only, never charged. */
+  planItems: PlanItem[];
 };
 
 export type EditInput = {
@@ -62,6 +65,8 @@ export type EditInput = {
   patientKind?: PatientKind | null;
   workKind?: WorkKind | null;
   status?: DeskEditStatus;
+  /** The plan jobs this booking is for; absent keeps what is stored, [] clears them. */
+  planItems?: PlanItem[];
   tell: boolean;
 };
 
@@ -85,6 +90,10 @@ function parseTime(v: unknown): string | null {
   const min = parseApptTimeToMinutes(t);
   return Number.isFinite(min) && min >= 0 && min < 24 * 60 ? minutesToTimeKey(min) : null;
 }
+
+/** At most this many plan jobs on one booking. */
+export const PLAN_ITEMS_MAX = 40;
+const parsePlanItems = (v: unknown): PlanItem[] => planItemsPayload(toPlanItems(v)).slice(0, PLAN_ITEMS_MAX);
 
 function parseDuration(v: unknown): number | null {
   const n = Math.round(Number(v));
@@ -131,6 +140,7 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
         note: str(body.note).slice(0, NOTE_MAX),
         branchId: isId(branchId) ? branchId : null,
         tell, requestKey,
+        planItems: parsePlanItems(body.planItems),
       },
     };
   }
@@ -162,6 +172,7 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
     if (body.treatment !== undefined) input.treatment = str(body.treatment).slice(0, TREATMENT_MAX);
     if (body.patientKind !== undefined) input.patientKind = normalizePatientKind(body.patientKind);
     if (body.workKind !== undefined) input.workKind = normalizeWorkKind(body.workKind);
+    if (body.planItems !== undefined) input.planItems = parsePlanItems(body.planItems);
     if (body.status !== undefined) {
       if (!EDIT_STATUSES.includes(String(body.status))) return bad("badStatus", 'status must be "Cancelled" or "No Show"');
       input.status = body.status as DeskEditStatus;
@@ -210,6 +221,7 @@ export function newAppointmentFields(
     statusHistory: [{ status: "Scheduled", timestamp: ctx.now, modifiedBy: ctx.by }],
     addedBy: ctx.by,
     source: "desk_app",
+    ...(input.planItems?.length ? { planItems: planItemsPayload(input.planItems) } : {}),
   };
 }
 
@@ -249,6 +261,10 @@ export function judgeEdit(prev: Record<string, unknown>, input: EditInput, docto
   if (input.treatment !== undefined && input.treatment !== str(prev.treatment)) fields.treatment = input.treatment;
   if (input.patientKind !== undefined && input.patientKind !== (prev.patientKind ?? null)) fields.patientKind = input.patientKind;
   if (input.workKind !== undefined && input.workKind !== (prev.workKind ?? null)) fields.workKind = input.workKind;
+  if (input.planItems !== undefined) {
+    const was = toPlanItems(prev.planItems).map(planItemKey).sort().join(",");
+    if (input.planItems.map(planItemKey).sort().join(",") !== was) fields.planItems = planItemsPayload(input.planItems);
+  }
   const becameCancelled = input.status === "Cancelled" && current !== "Cancelled";
   const becameNoShow = input.status === "No Show" && current !== "No Show";
   if (becameCancelled || becameNoShow) fields.status = input.status;

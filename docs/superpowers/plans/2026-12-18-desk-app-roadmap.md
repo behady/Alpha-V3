@@ -37,7 +37,7 @@ per part built on GitHub, checked in a browser against the emulators before the 
 | 9b. Insurance — NOT BUILT | Approvals, claims, the monthly company sheet | Needs the owner first: a new approval is read from a photo of the paper by AI (`/api/insurance/read`, his yes before any AI call), and the company sheet is worked out in the browser from many collections — a large port. The page stays "Soon" and points to the website. |
 | **10a. Phone alerts + "Call the desk"** — built 2026-12-18 | The desk app now gives the website its phone token (it never did), so the clinic's alerts reach the reception phone; a tap opens the right desk page (chats, calendar, lab, calls, money). The dentist app's home has a bell, "Call the desk": pick who, their phone rings (`/api/push/summon`), a full-screen card says "Dr … is calling you" until "I'm coming", and the dentist sees "… is coming ✓" | None new: `staff_summons` (any member may write, as the website's summon panel does) + `/api/push/summon` (live) |
 | **10b. Movement + tablet layout** — built 2026-12-18 | The waiting room's people move (a newcomer slides in, the calm breathe, the dozer nods, the restless fidget; still when moving drawings are off). On a tablet every page but the Calendar keeps a 760-wide column in the middle. Not done: "Remind the dentist" on a long wait (the dentist app has no card for a call from the desk yet) | Look only |
-| 11. Plan tab | Start / remove / change dentist / give a visit (spec §5.3) | Website part 7 (plan actions on the server) |
+| **11. Plan in the booking pop-up** — built 2026-12-18 | "Agreed work" in the booking pop-up, as the website's booking window has it: the patient's agreed plan jobs not booked yet, by plan visit, the next visit ticked; ticking sets the reason and (new booking) the length; saved as `planItems` on the booking. Booking never charges (owner, decision 6). A cancelled / no-show / passed booking lets its jobs go by itself | `/api/appointments/book` takes `planItems` on create and edit (lib/deskBooking) |
 
 ## Known gaps after part 9
 
@@ -74,7 +74,7 @@ per part built on GitHub, checked in a browser against the emulators before the 
 
 ## Known gaps after part 4
 
-- The Plan and Insurance tabs are not there yet (parts 9 and 11).
+- The Insurance tab is not there yet (part 9b). Plans are made by the dentist; the desk only books them.
 - A payment is taken at the desk person's first branch rule: the website decides the branch from the treatment it settles.
 - The receipt print is the app's own small slip, not the website's printed letterhead.
 

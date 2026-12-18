@@ -17,6 +17,8 @@ import * as chats from "../../apps/staff/src/logic/desk/chats";
 import * as rec from "../../apps/staff/src/logic/desk/recalls";
 import * as deskLab from "../../apps/staff/src/logic/desk/lab";
 import * as alerts from "../../apps/staff/src/logic/desk/alerts";
+import * as agreed from "../../apps/staff/src/logic/desk/agreed";
+import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
 import { toLabCase } from "../../src/lib/labCases";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
 
@@ -285,6 +287,13 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(cal.saveCalls({ ...same, status: "Cancelled" }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", status: "Cancelled" }, status: null });
   assert.deepEqual(cal.saveCalls({ ...same, status: "Arrived" }, mona, team, "k"), { book: null, status: { status: "Checked In" } });
   assert.deepEqual(cal.saveCalls({ ...same, patientKind: "new" }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", patientKind: "new" }, status: null });
+  // Plan jobs (part 11): sent on a new booking when ticked; on an edit only when they changed.
+  const job = { planId: "pl", optionId: "o", lineId: "ln", visit: 1, serviceName: "Root canal", teeth: [46], minutes: 60 };
+  assert.deepEqual((cal.saveCalls({ ...form, planItems: [job] }, null, team, "k") as cal.SaveCalls).book!.planItems, [job]);
+  assert.equal("planItems" in (cal.saveCalls({ ...form, planItems: [] }, null, team, "k") as cal.SaveCalls).book!, false);
+  assert.deepEqual(cal.saveCalls({ ...same, planItems: [] }, mona, team, "k"), { book: null, status: null });
+  assert.deepEqual(cal.saveCalls({ ...same, planItems: [job] }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", planItems: [job] }, status: null });
+  assert.deepEqual(cal.saveCalls({ ...same, planItems: [job] }, { ...mona, planItems: [job] }, team, "k"), { book: null, status: null });
   // Toasts.
   assert.equal(cal.savedToast("new", "Mona", 600, "sent", form, "en"), "Mona booked · 10:00 AM · WhatsApp sent");
   assert.equal(cal.savedToast("new", "Mona", 600, "skipped", form, "en"), "Mona booked · 10:00 AM");
@@ -701,6 +710,37 @@ assert.equal(empty.seats.length, 0);
   );
   assert.deepEqual(people.map((p) => p.name), ["Hoda", "Amr"]);
   assert.equal(people[0].uid, "u2");
+}
+
+// --- part 11: agreed plan work in the booking pop-up ------------------------------------------------
+{
+  const today = "2026-12-18";
+  const line = (id: string, name: string, teeth: number[], over: Record<string, unknown> = {}) => blankLine({ id, serviceId: "sv-" + id, serviceName: name, teeth, unitPrice: 1000, ...over });
+  const plan = { id: "pl", data: { patientId: "p1", ...planWritePayload({ planVersion: 2, title: "Lower right", planStatus: "active", dentistId: "s", dentistName: "Dr", planDiscount: { value: 0, mode: "pct" }, chosenOptionId: "o", options: [{ ...blankOption(0, ""), id: "o", lines: [line("rct", "Root canal", [46], { visits: 2, waitDays: 7, minutes: 60 }), line("fill", "Filling", [47], { minutes: 30 })] }] }) } };
+  const draft = { id: "pd", data: { ...plan.data, planStatus: "draft" } };
+  const offer = agreed.agreedOffer([plan, draft], [], [], today, null);
+  assert.ok(offer.length >= 1);
+  assert.equal(offer[0].preTicked, true);
+  assert.equal(agreed.groupTitle(offer[0], "en"), "Lower right · visit 1");
+  const first = agreed.firstTicks(offer, null);
+  assert.ok(first.some((i) => i.lineId === "rct" && i.visit === 1));
+  // Booked in a live appointment: no longer offered; that booking being edited still sees it.
+  const booked = { id: "a9", data: { date: "2026-12-20", status: "Scheduled", planItems: first } };
+  const after = agreed.agreedOffer([plan], [], [booked], today, null);
+  assert.equal(after.flatMap((g) => g.items).some((i) => i.lineId === "rct" && i.visit === 1), false);
+  assert.ok(agreed.agreedOffer([plan], [], [booked], today, "a9").flatMap((g) => g.items).some((i) => i.lineId === "rct" && i.visit === 1));
+  // A cancelled booking lets its jobs go.
+  assert.ok(agreed.agreedOffer([plan], [], [{ id: "a9", data: { ...booked.data, status: "Cancelled" } }], today, null).flatMap((g) => g.items).some((i) => i.lineId === "rct"));
+  assert.deepEqual(agreed.firstTicks(offer, { planItems: first }), first);
+  const rct = first.find((i) => i.lineId === "rct")!;
+  assert.equal(agreed.isTicked(agreed.toggle([], rct), rct), true);
+  assert.deepEqual(agreed.toggle([rct], rct), []);
+  assert.equal(agreed.lengthFor([rct]), 60);
+  assert.equal(agreed.lengthFor([rct, { ...rct, lineId: "x", minutes: 45 }]), 90);
+  assert.equal(agreed.lengthFor([]), null);
+  assert.equal(agreed.reasonFor([rct, { ...rct, lineId: "y" }]), "Root canal");
+  assert.equal(agreed.itemLine(rct, "fdi", "en"), "Root canal · 46");
+  assert.deepEqual(agreed.agreedOffer([draft], [], [], today, null), []);
 }
 
 console.log("desk app: ok");

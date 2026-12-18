@@ -99,4 +99,23 @@ assert.ok(judgeEdit({ ...booked, status: "Checked In" }, { action: "edit", clini
 assert.equal(ownerLine("add", { patientName: "Mona", date: "2026-12-20", time: "03:30 PM", doctor: "Dr Ali" }, "en"), "New appointment: Mona — 2026-12-20 03:30 PM — Dr Ali");
 assert.equal(ownerLine("sameDayCancel", { patientName: "Mona", date: "2026-12-20", time: "03:30 PM", doctor: "Dr Ali" }, "ar"), "إلغاء النهارده: Mona — 03:30 PM — Dr Ali");
 
+// Plan jobs (desk part 11): recorded on the booking, never charged; bad items dropped.
+{
+  const job = { planId: "pl1", optionId: "A", lineId: "ln1", visit: 1, serviceName: "Root canal", teeth: [16], minutes: 60, extra: "x" };
+  const made = ok({ action: "create", clinicId: "c1", patientId: "p1", doctorId: null, date: "2026-12-20", time: "15:30", planItems: [job, { planId: "", lineId: "y" }, "junk"] }) as CreateInput;
+  assert.deepEqual(made.planItems, [{ planId: "pl1", optionId: "A", lineId: "ln1", visit: 1, serviceName: "Root canal", teeth: [16], minutes: 60 }]);
+  const f = newAppointmentFields(made, { patientId: "p1", patientName: "Mona", doctor: "", branchName: null, by: "Hoda", now: new Date(0) });
+  assert.deepEqual(f.planItems, made.planItems);
+  assert.equal(f.cost, 0);
+  const plain = ok({ action: "create", clinicId: "c1", patientId: "p1", doctorId: null, date: "2026-12-20", time: "15:30" }) as CreateInput;
+  assert.deepEqual(plain.planItems, []);
+  assert.equal("planItems" in newAppointmentFields(plain, { patientId: "p1", patientName: "Mona", doctor: "", branchName: null, by: "Hoda", now: new Date(0) }), false);
+  const prev = { status: "Scheduled", date: "2026-12-20", time: "03:30 PM", planItems: [job] };
+  const same = judgeEdit(prev, ok({ action: "edit", clinicId: "c1", appointmentId: "a1", planItems: [job] }) as EditInput, "");
+  assert.equal(same.ok, false);
+  const cleared = judgeEdit(prev, ok({ action: "edit", clinicId: "c1", appointmentId: "a1", planItems: [] }) as EditInput, "");
+  assert.ok(cleared.ok && Array.isArray(cleared.fields.planItems) && cleared.fields.planItems.length === 0);
+  assert.ok(cleared.ok && !cleared.ownerSees);
+}
+
 console.log("desk booking: ok");
