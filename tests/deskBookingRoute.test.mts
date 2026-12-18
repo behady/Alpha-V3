@@ -135,7 +135,8 @@ await check("a new patient gets the clinic's next file number, and General books
   const p = (await db.doc(`clinics/N1/patients/${a.patientId}`).get()).data()!;
   assert.equal(p.fileId, "PT-1000");
   assert.equal(p.name, "Salma Nabil");
-  assert.equal(p.searchablePhone, "01001234567");
+  assert.equal(p.phone, "+201001234567", "stored with the country code, as the website stores it");
+  assert.equal(p.searchablePhone, "201001234567");
   const d = await appt(a.appointmentId);
   assert.equal(d.doctor, "");
   assert.equal(d.doctorId, null);
