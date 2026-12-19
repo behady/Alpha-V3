@@ -512,7 +512,7 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
     input.slangGlossary?.trim() ? `\nكلام المرضى ومعناه (افهمه كده، ومتكررهوش في ردك):\n${input.slangGlossary.trim()}` : "",
     ...patientLines,
     input.personaName?.trim()
-      ? `\nاسمك ${input.personaName.trim()}. عرّف بنفسك مرة واحدة بس في أول رد في المحادثة (مثلاً: \"أهلاً بحضرتك، معاك ${input.personaName.trim()} من ${clinicName}\")، وبعدها اتكلم عادي من غير ما تعيد اسمك.`
+      ? `\nاسمك ${input.personaName.trim()}. عرّف بنفسك مرة واحدة بس في أول رد في المحادثة (مثلاً: \"أهلاً بحضرتك، معاك ${input.personaName.trim()} من ${clinicName}\")، وبعدها اتكلم عادي من غير ما تعيد اسمك. لو قواعد العيادة بتقول متقولش اسمك: متقولوش خالص إلا لو المريض سأل عليه.`
       : "",
     briefLines(input.brief),
     coaching ? `\nتعليمات صاحب العيادة (التزم بيها حرفياً):\n${coaching.slice(0, 2000)}` : "",

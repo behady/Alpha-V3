@@ -266,7 +266,7 @@ function settingsForWrite(next: WhatsAppSettingsDocument): Record<string, unknow
 const TYPING_SAVE_MS = 1200;
 
 /** The jobs this page does, in the order someone new to it needs them. */
-const WHATSAPP_TABS = ["connection", "autoreply", "messages", "wording", "alerts"] as const;
+const WHATSAPP_TABS = ["connection", "autoreply", "messages", "wording"] as const;
 type WhatsAppTab = (typeof WHATSAPP_TABS)[number];
 
 /**
@@ -281,7 +281,9 @@ type WhatsAppTab = (typeof WHATSAPP_TABS)[number];
 export type WhatsAppSection = "all" | "channel" | "bot";
 const SECTION_TABS: Record<WhatsAppSection, readonly WhatsAppTab[]> = {
   all: WHATSAPP_TABS,
-  channel: ["connection", "messages", "wording", "alerts"],
+  // The owner's number sits at the foot of Connection: an "Owner alerts" tab holding one box and
+  // a link to Settings → Alerts & Reports was a tab for nothing (owner, 19/12/2026).
+  channel: ["connection", "messages", "wording"],
   bot: ["autoreply"],
 };
 
@@ -521,12 +523,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       tab_autoreply: language === "ar" ? "الرد الآلي" : "Auto-reply",
       tab_messages: language === "ar" ? "الرسائل التلقائية" : "Automations",
       tab_wording: language === "ar" ? "الصياغة" : "Wording",
-      tab_alerts: language === "ar" ? "تنبيهات المالك" : "Owner alerts",
       tabHint_connection: language === "ar" ? "ربط رقم الواتساب بالنظام واختبار الإرسال." : "Link the clinic's WhatsApp number and test sending.",
       tabHint_autoreply: language === "ar" ? "اختار مين يرد على المرضى، وبعدين امشي على خطوات الوضع ده بالترتيب." : "Choose who answers patients, then work through that mode's steps in order.",
       tabHint_messages: language === "ar" ? "الرسايل اللي العيادة بتبعتها لوحدها: تأكيدات، تذكيرات، متابعة بعد الزيارة، واسترجاع الغايبين." : "Messages the clinic sends by itself: confirmations, reminders, after-visit follow-ups, winning back the absent.",
       tabHint_wording: language === "ar" ? "نص كل رسالة تلقائية، بالعربي أو بلغتين." : "The text of each automatic message, Arabic or bilingual.",
-      tabHint_alerts: language === "ar" ? "إيه اللي يوصلك انت على واتساب لما حاجة تحصل في النظام." : "What reaches you on WhatsApp when something happens in the system.",
       autoReplyOffNote:
         language === "ar"
           ? "محدش بيرد تلقائي على المرضى دلوقتي — الفريق بيرد بنفسه. تقدر تختار وتظبط وتجرّب في محادثة الاختبار براحتك."
@@ -2023,6 +2023,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
 
       {tab === "connection" && (
         <div className="space-y-6">
+        {/* On the official Meta line every send goes through Meta (lib/whatsappDelivery), so the
+            QR / Wapilot card did nothing there but invite a second setup. It comes back if Meta
+            is ever disconnected. */}
+        {!metaStatus?.configured && (
         <section className="rounded-2xl xl:rounded-3xl bg-surface border border-line shadow-sm ring-1 ring-line p-5 xl:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2 text-ink-body">
@@ -2256,6 +2260,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
           </>
           )}
         </section>
+        )}
 
         {/* Official Meta Cloud API. Above the two-column grid, beside Wapilot's card: they are the
             same decision — how this clinic's messages leave — and reading one without seeing the
@@ -2464,6 +2469,31 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
               {txt.testSend}
             </button>
           </div>
+        </section>
+        {/* Owner alerts */}
+        <section className="rounded-2xl xl:rounded-3xl bg-surface border border-line shadow-sm ring-1 ring-line p-5 xl:p-6 flex flex-col gap-5">
+          <h3 className="text-sm font-black uppercase tracking-wider text-ink">{txt.ownerCard}</h3>
+
+          <label className="block">
+            <span className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">{txt.ownerNumber}</span>
+            <input
+              type="tel"
+              value={state.ownerNumber}
+              onChange={(e) => setState((s) => ({ ...s, ownerNumber: e.target.value }))}
+              placeholder="+2010..."
+              className="mt-1.5 w-full py-3 px-4 bg-surface-subtle border border-line rounded-xl text-sm font-semibold text-ink outline-none focus:bg-surface focus:border-accent focus:ring-2 focus:ring-accent/15"
+            />
+            <p className="text-xs text-ink-muted mt-1">{txt.ownerHint}</p>
+          </label>
+
+          <p className="text-xs text-ink-muted leading-relaxed">
+            {language === "ar"
+              ? "تنبيهات المالك والفريق (حجز، تعديل، حذف، دفعات) والتقارير اليومية اتنقلت إلى الإعدادات ← التنبيهات والتقارير، وهناك لكل تنبيه مفتاح واتساب جنب الجرس والموبايل."
+              : "Owner and team alerts (bookings, changes, deletions, payments) and the daily reports now live in Settings → Alerts & Reports, where every alert has a WhatsApp switch beside its bell and phone switches."}{" "}
+            <Link href="/settings/alerts" className="font-bold text-ink underline underline-offset-2">
+              {language === "ar" ? "افتح التنبيهات والتقارير" : "Open Alerts & Reports"}
+            </Link>
+          </p>
         </section>
         </div>
       )}
@@ -2852,7 +2882,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       </div>
       )}
 
-      {(tab === "autoreply" || tab === "alerts") && (
+      {tab === "autoreply" && (
         <div className="space-y-6">
       <div hidden={tab !== "autoreply"} className="flex flex-col gap-8">
         {/* Answering inbound messages. Sits under the opt-out card because it shares the same
@@ -3000,31 +3030,6 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
           />
         </div>
       </div>
-        {/* Owner alerts */}
-        <section hidden={tab !== "alerts"} className="rounded-2xl xl:rounded-3xl bg-surface border border-line shadow-sm ring-1 ring-line p-5 xl:p-6 flex flex-col gap-5">
-          <h3 className="text-sm font-black uppercase tracking-wider text-ink">{txt.ownerCard}</h3>
-
-          <label className="block">
-            <span className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">{txt.ownerNumber}</span>
-            <input
-              type="tel"
-              value={state.ownerNumber}
-              onChange={(e) => setState((s) => ({ ...s, ownerNumber: e.target.value }))}
-              placeholder="+2010..."
-              className="mt-1.5 w-full py-3 px-4 bg-surface-subtle border border-line rounded-xl text-sm font-semibold text-ink outline-none focus:bg-surface focus:border-accent focus:ring-2 focus:ring-accent/15"
-            />
-            <p className="text-xs text-ink-muted mt-1">{txt.ownerHint}</p>
-          </label>
-
-          <p className="text-xs text-ink-muted leading-relaxed">
-            {language === "ar"
-              ? "تنبيهات المالك والفريق (حجز، تعديل، حذف، دفعات) والتقارير اليومية اتنقلت إلى الإعدادات ← التنبيهات والتقارير، وهناك لكل تنبيه مفتاح واتساب جنب الجرس والموبايل."
-              : "Owner and team alerts (bookings, changes, deletions, payments) and the daily reports now live in Settings → Alerts & Reports, where every alert has a WhatsApp switch beside its bell and phone switches."}{" "}
-            <Link href="/settings/alerts" className="font-bold text-ink underline underline-offset-2">
-              {language === "ar" ? "افتح التنبيهات والتقارير" : "Open Alerts & Reports"}
-            </Link>
-          </p>
-        </section>
         </div>
       )}
 

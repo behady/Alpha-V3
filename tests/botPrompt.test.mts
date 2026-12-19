@@ -411,3 +411,11 @@ run("the branch lines name a bare «فروع» as a branch question", () => {
   assert.ok(ONE_BRANCH_RULE.includes("«فروع»"));
   assert.ok(BRANCHES_RULE.includes("«فروع»"));
 });
+
+/* Asnany 19/12/2026: its rules say "don't say your name unless asked", the name box said "ايمان",
+   and the name line (with its example) won — every first reply was «معاك ايمان». */
+run("the name line gives way to a clinic rule against saying the name", () => {
+  const p = buildBotPrompt({ ...base, personaName: "ايمان" });
+  assert.ok(p.includes("اسمك ايمان"));
+  assert.ok(p.includes("لو قواعد العيادة بتقول متقولش اسمك"));
+});

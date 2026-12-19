@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { limit, onSnapshot, query, where } from "firebase/firestore";
 import { getClinicCollection } from "@/lib/db-utils";
-import { BarChart3, Bot, Lock, Megaphone, MessageCircle, MessageSquareWarning, Settings, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Bot, Lock, MessageCircle, MessageSquareWarning, Settings, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -76,9 +76,8 @@ function WhatsAppHub({ children }: { children: React.ReactNode }) {
 
   const all: HubTab[] = [
     { key: "chats", href: "/chats", icon: MessageCircle, en: "Chats", ar: "المحادثات", allowed: can("access.patients") },
-    { key: "leads", href: "/chats/leads", icon: Users, en: "Leads", ar: "العملاء المحتملين", feature: "leads", allowed: can("access.patients") },
-    // Admins only: it reads the whole patient list and messages all of it.
-    { key: "broadcast", href: "/chats/broadcast", icon: Megaphone, en: "Message all", ar: "رسالة للكل", feature: "whatsappIntegration", allowed: isAdmin },
+    // Leads and Message all left this strip on 2026-12-19 (owner): Leads has its own page in the
+    // main menu (/leads) and Message all is opened from Marketing. Their /chats/… addresses stay.
     { key: "bot", href: "/chats/bot", icon: Bot, en: "Auto-reply", ar: "الرد الآلي", feature: "whatsappBot", allowed: canViewSection(section("whatsapp_bot"), viewer).allowed },
     // Not an add-on of its own, and empty without a bot to miss anything — so hidden rather than
     // locked when there is none; the Bot tab's lock already says what to buy.
