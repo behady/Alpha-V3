@@ -59,6 +59,9 @@ async function threadText(clinicId: string, key: string): Promise<string> {
 }
 
 async function runForClinic(clinicId: string): Promise<{ conversations: number; booked: number; handoff: number; quiet: number; generated: boolean; skipped?: string }> {
+  // A clinic on the Bot rules page learns through the weekly learner (bot-learn) instead.
+  const settings = (await adminClinicDoc(clinicId, "settings", "whatsapp").get()).data() || {};
+  if (settings.botRulesLive === true) return { conversations: 0, booked: 0, handoff: 0, quiet: 0, generated: false, skipped: "rules_page" };
   const since = Date.now() - LOOKBACK_MS;
   const snap = await adminClinicCollection(clinicId, "whatsapp_conversations").where("lastMessageAt", ">=", since).limit(2000).get();
   const rows = snap.docs

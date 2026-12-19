@@ -154,3 +154,11 @@ await test("no chats and no misses: no model call at all", async () => {
   assert.equal(model.calls.length, 0);
   assert.deepEqual(r, { cards: 0, slang: 0, tagged: 0, usage: { inTok: 0, outTok: 0 } });
 });
+
+const { missAudience } = await import("../src/lib/bot/learn/notPatient");
+
+await test("suppliers and job seekers are tagged when the miss is written; patients are left for the learner", () => {
+  assert.equal(missAudience("انا مندوب شركة ادوات اسنان"), "not_patient");
+  assert.equal(missAudience("في فرصة شغل عندكم؟ معايا CV"), "not_patient");
+  assert.equal(missAudience("التلات س٦ ينفع؟"), undefined);
+});

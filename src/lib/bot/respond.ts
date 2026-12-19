@@ -36,6 +36,7 @@ import { cairoTodayKey, endedOffers } from "./rules/activeOffers";
 import { welcomeBubbles } from "./rules/welcome";
 import { loadSlang } from "./slang/store";
 import { glossaryLines } from "./slang/glossary";
+import { missAudience } from "./learn/notPatient";
 import type { BotRules } from "./rules/types";
 import type { ClinicLayer } from "@/lib/botPro/layer";
 import { cleanScripts } from "./scripts";
@@ -2437,6 +2438,8 @@ ${askWho}` : askWho;
         reason,
         atMs: Date.now(),
         ...(ctx.patientName ? { patientName: ctx.patientName } : {}),
+        // A supplier or job seeker is tagged now; the rest wait for the weekly learner.
+        ...(missAudience(text) ? { audience: missAudience(text) } : {}),
         createdAt: FieldValue.serverTimestamp(),
       })
       .catch(() => {});
