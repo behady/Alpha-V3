@@ -1,4 +1,4 @@
-import type { SpendRow } from "./analysisTypes";
+import type { ReachRow, SpendRow } from "./analysisTypes";
 
 /** Meta Graph insights for one ad account: the URL, and the parse into SpendRow. Pure: no network, no Firestore. */
 
@@ -74,11 +74,47 @@ export function parseInsights(json: unknown): { rows: SpendRow[]; next: string |
       rows.push(row);
     }
   }
+  return { rows, next: nextCursor(root) };
+}
+
+/** Meta sends `next` only when another page exists; the cursor alone is not proof. */
+function nextCursor(root: Record<string, unknown>): string | null {
   const paging = root.paging && typeof root.paging === "object" ? (root.paging as Record<string, unknown>) : null;
   const cursors = paging?.cursors && typeof paging.cursors === "object" ? (paging.cursors as Record<string, unknown>) : null;
-  // Meta sends `next` only when another page exists; the cursor alone is not proof.
-  const next = paging && str(paging.next) ? str(cursors?.after) || null : null;
-  return { rows, next };
+  return paging && str(paging.next) ? str(cursors?.after) || null : null;
+}
+
+/** YYYY-MM-DD minus n days (calendar arithmetic in UTC, so no time zone shifts the day). */
+function dayBefore(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** One total per ad over the 7 days ending `until` (reach and frequency cannot be summed from daily rows). */
+export function reachUrl(actId: string, until: string, token: string, after?: string): string {
+  const range = encodeURIComponent(JSON.stringify({ since: dayBefore(until, 6), until }));
+  let url =
+    `${GRAPH}/${actPath(actId)}/insights?level=ad&time_range=${range}` +
+    `&fields=ad_id,reach,frequency,impressions,clicks&limit=500&access_token=${encodeURIComponent(token)}`;
+  if (after) url += `&after=${encodeURIComponent(after)}`;
+  return url;
+}
+
+/** One page of the reach pull, like `parseInsights`. */
+export function parseReach(json: unknown): { rows: ReachRow[]; next: string | null } {
+  const root = json && typeof json === "object" ? (json as Record<string, unknown>) : {};
+  const rows: ReachRow[] = [];
+  if (Array.isArray(root.data)) {
+    for (const raw of root.data) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+      const adId = str(r.ad_id);
+      if (!adId) continue;
+      rows.push({ adId, reach: num(r.reach), frequency: num(r.frequency), impressions: num(r.impressions), clicks: num(r.clicks) });
+    }
+  }
+  return { rows, next: nextCursor(root) };
 }
 
 /** Rows by day, keys in ascending day order. */

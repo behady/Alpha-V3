@@ -4,7 +4,7 @@
  *   npx tsx tests/marketingMetaInsights.test.mts
  */
 import assert from "node:assert/strict";
-import { groupByDay, insightsUrl, parseInsights, stripToken } from "../src/lib/marketing/metaInsights";
+import { groupByDay, insightsUrl, parseInsights, parseReach, reachUrl, stripToken } from "../src/lib/marketing/metaInsights";
 import { bareActId, isGraphPermissionError, parseAdAccounts, plainGraphMessage } from "../src/lib/marketing/metaAdAccounts";
 
 let checks = 0;
@@ -50,6 +50,20 @@ const rich = parseInsights({ data: [
 eq([rich[0].adsetId, rich[0].adsetName, rich[0].impressions, rich[0].clicks, rich[0].chats], ["9", "Broad", 1200, 34, 5], "ad set, impressions, clicks, chats read");
 eq([rich[1].impressions, rich[1].clicks, rich[1].chats, "adsetId" in rich[1]], [0, 0, 0, false], "missing numbers are 0, no adsetId key");
 ok(insightsUrl("1", "a", "b", "T").includes("adset_id,adset_name"), "ad set id + name requested");
+
+// Ads measure: 7-day reach and frequency per ad
+const reach = parseReach({ data: [
+  { ad_id: "a1", reach: "900", frequency: "3.42", impressions: "3078", clicks: "40" },
+  { reach: "5", frequency: "1" },
+], paging: { cursors: { after: "R2" }, next: "https://graph.facebook.com/n" } });
+eq(reach.rows, [{ adId: "a1", reach: 900, frequency: 3.42, impressions: 3078, clicks: 40 }], "reach row read, row without ad_id dropped");
+eq(reach.next, "R2", "reach cursor read");
+eq(parseReach({ data: [], paging: { cursors: { after: "X" } } }).next, null, "reach: no next link means last page");
+const rUrl = reachUrl("123", "2026-12-20", "T");
+ok(rUrl.startsWith("https://graph.facebook.com/v23.0/act_123/insights?level=ad"), "reach url head");
+ok(rUrl.includes(encodeURIComponent('{"since":"2026-12-14","until":"2026-12-20"}')), "reach range is the 7 days ending today");
+ok(!rUrl.includes("time_increment"), "reach is one total, not per day");
+ok(rUrl.includes("fields=ad_id,reach,frequency,impressions,clicks"), "reach fields");
 
 // Ad accounts listing (Task 12)
 const listing = parseAdAccounts({

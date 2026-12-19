@@ -99,6 +99,9 @@ export type SpendRow = {
   chats?: number;
 };
 
+/** One ad's totals over the last 7 days (the nightly reach pull, `ad_reach`). */
+export type ReachRow = { adId: string; reach: number; frequency: number; impressions: number; clicks: number };
+
 /**
  * Head-counts of people who reached each step or a later one (who paid also came, booked and talked
  * back, so the steps only go down; grades are not steps), their money, and the spend in EGP.

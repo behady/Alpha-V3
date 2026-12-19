@@ -4,7 +4,7 @@ import { requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { rebuildClinic, refreshAdSources } from "@/lib/marketing/analysisServer";
-import { pullAdSpend } from "@/lib/marketing/metaSpendServer";
+import { pullAdReach, pullAdSpend } from "@/lib/marketing/metaSpendServer";
 import { reportServerError } from "@/lib/server/reportError";
 import { usageDay } from "@/lib/usage";
 
@@ -49,6 +49,12 @@ async function runClinic(clinicId: string, now: number): Promise<ClinicResult> {
       } catch (error) {
         reportServerError("Meta spend pull failed:", error, { clinicId });
         result.error = error instanceof Error ? error.message : "Meta spend pull failed";
+      }
+      // Reach and frequency (ad fatigue) for media buying; a failure here never stops the rebuild.
+      try {
+        await pullAdReach(clinicId, today);
+      } catch (error) {
+        reportServerError("Meta reach pull failed:", error, { clinicId });
       }
       result.months = (await rebuildClinic(clinicId, { months: MONTHS, now, write: true })).length;
       // The AI advice on these months is its own cron, 30 minutes later: /api/automation/marketing-advice.
