@@ -21,6 +21,7 @@ import * as agreed from "../../apps/staff/src/logic/desk/agreed";
 import * as ins from "../../apps/staff/src/logic/desk/insurance";
 import * as ptabs from "../../apps/staff/src/logic/desk/patientTabs";
 import * as nudge from "../../apps/staff/src/logic/desk/nudge";
+import * as delBook from "../../apps/staff/src/logic/desk/deleteBooking";
 import * as scan from "../../apps/staff/src/logic/desk/approvalScan";
 import { parsePayers } from "../../src/lib/payers";
 import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
@@ -1048,6 +1049,21 @@ assert.equal(empty.seats.length, 0);
   assert.equal("problem" in money.incomeFixPatch(fi, fi.form, "en"), true, "nothing changed");
   assert.equal("problem" in money.incomeFixPatch(fi, { ...fi.form, amount: "0" }, "en"), true);
   assert.ok(money.INCOME_LIST.includes("Product sale"));
+}
+
+{
+  // Deleting a booking: the route's preview is read safely; "delete treatments too" only when none was paid.
+  const empty = delBook.previewOf({});
+  assert.deepEqual(empty, { services: [], hasPayments: false });
+  assert.equal(delBook.mayDeleteServices(empty), false, "nothing to delete");
+  const p = delBook.previewOf({ services: [{ noteId: "n1", name: "Filling", tooth: "16", cost: 400, paid: 0 }], hasPayments: false });
+  assert.equal(delBook.mayDeleteServices(p), true);
+  assert.equal(delBook.mayDeleteServices({ ...p, hasPayments: true }), false, "paid treatment stays");
+  assert.equal(delBook.serviceLine(p.services[0], "en"), "Filling · 16 · 400 EGP");
+  assert.equal(delBook.serviceLine({ noteId: "", name: "", tooth: "", cost: 0, paid: 0 }, "ar"), "علاج");
+  assert.deepEqual(delBook.deleteBookingBody("c", "a1", "keep"), { clinicId: "c", appointmentId: "a1", servicesAction: "keep" });
+  assert.ok(delBook.deleteRefusal("HAS_PAYMENTS", "ar"));
+  assert.equal(delBook.deleteRefusal("other", "en"), null);
 }
 
 console.log("desk app: ok");

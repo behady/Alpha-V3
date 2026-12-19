@@ -32,6 +32,8 @@ const notebook = await import("../src/app/api/patients/notebook/route");
 const routes: Record<string, Handler> = {
   "/api/appointments/status": (await import("../src/app/api/appointments/status/route")).POST,
   "/api/appointments/book": (await import("../src/app/api/appointments/book/route")).POST,
+  "/api/appointments/delete": (await import("../src/app/api/appointments/delete/route")).POST,
+  "GET /api/appointments/delete": (await import("../src/app/api/appointments/delete/route")).GET,
   "/api/appointments/note-lines": (await import("../src/app/api/appointments/note-lines/route")).POST,
   "/api/finance/ledger": (await import("../src/app/api/finance/ledger/route")).POST,
   "/api/finance/receipts": (await import("../src/app/api/finance/receipts/route")).POST,

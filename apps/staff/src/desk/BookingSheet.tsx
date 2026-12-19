@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { callApi } from "~/data/api";
 import { usePatientBook } from "~/data/PatientBook";
 import { useDay } from "~/data/useDay";
+import { useNewPatientLists } from "~/data/useDeskPatients";
 import { useDeskVisit } from "~/data/useDeskVisit";
 import { usePatientNotesRaw, useToothNumbering } from "~/data/usePatientNotes";
 import { usePlans } from "~/data/usePlans";
@@ -65,6 +66,8 @@ import { Txt } from "~/ui/Txt";
 
 import type { PlanItem } from "@/lib/planBooking";
 
+import { DeleteBooking } from "./DeleteBooking";
+import { InsuranceTab } from "./PatientTabs";
 import { VisitPane, type VisitTab } from "./VisitTabs";
 
 export type BookingOpen =
@@ -223,13 +226,14 @@ export function BookingSheet({
   const [lineDraft, setLineDraft] = useState("");
   const [lines, setLines] = useState(() => (before ? linesOf(before) : []));
   /** Service, Payment and History need a saved booking with a patient on file. */
-  const [tab, setTab] = useState<"app" | VisitTab>("app");
+  const [tab, setTab] = useState<"app" | VisitTab | "ins">("app");
   const withFile = !!before && !!String(before.patientId || "");
-  const TABS: Array<{ id: "app" | VisitTab; en: string; ar: string }> = withFile
+  const TABS: Array<{ id: "app" | VisitTab | "ins"; en: string; ar: string }> = withFile
     ? [
         { id: "app", en: "Appointment", ar: "الميعاد" },
         { id: "svc", en: "Service", ar: "العلاج" },
         { id: "pay", en: "Payment", ar: "الدفع" },
+        { id: "ins", en: "Insurance", ar: "التأمين" },
         { id: "hist", en: "History", ar: "اللي فات" },
       ]
     : [{ id: "app", en: "Appointment", ar: "الميعاد" }];
@@ -631,7 +635,9 @@ export function BookingSheet({
           </ScrollView>
         </View>
 
-        {tab !== "app" && before ? (
+        {tab === "ins" && before ? (
+          <VisitInsurance patientId={String(before.patientId || "")} />
+        ) : tab !== "app" && tab !== "ins" && before ? (
           <VisitPane tab={tab} booking={before as Row & { id: string }} today={today} onGoTab={setTab} />
         ) : (
         <>
@@ -1254,6 +1260,7 @@ export function BookingSheet({
                 : "Signed with your name · only you can change your line"}
             </Txt>
           </Card>
+          {before ? <DeleteBooking appointmentId={String(before.id ?? "")} onDeleted={() => onSaved(form.date, form.column, null)} /> : null}
         </ScrollView>
 
         {closed && !chairOnly ? null : (
@@ -1312,6 +1319,23 @@ export function BookingSheet({
       </View>
     </View>
   );
+}
+
+/**
+ * The booking's Insurance tab (owner, 2026-12-19): the patient file's own Insurance tab — the
+ * patient's companies, each approval with its services, and "Take the patient's share".
+ */
+function VisitInsurance({ patientId }: { patientId: string }) {
+  const { lang } = useSession();
+  const book = usePatientBook();
+  const visit = useDeskVisit(patientId);
+  const lists = useNewPatientLists(true);
+  const ids = book.extras.get(patientId)?.insurers ?? [];
+  const names = ids.map((id) => {
+    const p = lists.payers.find((x) => x.id === id);
+    return p ? (lang === "ar" && p.nameAr ? p.nameAr : p.name) : id;
+  });
+  return <InsuranceTab patientId={patientId} insurers={names.join(" · ")} visit={visit} />;
 }
 
 /**
