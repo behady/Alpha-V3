@@ -5,6 +5,7 @@ import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { rebuildClinic, refreshAdSources } from "@/lib/marketing/analysisServer";
 import { pullAdReach, pullAdSpend } from "@/lib/marketing/metaSpendServer";
+import { buildClinicScores, writeClinicScores } from "@/lib/ads/scoresServer";
 import { reportServerError } from "@/lib/server/reportError";
 import { usageDay } from "@/lib/usage";
 
@@ -55,6 +56,13 @@ async function runClinic(clinicId: string, now: number): Promise<ClinicResult> {
         await pullAdReach(clinicId, today);
       } catch (error) {
         reportServerError("Meta reach pull failed:", error, { clinicId });
+      }
+      // Media buying: every ad scored on cost per real booking (read-only towards Meta).
+      try {
+        const scores = await buildClinicScores(clinicId, today);
+        if (scores) await writeClinicScores(scores);
+      } catch (error) {
+        reportServerError("Ads scores failed:", error, { clinicId });
       }
       result.months = (await rebuildClinic(clinicId, { months: MONTHS, now, write: true })).length;
       // The AI advice on these months is its own cron, 30 minutes later: /api/automation/marketing-advice.
