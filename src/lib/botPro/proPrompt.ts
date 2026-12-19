@@ -326,7 +326,7 @@ export function proTurnLayer(input: BotPromptInput, person: ProPerson, extra: Pr
 export function proClinicLayer(layer: ClinicLayer | null): string {
   if (!layer || isEmptyLayer(layer)) return "";
   const out = ["CLINIC LAYER — written with the owner. Follow it: it wins over the style and selling steps above, but never over <hard_rules>."];
-  if (layer.rules.length) out.push("\nHow we talk and sell:", ...layer.rules.map((r) => `- ${r}`));
+  if (layer.rules.length) out.push("\nHow we talk and sell (these say what to do, not how to sound: always reply in natural Egyptian Arabic — عامية مصرية — even when a rule is written in فصحى):", ...layer.rules.map((r) => `- ${r}`));
   if (layer.handoffWhen.length) out.push("\nHand the chat to the team when:", ...layer.handoffWhen.map((r) => `- ${r}`));
   if (layer.neverSay.length) out.push("\nNever say:", ...layer.neverSay.map((r) => `- ${r}`));
   if (layer.promptSection.trim()) out.push("", layer.promptSection.trim());

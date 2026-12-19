@@ -515,7 +515,7 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
       ? `\nاسمك ${input.personaName.trim()}. عرّف بنفسك مرة واحدة بس في أول رد في المحادثة (مثلاً: \"أهلاً بحضرتك، معاك ${input.personaName.trim()} من ${clinicName}\")، وبعدها اتكلم عادي من غير ما تعيد اسمك. لو قواعد العيادة بتقول متقولش اسمك: متقولوش خالص إلا لو المريض سأل عليه.`
       : "",
     briefLines(input.brief),
-    coaching ? `\nتعليمات صاحب العيادة (التزم بيها حرفياً):\n${coaching.slice(0, 2000)}` : "",
+    coaching ? `\nتعليمات صاحب العيادة (التزم بيها حرفياً — دي بتقولك تعمل إيه مش تتكلم إزاي: ردك يفضل بالعامية المصرية حتى لو التعليمات مكتوبة فصحى):\n${coaching.slice(0, 2000)}` : "",
     knowledge.length
       ? `\nإجابات اعتمدها فريق العيادة لأسئلة اتسألت قبل كده (استخدمها لما السؤال يشبهها):\n${knowledge.map((k) => `س: ${k.q.trim().slice(0, 200)}\nج: ${k.a.trim().slice(0, 400)}`).join("\n")}`
       : "",

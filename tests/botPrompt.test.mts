@@ -164,7 +164,7 @@ run("the dynamic sections render exactly as before", () => {
     media: [{ id: "f1", label: "صور", when: "لما يسأل" }],
   });
   for (const must of [
-    "\nتعليمات صاحب العيادة (التزم بيها حرفياً):\nاتكلم رسمي",
+    "\nتعليمات صاحب العيادة (التزم بيها حرفياً — دي بتقولك تعمل إيه مش تتكلم إزاي: ردك يفضل بالعامية المصرية حتى لو التعليمات مكتوبة فصحى):\nاتكلم رسمي",
     "س: بتقبلوا فيزا؟\nج: أيوه",
     "\nخلاصة اللي بينجح مع مرضى العيادة دي (اتعلمها من محادثات حقيقية):\nالخلاصة",
     "المريض رجع يكتب بعد 3 ساعة",
@@ -418,4 +418,18 @@ run("the name line gives way to a clinic rule against saying the name", () => {
   const p = buildBotPrompt({ ...base, personaName: "ايمان" });
   assert.ok(p.includes("اسمك ايمان"));
   assert.ok(p.includes("لو قواعد العيادة بتقول متقولش اسمك"));
+});
+
+/* Asnany 19/12/2026: tone "formal" plus rules written in فصحى gave «ما هو أنسب يوم… حتى أحجز لك
+   الموعد». Owner: "he sounds not Egyptian". Formal means respectful, never فصحى. */
+run("formal tone stays Egyptian; the clinic's own lines are what to do, not how to talk", async () => {
+  const { briefLines } = await import("../src/lib/bot/brief");
+  const formal = briefLines({ tone: "formal" });
+  assert.ok(formal.includes("رسمي"), "still respectful");
+  assert.ok(formal.includes("بالعامية المصرية") && formal.includes("مش فصحى"), "but Egyptian, never فصحى");
+  const p = buildBotPrompt({ ...base, coaching: "ابدأ دائماً بالترحيب بالمرضى." });
+  assert.ok(p.includes("بالعامية المصرية"), "the coaching header says to answer in Egyptian");
+  const { proClinicLayer } = await import("../src/lib/botPro/proPrompt");
+  const layer = proClinicLayer({ rules: ["ابدأ دائماً بالترحيب."], handoffWhen: [], neverSay: [], promptSection: "" });
+  assert.ok(layer.includes("عامية مصرية"), "Pro's clinic layer says it too");
 });
