@@ -28,6 +28,7 @@ import {
   EXPLAIN_RULE,
   fileRule,
   GENERAL_QUESTION_RULE,
+  ONE_WORD_RULE,
   HANDOFF_BLOCK,
   HANDOFF_SENTENCE_RULE,
   HIDE_DOCTOR_NAMES_RULE,
@@ -130,6 +131,7 @@ function salesRules(canBook: boolean, exact: boolean): string[] {
     canBook
       ? "- لو سأل عن خدمة محددة أو قال عايز يحجز (ومفيش ميعاد جاي): جاوبه بوضوح + دوّر بـ find_slots واعرض ميعادين محددين في نفس الرسالة (السؤال الاستكشافي ييجي بعد العرض بس لو محتاج)."
       : "- لو سأل عن خدمة محددة: جاوبه بوضوح. لو عايز يحجز ← handoff_other والاستقبال يحجزله.",
+    ONE_WORD_RULE,
     GENERAL_QUESTION_RULE,
     OBJECTIONS_RULE,
     ...(canBook ? ["- الإغلاق: متسألش \"تحب تحجز؟\" وتسيبها مفتوحة — اقفل دايماً بميعادين محددين من find_slots."] : []),

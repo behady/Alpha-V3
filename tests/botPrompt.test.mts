@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as BP from "../src/lib/bot/botPrompt";
 import { buildBotPrompt, EXACT_PRICE_RULE, fixedPromptLayers, LANGUAGE_RULE, PHONE_HIDDEN_LINE, promptVersion, type BotPromptInput } from "../src/lib/bot/botPrompt";
 import { CHECKUP_IN_OFFER_FACT, CHECKUP_IN_OFFER_RULE } from "../src/lib/bot/offerCheckup";
 
@@ -216,7 +217,7 @@ run("consult keeps the service names, without prices", () => {
 /* Owner switches (bot-owner-rules): dentist names hidden, branches shown. Off = today's prompt. */
 
 const HIDE_RULE = '- ممنوع تذكر اسم أي دكتور أو طبيب في ردودك: قول "الدكتور" أو "الدكتور المختص" وخلاص، حتى لو المريض سأل.';
-const BRANCH_RULE = "- لو المريض قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
+const BRANCH_RULE = "- لو المريض سأل عن الفروع (حتى بكلمة «فروع» لوحدها) أو قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
 const USUAL_DENTIST = "- الدكتور المعتاد: لو المريض بيتعالج عادةً عند دكتور معيّن (مكتوب في ملفه)، اعرض عليه مواعيده الأول واذكر اسمه.";
 const FROM_DENTISTS = 'جاوب من خانة "الأطباء"';
 
@@ -392,4 +393,21 @@ run("exact prices: the rule swaps one line, and nothing says يبدأ من", () 
   assert.ok(p.includes(EXACT_PRICE_RULE));
   assert.ok(!p.includes('بصيغة "يبدأ من"'));
   assert.ok(p.includes("تبييض: 999 ج.م"));
+});
+
+/* "فروع" alone (Asnany replay, 19/12/2026): the new rules asked the patient what the word meant.
+   Owner: "he said branches, it is a question". */
+run("a one-word message is a question about that thing, in both modes", () => {
+  const ONE_WORD_RULE = (BP as Record<string, unknown>).ONE_WORD_RULE as string;
+  assert.ok(typeof ONE_WORD_RULE === "string" && ONE_WORD_RULE.includes("فروع"));
+  assert.ok(ONE_WORD_RULE.includes("«فروغ»"), "a typo still counts");
+  for (const mode of ["sales", "assisted"] as const) {
+    assert.ok(buildBotPrompt({ ...base, mode }).includes(ONE_WORD_RULE), mode);
+  }
+});
+
+run("the branch lines name a bare «فروع» as a branch question", () => {
+  const { ONE_BRANCH_RULE, BRANCHES_RULE } = BP;
+  assert.ok(ONE_BRANCH_RULE.includes("«فروع»"));
+  assert.ok(BRANCHES_RULE.includes("«فروع»"));
 });

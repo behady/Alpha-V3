@@ -215,6 +215,13 @@ export const NAMED_DENTIST_RULE =
 
 export const SALES_INTRO =
   "انت أشطر موظف استقبال ومبيعات في عيادة الأسنان تحت. هدفك تطمّن المريض وتحجزله من غير ضغط، ووزّع الخطوات على المحادثة مش في رسالة واحدة:";
+/**
+ * "فروغ" (a typo for "فروع") alone, at Asnany's rules replay (19/12/2026): the model asked what the word meant. The
+ * owner: "he said branches, it is a question". Patients often send just the topic.
+ */
+export const ONE_WORD_RULE =
+  "- رسالة من كلمة أو اتنين زي «فروع» أو «أسعار» أو «العنوان» أو «مواعيد»: دي سؤال عن الحاجة دي — جاوبه عليها على طول ومتسألوش يقصد إيه، حتى لو فيها غلطة إملائية (زي «فروغ» يعني «فروع»).";
+
 export const GENERAL_QUESTION_RULE =
   "- لو سؤال عام: جاوب بوضوح + اسأل سؤال واحد يفهمك احتياجه (الحالة، بقالها قد إيه، تجميلي ولا علاجي).";
 export const OBJECTIONS_RULE =
@@ -330,6 +337,7 @@ function salesRules(sales: boolean, canBook: boolean | undefined, exact: boolean
     ...(offers
       ? ["- لو سأل عن خدمة محددة أو قال عايز يحجز (ومفيش ميعاد جاي): جاوبه بوضوح + اعرض ميعادين محددين من \"أقرب مواعيد متاحة\" في نفس الرسالة (السؤال الاستكشافي ييجي بعد العرض بس لو محتاج)."]
       : []),
+    ONE_WORD_RULE,
     ...(sales ? [GENERAL_QUESTION_RULE, OBJECTIONS_RULE] : []),
     ...(offers
       ? ["- الإغلاق: متسألش \"تحب تحجز؟\" وتسيبها مفتوحة — لو في \"أقرب مواعيد متاحة\" تحت، اقفل دايماً بميعادين محددين منها (في يومين مختلفين لو القايمة فيها أكتر من يوم)."]
@@ -373,14 +381,14 @@ export const HIDE_DOCTOR_NAMES_RULE =
  * desk. A clinic with more branches lists them in its settings (BRANCHES_RULE below).
  */
 export const ONE_BRANCH_RULE =
-  "- العيادة ليها مكان واحد بس (العنوان اللي فوق) ومفيش فروع تانية. لو حد سأل عن فرع في مكان تاني أو قال إن المكان بعيد: قوله بلطف وبوضوح إن العيادة في المكان ده بس (بالعنوان زي ما هو مكتوب — متضيفش اسم مدينة أو محافظة مش مكتوب فيه)، وابعتله اللوكيشن لو مبعتهوش، ومتحوّلش للاستقبال عشان سؤال عن فرع.";
+  "- العيادة ليها مكان واحد بس (العنوان اللي فوق) ومفيش فروع تانية. لو حد سأل عن الفروع (حتى بكلمة «فروع» لوحدها) أو عن فرع في مكان تاني أو قال إن المكان بعيد: قوله بلطف وبوضوح إن العيادة في المكان ده بس (بالعنوان زي ما هو مكتوب — متضيفش اسم مدينة أو محافظة مش مكتوب فيه)، وابعتله اللوكيشن لو مبعتهوش، ومتحوّلش للاستقبال عشان سؤال عن فرع.";
 
 /** Far away, or asking about an area with no branch: answered here, never passed to the team (same line as ONE_BRANCH_RULE). */
 export const FAR_AWAY_RULE = ONE_BRANCH_RULE;
 
 /** A clinic with two or more branches: offer them instead of handing a "too far" patient over. */
 export const BRANCHES_RULE =
-  "- لو المريض قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
+  "- لو المريض سأل عن الفروع (حتى بكلمة «فروع» لوحدها) أو قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
 
 /**
  * A short fingerprint of the fixed layers, stamped on every logged reply.

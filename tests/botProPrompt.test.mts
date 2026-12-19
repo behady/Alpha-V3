@@ -12,6 +12,7 @@
  * Run: npm run test:pro-prompt
  */
 import assert from "node:assert/strict";
+import * as BP from "../src/lib/bot/botPrompt";
 import { CANCEL_RULE, fixedPromptLayers, HANDOFF_BLOCK, IDENTITY_RULE, MEDICAL_RED_LINE, PHONE_HIDDEN_LINE, PRIORITY_BLOCK, STYLE_BLOCK } from "../src/lib/bot/botPrompt";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -365,7 +366,7 @@ test("turn layer is deterministic", () => {
 /* ------------------------------------------------------------------------------------------- */
 
 const HIDE_RULE = '- ممنوع تذكر اسم أي دكتور أو طبيب في ردودك: قول "الدكتور" أو "الدكتور المختص" وخلاص، حتى لو المريض سأل.';
-const BRANCH_RULE = "- لو المريض قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
+const BRANCH_RULE = "- لو المريض سأل عن الفروع (حتى بكلمة «فروع» لوحدها) أو قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
 
 const named = person({
   upcoming: [appt({ doctor: "Mahmoud amgad", service: "تنضيف" })],
@@ -449,4 +450,10 @@ test("exact prices swap only the price line; off, the rulebook is unchanged", ()
     assert.ok(on.includes(EXACT_PRICE_RULE));
     assert.equal(on.split("\n").length, off.split("\n").length, "one line swapped, none added");
   }
+});
+
+test("Pro carries the one-word line too (فروع alone is a question)", () => {
+  const ONE_WORD_RULE = (BP as Record<string, unknown>).ONE_WORD_RULE as string;
+  assert.ok(typeof ONE_WORD_RULE === "string");
+  for (const v of VARIANTS) assert.ok(proRulebook(v).includes(ONE_WORD_RULE), JSON.stringify(v));
 });
