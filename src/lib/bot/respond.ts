@@ -36,7 +36,7 @@ import { cleanBrief, exactPrices, priceLine } from "./brief";
 import { effectiveBotSettings } from "./rules/effective";
 import { loadDraftRules, loadRules } from "./rules/store";
 import { cairoTodayKey, endedOffers } from "./rules/activeOffers";
-import { welcomeBubbles } from "./rules/welcome";
+import { welcomeBubbles, type WelcomeOffer } from "./rules/welcome";
 import { loadSlang } from "./slang/store";
 import { glossaryLines } from "./slang/glossary";
 import { missAudience } from "./learn/notPatient";
@@ -154,8 +154,8 @@ interface BotSettings {
   rulesLayer: ClinicLayer | null;
   /** The Bot rules themselves (reply checks), for a switched clinic; else null. */
   rules: BotRules | null;
-  /** The running offer's campaign welcome bubbles, for a switched clinic; else empty. */
-  welcome: string[];
+  /** The running offers that have campaign welcome bubbles, for a switched clinic; else empty. */
+  welcomeOffers: WelcomeOffer[];
   /** A switched clinic's patient words with their meaning; "" for every other clinic. */
   slangGlossary: string;
 }
@@ -233,7 +233,7 @@ async function loadBotSettings(clinicId: string, opts: { draft?: boolean } = {})
     aiBrain: d.botAiBrain === "pro" ? aiBrainOf(d, await clinicHasFeature(clinicId, "whatsappPro").catch(() => false)) : "standard",
     rulesLayer: eff.layer,
     rules: eff.rules,
-    welcome: eff.welcome,
+    welcomeOffers: eff.welcomeOffers,
     slangGlossary: await slangFor(clinicId, live),
   };
 }
@@ -953,12 +953,13 @@ export async function respondToPatientMessage(args: {
    */
   ctx.ad = args.ad ?? conversation.ad;
   ctx.welcome = args.welcome === true;
-  const campaignWelcome = welcomeBubbles(settings.welcome, Boolean(args.ad));
-  if (campaignWelcome) ctx.welcomeBubbles = campaignWelcome;
   if (ctx.ad) {
     const adService = (await matchService(clinicId, adSubjectText(ctx.ad))) || "";
     if (adService && offersActive) ctx.adOfferLine = offerForService(offersActive, adService) || undefined;
     if (adService && !ctx.serviceMatch && (args.ad || ctx.welcome)) ctx.serviceMatch = adService;
+    // The ad's own offer's welcome, on the ad's first message; no matching offer → the model answers.
+    const campaignWelcome = welcomeBubbles(settings.welcomeOffers, { isAdFirstMessage: Boolean(args.ad), adText: adSubjectText(ctx.ad), adService });
+    if (campaignWelcome) ctx.welcomeBubbles = campaignWelcome;
   }
   /*
    * Came from an ad for the running offer, and that offer includes the check-up (lib/bot/

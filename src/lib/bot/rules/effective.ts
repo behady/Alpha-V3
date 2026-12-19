@@ -3,6 +3,7 @@ import type { ClinicLayer } from "@/lib/botPro/layer";
 import { cleanBrief } from "@/lib/bot/brief";
 import { activeOffers, activeOffersText } from "./activeOffers";
 import type { BotRules } from "./types";
+import type { WelcomeOffer } from "./welcome";
 
 /**
  * The one adapter between the Bot rules page and the two brains.
@@ -34,7 +35,8 @@ export interface EffectiveSettings {
   layer: ClinicLayer | null;
   /** The rules themselves (for the reply checks); null when the clinic has not switched. */
   rules: BotRules | null;
-  welcome: string[];
+  /** The running offers that have welcome messages; the ad picks its own (rules/welcome). */
+  welcomeOffers: WelcomeOffer[];
 }
 
 const section = (title: string, lines: string[]): string => (lines.length ? `${title}\n${lines.map((l) => `- ${l}`).join("\n")}` : "");
@@ -52,7 +54,7 @@ export function rulesCoachingText(rules: BotRules): string {
 
 export function effectiveBotSettings(input: EffectiveInput): EffectiveSettings {
   const { facts, brief, coaching, rules, live, todayKey } = input;
-  if (!live || !rules) return { facts, brief, coaching, layer: null, rules: null, welcome: [] };
+  if (!live || !rules) return { facts, brief, coaching, layer: null, rules: null, welcomeOffers: [] };
 
   const { offers: _oldOffers, offersUntil: _oldUntil, ...rest } = facts;
   void _oldOffers;
@@ -60,7 +62,9 @@ export function effectiveBotSettings(input: EffectiveInput): EffectiveSettings {
   const offersText = activeOffersText(rules, todayKey);
   const nextFacts: BotFacts = offersText ? { ...rest, offers: offersText } : rest;
 
-  const welcome = activeOffers(rules, todayKey).find((o) => o.welcome?.length)?.welcome ?? [];
+  const welcomeOffers: WelcomeOffer[] = activeOffers(rules, todayKey)
+    .filter((o) => o.welcome?.length)
+    .map((o) => ({ text: o.text, ...(o.price ? { price: o.price } : {}), welcome: [...(o.welcome ?? [])] }));
 
   return {
     facts: nextFacts,
@@ -68,6 +72,6 @@ export function effectiveBotSettings(input: EffectiveInput): EffectiveSettings {
     coaching: rulesCoachingText(rules),
     layer: { rules: rules.alwaysDo, handoffWhen: rules.handoffWhen, neverSay: rules.neverSay, promptSection: "" },
     rules,
-    welcome: [...welcome],
+    welcomeOffers,
   };
 }

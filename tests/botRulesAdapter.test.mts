@@ -37,7 +37,7 @@ test("not live: everything comes back as it was", () => {
   assert.equal(out.coaching, coaching);
   assert.equal(out.layer, null);
   assert.equal(out.rules, null);
-  assert.deepEqual(out.welcome, []);
+  assert.deepEqual(out.welcomeOffers, []);
 });
 
 test("not live: the prompt is byte-identical", () => {
@@ -72,13 +72,13 @@ test("live: only running offers reach the facts, and the old end date is dropped
   assert.equal(out.facts.offers, "تبييض بالليزر — 1000 جنيه");
   assert.equal("offersUntil" in out.facts, false);
   assert.equal(out.facts.payment, "كاش وفيزا");
-  assert.deepEqual(out.welcome, ["أهلا بحضرتك", "العنوان"]);
+  assert.deepEqual(out.welcomeOffers, [{ text: "تبييض بالليزر", price: "1000 جنيه", welcome: ["أهلا بحضرتك", "العنوان"] }]);
 });
 
 test("live, every offer ended: no offers fact and no welcome", () => {
   const out = effectiveBotSettings({ facts, brief, coaching, rules, live: true, todayKey: "2027-01-05" });
   assert.equal("offers" in out.facts, false);
-  assert.deepEqual(out.welcome, []);
+  assert.deepEqual(out.welcomeOffers, []);
 });
 
 test("warm tone maps to the friendly brief (no tone key)", () => {

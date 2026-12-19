@@ -44,10 +44,35 @@ test("sales mode: arriving is answered in code, with no hand-off", () => {
   assert.deepEqual(d.action, { type: "arriving" });
 });
 
-test("welcomeBubbles only on an ad's first message with welcome lines", () => {
-  assert.deepEqual(welcomeBubbles(["أهلا", "العنوان"], true), ["أهلا", "العنوان"]);
-  assert.equal(welcomeBubbles(["أهلا"], false), null);
-  assert.equal(welcomeBubbles([], true), null);
+const WHITE = { text: "تبييض الاسنان بالليزر ب1000 جنيه بدلاً من 2500 جنيه", price: "1000 جنيه", welcome: ["عرض التبييض", "العنوان"] };
+const IMPLANT = { text: "زرعة كورية ب 9000 جنيه", price: "9,000", welcome: ["عرض الزرعة", "العنوان"] };
+const PLAIN = { text: "تقويم شفاف", welcome: [] };
+const first = (adText: string, adService = "") => ({ isAdFirstMessage: true, adText, adService });
+
+test("welcomeBubbles only on an ad's first message, from an offer with welcome lines", () => {
+  assert.deepEqual(welcomeBubbles([WHITE], first("تبييض", "تبييض الأسنان")), ["عرض التبييض", "العنوان"]);
+  assert.equal(welcomeBubbles([WHITE], { ...first("تبييض", "تبييض الأسنان"), isAdFirstMessage: false }), null);
+  assert.equal(welcomeBubbles([], first("تبييض", "تبييض الأسنان")), null);
+  assert.equal(welcomeBubbles([PLAIN], first("تقويم", "تقويم شفاف")), null);
+});
+
+test("several offers: each ad gets its own offer's welcome", () => {
+  const offers = [WHITE, IMPLANT];
+  assert.deepEqual(welcomeBubbles(offers, first("ابتسامة أجمل", "تبييض الأسنان")), ["عرض التبييض", "العنوان"]);
+  assert.deepEqual(welcomeBubbles(offers, first("زراعة", "زرعة")), ["عرض الزرعة", "العنوان"]);
+});
+
+test("no service match: the offer's price in the ad picks it (Arabic digits and commas too)", () => {
+  const offers = [WHITE, IMPLANT];
+  assert.deepEqual(welcomeBubbles(offers, first("ابتسامة هوليود بـ ١٠٠٠ جنيه بس")), ["عرض التبييض", "العنوان"]);
+  assert.deepEqual(welcomeBubbles(offers, first("بـ 9,000 بس")), ["عرض الزرعة", "العنوان"]);
+  // The "was" price of one offer does not pick it.
+  assert.equal(welcomeBubbles(offers, first("بدل 2500")), null);
+});
+
+test("an ad that matches no offer gets no welcome: the model answers it", () => {
+  assert.equal(welcomeBubbles([WHITE, IMPLANT], first("احجز كشفك دلوقتي", "")), null);
+  assert.equal(welcomeBubbles([WHITE, IMPLANT], first("", "")), null);
 });
 
 test("a campaign welcome goes out as separate bubbles before the model", () => {
