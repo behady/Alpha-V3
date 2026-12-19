@@ -11,6 +11,7 @@ import {
 import Link from "next/link";
 import QRCode from "qrcode";
 import AnalysisTab from "@/components/marketing/analysis/AnalysisTab";
+import AdsTab from "@/components/marketing/ads/AdsTab";
 import BranchSelector from "@/components/shared/BranchSelector";
 import BranchTabs from "@/components/finance/BranchTabs";
 import { useActiveBranch } from "@/lib/useActiveBranch";
@@ -44,7 +45,7 @@ const addDaysYmd = (base: string, days: number) => {
 
 /* ------------------------------------ the page ------------------------------------ */
 
-type Tab = "analysis" | "campaigns" | "birthdays" | "reviews" | "referrals";
+type Tab = "analysis" | "ads" | "campaigns" | "birthdays" | "reviews" | "referrals";
 
 /** One row of clinics/{id}/review_requests — written by the nightly robot and the public page. */
 type ReviewRequest = {
@@ -83,13 +84,15 @@ export default function MarketingPage() {
   const unlocked = hasFeature(clinic, "marketingText");
   /** Money and patient names per ad: the Owner and Admins always, anyone else by `marketing.analysis`. */
   const canSeeAnalysis = isAdmin || holdsPermission(role, user?.permissions, "marketing.analysis");
+  /** Media buying: each ad's cost per booking and the ads settings. Owner/Admins always, others by `marketing.ads`. */
+  const canSeeAds = isAdmin || holdsPermission(role, user?.permissions, "marketing.ads");
 
   // The tab someone picked; until they pick one, Analysis for whoever may see it, else Follow-ups.
   // Derived rather than set once: the role can arrive after the first render, and an Owner must
   // still land on Analysis rather than stay on the tab chosen before it was known.
   const [pickedTab, setTab] = useState<Tab | null>(null);
   const tab: Tab =
-    pickedTab && (pickedTab !== "analysis" || canSeeAnalysis) ? pickedTab : canSeeAnalysis ? "analysis" : "campaigns";
+    pickedTab && (pickedTab !== "analysis" || canSeeAnalysis) && (pickedTab !== "ads" || canSeeAds) ? pickedTab : canSeeAnalysis ? "analysis" : "campaigns";
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [copiedKey, setCopiedKey] = useState("");
 
@@ -496,6 +499,7 @@ export default function MarketingPage() {
 
   const tabs: { id: Tab; icon: LucideIcon; en: string; ar: string }[] = [
     ...(canSeeAnalysis ? [{ id: "analysis" as const, icon: BarChart3, en: "Analysis", ar: "التحليل" }] : []),
+    ...(canSeeAds ? [{ id: "ads" as const, icon: Megaphone, en: "Ads", ar: "الإعلانات" }] : []),
     { id: "campaigns", icon: Send, en: "Follow-ups", ar: "متابعة المرضى" },
     { id: "birthdays", icon: Cake, en: "Birthdays", ar: "أعياد الميلاد" },
     { id: "reviews", icon: Star, en: "Reviews", ar: "التقييمات" },
@@ -554,6 +558,9 @@ export default function MarketingPage() {
 
         {/* ============================== ANALYSIS ============================== */}
         {tab === "analysis" && clinicId && <AnalysisTab clinicId={clinicId} isAr={isAr} canEditSpend={isAdmin} />}
+
+        {/* ============================== ADS (media buying) ============================== */}
+        {tab === "ads" && clinicId && canSeeAds && <AdsTab clinicId={clinicId} isAr={isAr} />}
 
         {/* ======================= FOLLOW-UPS (tab id "campaigns") ======================= */}
         {tab === "campaigns" && (

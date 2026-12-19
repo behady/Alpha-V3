@@ -215,6 +215,7 @@
     "test:ads-scoring": "npx tsx tests/adsScoring.test.mts",
     "test:ads-scores-server": "npx tsx tests/adsScoresServer.test.mts",
     "test:ads-routes": "npx tsx tests/adsRoutes.test.mts",
+    "test:ads-tab": "npx tsx tests/adsTab.test.mts",
     "test:marketing-advice": "npx tsx tests/marketingAdvice.test.mts",
     "test:marketing-treatments": "npx tsx tests/marketingTreatments.test.mts",
     "_comment_test_marketing_route": "The marketing analysis API on the Firestore EMULATOR only (FIRESTORE_EMULATOR_HOST): without marketing.analysis no numbers and no names; Refresh now once a day. Removes ANTHROPIC_API_KEY, so it never calls the AI.",
