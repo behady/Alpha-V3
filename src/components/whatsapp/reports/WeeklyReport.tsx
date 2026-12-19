@@ -95,8 +95,8 @@ export default function WeeklyReport() {
     }
   }, []);
 
+  // The page mounts this with key={clinicId}, so a clinic switch starts from a fresh `null`.
   useEffect(() => {
-    setReports(null);
     if (clinicId) void load();
   }, [clinicId, load]);
 
