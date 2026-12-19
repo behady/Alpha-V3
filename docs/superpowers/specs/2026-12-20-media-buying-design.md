@@ -166,6 +166,30 @@ Weekly (Saturday, beside the WhatsApp weekly report) and on demand, in plain Ara
 money in, cost per booking **by angle and by service**, what was tested and what won, what the system changed and
 how it turned out, reply speed on ad chats, the ideas for next week. A short version goes to the owner's WhatsApp.
 
+## 8b. Learn from outside: own page and competitors
+
+Owner 2026-12-20: "the ai also should check the page content and engagement and do a competitor comparison and
+learn from them".
+
+**Own page.** Nightly, the clinic page's posts and reels with reach, reactions, comments, shares and video watch
+time (needs `pages_read_engagement` + `read_insights` on the token). Posts are labelled like ads (angle, format,
+person, opening). Claude reads which **free** posts people engage with most and adds those ideas to the ideas board
+(a post that does well organically is a cheap test of an ad idea). The playbook records it.
+
+**Competitors.** Meta's Ad Library API does **not** return ordinary commercial ads for Egypt (only political /
+social-issue ads, or ads shown in the EU), and reading other pages' posts needs Meta's "Page Public Content
+Access", which small apps rarely get. So the system does not scrape. Instead:
+- The clinic keeps a **competitor list** (name, page link, area).
+- Staff (or the owner) save competitor ads from the public Ad Library website: the link and/or a screenshot, into
+  **Marketing → Ads → Competitors**. A shortcut opens the Ad Library search for each competitor.
+- **Gemini** reads each saved ad (picture/video frame + text) and extracts: service, offer and price, angle,
+  format, person, opening, how long it has been running (long-running = probably working).
+- **Claude** compares weekly: what competitors push that we don't, price positioning, angles we have not tested,
+  and proposes 1–2 "inspired by" ideas to the ideas board. Never copies their material.
+- If Meta later grants Page Public Content Access, the saving step becomes automatic.
+
+Data: `ad_competitors/{clinicId}__{id}`, `competitor_ads/{id}`, `page_posts/{clinicId}__{postId}` (server-only).
+
 ## 9. Data
 
 Top-level, server-only rules, read by browsers only through API routes (never under `clinics/{id}/*`, the wildcard
@@ -192,6 +216,8 @@ Review, because their ad accounts belong to another business.
 3. **Autopilot:** applying moves, the 30-minute cap check, WhatsApp notes, value tuning.
 4. **Make ads:** ideas board, Gemini scripts/text/designs, rules check, create paused → Launch.
 5. **Reports:** weekly + on demand.
+6. **Learn from outside:** own page posts + engagement, competitor list, saved competitor ads read by Gemini, weekly
+   comparison by Claude feeding the ideas board.
 
 Every push touches money → SENSITIVE: owner's yes for each part. First real run: **Alpha Dental (the owner’s own clinic) in Advisor for at least
 a week** before Autopilot.
