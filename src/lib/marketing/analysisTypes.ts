@@ -84,7 +84,20 @@ export type Person = {
 // --- One month's summary: source → campaign → ad, with ad spend and a slice per branch -----------
 
 /** One Meta insights row: one ad on one Cairo day (`day` is YYYY-MM-DD). `spend` is in the ad account's currency. */
-export type SpendRow = { day: string; adId: string; adName: string; campaignId: string; campaignName: string; spend: number };
+export type SpendRow = {
+  day: string;
+  adId: string;
+  adName: string;
+  campaignId: string;
+  campaignName: string;
+  spend: number;
+  adsetId?: string;
+  adsetName?: string;
+  impressions?: number;
+  clicks?: number;
+  /** Chats the ad started (Meta's messaging_conversation_started_7d). */
+  chats?: number;
+};
 
 /**
  * Head-counts of people who reached each step or a later one (who paid also came, booked and talked
