@@ -49,6 +49,10 @@ assert.equal(pickStartupLanguage(null, ["AR"]), "ar");
 assert.equal(pickStartupLanguage(null, []), "en");
 assert.equal(pickStartupLanguage(null, undefined), "en");
 assert.equal(pickStartupLanguage("en", ["ar-EG"]), "en", "a saved choice wins");
+assert.equal(pickStartupLanguage("en", ["en-US"], "ar"), "ar", "a ?lang= link beats a saved choice and the browser");
+assert.equal(pickStartupLanguage(null, ["ar-EG"], "EN"), "en");
+assert.equal(pickStartupLanguage(null, ["ar-EG"], "fr"), "ar", "an unknown ?lang= is ignored");
+assert.equal(pickStartupLanguage(null, ["en-US"], null), "en");
 assert.equal(pickStartupLanguage("ar", ["en-US"]), "ar");
 assert.equal(pickStartupLanguage("fr", ["ar-EG"]), "ar", "a saved value the app does not speak is ignored");
 

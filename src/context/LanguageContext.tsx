@@ -919,8 +919,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* private mode */
     }
+    let fromLink: string | null = null;
+    try {
+      fromLink = new URLSearchParams(window.location.search).get('lang');
+    } catch {
+      /* no URL to read */
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLanguage(pickStartupLanguage(saved, navigator.languages?.length ? navigator.languages : [navigator.language]));
+    setLanguage(pickStartupLanguage(saved, navigator.languages?.length ? navigator.languages : [navigator.language], fromLink));
   }, []);
 
   const toggleLanguage = () => {
