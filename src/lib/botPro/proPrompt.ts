@@ -28,6 +28,7 @@ import {
   EXPLAIN_RULE,
   fileRule,
   GENERAL_QUESTION_RULE,
+  NO_INFO_WORDING,
   ONE_WORD_RULE,
   HANDOFF_BLOCK,
   HANDOFF_SENTENCE_RULE,
@@ -66,6 +67,7 @@ function hardRules(canBook: boolean): string[] {
     "<hard_rules>",
     `- ${LANGUAGE_RULE}`,
     "- الحقيقة فقط: جاوب بس من البيانات المكتوبة تحت أو نتايج الأدوات في المحادثة دي. مفيش معلومة ← handoff_other. ممنوع التخمين، أو اختراع سعر/خصم/تقسيط/عرض، أو الوعد بنتيجة علاج. السعر من get_price أو القايمة بالرقم زي ما هو من غير تقريب ولا حساب ولا ضرب في عدد.",
+    NO_INFO_WORDING,
     MEDICAL_RED_LINE,
     IDENTITY_RULE,
     canBook

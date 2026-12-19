@@ -206,3 +206,25 @@ run("wiring: respond.ts gates once, covers both brains after the name check, the
   assert.ok(ai.includes("...(args.checkupInOffer === true ? { checkupInOffer: true } : {}),"), "the standard brain's prompt gets the flag");
   assert.ok(/args\.brief\?\.prices === "consult" \? "" : promptInput\.priceLines,\s*factLines\(facts\),/.test(ai), "the number guard still reads the raw list and facts");
 });
+
+/* Asnany 19/12/2026: the owner wants to write «الكشف مش داخل في العرض» in the offer. The gate
+   only looked for the word «الكشف», so that sentence would have told the bot the opposite. */
+run("the gate: an offer that says the check-up is NOT in it does not count", () => {
+  const whitening = "تبييض الاسنان بالليزر خلال جلسه واحده ب1000 جنيه بدلاً من 2500 جنيه، السعر شامل جلسة تنضيف الجير و تلميع الاسنان مجاناً بدون ألم.";
+  const ad = "جاي من إعلان: أحجز عرض التبييض والتلميع حالا ب1000 جنيه";
+  for (const note of [
+    "الكشف مش داخل في العرض بس متقولش غير لو حد سالك",
+    "الكشف غير شامل",
+    "العرض مش شامل الكشف",
+    "غير شامل الكشف",
+    "بدون الكشف",
+    "الكشف مش ضمن العرض",
+    "الكشف منفصل",
+    "الكشف بيتدفع لوحده",
+    "لا يشمل الكشف",
+  ]) {
+    assert.equal(checkupIsInAdOffer({ adText: ad, offersText: `${whitening} ${note}` }), false, note);
+  }
+  assert.equal(checkupIsInAdOffer({ adText: ad, offersText: `${whitening} شامل الكشف مجاناً` }), true, "a plain yes still counts");
+  assert.equal(checkupIsInAdOffer({ adText: ad, offersText: `${whitening} الكشف مجاني. مش شامل التركيبات` }), true, "a 'not' about something else");
+});

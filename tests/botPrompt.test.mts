@@ -433,3 +433,14 @@ run("formal tone stays Egyptian; the clinic's own lines are what to do, not how 
   const layer = proClinicLayer({ rules: ["ابدأ دائماً بالترحيب."], handoffWhen: [], neverSay: [], promptSection: "" });
   assert.ok(layer.includes("عامية مصرية"), "Pro's clinic layer says it too");
 });
+
+/* Asnany 19/12/2026: «مكان فين لو سمحت» got «ومفيش للعيادة فروع تانية» unasked, and a question
+   the bot couldn't answer got «مش مكتوب عندي». */
+run("one place: 'no other branches' only when asked; no 'it isn't written' wording", () => {
+  const { ONE_BRANCH_RULE } = BP;
+  assert.ok(!ONE_BRANCH_RULE.includes("ومفيش فروع تانية."), "the opener no longer states it as a fact to share");
+  assert.ok(ONE_BRANCH_RULE.includes("متقولش من نفسك إن مفيش فروع"));
+  const NO_INFO = (BP as Record<string, unknown>).NO_INFO_WORDING as string;
+  assert.ok(typeof NO_INFO === "string" && NO_INFO.includes("«مش مكتوب عندي»"));
+  assert.ok(buildBotPrompt({ ...base, mode: "sales" }).includes(NO_INFO));
+});

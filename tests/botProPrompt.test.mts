@@ -457,3 +457,8 @@ test("Pro carries the one-word line too (فروع alone is a question)", () => {
   assert.ok(typeof ONE_WORD_RULE === "string");
   for (const v of VARIANTS) assert.ok(proRulebook(v).includes(ONE_WORD_RULE), JSON.stringify(v));
 });
+
+test("Pro: the no-info wording line is in the rulebook", () => {
+  const NO_INFO = (BP as Record<string, unknown>).NO_INFO_WORDING as string;
+  assert.ok(typeof NO_INFO === "string" && proRulebook({ clinical: false, canBook: true }).includes(NO_INFO));
+});
