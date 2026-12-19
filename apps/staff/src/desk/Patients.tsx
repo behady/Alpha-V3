@@ -54,6 +54,8 @@ import { Txt } from "~/ui/Txt";
 
 import { BookingSheet, Card, Chip, Label, newKey, type BookingOpen } from "./BookingSheet";
 import { FinanceTab, InsuranceTab, NotesTab } from "./PatientTabs";
+import { PaymentFix } from "./PaymentFix";
+import type { PayFix } from "~/logic/desk/payEdit";
 import { VisitPane } from "./VisitTabs";
 
 /** The patient file's tabs: the card, Finance, Insurance, Notes, History, and the Payment screen. */
@@ -425,6 +427,8 @@ export function PatientSheet({
   const lite = book.byId.get(id);
   const extra = book.extras.get(id);
   const name = lite?.name || fresh?.name || "";
+  /** A payment being fixed from the Finance tab (drawn over the whole file). */
+  const [fixing, setFixing] = useState<PayFix | null>(null);
   const phone = lite?.phone || fresh?.phone || "";
   const fileId = extra?.fileId || fresh?.fileId || "";
   const alerts = lite?.alerts ?? [];
@@ -462,6 +466,7 @@ export function PatientSheet({
   ];
 
   return (
+    <>
     <Sheet onClose={onClose} label={a ? "اقفل الملف" : "Close the file"}>
       <SheetHead title={name || (a ? "مريض" : "Patient")} sub={sub} onClose={mode === "pay" ? () => onMode("card") : onClose} closeLabel={mode === "pay" ? (a ? "ارجع للملف" : "Back to the file") : a ? "اقفل" : "Close"} avatar={av} />
       {mode !== "pay" ? (
@@ -474,7 +479,7 @@ export function PatientSheet({
         </View>
       ) : null}
       {mode === "fin" ? (
-        <FinanceTab visit={visit} today={today} canPay={can("finance.add")} onPay={() => onMode("pay")} />
+        <FinanceTab visit={visit} today={today} canPay={can("finance.add")} onPay={() => onMode("pay")} who={name} onFixPay={setFixing} />
       ) : mode === "ins" ? (
         <InsuranceTab patientId={id} insurers={insurers.map(payerName).join(" · ")} visit={visit} />
       ) : mode === "notes" ? (
@@ -588,6 +593,8 @@ export function PatientSheet({
         </ScrollView>
       )}
     </Sheet>
+    {fixing ? <PaymentFix pay={fixing} today={today} onClose={() => setFixing(null)} /> : null}
+    </>
   );
 }
 

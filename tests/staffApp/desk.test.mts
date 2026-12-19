@@ -999,4 +999,30 @@ assert.equal(empty.seats.length, 0);
   assert.equal(scan.saveRefusal(400, { checks: [{ id: "b", severity: "hard", en: "Totals do not add up", ar: "" }] }, "en").text, "Totals do not add up");
 }
 
+// Fix or delete a payment: only what changed is sent; the website's two-language refusals are cut to one.
+{
+  const pe = await import("../../apps/staff/src/logic/desk/payEdit");
+  const before = { id: "pay1", amount: 500, method: "Cash", date: "2026-12-18", who: "Mona" };
+  assert.deepEqual(pe.fixPatch(before, { amount: "450", method: "Cash" }, "en"), { patch: { paid: 450 } });
+  assert.deepEqual(pe.fixPatch(before, { amount: "٥٠٠", method: "Card" }, "en"), { patch: { method: "Card" } });
+  assert.deepEqual(pe.fixPatch(before, { amount: "1,200", method: "InstaPay" }, "en"), { patch: { paid: 1200, method: "InstaPay" } });
+  assert.equal("problem" in pe.fixPatch(before, { amount: "500", method: "Cash" }, "en"), true, "nothing changed");
+  assert.equal("problem" in pe.fixPatch(before, { amount: "0", method: "Cash" }, "en"), true);
+  assert.equal("problem" in pe.fixPatch(before, { amount: "5a", method: "Cash" }, "en"), true);
+  assert.deepEqual(pe.updateBody("c", "pay1", { paid: 450 }), { clinicId: "c", action: "update", id: "pay1", patch: { paid: 450 } });
+  assert.deepEqual(pe.deleteBody("c", "pay1"), { clinicId: "c", action: "delete", id: "pay1" });
+  assert.equal(pe.oneLanguage("Choose the dentist first. / اختار الطبيب الأول.", "ar"), "اختار الطبيب الأول.");
+  assert.equal(pe.oneLanguage("Choose the dentist first. / اختار الطبيب الأول.", "en"), "Choose the dentist first.");
+  assert.equal(pe.oneLanguage("Plain words", "ar"), "Plain words");
+  // On the Money page a one-row payment can be fixed; a receipt over two treatments cannot (fix it in the file).
+  const money = await import("../../apps/staff/src/logic/desk/money");
+  const mv = money.movesOf([
+    { id: "r1", atMs: 1, type: "payment", paid: 300, method: "Cash", patientName: "Mona", date: "2026-12-18" },
+    { id: "r2", atMs: 2, type: "payment", paid: 200, method: "Card", patientName: "Omar", date: "2026-12-18", receiptGroupId: "g" },
+    { id: "r3", atMs: 3, type: "payment", paid: 100, method: "Card", patientName: "Omar", date: "2026-12-18", receiptGroupId: "g" },
+  ], "en");
+  assert.deepEqual(mv.find((m) => m.title === "Mona")?.fix, { id: "r1", amount: 300, method: "Cash", date: "2026-12-18", who: "Mona" });
+  assert.equal(mv.find((m) => m.title === "Omar")?.fix, undefined);
+}
+
 console.log("desk app: ok");

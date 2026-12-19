@@ -61,14 +61,21 @@ import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 import { Card, Chip, Label } from "./BookingSheet";
+import { PaymentFix } from "./PaymentFix";
+import type { PayFix } from "~/logic/desk/payEdit";
 import { Field, PatientSheet, Sheet, SheetHead } from "./Patients";
 
 type Tab = "today" | "month" | "owe" | "exp";
 
-function MoveRow({ m, lang, first }: { m: Move; lang: "en" | "ar"; first: boolean }) {
+function MoveRow({ m, lang, first, onFix }: { m: Move; lang: "en" | "ar"; first: boolean; onFix?: (m: Move) => void }) {
   const out = m.kind === "exp";
+  const a = lang === "ar";
+  const Wrap = onFix && m.kind === "pay" ? Press : View;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: "#EEF1F5" }}>
+    <Wrap
+      {...(onFix && m.kind === "pay" ? { onPress: () => onFix(m), accessibilityLabel: a ? `عدّل دفعة ${m.title}` : `Fix ${m.title}'s payment` } : {})}
+      style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: "#EEF1F5" }}
+    >
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: out ? "#DC2626" : "#16A34A" }} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Txt size={15} weight="600" numberOfLines={1}>
@@ -81,7 +88,7 @@ function MoveRow({ m, lang, first }: { m: Move; lang: "en" | "ar"; first: boolea
       <Txt size={15} weight="700" color={out ? "#B91C1C" : "#166534"}>
         {`${out ? "−" : "+"}${egp(m.amount, lang)}`}
       </Txt>
-    </View>
+    </Wrap>
   );
 }
 
@@ -103,6 +110,15 @@ export function Money() {
   const [closing, setClosing] = useState(false);
   const [remind, setRemind] = useState<Debtor | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
+  /** A payment being fixed or deleted (finance.edit / finance.delete; the route checks again). */
+  const [fixing, setFixing] = useState<PayFix | null>(null);
+  const mayFix = can("finance.edit") || can("finance.delete");
+  const onFix = mayFix
+    ? (m: Move) => {
+        if (m.fix) setFixing(m.fix);
+        else say(a ? "الإيصال ده على أكتر من علاج · عدّله من ملف المريض (الحسابات)" : "This receipt covers several treatments · fix it in the patient's file (Finance)");
+      }
+    : undefined;
   const [ym, setYm] = useState(() => today.slice(0, 7));
   const [kind, setKind] = useState<KindFilter>("all");
   const [method, setMethod] = useState<MethodFilter>("all");
@@ -240,7 +256,7 @@ export function Money() {
             <Card gap={0}>
               <Label>{a ? "فلوس النهارده" : "Today's money"}</Label>
               {moves.length ? (
-                moves.map((m, i) => <MoveRow key={m.key} m={m} lang={lang} first={i === 0} />)
+                moves.map((m, i) => <MoveRow key={m.key} m={m} lang={lang} first={i === 0} onFix={onFix} />)
               ) : (
                 <Txt size={14} color="#64748B" style={{ paddingTop: 10 }}>
                   {a ? "لسه مفيش فلوس النهارده." : "No money in or out yet today."}
@@ -333,7 +349,7 @@ export function Money() {
                         </Txt>
                       </View>
                       {d.moves.map((m) => (
-                        <MoveRow key={m.key} m={m} lang={lang} first={false} />
+                        <MoveRow key={m.key} m={m} lang={lang} first={false} onFix={onFix} />
                       ))}
                     </Card>
                   ))
@@ -416,7 +432,7 @@ export function Money() {
             <Card gap={0}>
               <Label>{a ? "مصاريف النهارده" : "Today's expenses"}</Label>
               {expenses.length ? (
-                expenses.map((m, i) => <MoveRow key={m.key} m={m} lang={lang} first={i === 0} />)
+                expenses.map((m, i) => <MoveRow key={m.key} m={m} lang={lang} first={i === 0} onFix={onFix} />)
               ) : (
                 <Txt size={14} color="#64748B" style={{ paddingTop: 10 }}>
                   {a ? "مفيش مصاريف النهارده." : "No expenses today."}
@@ -455,6 +471,16 @@ export function Money() {
         />
       ) : null}
       {remind ? <RemindSheet d={remind} clinicName={clinicName} onClose={() => setRemind(null)} /> : null}
+      {fixing ? (
+        <PaymentFix
+          pay={fixing}
+          today={today}
+          onClose={() => {
+            setFixing(null);
+            day.refresh();
+          }}
+        />
+      ) : null}
       {paying ? (
         <PatientSheet
           key={paying}

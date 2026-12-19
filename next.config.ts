@@ -32,6 +32,9 @@ const nextConfig: NextConfig = {
       { source: "/attendance/team", destination: "/team", permanent: false },
       // The WhatsApp page's AI tab joined the Bot tab as one "Auto-reply" tab; old links open on its AI step.
       { source: "/chats/ai", destination: "/chats/bot?step=ai", permanent: false },
+      // The website's "Start your free trial" button points at /join. Only invite links (/join/<code>)
+      // ever had a page, so the bare address was a 404; it now opens the sign-up form.
+      { source: "/join", destination: "/login?signup=1", permanent: false },
     ];
   },
 };

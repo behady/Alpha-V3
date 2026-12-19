@@ -80,9 +80,15 @@ export default function LoginPage() {
    */
   const [invite, setInvite] = useState<{ code: string; clinicName: string; role: string } | null>(null);
   useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get("invite");
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("invite");
     const code = normalizeInviteCode(raw);
-    if (!raw || !isValidInviteCode(code)) return;
+    if (!raw || !isValidInviteCode(code)) {
+      // From the website's "Start your free trial" button (/join sends people here with ?signup=1):
+      // open straight on "create account, opening a new clinic" instead of the sign-in form.
+      if (params.get("signup") === "1") setMode("signup");
+      return;
+    }
     setMode("signup");
     setSignupKind("staff");
     setInvite({ code, clinicName: "", role: "" });
