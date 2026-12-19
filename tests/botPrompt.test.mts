@@ -442,5 +442,6 @@ run("one place: 'no other branches' only when asked; no 'it isn't written' wordi
   assert.ok(ONE_BRANCH_RULE.includes("متقولش من نفسك إن مفيش فروع"));
   const NO_INFO = (BP as Record<string, unknown>).NO_INFO_WORDING as string;
   assert.ok(typeof NO_INFO === "string" && NO_INFO.includes("«مش مكتوب عندي»"));
+  assert.ok(NO_INFO.includes("«هتأكد من الإدارة وأرجع لحضرتك»"), "the owner's own words (19/12/2026: «من زميلي… حالاً» is a bad answer)");
   assert.ok(buildBotPrompt({ ...base, mode: "sales" }).includes(NO_INFO));
 });
