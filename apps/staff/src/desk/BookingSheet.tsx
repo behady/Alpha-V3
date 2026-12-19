@@ -65,6 +65,8 @@ import { fonts } from "~/theme";
 import { Press } from "~/ui/Press";
 import { Spinner } from "~/ui/Spinner";
 import { say, sheetShown } from "~/ui/Toast";
+import { Icon } from "~/ui/Icon";
+import { NewNoteSheet, type NoteTarget } from "~/ui/NewNoteSheet";
 import { Txt } from "~/ui/Txt";
 
 import type { PlanItem } from "@/lib/planBooking";
@@ -227,6 +229,10 @@ export function BookingSheet({
   const [warn, setWarn] = useState("");
   const [saved, setSaved] = useState(false);
   const [lineDraft, setLineDraft] = useState("");
+  /** "Follow-up note" (owner, 2026-12-19): the Calls page's new-note sheet, for this patient. */
+  const [noteFor, setNoteFor] = useState<NoteTarget | null>(null);
+  const noteOpen = useRef(false);
+  noteOpen.current = !!noteFor;
   const [lines, setLines] = useState(() => (before ? linesOf(before) : []));
   /** Service, Payment and History need a saved booking with a patient on file. */
   const [tab, setTab] = useState<"app" | VisitTab | "ins">("app");
@@ -249,7 +255,9 @@ export function BookingSheet({
     book.open();
     sheetShown(true);
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      onClose();
+      // Back closes the follow-up note first, then the booking.
+      if (noteOpen.current) setNoteFor(null);
+      else onClose();
       return true;
     });
     return () => {
@@ -578,6 +586,18 @@ export function BookingSheet({
                     : "Pick the patient below"}
               </Txt>
             </View>
+            {form.patientId ? (
+              <Press
+                accessibilityLabel={a ? "ملاحظة متابعة" : "Follow-up note"}
+                onPress={() => setNoteFor({ patientId: form.patientId!, name, phone, source: "patient" })}
+                style={{ height: 40, paddingHorizontal: 12, borderRadius: 20, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                <Icon name="bell" size={16} />
+                <Txt size={13} weight="600">
+                  {a ? "متابعة" : "Follow-up"}
+                </Txt>
+              </Press>
+            ) : null}
             <Press
               accessibilityLabel={a ? "اقفل" : "Close"}
               onPress={onClose}
@@ -1329,6 +1349,7 @@ export function BookingSheet({
         </>
         )}
       </View>
+      <NewNoteSheet key={noteFor ? `note:${noteFor.patientId}` : "note"} target={noteFor} onClose={() => setNoteFor(null)} />
     </View>
   );
 }
