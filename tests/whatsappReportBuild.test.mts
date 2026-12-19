@@ -104,6 +104,7 @@ await conv("c2", { lastMessageAt: T + 20 * 60_000, patientId: "p2" }, [["patient
 const { Timestamp, FieldValue } = await import("firebase-admin/firestore");
 await conv("c3", {}, [["patient", "هو التقويم بيوجع؟", Timestamp.fromMillis(T)]]);
 await conv("play_x", {}, [["patient", "تجربة", T]]);
+await db.doc(`clinics/${CLINIC}/patients/p1`).set({ name: "مريض تجربة" });
 await db.doc(`clinics/${CLINIC}/appointments/a1`).set({ patientId: "p1", createdAtMs: T + 3 * HOUR, date: "2026-12-20" });
 await db.doc(`clinics/${CLINIC}/appointments/a2`).set({ patientId: "p2", createdAtMs: week.startMs - HOUR, date: "2026-12-10" });
 await reportRef(CLINIC, prevWeek.weekId).set({ weekId: prevWeek.weekId, status: "done", partial: false, counts: { chats: 2, booked: 0, answered: 2, notAnswered: 0, notAnsweredIds: [], campaigns: [] } });
@@ -141,6 +142,12 @@ await check("builds and saves done, with exact counts and vetted insights", asyn
   assert.deepEqual(d.insights.turnOffs.map((t: { label: string }) => t.label), ["بعيد"]);
   assert.deepEqual(d.insights.worries[0].quotes, [{ chatId: "c3", quote: "هو التقويم بيوجع؟" }]);
   assert.deepEqual(d.usage, { inTok: 1000, outTok: 200 });
+  assert.deepEqual(d.counts.bookings, [{ patientId: "p1", chatId: "c1", adKey: "ad9" }]);
+  assert.equal(d.followUp.rows.length, 1);
+  assert.deepEqual(
+    [d.followUp.rows[0].name, d.followUp.rows[0].state, d.followUp.rows[0].visitDate, d.followUp.came, d.followUp.paid],
+    ["مريض تجربة", "coming", "2026-12-20", 0, 0],
+  );
   const log = await db.collection(`clinics/${CLINIC}/ai_usage_log`).where("feature", "==", "whatsapp_report").get();
   assert.equal(log.size, 1);
 });
@@ -286,6 +293,29 @@ await check("cron with the secret builds the finished week only for clinics with
   const status = (id: string) => body.clinics.find((c: { clinicId: string }) => c.clinicId === id)?.status;
   assert.equal(status("W2"), "no_addon");
   assert.ok(["done", "numbers_only", "skipped"].includes(status(CLINIC)), String(status(CLINIC)));
+  const followUps = body.clinics.find((c: { clinicId: string }) => c.clinicId === CLINIC)?.followUps;
+  assert.ok(typeof followUps === "number" && followUps >= 1, `the morning run refreshes came/money too (got ${followUps})`);
+});
+
+const { refreshRecentFollowUps } = await import("../src/lib/whatsappReport/followUp.server");
+
+await check("morning refresh: the visit happened and was paid, so came and money update", async () => {
+  await db.doc(`clinics/${CLINIC}/appointments/a1`).update({ status: "Completed" });
+  // The shape the side panel writes: amount 0, the cash in `paid`.
+  await db.doc(`clinics/${CLINIC}/ledger/l1`).set({ patientId: "p1", type: "payment", date: "2026-12-20", paid: 1200, amount: 0 });
+  await db.doc(`clinics/${CLINIC}/ledger/l2`).set({ patientId: "p1", type: "procedure", date: "2026-12-20", paid: 1200, cost: 5000 });
+  const n = await refreshRecentFollowUps(CLINIC, Date.parse("2026-12-21T08:00:00Z"));
+  assert.ok(n >= 1);
+  const f = (await reportRef(CLINIC, week.weekId).get()).data()!.followUp;
+  assert.deepEqual([f.came, f.paid, f.rows[0].state], [1, 1200, "came"]);
+  assert.deepEqual(f.byAd.ad9, { came: 1, paid: 1200 });
+});
+
+await check("morning refresh leaves weeks older than 4 alone", async () => {
+  const old = weekOf(week.startMs - 6 * 7 * 24 * HOUR);
+  await reportRef(CLINIC, old.weekId).set({ weekId: old.weekId, startMs: old.startMs, endMs: old.endMs, status: "done", partial: false, counts: { chats: 1, booked: 1, answered: 1, notAnswered: 0, notAnsweredIds: [], campaigns: [], bookings: [{ patientId: "p1", chatId: "c1", adKey: "ad9" }] } });
+  await refreshRecentFollowUps(CLINIC, Date.parse("2026-12-21T08:00:00Z"));
+  assert.equal((await reportRef(CLINIC, old.weekId).get()).data()!.followUp, undefined);
 });
 
 console.log(`\n${passed} checks passed`);

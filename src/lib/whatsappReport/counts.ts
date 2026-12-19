@@ -15,6 +15,9 @@ export type ReportChat = {
   lines: ReportLine[];
 };
 
+/** One patient who booked from WhatsApp this week, with the chat and ad they came through. */
+export type Booking = { patientId: string; chatId: string; adKey: string };
+
 export type CampaignRow = { key: string; label: string; chats: number; booked: number; ratePct: number | null };
 export type WeekCounts = {
   chats: number;
@@ -23,6 +26,7 @@ export type WeekCounts = {
   notAnswered: number;
   notAnsweredIds: string[];
   campaigns: CampaignRow[];
+  bookings: Booking[];
 };
 
 /** A patient's last message waits this long before it counts as "not answered". */
@@ -39,6 +43,7 @@ export function countWeek(chats: readonly ReportChat[], bookedPatientIds: Readon
   let answered = 0;
   const notAnsweredIds: string[] = [];
   const byAd = new Map<string, CampaignRow>();
+  const bookings: Booking[] = [];
 
   for (const c of chats) {
     const lines = [...c.lines].sort((a, b) => a.atMs - b.atMs);
@@ -56,6 +61,7 @@ export function countWeek(chats: readonly ReportChat[], bookedPatientIds: Readon
     else if (buildMs - lines[lastPatient].atMs >= UNANSWERED_AFTER_MS) notAnsweredIds.push(c.chatId);
 
     const key = c.ad?.key || NO_AD_KEY;
+    if (isBooked && c.patientId && !bookings.some((b) => b.patientId === c.patientId)) bookings.push({ patientId: c.patientId, chatId: c.chatId, adKey: key });
     const row = byAd.get(key) || { key, label: c.ad?.label || NO_AD_LABEL, chats: 0, booked: 0, ratePct: null };
     row.chats += 1;
     if (isBooked) row.booked += 1;
@@ -73,5 +79,6 @@ export function countWeek(chats: readonly ReportChat[], bookedPatientIds: Readon
     notAnswered: notAnsweredIds.length,
     notAnsweredIds: notAnsweredIds.slice(0, NOT_ANSWERED_LIST_MAX),
     campaigns: [...ads, ...none],
+    bookings,
   };
 }

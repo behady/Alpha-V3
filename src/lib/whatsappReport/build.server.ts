@@ -5,6 +5,7 @@ import { logAiCreditUsage } from "@/lib/aiCreditLog";
 import { sendClinicPush } from "@/lib/push";
 import type { JsonModel } from "@/lib/botPro/onboarding/jsonModel";
 import { countWeek, type ReportChat, type ReportLine, type WeekCounts } from "@/lib/whatsappReport/counts";
+import { followUpFor } from "@/lib/whatsappReport/followUp.server";
 import { INSIGHT_SCHEMA, insightPrompt, vetInsights, type Insights } from "@/lib/whatsappReport/insights";
 import { toMs, weekOf, type ReportWeek } from "@/lib/whatsappReport/week";
 
@@ -173,6 +174,12 @@ export async function buildWeeklyReport(
       }
     }
 
+    // Who of those who booked came, and what they paid. Never blocks the report.
+    const followUp = await followUpFor(clinicId, counts.bookings, week, opts.nowMs).catch((e) => {
+      console.warn("[whatsappReport] follow-up failed", clinicId, week.weekId, e instanceof Error ? e.message : e);
+      return null;
+    });
+
     const status: "done" | "numbers_only" = insights ? "done" : "numbers_only";
     await ref.set({
       weekId: week.weekId,
@@ -186,6 +193,7 @@ export async function buildWeeklyReport(
       chatsRead: chats.length,
       model: insights ? modelName : "",
       usage,
+      followUp,
       aiTries: aiTriesBefore + (model && chats.length ? 1 : 0),
       builtAtMs: opts.nowMs,
     });
