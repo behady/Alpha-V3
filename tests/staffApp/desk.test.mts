@@ -1023,6 +1023,14 @@ assert.equal(empty.seats.length, 0);
   ], "en");
   assert.deepEqual(mv.find((m) => m.title === "Mona")?.fix, { id: "r1", amount: 300, method: "Cash", date: "2026-12-18", who: "Mona" });
   assert.equal(mv.find((m) => m.title === "Omar")?.fix, undefined);
+  // An expense opens filled in (its money is `cost`, a placeholder 0 in `amount` is ignored); only changes are sent.
+  const [ex] = money.movesOf([{ id: "e1", atMs: 5, type: "expense", cost: 250, amount: 0, paid: 0, category: "Supplies", description: "Gloves", method: "InstaPay", date: "2026-12-18" }], "en");
+  const fx = ex.fixExp!;
+  assert.deepEqual(fx.form, { category: "Supplies", note: "Gloves", from: "Card", amount: "250" });
+  assert.deepEqual(money.expenseFixPatch(fx, { ...fx.form, amount: "300" }, "en"), { patch: { amount: 300 } });
+  assert.deepEqual(money.expenseFixPatch(fx, { ...fx.form, from: "Drawer", note: " Masks " }, "en"), { patch: { description: "Masks", method: "Cash" } });
+  assert.equal("problem" in money.expenseFixPatch(fx, fx.form, "en"), true, "nothing changed, and InstaPay is kept");
+  assert.equal("problem" in money.expenseFixPatch(fx, { ...fx.form, amount: "" }, "en"), true);
 }
 
 console.log("desk app: ok");

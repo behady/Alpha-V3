@@ -31,7 +31,9 @@ import {
   EMPTY_EXPENSE,
   EMPTY_NOTES,
   EXPENSE_LIST,
+  amountOf,
   expenseBody,
+  expenseFixPatch,
   expenseWithPhotoBody,
   expenseProblem,
   movesOf,
@@ -39,6 +41,7 @@ import {
   notesSum,
   remindText,
   type Debtor,
+  type ExpenseFix,
   type ExpenseForm,
   type Move,
   inBranch,
@@ -62,7 +65,7 @@ import { Txt } from "~/ui/Txt";
 
 import { Card, Chip, Label } from "./BookingSheet";
 import { PaymentFix } from "./PaymentFix";
-import type { PayFix } from "~/logic/desk/payEdit";
+import { deleteBody, oneLanguage, updateBody, type PayFix } from "~/logic/desk/payEdit";
 import { Field, PatientSheet, Sheet, SheetHead } from "./Patients";
 
 type Tab = "today" | "month" | "owe" | "exp";
@@ -70,10 +73,11 @@ type Tab = "today" | "month" | "owe" | "exp";
 function MoveRow({ m, lang, first, onFix }: { m: Move; lang: "en" | "ar"; first: boolean; onFix?: (m: Move) => void }) {
   const out = m.kind === "exp";
   const a = lang === "ar";
-  const Wrap = onFix && m.kind === "pay" ? Press : View;
+  const tappable = !!onFix && (m.kind === "pay" || !!m.fixExp);
+  const Wrap = tappable ? Press : View;
   return (
     <Wrap
-      {...(onFix && m.kind === "pay" ? { onPress: () => onFix(m), accessibilityLabel: a ? `عدّل دفعة ${m.title}` : `Fix ${m.title}'s payment` } : {})}
+      {...(tappable && onFix ? { onPress: () => onFix(m), accessibilityLabel: m.kind === "pay" ? (a ? `عدّل دفعة ${m.title}` : `Fix ${m.title}'s payment`) : a ? `عدّل مصروف ${m.title}` : `Fix the expense ${m.title}` } : {})}
       style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: "#EEF1F5" }}
     >
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: out ? "#DC2626" : "#16A34A" }} />
@@ -112,10 +116,12 @@ export function Money() {
   const [paying, setPaying] = useState<string | null>(null);
   /** A payment being fixed or deleted (finance.edit / finance.delete; the route checks again). */
   const [fixing, setFixing] = useState<PayFix | null>(null);
+  const [fixingExp, setFixingExp] = useState<ExpenseFix | null>(null);
   const mayFix = can("finance.edit") || can("finance.delete");
   const onFix = mayFix
     ? (m: Move) => {
-        if (m.fix) setFixing(m.fix);
+        if (m.fixExp) setFixingExp(m.fixExp);
+        else if (m.fix) setFixing(m.fix);
         else say(a ? "الإيصال ده على أكتر من علاج · عدّله من ملف المريض (الحسابات)" : "This receipt covers several treatments · fix it in the patient's file (Finance)");
       }
     : undefined;
@@ -471,6 +477,19 @@ export function Money() {
         />
       ) : null}
       {remind ? <RemindSheet d={remind} clinicName={clinicName} onClose={() => setRemind(null)} /> : null}
+      {fixingExp ? (
+        <ExpenseSheet
+          key={fixingExp.id}
+          branchId={branchId}
+          editing={fixingExp}
+          rights={{ edit: can("finance.edit"), del: can("finance.delete") }}
+          onClose={() => setFixingExp(null)}
+          onSaved={() => {
+            setFixingExp(null);
+            day.refresh();
+          }}
+        />
+      ) : null}
       {fixing ? (
         <PaymentFix
           pay={fixing}
@@ -510,12 +529,35 @@ export function Money() {
   );
 }
 
-function ExpenseSheet({ branchId, onClose, onSaved }: { branchId: string; onClose: () => void; onSaved: () => void }) {
+/**
+ * Add an expense, or (with `editing`) fix or delete one already saved — the website's
+ * /api/finance/ledger "update" (finance.edit) and "delete" (finance.delete), same rules as there.
+ */
+function ExpenseSheet({ branchId, onClose, onSaved, editing = null, rights = { edit: false, del: false } }: { branchId: string; onClose: () => void; onSaved: () => void; editing?: ExpenseFix | null; rights?: { edit: boolean; del: boolean } }) {
   const { session, lang } = useSession();
   const clinicId = session.phase === "in" ? session.clinicId : "";
   const a = lang === "ar";
   const insets = useSafeAreaInsets();
-  const [f, setF] = useState<ExpenseForm>(EMPTY_EXPENSE);
+  const [f, setF] = useState<ExpenseForm>(editing ? editing.form : EMPTY_EXPENSE);
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { today } = useClock();
+  const refusal = (res: Parameters<typeof saveErrorText>[0]) =>
+    !res.ok && res.kind === "refused" && typeof res.data.error === "string" && res.data.error.trim() ? oneLanguage(res.data.error.trim(), lang) : saveErrorText(res, lang);
+  const remove = async () => {
+    if (!editing || deleting) return;
+    setDeleting(true);
+    setWarn("");
+    const res = await callApi("/api/finance/ledger", deleteBody(clinicId, editing.id));
+    setDeleting(false);
+    if (!res.ok) {
+      setAsking(false);
+      setWarn(refusal(res));
+      return;
+    }
+    say(a ? "المصروف اتمسح" : "Expense deleted");
+    onSaved();
+  };
   const [listOpen, setListOpen] = useState(false);
   const [shot, setShot] = useState<Shot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -526,6 +568,20 @@ function ExpenseSheet({ branchId, onClose, onSaved }: { branchId: string; onClos
     setWarn("");
   };
   const save = async () => {
+    if (editing) {
+      const out = expenseFixPatch(editing, f, lang);
+      if ("problem" in out) return setWarn(out.problem);
+      if (sent.current) return;
+      sent.current = true;
+      setBusy(true);
+      const res = await callApi("/api/finance/ledger", updateBody(clinicId, editing.id, out.patch));
+      sent.current = false;
+      setBusy(false);
+      if (!res.ok) return setWarn(refusal(res));
+      say(a ? "المصروف اتعدل" : "Expense corrected");
+      onSaved();
+      return;
+    }
     const problem = expenseProblem(f, lang);
     if (problem) return setWarn(problem);
     if (sent.current) return;
@@ -554,7 +610,12 @@ function ExpenseSheet({ branchId, onClose, onSaved }: { branchId: string; onClos
   };
   return (
     <Sheet onClose={onClose} label={a ? "اقفل" : "Close"}>
-      <SheetHead title={a ? "مصروف جديد" : "Add expense"} sub="" onClose={onClose} closeLabel={a ? "اقفل" : "Close"} />
+      <SheetHead
+        title={editing ? (a ? "تعديل المصروف" : "Fix this expense") : a ? "مصروف جديد" : "Add expense"}
+        sub={editing ? [shortDate(editing.date, today, lang), egp(amountOf(editing.form.amount), lang)].filter(Boolean).join(" · ") : ""}
+        onClose={onClose}
+        closeLabel={a ? "اقفل" : "Close"}
+      />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 6 }}>
           <Label>{a ? "لإيه؟" : "What for?"}</Label>
@@ -599,6 +660,7 @@ function ExpenseSheet({ branchId, onClose, onSaved }: { branchId: string; onClos
           </View>
         </View>
         <Field a={a} label={a ? "المبلغ (جنيه)" : "Amount (EGP)"} value={f.amount} onChange={(v) => set({ amount: v })} keyboard="number-pad" max={10} />
+        {editing ? null : (
         <View style={{ gap: 6 }}>
           <Label>{a ? "صورة الإيصال (لو موجود)" : "Receipt photo (optional)"}</Label>
           {shot ? (
@@ -632,6 +694,41 @@ function ExpenseSheet({ branchId, onClose, onSaved }: { branchId: string; onClos
             </Press>
           )}
         </View>
+        )}
+        {editing && rights.del ? (
+          asking ? (
+            <Card gap={10}>
+              <Txt size={15} weight="700">
+                {a ? `تمسح مصروف ${egp(amountOf(editing.form.amount), lang)}؟` : `Delete this ${egp(amountOf(editing.form.amount), lang)} expense?`}
+              </Txt>
+              <Txt size={13} color="#475569">
+                {a ? "مش هيرجع تاني، والمسح بيتسجل باسمك." : "It can't be brought back, and the delete is recorded under your name."}
+              </Txt>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Press onPress={() => setAsking(false)} disabled={deleting} style={{ flex: 1, height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                  <Txt size={15} weight="600">
+                    {a ? "لا، سيبه" : "No, keep it"}
+                  </Txt>
+                </Press>
+                <Press onPress={() => void remove()} disabled={deleting} accessibilityState={{ busy: deleting }} style={{ flex: 1, height: 48, borderRadius: 14, backgroundColor: "#DC2626", alignItems: "center", justifyContent: "center" }}>
+                  {deleting ? (
+                    <Spinner size={18} color="#FFFFFF" />
+                  ) : (
+                    <Txt size={15} weight="700" color="#FFFFFF">
+                      {a ? "أيوه، امسحه" : "Yes, delete it"}
+                    </Txt>
+                  )}
+                </Press>
+              </View>
+            </Card>
+          ) : (
+            <Press onPress={() => setAsking(true)} disabled={deleting || busy} style={{ height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#FECACA", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+              <Txt size={15} weight="600" color="#B91C1C">
+                {a ? "امسح المصروف" : "Delete this expense"}
+              </Txt>
+            </Press>
+          )
+        ) : null}
       </ScrollView>
       <View style={{ padding: 16, paddingBottom: 16 + insets.bottom, gap: 8, backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0" }}>
         {warn ? (
@@ -639,15 +736,17 @@ function ExpenseSheet({ branchId, onClose, onSaved }: { branchId: string; onClos
             {warn}
           </Txt>
         ) : null}
-        <Press disabled={busy} onPress={save} accessibilityLabel={a ? "احفظ المصروف" : "Save the expense"} style={{ height: 56, borderRadius: 18, backgroundColor: "#111318", alignItems: "center", justifyContent: "center", opacity: busy ? 0.6 : 1 }}>
+        {editing && !rights.edit ? null : (
+        <Press disabled={busy} onPress={save} accessibilityLabel={editing ? (a ? "احفظ التعديل" : "Save the change") : a ? "احفظ المصروف" : "Save the expense"} style={{ height: 56, borderRadius: 18, backgroundColor: "#111318", alignItems: "center", justifyContent: "center", opacity: busy ? 0.6 : 1 }}>
           {busy ? (
             <Spinner size={20} color="#FFFFFF" />
           ) : (
             <Txt size={16} weight="700" color="#FFFFFF">
-              {a ? "احفظ المصروف" : "Save the expense"}
+              {editing ? (a ? "احفظ التعديل" : "Save the change") : a ? "احفظ المصروف" : "Save the expense"}
             </Txt>
           )}
         </Press>
+        )}
       </View>
     </Sheet>
   );

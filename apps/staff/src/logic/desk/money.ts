@@ -49,7 +49,12 @@ export type Move = {
   method: string;
   /** A payment that is one ledger row: what "Fix this payment" needs. A receipt over several treatments has none. */
   fix?: { id: string; amount: number; method: string; date: string; who: string };
+  /** An expense: what "Fix this expense" needs. */
+  fixExp?: ExpenseFix;
 };
+
+/** An expense as it stands, for the edit sheet: the form it fills, and the stored method kept apart. */
+export type ExpenseFix = { id: string; date: string; method: string; form: ExpenseForm };
 
 const clockOf = (ms: number, lang: Lang) => {
   if (!ms) return "";
@@ -115,6 +120,22 @@ export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
         patientId: "",
         date: str(r.date),
         method: method || "Cash",
+        ...(exp
+          ? {
+              fixExp: {
+                id: r.id,
+                date: str(r.date),
+                method: method || "Cash",
+                form: {
+                  category: str(r.category),
+                  note: note && note !== "No Description" ? note : "",
+                  from: (method || "Cash") === "Cash" ? "Drawer" : "Card",
+                  // The money of an expense is `cost` (a placeholder 0 may sit in `amount`).
+                  amount: String(num(r.cost) || num(r.amount)),
+                },
+              } satisfies ExpenseFix,
+            }
+          : {}),
       });
     }
   }
@@ -265,6 +286,24 @@ export function expenseBody(clinicId: string, f: ExpenseForm, branchId = ""): Re
     category: f.category,
     method: f.from === "Drawer" ? "Cash" : "Card",
   };
+}
+
+/**
+ * What an edited expense sends (/api/finance/ledger "update", finance.edit): only what changed.
+ * The way it was paid changes only when the Drawer/Card choice changed, so an expense once paid
+ * by InstaPay keeps that.
+ */
+export function expenseFixPatch(before: ExpenseFix, f: ExpenseForm, lang: Lang): { patch: Record<string, unknown> } | { problem: string } {
+  const problem = expenseProblem(f, lang);
+  if (problem) return { problem };
+  const patch: Record<string, unknown> = {};
+  const amount = amountOf(f.amount);
+  if (Math.abs(amount - amountOf(before.form.amount)) >= 0.005) patch.amount = amount;
+  if (f.category !== before.form.category) patch.category = f.category;
+  if (f.note.trim() !== before.form.note.trim()) patch.description = f.note.trim();
+  if (f.from !== before.form.from) patch.method = f.from === "Drawer" ? "Cash" : "Card";
+  if (!Object.keys(patch).length) return { problem: lang === "ar" ? "مفيش حاجة اتغيرت" : "Nothing changed" };
+  return { patch };
 }
 
 // --- Close the day --------------------------------------------------------------------------------
