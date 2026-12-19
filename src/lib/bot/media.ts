@@ -105,3 +105,40 @@ export async function attachInboundMedia(args: {
     .doc(args.lineId)
     .set({ mediaUrl: url, mime, mediaBytes: got.bytes.length }, { merge: true });
 }
+
+/**
+ * The same, for a file whose bytes are already in hand — Facebook Messenger and Instagram send a
+ * plain download link instead of a media id, so the webhook fetches it and hands the bytes here.
+ * Returns the stored URL ("" on failure; never throws).
+ */
+export async function attachInboundBytes(args: {
+  clinicId: string;
+  address: string;
+  lineId: string;
+  messageId: string;
+  bytes: Buffer;
+  mime: string;
+}): Promise<string> {
+  try {
+    if (!args.bytes.length || args.bytes.length > MAX_BYTES) return "";
+    const mime = args.mime || "application/octet-stream";
+    const key = conversationKey(args.address);
+    const safeId = (args.messageId || randomUUID()).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 120);
+    const path = `clinics/${args.clinicId}/whatsapp_media/${key}/${safeId}.${extFor(mime)}`;
+    const bucket = adminBucket();
+    const token = randomUUID();
+    await bucket.file(path).save(args.bytes, {
+      resumable: false,
+      metadata: { contentType: mime, metadata: { firebaseStorageDownloadTokens: token } },
+    });
+    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+    await adminClinicDoc(args.clinicId, "whatsapp_conversations", key)
+      .collection("messages")
+      .doc(args.lineId)
+      .set({ mediaUrl: url, mime, mediaBytes: args.bytes.length }, { merge: true });
+    return url;
+  } catch (e) {
+    console.warn("[media] social attach failed:", e);
+    return "";
+  }
+}

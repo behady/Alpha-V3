@@ -24,6 +24,8 @@ import { resolveLidToPhone } from "@/lib/whatsapp";
 import { findPatientByLid } from "@/lib/whatsappLid";
 import { firestorePatientStore, patientWithMainPhone } from "@/lib/patientPhoneLookup";
 import { isHiddenSender } from "@/lib/waUserId";
+import { parseSocialAddress } from "@/lib/socialAddress";
+import { loadMetaSocialPage, sendSocialAttachment } from "@/lib/metaSocial";
 import { resolveWhatsappDeliveryMode, sendPatientWhatsAppRich } from "@/lib/whatsappDelivery";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { loadMetaWhatsappConfig, sendMetaWhatsappMedia } from "@/lib/metaWhatsapp";
@@ -698,7 +700,12 @@ export async function respondToPatientMessage(args: {
   // A bot needs to be able to answer by itself. In manual delivery there is nobody at a screen at
   // the moment the patient writes — queueing a reply for someone to tap tomorrow is not a
   // conversation, it is a worse version of the message they already sent.
-  const mode = await resolveWhatsappDeliveryMode(clinicId, { purpose: "bot" });
+  // A Facebook Messenger / Instagram chat (lib/socialAddress) is answered through the clinic's
+  // Facebook Page; it needs the Page's messaging switch, not a WhatsApp line.
+  const socialChat = parseSocialAddress(chatId);
+  const mode = socialChat
+    ? (await loadMetaSocialPage(clinicId)) ? "auto" : "manual"
+    : await resolveWhatsappDeliveryMode(clinicId, { purpose: "bot" });
   if (mode !== "auto") return skip("no_gateway");
 
   // The same words from the same number inside 20 seconds are one message — a double tap on a
@@ -718,7 +725,7 @@ export async function respondToPatientMessage(args: {
   // strings, and a Meta payload arrives without the plus.
   let phone = /^\d{8,15}$/.test(args.phone || "") ? `+${args.phone}` : args.phone || "";
   let patient: Awaited<ReturnType<typeof findPatient>> = null;
-  if (!phone && isLidChat) {
+  if (!phone && isLidChat && !socialChat) {
     patient = await findPatientByLid(clinicId, chatId);
     if (patient) phone = patientSendablePhone(patient.data);
     if (!phone && /@lid$/i.test(chatId)) phone = await resolveLidToPhone(clinicId, chatId);
@@ -744,7 +751,29 @@ export async function respondToPatientMessage(args: {
     const claimed = normalizeToE164AssumingCountry(text);
     if (claimed) {
       const claimedPatient = await findPatient(clinicId, claimed);
-      if (claimedPatient) {
+      /*
+       * Facebook / Instagram: anyone can type anyone's number, and a reply here goes back to the
+       * person typing — not, as on WhatsApp, to the real owner of the number. So a number that
+       * belongs to a patient on file is NOT taken as proof of who this is: the bot would otherwise
+       * read out that patient's appointments, balance and treatment, or cancel their visit, for a
+       * stranger. A person at the desk confirms and continues. A number with nobody on file is
+       * still taken below, so a new patient can book on their own.
+       */
+      if (claimedPatient && socialChat) {
+        await markHandoff(clinicId, conversationKey(chatId), "social_existing_patient", {
+          text, phone: claimed, patientId: claimedPatient.id, patientName: String(claimedPatient.data.name || ""),
+        });
+        if (!args.dryRun) {
+          const reply = "شكراً لحضرتك 🙏 لقينا ملف على الرقم ده، وحد من فريق العيادة هيكمل مع حضرتك هنا حالاً.";
+          const id = await sendPatientWhatsAppRich(clinicId, chatId, reply).catch(() => undefined);
+          await recordThreadMessage(clinicId, chatId, { direction: "out", author: "bot", text: reply, kind: "social_existing_patient", waMessageId: id }).catch(() => {});
+        }
+        return skip("social_existing_patient");
+      }
+      // Facebook / Instagram never bind onto the patient record: `whatsappLid` is their WhatsApp
+      // identity, and writing a Messenger id there would send their WhatsApp replies nowhere. The
+      // number stays on this chat (claimedPhone, below), which is enough to know them here.
+      if (claimedPatient && !socialChat) {
         await adminClinicDoc(clinicId, "patients", claimedPatient.id).update({
           whatsappLid: chatId,
           whatsappLidLearnedAt: FieldValue.serverTimestamp(),
@@ -770,7 +799,8 @@ export async function respondToPatientMessage(args: {
    * and the engine and both brains ask for it instead (phoneHidden). Until Nov 2026 such chats
    * were handed to a person without a word; at Asnany that was 17% of all chats.
    */
-  const replyTo = phone || chatId;
+  // Facebook / Instagram: always back to the chat they wrote in, never to their WhatsApp number.
+  const replyTo = socialChat ? chatId : phone || chatId;
 
   // A patient who asked to be left alone asked to be left alone. This is checked before the
   // engine, so no branch of it can ever talk to someone who opted out.
@@ -2239,7 +2269,7 @@ ${askWho}` : askWho;
               : { notes: "Created via WhatsApp assistant" }),
             // Behind a lid the number was typed by the patient; binding the lid to the record
             // makes their next message resolve to it without the number again.
-            ...(isLidChat ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),
+            ...(isLidChat && !socialChat ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),
             ...(registerAttribution ? { adAttribution: registerAttribution } : {}),
             source: "whatsapp_bot",
             ...sourceForBotPatient(conversation),
@@ -2649,7 +2679,8 @@ ${askWho}` : askWho;
    * on the messages the clinic starts (reminders, receipts, campaigns), and those add it in
    * deliverWhatsAppMessage. Stop words still work on any message, and are confirmed once.
    */
-  let body = replyText;
+  // On Facebook / Instagram the number is never shown — the WhatsApp-specific reason would confuse.
+  let body = socialChat ? replyText.replace("واتساب مش بيظهرلنا رقم حضرتك", "رقم حضرتك مش ظاهر عندنا هنا") : replyText;
 
   /*
    * Several messages from one reply.
@@ -2796,7 +2827,17 @@ ${askWho}` : askWho;
     // The file the model chose to attach: a before/after photo, the price sheet. After the words.
     // Cast: the assignment happens inside the action dispatch and TS's flow analysis loses it here.
     const attach = aiMedia as { id: string; label: string; url: string; kind: "image" | "document" } | null;
-    if (attach && !args.dryRun && !tailDropped) {
+    if (attach && !args.dryRun && !tailDropped && socialChat) {
+      const page = await loadMetaSocialPage(clinicId);
+      if (page) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const sent = await sendSocialAttachment({ page, to: replyTo, kind: attach.kind, url: attach.url });
+        if (sent.ok) {
+          await recordThreadMessage(clinicId, replyTo, { direction: "out", author: "bot", text: attach.label, media: attach.kind, kind: "ai_media", waMessageId: sent.messageId }, Date.now()).catch(() => {});
+          void adminClinicDoc(clinicId, "whatsapp_conversations", conversationKey(chatId)).set({ sentMedia: FieldValue.arrayUnion(attach.id) }, { merge: true }).catch(() => {});
+        }
+      }
+    } else if (attach && !args.dryRun && !tailDropped) {
       const cfg = await loadMetaWhatsappConfig(clinicId);
       if (cfg) {
         await new Promise((r) => setTimeout(r, 1200));

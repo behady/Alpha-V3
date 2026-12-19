@@ -55,6 +55,26 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useUI } from "@/context/UIContext";
+import { parseSocialAddress } from "@/lib/socialAddress";
+
+/**
+ * The little mark that says a chat came from Facebook Messenger or Instagram, not WhatsApp.
+ * Nothing for WhatsApp chats: that is the page's normal case and needs no label.
+ */
+function ChannelMark({ id, size = "sm" }: { id: string; size?: "sm" | "md" }) {
+  const social = parseSocialAddress(id);
+  if (!social) return null;
+  const ig = social.channel === "instagram";
+  return (
+    <span
+      className={`shrink-0 inline-flex items-center justify-center rounded-full font-black text-white ${size === "md" ? "text-[10px] px-2 py-0.5" : "text-[9px] px-1.5 py-[1px]"}`}
+      style={{ background: ig ? "linear-gradient(45deg,#f9a825,#e1306c,#833ab4)" : "#0866ff" }}
+      title={ig ? "Instagram" : "Facebook Messenger"}
+    >
+      {ig ? "IG" : "FB"}
+    </span>
+  );
+}
 
 /**
  * Every WhatsApp conversation the clinic has, as a chat screen.
@@ -99,7 +119,7 @@ interface ChatRow {
   botPausedManual?: boolean;
   botPausedAtMs?: number;
   humanActiveAtMs?: number;
-  channel?: "meta" | "wapilot";
+  channel?: "meta" | "wapilot" | "facebook" | "instagram";
   optedOut?: boolean;
   /** The team member handling this thread, so two receptionists do not answer the same person. */
   assignedTo?: string | null;
@@ -559,6 +579,7 @@ export default function ChatsPanel({
                       <span className="text-[15px] truncate" style={{ color: WA.text, fontWeight: unread ? 800 : 600 }}>
                         {title}
                       </span>
+                      <ChannelMark id={c.id} />
                       <span
                         className="ms-auto text-[11px] shrink-0 flex items-center gap-1"
                         style={{ color: unread ? WA.green : WA.muted, fontWeight: unread ? 700 : 500 }}
@@ -913,9 +934,11 @@ function Thread({
   };
 
   const isLid = chat.id.startsWith("lid_");
+  // Facebook Messenger / Instagram: the same 24-hour rule, and no template to reopen a closed chat.
+  const isSocial = parseSocialAddress(chat.id) !== null;
   // A conversation the clinic opened has no patient message at all, which for the window rule is
   // the same as one older than a day: only a template delivers until they write back.
-  const officialChannel = chat.channel === "meta" || chat.isDraft === true;
+  const officialChannel = chat.channel === "meta" || chat.isDraft === true || isSocial;
   const windowClosed = chat.isDraft
     ? true
     : !!chat.lastInboundAt && Date.now() - chat.lastInboundAt > REPLY_WINDOW_MS;
@@ -1148,8 +1171,9 @@ function Thread({
           {chat.isPlayground ? <FlaskConical size={18} /> : initials(chat.patientName || "") || <UserRound size={18} />}
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="font-bold text-[15px] truncate leading-tight text-ink dark:text-slate-100">
-            {chat.isPlayground ? (isAr ? "جرّب البوت" : "Test the bot") : title}
+          <h3 className="font-bold text-[15px] truncate leading-tight text-ink dark:text-slate-100 flex items-center gap-1.5">
+            <span className="truncate">{chat.isPlayground ? (isAr ? "جرّب البوت" : "Test the bot") : title}</span>
+            <ChannelMark id={chat.id} size="md" />
           </h3>
           <p className="text-[12px] truncate leading-tight mt-0.5 text-ink-muted dark:text-slate-400" dir={chat.isPlayground ? "auto" : "ltr"}>
             {chat.isPlayground
@@ -1458,7 +1482,11 @@ function Thread({
                   ? isAr
                     ? "المريض ده لسه مبعتش حاجة — ابدأ برسالة المتابعة اللي تحت، ولما يرد تقدر تكتب له عادي."
                     : "This patient hasn't written yet — start with the follow-up below; once they reply you can write freely."
-                  : isAr
+                  : isSocial
+                    ? isAr
+                      ? "عدى أكتر من ٢٤ ساعة على آخر رسالة — فيسبوك وإنستجرام مش بيسمحوا نرد. لما يبعت تاني تقدر ترد عادي."
+                      : "Over 24h since their last message — Facebook and Instagram do not allow a reply. When they write again you can answer."
+                    : isAr
                     ? "عدى أكتر من ٢٤ ساعة على آخر رسالة من المريض — واتساب مش هيوصّل رد حر."
                     : "Over 24h since the patient's last message — WhatsApp will not deliver a free reply."}
           </p>
@@ -1571,7 +1599,7 @@ function Thread({
         )}
 
         {/* The window is shut but the number is reachable: offer the template that re-opens it. */}
-        {windowClosed && officialChannel && !isLid && !chat.optedOut && (
+        {windowClosed && officialChannel && !isLid && !isSocial && !chat.optedOut && (
           <div className="mt-2 rounded-xl bg-surface dark:bg-slate-900 p-3 shadow-sm">
             <p className="text-[12px] font-bold text-ink dark:text-slate-100">
               {isAr

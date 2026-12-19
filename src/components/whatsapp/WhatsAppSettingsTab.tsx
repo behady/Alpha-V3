@@ -4,6 +4,7 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import SettingsSectionView from "@/components/settings/SettingsSectionView";
 import { SETTINGS_SECTIONS } from "@/config/settingsRegistry";
 import { useLanguage } from "@/context/LanguageContext";
+import SocialMessagingCard from "@/components/whatsapp/SocialMessagingCard";
 
 /**
  * A settings section shown as a tab of the WhatsApp page — the setup and Auto-reply (the bot and
@@ -20,6 +21,7 @@ export default function WhatsAppSettingsTab({ sectionId }: { sectionId: "whatsap
       <PageHeader title={isAr ? "واتساب" : "WhatsApp"} subtitle={isAr ? section.hintAr : section.hintEn} />
       <div className="max-w-5xl">
         <SettingsSectionView section={section} />
+        {sectionId === "whatsapp" && <SocialMessagingCard />}
       </div>
     </div>
   );
