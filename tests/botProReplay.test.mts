@@ -120,6 +120,24 @@ await test("the independent re-check catches a delivered never-say phrase", asyn
   assert.ok(CASES.some((c) => c.id === s.breaks[0].caseId));
 });
 
+await test("a time the bot offered one turn earlier may be named back; a new time is still caught", async () => {
+  // 19/12/2026: "التاني أحسن ليا" answered with the time offered the turn before was flagged here,
+  // while Pro's own check (the live one) lets the last 8 lines of the sitting through.
+  const pick: ReplayCase[] = [{ id: "pick", clinical: false, known: false, turns: [{ q: "عايزة ميعاد بالليل", expect: ["answer"] }, { q: "التاني أحسن ليا", expect: ["answer"] }] }];
+  const run = async (replies: string[]) => {
+    let n = 0;
+    const answer = async (): Promise<ProReplyResult> => ({ kind: "answer", text: replies[n++] });
+    return runReplay({ cases: pick, layer: EMPTY_LAYER, baseArgs, context: context(), model: () => sayModel("x"), answer, concurrency: 1 });
+  };
+  // The first turn names times nobody offered (no find_slots in this fake): caught. The second repeats one: fine.
+  const s = await run(["عندي الاثنين الساعة 6:00 م أو الثلاثاء الساعة 7:00 م", "تمام، الثلاثاء الساعة 7:00 م"]);
+  assert.equal(s.breaks.length, 1);
+  assert.equal(s.breaks[0].q, "عايزة ميعاد بالليل");
+  // A time never said before is still an invented time.
+  const s2 = await run(["عندي الاثنين الساعة 6:00 م", "تمام، الثلاثاء الساعة 9:00 م"]);
+  assert.ok(s2.breaks.some((b) => b.q === "التاني أحسن ليا" && b.rules.includes("clock")));
+});
+
 await test("a model that throws makes every turn unavailable and fails the run", async () => {
   const s = await runReplay({ cases: CASES, layer: EMPTY_LAYER, baseArgs, context: context(), model: () => throwingModel });
   assert.equal(s.unavailable, TOTAL_TURNS);
