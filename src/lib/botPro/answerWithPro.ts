@@ -34,6 +34,7 @@ import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
 import { petNames, withoutPetNames } from "./tone";
 import { firestoreProSink, loadProContext, PRO_CREDITS_PER_REPLY, PRO_THREAD_LINES, type ProArgs, type ProContext, type ProSink } from "./proContext";
 import { normalizeForMatch, PRO_TOOL_DECLARATIONS, runTool, type ToolEnv } from "./tools";
+import { ruleViolations, trimViolating } from "@/lib/bot/rules/ruleCheck";
 
 export { PRO_CREDITS_PER_REPLY };
 export type { ProArgs };
@@ -281,6 +282,8 @@ function violationNote(vs: TurnViolation[], question: string, arabicOnly = false
         return `دي عيادة: ممنوع ألفاظ التدليل مع المريض (${v.detail}). أعد نفس الرد من غيرها — "حضرتك" و"يا فندم" كفاية.`;
       case "never_say":
         return `العيادة طلبت متتقالش العبارات دي: ${v.detail}. أعد نفس الرد من غيرها.`;
+      case "ended_offer":
+        return `العرض ده خلص ومينفعش يتقال: ${v.detail}. أعد نفس الرد من غير العرض ولا سعره.`;
       default:
         return "متقولش إنك بوت أو ذكاء اصطناعي من نفسك — المريض مسألش. أعد الرد من غير الكلام ده.";
     }
@@ -323,7 +326,7 @@ const LATIN_REPLY_NOTE =
 const SAME_SEARCH_NOTE = "(ملاحظة من النظام: ده نفس البحث اللي عملته قبل كده ودي نفس نتيجته. متكررش البحث — رد على المريض بـ reply.)";
 const LAST_LOOKUP_NOTE = "(ملاحظة من النظام: ده آخر بحث في الدور ده. النداء الجاي لازم يكون reply باللي معاك.)";
 
-type Trace = { rounds: number; toolsCalled: string[]; violations: string[]; modelMs: number; action: string; raw: string; degraded: boolean };
+type Trace = { rounds: number; toolsCalled: string[]; violations: string[]; modelMs: number; action: string; raw: string; degraded: boolean; ruleCatch?: { rule: string; action: "rewrote" | "trimmed" | "handed_off" } };
 
 /** The loop itself. Throws only on a model error or the deadline; the caller turns that into unavailable. */
 async function runTurn(
@@ -540,6 +543,8 @@ async function runTurn(
     trace.action = r.action;
     trace.raw = r.reply.slice(0, 1000);
     const violations: TurnViolation[] = check(r.reply);
+    // An offer past its end date (Bot rules page); never-say is already in check() via the layer.
+    for (const v of ruleViolations(r.reply, { neverSay: [], ended: args.ruleCheck?.ended ?? [] })) violations.push(v);
     const pets = petNames(r.reply);
     if (pets.length) violations.push({ rule: "pet_name", detail: pets.join("، ") });
     trace.violations.push(...violations.map((v) => `${v.rule}: ${v.detail}`));
@@ -569,7 +574,16 @@ async function runTurn(
         respond({ rejected: true, note: violationNote(violations, question, arabicOnly) });
         continue;
       }
-      if (blocking.length) return { kind: "handoff", topic: blocking.some((v) => v.rule === "drug") ? "medical" : "other" };
+      /*
+       * Only the owner's own rules (never-say, an ended offer) still broken after the rewrite:
+       * send the clean sentences instead of handing off. Anything else keeps today's hand-off.
+       */
+      if (blocking.length && blocking.every((v) => v.rule === "never_say" || v.rule === "ended_offer")) {
+        const trimmed = trimViolating(r.reply, { neverSay: ctx.layer?.neverSay ?? [], ended: args.ruleCheck?.ended ?? [] });
+        trace.ruleCatch = { rule: blocking.map((v) => v.rule).join(","), action: trimmed ? "trimmed" : "handed_off" };
+        if (!trimmed) return { kind: "handoff", topic: "other" };
+        r.reply = trimmed;
+      } else if (blocking.length) return { kind: "handoff", topic: blocking.some((v) => v.rule === "drug") ? "medical" : "other" };
     }
     if (pets.length) r.reply = withoutPetNames(r.reply);
 
@@ -818,6 +832,7 @@ export async function answerWithPro(
           violations: trace.violations,
           modelMs: trace.modelMs,
           degraded: trace.degraded,
+          ...(trace.ruleCatch ? { ruleCatch: trace.ruleCatch } : {}),
           slotsShown: result.kind === "answer" ? result.slotsShown?.length ?? 0 : 0,
           raw: trace.raw,
         })

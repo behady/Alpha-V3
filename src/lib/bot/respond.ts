@@ -32,7 +32,7 @@ import type { BotBrief, BotFacts, BotMedicine, BotScript } from "@/types/whatsap
 import { cleanBrief, exactPrices, priceLine } from "./brief";
 import { effectiveBotSettings } from "./rules/effective";
 import { loadRules } from "./rules/store";
-import { cairoTodayKey } from "./rules/activeOffers";
+import { cairoTodayKey, endedOffers } from "./rules/activeOffers";
 import type { BotRules } from "./rules/types";
 import type { ClinicLayer } from "@/lib/botPro/layer";
 import { cleanScripts } from "./scripts";
@@ -1623,6 +1623,8 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         ad: ctx.ad,
         // Absent (not false) for everyone else, so the arguments are what they always were.
         ...(checkupInOffer ? { checkupInOffer: true } : {}),
+        // A clinic on the Bot rules page: its never-say phrases and ended offers are checked in code.
+        ...(settings.rules ? { ruleCheck: { neverSay: settings.rules.neverSay, ended: endedOffers(settings.rules, cairoTodayKey()) } } : {}),
       };
       // Pro answers sales-mode turns only, for a clinic that chose it and has the add-on (or the
       // playground trying it); any Pro failure is answered by answerWithAi with exactly these args.
