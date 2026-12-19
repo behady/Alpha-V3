@@ -54,6 +54,8 @@ export interface AiPatientContext {
 
 export interface BotPromptInput {
   clinicName: string;
+  /** Patient words and their meaning, "phrase = meaning" per line (lib/bot/slang). Empty: no section. */
+  slangGlossary?: string;
   /** "sales" lets the model lead the conversation and open bookings; "assisted" is the cheap fallback. */
   mode: "assisted" | "sales";
   /** The message is a symptom and the clinic chose dentist mode. */
@@ -498,6 +500,7 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
     // Hidden names: the clinic's own "الأطباء" notes name every dentist, so they stay out.
     // Check-up in the offer: the "الكشف" fact (the ordinary fee) is swapped for one that points at the offer.
     factLines(withCheckupInOffer(input.hideDoctorNames && facts ? { ...facts, dentists: undefined } : facts, checkupInOffer)),
+    input.slangGlossary?.trim() ? `\nكلام المرضى ومعناه (افهمه كده، ومتكررهوش في ردك):\n${input.slangGlossary.trim()}` : "",
     ...patientLines,
     input.personaName?.trim()
       ? `\nاسمك ${input.personaName.trim()}. عرّف بنفسك مرة واحدة بس في أول رد في المحادثة (مثلاً: \"أهلاً بحضرتك، معاك ${input.personaName.trim()} من ${clinicName}\")، وبعدها اتكلم عادي من غير ما تعيد اسمك.`

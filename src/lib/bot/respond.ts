@@ -34,6 +34,8 @@ import { effectiveBotSettings } from "./rules/effective";
 import { loadRules } from "./rules/store";
 import { cairoTodayKey, endedOffers } from "./rules/activeOffers";
 import { welcomeBubbles } from "./rules/welcome";
+import { loadSlang } from "./slang/store";
+import { glossaryLines } from "./slang/glossary";
 import type { BotRules } from "./rules/types";
 import type { ClinicLayer } from "@/lib/botPro/layer";
 import { cleanScripts } from "./scripts";
@@ -150,6 +152,8 @@ interface BotSettings {
   rules: BotRules | null;
   /** The running offer's campaign welcome bubbles, for a switched clinic; else empty. */
   welcome: string[];
+  /** A switched clinic's patient words with their meaning; "" for every other clinic. */
+  slangGlossary: string;
 }
 
 /**
@@ -163,6 +167,17 @@ async function rulesFor(clinicId: string, live: boolean): Promise<BotRules | nul
   } catch (e) {
     console.warn("[bot] rules read failed; using the old settings", clinicId, e);
     return null;
+  }
+}
+
+async function slangFor(clinicId: string, live: boolean): Promise<string> {
+  if (!live) return "";
+  try {
+    const { shared, local, removed } = await loadSlang(clinicId);
+    return glossaryLines(shared, local, removed);
+  } catch (e) {
+    console.warn("[bot] slang read failed; answering without the glossary", clinicId, e);
+    return "";
   }
 }
 
@@ -214,6 +229,7 @@ async function loadBotSettings(clinicId: string): Promise<BotSettings> {
     rulesLayer: eff.layer,
     rules: eff.rules,
     welcome: eff.welcome,
+    slangGlossary: await slangFor(clinicId, live),
   };
 }
 
@@ -1614,6 +1630,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         thread: salesContext?.thread,
         patient: salesContext?.patient,
         coaching: settings.coaching,
+        ...(settings.slangGlossary ? { slangGlossary: settings.slangGlossary } : {}),
         brief: settings.brief,
         personaName: settings.personaName,
         knowledge: salesContext?.knowledge,

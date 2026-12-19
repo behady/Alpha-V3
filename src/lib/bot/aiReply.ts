@@ -162,6 +162,8 @@ export async function answerWithAi(args: {
   clinicId: string;
   /** The Bot rules page's checks (never-say, ended offers), for a clinic that switched to it. */
   ruleCheck?: RuleCheckOpts;
+  /** Patient words and their meaning (lib/bot/slang), for a clinic on the Bot rules page. */
+  slangGlossary?: string;
   clinicName: string;
   question: string;
   patientName?: string;
@@ -316,6 +318,7 @@ export async function answerWithAi(args: {
     patientName,
     personaName: args.personaName,
     coaching,
+    slangGlossary: args.slangGlossary,
     knowledge,
     playbook,
     sessionGapMinutes: args.sessionGapMinutes,

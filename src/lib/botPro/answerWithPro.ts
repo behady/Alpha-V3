@@ -387,6 +387,7 @@ async function runTurn(
     patientName: args.patientName,
     personaName: args.personaName,
     coaching,
+    slangGlossary: args.slangGlossary,
     knowledge,
     playbook,
     sessionGapMinutes: args.sessionGapMinutes,
