@@ -180,8 +180,9 @@ grant):
 2. Per clinic: share the ad account with Alpha's business → assign to Ahmed Tarek with "Manage campaigns".
 3. Superadmin → Ad accounts → connect to the clinic (exists) → the clinic picks a mode.
 
-**Risk to check first:** `ads_management` on another business's ad account may need Meta App Review. Asnany is the
-first test.
+**First real run: Alpha Dental** (the owner's own clinic, SmtW6r6jKaFhfRWYcxsG). Its ad account belongs to Alpha's own
+business, so `ads_management` should work without App Review there. Other clinics (Asnany next) may need Meta App
+Review, because their ad accounts belong to another business.
 
 ## 11. Build order
 
@@ -192,7 +193,7 @@ first test.
 4. **Make ads:** ideas board, Gemini scripts/text/designs, rules check, create paused → Launch.
 5. **Reports:** weekly + on demand.
 
-Every push touches money → SENSITIVE: owner's yes for each part. First real run: **Asnany in Advisor for at least
+Every push touches money → SENSITIVE: owner's yes for each part. First real run: **Alpha Dental (the owner’s own clinic) in Advisor for at least
 a week** before Autopilot.
 
 ## 12. Testing
