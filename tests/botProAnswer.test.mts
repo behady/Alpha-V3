@@ -1140,3 +1140,94 @@ await test("dentist-mode clinic: systemParts.dentistClinic on a non-symptom turn
   // Gemini's prompt is the same bytes either way.
   assert.equal(dentist.systems[0], reception.systems[0]);
 });
+
+// ---------------------------------------------------------------------------------------------
+// A move settled in conversation (Asnany, 19/12/2026): no numbered list unless the patient asks.
+// ---------------------------------------------------------------------------------------------
+await test("move: a bare reschedule is sent back once; find_slots then an offer in words follows", async () => {
+  const q = "ينفع اجي بكره الساعة 5 بدل ميعادي؟";
+  const model = fakeModel([
+    reply({ action: "reschedule", reply: "هعرض عليك المتاح" }),
+    call("find_slots", { from: addDays(TODAY, 1), to: addDays(TODAY, 1) }),
+    reply({ action: "answer", reply: `متاح ${label(addDays(TODAY, 1), "05:00 PM", "")}، أنقلهولك؟` }),
+  ]);
+  const ctx = makeContext({ person: person({ upcoming: [appt()] }), thread: [{ author: "bot", text: "حضرتك عندك ميعاد يوم 5/11 الساعة 11:00 ص" }, { author: "patient", text: q }] });
+  const r = await answerWithPro(args({ question: q }), { model, context: ctx, sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind !== "answer") return;
+  assert.ok(!r.reschedule, "no list was opened");
+  assert.match(lastText(model.calls[1]), /find_slots/, "the note tells it to search and offer in words");
+});
+
+await test("move: reschedule with the chosen slot moves to it; a second bare reschedule opens the list", async () => {
+  const q = "ينفع اجي بكره الساعة 5 بدل ميعادي؟";
+  const ctx = () => makeContext({ person: person({ upcoming: [appt()] }), thread: [{ author: "bot", text: "حضرتك عندك ميعاد يوم 5/11 الساعة 11:00 ص" }, { author: "patient", text: q }] });
+  const chosen = fakeModel([
+    call("find_slots", { from: addDays(TODAY, 1), to: addDays(TODAY, 1) }),
+    reply({ action: "reschedule", reply: "تمام، نقلتلك الميعاد", slotId: "s1" }),
+  ]);
+  const r = await answerWithPro(args({ question: q }), { model: chosen, context: ctx(), sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind !== "answer") return;
+  assert.equal(r.reschedule, true);
+  assert.equal(r.rescheduleSlot, slotKey(addDays(TODAY, 1), "05:00 PM", ""));
+  assert.ok(!r.bookSlot && !r.openBooking, "a move, never a second booking");
+
+  const insists = fakeModel([
+    reply({ action: "reschedule", reply: "هعرض عليك الأيام" }),
+    reply({ action: "reschedule", reply: "دي كل الأيام المتاحة" }),
+  ]);
+  const r2 = await answerWithPro(args({ question: "وريني كل الايام المتاحة" }), { model: insists, context: ctx(), sink: fakeSink() });
+  assert.equal(r2.kind, "answer");
+  if (r2.kind !== "answer") return;
+  assert.equal(r2.reschedule, true);
+  assert.equal(r2.rescheduleSlot, undefined, "the list, as asked");
+});
+
+await test("move: a time the patient never heard or named is not moved to; two upcoming visits never move by slot", async () => {
+  const unseen = fakeModel([
+    call("find_slots", { from: addDays(TODAY, 1), to: addDays(TODAY, 1) }),
+    reply({ action: "reschedule", reply: "نقلتلك الميعاد", slotId: "s1" }),
+    reply({ action: "answer", reply: `متاح ${label(addDays(TODAY, 1), "05:00 PM", "")}، يناسبك؟` }),
+  ]);
+  const q = "عايز اغير ميعادي";
+  const one = makeContext({ person: person({ upcoming: [appt()] }), thread: [{ author: "bot", text: "حضرتك عندك ميعاد يوم 5/11 الساعة 11:00 ص" }, { author: "patient", text: q }] });
+  const r = await answerWithPro(args({ question: q }), { model: unseen, context: one, sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind !== "answer") return;
+  assert.ok(!r.rescheduleSlot && !r.reschedule, "sent back: found a moment ago is not chosen");
+
+  const q2 = "انقل ميعادي لبكره الساعة 5";
+  const two = makeContext({ person: person({ upcoming: [appt(), appt({ id: "a2", date: addDays(TODAY, 6) })] }), thread: [{ author: "bot", text: "حضرتك عندك ميعاد يوم 5/11 الساعة 11:00 ص" }, { author: "patient", text: q2 }] });
+  const model = fakeModel([
+    call("find_slots", { from: addDays(TODAY, 1), to: addDays(TODAY, 1) }),
+    reply({ action: "reschedule", reply: "تمام", slotId: "s1" }),
+  ]);
+  const r2 = await answerWithPro(args({ question: q2 }), { model, context: two, sink: fakeSink() });
+  assert.equal(r2.kind, "answer");
+  if (r2.kind !== "answer") return;
+  assert.equal(r2.rescheduleSlot, undefined, "which appointment is not clear: the list flow decides");
+});
+
+await test("an answer written outside the reply tool is asked for again through it, once", async () => {
+  const model = fakeModel([{ text: "أهلاً بحضرتك" }, reply({ action: "answer", reply: "أهلاً بحضرتك" })]);
+  const sink = fakeSink();
+  const r = await answerWithPro(args({ question: "سلام عليكم" }), { model, context: makeContext({ thread: [{ author: "patient", text: "سلام عليكم" }] }), sink });
+  assert.equal(r.kind, "answer");
+  const twice = fakeModel([{ text: "أهلاً" }, { text: "أهلاً" }]);
+  const r2 = await answerWithPro(args({ question: "سلام عليكم" }), { model: twice, context: makeContext(), sink: fakeSink() });
+  assert.equal(r2.kind, "unavailable");
+});
+
+await test("a time already said in the chat is not an invented time", async () => {
+  const thread = [
+    { author: "bot" as const, text: "⏰ المواعيد المتاحة يوم السبت: *2* — 4:00 م" },
+    { author: "patient" as const, text: "2- 4:00" },
+    { author: "patient" as const, text: "هيبقى متاح ولا مش متاح ؟" },
+  ];
+  const model = fakeModel([reply({ action: "answer", reply: "لسه مأكدتش ميعاد الساعة 4:00 م، هراجعه معاك دلوقتي." })]);
+  const sink = fakeSink();
+  const r = await answerWithPro(args({ question: "هيبقى متاح ولا مش متاح ؟" }), { model, context: makeContext({ thread }), sink });
+  assert.equal(r.kind, "answer");
+  assert.deepEqual(sink.rows[0].violations, []);
+});

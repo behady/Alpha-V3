@@ -120,6 +120,8 @@ export type AiReplyResult =
       sendMedia?: string;
       /** Sales mode: the patient wants to move an existing appointment. */
       reschedule?: boolean;
+      /** Pro brain, with reschedule: the new time the patient chose in conversation (a slot key); the caller moves the appointment to it. */
+      rescheduleSlot?: string;
       /** Sales mode: the patient is cancelling or running late — the desk is told, the model replies. */
       appointmentChange?: "cancel" | "late";
       /**

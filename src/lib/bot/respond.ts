@@ -1709,20 +1709,33 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           ai.openBooking = false;
         }
       }
+      // The same reading for a move: "الأول" after two times were offered for the appointment
+      // being moved is that time, and it moves there instead of opening the day list.
+      if (ai.kind === "answer" && ai.reschedule && !ai.rescheduleSlot && (conversation.pendingSlots?.length || 0) > 0) {
+        const offered = (conversation.pendingSlots || [])
+          .map((key) => slotOffer.find((s) => s.key === key))
+          .filter((s): s is { key: string; label: string } => Boolean(s));
+        const picked = resolveSpokenPick(act.question, offered);
+        if (picked) ai.rescheduleSlot = picked;
+      }
       /*
        * And the hour the patient named overrules it too (lib/bot/slotPreference honourAskedHour).
        * "بكره س٦" was booked as tomorrow 10:30 م on 16/11/2026, confirmed as "حجزتلك بكره" with no
        * time. A slot at the asked hour replaces the model's pick; with none, nothing is booked and
        * the patient is told plainly which nearby times there are.
        */
-      if (ai.kind === "answer" && ai.bookSlot && profile?.schedule.isConfigured) {
+      // A move to a chosen time is held to the same rule: "الساعة 4 تمام" after "4 is taken, I
+      // have 4:30" is not a yes to 4:30 (rehearsal, 19/12/2026).
+      const namedSlot = ai.kind === "answer" ? ai.bookSlot || ai.rescheduleSlot : undefined;
+      if (ai.kind === "answer" && namedSlot && profile?.schedule.isConfigured) {
         const asked = readTimePreference(act.question, clinicDayBoundsMinutes(profile.schedule));
         if (asked?.kind === "at") {
-          const honoured = honourAskedHour(asked.minutes, ai.bookSlot, slotOffer.map((s) => s.key));
+          const honoured = honourAskedHour(asked.minutes, namedSlot, slotOffer.map((s) => s.key));
           if (honoured) {
-            ai.bookSlot = honoured;
+            if (ai.bookSlot) ai.bookSlot = honoured;
+            else ai.rescheduleSlot = honoured;
           } else {
-            const day = ai.bookSlot.split("|")[0];
+            const day = namedSlot.split("|")[0];
             const sameDay = slotOffer.filter((s) => s.key.split("|")[0] === day);
             const near = (sameDay.length ? sameDay : slotOffer).slice(0, 2);
             const h = Math.floor(asked.minutes / 60) % 12 || 12;
@@ -1730,6 +1743,8 @@ ${urgentCallLine(ctx.clinicPhone)}`;
             const askedLabel = `${h}:${mm} ${asked.minutes >= 720 ? "م" : "ص"}`;
             ai.bookSlot = undefined;
             ai.openBooking = false;
+            ai.rescheduleSlot = undefined;
+            ai.reschedule = false;
             ai.text = near.length
               ? `الساعة ${askedLabel} مش فاضية للأسف 🙏 أقرب مواعيد: ${near.map((s) => s.label).join(" أو ")}. تحب أنهي؟`
               : `الساعة ${askedLabel} مش فاضية للأسف 🙏 تحب أشوفلك يوم تاني؟`;
@@ -1872,6 +1887,25 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         handoff = !appointmentCancelled;
         nextState = "awaiting_choice";
         reason = appointmentCancelled ? "ai_cancelled" : `ai_${ai.appointmentChange}`;
+      } else if (ai.kind === "answer" && ai.reschedule && ai.rescheduleSlot && ctx.canOfferBooking) {
+        /*
+         * A move settled in conversation (Pro brain): the patient asked for another time, was
+         * told in words what is free, and chose. The appointment moves here, with no list — the
+         * same `bookAt` the list's last step calls, which sees `rescheduleId` and moves.
+         */
+        const intro = ai.text.trim();
+        aiExchange = { q: act.question, a: intro };
+        const appt = patient ? await findNextAppointment(clinicId, patient.id) : null;
+        if (!appt) {
+          await startReschedule();
+        } else {
+          const [slotDate, slotTime, slotDoctor = ""] = ai.rescheduleSlot.split("|");
+          // A move is not a change of dentist: a slot searched for "any" keeps the appointment's own.
+          const keepDoctor = appt.doctor && appt.doctor.toLowerCase() !== "any" ? appt.doctor : "";
+          rescheduleId = appt.id;
+          await bookAt(slotDate, slotTime, slotDoctor || keepDoctor);
+          if (intro && !claimsBooked(intro) && (reason === "rescheduled" || reason === "booked")) replyText = `${intro}\n\n${replyText}`;
+        }
       } else if (ai.kind === "answer" && ai.reschedule && ctx.canOfferBooking) {
         // "عايز أعدل الميعاد" heard by the model: the same move flow the typed intent opens.
         const intro = ai.text.trim();
@@ -2252,7 +2286,8 @@ ${askWho}` : askWho;
    * fresh booking opened later in the same conversation must not inherit it, or the patient's
    * existing appointment is silently moved instead of a second one being made.
    */
-  const stillMoving = reason.startsWith("reschedule") || reason === "booking_relist" || reason === "ai_answer" || Boolean(conversation.pendingReschedule && reason.startsWith("booking_") && !FRESH_BOOKING_REASONS.has(reason));
+  // "slot_taken" relists the times of a move still in progress: the next pick must move, not add.
+  const stillMoving = reason.startsWith("reschedule") || reason === "booking_relist" || reason === "ai_answer" || reason === "slot_taken" || Boolean(conversation.pendingReschedule && reason.startsWith("booking_") && !FRESH_BOOKING_REASONS.has(reason));
   if (rescheduleId && stillMoving && pending && typeof nextState === "string" && nextState.startsWith("booking_")) {
     pending = { ...pending, reschedule: rescheduleId };
   }

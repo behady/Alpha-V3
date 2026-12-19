@@ -289,7 +289,7 @@ function violationNote(vs: TurnViolation[], question: string, arabicOnly = false
 }
 
 const bookedNote = (upcoming: ProAppointment[], action: string, hideDoctor = false) =>
-  `(ملاحظة من النظام: الحجز ده متعملش. في ميعاد جاي محجوز بالفعل على الرقم ده: ${upcoming.map((a) => apptLabel(a, hideDoctor)).join("، ")}. لو المريض عايز ميعاد زيادة فعلاً (مش تغيير)، ابعت ${action} تاني ومعاه extraAppointment: true. لو عايز يغيّر ميعاده اختار reschedule. وإلا فكّره بميعاده.)`;
+  `(ملاحظة من النظام: الحجز ده متعملش. في ميعاد جاي محجوز بالفعل على الرقم ده: ${upcoming.map((a) => apptLabel(a, hideDoctor)).join("، ")}. لو المريض عايز ميعاد زيادة فعلاً (مش تغيير)، ابعت ${action} تاني ومعاه extraAppointment: true. لو عايز يغيّر ميعاده: reschedule ومعاه نفس الـ slotId لو اختار وقت جديد فعلاً (النظام بينقل الميعاد). وإلا فكّره بميعاده.)`;
 
 /** The model marked the booking as an extra one, but the chat shows no sign the patient knows of the first. */
 const notToldNote = (upcoming: ProAppointment[], hideDoctor = false) =>
@@ -301,6 +301,15 @@ const untoldNote = (upcoming: ProAppointment[], hideDoctor = false) =>
 
 const REMIND_FIRST_NOTE =
   "(ملاحظة من النظام: الرد ده متبعتش. انت عرضت ميعاد جديد من غير ما تقول للمريض إن عنده ميعاد محجوز بالفعل. ابدأ ردك بميعاده — اليوم والتاريخ والساعة — واسأله عايز ميعاد زيادة ولا يغيّر ميعاده.)";
+
+/**
+ * A bare `reschedule` opens the numbered day list. Asked "can I come tomorrow at 4 or earlier?",
+ * the model sent it and the patient was walked through two lists that then looped (Asnany,
+ * 19/12/2026). The desk would have looked at 4 o'clock and answered. Told once; a second bare
+ * `reschedule` is the patient asking for the whole list, and it opens.
+ */
+const MOVE_BY_TALK_NOTE =
+  "(ملاحظة من النظام: الرد ده متبعتش، والقايمة متفتحتش. كمّل تغيير الميعاد بالكلام: دوّر بـ find_slots على اليوم أو الوقت اللي المريض قاله (ولو مقالش، أقرب أيام بعد ميعاده)، وابعت reply عادي (action answer) فيه ميعاد أو اتنين من اللي رجعوا، أو قوله بوضوح إن الوقت اللي طلبه مش فاضي ومعاه أقرب بديل. لما يختار، ابعت reschedule ومعاه slotId. reschedule من غير slotId بس لو المريض نفسه طلب يشوف كل الأيام.)";
 
 const NO_OTHER_PERSON_NOTE =
   "(ملاحظة من النظام: book_for_other بس لما المريض نفسه يقول إن الميعاد لحد تاني جاي معاه أو من طرفه. هنا مقالش كده. لو الحجز ليه هو: book_slot أو open_booking. لو مش واضح الحجز لمين: اسأله في reply عادي.)";
@@ -481,6 +490,7 @@ async function runTurn(
   // A search the model already made this turn, by tool and arguments: answered again from here.
   const asked = new Map<string, Record<string, unknown>>();
   let nudgedReply = false;
+  let warnedMoveList = false;
 
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const t0 = Date.now();
@@ -635,7 +645,14 @@ async function runTurn(
     // A time may be booked only if the patient chose it: offered on an earlier turn, said in an
     // earlier message, or named by the hour in this one. Found a moment ago is not chosen.
     // The same holds for the time chosen for a second person (book_for_other with a slot).
-    if ((r.action === "book_slot" || (r.action === "book_for_other" && !!r.slotId)) && canBook && !dropBooking) {
+    // A move with no time chosen: the conversation carries it, not the numbered list.
+    if (r.action === "reschedule" && !r.slotId && canBook && person.upcoming.length === 1 && !person.degraded && !warnedMoveList && round < MAX_ROUNDS) {
+      warnedMoveList = true;
+      respond({ rejected: true, note: MOVE_BY_TALK_NOTE });
+      continue;
+    }
+
+    if ((r.action === "book_slot" || ((r.action === "book_for_other" || r.action === "reschedule") && !!r.slotId)) && canBook && !dropBooking) {
       const chosen = shown.get(r.slotId) ?? [...shown.values()].find((s) => s.key === r.slotId);
       if (chosen && !offeredBefore.has(chosen.key) && !namesSlotTime(question, chosen.key) && !slotWasSaid(chosen.key, ctx.thread)) {
         if (warnedUnseen || round >= MAX_ROUNDS) return { kind: "handoff", topic: "other" };
@@ -659,7 +676,7 @@ async function runTurn(
       }
     }
 
-    return mapAnswer(r, args, shown, canBook, dropBooking);
+    return mapAnswer(r, args, shown, canBook, dropBooking, person.upcoming.length === 1 && !person.degraded);
   }
   return { kind: "unavailable", reason: "no_reply_tool" };
 }
@@ -690,12 +707,14 @@ export function proMoneySources(args: ProArgs, priceLines: string, dossierText =
 }
 
 /** The standard brain's mapping (aiReply.ts), with the slot id read from what this turn showed. */
-function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: boolean, dropBooking: boolean): ProReplyResult {
+function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: boolean, dropBooking: boolean, oneUpcoming = false): ProReplyResult {
   const text = r.reply.slice(0, 900);
   const reschedule = r.action === "reschedule" && canBook;
   const appointmentChange = r.action === "cancel" || r.action === "late" ? (r.action as "cancel" | "late") : undefined;
   const chosen = shown.get(r.slotId) ?? [...shown.values()].find((s) => s.key === r.slotId);
   const bookSlot = r.action === "book_slot" && canBook && !dropBooking && chosen ? chosen.key : undefined;
+  // The time chosen for a move, only when it is clear which appointment moves (exactly one upcoming).
+  const rescheduleSlot = reschedule && chosen && oneUpcoming ? chosen.key : undefined;
   const openBooking = canBook && !dropBooking && (r.action === "open_booking" || (r.action === "book_slot" && !bookSlot));
   // The loop let it through only with canBook and a second person named by the patient.
   const forOther = r.action === "book_for_other" && canBook;
@@ -714,6 +733,7 @@ function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: bo
     ...(bookSlot ? { bookSlot } : {}),
     ...(sendMedia ? { sendMedia } : {}),
     ...(reschedule ? { reschedule } : {}),
+    ...(rescheduleSlot ? { rescheduleSlot } : {}),
     ...(appointmentChange ? { appointmentChange } : {}),
     ...(medicineId ? { medicineId } : {}),
     slotsShown: [...shown.values()].map((s) => ({ key: s.key, label: s.label })),

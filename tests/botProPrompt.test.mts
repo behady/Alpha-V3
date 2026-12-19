@@ -157,14 +157,26 @@ test("rulebook points a pick of an earlier offer at the previous-slots block", (
   assert.ok(r.includes("لو اللي اختاره مش واحد منهم، دوّر بـ find_slots"));
 });
 
-test("reschedule stays system-driven: action reschedule, ask which in text, never a new search or booking", () => {
+test("reschedule: settled in conversation when booking is open (find_slots, then reschedule + slotId); the list flow otherwise", () => {
   for (const v of VARIANTS) {
     const r = proRulebook(v);
-    const line = lineWith(r, "action reschedule — مش حجز جديد");
-    assert.ok(line.includes("لو عنده ميعاد واحد جاي، اختار action reschedule"));
-    assert.ok(line.includes("لو عنده أكتر من ميعاد، اسأله أنهي واحد في رد عادي"));
-    assert.ok(line.includes("في تغيير الميعاد ممنوع find_slots و book_slot خالص"));
+    if (v.canBook) {
+      // 19/12/2026: a move is talked through like the desk would, and the system moves the same appointment.
+      const line = lineWith(r, "لو عايز يغيّر ميعاده أو يأجله أو يقدّمه (وعنده ميعاد واحد جاي)");
+      assert.ok(line.includes("متفتحش قايمة"));
+      assert.ok(line.includes("action reschedule ومعاه slotId"));
+      assert.ok(line.includes("ممنوع book_slot في تغيير الميعاد"));
+      assert.ok(line.includes("action reschedule من غير slotId بس لو طلب يشوف كل الأيام المتاحة"));
+      assert.ok(line.includes("لو عنده أكتر من ميعاد، اسأله أنهي واحد في رد عادي"));
+    } else {
+      const line = lineWith(r, "action reschedule — مش حجز جديد");
+      assert.ok(line.includes("لو عنده ميعاد واحد جاي، اختار action reschedule"));
+      assert.ok(line.includes("لو عنده أكتر من ميعاد، اسأله أنهي واحد في رد عادي"));
+      assert.ok(line.includes("في تغيير الميعاد ممنوع find_slots و book_slot خالص"));
+    }
     assert.ok(!r.includes("إلا لو طلب منك"));
+    // "can't come" is neither late nor cancelled.
+    assert.ok(lineWith(r, "action late").includes("مش تأخير ومش إلغاء"));
   }
   // The short-reply pick (and the earlier-offers block it names) is for new bookings only.
   const pick = lineWith(proRulebook({ clinical: false, canBook: true }), "رد قصير بعد ما عرضت مواعيد");
@@ -235,10 +247,11 @@ test("complaint step offers another dentist only when booking is on", () => {
 });
 
 // 2,500 until 2/12/2026; the three lines for a patient bringing someone along took it to 2,588.
-test("rulebook stays under 2,600 words", () => {
+// 19/12/2026: a move settled in conversation (and "can't come" is not "late") took it to 2,649.
+test("rulebook stays under 2,660 words", () => {
   for (const v of VARIANTS) {
     const words = proRulebook(v).split(/\s+/).filter(Boolean).length;
-    assert.ok(words < 2600, `${words} words in ${JSON.stringify(v)}`);
+    assert.ok(words < 2660, `${words} words in ${JSON.stringify(v)}`);
   }
 });
 
