@@ -13,7 +13,8 @@
  *
  * A link can name the language too (`?lang=ar`): the public website's Arabic pages send people to
  * the sign-up form with it, so a dentist who read the site in Arabic gets the form in Arabic even
- * when their phone is set to English. It beats everything for that visit and is never saved.
+ * when their phone is set to English. It beats everything for that visit (LanguageContext keeps it
+ * for the tab, and saves it only when the person has no saved choice yet).
  */
 
 export type StartupLanguage = "en" | "ar";
