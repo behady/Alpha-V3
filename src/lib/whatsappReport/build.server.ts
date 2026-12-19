@@ -4,7 +4,7 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { logAiCreditUsage } from "@/lib/aiCreditLog";
 import { sendClinicPush } from "@/lib/push";
 import type { JsonModel } from "@/lib/botPro/onboarding/jsonModel";
-import { countWeek, type ReportChat, type ReportLine, type WeekCounts } from "@/lib/whatsappReport/counts";
+import { countWeek, type Booking, type ReportChat, type ReportLine, type WeekCounts } from "@/lib/whatsappReport/counts";
 import { followUpFor } from "@/lib/whatsappReport/followUp.server";
 import { INSIGHT_SCHEMA, insightPrompt, vetInsights, type Insights } from "@/lib/whatsappReport/insights";
 import { toMs, weekOf, type ReportWeek } from "@/lib/whatsappReport/week";
@@ -97,6 +97,16 @@ async function bookedPatients(clinicId: string, patientIds: string[], week: Repo
     }
   }
   return out;
+}
+
+/**
+ * The WhatsApp bookings of a week, counted again from the chats (no AI). For weeks saved before
+ * reports kept their bookings, so the morning refresh can show who came and what they paid.
+ */
+export async function weekBookings(clinicId: string, week: ReportWeek): Promise<Booking[]> {
+  const chats = await readChats(clinicId, week);
+  const booked = await bookedPatients(clinicId, chats.map((c) => c.patientId).filter((x): x is string => Boolean(x)), week);
+  return countWeek(chats, booked, week, week.endMs).bookings;
 }
 
 const fmtAr = (n: number) => n.toLocaleString("ar-EG");

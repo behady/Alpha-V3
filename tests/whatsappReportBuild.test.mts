@@ -318,6 +318,17 @@ await check("a booking that came with no ad saves (Firestore refuses __none__ as
   assert.deepEqual(f.byAd, [{ key: "__none__", came: 1, paid: 1200 }]);
 });
 
+await check("a week saved before bookings were kept gets them on the next morning run", async () => {
+  // The shape of a week built before this change: counts without `bookings`, no followUp.
+  await reportRef(CLINIC, week.weekId).set({ weekId: week.weekId, startMs: week.startMs, endMs: week.endMs, status: "done", partial: false, counts: { chats: 2, booked: 1, answered: 2, notAnswered: 0, notAnsweredIds: [], campaigns: [] } });
+  const { weekBookings } = await import("../src/lib/whatsappReport/build.server");
+  await refreshRecentFollowUps(CLINIC, Date.parse("2026-12-21T08:00:00Z"), (w) => weekBookings(CLINIC, w));
+  const d = (await reportRef(CLINIC, week.weekId).get()).data()!;
+  assert.deepEqual(d.counts.bookings, [{ patientId: "p1", chatId: "c1", adKey: "ad9" }]);
+  assert.equal(d.counts.chats, 2, "the rest of counts is kept");
+  assert.deepEqual([d.followUp.came, d.followUp.paid], [1, 1200]);
+});
+
 await check("morning refresh leaves weeks older than 4 alone", async () => {
   const old = weekOf(week.startMs - 6 * 7 * 24 * HOUR);
   await reportRef(CLINIC, old.weekId).set({ weekId: old.weekId, startMs: old.startMs, endMs: old.endMs, status: "done", partial: false, counts: { chats: 1, booked: 1, answered: 1, notAnswered: 0, notAnsweredIds: [], campaigns: [], bookings: [{ patientId: "p1", chatId: "c1", adKey: "ad9" }] } });

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { learningModel, learningModelName } from "@/lib/bot/learn/model";
-import { buildWeeklyReport } from "@/lib/whatsappReport/build.server";
+import { buildWeeklyReport, weekBookings } from "@/lib/whatsappReport/build.server";
 import { INSIGHT_MAX_TOKENS } from "@/lib/whatsappReport/insights";
 import { lastFinishedWeek } from "@/lib/whatsappReport/week";
 import { refreshRecentFollowUps } from "@/lib/whatsappReport/followUp.server";
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     if (!(await clinicHasFeature(clinicId, "whatsappIntegration"))) return { status: "no_addon" };
     const r = await buildWeeklyReport(clinicId, week, model, modelName, { nowMs: Date.now(), partial: false, scheduled: true });
     // Every morning: who of the last 4 weeks' WhatsApp bookings came, and what they paid. No AI.
-    const followUps = await refreshRecentFollowUps(clinicId, Date.now()).catch((e) => {
+    const followUps = await refreshRecentFollowUps(clinicId, Date.now(), (w) => weekBookings(clinicId, w)).catch((e) => {
       console.warn("[whatsappReport] follow-up refresh failed", clinicId, e instanceof Error ? e.message : e);
       return -1;
     });

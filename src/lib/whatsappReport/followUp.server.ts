@@ -56,16 +56,26 @@ export async function followUpFor(clinicId: string, bookings: readonly Booking[]
  * The morning run: refreshes came / money for the last FOLLOW_UP_WEEKS saved weeks (the current
  * week's partial report included). Returns how many weeks it refreshed.
  */
-export async function refreshRecentFollowUps(clinicId: string, nowMs: number): Promise<number> {
+export async function refreshRecentFollowUps(
+  clinicId: string,
+  nowMs: number,
+  /** Counts a week's bookings again, for weeks saved before reports kept them. */
+  findBookings?: (week: ReportWeek) => Promise<Booking[]>,
+): Promise<number> {
   const snap = await adminClinicCollection(clinicId, "whatsapp_reports").orderBy("startMs", "desc").limit(FOLLOW_UP_WEEKS + 1).get();
   let refreshed = 0;
   for (const d of snap.docs) {
     const doc = d.data() || {};
     const week: ReportWeek = { weekId: String(doc.weekId || d.id), startMs: Number(doc.startMs), endMs: Number(doc.endMs) };
     if (!Number.isFinite(week.startMs) || nowMs - week.endMs > FOLLOW_UP_WEEKS * 7 * 24 * 3_600_000) continue;
-    const bookings = (doc.counts?.bookings ?? null) as Booking[] | null;
-    if (!Array.isArray(bookings)) continue;
-    await d.ref.set({ followUp: await followUpFor(clinicId, bookings, week, nowMs) }, { merge: true });
+    let bookings = (doc.counts?.bookings ?? null) as Booking[] | null;
+    const missing = !Array.isArray(bookings);
+    if (missing) {
+      if (!findBookings || !doc.counts) continue;
+      bookings = await findBookings(week);
+    }
+    const followUp = await followUpFor(clinicId, bookings!, week, nowMs);
+    await d.ref.set(missing ? { followUp, counts: { bookings } } : { followUp }, { merge: true });
     refreshed += 1;
   }
   return refreshed;
