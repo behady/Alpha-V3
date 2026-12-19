@@ -1038,6 +1038,16 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(money.expenseFixPatch(withPhoto.fixExp!, withPhoto.fixExp!.form, "en", "new"), { patch: {} });
   assert.deepEqual(money.expenseFixPatch(withPhoto.fixExp!, withPhoto.fixExp!.form, "en", "removed"), { patch: { receipt: null } });
   assert.deepEqual(money.receiptPatch({ receiptId: "r", path: "p", url: "u" }), { receipt: { receiptId: "r", path: "p", url: "u" } });
+  // Other income: opens filled in (money in `paid`; a 0 placeholder in `amount` is ignored), only changes are sent.
+  const [inc] = money.movesOf([{ id: "i1", atMs: 7, type: "income", paid: 400, amount: 0, category: "Product sale", description: "Toothbrushes", method: "InstaPay", date: "2026-12-18" }], "en");
+  assert.equal(inc.fixExp, undefined);
+  const fi = inc.fixInc!;
+  assert.deepEqual(fi.form, { category: "Product sale", note: "Toothbrushes", method: "InstaPay", amount: "400" });
+  assert.deepEqual(money.incomeFixPatch(fi, { ...fi.form, amount: "450", method: "Cash" }, "en"), { patch: { amount: 450, method: "Cash" } });
+  assert.deepEqual(money.incomeFixPatch(fi, { ...fi.form, category: "Other income", note: "" }, "en"), { patch: { category: "Other income", description: "" } });
+  assert.equal("problem" in money.incomeFixPatch(fi, fi.form, "en"), true, "nothing changed");
+  assert.equal("problem" in money.incomeFixPatch(fi, { ...fi.form, amount: "0" }, "en"), true);
+  assert.ok(money.INCOME_LIST.includes("Product sale"));
 }
 
 console.log("desk app: ok");

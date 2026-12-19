@@ -7,7 +7,7 @@
  * and shapes them. Prototype: apps/staff/design/desk-prototype/Money.dc.html.
  */
 import { RECEIPT_CATEGORY_IDS } from "@/lib/receiptScan";
-import { categoryLabel } from "@/lib/expenseCategories";
+import { categoryLabel, INCOME_CATEGORY_LIST } from "@/lib/expenseCategories";
 import { isDeletedLedger } from "@/lib/patientLedgerBalance";
 
 import { egp } from "./visit";
@@ -51,7 +51,18 @@ export type Move = {
   fix?: { id: string; amount: number; method: string; date: string; who: string };
   /** An expense: what "Fix this expense" needs. */
   fixExp?: ExpenseFix;
+  /** Other income: what "Fix this income" needs. */
+  fixInc?: IncomeFix;
 };
+
+/** Other income as it stands, for its edit sheet. */
+export type IncomeForm = { category: string; note: string; method: string; amount: string };
+export type IncomeFix = { id: string; date: string; form: IncomeForm };
+
+/** The income reasons, as the website's list (lib/expenseCategories). */
+export const INCOME_LIST: readonly string[] = INCOME_CATEGORY_LIST.map((c) => c.id);
+/** The ways other income comes in; one saved another way keeps it (shown as an extra choice). */
+export const INCOME_METHODS = ["Cash", "Card", "InstaPay"] as const;
 
 /** An expense as it stands, for the edit sheet: the form it fills, and the stored method kept apart. */
 export type ExpenseFix = { id: string; date: string; method: string; form: ExpenseForm; /** The receipt photo's link, "" when none. */ photo: string };
@@ -136,7 +147,19 @@ export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
                 },
               } satisfies ExpenseFix,
             }
-          : {}),
+          : {
+              fixInc: {
+                id: r.id,
+                date: str(r.date),
+                form: {
+                  category: str(r.category),
+                  note: note && note !== "No Description" ? note : "",
+                  method: method || "Cash",
+                  // Income's money is `paid` (a placeholder 0 may sit in `amount`, or the other way).
+                  amount: String(num(r.paid) || num(r.amount)),
+                },
+              } satisfies IncomeFix,
+            }),
       });
     }
   }
@@ -306,6 +329,22 @@ export function expenseFixPatch(before: ExpenseFix, f: ExpenseForm, lang: Lang, 
   // A photo taken off is sent here; a new one is added by the screen once it has uploaded.
   if (photo === "removed") patch.receipt = null;
   if (!Object.keys(patch).length && photo === "same") return { problem: lang === "ar" ? "مفيش حاجة اتغيرت" : "Nothing changed" };
+  return { patch };
+}
+
+/** What an edited income sends (/api/finance/ledger "update", finance.edit): only what changed. */
+export function incomeFixPatch(before: IncomeFix, f: IncomeForm, lang: Lang): { patch: Record<string, unknown> } | { problem: string } {
+  const a = lang === "ar";
+  if (!f.category) return { problem: a ? "اختار الإيراد ده من إيه." : "Choose what it was from." };
+  const amount = amountOf(f.amount);
+  if (!(amount > 0)) return { problem: a ? "اكتب المبلغ." : "Type the amount." };
+  if (amount > 1_000_000) return { problem: a ? "المبلغ كبير قوي." : "That amount is too big." };
+  const patch: Record<string, unknown> = {};
+  if (Math.abs(amount - amountOf(before.form.amount)) >= 0.005) patch.amount = amount;
+  if (f.category !== before.form.category) patch.category = f.category;
+  if (f.note.trim() !== before.form.note.trim()) patch.description = f.note.trim();
+  if (f.method !== before.form.method) patch.method = f.method;
+  if (!Object.keys(patch).length) return { problem: a ? "مفيش حاجة اتغيرت" : "Nothing changed" };
   return { patch };
 }
 

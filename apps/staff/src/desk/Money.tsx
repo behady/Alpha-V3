@@ -44,6 +44,11 @@ import {
   type Debtor,
   type ExpenseFix,
   type ExpenseForm,
+  INCOME_LIST,
+  INCOME_METHODS,
+  incomeFixPatch,
+  type IncomeFix,
+  type IncomeForm,
   type Move,
   inBranch,
   type KindFilter,
@@ -54,6 +59,7 @@ import {
   shiftMonth,
   type Notes,
 } from "~/logic/desk/money";
+import { methodName } from "~/logic/desk/patientTabs";
 import { waDigits } from "~/logic/desk/patients";
 import { egp, shortDate } from "~/logic/desk/visit";
 import { phoneShown } from "~/logic/patients";
@@ -74,11 +80,11 @@ type Tab = "today" | "month" | "owe" | "exp";
 function MoveRow({ m, lang, first, onFix }: { m: Move; lang: "en" | "ar"; first: boolean; onFix?: (m: Move) => void }) {
   const out = m.kind === "exp";
   const a = lang === "ar";
-  const tappable = !!onFix && (m.kind === "pay" || !!m.fixExp);
+  const tappable = !!onFix && (m.kind === "pay" || !!m.fixExp || !!m.fixInc);
   const Wrap = tappable ? Press : View;
   return (
     <Wrap
-      {...(tappable && onFix ? { onPress: () => onFix(m), accessibilityLabel: m.kind === "pay" ? (a ? `عدّل دفعة ${m.title}` : `Fix ${m.title}'s payment`) : a ? `عدّل مصروف ${m.title}` : `Fix the expense ${m.title}` } : {})}
+      {...(tappable && onFix ? { onPress: () => onFix(m), accessibilityLabel: m.kind === "pay" ? (a ? `عدّل دفعة ${m.title}` : `Fix ${m.title}'s payment`) : m.kind === "inc" ? (a ? `عدّل إيراد ${m.title}` : `Fix the income ${m.title}`) : a ? `عدّل مصروف ${m.title}` : `Fix the expense ${m.title}` } : {})}
       style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: "#EEF1F5" }}
     >
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: out ? "#DC2626" : "#16A34A" }} />
@@ -118,10 +124,12 @@ export function Money() {
   /** A payment being fixed or deleted (finance.edit / finance.delete; the route checks again). */
   const [fixing, setFixing] = useState<PayFix | null>(null);
   const [fixingExp, setFixingExp] = useState<ExpenseFix | null>(null);
+  const [fixingInc, setFixingInc] = useState<IncomeFix | null>(null);
   const mayFix = can("finance.edit") || can("finance.delete");
   const onFix = mayFix
     ? (m: Move) => {
         if (m.fixExp) setFixingExp(m.fixExp);
+        else if (m.fixInc) setFixingInc(m.fixInc);
         else if (m.fix) setFixing(m.fix);
         else say(a ? "الإيصال ده على أكتر من علاج · عدّله من ملف المريض (الحسابات)" : "This receipt covers several treatments · fix it in the patient's file (Finance)");
       }
@@ -478,6 +486,18 @@ export function Money() {
         />
       ) : null}
       {remind ? <RemindSheet d={remind} clinicName={clinicName} onClose={() => setRemind(null)} /> : null}
+      {fixingInc ? (
+        <IncomeSheet
+          key={fixingInc.id}
+          editing={fixingInc}
+          rights={{ edit: can("finance.edit"), del: can("finance.delete") }}
+          onClose={() => setFixingInc(null)}
+          onSaved={() => {
+            setFixingInc(null);
+            day.refresh();
+          }}
+        />
+      ) : null}
       {fixingExp ? (
         <ExpenseSheet
           key={fixingExp.id}
@@ -786,6 +806,159 @@ function ExpenseSheet({ branchId, onClose, onSaved, editing = null, rights = { e
           )}
         </Press>
         )}
+      </View>
+    </Sheet>
+  );
+}
+
+/**
+ * Fix or delete other income (owner, 2026-12-19): the reason, note, amount and how it came in.
+ * Same website route and rules as an expense (finance.edit / finance.delete).
+ */
+function IncomeSheet({ editing, rights, onClose, onSaved }: { editing: IncomeFix; rights: { edit: boolean; del: boolean }; onClose: () => void; onSaved: () => void }) {
+  const { session, lang } = useSession();
+  const clinicId = session.phase === "in" ? session.clinicId : "";
+  const a = lang === "ar";
+  const insets = useSafeAreaInsets();
+  const { today } = useClock();
+  const [f, setF] = useState<IncomeForm>(editing.form);
+  const [listOpen, setListOpen] = useState(false);
+  const [busy, setBusy] = useState<"" | "save" | "delete">("");
+  const [asking, setAsking] = useState(false);
+  const [warn, setWarn] = useState("");
+  const set = (p: Partial<IncomeForm>) => {
+    setF((x) => ({ ...x, ...p }));
+    setWarn("");
+  };
+  const refusal = (res: Parameters<typeof saveErrorText>[0]) =>
+    !res.ok && res.kind === "refused" && typeof res.data.error === "string" && res.data.error.trim() ? oneLanguage(res.data.error.trim(), lang) : saveErrorText(res, lang);
+  const save = async () => {
+    if (busy) return;
+    const out = incomeFixPatch(editing, f, lang);
+    if ("problem" in out) return setWarn(out.problem);
+    setBusy("save");
+    const res = await callApi("/api/finance/ledger", updateBody(clinicId, editing.id, out.patch));
+    setBusy("");
+    if (!res.ok) return setWarn(refusal(res));
+    say(a ? "الإيراد اتعدل" : "Income corrected");
+    onSaved();
+  };
+  const remove = async () => {
+    if (busy) return;
+    setBusy("delete");
+    setWarn("");
+    const res = await callApi("/api/finance/ledger", deleteBody(clinicId, editing.id));
+    setBusy("");
+    if (!res.ok) {
+      setAsking(false);
+      return setWarn(refusal(res));
+    }
+    say(a ? "الإيراد اتمسح" : "Income deleted");
+    onSaved();
+  };
+  const reasons = INCOME_LIST.includes(editing.form.category) || !editing.form.category ? INCOME_LIST : [...INCOME_LIST, editing.form.category];
+  const methods: string[] = (INCOME_METHODS as readonly string[]).includes(editing.form.method) ? [...INCOME_METHODS] : [...INCOME_METHODS, editing.form.method];
+  const shown = egp(amountOf(editing.form.amount), lang);
+  return (
+    <Sheet onClose={onClose} label={a ? "اقفل" : "Close"}>
+      <SheetHead title={a ? "تعديل الإيراد" : "Fix this income"} sub={[shortDate(editing.date, today, lang), shown].join(" · ")} onClose={onClose} closeLabel={a ? "اقفل" : "Close"} />
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
+        <View style={{ gap: 6 }}>
+          <Label>{a ? "من إيه؟" : "From what?"}</Label>
+          <Press
+            onPress={() => setListOpen((o) => !o)}
+            accessibilityState={{ expanded: listOpen }}
+            style={{ height: 52, borderRadius: 14, borderWidth: 1, borderColor: f.category ? "#111318" : "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 }}
+          >
+            <Txt size={15} weight="600" color={f.category ? "#0F172A" : "#94A3B8"} style={{ flex: 1 }}>
+              {f.category ? categoryLabel(f.category, a) : a ? "اختار السبب…" : "Choose the reason…"}
+            </Txt>
+            <Txt size={14} color="#64748B">
+              {listOpen ? "▴" : "▾"}
+            </Txt>
+          </Press>
+          {listOpen ? (
+            <View style={{ borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", overflow: "hidden" }}>
+              {reasons.map((c, i) => (
+                <Press
+                  key={c}
+                  onPress={() => {
+                    set({ category: c });
+                    setListOpen(false);
+                  }}
+                  accessibilityState={{ selected: f.category === c }}
+                  style={{ minHeight: 46, paddingHorizontal: 14, justifyContent: "center", borderTopWidth: i ? 1 : 0, borderTopColor: "#F1F5F9", backgroundColor: f.category === c ? "#F1F5F9" : "#FFFFFF" }}
+                >
+                  <Txt size={15} weight={f.category === c ? "700" : "400"}>
+                    {categoryLabel(c, a)}
+                  </Txt>
+                </Press>
+              ))}
+            </View>
+          ) : null}
+        </View>
+        <Field a={a} label={a ? "ملاحظة (لو حابب)" : "Note (optional)"} value={f.note} onChange={(v) => set({ note: v })} max={200} />
+        <View style={{ gap: 6 }}>
+          <Label>{a ? "اتدفع إزاي" : "Came in by"}</Label>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {methods.map((m) => (
+              <Chip key={m} h={40} on={f.method === m} onPress={() => set({ method: m })} label={methodName(m, lang)} />
+            ))}
+          </View>
+        </View>
+        <Field a={a} label={a ? "المبلغ (جنيه)" : "Amount (EGP)"} value={f.amount} onChange={(v) => set({ amount: v })} keyboard="number-pad" max={10} />
+        {rights.del ? (
+          asking ? (
+            <Card gap={10}>
+              <Txt size={15} weight="700">
+                {a ? `تمسح إيراد ${shown}؟` : `Delete this ${shown} income?`}
+              </Txt>
+              <Txt size={13} color="#475569">
+                {a ? "مش هيرجع تاني، والمسح بيتسجل باسمك." : "It can't be brought back, and the delete is recorded under your name."}
+              </Txt>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Press onPress={() => setAsking(false)} disabled={!!busy} style={{ flex: 1, height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                  <Txt size={15} weight="600">
+                    {a ? "لا، سيبه" : "No, keep it"}
+                  </Txt>
+                </Press>
+                <Press onPress={() => void remove()} disabled={!!busy} accessibilityState={{ busy: busy === "delete" }} style={{ flex: 1, height: 48, borderRadius: 14, backgroundColor: "#DC2626", alignItems: "center", justifyContent: "center" }}>
+                  {busy === "delete" ? (
+                    <Spinner size={18} color="#FFFFFF" />
+                  ) : (
+                    <Txt size={15} weight="700" color="#FFFFFF">
+                      {a ? "أيوه، امسحه" : "Yes, delete it"}
+                    </Txt>
+                  )}
+                </Press>
+              </View>
+            </Card>
+          ) : (
+            <Press onPress={() => setAsking(true)} disabled={!!busy} style={{ height: 48, borderRadius: 14, borderWidth: 1, borderColor: "#FECACA", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+              <Txt size={15} weight="600" color="#B91C1C">
+                {a ? "امسح الإيراد" : "Delete this income"}
+              </Txt>
+            </Press>
+          )
+        ) : null}
+      </ScrollView>
+      <View style={{ padding: 16, paddingBottom: 16 + insets.bottom, gap: 8, backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E7EAF0" }}>
+        {warn ? (
+          <Txt size={14} weight="600" color="#B91C1C">
+            {warn}
+          </Txt>
+        ) : null}
+        {rights.edit ? (
+          <Press disabled={!!busy} onPress={() => void save()} accessibilityLabel={a ? "احفظ التعديل" : "Save the change"} style={{ height: 56, borderRadius: 18, backgroundColor: "#111318", alignItems: "center", justifyContent: "center", opacity: busy ? 0.6 : 1 }}>
+            {busy === "save" ? (
+              <Spinner size={20} color="#FFFFFF" />
+            ) : (
+              <Txt size={16} weight="700" color="#FFFFFF">
+                {a ? "احفظ التعديل" : "Save the change"}
+              </Txt>
+            )}
+          </Press>
+        ) : null}
       </View>
     </Sheet>
   );
