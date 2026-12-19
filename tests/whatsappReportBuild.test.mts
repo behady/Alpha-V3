@@ -308,7 +308,14 @@ await check("morning refresh: the visit happened and was paid, so came and money
   assert.ok(n >= 1);
   const f = (await reportRef(CLINIC, week.weekId).get()).data()!.followUp;
   assert.deepEqual([f.came, f.paid, f.rows[0].state], [1, 1200, "came"]);
-  assert.deepEqual(f.byAd.ad9, { came: 1, paid: 1200 });
+  assert.deepEqual(f.byAd, [{ key: "ad9", came: 1, paid: 1200 }]);
+});
+
+await check("a booking that came with no ad saves (Firestore refuses __none__ as a field name)", async () => {
+  await reportRef(CLINIC, prevWeek.weekId).set({ weekId: prevWeek.weekId, startMs: prevWeek.startMs, endMs: prevWeek.endMs, status: "done", partial: false, counts: { chats: 1, booked: 1, answered: 1, notAnswered: 0, notAnsweredIds: [], campaigns: [], bookings: [{ patientId: "p1", chatId: "c1", adKey: "__none__" }] } });
+  await refreshRecentFollowUps(CLINIC, Date.parse("2026-12-21T08:00:00Z"));
+  const f = (await reportRef(CLINIC, prevWeek.weekId).get()).data()!.followUp;
+  assert.deepEqual(f.byAd, [{ key: "__none__", came: 1, paid: 1200 }]);
 });
 
 await check("morning refresh leaves weeks older than 4 alone", async () => {

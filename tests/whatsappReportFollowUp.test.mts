@@ -85,8 +85,7 @@ await test("visit day and name ride on each row; a missing name is empty, not in
 });
 
 await test("per ad: came and money", () => {
-  assert.deepEqual(f.byAd.ad1, { came: 1, paid: 2000 });
-  assert.deepEqual(f.byAd.__none__, { came: 0, paid: 0 });
+  assert.deepEqual(f.byAd, [{ key: "ad1", came: 1, paid: 2000 }, { key: "__none__", came: 0, paid: 0 }]);
 });
 
 await test("rows: came first, then coming, then the rest", () => {

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Lightbulb, Loader2, RefreshCw } from "lucide-react";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
+import type { FollowUpRow, FollowUpState } from "@/lib/whatsappReport/followUp";
 import type { InsightItem } from "@/lib/whatsappReport/insights";
 import { listReports, makeItNow, type ReportDoc } from "./reportsApi";
 
@@ -69,11 +70,48 @@ function ItemList({ title, items, isAr, empty }: { title: string; items: Insight
   );
 }
 
+const STATE_LABEL: Record<FollowUpState, { ar: string; en: string; cls: string }> = {
+  came: { ar: "جه", en: "Came", cls: "bg-emerald-50 text-emerald-800" },
+  coming: { ar: "لسه جاي", en: "Still coming", cls: "bg-sky-50 text-sky-800" },
+  missed: { ar: "مجاش", en: "Didn't come", cls: "bg-rose-50 text-rose-800" },
+  cancelled: { ar: "لغى", en: "Cancelled", cls: "bg-surface-subtle text-ink-body" },
+  unknown: { ar: "مفيش ميعاد", en: "No visit", cls: "bg-surface-subtle text-ink-muted" },
+};
+
+function BookedPeople({ rows, isAr, num, money, refreshedAtMs }: { rows: FollowUpRow[]; isAr: boolean; num: (n: number) => string; money: (n: number) => string; refreshedAtMs: number }) {
+  const day = (d: string) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { weekday: "short", day: "numeric", month: "short" }) : "—");
+  const refreshed = new Date(refreshedAtMs).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "Africa/Cairo" });
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-black text-ink">{isAr ? "اللي حجزوا من الواتساب" : "Booked from WhatsApp"}</h3>
+        <span className="text-[11px] text-ink-muted">{isAr ? `اتحدّث ${refreshed}` : `Updated ${refreshed}`}</span>
+      </div>
+      <ul className="divide-y divide-line">
+        {rows.map((r, i) => {
+          const st = STATE_LABEL[r.state];
+          return (
+            <li key={r.patientId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+              <Link href={`/patients/${encodeURIComponent(r.patientId)}`} className="min-w-0 flex-1 truncate text-sm font-bold text-ink hover:underline" dir="auto">
+                {r.name || (isAr ? `مريض ${num(i + 1)}` : `Patient ${i + 1}`)}
+              </Link>
+              <span className="text-xs text-ink-muted">{day(r.visitDate)}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-black ${st.cls}`}>{isAr ? st.ar : st.en}</span>
+              <span className="w-20 text-end text-sm font-black text-ink">{r.paid ? money(r.paid) : "—"}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default function WeeklyReport() {
   const { clinicId } = useClinic();
   const { language } = useLanguage();
   const isAr = language === "ar";
   const num = (n: number) => n.toLocaleString(isAr ? "ar-EG" : "en-US");
+  const money = (n: number) => `${num(Math.round(n))} ${isAr ? "ج" : "EGP"}`;
 
   const [reports, setReports] = useState<ReportDoc[] | null>(null);
   const [weekId, setWeekId] = useState<string>("");
@@ -183,6 +221,8 @@ export default function WeeklyReport() {
     { key: "notAnswered", label: isAr ? "من غير رد" : "Not answered", value: c.notAnswered, before: p?.notAnswered, goodUp: false, onClick: c.notAnswered ? () => setShowUnanswered((v) => !v) : undefined },
   ];
   const ins = report.insights;
+  const fu = report.followUp ?? null;
+  const adFollowUp = (key: string) => (Array.isArray(fu?.byAd) ? fu.byAd.find((a) => a.key === key) : undefined);
 
   return (
     <div className="space-y-4">
@@ -215,6 +255,19 @@ export default function WeeklyReport() {
         })}
       </div>
 
+      {fu && c.booked > 0 && (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+            <p className="text-xs font-black text-ink-muted">{isAr ? "جم العيادة" : "Came in"}</p>
+            <p className="mt-1 text-2xl font-black text-ink">{num(fu.came)} <span className="text-sm font-bold text-ink-muted">{isAr ? `من ${num(c.booked)}` : `of ${c.booked}`}</span></p>
+          </div>
+          <div className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+            <p className="text-xs font-black text-ink-muted">{isAr ? "اتحصّل منهم" : "Collected from them"}</p>
+            <p className="mt-1 text-2xl font-black text-ink">{money(fu.paid)}</p>
+          </div>
+        </div>
+      )}
+
       {showUnanswered && (
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
           <h3 className="mb-2 text-sm font-black text-ink">{isAr ? "محادثات محدش رد عليها" : "Chats nobody answered"}</h3>
@@ -242,6 +295,8 @@ export default function WeeklyReport() {
                   <th className="py-1 text-end font-black">{isAr ? "محادثات" : "Chats"}</th>
                   <th className="py-1 text-end font-black">{isAr ? "حجز" : "Booked"}</th>
                   <th className="py-1 text-end font-black">{isAr ? "نسبة الحجز" : "Booking rate"}</th>
+                  {fu && <th className="py-1 text-end font-black">{isAr ? "جم" : "Came"}</th>}
+                  {fu && <th className="py-1 text-end font-black">{isAr ? "اتحصّل" : "Collected"}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -251,6 +306,8 @@ export default function WeeklyReport() {
                     <td className="py-2 text-end text-ink-body">{num(row.chats)}</td>
                     <td className="py-2 text-end text-ink-body">{num(row.booked)}</td>
                     <td className="py-2 text-end font-black text-ink">{row.ratePct === null ? "—" : `${num(row.ratePct)}٪`}</td>
+                    {fu && <td className="py-2 text-end text-ink-body">{num(adFollowUp(row.key)?.came ?? 0)}</td>}
+                    {fu && <td className="py-2 text-end font-black text-ink">{adFollowUp(row.key)?.paid ? money(adFollowUp(row.key)!.paid) : "—"}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -258,6 +315,8 @@ export default function WeeklyReport() {
           </div>
         </section>
       )}
+
+      {fu && fu.rows.length > 0 && <BookedPeople rows={fu.rows} isAr={isAr} num={num} money={money} refreshedAtMs={fu.refreshedAtMs} />}
 
       {ins && (
         <>

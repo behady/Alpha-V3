@@ -19,7 +19,8 @@ export type FollowUp = {
   rows: FollowUpRow[];
   came: number;
   paid: number;
-  byAd: Record<string, { came: number; paid: number }>;
+  /** A list, not a map: Firestore refuses `__none__` (the no-ad key) as a field name. */
+  byAd: Array<{ key: string; came: number; paid: number }>;
   refreshedAtMs: number;
 };
 
@@ -68,9 +69,10 @@ export function summarizeFollowUp(
   }
 
   rows.sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.visitDate.localeCompare(b.visitDate));
-  const byAd: FollowUp["byAd"] = {};
+  const byAd: FollowUp["byAd"] = [];
   for (const r of rows) {
-    const ad = (byAd[r.adKey] ??= { came: 0, paid: 0 });
+    let ad = byAd.find((a) => a.key === r.adKey);
+    if (!ad) byAd.push((ad = { key: r.adKey, came: 0, paid: 0 }));
     if (r.state === "came") ad.came += 1;
     ad.paid += r.paid;
   }

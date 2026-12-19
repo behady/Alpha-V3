@@ -3,6 +3,7 @@ import { auth } from "@/lib/firebase";
 import { getClinicCollection } from "@/lib/db-utils";
 import type { WeekCounts } from "@/lib/whatsappReport/counts";
 import type { Insights } from "@/lib/whatsappReport/insights";
+import type { FollowUp } from "@/lib/whatsappReport/followUp";
 
 /** One saved week, as `buildWeeklyReport` writes it. */
 export type ReportDoc = {
@@ -16,6 +17,8 @@ export type ReportDoc = {
   insights: Insights | null;
   chatsRead?: number;
   builtAtMs?: number;
+  /** Who of this week's WhatsApp bookings came and what they paid; refreshed every morning for 4 weeks. */
+  followUp?: FollowUp | null;
 };
 
 /** The newest saved weeks for the current clinic (the `state` doc has no `startMs`, so it is left out). */
