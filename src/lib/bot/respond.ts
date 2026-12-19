@@ -14,6 +14,7 @@ import { normalizeDateKey } from "@/lib/appointmentTime";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { clinicDayBoundsMinutes } from "@/lib/clinicSchedule";
 import { honourAskedHour, pickOfferedTimes, readTimePreference, type TimePreference } from "./slotPreference";
+import { dayOfferText, deniedDay } from "./dayDenial";
 import { waitForQuiet } from "./settle";
 import { clinicNow } from "@/lib/publicBooking";
 import { sendClinicPush } from "@/lib/push";
@@ -1884,6 +1885,47 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       if (ai.kind === "answer" && ai.notNow) {
         void markConversationDeclined(clinicId, chatId).catch(() => {});
         if (!args.dryRun && phone) void snoozeBotLead(clinicId, phone).catch(() => {});
+      }
+      /*
+       * "Tomorrow is full" when it is not (lib/bot/dayDenial). Asnany 19/12: the bot was handed
+       * Sunday 6 PM and 7 PM and still told the patient Sunday had nothing. Both brains end up
+       * here, so the calendar is asked once more for the day the reply calls full; if it has
+       * free times, those are sent instead of the denial.
+       */
+      if (
+        ai.kind === "answer" && ai.text &&
+        !ai.bookSlot && !ai.openBooking && !ai.medicineId && !ai.appointmentChange && !ai.reschedule &&
+        sales && profile?.schedule.isConfigured && (ctx.canOfferBooking || ctx.canRegister)
+      ) {
+        const todayKey = clinicNow().dateKey;
+        const day = deniedDay(ai.text, todayKey);
+        if (day) {
+          try {
+            const sameDay = slotOffer.filter((s) => s.key.split("|")[0] === day);
+            const doctor = sameDay.find((s) => s.key.split("|")[2])?.key.split("|")[2] ?? conversation.pendingDoctor ?? "";
+            const free = await computeAvailableSlots({ clinicId, dateKey: day, doctorName: doctor || null, branchId, profile, ignoreAppointmentId: rescheduleId || null });
+            const times = pickOfferedTimes(free.map((t) => parseApptTimeToMinutes(t)), 2, null).map((m) => minutesToTimeKey(m));
+            if (times.length) {
+              const latin = (ai.text.match(/[A-Za-z]/g) || []).length;
+              const arabic = (ai.text.match(/[؀-ۿ]/g) || []).length;
+              const denied = ai.text;
+              ai.text = dayOfferText({ dayKey: day, todayKey, times, english: latin > arabic });
+              for (const time of times) {
+                const key = `${day}|${time}|${doctor}`;
+                if (!slotOffer.some((s) => s.key === key)) {
+                  slotOffer = [...slotOffer, { key, label: `${arabicDayLabel(day)} الساعة ${arabicTimeLabel(time)}${doctor && !settings.hideDoctorNames ? ` مع ${doctor}` : ""}` }];
+                }
+              }
+              if (!args.dryRun) {
+                void adminClinicCollection(clinicId, "ai_debug")
+                  .add({ kind: "day_denial_fixed", brain: brainReply.brainUsed, day, times, denied: denied.slice(0, 300), createdAt: FieldValue.serverTimestamp() })
+                  .catch(() => {});
+              }
+            }
+          } catch {
+            // No calendar read, no change: the model's own reply goes out as before.
+          }
+        }
       }
       if (ai.kind === "answer" && ai.text) {
         const said = ai.text;
