@@ -247,7 +247,7 @@ service cloud.firestore {
         // edit a colleague's words, or erase an entry hidden for the record.
         && sub != 'patient_notebook'
         // The Bot rules page (rules, versions, the learner's cards, learned words, the learner's lock):
-        // written only by /api/whatsapp/rules/* and /api/automation/bot-learn. A client write here
+        // written only by the /api/whatsapp/rules routes and /api/automation/bot-learn. A client write here
         // would change what the bot tells every patient with no version kept, or approve a card the
         // owner never saw.
         && sub != 'bot_rules' && sub != 'bot_rules_versions' && sub != 'bot_suggestions'
