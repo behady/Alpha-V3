@@ -12,7 +12,7 @@
  * Run: npm run test:pro-prompt
  */
 import assert from "node:assert/strict";
-import { PHONE_HIDDEN_LINE } from "../src/lib/bot/botPrompt";
+import { CANCEL_RULE, fixedPromptLayers, HANDOFF_BLOCK, IDENTITY_RULE, MEDICAL_RED_LINE, PHONE_HIDDEN_LINE, PRIORITY_BLOCK, STYLE_BLOCK } from "../src/lib/bot/botPrompt";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -27,33 +27,6 @@ function test(name: string, fn: () => void) {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-const botPromptSource = readFileSync(join(here, "../src/lib/bot/botPrompt.ts"), "utf8");
-const sourceLines = botPromptSource.split(/\r?\n/);
-
-/** A JS string literal on one source line, unescaped. */
-function literal(line: string): string {
-  return JSON.parse(line.trim().replace(/,$/, "")) as string;
-}
-
-/** The string literal on the source line that starts with `prefix` (as written in the source), unescaped. */
-function sourceLine(prefix: string): string {
-  const line = sourceLines.find((l) => l.trim().startsWith(`"${prefix}`));
-  assert.ok(line, `botPrompt.ts has a line starting ${prefix}`);
-  return literal(line!);
-}
-
-/** Every literal of `const NAME = [ ... ];` in botPrompt.ts. */
-function sourceArray(name: string): string[] {
-  const start = sourceLines.findIndex((l) => l.startsWith(`const ${name} = [`));
-  assert.ok(start >= 0, `botPrompt.ts has ${name}`);
-  const out: string[] = [];
-  for (let i = start + 1; !sourceLines[i].startsWith("];"); i++) out.push(literal(sourceLines[i]));
-  return out;
-}
-
-const PERSONA_1 = sourceLine("- انت بتشتغل في الاستقبال");
-const PERSONA_2 = sourceLine("- بس لو المريض سأل سؤال مباشر");
-const SALES_VOICE = sourceArray("SALES_VOICE");
 
 const VARIANTS = [
   { clinical: false, canBook: true },
@@ -94,24 +67,41 @@ function lineWith(text: string, needle: string): string {
   return line!;
 }
 
+/** The text between <tag> and </tag>. */
+function section(text: string, tag: string): string {
+  // The tag on a line of its own: <priority> names <hard_rules> in its text.
+  const s = `\n${text}`.indexOf(`\n<${tag}>\n`);
+  const e = text.indexOf(`\n</${tag}>`);
+  assert.ok(s >= 0 && e > s, `section ${tag}`);
+  return text.slice(s, e);
+}
+
 /* ------------------------------------------------------------------------------------------- */
-/* Rulebook                                                                                     */
+/* Rulebook (the owner's rewrite of 19/12/2026)                                                 */
 /* ------------------------------------------------------------------------------------------- */
 
-test("rulebook carries both persona lines from botPrompt.ts verbatim, in every variant", () => {
-  assert.ok(PERSONA_1.length > 100 && PERSONA_2.length > 100);
+test("sections come in the owner's order, in every variant", () => {
   for (const v of VARIANTS) {
     const r = proRulebook(v);
-    assert.ok(r.includes(PERSONA_1), `persona line 1 in ${JSON.stringify(v)}`);
-    assert.ok(r.includes(PERSONA_2), `persona line 2 in ${JSON.stringify(v)}`);
+    const order = ["<priority>", "<hard_rules>", "<tools>", "<booking>", "<sales_and_info>", ...(v.clinical ? ["<dentist_mode>"] : []), "<handoffs>", "<style>"];
+    let last = -1;
+    for (const tag of order) {
+      const i = `\n${r}`.indexOf(`\n${tag}\n`);
+      assert.ok(i > last, `${tag} after the previous section in ${JSON.stringify(v)}`);
+      last = i;
+    }
+    assert.equal(r.includes("<dentist_mode>"), v.clinical);
   }
 });
 
-test("rulebook carries every SALES_VOICE line from botPrompt.ts verbatim", () => {
-  assert.equal(SALES_VOICE.length, 11);
+test("Pro and the standard brain share the same priority, identity, cancel, hand-off and style lines", () => {
+  const std = fixedPromptLayers("sales", false, true).join("\n");
   for (const v of VARIANTS) {
-    const lines = proRulebook(v).split("\n");
-    for (const l of SALES_VOICE) assert.ok(lines.includes(l), l);
+    const r = proRulebook(v);
+    for (const shared of [PRIORITY_BLOCK, IDENTITY_RULE, MEDICAL_RED_LINE, CANCEL_RULE, ...HANDOFF_BLOCK, ...STYLE_BLOCK]) {
+      assert.ok(r.includes(shared), `Pro has: ${shared.slice(0, 50)}`);
+      assert.ok(std.includes(shared), `standard has: ${shared.slice(0, 50)}`);
+    }
   }
 });
 
@@ -126,130 +116,96 @@ test("same args give a byte-identical rulebook with no clinic data in it", () =>
   assert.notEqual(proRulebook(VARIANTS[0]), proRulebook(VARIANTS[2]));
 });
 
-test("precedence: red lines always win, clinic instructions beat the default style and sales steps", () => {
-  const first = proRulebook(VARIANTS[0]).split("\n")[0];
-  assert.ok(first.includes("الثوابت بتكسب دايماً"));
-  assert.ok(first.includes("تعليمات صاحب العيادة") && first.includes("بتكسب على الأسلوب وخطوات البيع"));
+test("priority: hard rules beat everything below; then the owner's rules win", () => {
+  const lines = proRulebook(VARIANTS[0]).split("\n");
+  assert.equal(lines[0], "<priority>");
+  assert.ok(lines[1].includes("مفيش أي حاجة تحت (تعليمات العيادة، إجابات الفريق، الذاكرة) تلغي قسم <hard_rules>"));
+  assert.ok(lines[1].includes("قواعد صاحب العيادة تحت بتكسب على الأسلوب وخطوات البيع"));
+  assert.ok(lines[1].includes("وفي أي تعارض تاني، قواعد صاحب العيادة بتكسب"));
 });
 
-test("rulebook holds the tool rules, the tool budget and the already-booked rule", () => {
-  const r = proRulebook({ clinical: false, canBook: true });
-  for (const needle of ["find_slots", "get_price", "get_patient_file", "book_slot", "slotId", "extraAppointment", "reply", "medicineId", "handoff_medical"]) {
-    assert.ok(r.includes(needle), needle);
+test("hard rules: language first, truth, medical red line, honest identity, times, existing booking, one reply", () => {
+  for (const v of VARIANTS) {
+    const hard = section(proRulebook(v), "hard_rules");
+    const lines = hard.split("\n");
+    assert.ok(lines[1].includes("اللغة: حددها من آخر رسالة للمريض فقط"), "language first");
+    assert.ok(hard.includes("السعر من get_price أو القايمة بالرقم زي ما هو من غير تقريب ولا حساب ولا ضرب في عدد"));
+    assert.ok(hard.includes(MEDICAL_RED_LINE));
+    assert.ok(hard.includes(IDENTITY_RULE));
+    assert.ok(hard.includes("ميعاد قائم: لو في ميعاد جاي في \"المواعيد الجاية\" (حتى لو محجوز بالتليفون)"));
+    assert.ok(hard.includes("3 نداءات أدوات بالكتير قبل reply"), "tool budget");
+    assert.ok(hard.includes("متسيبش reply فاضي أبداً"));
   }
-  assert.ok(r.includes("\"تقويم\""), "tells the model to search prices by a short term");
-  assert.ok(r.includes("3 نداءات أدوات بالكتير"), "tool budget");
+});
+
+test("identity: never volunteers being AI, but answers a direct question truthfully", () => {
+  assert.ok(IDENTITY_RULE.includes("متقولش إنك بوت أو AI من نفسك"));
+  assert.ok(IDENTITY_RULE.includes("قول الحقيقة في جملة: إنك المساعد الآلي لاستقبال العيادة"));
+  assert.ok(!IDENTITY_RULE.includes("اصرفها"), "no dodge");
+});
+
+test("tools: short price terms, the file by id, one retry on an error, reply fields", () => {
+  const r = proRulebook({ clinical: false, canBook: true });
+  const tools = section(r, "tools");
+  for (const needle of ["find_slots", "get_price", "get_patient_file", "slotId", "extraAppointment", "medicineId", "sendMedia"]) {
+    assert.ok(tools.includes(needle), needle);
+  }
+  assert.ok(tools.includes("(\"تقويم\"، \"زرع\"، \"تنضيف\")"), "search prices by a short term");
+  assert.ok(tools.includes("جرّب مرة تانية بس من غير تخمين"), "one retry");
   assert.ok(!r.includes("أقرب مواعيد متاحة"), "the old pre-picked slot list is gone");
   assert.ok(!r.includes("slotKey"), "Pro books by slotId, not the old slotKey");
 });
 
-test("already-booked covers ANY upcoming appointment on the number, phone bookings included", () => {
+test("booking: upcoming first, reschedule without a search, cancel in two steps, a pick books", () => {
   const r = proRulebook({ clinical: false, canBook: true });
-  assert.ok(r.includes("لو في أي ميعاد جاي على الرقم ده"));
-  assert.ok(r.includes("حتى لو الاستقبال حجزه بالتليفون"));
-  assert.ok(r.includes("ومش واضح الميعاد بتاع مين، اسأله"), "ask whose it is on a shared number");
-  assert.ok(!r.includes("لو اللي بيكتب عنده ميعاد جاي"), "no writer-only wording left");
+  const booking = section(r, "booking");
+  assert.ok(booking.includes("ميعاد جاي على الرقم: اذكره في أول رد"));
+  assert.ok(booking.includes("ومش واضح لمين، اسأله"), "ask whose it is on a shared number");
+  assert.ok(booking.includes("ميعاد واحد جاي ← reschedule مباشرة (ممنوع find_slots و book_slot)"));
+  assert.ok(booking.includes(CANCEL_RULE));
+  assert.ok(CANCEL_RULE.includes("الميعاد لسه محجوز لحد ما يأكد"), "the owner's wording at step one");
+  assert.ok(CANCEL_RULE.indexOf("لسه محجوز") < CANCEL_RULE.indexOf("لو أصرّ"), "said before the second step");
+  const pick = lineWith(booking, "اختيار ميعاد جديد");
+  assert.ok(pick.includes(PREVIOUS_SLOTS_HEADING) && pick.includes("مش open_booking"));
+  assert.ok(pick.includes("لو اختار وقت غيرهم ← find_slots"));
+  assert.ok(booking.includes("مريض جديد/غير معروف: open_booking و book_slot شغالين"));
+  assert.ok(booking.includes("اسأله الحجز لمين، ثم handoff_other"));
 });
 
-test("rulebook points a pick of an earlier offer at the previous-slots block", () => {
-  const r = proRulebook({ clinical: false, canBook: true });
-  assert.ok(r.split(PREVIOUS_SLOTS_HEADING).length - 1 >= 2, "red line + short-reply rule name the block");
-  assert.ok(r.includes("لو اللي اختاره مش واحد منهم، دوّر بـ find_slots"));
-});
-
-test("reschedule stays system-driven: action reschedule, ask which in text, never a new search or booking", () => {
-  for (const v of VARIANTS) {
-    const r = proRulebook(v);
-    const line = lineWith(r, "action reschedule — مش حجز جديد");
-    assert.ok(line.includes("لو عنده ميعاد واحد جاي، اختار action reschedule"));
-    assert.ok(line.includes("لو عنده أكتر من ميعاد، اسأله أنهي واحد في رد عادي"));
-    assert.ok(line.includes("في تغيير الميعاد ممنوع find_slots و book_slot خالص"));
-    assert.ok(!r.includes("إلا لو طلب منك"));
-  }
-  // The short-reply pick (and the earlier-offers block it names) is for new bookings only.
-  const pick = lineWith(proRulebook({ clinical: false, canBook: true }), "رد قصير بعد ما عرضت مواعيد");
-  assert.ok(pick.startsWith("- حجز جديد (مش تغيير ميعاد)"), pick);
-  assert.ok(pick.includes(PREVIOUS_SLOTS_HEADING));
-});
-
-test("unknown writer on a shared number: ask whose booking it is", () => {
-  const r = proRulebook({ clinical: false, canBook: true });
-  assert.ok(lineWith(r, "الحجز بيتسجّل باسم اللي بيكتب").includes("اسأله الحجز ده لمين"));
-});
-
-test("booking off: no book_slot instructions, previous slots or extraAppointment", () => {
+test("booking off: no book_slot instructions, previous slots, extraAppointment or book_for_other", () => {
   for (const clinical of [false, true]) {
     const r = proRulebook({ clinical, canBook: false });
     assert.ok(r.includes("الحجز مش متاح للرقم ده دلوقتي"));
-    assert.ok(!r.includes("action book_slot و slotId"));
-    assert.ok(!r.includes("extraAppointment"), "no extraAppointment when booking is off");
+    assert.ok(!r.includes("اختيار ميعاد جديد"));
+    assert.ok(!r.includes("extraAppointment"));
     assert.ok(!r.includes(PREVIOUS_SLOTS_HEADING));
+    assert.ok(!r.includes("book_for_other"));
+    assert.ok(r.includes(CANCEL_RULE), "cancel still asks first");
   }
-  assert.ok(proRulebook({ clinical: false, canBook: true }).includes("action book_slot و slotId"));
 });
 
-test("clinical on: dentist script; clinical off: every medical question is handed off", () => {
+test("dentist mode: script under the hard rules, red flags listed, the medical red line never outranked", () => {
   const c = proRulebook({ clinical: true, canBook: true });
-  assert.ok(c.includes("وضع الدكتور شغال"));
-  assert.ok(c.includes("نزيف مش بيقف"), "red flags listed");
-  const n = proRulebook({ clinical: false, canBook: true });
-  assert.ok(!n.includes("وضع الدكتور شغال"));
-  assert.ok(n.includes("أي سؤال طبي (ألم، ورم، دواء، تشخيص، هل ده طبيعي): اختار handoff_medical."));
+  const dentist = section(c, "dentist_mode");
+  assert.ok(dentist.includes("وضع الدكتور شغال"));
+  assert.ok(dentist.includes("نزيف مش بيقف"), "red flags listed");
+  assert.ok(dentist.includes("إلا الخطوط الحمرا الطبية وعلامات الخطر"));
+  assert.ok(c.indexOf(MEDICAL_RED_LINE) < c.indexOf("<dentist_mode>"));
+  assert.ok(!proRulebook({ clinical: false, canBook: true }).includes("وضع الدكتور شغال"));
 });
 
-test("restored old rules: difference questions, stranger booking, one concrete step", () => {
+test("offered times are said as their label, and no example time lacks its minutes", () => {
   const r = proRulebook({ clinical: false, canBook: true });
-  assert.ok(r.includes(sourceLine("- \\\"إيه الفرق بين ...؟\\\"")), "difference line verbatim");
-  assert.ok(r.includes("handoff_other بس لو السؤال كله معندكش عنه أي معلومة"));
-  assert.ok(r.includes("لو المريض غريب (مش معروف)، open_booking"));
-  assert.ok(r.includes("اعرض خطوة واحدة محددة"));
-  assert.ok(r.includes("أو في الملف اللي رجّعته get_patient_file"), "drug names from the returned file");
-  assert.ok(r.includes("قريب مريض (لو مش على الرقم ده)"));
+  assert.ok(lineWith(r, "اعرض أي ميعاد بالـ label بتاعه بالظبط").includes("الساعة بالدقايق"));
+  for (const v of VARIANTS) assert.ok(!/الساعة \d+(?![\d:/])/.test(proRulebook(v)), `no bare-hour example in ${JSON.stringify(v)}`);
 });
 
-test("child/pregnant/nursing/chronic medicine ban in every variant, above the dentist script", () => {
-  const ban = sourceLine("- ممنوع تدي دوا أو جرعة لطفل");
-  for (const v of VARIANTS) {
-    const r = proRulebook(v);
-    assert.ok(r.includes(ban), `ban in ${JSON.stringify(v)}`);
-    assert.ok(r.indexOf(ban) < r.indexOf("أدواتك"), "it sits in الثوابت");
-  }
-  const c = proRulebook({ clinical: true, canBook: true });
-  assert.ok(c.indexOf(ban) < c.indexOf("وضع الدكتور شغال"), "the dentist script cannot outrank it");
-  const redFlags = lineWith(c, "علامات الخطر → handoff_medical");
-  assert.ok(redFlags.includes("وغير اللي في ممنوعات الأدوية"), "متحوّلوش never covers the medicine ban");
-  assert.ok(redFlags.indexOf("ممنوعات الأدوية") < redFlags.indexOf("متحوّلوش"));
-});
-
-test("price red line: no estimating, rounding or calculating", () => {
-  for (const v of VARIANTS) assert.ok(proRulebook(v).includes("بالرقم زي ما هو — ممنوع تقدّر أو تقرّب أو تحسب"));
-});
-
-test("complaint step offers another dentist only when booking is on", () => {
-  assert.ok(proRulebook({ clinical: false, canBook: true }).includes("هحجزلك مع دكتور تاني"));
-  for (const clinical of [false, true]) {
-    const r = proRulebook({ clinical, canBook: false });
-    assert.ok(!r.includes("هحجزلك مع دكتور تاني"));
-    assert.ok(r.includes("اعرض خطوة واحدة محددة (\"هبلغ الاستقبال دلوقتي\")"));
-  }
-});
-
-// 2,500 until 2/12/2026; the three lines for a patient bringing someone along took it to 2,588.
-test("rulebook stays under 2,600 words", () => {
+// The owner's rewrite is shorter than the old one (2,600-word cap before 19/12/2026).
+test("rulebook stays under 2,000 words", () => {
   for (const v of VARIANTS) {
     const words = proRulebook(v).split(/\s+/).filter(Boolean).length;
-    assert.ok(words < 2600, `${words} words in ${JSON.stringify(v)}`);
+    assert.ok(words < 2000, `${words} words in ${JSON.stringify(v)}`);
   }
-});
-
-test("offered times are said as their label: the example is day + date + H:MM, and the rule says so", () => {
-  const r = proRulebook({ clinical: false, canBook: true });
-  assert.ok(r.includes("عندي الخميس 5/11 الساعة 5:00 م أو السبت 7/11 الساعة 7:00 م"), "label-form example");
-  assert.ok(!r.includes("عندي بكره الساعة 5 أو بعد بكره 7"), "the bare-hour example is gone");
-  assert.ok(lineWith(r, "أي ميعاد بتعرضه قوله زي الـ label بالظبط").includes("الساعة بالدقايق"));
-  // No example time in any variant lacks its minutes, so the clock check never fights the prompt.
-  for (const v of VARIANTS) assert.ok(!/الساعة \d+(?![\d:/])/.test(proRulebook(v)), `no bare-hour example in ${JSON.stringify(v)}`);
-  for (const clinical of [false, true]) assert.ok(!proRulebook({ clinical, canBook: false }).includes("قوله زي الـ label"));
 });
 
 /* ------------------------------------------------------------------------------------------- */
@@ -473,19 +429,17 @@ test("hidden number: the rulebook asks for the number only while booking is clos
 test("bringing someone along: a plain question, their appointment is book_for_other, a refused transfer is done here", () => {
   for (const clinical of [false, true]) {
     const r = proRulebook({ clinical, canBook: true });
-    assert.ok(r.includes("\"ينفع أجيب حد معايا؟\" سؤال عادي مش تحويل"));
-    assert.ok(r.includes("book_for_other بجملة ترحيب بس (ومعاه slotId لو اختار له ميعاد)"));
-    // The old rule sent every second-person booking to the desk.
-    assert.ok(!r.includes("وحجز لحد تاني (من العيلة أو غيرها): handoff_other برضه"));
+    assert.ok(r.includes("\"ينفع أجيب حد معايا؟\" سؤال عادي"));
+    assert.ok(r.includes("book_for_other بجملة ترحيب (+ slotId لو اختار)"));
     // Somebody already on file under this number is still the desk's: a new name would be a second file.
-    assert.ok(r.includes("لو الشخص من \"الناس على الرقم ده\" تحت: handoff_other"));
+    assert.ok(r.includes("لو الشخص موجود في \"الناس على الرقم ده\" ← handoff_other"));
     // With booking closed the action is never taught.
     assert.ok(!proRulebook({ clinical, canBook: false }).includes("book_for_other"));
   }
-  for (const v of VARIANTS) assert.ok(proRulebook(v).includes("اعملها في نفس الرد من غير تحويل"));
+  for (const v of VARIANTS) assert.ok(proRulebook(v).includes("نفذه في نفس الرد من غير تحويل"));
 });
 
-test("exact prices swap only the first price rule; off, the rulebook is unchanged", () => {
+test("exact prices swap only the price line; off, the rulebook is unchanged", () => {
   for (const v of VARIANTS) {
     const off = proRulebook(v);
     const on = proRulebook({ ...v, exactPrices: true });
