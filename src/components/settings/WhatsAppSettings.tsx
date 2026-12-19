@@ -1598,7 +1598,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       {interviewButton}
       <p className="text-xs text-ink-body leading-relaxed">{txt.factsHint}</p>
       {rulesLive && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+        <p className="text-xs font-bold text-warn bg-warn-tint border border-warn/25 rounded-xl px-3 py-2.5 leading-relaxed">
           {language === "ar" ? "العروض وتاريخ نهايتها بقت في خطوة «قواعد البوت» بس — عدّلها من هناك." : "Offers and their end dates now live only in the \"Bot rules\" step — edit them there."}
         </p>
       )}
