@@ -37,7 +37,19 @@ export function readSummary(v: unknown): Summary {
 /** A ledger row as read, with the time it was written in ms (0 when not yet stamped). */
 export type MoneyRow = Record<string, unknown> & { id: string; atMs: number };
 
-export type Move = { key: string; kind: "pay" | "exp" | "inc"; title: string; sub: string; amount: number; atMs: number; patientId: string; date: string; method: string };
+export type Move = {
+  key: string;
+  kind: "pay" | "exp" | "inc";
+  title: string;
+  sub: string;
+  amount: number;
+  atMs: number;
+  patientId: string;
+  date: string;
+  method: string;
+  /** A payment that is one ledger row: what "Fix this payment" needs. A receipt over several treatments has none. */
+  fix?: { id: string; amount: number; method: string; date: string; who: string };
+};
 
 const clockOf = (ms: number, lang: Lang) => {
   if (!ms) return "";
@@ -70,6 +82,7 @@ export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
       if (was) {
         was.amount = money(was.amount + value);
         was.atMs = Math.max(was.atMs, r.atMs);
+        delete was.fix;
         continue;
       }
       const m: Move = {
@@ -82,6 +95,7 @@ export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
         patientId: str(r.patientId),
         date: str(r.date),
         method: method || "Cash",
+        fix: { id: r.id, amount: value, method: method || "Cash", date: str(r.date), who: str(r.patientName) },
       };
       if (gid) groups.set(gid, m);
       out.push(m);

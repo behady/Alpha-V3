@@ -1,6 +1,7 @@
 /**
  * The desk patient file's Finance, Insurance and Notes tabs (owner, 2026-12-18), read-only views of
- * logic/desk/patientTabs. Money is taken on the Payment tab; this only shows it.
+ * logic/desk/patientTabs. Money is taken on the Payment tab; a payment is tapped here to fix or
+ * delete it (PaymentFix, for staff who may).
  */
 import { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -24,6 +25,40 @@ import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
 import { Card, Chip, Label } from "./BookingSheet";
+import { usePayFixRights } from "./PaymentFix";
+import type { PayFix } from "~/logic/desk/payEdit";
+import type { FinPay } from "~/logic/desk/patientTabs";
+
+/** One payment line; tappable to fix it when this person may (the insurer's own money is not the desk's). */
+function PayLine({ p, today, onFix }: { p: FinPay; today: string; onFix: ((p: FinPay) => void) | null }) {
+  const { lang } = useSession();
+  const a = lang === "ar";
+  const tappable = onFix && !p.insurer;
+  const inner = (
+    <>
+      <Txt size={13} color="#475569" style={{ width: 80 }}>
+        {shortDate(p.date, today, lang)}
+      </Txt>
+      <Txt size={13} style={{ flex: 1 }}>
+        {methodName(p.method, lang)}
+      </Txt>
+      <Txt m size={13} weight="600">
+        {money(p.amount, lang)}
+      </Txt>
+      {tappable ? (
+        <Txt size={12} weight="600" color="#2563EB">
+          {a ? "تعديل" : "Fix"}
+        </Txt>
+      ) : null}
+    </>
+  );
+  if (!tappable) return <View style={{ flexDirection: "row", gap: 8 }}>{inner}</View>;
+  return (
+    <Press onPress={() => onFix(p)} accessibilityLabel={a ? `عدّل دفعة ${money(p.amount, lang)}` : `Fix the ${money(p.amount, lang)} payment`} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40 }}>
+      {inner}
+    </Press>
+  );
+}
 
 function Loading() {
   return (
@@ -43,8 +78,10 @@ function Empty({ text }: { text: string }) {
   );
 }
 
-export function FinanceTab({ visit, today, onPay, canPay }: { visit: Visit; today: string; onPay: () => void; canPay: boolean }) {
+export function FinanceTab({ visit, today, onPay, canPay, who = "", onFixPay }: { visit: Visit; today: string; onPay: () => void; canPay: boolean; who?: string; onFixPay?: (p: PayFix) => void }) {
   const { lang } = useSession();
+  const rights = usePayFixRights();
+  const onFix = onFixPay && (rights.edit || rights.del) ? (p: FinPay) => onFixPay({ id: p.id, amount: p.amount, method: p.method, date: p.date, who }) : null;
   const a = lang === "ar";
   const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<FinFilter>("all");
@@ -127,19 +164,7 @@ export function FinanceTab({ visit, today, onPay, canPay }: { visit: Visit; toda
                     {a ? "مفيش مدفوعات على العلاج ده لسه" : "No payments on this treatment yet"}
                   </Txt>
                 ) : (
-                  l.pays.map((p) => (
-                    <View key={p.id} style={{ flexDirection: "row", gap: 8 }}>
-                      <Txt size={13} color="#475569" style={{ width: 80 }}>
-                        {shortDate(p.date, today, lang)}
-                      </Txt>
-                      <Txt size={13} style={{ flex: 1 }}>
-                        {methodName(p.method, lang)}
-                      </Txt>
-                      <Txt m size={13} weight="600">
-                        {money(p.amount, lang)}
-                      </Txt>
-                    </View>
-                  ))
+                  l.pays.map((p) => <PayLine key={p.id} p={p} today={today} onFix={onFix} />)
                 )}
               </View>
             ) : null}
@@ -151,17 +176,7 @@ export function FinanceTab({ visit, today, onPay, canPay }: { visit: Visit; toda
         <Card gap={6}>
           <Label>{a ? "مدفوع تحت الحساب" : "Paid on account"}</Label>
           {fin.loose.map((p) => (
-            <View key={p.id} style={{ flexDirection: "row", gap: 8 }}>
-              <Txt size={13} color="#475569" style={{ width: 80 }}>
-                {shortDate(p.date, today, lang)}
-              </Txt>
-              <Txt size={13} style={{ flex: 1 }}>
-                {methodName(p.method, lang)}
-              </Txt>
-              <Txt m size={13} weight="600">
-                {money(p.amount, lang)}
-              </Txt>
-            </View>
+            <PayLine key={p.id} p={p} today={today} onFix={onFix} />
           ))}
         </Card>
       ) : null}
