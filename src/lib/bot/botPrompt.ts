@@ -320,6 +320,15 @@ export const HIDE_DOCTOR_NAMES_RULE =
 const USUAL_DENTIST_RULE_PREFIX = "- لو المريض بيتعالج عادةً عند دكتور معيّن";
 const NAMED_DENTIST_RULE_PREFIX = "- أي سؤال عن طبيب معيّن بالاسم";
 
+/**
+ * A clinic with one address and no branch list. Asked "في فرع في سوهاج؟" / "مصر الجديدة؟" /
+ * "مفيش فروع تانية؟", both brains answered "the only address I have is…, I'll pass your question
+ * on" and handed the chat over — five times at Asnany on 18/12/2026, every one unanswered by the
+ * desk. A clinic with more branches lists them in its settings (BRANCHES_RULE above).
+ */
+export const ONE_BRANCH_RULE =
+  "- العيادة ليها مكان واحد بس (العنوان اللي فوق) ومفيش فروع تانية. لو حد سأل عن فرع في مكان تاني أو قال إن المكان بعيد: قوله بلطف وبوضوح إن العيادة في المكان ده بس (بالعنوان زي ما هو مكتوب — متضيفش اسم مدينة أو محافظة مش مكتوب فيه)، وابعتله اللوكيشن لو مبعتهوش، ومتحوّلش للاستقبال عشان سؤال عن فرع.";
+
 /** A clinic with two or more branches: offer them instead of handing a "too far" patient over. */
 export const BRANCHES_RULE =
   "- لو المريض قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
@@ -469,7 +478,11 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
     ...(today ? [`النهارده ${arabicDayLabel(today)}، وبكره ${arabicDayLabel(shiftDateKey(today, 1))}.`] : []),
     addressText?.trim() ? `العنوان: ${addressText.trim()}` : "",
     // Spread, not "": without branches the returned array is element-for-element what it was.
-    ...(input.branchesText?.trim() ? [`الفروع:\n${input.branchesText.trim()}\n${BRANCHES_RULE}`] : []),
+    ...(input.branchesText?.trim()
+      ? [`الفروع:\n${input.branchesText.trim()}\n${BRANCHES_RULE}`]
+      : addressText?.trim()
+        ? [ONE_BRANCH_RULE]
+        : []),
     clinicPhone?.trim() ? `تليفون العيادة: ${clinicPhone.trim()}` : "",
     // "No prices on WhatsApp": the service names only (so "do you do implants?" is answered, not
     // handed off), never the prices, and never the "unavailable, hand off" fallback, which would

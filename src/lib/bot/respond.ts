@@ -69,7 +69,7 @@ import { STAFF_QUESTION_HOLD_MS, deskHearsHeldMessage, staffQuestionAt, staffQue
 import { adSubjectText, adSystemLine, readStoredAd, type AdReferral } from "./adReferral";
 import { checkupFees, checkupIsInAdOffer, isPlainCheckup, namesCheckup, plainCheckupPrices, stripCheckupFee } from "./offerCheckup";
 import { attributionFromClicks, clickFromReferral, mergeClicks, type AdClick } from "@/lib/metaConversions";
-import { clinicalReplyText,
+import { ASK_PHONE_REPLY, clinicalReplyText,
   urgentCallLine, decideBotReply, type BotContext, type BotState } from "./engine";
 import { needsHuman } from "./clinicalTriage";
 import { asksPrice, isDecline, mentionsRelative, quickIntent } from "./quickAnswers";
@@ -902,7 +902,10 @@ export async function respondToPatientMessage(args: {
   ctx.clinicalMode = settings.clinicalDentist ? "dentist" : "handoff";
   if (conversation.state === "booking_doctor") ctx.optionCount = conversation.pendingDoctors?.length ?? 0;
   if (conversation.state === "booking_day") ctx.optionCount = conversation.pendingDays?.length ?? 0;
-  if (conversation.state === "booking_time") ctx.optionCount = conversation.pendingTimes?.length ?? 0;
+  if (conversation.state === "booking_time") {
+    ctx.optionCount = conversation.pendingTimes?.length ?? 0;
+    ctx.optionTimes = conversation.pendingTimes;
+  }
 
   /*
    * Does a person hold this thread? Staff took it over, or wrote inside the claim minutes
@@ -1743,7 +1746,16 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         const offered = (conversation.pendingSlots || [])
           .map((key) => slotOffer.find((s) => s.key === key))
           .filter((s): s is { key: string; label: string } => Boolean(s));
-        if (offered.length >= 2) {
+        /*
+         * Unless the model already kept both times on the table in its own words. "هشوف وارجع
+         * لحضرتك" … "اوك" was answered "take your time, Saturday 3 and 6 are still free" — and
+         * this line replaced it with "which one, 3 or 6?", pushing a patient who had just said
+         * they would think about it (Asnany, 18/12/2026).
+         */
+        const clockOf = (label: string) => label.match(/\d{1,2}:\d{2}/)?.[0] || "";
+        const modelKeptBoth =
+          !ai.bookSlot && !ai.openBooking && offered.slice(0, 2).every((s) => clockOf(s.label) && ai.text.includes(clockOf(s.label)));
+        if (offered.length >= 2 && !modelKeptBoth) {
           ai.bookSlot = undefined;
           ai.openBooking = false;
           ai.text = `تمام 👍 تحب ${offered[0].label} ولا ${offered[1].label}؟`;
@@ -1984,6 +1996,18 @@ ${askWho}` : askWho;
           nextState = "booking_name";
           reason = "ai_ask_name";
         }
+      } else if (ai.kind === "answer" && (ai.openBooking || ai.bookSlot) && ctx.phoneHidden) {
+        /*
+         * WhatsApp hid this person's number, so no booking can be written yet — and the model
+         * chose to open the lists anyway (the prompt tells it not to; it did, twice in a row).
+         * Its sentence promised "one second, I'm looking for the nearest time" and nothing came:
+         * a patient in pain at Alpha waited for times that were never sent (18/12/2026). The
+         * promise stays, and the one thing that unblocks it is asked for in the same message.
+         */
+        const intro = ai.text.trim();
+        aiExchange = { q: act.question, a: intro };
+        replyText = intro && !claimsBooked(intro) ? `${intro}\n\n${ASK_PHONE_REPLY}` : ASK_PHONE_REPLY;
+        reason = "ask_phone";
       } else if (ai.kind === "answer") {
         replyText = ai.text;
         // A person does not send three buttons under every sentence. In salesperson mode with

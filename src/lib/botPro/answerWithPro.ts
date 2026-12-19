@@ -457,6 +457,10 @@ async function runTurn(
         coaching || "",
         // The patient's own times may be said back: "7:30 مش متاح" is not an invented time.
         question,
+        // ...and so may the times already on the table in this sitting. Asnany 19/12/2026: the
+        // patient picked "4:00" from the list, asked "is it available?", and the reply that
+        // named 4:00 back to him was flagged as an invented time and handed to the desk — twice.
+        ...ctx.thread.slice(-8).map((l) => l.text),
       ]),
       drugsAllowed: [question, ...(args.dossier?.prescriptions || []).flatMap((p) => p.items), ...toolOutputs].join(" \n "),
       neverSay: ctx.layer?.neverSay ?? [],
@@ -476,6 +480,7 @@ async function runTurn(
   let dropBooking = false;
   // A search the model already made this turn, by tool and arguments: answered again from here.
   const asked = new Map<string, Record<string, unknown>>();
+  let nudgedReply = false;
 
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const t0 = Date.now();
@@ -487,6 +492,18 @@ async function runTurn(
     const fc = res.functionCall;
     if (!fc) {
       trace.raw = String(res.text || "").slice(0, 1000);
+      /*
+       * Sonnet 5.5 runs with tool_choice "auto" (it refuses a forced one), and about one turn in
+       * twenty it writes its answer as plain text instead of calling reply. That used to end the
+       * turn and hand it to the small backup model, whose answers are noticeably thinner. One
+       * reminder, inside the same budget: the next round is replyOnly where the model allows it.
+       */
+      if (!lastRound && !nudgedReply && String(res.text || "").trim()) {
+        nudgedReply = true;
+        contents.push(res.content ?? { role: "model", parts: [{ text: String(res.text) }] });
+        contents.push({ role: "user", parts: [{ text: "(ملاحظة من النظام: الرد ده موصلش للمريض. ابعته عن طريق أداة reply — نفس الكلام، ومتكتبش نص برا الأداة.)" }] });
+        continue;
+      }
       return { kind: "unavailable", reason: "no_reply_tool" };
     }
     trace.toolsCalled.push(fc.name);

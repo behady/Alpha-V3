@@ -218,6 +218,8 @@ export interface BotContext {
    * the conversation document; the engine only needs to know whether "4" is a choice or noise.
    */
   optionCount?: number;
+  /** The times list ("HH:MM", in list order) when the last list was times: "2- 4:00" is checked against it. */
+  optionTimes?: string[];
 }
 
 export interface BotDecision {
@@ -300,7 +302,7 @@ function hoursAndAddress(ctx: BotContext): string {
 
 const HANDOFF_REPLY = "تمام، حد من الاستقبال هيتواصل مع حضرتك في أقرب وقت 🙏";
 /** A lid sender who wants to book: the number first, because WhatsApp did not pass it on. */
-const ASK_PHONE_REPLY = "عشان نحجزلك ميعاد، ابعتلنا رقم موبايلك الأول 📱 (واتساب مش بيظهرلنا رقم حضرتك).";
+export const ASK_PHONE_REPLY = "عشان نحجزلك ميعاد، ابعتلنا رقم موبايلك الأول 📱 (واتساب مش بيظهرلنا رقم حضرتك).";
 
 /**
  * The reply to a message that needs a clinician.
@@ -342,6 +344,32 @@ export function numberChoice(text: string): number | null {
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
   if (!/^\d{1,2}$/.test(n)) return null;
   return parseInt(n, 10);
+}
+
+/**
+ * A numbered list line pasted or typed back: "2- 4:00", "1 - السبت 19/12", "3) 5:00 م".
+ *
+ * Asnany, 19/12/2026: shown the times list, a patient answered "2- 4:00" — option 2, written the
+ * way the list wrote it. numberChoice wants a bare digit, so the pick went to the model, which
+ * said "registered, one moment" and reopened the day list; the chat ended with a hand-off.
+ * Only a dash, a closing bracket or "." followed by a space marks the number as the option:
+ * "4:00" and "4.30" are times, and must stay with the time readers.
+ */
+export function listLineChoice(text: string, times?: string[]): number | null {
+  // The raw text, not normalizeReplyText: that strips "." and ")", the very marks read here.
+  const n = String(text || "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\*/g, "")
+    .trim();
+  const m = n.match(/^(\d{1,2})\s*(?:[-–—)]|\.(?=\s))\s*\S/);
+  if (!m) return null;
+  const pick = parseInt(m[1], 10);
+  // "2- 5:00" when option 2 is 4:00 says two different things: the model asks which one.
+  const clock = n.slice(m[0].length - 1).match(/(\d{1,2}):(\d{2})/);
+  const listed = times?.[pick - 1]?.match(/^(\d{1,2}):(\d{2})/);
+  if (clock && listed && (Number(clock[1]) % 12 !== Number(listed[1]) % 12 || clock[2] !== listed[2])) return null;
+  return pick;
 }
 
 /** The single word "1", "١", "1." and so on. Patients answer a numbered menu in every shape. */
@@ -809,7 +837,7 @@ export function decideBotReply(args: {
     if (namesADay && ctx.dayWord) {
       return { reply: "", action: { type: "list_times_date", dateKey: ctx.dayWord }, next: "booking_time", handoff: false, reason: "booking_times" };
     }
-    const n = numberChoice(text);
+    const n = numberChoice(text) ?? listLineChoice(text, state === "booking_time" ? ctx.optionTimes : undefined);
     if (n === 0) {
       if (state === "booking_time") {
         return { reply: "", action: { type: "list_days" }, next: "booking_day", handoff: false, reason: "booking_back" };
