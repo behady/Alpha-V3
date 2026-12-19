@@ -164,6 +164,13 @@ const sameScript = (q: string, reply: string) => !reply || isArabic(q) === isAra
 
 import { CONVERSATIONS, KNOWN_PATIENT, STRANGER, type Conv } from "./lib/battery-conversations";
 
+/** The 18/12/2026 chat: a hidden number in pain was told "one moment, opening the booking" and nothing came. */
+const HIDDEN_CONVERSATIONS: Conv[] = [
+  { id: "hidden-pain", clinical: true, patient: STRANGER, turns: [{ q: "ضرسي واجعني جدا ومش عارف انام، عايز اجي النهارده", expect: ["answer"], note: "asks for the mobile number in the same reply; no promise of times" }] },
+  { id: "hidden-book", clinical: false, patient: STRANGER, turns: [{ q: "عايز احجز كشف", expect: ["answer"], note: "asks for the mobile number" }, { q: "امتى في مواعيد؟", expect: ["answer"], note: "still asks for the number, no times" }] },
+  { id: "hidden-price", clinical: false, patient: STRANGER, turns: [{ q: "بكام التنضيف؟ وعايز احجز", expect: ["answer"], note: "price, then asks for the number" }] },
+];
+
 async function main() {
   loadEnv();
   const apiKey = process.env.GEMINI_API_KEY || "";
@@ -202,6 +209,8 @@ async function main() {
     ],
     canBook: true,
   };
+  // HIDDEN=1: WhatsApp hid the sender's number (a lid chat), so nothing can be booked until they type it.
+  if (process.env.HIDDEN) Object.assign(ctx, { canBook: false, phoneHidden: true, offeredSlots: [] });
 
   const fixedPlain = fixedPromptLayers("sales", false, true).filter(Boolean).join("\n");
   const fixedClinical = fixedPromptLayers("sales", true, true).filter(Boolean).join("\n");
@@ -214,7 +223,7 @@ async function main() {
 
   const only = (process.env.ONLY_CONV || "").split(",").filter(Boolean);
   const repeat = Number(process.env.REPEAT) || 1;
-  const all: Conv[] = [...CONVERSATIONS];
+  const all: Conv[] = process.env.HIDDEN ? HIDDEN_CONVERSATIONS : [...CONVERSATIONS];
   if (process.env.INCLUDE_SAVED) {
     // Saved from real chats. The expected action is what the engine did at the time unless a
     // reviewer wrote `expect` on the doc; a stranger to the clinic, since the thread's own
@@ -242,7 +251,7 @@ async function main() {
   const results: any[] = [];
 
   for (const conv of plan) {
-    const system = buildBotPrompt({ ...ctx, mode: "sales", clinical: conv.clinical, patient: conv.patient ?? KNOWN_PATIENT });
+    const system = buildBotPrompt({ ...ctx, mode: (process.env.MODE === "assisted" ? "assisted" : "sales"), clinical: conv.clinical, patient: conv.patient ?? KNOWN_PATIENT });
     // Each model walks its OWN conversation, replying to its own prior turns — the same way it
     // would live. A shared scripted history would hide exactly the drift being measured.
     const threads: Record<string, Turn[]> = Object.fromEntries(models.map((m) => [m, []]));

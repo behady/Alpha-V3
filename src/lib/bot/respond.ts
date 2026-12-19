@@ -78,7 +78,7 @@ import { STAFF_QUESTION_HOLD_MS, deskHearsHeldMessage, staffQuestionAt, staffQue
 import { adSubjectText, adSystemLine, readStoredAd, type AdReferral } from "./adReferral";
 import { checkupFees, checkupIsInAdOffer, isPlainCheckup, namesCheckup, plainCheckupPrices, stripCheckupFee } from "./offerCheckup";
 import { attributionFromClicks, clickFromReferral, mergeClicks, type AdClick } from "@/lib/metaConversions";
-import { ASK_PHONE_REPLY, clinicalReplyText,
+import { ASK_PHONE_REPLY, clinicalReplyText, hiddenNumberReply,
   urgentCallLine, decideBotReply, type BotContext, type BotState } from "./engine";
 import { needsHuman } from "./clinicalTriage";
 import { asksPrice, isDecline, mentionsRelative, quickIntent } from "./quickAnswers";
@@ -2072,11 +2072,11 @@ ${askWho}` : askWho;
          * chose to open the lists anyway (the prompt tells it not to; it did, twice in a row).
          * Its sentence promised "one second, I'm looking for the nearest time" and nothing came:
          * a patient in pain at Alpha waited for times that were never sent (18/12/2026). The
-         * promise stays, and the one thing that unblocks it is asked for in the same message.
+         * kind words stay, the promise of times goes, and the number is asked for in the same message.
          */
         const intro = ai.text.trim();
         aiExchange = { q: act.question, a: intro };
-        replyText = intro && !claimsBooked(intro) ? `${intro}\n\n${ASK_PHONE_REPLY}` : ASK_PHONE_REPLY;
+        replyText = intro && !claimsBooked(intro) ? hiddenNumberReply(intro) : ASK_PHONE_REPLY;
         reason = "ask_phone";
       } else if (ai.kind === "answer") {
         replyText = ai.text;

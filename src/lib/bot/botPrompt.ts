@@ -294,7 +294,7 @@ function hardRules(): string[] {
 const NO_BOOKING_LINE = "- الحجز مش متاح للرقم ده دلوقتي: متختارش open_booking، ولو المريض عايز يحجز اختار handoff_other.";
 /** The lid case: the number is the missing piece, and the patient is the one who has it. */
 export const PHONE_HIDDEN_LINE =
-  "- واتساب مش مظهرلنا رقم المريض ده، فالحجز مش هيتم غير لما يبعت رقم موبايله: لو عايز يحجز، اطلب منه يكتب رقم الموبايل الأول — متختارش open_booking ولا handoff_other عشان الحجز قبل ما يبعته. أول ما يبعته النظام هيكمل الحجز معاه.";
+  "- واتساب مش مظهرلنا رقم المريض ده، فمفيش حجز غير لما يبعت رقم موبايله. لو عايز يحجز أو ييجي (حتى لو عنده ألم): في نفس الرد اطلب منه يكتب رقم الموبايل عشان نحجزله. متقولش \"ثواني بدوّرلك\" أو \"بفتحلك الحجز\" ومتوعدش بمواعيد قبل ما يبعته، ومتختارش open_booking ولا book_slot ولا handoff_other عشان الحجز. أول ما يبعته النظام هيكمل الحجز معاه.";
 
 function bookingRules(sales: boolean, canBook: boolean | undefined, phoneHidden: boolean | undefined): string[] {
   const closed = sales && canBook === false;
@@ -303,7 +303,7 @@ function bookingRules(sales: boolean, canBook: boolean | undefined, phoneHidden:
     "- ميعاد جاي: اذكره في أول رد (اليوم، الساعة، الدكتور). لو عايز يغيّره أو يأجله أو يقدّمه ← reschedule (مش open_booking)، والنظام هيعرض له أيام بديلة لنفس الميعاد.",
     CANCEL_RULE,
     LATE_RULE,
-    ...(closed
+    ...(closed || (phoneHidden === true && canBook === false)
       ? [phoneHidden === true ? PHONE_HIDDEN_LINE : NO_BOOKING_LINE]
       : [
           "- اختيار ميعاد: رد قصير بعد ما عرضت مواعيد (\"الأول\"، \"التاني\"، \"1\"، اليوم، الساعة، \"تمام\") ← book_slot واكتب في slotKey الكود القصير بتاعه (slotA، slotB…) زي ما هو مكتوب قدامه بالظبط وبس، مش open_booking. في reply اكتب تأكيد قصير بس (\"تمام، حجزتلك…\") من غير تفاصيل. لو غامض (زي \"تمام\" وانت عارض ميعادين) ← اسأل سؤال واحد يحدد بنفس الميعادين.",

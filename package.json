@@ -75,6 +75,7 @@
     "test:bot-rules": "npx tsx tests/botRules.test.mts",
     "test:bot-rules-adapter": "npx tsx tests/botRulesAdapter.test.mts",
     "test:bot-rule-check": "npx tsx tests/botRuleCheck.test.mts",
+    "test:bot-hidden-number": "npx tsx tests/botHiddenNumberReply.test.mts",
     "test:bot-arriving": "npx tsx tests/botArriving.test.mts",
     "test:bot-slang": "npx tsx tests/botSlang.test.mts",
     "test:bot-learn": "npx tsx tests/botLearn.test.mts",

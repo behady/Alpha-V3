@@ -271,9 +271,14 @@ run("hidden number: the ask-for-the-number line replaces the no-booking line, an
   assert.ok(!p.includes("الحجز مش متاح للرقم ده دلوقتي"), "the plain no-booking line is gone");
   assert.equal(p.split("\n").filter((l) => l === PHONE_HIDDEN_LINE).length, 1, "said once");
   assert.notEqual(promptVersion("sales", false, false, false, true), promptVersion("sales", false, false));
-  // Not when booking is open (a lid sender who typed their number), not in assisted mode.
+  // Not when booking is open (a lid sender who typed their number).
   assert.ok(!buildBotPrompt({ ...base, canBook: true, phoneHidden: true }).includes(PHONE_HIDDEN_LINE));
-  assert.ok(!buildBotPrompt({ ...closed, mode: "assisted", phoneHidden: true }).includes(PHONE_HIDDEN_LINE));
+  // Assisted mode asks too (19/12/2026: a hidden-number patient was promised times that never came).
+  const assisted = buildBotPrompt({ ...closed, mode: "assisted", phoneHidden: true });
+  assert.ok(assisted.includes(PHONE_HIDDEN_LINE));
+  assert.ok(!assisted.includes("← book_slot"), "no slot-picking lines beside it");
+  // The promise that was never kept is named.
+  assert.ok(PHONE_HIDDEN_LINE.includes("في نفس الرد") && PHONE_HIDDEN_LINE.includes("متوعدش بمواعيد"));
   // Absent or false: byte-identical to today.
   for (const v of [base, closed, { ...closed, clinical: true }]) {
     assert.equal(buildBotPrompt({ ...v, phoneHidden: false }), buildBotPrompt(v));

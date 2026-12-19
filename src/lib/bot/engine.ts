@@ -308,6 +308,37 @@ const HANDOFF_REPLY = "تمام، حد من الاستقبال هيتواصل م
 /** A lid sender who wants to book: the number first, because WhatsApp did not pass it on. */
 export const ASK_PHONE_REPLY = "عشان نحجزلك ميعاد، ابعتلنا رقم موبايلك الأول 📱 (واتساب مش بيظهرلنا رقم حضرتك).";
 
+/*
+ * The model's sentence when it chose to open the booking for a hidden number. A promise of times
+ * ("هختارلك أقرب ميعاد متاح 👇", "ثواني بدورلك") can never be kept until the number comes, so
+ * those sentences go; the kind words stay. If what is left already asks for the number, it is
+ * sent as it is; otherwise the ask is added. 18/12/2026: a patient in pain waited for times
+ * that never came, and Haiku kept the promise 4 times in 4 even with the rule in the prompt.
+ */
+const TIME_PROMISE = /👇|هختار|هشوف|هدور|هدوّر|بدور|بدوّر|بفتح|هفتح|ثواني|ثانية|لحظة|لحظات|أقرب ميعاد|اقرب ميعاد|المواعيد المتاحة|مواعيد متاحة/;
+const ASKS_NUMBER = /رقم (?:موبايل|الموبايل|تليفون|التليفون|تلفون|الهاتف|هاتف)|رقمك/;
+
+export function hiddenNumberReply(intro: string): string {
+  const kept: string[] = [];
+  for (const sentence of intro.split(/\n+|(?<=[.!؟?])\s+/).map((x) => x.trim()).filter(Boolean)) {
+    if (!TIME_PROMISE.test(sentence)) {
+      kept.push(sentence);
+      continue;
+    }
+    // "أحسن حاجة الدكتور يشوفك، وهختارلك أقرب ميعاد 👇": the clauses before the promise stay.
+    const before: string[] = [];
+    for (const clause of sentence.split("،")) {
+      if (TIME_PROMISE.test(clause)) break;
+      before.push(clause.trim());
+    }
+    const head = before.filter(Boolean).join("، ");
+    if (head) kept.push(/[.!؟?]$/.test(head) ? head : `${head}.`);
+  }
+  const text = kept.join(" ").trim();
+  if (!text) return ASK_PHONE_REPLY;
+  return ASKS_NUMBER.test(text) ? text : `${text}\n\n${ASK_PHONE_REPLY}`;
+}
+
 /**
  * The reply to a message that needs a clinician.
  *
