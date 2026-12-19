@@ -1047,6 +1047,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Media buying (server-only, Admin SDK): per-clinic settings, ad labels, nightly reach and scores.
+    match /ads_settings/{clinicId} {
+      allow read, write: if false;
+    }
+    match /ad_labels/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_reach/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_scores/{docId} {
+      allow read, write: if false;
+    }
+
     // The lead replay queue: one doc per lead Meta has announced, holding delivery state
     // until it lands. Written only by the webhook and its retry sweep, both Admin SDK.
     match /meta_lead_events/{leadgenId} {
