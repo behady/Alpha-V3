@@ -1,0 +1,292 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Lightbulb, Loader2, RefreshCw } from "lucide-react";
+import { useClinic } from "@/context/ClinicContext";
+import { useLanguage } from "@/context/LanguageContext";
+import type { InsightItem } from "@/lib/whatsappReport/insights";
+import { listReports, makeItNow, type ReportDoc } from "./reportsApi";
+
+/**
+ * WhatsApp → Reports: one saved week at a time. The numbers are exact (counted, not guessed);
+ * the lists and tips are the AI's reading of the chats, each backed by chats you can open.
+ */
+
+const chatHref = (id: string) => `/chats?chat=${encodeURIComponent(id)}`;
+
+function weekLabel(r: ReportDoc, isAr: boolean): string {
+  const fmt = (ms: number) => new Date(ms).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "Africa/Cairo" });
+  return `${fmt(r.startMs)} – ${fmt(r.endMs - 1)}`;
+}
+
+function Delta({ now, before, goodUp, isAr }: { now: number; before: number | undefined; goodUp: boolean; isAr: boolean }) {
+  if (before === undefined) return null;
+  const d = now - before;
+  if (d === 0) return <span className="text-[11px] font-bold text-ink-muted">{isAr ? "زي الأسبوع اللي فات" : "same as last week"}</span>;
+  const good = goodUp ? d > 0 : d < 0;
+  const Icon = d > 0 ? ArrowUp : ArrowDown;
+  return (
+    <span className={`inline-flex items-center gap-0.5 text-[11px] font-black ${good ? "text-emerald-700" : "text-rose-700"}`}>
+      <Icon size={11} />
+      {Math.abs(d).toLocaleString(isAr ? "ar-EG" : "en-US")}
+    </span>
+  );
+}
+
+function ItemList({ title, items, isAr, empty }: { title: string; items: InsightItem[]; isAr: boolean; empty: string }) {
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+      <h3 className="mb-3 text-sm font-black text-ink">{title}</h3>
+      {items.length === 0 ? (
+        <p className="text-xs text-ink-muted">{empty}</p>
+      ) : (
+        <ol className="space-y-3">
+          {items.map((it, i) => (
+            <li key={`${it.label}-${i}`}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-bold text-ink" dir="auto">{it.label}</span>
+                <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-black text-ink-body">
+                  {it.count.toLocaleString(isAr ? "ar-EG" : "en-US")} {isAr ? "محادثة" : it.count === 1 ? "chat" : "chats"}
+                </span>
+              </div>
+              {it.quotes.length > 0 && (
+                <ul className="mt-1.5 space-y-1">
+                  {it.quotes.map((q, j) => (
+                    <li key={j}>
+                      <Link href={chatHref(q.chatId)} className="block border-s-2 border-line ps-2 text-xs text-ink-muted hover:border-ink hover:text-ink" dir="auto">
+                        «{q.quote}»
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+export default function WeeklyReport() {
+  const { clinicId } = useClinic();
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const num = (n: number) => n.toLocaleString(isAr ? "ar-EG" : "en-US");
+
+  const [reports, setReports] = useState<ReportDoc[] | null>(null);
+  const [weekId, setWeekId] = useState<string>("");
+  const [loadError, setLoadError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [showUnanswered, setShowUnanswered] = useState(false);
+
+  const load = useCallback(async (prefer?: string) => {
+    try {
+      const list = await listReports();
+      setReports(list);
+      setLoadError(false);
+      const wanted = prefer || new URLSearchParams(window.location.search).get("week") || "";
+      setWeekId(list.some((r) => r.weekId === wanted) ? wanted : list[0]?.weekId || "");
+    } catch {
+      setReports([]);
+      setLoadError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    setReports(null);
+    if (clinicId) void load();
+  }, [clinicId, load]);
+
+  const report = useMemo(() => reports?.find((r) => r.weekId === weekId) ?? null, [reports, weekId]);
+
+  async function onMakeItNow() {
+    if (!clinicId || busy) return;
+    setBusy(true);
+    setNotice("");
+    const r = await makeItNow(clinicId);
+    setBusy(false);
+    if (!r.ok) {
+      setNotice(r.error || (isAr ? "معرفناش نعمل التقرير دلوقتي. جرّب تاني." : "Couldn't build the report. Try again."));
+      return;
+    }
+    setNotice(isAr ? "اتعمل تقرير الأسبوع لحد دلوقتي." : "This week so far is ready.");
+    await load();
+  }
+
+  const toolbar = (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      {reports && reports.length > 0 && (
+        <select
+          value={weekId}
+          onChange={(e) => { setWeekId(e.target.value); setShowUnanswered(false); }}
+          className="rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink"
+          aria-label={isAr ? "الأسبوع" : "Week"}
+        >
+          {reports.map((r) => (
+            <option key={r.weekId} value={r.weekId}>
+              {weekLabel(r, isAr)}{r.partial ? (isAr ? " (لحد دلوقتي)" : " (so far)") : ""}
+            </option>
+          ))}
+        </select>
+      )}
+      <button
+        type="button"
+        onClick={onMakeItNow}
+        disabled={busy}
+        className="inline-flex items-center gap-1.5 rounded-xl bg-ink-slab px-3 py-2 text-xs font-black text-white disabled:opacity-40"
+      >
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+        {isAr ? "اعمله دلوقتي" : "Make it now"}
+      </button>
+      {busy && <span className="text-xs text-ink-muted">{isAr ? "بنقرا المحادثات… ممكن ياخد دقيقة." : "Reading the chats… this can take a minute."}</span>}
+      {notice && !busy && <span className="text-xs font-bold text-ink-body" dir="auto">{notice}</span>}
+    </div>
+  );
+
+  if (reports === null) {
+    return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-ink-muted" /></div>;
+  }
+
+  if (!report) {
+    return (
+      <div>
+        {toolbar}
+        <p className="rounded-2xl border border-dashed border-line bg-surface p-6 text-center text-sm text-ink-muted">
+          {loadError
+            ? isAr ? "معرفناش نفتح التقارير. اعمل تحديث للصفحة." : "Couldn't open the reports. Refresh the page."
+            : isAr
+              ? "أول تقرير بيتعمل صباح السبت. دوس «اعمله دلوقتي» تشوف الأسبوع ده لحد دلوقتي."
+              : "The first report is built Saturday morning. Press “Make it now” to see this week so far."}
+        </p>
+      </div>
+    );
+  }
+
+  const c = report.counts!;
+  const p = report.prev ?? undefined;
+  const cards: Array<{ key: string; label: string; value: number; before?: number; goodUp: boolean; onClick?: () => void }> = [
+    { key: "chats", label: isAr ? "المحادثات" : "Chats", value: c.chats, before: p?.chats, goodUp: true },
+    { key: "booked", label: isAr ? "اتحجز" : "Booked", value: c.booked, before: p?.booked, goodUp: true },
+    { key: "answered", label: isAr ? "اترد عليها" : "Answered", value: c.answered, before: p?.answered, goodUp: true },
+    { key: "notAnswered", label: isAr ? "من غير رد" : "Not answered", value: c.notAnswered, before: p?.notAnswered, goodUp: false, onClick: c.notAnswered ? () => setShowUnanswered((v) => !v) : undefined },
+  ];
+  const ins = report.insights;
+
+  return (
+    <div className="space-y-4">
+      {toolbar}
+
+      {(report.partial || report.status === "numbers_only") && (
+        <div className="flex flex-wrap gap-2">
+          {report.partial && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-black text-amber-800">{isAr ? "لحد دلوقتي — التقرير الكامل بيتعمل السبت" : "So far — the full week is built on Saturday"}</span>}
+          {report.status === "numbers_only" && <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs font-black text-ink-body">{isAr ? "جزء الذكاء الاصطناعي مش جاهز — الأرقام مظبوطة" : "The AI part isn't ready — the numbers are exact"}</span>}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((k) => {
+          const body = (
+            <>
+              <p className="text-xs font-black text-ink-muted">{k.label}</p>
+              <p className="mt-1 text-2xl font-black text-ink">{num(k.value)}</p>
+              <Delta now={k.value} before={k.before} goodUp={k.goodUp} isAr={isAr} />
+            </>
+          );
+          return k.onClick ? (
+            <button key={k.key} type="button" onClick={k.onClick} className={`rounded-2xl border bg-surface p-4 text-start shadow-sm ${showUnanswered ? "border-ink" : "border-line hover:border-ink"}`}>
+              {body}
+              <p className="mt-1 text-[11px] font-bold text-ink-body underline">{isAr ? "وريني مين" : "Show who"}</p>
+            </button>
+          ) : (
+            <div key={k.key} className="rounded-2xl border border-line bg-surface p-4 shadow-sm">{body}</div>
+          );
+        })}
+      </div>
+
+      {showUnanswered && (
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <h3 className="mb-2 text-sm font-black text-ink">{isAr ? "محادثات محدش رد عليها" : "Chats nobody answered"}</h3>
+          <div className="flex flex-wrap gap-2">
+            {c.notAnsweredIds.map((id, i) => (
+              <Link key={id} href={chatHref(id)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-bold text-ink hover:border-ink">
+                {isAr ? `افتح المحادثة ${num(i + 1)}` : `Open chat ${i + 1}`}
+              </Link>
+            ))}
+          </div>
+          {c.notAnswered > c.notAnsweredIds.length && (
+            <p className="mt-2 text-xs text-ink-muted">{isAr ? `بنعرض أول ${num(c.notAnsweredIds.length)} بس.` : `Showing the first ${c.notAnsweredIds.length}.`}</p>
+          )}
+        </section>
+      )}
+
+      {c.campaigns.length > 0 && (
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <h3 className="mb-3 text-sm font-black text-ink">{isAr ? "الإعلانات" : "Ads"}</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-ink-muted">
+                  <th className="py-1 text-start font-black">{isAr ? "الإعلان" : "Ad"}</th>
+                  <th className="py-1 text-end font-black">{isAr ? "محادثات" : "Chats"}</th>
+                  <th className="py-1 text-end font-black">{isAr ? "حجز" : "Booked"}</th>
+                  <th className="py-1 text-end font-black">{isAr ? "نسبة الحجز" : "Booking rate"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.campaigns.map((row) => (
+                  <tr key={row.key} className="border-t border-line">
+                    <td className="py-2 font-bold text-ink" dir="auto">{row.key === "__none__" ? (isAr ? "من غير إعلان" : "No ad") : row.label}</td>
+                    <td className="py-2 text-end text-ink-body">{num(row.chats)}</td>
+                    <td className="py-2 text-end text-ink-body">{num(row.booked)}</td>
+                    <td className="py-2 text-end font-black text-ink">{row.ratePct === null ? "—" : `${num(row.ratePct)}٪`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {ins && (
+        <>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <ItemList title={isAr ? "أكتر خدمات اتسأل عنها" : "Most asked-about services"} items={ins.services} isAr={isAr} empty={isAr ? "مفيش حاجة واضحة الأسبوع ده." : "Nothing clear this week."} />
+            <ItemList title={isAr ? "أكتر حاجات قلقاهم" : "Top worries"} items={ins.worries} isAr={isAr} empty={isAr ? "مفيش حاجة واضحة الأسبوع ده." : "Nothing clear this week."} />
+            <ItemList title={isAr ? "إيه اللي خلاهم يمشوا" : "What turned people away"} items={ins.turnOffs} isAr={isAr} empty={isAr ? "مفيش حاجة واضحة الأسبوع ده." : "Nothing clear this week."} />
+          </div>
+          {ins.tips.length > 0 && (
+            <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+              <h3 className="mb-3 inline-flex items-center gap-1.5 text-sm font-black text-ink">
+                <Lightbulb size={15} />
+                {isAr ? "نصايح الأسبوع" : "This week's tips"}
+              </h3>
+              <ul className="space-y-2">
+                {ins.tips.map((t, i) => (
+                  <li key={i} className="rounded-xl bg-surface-subtle p-3">
+                    <p className="text-sm font-bold text-ink" dir="auto">{t.text}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {t.chatIds.slice(0, 5).map((id, j) => (
+                        <Link key={id} href={chatHref(id)} className="text-[11px] font-bold text-ink-body underline hover:text-ink">
+                          {isAr ? `محادثة ${num(j + 1)}` : `chat ${j + 1}`}
+                        </Link>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+
+      <p className="text-[11px] text-ink-muted">
+        {isAr
+          ? `الأرقام محسوبة من المحادثات نفسها. الذكاء الاصطناعي قرا ${num(report.chatsRead ?? 0)} محادثة، وكل كلام منقول هنا موجود فعلاً في المحادثة.`
+          : `The numbers are counted from the chats themselves. The AI read ${report.chatsRead ?? 0} chats, and every quote here is really in its chat.`}
+      </p>
+    </div>
+  );
+}
