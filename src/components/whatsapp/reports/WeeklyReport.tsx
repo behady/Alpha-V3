@@ -101,7 +101,7 @@ function BookedPeople({ rows, isAr, num, money, refreshedAtMs }: { rows: FollowU
               </Link>
               <span className="text-xs text-ink-muted">{day(r.visitDate)}</span>
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-black ${st.cls}`}>{isAr ? st.ar : st.en}</span>
-              <span className="w-20 text-end text-sm font-black text-ink">{r.paid ? money(r.paid) : "—"}</span>
+              <span className="w-20 whitespace-nowrap text-end text-sm font-black text-ink">{r.paid ? money(r.paid) : "—"}</span>
             </li>
           );
         })}
@@ -324,8 +324,40 @@ export default function WeeklyReport() {
 
       {c.campaigns.length > 0 && (
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
-          <h3 className="mb-3 text-sm font-black text-ink">{isAr ? "الإعلانات" : "Ads"}</h3>
-          <div className="overflow-x-auto">
+          <h3 className="text-sm font-black text-ink">{isAr ? "الإعلانات" : "Ads"}</h3>
+          <p className="mb-3 mt-0.5 text-[11px] text-ink-muted">
+            {isAr ? "من غير إعلان = ناس كتبوا على الواتساب لوحدهم، مش من دوسة على إعلان." : "“No ad” = people who wrote on WhatsApp by themselves, not from tapping an ad."}
+          </p>
+          {/* Phone: one small card per ad, so nothing is squeezed. */}
+          <ul className="space-y-2 sm:hidden">
+            {c.campaigns.map((row) => {
+              const stats: Array<[string, string, boolean?]> = [
+                [isAr ? "محادثات" : "Chats", num(row.chats)],
+                [isAr ? "حجز" : "Booked", num(row.booked)],
+                [isAr ? "نسبة الحجز" : "Rate", row.ratePct === null ? "—" : `${num(row.ratePct)}٪`],
+                ...(fu
+                  ? ([
+                      [isAr ? "جم" : "Came", num(adFollowUp(row.key)?.came ?? 0)],
+                      [isAr ? "اتحصّل" : "Collected", adFollowUp(row.key)?.paid ? money(adFollowUp(row.key)!.paid) : "—", true],
+                    ] as Array<[string, string, boolean?]>)
+                  : []),
+              ];
+              return (
+                <li key={row.key} className="rounded-xl bg-surface-subtle p-3">
+                  <p className="text-sm font-bold leading-snug text-ink" dir="auto">{row.key === "__none__" ? (isAr ? "من غير إعلان" : "No ad") : row.label}</p>
+                  <dl className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1.5">
+                    {stats.map(([label, value, wide]) => (
+                      <div key={label} className={wide ? "col-span-2" : ""}>
+                        <dt className="text-[10px] font-bold text-ink-muted">{label}</dt>
+                        <dd className="whitespace-nowrap text-sm font-black text-ink">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-ink-muted">
@@ -345,7 +377,7 @@ export default function WeeklyReport() {
                     <td className="py-2 text-end text-ink-body">{num(row.booked)}</td>
                     <td className="py-2 text-end font-black text-ink">{row.ratePct === null ? "—" : `${num(row.ratePct)}٪`}</td>
                     {fu && <td className="py-2 text-end text-ink-body">{num(adFollowUp(row.key)?.came ?? 0)}</td>}
-                    {fu && <td className="py-2 text-end font-black text-ink">{adFollowUp(row.key)?.paid ? money(adFollowUp(row.key)!.paid) : "—"}</td>}
+                    {fu && <td className="whitespace-nowrap py-2 text-end font-black text-ink">{adFollowUp(row.key)?.paid ? money(adFollowUp(row.key)!.paid) : "—"}</td>}
                   </tr>
                 ))}
               </tbody>
