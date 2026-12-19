@@ -1,4 +1,5 @@
 "use client";
+import { missAudience } from "@/lib/bot/learn/notPatient";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -27,6 +28,8 @@ interface Miss {
   reason: string;
   atMs: number;
   patientName?: string;
+  /** "not_patient": a sales call, a job seeker, an ad greeting — kept apart so the bot's real gaps stand out. */
+  audience?: string;
 }
 
 interface Knowledge {
@@ -202,10 +205,15 @@ export default function BotMissesPanel() {
     }
   };
 
+  // Rows written before the audience tag existed are sorted here with the same word list.
+  const isNotPatient = (r: Miss) => (r.audience ?? missAudience(r.text)) === "not_patient";
+  const patientRows = useMemo(() => rows.filter((r) => !isNotPatient(r)), [rows]);
+  const notPatientRows = useMemo(() => rows.filter(isNotPatient), [rows]);
+
   const grouped = useMemo(
     () =>
-      GROUPS.map((g) => ({ ...g, items: rows.filter((r) => g.keys.includes(r.reason)) })).filter((g) => g.items.length > 0),
-    [rows]
+      GROUPS.map((g) => ({ ...g, items: patientRows.filter((r) => g.keys.includes(r.reason)) })).filter((g) => g.items.length > 0),
+    [patientRows]
   );
 
   const approve = async (k: Knowledge) => {
@@ -576,6 +584,25 @@ export default function BotMissesPanel() {
             </ul>
           </section>
         ))
+      )}
+      {!loading && notPatientRows.length > 0 && (
+        <details className="bg-surface rounded-2xl border border-line p-4 sm:p-5">
+          <summary className="cursor-pointer text-sm font-black text-ink">
+            {isAr ? "مش مرضى" : "Not patients"}{" "}
+            <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-surface-muted text-ink-body">{notPatientRows.length}</span>
+          </summary>
+          <p className="text-xs text-ink-muted font-bold mt-2 mb-3">
+            {isAr ? "شركات، طلبات شغل وتحيات الإعلانات — البوت مش مطلوب يتعلم منهم." : "Sales calls, job requests and ad greetings — the bot does not learn from these."}
+          </p>
+          <ul className="space-y-1.5">
+            {notPatientRows.slice(0, 12).map((m) => (
+              <li key={m.id} className="flex items-baseline gap-3 text-sm">
+                <span className="text-[10px] font-bold text-slate-400 shrink-0 w-16">{ago(m.atMs, isAr)}</span>
+                <span className="text-ink-body bg-surface-subtle rounded-lg px-3 py-1.5 flex-1" dir="auto">{m.text}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );

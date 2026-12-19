@@ -22,6 +22,8 @@ import AutoReplySteps, { type AutoReplyStepRow } from "@/components/whatsapp/Aut
 import BotBriefEditor from "@/components/whatsapp/BotBriefEditor";
 import InterviewDialog from "@/components/whatsapp/InterviewDialog";
 import ProSetup from "@/components/whatsapp/ProSetup";
+import BotRulesPage, { useBotRulesStatus } from "@/components/whatsapp/rules/BotRulesPage";
+import SwitchWizard from "@/components/whatsapp/rules/SwitchWizard";
 import { briefFilled, cleanBrief, factsFilled, stepsForMode, type AutoReplyStep } from "@/lib/bot/brief";
 import { chosenAnswerMode } from "@/lib/setupWizard";
 import AutoReplySwitch from "@/components/ai/AutoReplySwitch";
@@ -326,7 +328,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
   const { language, isRTL } = useLanguage();
   const { user } = useAuth();
   const { showToast } = useUI();
-  const { clinic, clinicId } = useClinic();
+  const { clinic, clinicId, isAdmin } = useClinic();
+  // A clinic switched to the Bot rules page answers from it; the brief and Teach-Pro steps step aside.
+  const rulesStatus = useBotRulesStatus(clinicId);
+  const rulesLive = rulesStatus.status?.live === true;
 
   // The same check the server makes before using the gateway, so this screen cannot promise
   // something the API will then refuse.
@@ -1934,7 +1939,9 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
   const stepView: Record<AutoReplyStep, Omit<AutoReplyStepRow, "id" | "optional">> = {
     clinic: { title: txt.stepClinic, badge: txt.stepFilled(factsCount.filled, factsCount.total), content: clinicStep },
     replies: { title: txt.stepReplies, badge: txt.stepReplyCount(replyCount), content: repliesStep },
-    brief: { title: txt.stepBrief, badge: txt.stepFilled(briefCount.filled, briefCount.total), content: briefStep },
+    brief: rulesLive && rulesStatus.status
+      ? { title: language === "ar" ? "قواعد البوت" : "Bot rules", content: <BotRulesPage status={rulesStatus.status} reload={rulesStatus.reload} /> }
+      : { title: txt.stepBrief, badge: txt.stepFilled(briefCount.filled, briefCount.total), content: briefStep },
     behaviour: { title: txt.stepBehaviour, content: behaviourStep },
     test: { title: txt.stepTest, content: <BotPlayground proUnlocked={proInPlan} /> },
   };
@@ -2944,13 +2951,13 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
                   );
                 })}
               </div>
-              <button
+              {!rulesLive && <button
                 type="button"
                 onClick={() => setProSetupOpen(true)}
                 className="inline-flex items-center gap-2 rounded-xl border border-line-strong px-4 py-2.5 text-xs font-bold text-ink-body hover:border-ink hover:text-ink"
               >
                 {language === "ar" ? "علّم Pro عيادتك" : "Teach Pro your clinic"}
-              </button>
+              </button>}
               <ProSetup open={proSetupOpen} onClose={() => setProSetupOpen(false)} clinicId={clinicId ?? ""} />
             </div>
           )}
@@ -2961,6 +2968,9 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
               <p className="text-xs font-bold text-warn bg-warn-tint border border-warn/25 rounded-lg px-3 py-2 leading-relaxed">
                 {txt.botNeedsGateway}
               </p>
+            )}
+            {aiMode && isAdmin && clinicId && rulesStatus.status && !rulesLive && (
+              <SwitchWizard clinicId={clinicId} onSwitched={() => void rulesStatus.reload()} />
             )}
             <AutoReplySteps steps={autoReplySteps} open={openAutoReplyStep} onOpen={setOpenStep} />
           </div>

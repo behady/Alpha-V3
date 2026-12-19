@@ -32,6 +32,7 @@ export async function GET(request: Request) {
     ok: true,
     rules: rules ?? cleanRules({}).rules,
     live: settings.data()?.botRulesLive === true,
+    switchedAtMs: typeof settings.data()?.botRulesSwitchedAtMs === "number" ? settings.data()?.botRulesSwitchedAtMs : null,
     versions,
     overflow: [],
   });

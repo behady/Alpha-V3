@@ -144,9 +144,9 @@ export async function POST(request: Request) {
         await recordThreadMessage(clinicId, chatId, { direction: "in", author: "patient", text: c.question, channel: "meta" }).catch(() => {});
         const out = await respondToPatientMessage({ clinicId, chatId, phone: "+201000000000", text: c.question, dryRun: true, rulesDraft: true });
         const newReply = out.status === "replied" ? { text: out.text, handoff: out.handoff } : { text: "", handoff: out.status === "handoff_only" };
-        rows.push({ question: c.question, oldReply: c.oldReply, newReply: newReply.text, mark: markReplay({ text: c.oldReply, handoff: c.oldHandoff }, newReply) });
+        rows.push({ question: c.question, oldReply: c.oldReply, newReply: newReply.text, newKind: out.status === "skipped" ? "none" : newReply.handoff ? "handoff" : "answer", mark: markReplay({ text: c.oldReply, handoff: c.oldHandoff }, newReply) });
       } catch {
-        rows.push({ question: c.question, oldReply: c.oldReply, newReply: "", mark: "check" as const });
+        rows.push({ question: c.question, oldReply: c.oldReply, newReply: "", newKind: "none", mark: "check" as const });
       } finally {
         await dropPlayChat(clinicId, chatId).catch(() => {});
       }

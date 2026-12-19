@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { limit, onSnapshot, query, where } from "firebase/firestore";
+import { getClinicCollection } from "@/lib/db-utils";
 import { Bot, Lock, Megaphone, MessageCircle, MessageSquareWarning, Settings, Users, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
@@ -56,7 +59,17 @@ function WhatsAppHub({ children }: { children: React.ReactNode }) {
   const { language, isRTL } = useLanguage();
   const isAr = language === "ar";
   const { user } = useAuth();
-  const { clinic, isAdmin, isReadOnly } = useClinic();
+  const { clinic, clinicId, isAdmin, isReadOnly } = useClinic();
+  // Suggestions from the weekly learner waiting for the owner: a number on the Auto-reply tab.
+  const [openCards, setOpenCards] = useState(0);
+  useEffect(() => {
+    if (!isAdmin || !clinicId) return;
+    return onSnapshot(
+      query(getClinicCollection("bot_suggestions"), where("status", "==", "open"), limit(20)),
+      (snap) => setOpenCards(snap.size),
+      () => setOpenCards(0)
+    );
+  }, [clinicId, isAdmin]);
 
   const can = (permission: string) => isAdmin || !!user?.permissions?.includes(permission);
   const viewer = { isAdmin, isReadOnly, role: user?.role, permissions: user?.permissions };
@@ -110,6 +123,9 @@ function WhatsAppHub({ children }: { children: React.ReactNode }) {
                   <Icon size={14} />
                   {isAr ? tab.ar : tab.en}
                   {tab.locked && <Lock size={11} className={active ? "text-white/60" : "text-ink-faint"} />}
+                  {tab.key === "bot" && isAdmin && openCards > 0 && (
+                    <span className={`rounded-full px-1.5 text-[10px] font-black ${active ? "bg-white/20 text-white" : "bg-ink-slab text-white"}`}>{openCards}</span>
+                  )}
                 </Link>
               );
             })}
