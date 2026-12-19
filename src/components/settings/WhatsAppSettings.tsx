@@ -1597,6 +1597,11 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
     <div className="space-y-3">
       {interviewButton}
       <p className="text-xs text-ink-body leading-relaxed">{txt.factsHint}</p>
+      {rulesLive && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+          {language === "ar" ? "العروض وتاريخ نهايتها بقت في خطوة «قواعد البوت» بس — عدّلها من هناك." : "Offers and their end dates now live only in the \"Bot rules\" step — edit them there."}
+        </p>
+      )}
       <div className="grid gap-3">
         {(
           [
@@ -1616,7 +1621,11 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
             { key: "parking" as const, label: txt.factParking, ph: txt.factParkingPh },
             { key: "mapsUrl" as const, label: txt.factMaps, ph: txt.factMapsPh },
           ]
-        ).map(({ key, label, ph }) => (
+        )
+          // A switched clinic's bot reads its offers from the Bot rules page only. This box kept
+          // showing (and saving) after the switch, so the owner edited an offer the bot ignored.
+          .filter(({ key }) => !(rulesLive && (key === "offers" || key === "offersUntil")))
+          .map(({ key, label, ph }) => (
           <label key={key} className="block space-y-1">
             <span className="text-xs font-bold text-ink">{label}</span>
             {key === "offersUntil" ? (
