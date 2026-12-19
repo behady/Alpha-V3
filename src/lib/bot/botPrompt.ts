@@ -330,6 +330,9 @@ export const ONE_BRANCH_RULE =
   "- العيادة ليها مكان واحد بس (العنوان اللي فوق) ومفيش فروع تانية. لو حد سأل عن فرع في مكان تاني أو قال إن المكان بعيد: قوله بلطف وبوضوح إن العيادة في المكان ده بس (بالعنوان زي ما هو مكتوب — متضيفش اسم مدينة أو محافظة مش مكتوب فيه)، وابعتله اللوكيشن لو مبعتهوش، ومتحوّلش للاستقبال عشان سؤال عن فرع.";
 
 /** A clinic with two or more branches: offer them instead of handing a "too far" patient over. */
+/** Far away, or asking about an area with no branch: answered here, never passed to the team (same line as ONE_BRANCH_RULE). */
+export const FAR_AWAY_RULE = ONE_BRANCH_RULE;
+
 export const BRANCHES_RULE =
   "- لو المريض قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
 

@@ -41,7 +41,8 @@ export const RULE_LIMITS = {
   neverSay: { n: 20, chars: 120 },
   handoffWhen: { n: 10, chars: 200 },
   offerText: 500,
-  welcome: { n: 5, chars: 1000 },
+  // MAX_BUBBLES (lib/bot/bubbles) is 4: a fifth welcome line would be glued onto the fourth.
+  welcome: { n: 4, chars: 1000 },
 } as const;
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;

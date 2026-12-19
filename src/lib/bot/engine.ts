@@ -43,6 +43,8 @@ export type BotState =
  * prose about data it never saw — is how a bot confirms an appointment that was never written.
  */
 export type BotAction =
+  /** On the way: the reply is already written; the caller pushes the desk. */
+  | { type: "arriving" }
   | { type: "list_doctors" }
   /** Typed pick from the stored dentist list; index 1-based, last row is "any". */
   | { type: "list_days_doctor_index"; index: number }
@@ -164,6 +166,8 @@ export interface BotContext {
    * Greet, name the ad, offer the menu — and nothing else, since there is nothing to answer.
    */
   welcome?: boolean;
+  /** A switched clinic's campaign welcome, set only on an ad's first message (rules/welcome). */
+  welcomeBubbles?: string[];
   /** The patient has an appointment within two days — a one-word "تمام" then confirms it. */
   hasSoonAppointment?: boolean;
   /** Guessed from the patient's name, so the reply is not addressed to every woman as a man. */
@@ -498,6 +502,9 @@ function answerIntent(intent: QuickIntent, ctx: BotContext): BotDecision | null 
       return { reply: "", action: { type: "appointment_change", kind: "cancel" }, next: "handed_off", handoff: true, reason: "cancel_request" };
     case "reschedule":
       return { reply: "", action: { type: "reschedule_start" }, next: "awaiting_choice", handoff: false, reason: "reschedule_start" };
+    case "arriving":
+      return { reply: "تمام، في انتظار حضرتك 🌷", action: { type: "arriving" }, next: "awaiting_choice", handoff: false, reason: "arriving" };
+
     case "late":
       return { reply: "", action: { type: "appointment_change", kind: "late" }, next: "handed_off", handoff: true, reason: "late_notice" };
 
@@ -788,6 +795,11 @@ export function decideBotReply(args: {
    * tapped "book" button and a typed digit still open the lists directly: those are the
    * clinic's own buttons, and a tap is not talk.
    */
+  // A campaign chat opens with the running offer's own messages, in the clinic's words.
+  if (!inBooking && ctx.welcomeBubbles?.length) {
+    return { reply: ctx.welcomeBubbles.join("\n---\n"), next: "awaiting_choice", handoff: false, reason: "campaign_welcome" };
+  }
+
   if (!inBooking && ctx.aiFirst && ctx.aiAvailable && numberChoice(text) === null) {
     // "تمام" confirms an appointment only when there is one to confirm; after a sales pitch it
     // is agreement, and agreement is the model's moment, not a canned "we're here if you need us".
@@ -803,7 +815,7 @@ export function decideBotReply(args: {
      * flag and the same notification through handoff_complaint, so nothing is lost but the
      * coldness. Only the courtesies stay deterministic, because they cost nothing to get right.
      */
-    const ACTIONS = new Set<QuickIntent>(["thanks", ...(ctx.hasSoonAppointment ? (["ack"] as QuickIntent[]) : [])]);
+    const ACTIONS = new Set<QuickIntent>(["thanks", "arriving", ...(ctx.hasSoonAppointment ? (["ack"] as QuickIntent[]) : [])]);
     // "لا شكرا بعيد عليا" thanks nobody: it refuses, with a reason the model can answer (another
     // branch, or a person). The fixed "العفو" closed that chat on 26/11/2026.
     const farNotThanks = intent === "thanks" && saysTooFar(text);

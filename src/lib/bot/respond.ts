@@ -33,6 +33,7 @@ import { cleanBrief, exactPrices, priceLine } from "./brief";
 import { effectiveBotSettings } from "./rules/effective";
 import { loadRules } from "./rules/store";
 import { cairoTodayKey, endedOffers } from "./rules/activeOffers";
+import { welcomeBubbles } from "./rules/welcome";
 import type { BotRules } from "./rules/types";
 import type { ClinicLayer } from "@/lib/botPro/layer";
 import { cleanScripts } from "./scripts";
@@ -901,6 +902,8 @@ export async function respondToPatientMessage(args: {
    */
   ctx.ad = args.ad ?? conversation.ad;
   ctx.welcome = args.welcome === true;
+  const campaignWelcome = welcomeBubbles(settings.welcome, Boolean(args.ad));
+  if (campaignWelcome) ctx.welcomeBubbles = campaignWelcome;
   if (ctx.ad) {
     const adService = (await matchService(clinicId, adSubjectText(ctx.ad))) || "";
     if (adService && offersActive) ctx.adOfferLine = offerForService(offersActive, adService) || undefined;
@@ -1497,6 +1500,13 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       await startReschedule();
     } else if (act.type === "appointment_change") {
       await flagAppointmentChange(act.kind);
+    } else if (act.type === "arriving") {
+      // The reply is the engine's; the desk hears that someone is on the way.
+      void push(
+        clinicId,
+        { title: "مريض في الطريق 🚶", body: ctx.patientName || phone },
+        { event: "patientRequestedChange", channel: "alpha_bookings", data: { screen: "day" } }
+      );
     } else if (act.type === "open_now") {
       const state = openRightNow(profile.schedule);
       const hours = ctx.hoursText?.trim() ? `\n\n🕐 مواعيدنا:\n${ctx.hoursText.trim()}` : "";
