@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const clinics = await forEachActiveClinic(async (clinicId) => (
       (await eligible(clinicId)) ? runLearningForClinic(clinicId, model, modelName) : { ok: true as const, skipped: "not_switched" }
     ));
-    return NextResponse.json({ ok: true, clinics: clinics.map((c) => ({ clinicId: c.clinicId, ok: c.ok, ...(c.result || {}) })) });
+    return NextResponse.json({ ok: true, clinics: clinics.map((c) => ({ clinicId: c.clinicId, ran: c.ok, ...(c.result || {}) })) });
   }
 
   if (!clinicParam) return NextResponse.json({ ok: false, error: "clinicId is required" }, { status: 400 });
