@@ -17,6 +17,9 @@ import { toMs, weekOf, type ReportWeek } from "@/lib/whatsappReport/week";
  * progress holds a 10-minute lock. A model failure still saves the numbers.
  */
 
+/** Model calls a week may get before it stays numbers-only. */
+export const AI_TRIES_MAX = 3;
+
 export const LOCK_MS = 10 * 60_000;
 const MAX_CONVERSATIONS = 300;
 const MAX_CHATS = 200;
@@ -118,10 +121,21 @@ export async function buildWeeklyReport(
   const ref = reportRef(clinicId, week.weekId);
 
   // Claim the week, or step aside.
+  let aiTriesBefore = 0;
+  let isRetry = false;
   const claim = await adminDb().runTransaction(async (tx) => {
     const cur = (await tx.get(ref)).data() as Record<string, unknown> | undefined;
     const status = cur?.status;
-    if (cur && (status === "done" || status === "numbers_only") && cur.partial !== true && !opts.force) return "skipped" as const;
+    const finished = cur && cur.partial !== true && !opts.force;
+    if (finished && status === "done") return "skipped" as const;
+    if (finished && status === "numbers_only") {
+      // The AI part failed (or had no key): a later run tries again, up to AI_TRIES_MAX in all.
+      // Docs saved before aiTries existed count as one try.
+      const tries = typeof cur.aiTries === "number" ? cur.aiTries : 1;
+      if (!model || Number(cur.chatsRead || 0) === 0 || tries >= AI_TRIES_MAX) return "skipped" as const;
+      aiTriesBefore = tries;
+      isRetry = true;
+    }
     if (status === "building" && opts.nowMs - Number(cur?.lockAtMs || 0) < LOCK_MS) return "locked" as const;
     tx.set(ref, { status: "building", lockAtMs: opts.nowMs }, { merge: true });
     return "claimed" as const;
@@ -172,10 +186,11 @@ export async function buildWeeklyReport(
       chatsRead: chats.length,
       model: insights ? modelName : "",
       usage,
+      aiTries: aiTriesBefore + (model && chats.length ? 1 : 0),
       builtAtMs: opts.nowMs,
     });
 
-    if (opts.scheduled) await (opts.notify ? opts.notify(counts, week.weekId) : defaultNotify(clinicId, counts, week.weekId)).catch(() => {});
+    if (opts.scheduled && !isRetry) await (opts.notify ? opts.notify(counts, week.weekId) : defaultNotify(clinicId, counts, week.weekId)).catch(() => {});
     return { status, counts };
   } catch (e) {
     await ref.set({ status: "failed", lockAtMs: 0, failedAtMs: opts.nowMs }, { merge: true }).catch(() => {});

@@ -101,7 +101,7 @@ const conv = async (id: string, data: Record<string, unknown>, msgs: Array<[stri
 await conv("c1", { lastMessageAt: T + 30 * 60_000, patientId: "p1", ad: { id: "ad9", headline: "عرض الزراعة" } }, [["patient", "بكام الزرعة؟", T], ["bot", "تبدأ من ١٠ آلاف", T + 60_000], ["patient", "غالية أوي", T + 120_000]]);
 await conv("c2", { lastMessageAt: T + 20 * 60_000, patientId: "p2" }, [["patient", "انتو فين؟ أنا في المنيا", T], ["staff", "إحنا في المعادي", T + 60_000]]);
 // c3 stores `at` as a Timestamp, the way some production lines do.
-const { Timestamp } = await import("firebase-admin/firestore");
+const { Timestamp, FieldValue } = await import("firebase-admin/firestore");
 await conv("c3", {}, [["patient", "هو التقويم بيوجع؟", Timestamp.fromMillis(T)]]);
 await conv("play_x", {}, [["patient", "تجربة", T]]);
 await db.doc(`clinics/${CLINIC}/appointments/a1`).set({ patientId: "p1", createdAtMs: T + 3 * HOUR, date: "2026-12-20" });
@@ -185,6 +185,34 @@ await check("model throw saves numbers_only", async () => {
   assert.equal(d.status, "numbers_only");
   assert.equal(d.insights, null);
   assert.equal(d.counts.chats, 1);
+});
+
+await check("a numbers_only week is retried by the next scheduled run, at most 3 tries, one alert", async () => {
+  const w3 = prevWeek;
+  const alertsBefore = alerts.length;
+  // Today's live docs have no aiTries: a numbers_only doc with chats counts as one failed try.
+  await reportRef(CLINIC, w3.weekId).update({ aiTries: FieldValue.delete() });
+  const t1 = calls;
+  const a = await buildWeeklyReport(CLINIC, w3, model, "test-model", { nowMs: NOW + HOUR, partial: false, scheduled: true, notify });
+  assert.equal(a.status, "numbers_only");
+  assert.equal(calls, t1 + 1);
+  assert.equal((await reportRef(CLINIC, w3.weekId).get()).data()!.aiTries, 2);
+  const b = await buildWeeklyReport(CLINIC, w3, model, "test-model", { nowMs: NOW + 2 * HOUR, partial: false, scheduled: true, notify });
+  assert.equal(b.status, "numbers_only");
+  assert.equal((await reportRef(CLINIC, w3.weekId).get()).data()!.aiTries, 3);
+  const c = await buildWeeklyReport(CLINIC, w3, model, "test-model", { nowMs: NOW + 3 * HOUR, partial: false, scheduled: true, notify });
+  assert.equal(c.status, "skipped");
+  assert.equal(calls, t1 + 2);
+  assert.equal(alerts.length, alertsBefore, "a retry never sends the alert again");
+});
+
+await check("a retry that works turns the week into done", async () => {
+  const w3 = prevWeek;
+  await reportRef(CLINIC, w3.weekId).update({ aiTries: 1 });
+  reply = { services: [{ label: "سلام", count: 1, chats: [1], quotes: [] }], worries: [], turnOffs: [], tips: [] };
+  const r = await buildWeeklyReport(CLINIC, w3, model, "test-model", { nowMs: NOW + 4 * HOUR, partial: false, scheduled: true, notify });
+  assert.equal(r.status, "done");
+  assert.equal((await reportRef(CLINIC, w3.weekId).get()).data()!.status, "done");
 });
 
 await check("no model saves numbers_only without trying", async () => {
