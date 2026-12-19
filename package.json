@@ -79,6 +79,7 @@
     "test:bot-slang": "npx tsx tests/botSlang.test.mts",
     "test:bot-learn": "npx tsx tests/botLearn.test.mts",
     "test:bot-learn-route": "npx tsx tests/botLearnRoute.test.mts",
+    "test:bot-rules-routes": "npx tsx tests/botRulesRoutes.test.mts",
     "test:bot-owner-rules": "npx tsx tests/botOwnerRules.test.mts",
     "test:bot-lid": "npx tsx tests/botLidChats.test.mts",
     "test:wa-username": "npx tsx tests/waUsernameSenders.test.mts",

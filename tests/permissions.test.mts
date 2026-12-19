@@ -161,6 +161,12 @@ const MUST_BE_EXCLUDED = [
   // The patient notebook (W10): written only by /api/patients/notebook, which signs each entry with
   // the caller's name and role from the server. A member able to write here could sign as anyone.
   "patient_notebook",
+  // The Bot rules page and its learner: written only by /api/whatsapp/rules/* and the weekly run.
+  "bot_rules",
+  "bot_rules_versions",
+  "bot_suggestions",
+  "bot_slang",
+  "bot_learning",
   "ledger",
   "ledger_audit",
   "clinical_notes",

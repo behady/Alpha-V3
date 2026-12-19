@@ -246,6 +246,12 @@ service cloud.firestore {
         // with the writer's name and role. A client write here could sign a note as someone else,
         // edit a colleague's words, or erase an entry hidden for the record.
         && sub != 'patient_notebook'
+        // The Bot rules page (rules, versions, the learner's cards, learned words, the learner's lock):
+        // written only by /api/whatsapp/rules/* and /api/automation/bot-learn. A client write here
+        // would change what the bot tells every patient with no version kept, or approve a card the
+        // owner never saw.
+        && sub != 'bot_rules' && sub != 'bot_rules_versions' && sub != 'bot_suggestions'
+        && sub != 'bot_slang' && sub != 'bot_learning'
         // Close the day: written by /api/finance/day-close only, in a transaction.
         && sub != 'day_closures'
         && sub != 'ledger' && sub != 'ledger_audit'
@@ -740,6 +746,29 @@ service cloud.firestore {
       // clinic (the Notes tab, the dentist app). Added and hidden only by /api/patients/notebook on
       // the Admin SDK; never edited. Excluded from memberMayWrite above, or this deny does nothing.
       match /patient_notebook/{entryId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+
+      // The Bot rules page and its learner (held out of memberMayWrite above): read by the clinic,
+      // written only on the server.
+      match /bot_rules/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_rules_versions/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_suggestions/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_slang/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_learning/{docId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
         allow write: if false;
       }
