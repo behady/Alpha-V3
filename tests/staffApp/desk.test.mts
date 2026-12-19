@@ -22,6 +22,7 @@ import * as ins from "../../apps/staff/src/logic/desk/insurance";
 import * as ptabs from "../../apps/staff/src/logic/desk/patientTabs";
 import * as nudge from "../../apps/staff/src/logic/desk/nudge";
 import * as delBook from "../../apps/staff/src/logic/desk/deleteBooking";
+import * as claimLink from "../../apps/staff/src/logic/desk/claimLink";
 import * as scan from "../../apps/staff/src/logic/desk/approvalScan";
 import { parsePayers } from "../../src/lib/payers";
 import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
@@ -358,6 +359,14 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(cal.saveCalls({ ...same, planItems: [] }, mona, team, "k"), { book: null, status: null });
   assert.deepEqual(cal.saveCalls({ ...same, planItems: [job] }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", planItems: [job] }, status: null });
   assert.deepEqual(cal.saveCalls({ ...same, planItems: [job] }, { ...mona, planItems: [job] }, team, "k"), { book: null, status: null });
+  // Insurance approval links: sent on a new booking when ticked; on an edit only when they changed ([] unlinks).
+  const L = [{ claimId: "c1", claimLine: 1 }];
+  assert.deepEqual((cal.saveCalls({ ...form, claimLinks: L }, null, team, "k") as cal.SaveCalls).book!.claimLinks, L);
+  assert.equal("claimLinks" in (cal.saveCalls({ ...form, claimLinks: [] }, null, team, "k") as cal.SaveCalls).book!, false);
+  assert.equal("claimLinks" in (cal.saveCalls({ ...form, patientId: null, newPatient: { name: "N", phone: "" }, claimLinks: L }, null, team, "k") as cal.SaveCalls).book!, false, "a new patient has no approval");
+  assert.deepEqual(cal.saveCalls({ ...same, claimLinks: L }, mona, team, "k"), { book: { action: "edit", appointmentId: "a1", claimLinks: L }, status: null });
+  assert.deepEqual(cal.saveCalls({ ...same, claimLinks: L }, { ...mona, claimLinks: L }, team, "k"), { book: null, status: null });
+  assert.deepEqual(cal.saveCalls({ ...same, claimLinks: [] }, { ...mona, claimId: "c1", claimLine: 1 }, team, "k"), { book: { action: "edit", appointmentId: "a1", claimLinks: [] }, status: null }, "an old single link is unlinked too");
   // Toasts.
   assert.equal(cal.savedToast("new", "Mona", 600, "sent", form, "en"), "Mona booked · 10:00 AM · WhatsApp sent");
   assert.equal(cal.savedToast("new", "Mona", 600, "skipped", form, "en"), "Mona booked · 10:00 AM");
@@ -1064,6 +1073,29 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(delBook.deleteBookingBody("c", "a1", "keep"), { clinicId: "c", appointmentId: "a1", servicesAction: "keep" });
   assert.ok(delBook.deleteRefusal("HAS_PAYMENTS", "ar"));
   assert.equal(delBook.deleteRefusal("other", "en"), null);
+}
+
+{
+  // The approval services a visit can be linked to: open ones, plus the ones it already has; cancelled approvals left out.
+  const line = (description: string, amount: number) => ({ code: "D1", description, unitsRequested: 1, grossPerUnit: amount, grossTotal: amount, unitsApproved: 1, patientShare: 0, approvedAmount: amount, comment: "", confidence: 1 });
+  const claim = (status: string, lineStatus: Record<number, string>) => ({
+    insurer: "metlife", payerId: "metlife", status, approvalNumber: "A-77", approvalDate: "2026-12-01", treatedDate: null, patientId: "p1", patientName: "", paperPatientName: "",
+    metlife: { policyNumber: "1", employer: "", certificateNumber: "1", dependentCode: "1", paperPatientNameAr: "" },
+    lines: [line("Exam", 60), line("Crown", 900)], totals: { requested: 960, approved: 960, patientShare: 0 }, dentists: {}, lineStatus,
+  });
+  const payers = [{ id: "metlife", name: "MetLife", nameAr: "ميتلايف", active: true } as never];
+  const offers = claimLink.linkOffers([{ id: "c1", data: claim("approved", { 0: "Completed", 1: "Planned" }) }, { id: "c2", data: claim("cancelled", {}) }], payers, [], "ar");
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0].title, "ميتلايف · A-77");
+  assert.deepEqual(offers[0].lines.map((l) => l.line), [1], "the done exam is not offered");
+  assert.equal(offers[0].lines[0].amount, "900 ج.م");
+  const kept = claimLink.linkOffers([{ id: "c1", data: claim("approved", { 0: "Completed", 1: "Planned" }) }], payers, [{ claimId: "c1", claimLine: 0 }], "en");
+  assert.deepEqual(kept[0].lines.map((l) => l.line), [0, 1], "a linked service stays, so it can be unticked");
+  const on = claimLink.toggleLink([], "c1", 1);
+  assert.equal(claimLink.isLinked(on, "c1", 1), true);
+  assert.deepEqual(claimLink.toggleLink(on, "c1", 1), []);
+  assert.deepEqual(claimLink.linksOf({ claimId: "c1", claimLine: 1 }), [{ claimId: "c1", claimLine: 1 }]);
+  assert.deepEqual(claimLink.linksOf(null), []);
 }
 
 console.log("desk app: ok");

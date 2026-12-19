@@ -42,6 +42,7 @@
   "src/lib/patientMessaging.ts",
   "src/lib/dentalLabs.ts",
   "src/lib/insurance/claims.ts",
+  "src/lib/insurance/appointments.ts",
   "src/lib/clinicLocations.ts",
   "src/lib/receiptScan.ts"
 ]

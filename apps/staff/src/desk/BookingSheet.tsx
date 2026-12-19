@@ -22,6 +22,9 @@ import { callApi } from "~/data/api";
 import { usePatientBook } from "~/data/PatientBook";
 import { useDay } from "~/data/useDay";
 import { useNewPatientLists } from "~/data/useDeskPatients";
+import { usePatientClaims } from "~/data/usePatientTabs";
+import { isLinked, linkOffers, linksOf, toggleLink } from "~/logic/desk/claimLink";
+import type { ClaimLink } from "@/lib/insurance/appointments";
 import { useDeskVisit } from "~/data/useDeskVisit";
 import { usePatientNotesRaw, useToothNumbering } from "~/data/usePatientNotes";
 import { usePlans } from "~/data/usePlans";
@@ -1106,6 +1109,15 @@ export function BookingSheet({
                 />
               ) : null}
 
+              {form.patientId ? (
+                <ClaimLinkBox
+                  key={`claims:${form.patientId}`}
+                  patientId={form.patientId}
+                  links={form.claimLinks ?? linksOf(before)}
+                  onChange={(links) => set({ claimLinks: links })}
+                />
+              ) : null}
+
               <Card>
                 <View style={{ gap: 8 }}>
                   <Label>{a ? "سبب الزيارة" : "Reason for the visit"}</Label>
@@ -1336,6 +1348,62 @@ function VisitInsurance({ patientId }: { patientId: string }) {
     return p ? (lang === "ar" && p.nameAr ? p.nameAr : p.name) : id;
   });
   return <InsuranceTab patientId={patientId} insurers={names.join(" · ")} visit={visit} />;
+}
+
+/**
+ * "Insurance approval" (owner, 2026-12-19): the patient's approved services not done yet, ticked
+ * for the ones this visit is for — the website's pop-up link. Hidden when the patient has none.
+ */
+function ClaimLinkBox({ patientId, links, onChange }: { patientId: string; links: ClaimLink[]; onChange: (links: ClaimLink[]) => void }) {
+  const { lang } = useSession();
+  const a = lang === "ar";
+  const { claims, payers } = usePatientClaims(patientId, true);
+  const offers = useMemo(() => (claims ? linkOffers(claims, payers, links, lang) : []), [claims, payers, links, lang]);
+  if (!offers.length) return null;
+  return (
+    <Card gap={10}>
+      <View style={{ gap: 2 }}>
+        <Label>{a ? "موافقة التأمين" : "Insurance approval"}</Label>
+        <Txt size={13} color="#64748B">
+          {a ? "علّم الخدمة اللي الزيارة دي عشانها. لما الزيارة تخلص، الخدمة بتتعلّم إنها خلصت في الموافقة." : "Tick the service this visit is for. When the visit is done, the service is marked done on the approval."}
+        </Txt>
+      </View>
+      {offers.map((o) => (
+        <View key={o.claimId} style={{ gap: 6 }}>
+          <Txt size={14} weight="700">
+            {o.title}
+          </Txt>
+          {o.lines.map((l) => {
+            const on = isLinked(links, o.claimId, l.line);
+            return (
+              <Press
+                key={l.line}
+                onPress={() => onChange(toggleLink(links, o.claimId, l.line))}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={`${l.label} · ${o.title}`}
+                style={{ minHeight: 48, borderRadius: 14, borderWidth: on ? 1.5 : 1, borderColor: on ? "#111318" : "#E2E8F0", backgroundColor: on ? "#F1F5F9" : "#FFFFFF", flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8 }}
+              >
+                <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: on ? "#111318" : "#94A3B8", backgroundColor: on ? "#111318" : "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                  {on ? (
+                    <Txt size={13} weight="700" color="#FFFFFF">
+                      ✓
+                    </Txt>
+                  ) : null}
+                </View>
+                <Txt size={14} weight="600" style={{ flex: 1 }} numberOfLines={2}>
+                  {l.label}
+                </Txt>
+                <Txt m size={13} color="#475569">
+                  {l.amount}
+                </Txt>
+              </Press>
+            );
+          })}
+        </View>
+      ))}
+    </Card>
+  );
 }
 
 /**

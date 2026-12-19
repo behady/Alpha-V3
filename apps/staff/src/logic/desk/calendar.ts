@@ -7,6 +7,7 @@
  * Pure: the screen hands in the live rows, the team, the clinic's hours and the clock.
  */
 import { planItemKey, toPlanItems, type PlanItem } from "@/lib/planBooking";
+import { parseClaimLinks, type ClaimLink } from "@/lib/insurance/appointments";
 import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import {
   clinicDayBoundsMinutes,
@@ -746,6 +747,8 @@ export type BookForm = {
   note: string;
   /** The agreed plan jobs ticked for this booking (desk part 11); undefined = the box was never shown. */
   planItems?: PlanItem[];
+  /** The insurance approval services ticked for this visit; undefined = never touched. */
+  claimLinks?: ClaimLink[];
   /** settings/locations: null = none (a clinic with no branches never shows the pickers). */
   branchId?: string | null;
   roomId?: string | null;
@@ -803,6 +806,7 @@ export function saveCalls(
         note: form.note.trim(),
         requestKey,
         ...(form.planItems?.length ? { planItems: form.planItems } : {}),
+        ...(form.patientId && form.claimLinks?.length ? { claimLinks: form.claimLinks } : {}),
         ...(form.branchId ? { branchId: form.branchId } : {}),
         ...(form.roomId ? { roomId: form.roomId } : {}),
       },
@@ -828,6 +832,10 @@ export function saveCalls(
   if (form.patientKind !== kindOf(before)) edit.patientKind = form.patientKind;
   if (form.workKind !== workOf(before)) edit.workKind = form.workKind;
   if (form.planItems !== undefined && !samePlanItems(form.planItems, toPlanItems(before.planItems))) edit.planItems = form.planItems;
+  if (form.claimLinks !== undefined) {
+    const k = (ls: readonly ClaimLink[]) => ls.map((l) => `${l.claimId}|${l.claimLine}`).sort().join(",");
+    if (k(form.claimLinks) !== k(parseClaimLinks(before))) edit.claimLinks = form.claimLinks;
+  }
   const str = (v: unknown) => (typeof v === "string" && v ? v : null);
   if (form.branchId !== undefined && form.branchId !== str(before.branchId)) edit.branchId = form.branchId;
   if (form.roomId !== undefined && form.roomId !== str(before.roomId)) edit.roomId = form.roomId;

@@ -15,6 +15,7 @@ import { minutesToTimeKey, normalizeDateKey, normalizeTimeKey, parseApptTimeToMi
 import { normalizeAppointmentStatus } from "./appointmentStages";
 import { normalizePatientKind, normalizeWorkKind, type PatientKind, type WorkKind } from "./visitKind";
 import { planItemKey, planItemsPayload, toPlanItems, type PlanItem } from "./planBooking";
+import { appointmentLinkFields, parseClaimLinks, type ClaimLink } from "./insurance/appointments";
 
 export const NAME_MAX = 120;
 export const TREATMENT_MAX = 120;
@@ -52,6 +53,8 @@ export type CreateInput = {
   requestKey: string;
   /** The agreed plan jobs this booking is for (planBooking) — recorded only, never charged. */
   planItems: PlanItem[];
+  /** The insurance approval services this visit is for (lib/insurance/appointments); the route checks they are this patient's. */
+  claimLinks: ClaimLink[];
 };
 
 export type EditInput = {
@@ -69,6 +72,8 @@ export type EditInput = {
   status?: DeskEditStatus;
   /** The plan jobs this booking is for; absent keeps what is stored, [] clears them. */
   planItems?: PlanItem[];
+  /** The approval services this visit is for; absent keeps what is stored, [] unlinks. */
+  claimLinks?: ClaimLink[];
   /** Branch and room: absent keeps what is stored, null clears. */
   branchId?: string | null;
   roomId?: string | null;
@@ -102,6 +107,9 @@ function parseTime(v: unknown): string | null {
 /** At most this many plan jobs on one booking. */
 export const PLAN_ITEMS_MAX = 40;
 const parsePlanItems = (v: unknown): PlanItem[] => planItemsPayload(toPlanItems(v)).slice(0, PLAN_ITEMS_MAX);
+/** At most this many approval services on one visit. */
+export const CLAIM_LINKS_MAX = 20;
+const parseLinks = (v: unknown): ClaimLink[] => parseClaimLinks({ claimLinks: Array.isArray(v) ? v.slice(0, CLAIM_LINKS_MAX) : [] });
 
 function parseDuration(v: unknown): number | null {
   const n = Math.round(Number(v));
@@ -127,6 +135,8 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
     if (!patientId && !newPatient) return bad("badInput", "patientId or newPatient is required");
     if (patientId && !isId(patientId)) return bad("badInput", "bad patientId");
     if (newPatient && !newPatient.name) return bad("badInput", "the new patient needs a name");
+    const claimLinks = parseLinks(body.claimLinks);
+    if (newPatient && claimLinks.length) return bad("badClaimLink", "a new patient has no insurance approval yet");
     const doctorId = parseDoctor(body.doctorId);
     if (doctorId === undefined) return bad("badInput", "bad doctorId");
     const date = parseDate(body.date);
@@ -150,6 +160,7 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
         roomId: isId(str(body.roomId)) ? str(body.roomId) : null,
         tell, requestKey,
         planItems: parsePlanItems(body.planItems),
+        claimLinks,
       },
     };
   }
@@ -182,6 +193,7 @@ export function parseBookBody(body: Record<string, unknown>): Parsed {
     if (body.patientKind !== undefined) input.patientKind = normalizePatientKind(body.patientKind);
     if (body.workKind !== undefined) input.workKind = normalizeWorkKind(body.workKind);
     if (body.planItems !== undefined) input.planItems = parsePlanItems(body.planItems);
+    if (body.claimLinks !== undefined) input.claimLinks = parseLinks(body.claimLinks);
     if (body.branchId !== undefined) input.branchId = isId(str(body.branchId)) ? str(body.branchId) : null;
     if (body.roomId !== undefined) input.roomId = isId(str(body.roomId)) ? str(body.roomId) : null;
     if (body.status !== undefined) {
@@ -217,9 +229,7 @@ export function newAppointmentFields(
     workKind: input.workKind,
     cost: 0,
     clinicalNoteId: null,
-    claimLinks: [],
-    claimId: null,
-    claimLine: null,
+    ...appointmentLinkFields(input.claimLinks ?? []),
     payerId: null,
     serviceId: null,
     serviceName: null,
@@ -275,6 +285,10 @@ export function judgeEdit(prev: Record<string, unknown>, input: EditInput, docto
   if (input.planItems !== undefined) {
     const was = toPlanItems(prev.planItems).map(planItemKey).sort().join(",");
     if (input.planItems.map(planItemKey).sort().join(",") !== was) fields.planItems = planItemsPayload(input.planItems);
+  }
+  if (input.claimLinks !== undefined) {
+    const linkKey = (ls: readonly ClaimLink[]) => ls.map((l) => `${l.claimId}|${l.claimLine}`).sort().join(",");
+    if (linkKey(input.claimLinks) !== linkKey(parseClaimLinks(prev))) Object.assign(fields, appointmentLinkFields(input.claimLinks));
   }
   const prevBranch = typeof prev.branchId === "string" && prev.branchId ? prev.branchId : null;
   if (input.branchId !== undefined && input.branchId !== prevBranch) {

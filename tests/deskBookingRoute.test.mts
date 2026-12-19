@@ -68,7 +68,7 @@ const { adminDb } = await import("../src/lib/firebaseAdmin");
 const { POST } = await import("../src/app/api/appointments/book/route");
 const db = adminDb();
 
-for (const path of ["clinic_history/N1/rows", "clinics/N1/appointments", "clinics/N1/patients", "clinics/N1/settings"]) {
+for (const path of ["clinic_history/N1/rows", "clinics/N1/appointments", "clinics/N1/patients", "clinics/N1/settings", "clinics/N1/insurance_claims"]) {
   for (const d of (await db.collection(path).get()).docs) await d.ref.delete();
 }
 await db.doc("clinics/N1").set({ status: "Active", ownerId: OWNER, name: "N1" });
@@ -204,6 +204,61 @@ await check("a branch-scoped desk books and changes only its own branches", asyn
   assert.equal((await call(MONA, { action: "edit", appointmentId: "zz", status: "No Show" })).status, 403);
   assert.equal((await call(OWNER, { action: "edit", appointmentId: "zz", status: "No Show" })).status, 200);
   await db.doc("clinics/N1/staff/st-mona").update({ branchIds: [] });
+});
+
+const line = (code: string, description: string, amount: number) => ({
+  code, description, unitsRequested: 1, grossPerUnit: amount, grossTotal: amount, unitsApproved: 1, patientShare: 0, approvedAmount: amount, comment: "", confidence: 1,
+});
+const seedClaim = (id: string, patientId: string, status = "approved") =>
+  db.doc(`clinics/N1/insurance_claims/${id}`).set({
+    insurer: "metlife", payerId: "metlife", status, approvalNumber: id.toUpperCase(), approvalDate: "2026-12-01", treatedDate: null,
+    patientId, patientName: "Hassan Omar", paperPatientName: "HASSAN OMAR",
+    metlife: { policyNumber: "6480600000", employer: "", certificateNumber: "124", dependentCode: "1", paperPatientNameAr: "حسن عمر" },
+    lines: [line("D0120", "EXAMINATION", 60), line("D2740", "CROWN", 900)],
+    totals: { requested: 960, approved: 960, patientShare: 0 },
+    dentists: {}, lineStatus: { 0: "Planned", 1: "Planned" },
+  });
+
+await check("a visit is linked to the patient's approval services: on booking, changed and unlinked on edit", async () => {
+  await db.doc("clinics/N1/patients/p2").set({ name: "Other Patient", phone: "" });
+  await seedClaim("cl1", "p1");
+  await seedClaim("cl2", "p2");
+  await seedClaim("cl3", "p1", "cancelled");
+  const res = await call(MONA, { ...book, requestKey: "req-claim-0001", claimLinks: [{ claimId: "cl1", claimLine: 1 }, { claimId: "cl1", claimLine: 1 }] });
+  const a = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(a));
+  let d = await appt(a.appointmentId);
+  assert.deepEqual(d.claimLinks, [{ claimId: "cl1", claimLine: 1 }], "a repeated link is kept once");
+  assert.equal(d.claimId, "cl1");
+  assert.equal(d.claimLine, 1);
+  const both = await call(MONA, { action: "edit", appointmentId: a.appointmentId, claimLinks: [{ claimId: "cl1", claimLine: 0 }, { claimId: "cl1", claimLine: 1 }] });
+  assert.equal(both.status, 200);
+  d = await appt(a.appointmentId);
+  assert.equal(d.claimLinks.length, 2);
+  assert.equal((await (await call(MONA, { action: "edit", appointmentId: a.appointmentId, claimLinks: [{ claimId: "cl1", claimLine: 1 }, { claimId: "cl1", claimLine: 0 }] })).json()).reason, "nothing", "the same links in another order change nothing");
+  assert.equal((await call(MONA, { action: "edit", appointmentId: a.appointmentId, claimLinks: [] })).status, 200);
+  d = await appt(a.appointmentId);
+  assert.deepEqual(d.claimLinks, []);
+  assert.equal(d.claimId, null);
+  assert.equal(d.claimLine, null);
+});
+
+await check("refused: another patient's approval, a cancelled one, a service it does not have, an unknown one, a new patient", async () => {
+  const before = (await db.collection("clinics/N1/appointments").get()).size;
+  const reason = async (body: Record<string, unknown>) => {
+    const r = await call(MONA, body);
+    assert.equal(r.status, 400);
+    return (await r.json()).reason;
+  };
+  assert.equal(await reason({ ...book, requestKey: "req-claim-0002", claimLinks: [{ claimId: "cl2", claimLine: 0 }] }), "badClaimLink");
+  assert.equal(await reason({ ...book, requestKey: "req-claim-0003", claimLinks: [{ claimId: "cl3", claimLine: 0 }] }), "badClaimLink");
+  assert.equal(await reason({ ...book, requestKey: "req-claim-0004", claimLinks: [{ claimId: "cl1", claimLine: 5 }] }), "badClaimLink");
+  assert.equal(await reason({ ...book, requestKey: "req-claim-0005", claimLinks: [{ claimId: "nope", claimLine: 0 }] }), "badClaimLink");
+  assert.equal(await reason({ action: "create", newPatient: { name: "New" }, doctorId: null, date: "2030-01-15", time: "12:00", claimLinks: [{ claimId: "cl1", claimLine: 0 }] }), "badClaimLink");
+  assert.equal((await db.collection("clinics/N1/appointments").get()).size, before, "nothing was booked");
+  const zz = await appt("zz");
+  assert.equal(await reason({ action: "edit", appointmentId: "zz", claimLinks: [{ claimId: "cl2", claimLine: 0 }] }), "badClaimLink");
+  assert.deepEqual((await appt("zz")).claimLinks, zz.claimLinks);
 });
 
 console.log(`\n${passed} passed`);

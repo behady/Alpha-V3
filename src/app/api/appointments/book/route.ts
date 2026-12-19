@@ -14,6 +14,8 @@ import { newBookingNoteFields } from "@/lib/noteLines";
 import { phoneIndexFields } from "@/lib/patientPhone";
 import { sendAppointmentPatientMessage } from "@/lib/patientNotifications";
 import { deliverClinicNotification } from "@/lib/notificationDelivery";
+import { CLAIMS_COLLECTION, isLineRemoved, parseClaim } from "@/lib/insurance/claims";
+import type { ClaimLink } from "@/lib/insurance/appointments";
 
 /**
  * Book, move and cancel from the desk phone app — the Appointment tab of the booking pop-up.
@@ -23,7 +25,9 @@ import { deliverClinicNotification } from "@/lib/notificationDelivery";
  *          tell?, requestKey? }
  *     200 { ok: true, appointmentId, patientId, repeat, whatsapp }
  *   POST { action: "edit", clinicId, appointmentId, date?, time?, doctorId?, duration?, treatment?,
- *          patientKind?, workKind?, status?: "Cancelled" | "No Show", tell? }
+ *          patientKind?, workKind?, status?: "Cancelled" | "No Show", claimLinks?, tell? }
+ *   claimLinks: [{ claimId, claimLine }] — the insurance approval services the visit is for (create
+ *   or edit; [] unlinks). Each must be this patient's, on an approval not cancelled.
  *     200 { ok: true, changed: true, whatsapp }   409 { reason: "closed" | "nothing", current }
  *
  * The website's booking pop-up does all of this in the browser (lib/bookingService saveBooking);
@@ -93,6 +97,25 @@ async function placeOf(clinicId: string, branchId: string | null | undefined, ro
   return { branchName: branch?.name || null, roomName: room?.name || null };
 }
 
+/**
+ * The approval services a visit is linked to must be this patient's, on an approval that is not
+ * cancelled, and be services the approval still has. null = fine; otherwise the refusal to send.
+ */
+async function claimLinksRefusal(clinicId: string, patientId: string, links: readonly ClaimLink[]) {
+  if (!links.length) return null;
+  if (!patientId) return refuse(400, "badClaimLink", "Pick the patient before linking an insurance approval.");
+  for (const claimId of new Set(links.map((l) => l.claimId))) {
+    const snap = claimId.includes("/") ? null : await adminClinicDoc(clinicId, CLAIMS_COLLECTION, claimId).get();
+    const claim = snap?.exists ? parseClaim(snap.id, snap.data()) : null;
+    if (!claim || claim.patientId !== patientId) return refuse(400, "badClaimLink", "That insurance approval is not this patient's.");
+    if (claim.status === "cancelled") return refuse(400, "badClaimLink", "That insurance approval is cancelled.");
+    for (const l of links.filter((x) => x.claimId === claimId)) {
+      if (l.claimLine >= claim.lines.length || isLineRemoved(claim, l.claimLine)) return refuse(400, "badClaimLink", "That service is no longer on the approval.");
+    }
+  }
+  return null;
+}
+
 /** Sent after the save; a messaging problem never makes a saved booking look unsaved. */
 async function tell(run: () => ReturnType<typeof sendAppointmentPatientMessage>): Promise<string> {
   try {
@@ -132,6 +155,8 @@ async function create(input: CreateInput, staff: Staff, by: string, lang: "en" |
     if (!p.exists) return refuse(404, "patientNotFound", "That patient is not in this clinic.");
     patientRow = p.data() || {};
   }
+  const linkRefusal = await claimLinksRefusal(clinicId, input.patientId, input.claimLinks);
+  if (linkRefusal) return linkRefusal;
 
   const now = new Date();
   const outcome = await adminDb().runTransaction(async (tx) => {
@@ -200,6 +225,10 @@ async function edit(input: EditInput, staff: Staff, by: string, lang: "en" | "ar
   if (input.branchId) {
     const to = await assertRowBranchAllowed({ clinicId, uid: staff.uid, role: staff.role, rowBranchId: input.branchId });
     if (!to.ok) return refuse(403, "branch_forbidden", "This branch is not yours.");
+  }
+  if (input.claimLinks?.length) {
+    const linkRefusal = await claimLinksRefusal(clinicId, str(before.data()?.patientId), input.claimLinks);
+    if (linkRefusal) return linkRefusal;
   }
   const place = await placeOf(clinicId, input.branchId !== undefined ? input.branchId : str(before.data()?.branchId) || null, input.roomId);
   const doctor = input.doctorId !== undefined ? await dentistName(clinicId, input.doctorId) : "";
