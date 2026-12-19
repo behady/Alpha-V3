@@ -394,6 +394,7 @@ async function runTurn(
     flaggedForStaff: args.flaggedForStaff,
     dossierText,
     memory: args.memory,
+    ...(args.movingAppointment ? { movingAppointment: args.movingAppointment } : {}),
     offeredSlots: [],
     medicines: args.medicines,
     medicineScreened: args.medicineScreened,
@@ -636,7 +637,9 @@ async function runTurn(
     // The model's word that this is an extra appointment counts only when the chat backs it: the
     // clinic's side already named the appointment they have, or the patient asked for one more.
     const extra = r.extraAppointment && (toldAboutAppointment(person.upcoming, ctx.thread) || asksForExtra(question));
-    if (booking && canBook && person.upcoming.length > 0 && !person.degraded && !extra) {
+    // Mid-move, the pick is the move itself: the appointment on file is the one being moved.
+    const moving = Boolean(args.movingAppointmentId) && r.action === "book_slot";
+    if (booking && canBook && person.upcoming.length > 0 && !person.degraded && !extra && !moving) {
       if (!warnedBooked && round < MAX_ROUNDS) {
         warnedBooked = true;
         respond({ rejected: true, note: r.extraAppointment ? notToldNote(person.upcoming, hideDoctors) : bookedNote(person.upcoming, r.action, hideDoctors) });

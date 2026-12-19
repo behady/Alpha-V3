@@ -47,6 +47,7 @@ import {
   STYLE_BLOCK,
   USUAL_DENTIST_PREFIX,
   type BotPromptInput,
+  RESCHEDULE_ASK_RULE,
 } from "@/lib/bot/botPrompt";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import type { ProAppointment, ProPerson } from "./person";
@@ -115,7 +116,7 @@ function bookingRules(canBook: boolean): string[] {
     "<booking>",
     `${UPCOMING_LINE} لو طلب يحجز، فكّره بيه الأول: ميعاد زيادة ولا تغيير؟`,
     "- ميعاد زيادة: بس لو طلب صراحةً جلسة/خدمة تانية ← find_slots ثم book_slot مع extraAppointment: true.",
-    "- تغيير/تأجيل/تقديم ميعاد: ميعاد واحد جاي ← reschedule مباشرة (ممنوع find_slots و book_slot). أكتر من ميعاد ← اسأله أنهي واحد في رد عادي.",
+    RESCHEDULE_ASK_RULE,
     CANCEL_RULE,
     LATE_RULE,
     `- اختيار ميعاد جديد: رد قصير بعد عرض المواعيد ("الأول"، "التاني"، "1"، اليوم، الساعة، "تمام") ← book_slot بالـ slotId بتاعه (من find_slots أو "${PREVIOUS_SLOTS_HEADING}")، مش open_booking. في reply اكتب تأكيد قصير بس ("تمام، حجزتلك…") من غير تفاصيل. لو اختار وقت غيرهم ← find_slots؛ لو غامض ← اسأل سؤال واحد يحدد.`,

@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 import * as BP from "../src/lib/bot/botPrompt";
-import { CANCEL_RULE, fixedPromptLayers, HANDOFF_BLOCK, IDENTITY_RULE, MEDICAL_RED_LINE, PHONE_HIDDEN_LINE, PRIORITY_BLOCK, STYLE_BLOCK } from "../src/lib/bot/botPrompt";
+import { CANCEL_RULE, fixedPromptLayers, HANDOFF_BLOCK, IDENTITY_RULE, MEDICAL_RED_LINE, PHONE_HIDDEN_LINE, PRIORITY_BLOCK, RESCHEDULE_ASK_RULE, STYLE_BLOCK } from "../src/lib/bot/botPrompt";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -162,7 +162,9 @@ test("booking: upcoming first, reschedule without a search, cancel in two steps,
   const booking = section(r, "booking");
   assert.ok(booking.includes("ميعاد جاي على الرقم: اذكره في أول رد"));
   assert.ok(booking.includes("ومش واضح لمين، اسأله"), "ask whose it is on a shared number");
-  assert.ok(booking.includes("ميعاد واحد جاي ← reschedule مباشرة (ممنوع find_slots و book_slot)"));
+  // Same move rule as the standard brain (owner: the two differ only in the model).
+  assert.ok(booking.includes(RESCHEDULE_ASK_RULE));
+  assert.ok(!booking.includes("ممنوع find_slots و book_slot"));
   assert.ok(booking.includes(CANCEL_RULE));
   assert.ok(CANCEL_RULE.includes("الميعاد لسه محجوز لحد ما يأكد"), "the owner's wording at step one");
   assert.ok(CANCEL_RULE.indexOf("لسه محجوز") < CANCEL_RULE.indexOf("لو أصرّ"), "said before the second step");

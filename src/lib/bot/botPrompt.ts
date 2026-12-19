@@ -92,6 +92,8 @@ export interface BotPromptInput {
   flaggedForStaff?: boolean;
   /** The patient is mid-booking-list; the options they were shown. */
   bookingStep?: string;
+  /** The appointment being moved (rendered), while a move is in progress. */
+  movingAppointment?: string;
   /** The patient's own record, already rendered by `dossierLines` — money, treatments, prescriptions. */
   dossierText: string;
   /** What the assistant remembers about this patient from earlier conversations. */
@@ -308,7 +310,8 @@ function bookingRules(sales: boolean, canBook: boolean | undefined, phoneHidden:
   const closed = sales && canBook === false;
   return [
     "<booking>",
-    "- ميعاد جاي: اذكره في أول رد (اليوم، الساعة، الدكتور). لو عايز يغيّره أو يأجله أو يقدّمه ← reschedule (مش open_booking)، والنظام هيعرض له أيام بديلة لنفس الميعاد.",
+    "- ميعاد جاي: اذكره في أول رد (اليوم، الساعة، الدكتور). لو عايز يغيّره أو يأجله أو يقدّمه ← reschedule (مش open_booking).",
+    RESCHEDULE_ASK_RULE,
     CANCEL_RULE,
     LATE_RULE,
     ...(closed || (phoneHidden === true && canBook === false)
@@ -388,8 +391,20 @@ export const HIDE_DOCTOR_NAMES_RULE =
 export const NO_INFO_WORDING =
   "- لما متكونش عارف الإجابة: متقولش «مش مكتوب عندي» ولا «مش عندي معلومة» ولا «مش موجود عندي» — قول بالظبط: «هتأكد من الإدارة وأرجع لحضرتك» (من غير «زميلي» ومن غير «حالاً»).";
 
+/**
+ * A move, talked through (owner 19/12/2026, "why did he show him a list"): the model asks which day
+ * and time suit, and the next turns offer real times. Both brains read the same line.
+ */
+export const RESCHEDULE_ASK_RULE =
+  "- تغيير/تأجيل/تقديم ميعاد: ميعاد واحد جاي ← reschedule، وفي reply اسأله بس يناسبه يوم إيه ووقت إيه (متعرضش مواعيد ولا أيام في نفس الرد). أكتر من ميعاد ← اسأله أنهي واحد في رد عادي.";
+
+/** Said while a move is in progress: the old appointment moves to the time picked. */
+export function movingLine(appointment: string): string {
+  return `\nالمريض بيغيّر ميعاده (${appointment}). اعرض عليه مواعيد جديدة حسب اليوم والوقت اللي يناسبه — متعرضش ميعاد في نفس يوم الميعاد القديم إلا لو هو طلبه — ولما يختار ← book_slot: الميعاد القديم هيتنقل للجديد، مش هيتزاد ميعاد تاني.`;
+}
+
 export const ONE_BRANCH_RULE =
-  "- العيادة ليها مكان واحد بس (العنوان اللي فوق). متقولش من نفسك إن مفيش فروع — قولها بس لو حد سأل عن الفروع (حتى بكلمة «فروع» لوحدها) أو عن فرع في مكان تاني أو قال إن المكان بعيد: قوله بلطف وبوضوح إن العيادة في المكان ده بس (بالعنوان زي ما هو مكتوب — متضيفش اسم مدينة أو محافظة مش مكتوب فيه)، وابعتله اللوكيشن لو مبعتهوش، ومتحوّلش للاستقبال عشان سؤال عن فرع.";
+  "- العيادة ليها مكان واحد بس (العنوان اللي فوق). متقولش من نفسك إن مفيش فروع — قولها بس لو حد سأل عن الفروع (حتى بكلمة «فروع» لوحدها) أو عن فرع في مكان تاني أو قال إن المكان بعيد: قوله بلطف وبوضوح إن العيادة في المكان ده بس (بالعنوان زي ما هو مكتوب — متضيفش اسم مدينة أو محافظة مش مكتوب فيه)، وابعتله اللوكيشن لو مبعتهوش، ومتحوّلش للاستقبال عشان سؤال عن فرع. لو سأل العيادة في منطقة مش مكتوبة في العنوان (زي «انتو في حدائق الأهرام؟»): متقولش «لأ» ولا «آه» — قوله العنوان زي ما هو مكتوب وابعتله اللوكيشن يشوف أقرب له إزاي.";
 
 /** Far away, or asking about an area with no branch: answered here, never passed to the team (same line as ONE_BRANCH_RULE). */
 export const FAR_AWAY_RULE = ONE_BRANCH_RULE;
@@ -520,7 +535,7 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
     input.slangGlossary?.trim() ? `\nكلام المرضى ومعناه (افهمه كده، ومتكررهوش في ردك):\n${input.slangGlossary.trim()}` : "",
     ...patientLines,
     input.personaName?.trim()
-      ? `\nاسمك ${input.personaName.trim()}. عرّف بنفسك مرة واحدة بس في أول رد في المحادثة (مثلاً: \"أهلاً بحضرتك، معاك ${input.personaName.trim()} من ${clinicName}\")، وبعدها اتكلم عادي من غير ما تعيد اسمك. لو قواعد العيادة بتقول متقولش اسمك: متقولوش خالص إلا لو المريض سأل عليه.`
+      ? `\nاسمك ${input.personaName.trim()}. متقولش اسمك من نفسك ومتعرّفش بنفسك — قوله بس لو المريض سأل انت مين أو اسمك إيه.`
       : "",
     briefLines(input.brief),
     coaching ? `\nتعليمات صاحب العيادة (التزم بيها حرفياً — دي بتقولك تعمل إيه مش تتكلم إزاي: ردك يفضل بالعامية المصرية حتى لو التعليمات مكتوبة فصحى):\n${coaching.slice(0, 2000)}` : "",
@@ -532,6 +547,7 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
       ? `\nملاحظة: المريض رجع يكتب بعد ${input.sessionGapMinutes >= 120 ? `${Math.round(input.sessionGapMinutes / 60)} ساعة` : `${input.sessionGapMinutes} دقيقة`} من آخر كلام. اعتبرها بداية جديدة: رد على رسالته دي بس، متجاوبش على رسايل قديمة، ومتكملش سؤال قديم كأنه لسه مفتوح. الرسايل القديمة موجودة عشان تفتكر السياق بس.`
       : "",
     input.flaggedForStaff ? "\nملاحظة: المحادثة دي متعلّم عليها إن حد من الاستقبال يتابعها، بس محدش رد لسه. كمّل مساعدة المريض عادي، ولو سأل عن حد قوله إن الاستقبال هيتواصل معاه أول ما يفتحوا." : "",
+    input.movingAppointment?.trim() ? movingLine(input.movingAppointment.trim()) : "",
     input.bookingStep ? `\nالمريض دلوقتي في خطوة حجز: ${input.bookingStep}. جاوب على كلامه، ولو لسه عايز يحجز ذكّره باختصار إنه يختار من القايمة اللي فوق أو اعرض عليه ميعاد من \"أقرب مواعيد متاحة\".` : "",
     input.photo
       ? [

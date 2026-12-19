@@ -248,6 +248,21 @@ await test("already booked + extraAppointment: true books", async () => {
   assert.equal(model.calls.length, 2);
 });
 
+/* Owner 19/12/2026: a move is talked through, not a numbered day list. While the patient is moving
+   their appointment, a pick books — the old appointment moves to it — and the turn is told so. */
+await test("mid-move: the pick books and moves the appointment, not 'already booked'", async () => {
+  const p = person({ upcoming: [appt()] });
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "book_slot", reply: "تمام", slotId: "s1" }),
+  ]);
+  const r = await answerWithPro(args({ question: "الساعة 5", movingAppointmentId: appt().id, movingAppointment: "السبت الساعة 9:00 م" }), { model, context: makeContext({ person: p }), sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.bookSlot, slotKey(TODAY, "05:00 PM", ""));
+  assert.equal(model.calls.length, 2, "no 'already booked' correction round");
+  assert.ok(model.systems[0].includes("المريض بيغيّر ميعاده (السبت الساعة 9:00 م)"));
+});
+
 await test("re-check finds a new appointment: one more corrective round", async () => {
   const fresh = person({ upcoming: [appt({ id: "new1", date: addDays(TODAY, 1), time: "02:00 PM" })] });
   const ctx = makeContext({ reloadPerson: async () => fresh });

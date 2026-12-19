@@ -39,6 +39,8 @@ export type ProArgs = Parameters<typeof answerWithAi>[0] & {
   conversationPatientId?: string;
   /** The conversation's pendingSlots keys from the last turn, so "الأول" can still be booked. */
   previousSlotKeys?: string[];
+  /** The appointment the patient is moving: a pick moves it (no "already booked"), and its own slot counts as free. */
+  movingAppointmentId?: string;
   /** A clinic switched to the Bot rules page: its rules as the clinic layer, instead of Teach Pro's. */
   rulesLayer?: ClinicLayer;
   /** The branch the booking would land in; the calendar is searched for it. */
@@ -215,7 +217,7 @@ export async function loadProContext(args: ProArgs): Promise<ProContext> {
     },
     freeTimes: (dateKey, doctor) =>
       profile
-        ? computeAvailableSlots({ clinicId, dateKey, doctorName: doctor || null, branchId, profile, ignoreAppointmentId: null })
+        ? computeAvailableSlots({ clinicId, dateKey, doctorName: doctor || null, branchId, profile, ignoreAppointmentId: args.movingAppointmentId || null })
         : Promise.resolve([]),
     dayLabel: slotLabel,
     patientFile: async (id) => {

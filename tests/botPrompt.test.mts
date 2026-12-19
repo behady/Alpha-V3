@@ -111,8 +111,8 @@ run("the opening it is shown is the Egyptian one, once, with no emoji to copy", 
   assert.ok(!/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(greetLine!), "no emoji in the example");
   assert.ok(!fixed.includes("أهلاً بيك في [اسم العيادة]"), "the old example is gone");
   assert.ok(!fixed.includes("Alpha"));
-  // The persona example opens the way a receptionist does.
-  assert.ok(buildBotPrompt(base).includes("(مثلاً: \"أهلاً بحضرتك، معاك نور من Alpha Dental Clinic\")"));
+  // No name in the greeting to copy: the name is said only when asked (owner, 19/12/2026).
+  assert.ok(!buildBotPrompt(base).includes("معاك نور"));
 });
 
 run("a number that cannot book is told so, in sales mode only", () => {
@@ -176,7 +176,7 @@ run("the dynamic sections render exactly as before", () => {
     "- [m1] مسكن — بتتقال لما: وجع",
     "المريض لسه مردش على أسئلة الأمان",
     "- [f1] صور — لما يسأل",
-    "اسمك نور. عرّف بنفسك مرة واحدة بس",
+    "اسمك نور. متقولش اسمك من نفسك",
   ]) {
     assert.ok(p.includes(must), `missing: ${must}`);
   }
@@ -414,10 +414,32 @@ run("the branch lines name a bare «فروع» as a branch question", () => {
 
 /* Asnany 19/12/2026: its rules say "don't say your name unless asked", the name box said "ايمان",
    and the name line (with its example) won — every first reply was «معاك ايمان». */
-run("the name line gives way to a clinic rule against saying the name", () => {
+run("the name is said only when asked: no self-introduction, no example greeting to copy", () => {
   const p = buildBotPrompt({ ...base, personaName: "ايمان" });
   assert.ok(p.includes("اسمك ايمان"));
-  assert.ok(p.includes("لو قواعد العيادة بتقول متقولش اسمك"));
+  assert.ok(p.includes("بس لو المريض سأل"));
+  assert.ok(!p.includes("معاك ايمان"), "the example greeting was copied word for word");
+  assert.ok(!p.includes("عرّف بنفسك"), "no instruction to introduce itself");
+});
+
+/* Asnany 19/12/2026: asked «العيادة في حدائق الأهرام أكتوبر؟» the bot said «لا يا فندم، العيادة مش في
+   حدائق الأهرام» — the address simply did not name the area. A missing name is not a "no". */
+run("an area the address does not name gets the address, never a no", () => {
+  const { ONE_BRANCH_RULE } = BP;
+  assert.ok(ONE_BRANCH_RULE.includes("متقولش «لأ»"));
+  assert.ok(ONE_BRANCH_RULE.includes("منطقة مش مكتوبة"));
+});
+
+/* Owner 19/12/2026: "why did he show him a list". A move is asked about in words — which day and
+   time suit — and the next turns offer times, not a numbered list stuck under the model's question. */
+run("a move asks which day and time suit; mid-move, the pick moves the old appointment", () => {
+  const { RESCHEDULE_ASK_RULE, movingLine } = BP;
+  assert.ok(RESCHEDULE_ASK_RULE.includes("يناسبه يوم إيه ووقت إيه"));
+  assert.ok(buildBotPrompt({ ...base, canBook: true }).includes(RESCHEDULE_ASK_RULE));
+  assert.ok(!buildBotPrompt({ ...base, canBook: true }).includes("والنظام هيعرض له أيام بديلة"));
+  const p = buildBotPrompt({ ...base, movingAppointment: "السبت 19/12 الساعة 9:00 م" });
+  assert.ok(p.includes(movingLine("السبت 19/12 الساعة 9:00 م")));
+  assert.ok(movingLine("x").includes("نفس يوم الميعاد القديم") && movingLine("x").includes("مش هيتزاد"));
 });
 
 /* Asnany 19/12/2026: tone "formal" plus rules written in فصحى gave «ما هو أنسب يوم… حتى أحجز لك

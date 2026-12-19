@@ -1647,6 +1647,9 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           if (lines[i].author !== "system") answeredTurn.push(lines[i].text);
         }
       }
+      // A move in progress: both brains are told which appointment the pick will move.
+      const movingAppt = conversation.pendingReschedule && patient ? await findNextAppointment(clinicId, patient.id) : null;
+      const movingAppointment = movingAppt && movingAppt.id === conversation.pendingReschedule ? `${arabicDayLabel(movingAppt.date)} الساعة ${arabicTimeLabel(movingAppt.time)}` : "";
       const aiArgs: Parameters<typeof answerWithAi>[0] = {
         clinicId,
         clinicName,
@@ -1679,6 +1682,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         medicineScreened: Boolean(conversation.medicineScreenedAtMs),
         flaggedForStaff: conversation.humanOwned && !conversation.staffActive,
         bookingStep: bookingStepLabel(conversation),
+        ...(movingAppointment ? { movingAppointment } : {}),
         sessionGapMinutes: salesContext?.gapMinutes,
         photo: args.media === "image" && args.mediaNote ? args.mediaNote : undefined,
         ad: ctx.ad,
@@ -1692,7 +1696,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       const brain: AiBrain = (args.dryRun && args.brainOverride) || settings.aiBrain;
       const brainReply = await pickReply(
         brain === "pro" && sales ? "pro" : "standard",
-        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: conversation.pendingSlots, branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}), ...(settings.clinicalDentist ? { dentistClinic: true } : {}), ...(settings.rulesLayer ? { coaching: "", rulesLayer: settings.rulesLayer } : {}) }),
+        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: conversation.pendingSlots, ...(movingAppointment ? { movingAppointmentId: conversation.pendingReschedule } : {}), branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}), ...(settings.clinicalDentist ? { dentistClinic: true } : {}), ...(settings.rulesLayer ? { coaching: "", rulesLayer: settings.rulesLayer } : {}) }),
         () => answerWithAi(aiArgs)
       );
       const ai = brainReply.ai;
@@ -1973,13 +1977,26 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         nextState = "awaiting_choice";
         reason = appointmentCancelled ? "ai_cancelled" : `ai_${ai.appointmentChange}`;
       } else if (ai.kind === "answer" && ai.reschedule && ctx.canOfferBooking) {
-        // "عايز أعدل الميعاد" heard by the model: the same move flow the typed intent opens.
+        /*
+         * "عايز أعدل الميعاد" heard by the model, on either brain. The move is held on the
+         * conversation and the patient is asked in the model's own words which day and time suit;
+         * the next turns offer real times and the pick lands on bookAt, which moves. Owner
+         * 19/12/2026: the numbered day list used to come stuck under the model's question, and
+         * offered the very day being cancelled.
+         */
         const intro = ai.text.trim();
         aiExchange = { q: act.question, a: intro };
-        await startReschedule();
-        if (intro && reason === "reschedule_days") {
-          replyText = `${intro}\n\n${replyText}`;
-          if (structure) structure = { ...structure, body: `${intro}\n\n${structure.body}` };
+        const appt = patient ? await findNextAppointment(clinicId, patient.id) : null;
+        if (!appt) {
+          replyText = "مالقيتش ليك ميعاد محجوز حالياً 🙏 تحب نحجزلك؟";
+          structure = { body: replyText, buttons: menuButtons(Boolean(ctx.canOfferBooking)) };
+          reason = "reschedule_no_appointment";
+        } else {
+          rescheduleId = appt.id;
+          replyText = intro || "تمام 👍 يناسب حضرتك يوم إيه ووقت إيه؟";
+          structure = undefined;
+          nextState = "awaiting_choice";
+          reason = "reschedule_ask";
         }
       } else if (ai.kind === "answer" && ai.bookSlot && (ctx.canOfferBooking || ctx.canRegister)) {
         /*
@@ -2355,6 +2372,10 @@ ${askWho}` : askWho;
   const stillMoving = reason.startsWith("reschedule") || reason === "booking_relist" || reason === "ai_answer" || Boolean(conversation.pendingReschedule && reason.startsWith("booking_") && !FRESH_BOOKING_REASONS.has(reason));
   if (rescheduleId && stillMoving && pending && typeof nextState === "string" && nextState.startsWith("booking_")) {
     pending = { ...pending, reschedule: rescheduleId };
+  }
+  // A move held in words (no list): carried while the talk goes on, until it is booked or expires.
+  if (rescheduleId && !pending?.reschedule && (reason === "reschedule_ask" || (conversation.pendingReschedule === rescheduleId && reason === "ai_answer"))) {
+    pending = { ...(pending ?? {}), reschedule: rescheduleId };
   }
 
   // A name is being asked for: remember whose, and what they came for, until it arrives.

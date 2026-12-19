@@ -206,6 +206,8 @@ export async function answerWithAi(args: {
   flaggedForStaff?: boolean;
   /** The patient is mid-booking-list; the options they were shown. */
   bookingStep?: string;
+  /** The appointment being moved (rendered), while a move is in progress. */
+  movingAppointment?: string;
   /** Minutes since the previous exchange when this message opened a new sitting (0 = same sitting). */
   sessionGapMinutes?: number;
   /** Answers staff gave that the owner approved for reuse. */
@@ -324,6 +326,7 @@ export async function answerWithAi(args: {
     sessionGapMinutes: args.sessionGapMinutes,
     flaggedForStaff: args.flaggedForStaff,
     bookingStep: args.bookingStep,
+    ...(args.movingAppointment ? { movingAppointment: args.movingAppointment } : {}),
     dossierText: dossierLines(args.dossier),
     memory: args.memory,
     offeredSlots,
