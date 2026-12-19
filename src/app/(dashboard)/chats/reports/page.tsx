@@ -22,8 +22,8 @@ export default function WhatsAppReportsPage() {
           title={isAr ? "تقرير واتساب" : "WhatsApp report"}
           subtitle={
             isAr
-              ? "أسبوع واتساب في شاشة واحدة: مين كتب، مين حجز، مين محدش رد عليه، والناس سألت عن إيه وقلقانة من إيه."
-              : "The WhatsApp week in one screen: who wrote, who booked, who got no answer, and what people asked about and worried about."
+              ? "أسبوع أو شهر واتساب في شاشة واحدة: مين كتب، مين حجز، مين محدش رد عليه، والناس سألت عن إيه وقلقانة من إيه."
+              : "The WhatsApp week or month in one screen: who wrote, who booked, who got no answer, and what people asked about and worried about."
           }
         />
         {isAdmin ? (

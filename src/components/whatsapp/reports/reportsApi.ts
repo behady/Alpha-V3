@@ -7,7 +7,9 @@ import type { FollowUp } from "@/lib/whatsappReport/followUp";
 
 /** One saved week, as `buildWeeklyReport` writes it. */
 export type ReportDoc = {
+  /** A week's Saturday date, or `month-YYYY-MM` for a month. */
   weekId: string;
+  kind?: "week" | "month";
   startMs: number;
   endMs: number;
   partial: boolean;
@@ -21,19 +23,21 @@ export type ReportDoc = {
   followUp?: FollowUp | null;
 };
 
-/** The newest saved weeks for the current clinic (the `state` doc has no `startMs`, so it is left out). */
+/** The newest saved weeks and months for the current clinic (the `state` doc has no `startMs`, so it is left out). */
 export async function listReports(): Promise<ReportDoc[]> {
-  const snap = await getDocs(query(getClinicCollection("whatsapp_reports"), orderBy("startMs", "desc"), limit(12)));
+  const snap = await getDocs(query(getClinicCollection("whatsapp_reports"), orderBy("startMs", "desc"), limit(30)));
   return snap.docs
     .map((d) => d.data() as ReportDoc)
     .filter((d) => d.counts && (d.status === "done" || d.status === "numbers_only"));
 }
 
-/** "Make it now": this week so far. Once a day per clinic. */
-export async function makeItNow(clinicId: string): Promise<{ ok: boolean; error?: string }> {
+export const isMonthReport = (r: Pick<ReportDoc, "kind" | "weekId">) => r.kind === "month" || r.weekId.startsWith("month-");
+
+/** "Make it now": this week (or month) so far. Once a day per clinic for each. */
+export async function makeItNow(clinicId: string, period: "week" | "month" = "week"): Promise<{ ok: boolean; error?: string }> {
   const u = auth.currentUser;
   if (!u) return { ok: false, error: "auth" };
-  const res = await fetch(`/api/whatsapp/reports?clinicId=${encodeURIComponent(clinicId)}`, {
+  const res = await fetch(`/api/whatsapp/reports?clinicId=${encodeURIComponent(clinicId)}${period === "month" ? "&period=month" : ""}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${await u.getIdToken()}` },
   });

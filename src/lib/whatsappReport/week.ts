@@ -5,7 +5,11 @@
  * Pure. No React, no database.
  */
 
-export type ReportWeek = { weekId: string; startMs: number; endMs: number };
+/**
+ * One report's span. Weeks have the Saturday's date as id; months (`kind: "month"`) use
+ * `month-YYYY-MM` and run from the 1st 00:00 Cairo to the next 1st.
+ */
+export type ReportWeek = { weekId: string; startMs: number; endMs: number; kind?: "week" | "month" };
 
 const ZONE = "Africa/Cairo";
 const DAY_MS = 24 * 60 * 60_000;
@@ -67,6 +71,24 @@ export function weekOf(ms: number): ReportWeek {
 /** The most recent week that has fully ended. */
 export function lastFinishedWeek(nowMs: number): ReportWeek {
   return weekOf(weekOf(nowMs).startMs - 1);
+}
+
+/** The Cairo calendar month that holds this instant. */
+export function monthOf(ms: number): ReportWeek {
+  const p = parts(ms);
+  const nextY = p.month === 12 ? p.year + 1 : p.year;
+  const nextM = p.month === 12 ? 1 : p.month + 1;
+  return { weekId: `month-${p.year}-${pad(p.month)}`, startMs: cairoMidnight(p.year, p.month, 1), endMs: cairoMidnight(nextY, nextM, 1), kind: "month" };
+}
+
+/** The most recent month that has fully ended. */
+export function lastFinishedMonth(nowMs: number): ReportWeek {
+  return monthOf(monthOf(nowMs).startMs - 1);
+}
+
+/** The week or month just before this one, for the "vs last time" arrows. */
+export function previousPeriod(p: ReportWeek): ReportWeek {
+  return p.kind === "month" ? monthOf(p.startMs - 1) : weekOf(p.startMs - 1);
 }
 
 /** A stored time as ms: a number, a Firestore Timestamp, `{seconds}`, or an ISO string. 0 if none. */

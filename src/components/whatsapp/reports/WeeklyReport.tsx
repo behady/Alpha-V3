@@ -7,24 +7,28 @@ import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
 import type { FollowUpRow, FollowUpState } from "@/lib/whatsappReport/followUp";
 import type { InsightItem } from "@/lib/whatsappReport/insights";
-import { listReports, makeItNow, type ReportDoc } from "./reportsApi";
+import { isMonthReport, listReports, makeItNow, type ReportDoc } from "./reportsApi";
 
 /**
- * WhatsApp → Reports: one saved week at a time. The numbers are exact (counted, not guessed);
+ * WhatsApp → Reports: one saved week (or month) at a time. The numbers are exact (counted, not guessed);
  * the lists and tips are the AI's reading of the chats, each backed by chats you can open.
  */
 
 const chatHref = (id: string) => `/chats?chat=${encodeURIComponent(id)}`;
 
 function weekLabel(r: ReportDoc, isAr: boolean): string {
+  if (isMonthReport(r)) return new Date(r.startMs + 12 * 3_600_000).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { month: "long", year: "numeric", timeZone: "Africa/Cairo" });
   const fmt = (ms: number) => new Date(ms).toLocaleDateString(isAr ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "Africa/Cairo" });
   return `${fmt(r.startMs)} – ${fmt(r.endMs - 1)}`;
 }
 
-function Delta({ now, before, goodUp, isAr }: { now: number; before: number | undefined; goodUp: boolean; isAr: boolean }) {
+function Delta({ now, before, goodUp, isAr, month }: { now: number; before: number | undefined; goodUp: boolean; isAr: boolean; month: boolean }) {
   if (before === undefined) return null;
   const d = now - before;
-  if (d === 0) return <span className="text-[11px] font-bold text-ink-muted">{isAr ? "زي الأسبوع اللي فات" : "same as last week"}</span>;
+  if (d === 0) {
+    const same = month ? (isAr ? "زي الشهر اللي فات" : "same as last month") : isAr ? "زي الأسبوع اللي فات" : "same as last week";
+    return <span className="text-[11px] font-bold text-ink-muted">{same}</span>;
+  }
   const good = goodUp ? d > 0 : d < 0;
   const Icon = d > 0 ? ArrowUp : ArrowDown;
   return (
@@ -115,12 +119,13 @@ export default function WeeklyReport() {
 
   const [reports, setReports] = useState<ReportDoc[] | null>(null);
   const [weekId, setWeekId] = useState<string>("");
+  const [period, setPeriod] = useState<"week" | "month">("week");
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [showUnanswered, setShowUnanswered] = useState(false);
 
-  const apply = useCallback((list: ReportDoc[] | null, prefer?: string) => {
+  const apply = useCallback((list: ReportDoc[] | null, want?: { period?: "week" | "month"; id?: string }) => {
     if (!list) {
       setReports([]);
       setLoadError(true);
@@ -128,10 +133,14 @@ export default function WeeklyReport() {
     }
     setReports(list);
     setLoadError(false);
-    const wanted = prefer || new URLSearchParams(window.location.search).get("week") || "";
-    setWeekId(list.some((r) => r.weekId === wanted) ? wanted : list[0]?.weekId || "");
+    const fromUrl = new URLSearchParams(window.location.search).get("week") || "";
+    const wanted = want?.id || (want ? "" : fromUrl);
+    const kind = want?.period || (wanted.startsWith("month-") ? "month" : "week");
+    const shown = list.filter((r) => isMonthReport(r) === (kind === "month"));
+    setPeriod(kind);
+    setWeekId(shown.some((r) => r.weekId === wanted) ? wanted : shown[0]?.weekId || "");
   }, []);
-  const load = useCallback(async () => apply(await listReports().catch(() => null)), [apply]);
+  const load = useCallback(async (want?: { period?: "week" | "month"; id?: string }) => apply(await listReports().catch(() => null), want), [apply]);
 
   // The page mounts this with key={clinicId}, so a clinic switch starts from a fresh `null`.
   useEffect(() => {
@@ -147,32 +156,56 @@ export default function WeeklyReport() {
     };
   }, [clinicId, apply]);
 
-  const report = useMemo(() => reports?.find((r) => r.weekId === weekId) ?? null, [reports, weekId]);
+  const isMonth = period === "month";
+  const shown = useMemo(() => (reports || []).filter((r) => isMonthReport(r) === isMonth), [reports, isMonth]);
+  const report = useMemo(() => shown.find((r) => r.weekId === weekId) ?? null, [shown, weekId]);
+
+  function switchTo(p: "week" | "month") {
+    if (p === period) return;
+    setPeriod(p);
+    setShowUnanswered(false);
+    setNotice("");
+    setWeekId((reports || []).find((r) => isMonthReport(r) === (p === "month"))?.weekId || "");
+  }
 
   async function onMakeItNow() {
     if (!clinicId || busy) return;
     setBusy(true);
     setNotice("");
-    const r = await makeItNow(clinicId);
+    const r = await makeItNow(clinicId, period);
     setBusy(false);
     if (!r.ok) {
       setNotice(r.error || (isAr ? "معرفناش نعمل التقرير دلوقتي. جرّب تاني." : "Couldn't build the report. Try again."));
       return;
     }
-    setNotice(isAr ? "اتعمل تقرير الأسبوع لحد دلوقتي." : "This week so far is ready.");
-    await load();
+    setNotice(isMonth ? (isAr ? "اتعمل تقرير الشهر لحد دلوقتي." : "This month so far is ready.") : isAr ? "اتعمل تقرير الأسبوع لحد دلوقتي." : "This week so far is ready.");
+    await load({ period });
   }
 
   const toolbar = (
     <div className="mb-4 flex flex-wrap items-center gap-2">
-      {reports && reports.length > 0 && (
+      <div className="inline-flex rounded-xl border border-line bg-surface p-0.5" role="tablist" aria-label={isAr ? "أسبوعي أو شهري" : "Weekly or monthly"}>
+        {(["week", "month"] as const).map((p) => (
+          <button
+            key={p}
+            type="button"
+            role="tab"
+            aria-selected={period === p}
+            onClick={() => switchTo(p)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-black ${period === p ? "bg-ink-slab text-white" : "text-ink-body hover:text-ink"}`}
+          >
+            {p === "week" ? (isAr ? "أسبوعي" : "Weekly") : isAr ? "شهري" : "Monthly"}
+          </button>
+        ))}
+      </div>
+      {shown.length > 0 && (
         <select
           value={weekId}
           onChange={(e) => { setWeekId(e.target.value); setShowUnanswered(false); }}
           className="rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink"
-          aria-label={isAr ? "الأسبوع" : "Week"}
+          aria-label={isMonth ? (isAr ? "الشهر" : "Month") : isAr ? "الأسبوع" : "Week"}
         >
-          {reports.map((r) => (
+          {shown.map((r) => (
             <option key={r.weekId} value={r.weekId}>
               {weekLabel(r, isAr)}{r.partial ? (isAr ? " (لحد دلوقتي)" : " (so far)") : ""}
             </option>
@@ -204,9 +237,13 @@ export default function WeeklyReport() {
         <p className="rounded-2xl border border-dashed border-line bg-surface p-6 text-center text-sm text-ink-muted">
           {loadError
             ? isAr ? "معرفناش نفتح التقارير. اعمل تحديث للصفحة." : "Couldn't open the reports. Refresh the page."
-            : isAr
-              ? "أول تقرير بيتعمل صباح السبت. دوس «اعمله دلوقتي» تشوف الأسبوع ده لحد دلوقتي."
-              : "The first report is built Saturday morning. Press “Make it now” to see this week so far."}
+            : isMonth
+              ? isAr
+                ? "تقرير الشهر بيتعمل صباح يوم ١ من كل شهر. دوس «اعمله دلوقتي» تشوف الشهر ده لحد دلوقتي."
+                : "The monthly report is built on the morning of the 1st. Press “Make it now” to see this month so far."
+              : isAr
+                ? "أول تقرير بيتعمل صباح السبت. دوس «اعمله دلوقتي» تشوف الأسبوع ده لحد دلوقتي."
+                : "The first report is built Saturday morning. Press “Make it now” to see this week so far."}
         </p>
       </div>
     );
@@ -221,6 +258,7 @@ export default function WeeklyReport() {
     { key: "notAnswered", label: isAr ? "من غير رد" : "Not answered", value: c.notAnswered, before: p?.notAnswered, goodUp: false, onClick: c.notAnswered ? () => setShowUnanswered((v) => !v) : undefined },
   ];
   const ins = report.insights;
+  const nothingClear = isMonth ? (isAr ? "مفيش حاجة واضحة الشهر ده." : "Nothing clear this month.") : isAr ? "مفيش حاجة واضحة الأسبوع ده." : "Nothing clear this week.";
   const fu = report.followUp ?? null;
   const adFollowUp = (key: string) => (Array.isArray(fu?.byAd) ? fu.byAd.find((a) => a.key === key) : undefined);
 
@@ -230,7 +268,7 @@ export default function WeeklyReport() {
 
       {(report.partial || report.status === "numbers_only") && (
         <div className="flex flex-wrap gap-2">
-          {report.partial && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-black text-amber-800">{isAr ? "لحد دلوقتي — التقرير الكامل بيتعمل السبت" : "So far — the full week is built on Saturday"}</span>}
+          {report.partial && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-black text-amber-800">{isMonth ? (isAr ? "لحد دلوقتي — تقرير الشهر الكامل بيتعمل يوم ١" : "So far — the full month is built on the 1st") : isAr ? "لحد دلوقتي — التقرير الكامل بيتعمل السبت" : "So far — the full week is built on Saturday"}</span>}
           {report.status === "numbers_only" && <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs font-black text-ink-body">{isAr ? "جزء الذكاء الاصطناعي مش جاهز — الأرقام مظبوطة" : "The AI part isn't ready — the numbers are exact"}</span>}
         </div>
       )}
@@ -241,7 +279,7 @@ export default function WeeklyReport() {
             <>
               <p className="text-xs font-black text-ink-muted">{k.label}</p>
               <p className="mt-1 text-2xl font-black text-ink">{num(k.value)}</p>
-              <Delta now={k.value} before={k.before} goodUp={k.goodUp} isAr={isAr} />
+              <Delta now={k.value} before={k.before} goodUp={k.goodUp} isAr={isAr} month={isMonth} />
             </>
           );
           return k.onClick ? (
@@ -321,15 +359,15 @@ export default function WeeklyReport() {
       {ins && (
         <>
           <div className="grid gap-4 lg:grid-cols-3">
-            <ItemList title={isAr ? "أكتر خدمات اتسأل عنها" : "Most asked-about services"} items={ins.services} isAr={isAr} empty={isAr ? "مفيش حاجة واضحة الأسبوع ده." : "Nothing clear this week."} />
-            <ItemList title={isAr ? "أكتر حاجات قلقاهم" : "Top worries"} items={ins.worries} isAr={isAr} empty={isAr ? "مفيش حاجة واضحة الأسبوع ده." : "Nothing clear this week."} />
-            <ItemList title={isAr ? "إيه اللي خلاهم يمشوا" : "What turned people away"} items={ins.turnOffs} isAr={isAr} empty={isAr ? "مفيش حاجة واضحة الأسبوع ده." : "Nothing clear this week."} />
+            <ItemList title={isAr ? "أكتر خدمات اتسأل عنها" : "Most asked-about services"} items={ins.services} isAr={isAr} empty={nothingClear} />
+            <ItemList title={isAr ? "أكتر حاجات قلقاهم" : "Top worries"} items={ins.worries} isAr={isAr} empty={nothingClear} />
+            <ItemList title={isAr ? "إيه اللي خلاهم يمشوا" : "What turned people away"} items={ins.turnOffs} isAr={isAr} empty={nothingClear} />
           </div>
           {ins.tips.length > 0 && (
             <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
               <h3 className="mb-3 inline-flex items-center gap-1.5 text-sm font-black text-ink">
                 <Lightbulb size={15} />
-                {isAr ? "نصايح الأسبوع" : "This week's tips"}
+                {isMonth ? (isAr ? "نصايح الشهر" : "This month's tips") : isAr ? "نصايح الأسبوع" : "This week's tips"}
               </h3>
               <ul className="space-y-2">
                 {ins.tips.map((t, i) => (

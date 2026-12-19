@@ -4,7 +4,7 @@
  * Run: npm run test:wa-report
  */
 import assert from "node:assert/strict";
-import { INSIGHT_SCHEMA, insightPrompt, maskLine, vetInsights } from "../src/lib/whatsappReport/insights";
+import { INSIGHT_SCHEMA, MERGE_SCHEMA, insightPrompt, maskLine, mergeInsights, mergePrompt, vetInsights, type Insights } from "../src/lib/whatsappReport/insights";
 import type { ReportChat } from "../src/lib/whatsappReport/counts";
 
 async function test(name: string, fn: () => Promise<void> | void) {
@@ -118,4 +118,66 @@ await test("garbage in gives empty lists", () => {
 await test("maskLine also hides Arabic-digit and spaced phone numbers", () => {
   assert.equal(maskLine("رقمي ٠١٠٠١٢٣٤٥٦٧"), "رقمي ###");
   assert.equal(maskLine("010 0123 4567 كلمني"), "### كلمني");
+});
+
+// --- a month: read in parts, then one merged answer -----------------------------------------
+const partA: Insights = {
+  services: [{ label: "زراعة", count: 30, chatIds: ["a1", "a2"], quotes: [] }],
+  worries: [{ label: "السعر", count: 20, chatIds: ["a1"], quotes: [{ chatId: "a1", quote: "غالية أوي" }] }],
+  turnOffs: [],
+  tips: [{ text: "قول السعر من الأول", chatIds: ["a1"] }],
+};
+const partB: Insights = {
+  services: [{ label: "زرع أسنان", count: 25, chatIds: ["b1"], quotes: [] }, { label: "تقويم", count: 10, chatIds: ["b2"], quotes: [] }],
+  worries: [{ label: "الأسعار", count: 15, chatIds: ["b1"], quotes: [{ chatId: "b1", quote: "بكام؟" }] }],
+  turnOffs: [{ label: "بعيد", count: 5, chatIds: ["b3"], quotes: [{ chatId: "b3", quote: "أنا في المنيا" }] }],
+  tips: [],
+};
+
+await test("month: chunk prompt says it is part of a month", () => {
+  const p = insightPrompt(chats, "عيادة تجربة", "part 2 of 4 of one month");
+  assert.ok(p.includes("part 2 of 4 of one month"));
+  assert.ok(!p.includes("one week of WhatsApp"));
+});
+
+await test("month: merge prompt shows numbered items with counts and quotes, no chat ids", () => {
+  const p = mergePrompt([partA, partB]);
+  assert.ok(p.includes("زراعة") && p.includes("زرع أسنان") && p.includes("غالية أوي"));
+  for (const id of ["a1", "b1", "b3"]) assert.ok(!new RegExp(`\\b${id}\\b`).test(p), id);
+  const props = (MERGE_SCHEMA as { properties: Record<string, unknown> }).properties;
+  assert.deepEqual(Object.keys(props).sort(), ["services", "tips", "turnOffs", "worries"]);
+});
+
+await test("month: merged counts are summed in code, quotes and chats come from the parts", () => {
+  // Numbering is one list across parts: services 1 زراعة, 2 زرع أسنان, 3 تقويم; worries 1, 2; turnOffs 1; tips 1.
+  const merged = mergeInsights(
+    {
+      services: [{ label: "زراعة الأسنان", from: [1, 2] }, { label: "تقويم", from: [3] }, { label: "مخترع", from: [99] }],
+      worries: [{ label: "السعر", from: [1, 2] }],
+      turnOffs: [{ label: "بعيد", from: [1] }],
+      tips: [{ text: "قول سعر الزراعة من أول رسالة", from: { services: [1], worries: [1, 2] } }, { text: "خصم ٥٠٠ جنيه", from: { worries: [1] } }],
+    },
+    [partA, partB],
+  );
+  assert.deepEqual(merged.services.map((x) => [x.label, x.count]), [["زراعة الأسنان", 55], ["تقويم", 10]]);
+  assert.deepEqual(merged.services[0].chatIds.sort(), ["a1", "a2", "b1"]);
+  assert.deepEqual(merged.worries[0].quotes, [{ chatId: "a1", quote: "غالية أوي" }, { chatId: "b1", quote: "بكام؟" }]);
+  assert.equal(merged.worries[0].count, 35);
+  assert.equal(merged.turnOffs[0].count, 5);
+  assert.deepEqual(merged.tips.map((t) => t.text), ["قول سعر الزراعة من أول رسالة"], "a tip with money figures is dropped");
+  assert.deepEqual(merged.tips[0].chatIds.sort(), ["a1", "a2", "b1"]);
+});
+
+await test("month: with no merge answer, the same labels are added up in code", () => {
+  const merged = mergeInsights(null, [partA, { ...partB, services: [{ label: "زراعة", count: 5, chatIds: ["b9"], quotes: [] }] }]);
+  assert.deepEqual(merged.services.map((x) => [x.label, x.count]), [["زراعة", 35]]);
+  assert.equal(merged.worries.length, 2);
+  assert.deepEqual(merged.tips.map((t) => t.text), ["قول السعر من الأول"]);
+});
+
+await test("month: the same sentence from two chats is shown once", () => {
+  const a: Insights = { services: [], worries: [{ label: "السعر", count: 2, chatIds: ["a1"], quotes: [{ chatId: "a1", quote: "غالية أوي" }] }], turnOffs: [], tips: [] };
+  const b: Insights = { services: [], worries: [{ label: "السعر", count: 3, chatIds: ["b1", "b2"], quotes: [{ chatId: "b1", quote: "غالية أوي" }, { chatId: "b2", quote: "مش معايا" }] }], turnOffs: [], tips: [] };
+  const merged = mergeInsights(null, [a, b]);
+  assert.deepEqual(merged.worries[0].quotes.map((q) => q.quote), ["غالية أوي", "مش معايا"]);
 });

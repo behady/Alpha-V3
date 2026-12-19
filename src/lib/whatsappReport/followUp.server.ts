@@ -11,6 +11,10 @@ import { cairoDay, toMs, type ReportWeek } from "@/lib/whatsappReport/week";
  */
 
 const CHUNK = 30;
+const WEEK_MS = 7 * 24 * 3_600_000;
+const MONTH_WINDOW_MS = 31 * 24 * 3_600_000;
+/** Far enough back to hold last month's start and the oldest refreshed week. */
+const LOOK_BACK_MS = 70 * 24 * 3_600_000;
 
 async function byPatients<T>(ids: string[], read: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
   const out: T[] = [];
@@ -53,8 +57,8 @@ export async function followUpFor(clinicId: string, bookings: readonly Booking[]
 }
 
 /**
- * The morning run: refreshes came / money for the last FOLLOW_UP_WEEKS saved weeks (the current
- * week's partial report included). Returns how many weeks it refreshed.
+ * The morning run: refreshes came / money for the last FOLLOW_UP_WEEKS saved weeks and the last two
+ * months (the current partial reports included). Returns how many weeks it refreshed.
  */
 export async function refreshRecentFollowUps(
   clinicId: string,
@@ -62,12 +66,14 @@ export async function refreshRecentFollowUps(
   /** Counts a week's bookings again, for weeks saved before reports kept them. */
   findBookings?: (week: ReportWeek) => Promise<Booking[]>,
 ): Promise<number> {
-  const snap = await adminClinicCollection(clinicId, "whatsapp_reports").orderBy("startMs", "desc").limit(FOLLOW_UP_WEEKS + 1).get();
+  const snap = await adminClinicCollection(clinicId, "whatsapp_reports").where("startMs", ">=", nowMs - LOOK_BACK_MS).get();
   let refreshed = 0;
   for (const d of snap.docs) {
     const doc = d.data() || {};
-    const week: ReportWeek = { weekId: String(doc.weekId || d.id), startMs: Number(doc.startMs), endMs: Number(doc.endMs) };
-    if (!Number.isFinite(week.startMs) || nowMs - week.endMs > FOLLOW_UP_WEEKS * 7 * 24 * 3_600_000) continue;
+    const isMonth = doc.kind === "month";
+    const week: ReportWeek = { weekId: String(doc.weekId || d.id), startMs: Number(doc.startMs), endMs: Number(doc.endMs), kind: isMonth ? "month" : "week" };
+    // Weeks: the last FOLLOW_UP_WEEKS. Months: this month and the one before.
+    if (!Number.isFinite(week.startMs) || nowMs - week.endMs > (isMonth ? MONTH_WINDOW_MS : FOLLOW_UP_WEEKS * WEEK_MS)) continue;
     let bookings = (doc.counts?.bookings ?? null) as Booking[] | null;
     const missing = !Array.isArray(bookings);
     if (missing) {

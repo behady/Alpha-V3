@@ -336,6 +336,75 @@ await check("morning refresh leaves weeks older than 4 alone", async () => {
   assert.equal((await reportRef(CLINIC, old.weekId).get()).data()!.followUp, undefined);
 });
 
+// --- the month report: read in parts, merged in one answer ----------------------------------
+const { monthOf } = await import("../src/lib/whatsappReport/week");
+const { MERGE_SCHEMA } = await import("../src/lib/whatsappReport/insights");
+const month = monthOf(week.startMs); // December 2026
+await reportRef(CLINIC, monthOf(month.startMs - 1).weekId).set({ weekId: "month-2026-11", kind: "month", status: "done", partial: false, counts: { chats: 9, booked: 2, answered: 9, notAnswered: 0, notAnsweredIds: [], campaigns: [] } });
+
+let monthCalls: string[] = [];
+let failChunk = false;
+const monthModel: JsonModel = {
+  async generate(prompt, schema) {
+    if (schema === MERGE_SCHEMA) {
+      monthCalls.push("merge");
+      return { json: { services: [{ label: "زراعة الأسنان", from: [1, 2] }, { label: "زرع", from: [3] }], worries: [], turnOffs: [], tips: [{ text: "رد أسرع", from: { services: [1], worries: [], turnOffs: [] } }] }, usage: { inTok: 300, outTok: 50 } };
+    }
+    monthCalls.push(prompt.includes("of one month") ? "part" : "other");
+    if (failChunk && monthCalls.length === 2) throw new Error("boom");
+    return { json: { services: [{ label: "زراعة", count: 1, chats: [1], quotes: [] }], worries: [], turnOffs: [], tips: [] }, usage: { inTok: 1000, outTok: 100 } };
+  },
+};
+const monthAlerts: string[] = [];
+
+await check("month: reads the month in parts, merges them, sums counts in code, alerts once", async () => {
+  const r = await buildWeeklyReport(CLINIC, month, monthModel, "test-model", { nowMs: month.endMs + 4 * HOUR, partial: false, scheduled: true, notify: async (_c, id) => { monthAlerts.push(id); }, chunkSize: 2 });
+  assert.equal(r.status, "done");
+  const d = (await reportRef(CLINIC, month.weekId).get()).data()!;
+  assert.equal(d.kind, "month");
+  assert.equal(d.counts.chats, 5, "every chat of December (c1–c4 and old1), not one week");
+  assert.deepEqual(monthCalls, ["part", "part", "part", "merge"]);
+  assert.deepEqual(d.insights.services.map((x: { label: string; count: number }) => [x.label, x.count]), [["زراعة الأسنان", 2], ["زرع", 1]]);
+  assert.equal(d.insights.tips[0].text, "رد أسرع");
+  assert.deepEqual(d.usage, { inTok: 3300, outTok: 350 });
+  assert.equal(d.prev.chats, 9, "last month's numbers ride along");
+  assert.deepEqual(monthAlerts, [month.weekId]);
+});
+
+await check("month: one part failing saves the numbers only, to be tried again", async () => {
+  monthCalls = [];
+  failChunk = true;
+  await reportRef(CLINIC, month.weekId).delete();
+  const r = await buildWeeklyReport(CLINIC, month, monthModel, "test-model", { nowMs: month.endMs + 5 * HOUR, partial: false, scheduled: true, notify: async () => {}, chunkSize: 2 });
+  assert.equal(r.status, "numbers_only");
+  assert.ok(!monthCalls.includes("merge"));
+  failChunk = false;
+});
+
+await check("month: the morning refresh keeps a month's came / money fresh too", async () => {
+  await reportRef(CLINIC, month.weekId).set({ followUp: null, counts: { bookings: [{ patientId: "p1", chatId: "c1", adKey: "ad9" }] } }, { merge: true });
+  await refreshRecentFollowUps(CLINIC, month.endMs + 10 * HOUR);
+  const f = (await reportRef(CLINIC, month.weekId).get()).data()!.followUp;
+  assert.equal(f.came, 1);
+});
+
+await check("month: Make it now for the month has its own once-a-day", async () => {
+  const a = await manualRoute.POST(post(`/api/whatsapp/reports?clinicId=${CLINIC}&period=month`, ADMIN));
+  assert.equal(a.status, 200, "the week press used today does not block the month");
+  const body = await a.json();
+  assert.match(body.weekId, /^month-/);
+  const b = await manualRoute.POST(post(`/api/whatsapp/reports?clinicId=${CLINIC}&period=month`, ADMIN));
+  assert.equal(b.status, 429);
+});
+
+await check("cron also builds the last finished month", async () => {
+  const res = await cronRoute.GET(post("/api/automation/whatsapp-report", null, { authorization: "Bearer s3cret" }));
+  const body = await res.json();
+  assert.match(body.monthId, /^month-/);
+  const row = body.clinics.find((c: { clinicId: string }) => c.clinicId === CLINIC);
+  assert.ok(["done", "numbers_only", "skipped", "later"].includes(row.month), String(row.month));
+});
+
 console.log(`\n${passed} checks passed`);
 authServer.close();
 process.exit(0);

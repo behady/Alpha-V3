@@ -4,7 +4,7 @@
  * Run: npm run test:wa-report
  */
 import assert from "node:assert/strict";
-import { cairoDay, lastFinishedWeek, toMs, weekOf } from "../src/lib/whatsappReport/week";
+import { cairoDay, lastFinishedMonth, lastFinishedWeek, monthOf, previousPeriod, toMs, weekOf } from "../src/lib/whatsappReport/week";
 import { countWeek, type ReportChat } from "../src/lib/whatsappReport/counts";
 
 async function test(name: string, fn: () => Promise<void> | void) {
@@ -136,4 +136,21 @@ await test("week bounds follow Egypt's summer clock (UTC+3)", () => {
   const w = weekOf(Date.parse("2027-07-03T10:00:00Z"));
   assert.equal(w.weekId, "2027-07-03");
   assert.equal(w.startMs, Date.parse("2027-07-02T21:00:00Z"));
+});
+
+await test("month bounds: Cairo calendar month, id month-YYYY-MM", () => {
+  const m = monthOf(Date.parse("2026-12-15T10:00:00Z"));
+  assert.equal(m.weekId, "month-2026-12");
+  assert.equal(m.kind, "month");
+  assert.equal(m.startMs, Date.parse("2026-11-30T22:00:00Z"));
+  assert.equal(m.endMs, Date.parse("2026-12-31T22:00:00Z"));
+  // 00:30 Cairo on 1 January is already January.
+  assert.equal(monthOf(Date.parse("2026-12-31T22:30:00Z")).weekId, "month-2027-01");
+});
+
+await test("last finished month, and the period before a month or a week", () => {
+  assert.equal(lastFinishedMonth(Date.parse("2027-01-01T05:00:00Z")).weekId, "month-2026-12");
+  assert.equal(lastFinishedMonth(Date.parse("2027-01-15T05:00:00Z")).weekId, "month-2026-12");
+  assert.equal(previousPeriod(monthOf(Date.parse("2027-01-10T10:00:00Z"))).weekId, "month-2026-12");
+  assert.equal(previousPeriod(weekOf(Date.parse("2026-12-15T10:00:00Z"))).weekId, "2026-12-05");
 });

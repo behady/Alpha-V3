@@ -4,11 +4,12 @@
  *
  *   ENV_FILE=../alpha-dental-system-v3/.env.local npx tsx scripts/probe-wa-report.mts
  *   PROBE_CHATS=200 … (same, at the size of a busy week)
+ *   PROBE_MONTH=1 PROBE_CHATS=400 … (a month: read in parts of PROBE_PART chats, then one merge call)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { claudeJson } from "../src/lib/bot/learn/claudeJson";
-import { INSIGHT_MAX_TOKENS, INSIGHT_SCHEMA, insightPrompt, vetInsights } from "../src/lib/whatsappReport/insights";
+import { INSIGHT_MAX_TOKENS, INSIGHT_SCHEMA, MERGE_SCHEMA, insightPrompt, mergeInsights, mergePrompt, vetInsights, type Insights } from "../src/lib/whatsappReport/insights";
 import type { ReportChat, ReportLine } from "../src/lib/whatsappReport/counts";
 
 const MODEL = "claude-haiku-5-5";
@@ -53,8 +54,30 @@ for (let i = CHATS.length; i < WANT; i++) {
 
 const model = claudeJson(testKey(), MODEL, { maxTokens: INSIGHT_MAX_TOKENS });
 const started = Date.now();
-const res = await model.generate(insightPrompt(CHATS, "عيادة تجربة"), INSIGHT_SCHEMA);
-const out = vetInsights(res.json, CHATS);
+const res = { usage: { inTok: 0, outTok: 0 } };
+let out: Insights;
+if (process.env.PROBE_MONTH) {
+  const size = Number(process.env.PROBE_PART || 200);
+  const parts: ReportChat[][] = [];
+  for (let i = 0; i < CHATS.length; i += size) parts.push(CHATS.slice(i, i + size));
+  const read: Insights[] = [];
+  for (const [i, p] of parts.entries()) {
+    const r = await model.generate(insightPrompt(p, "عيادة تجربة", `part ${i + 1} of ${parts.length} of one month`), INSIGHT_SCHEMA);
+    res.usage.inTok += r.usage.inTok;
+    res.usage.outTok += r.usage.outTok;
+    read.push(vetInsights(r.json, p));
+    console.log(`part ${i + 1}/${parts.length}: ${read[i].services.length}/${read[i].worries.length}/${read[i].turnOffs.length} items, ${read[i].tips.length} tips`);
+  }
+  const m = await model.generate(mergePrompt(read), MERGE_SCHEMA);
+  res.usage.inTok += m.usage.inTok;
+  res.usage.outTok += m.usage.outTok;
+  console.log(`merge: ${m.usage.inTok} in / ${m.usage.outTok} out`);
+  out = mergeInsights(m.json, read);
+} else {
+  const r = await model.generate(insightPrompt(CHATS, "عيادة تجربة"), INSIGHT_SCHEMA);
+  res.usage = r.usage;
+  out = vetInsights(r.json, CHATS);
+}
 
 const show = (title: string, items: { label: string; count: number; quotes: { chatId: string; quote: string }[] }[]) => {
   console.log(`\n${title}`);

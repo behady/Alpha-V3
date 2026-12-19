@@ -6,8 +6,8 @@ import { sendClinicPush } from "@/lib/push";
 import type { JsonModel } from "@/lib/botPro/onboarding/jsonModel";
 import { countWeek, type Booking, type ReportChat, type ReportLine, type WeekCounts } from "@/lib/whatsappReport/counts";
 import { followUpFor } from "@/lib/whatsappReport/followUp.server";
-import { INSIGHT_SCHEMA, insightPrompt, vetInsights, type Insights } from "@/lib/whatsappReport/insights";
-import { toMs, weekOf, type ReportWeek } from "@/lib/whatsappReport/week";
+import { INSIGHT_SCHEMA, MERGE_SCHEMA, insightPrompt, mergeInsights, mergePrompt, vetInsights, type Insights } from "@/lib/whatsappReport/insights";
+import { previousPeriod, toMs, type ReportWeek } from "@/lib/whatsappReport/week";
 
 /**
  * Builds one clinic's WhatsApp report for one week and saves it at
@@ -25,6 +25,13 @@ export const LOCK_MS = 10 * 60_000;
 const MAX_CONVERSATIONS = 300;
 const MAX_CHATS = 200;
 const MAX_MESSAGES = 40;
+/** A month reads up to this many chats, in parts of MONTH_PART_CHATS (one model call each). */
+const MONTH_MAX_CONVERSATIONS = 1200;
+const MONTH_MAX_CHATS = 1000;
+export const MONTH_PART_CHATS = 200;
+/** Parts read at the same time: keeps a month inside the route's 300 s and under the token-rate limit. */
+const PARTS_AT_ONCE = 2;
+const READS_AT_ONCE = 10;
 
 export type BuildStatus = "done" | "numbers_only" | "skipped" | "locked";
 export type BuildOptions = {
@@ -33,6 +40,8 @@ export type BuildOptions = {
   scheduled: boolean;
   force?: boolean;
   notify?: (counts: WeekCounts, weekId: string) => Promise<void>;
+  /** Chats per model call for a month (tests make it small). */
+  chunkSize?: number;
 };
 
 export const reportRef = (clinicId: string, weekId: string) => adminClinicDoc(clinicId, "whatsapp_reports", weekId);
@@ -60,28 +69,79 @@ async function lastLines(ref: FirebaseFirestore.DocumentReference): Promise<Repo
   return lines.sort((a, b) => a.atMs - b.atMs).slice(-MAX_MESSAGES);
 }
 
+/** Runs `fn` over `items`, `n` at a time, keeping their order. */
+async function inBatches<T, R>(items: readonly T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += n) out.push(...(await Promise.all(items.slice(i, i + n).map(fn))));
+  return out;
+}
+
 async function readChats(clinicId: string, week: ReportWeek): Promise<ReportChat[]> {
+  const isMonth = week.kind === "month";
   const snap = await adminClinicCollection(clinicId, "whatsapp_conversations")
     .where("lastMessageAt", ">=", week.startMs)
     .orderBy("lastMessageAt", "desc")
-    .limit(MAX_CONVERSATIONS)
+    .limit(isMonth ? MONTH_MAX_CONVERSATIONS : MAX_CONVERSATIONS)
     .get();
-  const rows = snap.docs.filter((d) => !d.id.startsWith("play_")).slice(0, MAX_CHATS);
-  const chats: ReportChat[] = [];
-  for (const d of rows) {
+  const rows = snap.docs.filter((d) => !d.id.startsWith("play_")).slice(0, isMonth ? MONTH_MAX_CHATS : MAX_CHATS);
+  const read = await inBatches(rows, READS_AT_ONCE, async (d): Promise<ReportChat | null> => {
     const c = d.data() || {};
     const ad = c.ad && typeof c.ad === "object" ? (c.ad as Record<string, unknown>) : null;
     const adKey = ad ? String(ad.id || ad.headline || "").trim() : "";
     const lines = await lastLines(d.ref);
-    if (!lines.some((l) => l.by === "patient" && l.atMs >= week.startMs && l.atMs < week.endMs)) continue;
-    chats.push({
+    if (!lines.some((l) => l.by === "patient" && l.atMs >= week.startMs && l.atMs < week.endMs)) return null;
+    return {
       chatId: d.id,
       ...(typeof c.patientId === "string" && c.patientId ? { patientId: c.patientId } : {}),
       ...(adKey ? { ad: { key: adKey, label: String(ad!.headline || ad!.id || adKey).slice(0, 80) } } : {}),
       lines,
+    };
+  });
+  return read.filter((c): c is ReportChat => c !== null);
+}
+
+/**
+ * The AI part. A week is one read. A month is read in parts (each vetted against its own chats),
+ * then one merge call groups the parts' items; counts, quotes and chats stay the parts' own. Any
+ * part failing fails the whole AI part, so a month never shows half its chats as the whole.
+ */
+async function readInsights(
+  model: JsonModel,
+  chats: ReportChat[],
+  clinicName: string,
+  week: ReportWeek,
+  chunkSize: number,
+): Promise<{ insights: Insights | null; usage: { inTok: number; outTok: number }; calls: number; error?: string }> {
+  const usage = { inTok: 0, outTok: 0 };
+  let calls = 0;
+  const add = (u: { inTok: number; outTok: number }) => { usage.inTok += u.inTok; usage.outTok += u.outTok; calls += 1; };
+  try {
+    if (week.kind !== "month") {
+      const res = await model.generate(insightPrompt(chats, clinicName), INSIGHT_SCHEMA);
+      add(res.usage);
+      return { insights: vetInsights(res.json, chats), usage, calls };
+    }
+    const parts: ReportChat[][] = [];
+    for (let i = 0; i < chats.length; i += chunkSize) parts.push(chats.slice(i, i + chunkSize));
+    const read = await inBatches(parts.map((p, i) => ({ p, i })), PARTS_AT_ONCE, async ({ p, i }) => {
+      const res = await model.generate(insightPrompt(p, clinicName, `part ${i + 1} of ${parts.length} of one month`), INSIGHT_SCHEMA);
+      add(res.usage);
+      return vetInsights(res.json, p);
     });
+    if (read.length === 1) return { insights: read[0], usage, calls };
+    let merged: unknown = null;
+    try {
+      const res = await model.generate(mergePrompt(read), MERGE_SCHEMA);
+      add(res.usage);
+      merged = res.json;
+    } catch (e) {
+      // The parts are good; without the merge answer, same labels are added up in code.
+      console.warn("[whatsappReport] month merge failed", week.weekId, e instanceof Error ? e.message : e);
+    }
+    return { insights: mergeInsights(merged, read), usage, calls };
+  } catch (e) {
+    return { insights: null, usage, calls, error: e instanceof Error ? e.message : String(e) };
   }
-  return chats;
 }
 
 /** Patients among these chats who had an appointment created during the week. */
@@ -112,11 +172,12 @@ export async function weekBookings(clinicId: string, week: ReportWeek): Promise<
 const fmtAr = (n: number) => n.toLocaleString("ar-EG");
 
 async function defaultNotify(clinicId: string, counts: WeekCounts, weekId: string): Promise<void> {
+  const title = weekId.startsWith("month-") ? "شهر واتساب جاهز" : "أسبوع واتساب جاهز";
   await sendClinicPush(
     clinicId,
     {
-      title: "أسبوع واتساب جاهز",
-      body: `أسبوع واتساب جاهز: ${fmtAr(counts.chats)} محادثة، ${fmtAr(counts.booked)} حجز، ${fmtAr(counts.notAnswered)} من غير رد`,
+      title,
+      body: `${title}: ${fmtAr(counts.chats)} محادثة، ${fmtAr(counts.booked)} حجز، ${fmtAr(counts.notAnswered)} من غير رد`,
     },
     { event: "whatsappWeekReady", actionUrl: `/chats/reports?week=${weekId}`, data: { screen: "whatsapp_reports", week: weekId } },
   );
@@ -158,28 +219,25 @@ export async function buildWeeklyReport(
     const booked = await bookedPatients(clinicId, chats.map((c) => c.patientId).filter((x): x is string => Boolean(x)), week);
     const counts = countWeek(chats, booked, week, opts.nowMs);
 
-    const prevDoc = (await reportRef(clinicId, weekOf(week.startMs - 1).weekId).get()).data() as Record<string, unknown> | undefined;
+    const prevDoc = (await reportRef(clinicId, previousPeriod(week).weekId).get()).data() as Record<string, unknown> | undefined;
     const pc = prevDoc?.counts as WeekCounts | undefined;
     const prev = pc ? { chats: pc.chats, booked: pc.booked, answered: pc.answered, notAnswered: pc.notAnswered } : null;
 
     let insights: Insights | null = null;
     let usage = { inTok: 0, outTok: 0 };
     if (model && chats.length) {
-      try {
-        const clinicName = String(((await adminDb().doc(`clinics/${clinicId}`).get()).data() || {}).name || "");
-        const res = await model.generate(insightPrompt(chats, clinicName), INSIGHT_SCHEMA);
-        usage = res.usage;
-        insights = vetInsights(res.json, chats);
-      } catch (e) {
-        console.warn("[whatsappReport] model failed", clinicId, week.weekId, e instanceof Error ? e.message : e);
-      }
+      const clinicName = String(((await adminDb().doc(`clinics/${clinicId}`).get()).data() || {}).name || "");
+      const ai = await readInsights(model, chats, clinicName, week, opts.chunkSize || MONTH_PART_CHATS);
+      insights = ai.insights;
+      usage = ai.usage;
+      if (ai.error) console.warn("[whatsappReport] model failed", clinicId, week.weekId, ai.error);
       if (usage.inTok || usage.outTok) {
         await logAiCreditUsage({
           clinicId,
           feature: "whatsapp_report",
           credits: 0,
-          detail: `week ${week.weekId}, ${chats.length} chats`,
-          usage: { model: modelName, apiCalls: 1, inputTokens: usage.inTok, outputTokens: usage.outTok, thoughtTokens: 0, cachedTokens: 0 },
+          detail: `${week.kind === "month" ? "month" : "week"} ${week.weekId}, ${chats.length} chats`,
+          usage: { model: modelName, apiCalls: ai.calls, inputTokens: usage.inTok, outputTokens: usage.outTok, thoughtTokens: 0, cachedTokens: 0 },
         }).catch(() => {});
       }
     }
@@ -193,6 +251,7 @@ export async function buildWeeklyReport(
     const status: "done" | "numbers_only" = insights ? "done" : "numbers_only";
     await ref.set({
       weekId: week.weekId,
+      kind: week.kind === "month" ? "month" : "week",
       startMs: week.startMs,
       endMs: week.endMs,
       partial: opts.partial,
