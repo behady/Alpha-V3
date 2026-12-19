@@ -31,7 +31,7 @@ import type { MetaInteractive } from "@/lib/metaWhatsapp";
 import type { BotBrief, BotFacts, BotMedicine, BotScript } from "@/types/whatsapp";
 import { cleanBrief, exactPrices, priceLine } from "./brief";
 import { effectiveBotSettings } from "./rules/effective";
-import { loadRules } from "./rules/store";
+import { loadDraftRules, loadRules } from "./rules/store";
 import { cairoTodayKey, endedOffers } from "./rules/activeOffers";
 import { welcomeBubbles } from "./rules/welcome";
 import { loadSlang } from "./slang/store";
@@ -161,10 +161,10 @@ interface BotSettings {
  * A clinic that switched to the Bot rules page (botRulesLive) reads its rules through one adapter;
  * a failed read keeps today's settings rather than answering without any.
  */
-async function rulesFor(clinicId: string, live: boolean): Promise<BotRules | null> {
+async function rulesFor(clinicId: string, live: boolean, draft = false): Promise<BotRules | null> {
   if (!live) return null;
   try {
-    return await loadRules(clinicId);
+    return await (draft ? loadDraftRules(clinicId) : loadRules(clinicId));
   } catch (e) {
     console.warn("[bot] rules read failed; using the old settings", clinicId, e);
     return null;
@@ -182,15 +182,16 @@ async function slangFor(clinicId: string, live: boolean): Promise<string> {
   }
 }
 
-async function loadBotSettings(clinicId: string): Promise<BotSettings> {
+/** `draft`: the switch-over replay, answering as the clinic would on its draft Bot rules (dry runs only). */
+async function loadBotSettings(clinicId: string, opts: { draft?: boolean } = {}): Promise<BotSettings> {
   const snap = await adminClinicDoc(clinicId, "settings", "whatsapp").get();
   const d = snap.exists ? snap.data() || {} : {};
-  const live = d.botRulesLive === true;
+  const live = d.botRulesLive === true || opts.draft === true;
   const eff = effectiveBotSettings({
     facts: (d.botFacts && typeof d.botFacts === "object" ? d.botFacts : {}) as BotFacts,
     brief: cleanBrief(d.botBrief),
     coaching: typeof d.botCoaching === "string" ? d.botCoaching : "",
-    rules: await rulesFor(clinicId, live),
+    rules: await rulesFor(clinicId, live, opts.draft === true),
     live,
     todayKey: cairoTodayKey(),
   });
@@ -652,6 +653,8 @@ export async function respondToPatientMessage(args: {
   brainOverride?: AiBrain;
   /** The playground's "use the draft layer" switch. Honoured only with dryRun; a live reply never sees a draft. */
   proLayer?: "draft";
+  /** The switch-over replay: answer on the clinic's draft Bot rules. Honoured only with dryRun. */
+  rulesDraft?: boolean;
 }): Promise<BotOutcome> {
   const { clinicId, chatId, text } = args;
   const now = args.now ?? Date.now();
@@ -682,7 +685,7 @@ export async function respondToPatientMessage(args: {
     await recordAdReferral(clinicId, chatId, senderPhone, args.ad, text).catch((e) => console.warn("[bot] ad referral not recorded:", e));
   }
 
-  const settings = await loadBotSettings(clinicId);
+  const settings = await loadBotSettings(clinicId, { draft: args.dryRun === true && args.rulesDraft === true });
   // The test chat (dryRun) still answers with auto-reply off: that is how an owner sets up and
   // rehearses a mode before letting it talk to patients. A rehearsal sends nothing to anyone.
   if (!settings.enabled && !args.dryRun) return skip("bot_disabled");

@@ -44,6 +44,9 @@ process.env.FIREBASE_CLIENT_EMAIL = `sa@${PROJECT}.iam.gserviceaccount.com`;
 process.env.FIREBASE_PRIVATE_KEY = PEM;
 process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8085";
 process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${authPort}`;
+// The switch route imports the bot, which reaches the browser Firebase config on load.
+process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||= "test-key";
+process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||= PROJECT;
 
 function idToken(uid: string): string {
   const now = Math.floor(Date.now() / 1000);
@@ -66,6 +69,7 @@ const { findClashes } = await import("../src/lib/bot/rules/clashCheck");
 const rulesRoute = await import("../src/app/api/whatsapp/rules/route");
 const suggestionsRoute = await import("../src/app/api/whatsapp/rules/suggestions/route");
 const slangRoute = await import("../src/app/api/whatsapp/rules/slang/route");
+const switchRoute = await import("../src/app/api/whatsapp/rules/switch/route");
 
 const db = adminDb();
 let passed = 0;
@@ -197,6 +201,34 @@ await check("a slang word is removed", async () => {
   const list = await (await slangRoute.GET(req(`/api/whatsapp/rules/slang?clinicId=${CLINIC}`, "GET", ADMIN))).json();
   assert.deepEqual(list.local, []);
   assert.ok(list.removed.includes("س٦"));
+});
+
+await check("switch: the draft is built from the old settings, approve switches, undo goes back", async () => {
+  await db.doc(`clinics/${CLINIC}/settings/whatsapp`).set({ botBrief: { tone: "formal", focus: "اعرض الكشف" }, botCoaching: "" }, { merge: true });
+  const draft = await (await switchRoute.POST(req("/api/whatsapp/rules/switch", "POST", ADMIN, { clinicId: CLINIC, step: "draft" }))).json();
+  assert.equal(draft.rules.tone, "formal");
+  assert.deepEqual(draft.rules.alwaysDo, ["اعرض الكشف"]);
+  const approved = await switchRoute.POST(req("/api/whatsapp/rules/switch", "POST", ADMIN, { clinicId: CLINIC, step: "approve" }));
+  assert.equal(approved.status, 200, await approved.clone().text());
+  let s = (await db.doc(`clinics/${CLINIC}/settings/whatsapp`).get()).data();
+  assert.equal(s?.botRulesLive, true);
+  assert.deepEqual((await db.doc(`clinics/${CLINIC}/bot_rules/current`).get()).data()?.alwaysDo, ["اعرض الكشف"]);
+  const undone = await switchRoute.POST(req("/api/whatsapp/rules/switch", "POST", ADMIN, { clinicId: CLINIC, step: "undo" }));
+  assert.equal(undone.status, 200);
+  s = (await db.doc(`clinics/${CLINIC}/settings/whatsapp`).get()).data();
+  assert.equal(s?.botRulesLive, false);
+});
+
+await check("switch: undo after 31 days is refused", async () => {
+  await db.doc(`clinics/${CLINIC}/settings/whatsapp`).set({ botRulesLive: true, botRulesSwitchedAtMs: Date.now() - 31 * 86_400_000 }, { merge: true });
+  const res = await switchRoute.POST(req("/api/whatsapp/rules/switch", "POST", ADMIN, { clinicId: CLINIC, step: "undo" }));
+  assert.equal(res.status, 409);
+  assert.equal((await db.doc(`clinics/${CLINIC}/settings/whatsapp`).get()).data()?.botRulesLive, true);
+});
+
+await check("switch: the desk cannot switch the clinic", async () => {
+  const res = await switchRoute.POST(req("/api/whatsapp/rules/switch", "POST", DESK, { clinicId: CLINIC, step: "approve" }));
+  assert.equal(res.status, 403);
 });
 
 await check("the clash check never fails a save: a model error is no clashes", async () => {

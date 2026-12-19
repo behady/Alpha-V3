@@ -18,6 +18,13 @@ export async function loadRules(clinicId: string): Promise<BotRules | null> {
   return snap.exists ? cleanRules(snap.data()).rules : null;
 }
 
+/** The switch-over draft's rules (bot_rules/draft.rules), or null when there is no draft. */
+export async function loadDraftRules(clinicId: string): Promise<BotRules | null> {
+  const snap = await draftRef(clinicId).get();
+  const raw = snap.data()?.rules;
+  return snap.exists && raw ? cleanRules(raw).rules : null;
+}
+
 export interface RulesVersion {
   n: number;
   atMs: number;
