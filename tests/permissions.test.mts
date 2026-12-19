@@ -167,6 +167,7 @@ const MUST_BE_EXCLUDED = [
   "bot_suggestions",
   "bot_slang",
   "bot_learning",
+  "whatsapp_reports",
   "ledger",
   "ledger_audit",
   "clinical_notes",

@@ -174,6 +174,7 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "bot_suggestions",
   "bot_slang",
   "bot_learning",
+  "whatsapp_reports",
 ]);
 
 /** The clinic's Owner or an Admin only — the rules' isClinicAdmin blocks. Payroll and prices. */

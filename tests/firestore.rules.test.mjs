@@ -236,6 +236,8 @@ async function main() {
       countedCash: 150,
       difference: 0,
     });
+    // A WhatsApp weekly report: written only by the report routes, read by admins.
+    await setDoc(doc(db, "clinics/clinicA/whatsapp_reports/2026-12-12"), { weekId: "2026-12-12", status: "done" });
     // A printed receipt (patient Receipts tab): written only by /api/finance/receipts.
     await setDoc(doc(db, "clinics/clinicA/printed_receipts/recA1"), {
       receiptNumber: "R-2026-0900",
@@ -1127,6 +1129,14 @@ async function main() {
   await check("even the Owner cannot reopen a day from the browser", updateDoc(doc(owner1, "clinics/clinicA/day_closures/2026-12-09_main"), { status: "reopened" }), "deny");
   await check("an Admin cannot flip the Close the day switch", setDoc(doc(admin1, "clinics/clinicA/settings/dayClose"), { enabled: true }), "deny");
   await check("an Admin may still write other settings", setDoc(doc(admin1, "clinics/clinicA/settings/dayCloseNeighbour"), { x: 1 }), "allow");
+
+  // The WhatsApp weekly report is for admins; the clinic-wide read must not hand it to everyone.
+  console.log("WhatsApp weekly report is admin-only and server-written");
+  await check("an Admin can read the WhatsApp report", getDoc(doc(admin1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "allow");
+  await check("the Owner can read the WhatsApp report", getDoc(doc(owner1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "allow");
+  await check("a member cannot read the WhatsApp report", getDoc(doc(assistant1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "deny");
+  await check("even an Admin cannot write the WhatsApp report", setDoc(doc(admin1, "clinics/clinicA/whatsapp_reports/2026-12-12"), { status: "done" }), "deny");
+  await check("an outsider cannot read the WhatsApp report", getDoc(doc(rando1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "deny");
 
   // Recall answers keep the "No answer" count and hide a card for a while; a browser write could
   // reset the count or hide a patient for ever. Members read them; only the route writes them.

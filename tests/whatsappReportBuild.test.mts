@@ -87,8 +87,9 @@ const prevWeek = weekOf(week.startMs - 1);
 const T = week.startMs + 2 * 24 * HOUR;
 const NOW = week.endMs + 4 * HOUR; // Saturday morning after the week
 
-await db.doc(`clinics/${CLINIC}`).set({ name: "عيادة تجربة", status: "Active" });
-await db.doc(`users/${ADMIN}`).set({ name: "Owner", clinicRoles: { [CLINIC]: "Admin" } });
+await db.doc(`clinics/${CLINIC}`).set({ name: "عيادة تجربة", status: "Active", features: { whatsappIntegration: true } });
+await db.doc("clinics/W2").set({ name: "عيادة من غير واتساب", status: "Active", features: { whatsappIntegration: false } });
+await db.doc(`users/${ADMIN}`).set({ name: "Owner", clinicRoles: { [CLINIC]: "Admin", W2: "Admin" } });
 await db.doc(`users/${DESK}`).set({ name: "Desk", clinicRoles: { [CLINIC]: "Receptionist" } });
 
 const conv = async (id: string, data: Record<string, unknown>, msgs: Array<[string, string, unknown]>) => {
@@ -203,6 +204,49 @@ await check("fresh building lock returns locked; a stale one is taken over", asy
   reply = { services: [], worries: [], turnOffs: [], tips: [] };
   const s = await buildWeeklyReport(CLINIC, w5, model, "test-model", { nowMs: NOW, partial: false, scheduled: false });
   assert.notEqual(s.status, "locked");
+});
+
+// --- routes ----------------------------------------------------------------------------------
+const manualRoute = await import("../src/app/api/whatsapp/reports/route");
+const cronRoute = await import("../src/app/api/automation/whatsapp-report/route");
+const { setLearningModelForTests } = await import("../src/lib/bot/learn/model");
+setLearningModelForTests({ async generate() { return { json: { services: [], worries: [], turnOffs: [], tips: [] }, usage: { inTok: 1, outTok: 1 } }; } });
+const post = (url: string, uid: string | null, headers: Record<string, string> = {}) =>
+  new Request(`http://localhost${url}`, { method: "POST", headers: { ...(uid ? { authorization: `Bearer ${idToken(uid)}` } : {}), ...headers } });
+
+await check("manual route: non-admin gets 403", async () => {
+  const res = await manualRoute.POST(post(`/api/whatsapp/reports?clinicId=${CLINIC}`, DESK));
+  assert.equal(res.status, 403);
+});
+
+await check("manual route: admin builds once, second press the same day is 429", async () => {
+  await db.doc(`clinics/${CLINIC}/whatsapp_reports/state`).delete();
+  const a = await manualRoute.POST(post(`/api/whatsapp/reports?clinicId=${CLINIC}`, ADMIN));
+  assert.equal(a.status, 200);
+  const body = await a.json();
+  assert.equal(body.ok, true);
+  const b = await manualRoute.POST(post(`/api/whatsapp/reports?clinicId=${CLINIC}`, ADMIN));
+  assert.equal(b.status, 429);
+});
+
+await check("cron without the bearer secret is rejected", async () => {
+  process.env.CRON_SECRET = "s3cret";
+  const res = await cronRoute.GET(post("/api/automation/whatsapp-report", null));
+  assert.equal(res.status, 401);
+});
+
+await check("manual route: a clinic without the WhatsApp add-on gets 403", async () => {
+  const res = await manualRoute.POST(post("/api/whatsapp/reports?clinicId=W2", ADMIN));
+  assert.equal(res.status, 403);
+});
+
+await check("cron with the secret builds the finished week only for clinics with the add-on", async () => {
+  const res = await cronRoute.GET(post("/api/automation/whatsapp-report", null, { authorization: "Bearer s3cret" }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  const status = (id: string) => body.clinics.find((c: { clinicId: string }) => c.clinicId === id)?.status;
+  assert.equal(status("W2"), "no_addon");
+  assert.ok(["done", "numbers_only", "skipped"].includes(status(CLINIC)), String(status(CLINIC)));
 });
 
 console.log(`\n${passed} checks passed`);

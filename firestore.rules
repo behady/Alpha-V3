@@ -252,6 +252,8 @@ service cloud.firestore {
         // owner never saw.
         && sub != 'bot_rules' && sub != 'bot_rules_versions' && sub != 'bot_suggestions'
         && sub != 'bot_slang' && sub != 'bot_learning'
+        // WhatsApp weekly report: written only by /api/automation/whatsapp-report and /api/whatsapp/reports.
+        && sub != 'whatsapp_reports'
         // Close the day: written by /api/finance/day-close only, in a transaction.
         && sub != 'day_closures'
         && sub != 'ledger' && sub != 'ledger_audit'
@@ -417,8 +419,9 @@ service cloud.firestore {
       // the appointments screen reads patients, the ledger reads patients, and so on.
       match /{subcollection}/{document=**} {
         // day_closures is read through /api/finance/day-close only (see its block below); rules OR
-        // together, so it has to be held out of this read as well as out of memberMayWrite.
-        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && subcollection != 'day_closures');
+        // together, so it has to be held out of this read as well as out of memberMayWrite. The same
+        // goes for whatsapp_reports, which only admins may read.
+        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && subcollection != 'day_closures' && subcollection != 'whatsapp_reports');
         allow create: if isSuperAdmin()
           || (memberMayWrite(clinicId, subcollection) && holdsPermission(clinicId, permCreate(subcollection)));
         allow update: if isSuperAdmin()
@@ -770,6 +773,11 @@ service cloud.firestore {
       }
       match /bot_learning/{docId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      // The WhatsApp weekly report: admins read it; only the server writes it.
+      match /whatsapp_reports/{docId} {
+        allow read: if isSuperAdmin() || isClinicAdmin(clinicId);
         allow write: if false;
       }
 
