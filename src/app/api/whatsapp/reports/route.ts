@@ -5,6 +5,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { learningModel, learningModelName } from "@/lib/bot/learn/model";
 import { buildWeeklyReport } from "@/lib/whatsappReport/build.server";
+import { INSIGHT_MAX_TOKENS } from "@/lib/whatsappReport/insights";
 import { cairoDay, weekOf } from "@/lib/whatsappReport/week";
 
 export const runtime = "nodejs";
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
   const week = weekOf(now);
   let result: Awaited<ReturnType<typeof buildWeeklyReport>>;
   try {
-    result = await buildWeeklyReport(clinicId, week, learningModel(), learningModelName(), {
+    result = await buildWeeklyReport(clinicId, week, learningModel(process.env, { maxTokens: INSIGHT_MAX_TOKENS }), learningModelName(), {
       nowMs: now,
       partial: true,
       scheduled: false,

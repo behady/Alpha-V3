@@ -3,11 +3,12 @@
  * Reads only ANTHROPIC_KEY_TESTING from the env file. No database, nothing is sent to anyone.
  *
  *   ENV_FILE=../alpha-dental-system-v3/.env.local npx tsx scripts/probe-wa-report.mts
+ *   PROBE_CHATS=200 … (same, at the size of a busy week)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { claudeJson } from "../src/lib/bot/learn/claudeJson";
-import { INSIGHT_SCHEMA, insightPrompt, vetInsights } from "../src/lib/whatsappReport/insights";
+import { INSIGHT_MAX_TOKENS, INSIGHT_SCHEMA, insightPrompt, vetInsights } from "../src/lib/whatsappReport/insights";
 import type { ReportChat, ReportLine } from "../src/lib/whatsappReport/counts";
 
 const MODEL = "claude-haiku-5-5";
@@ -42,7 +43,15 @@ const CHATS: ReportChat[] = [
   chat("c12", [["patient", "الزرعة عندكم ألماني ولا كوري؟ وبكام؟"], ["bot", "عندنا الاتنين، الكوري من ١٢ ألف والألماني من ٢٠ ألف"], ["patient", "الكوري كويس؟ أخاف تقع"]]),
 ];
 
-const model = claudeJson(testKey(), MODEL);
+// PROBE_CHATS=200 repeats the 12 made-up chats (renumbered) to the size of a busy clinic week.
+const WANT = Math.max(CHATS.length, Number(process.env.PROBE_CHATS || CHATS.length));
+const BASE = CHATS.slice();
+for (let i = CHATS.length; i < WANT; i++) {
+  const b = BASE[i % BASE.length];
+  CHATS.push({ ...b, chatId: `c${i + 1}`, lines: b.lines.map((l) => ({ ...l, atMs: (t += 60_000) })) });
+}
+
+const model = claudeJson(testKey(), MODEL, { maxTokens: INSIGHT_MAX_TOKENS });
 const started = Date.now();
 const res = await model.generate(insightPrompt(CHATS, "عيادة تجربة"), INSIGHT_SCHEMA);
 const out = vetInsights(res.json, CHATS);

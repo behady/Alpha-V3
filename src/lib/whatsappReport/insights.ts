@@ -35,6 +35,9 @@ export function maskLine(text: string): string {
   return squash(text).replace(/[0-9٠-٩+][0-9٠-٩ \-]{5,}[0-9٠-٩]/g, (m) => ((m.match(/[0-9٠-٩]/g) || []).length >= 7 ? "###" : m)).slice(0, LINE_MAX);
 }
 
+/** The report's answer allowance. Thinking counts against it: 200 chats overran 8,000. */
+export const INSIGHT_MAX_TOKENS = 20_000;
+
 export function insightPrompt(chats: readonly ReportChat[], clinicName: string): string {
   const blocks = chats.map((c, i) => {
     const lines = c.lines.map((l) => `${l.by === "patient" ? "patient" : "clinic"}: ${maskLine(l.text)}`).join("\n");
@@ -52,7 +55,7 @@ export function insightPrompt(chats: readonly ReportChat[], clinicName: string):
     "",
     "Rules:",
     "- Labels: short Egyptian Arabic, at most 6 words. Tips: one Egyptian Arabic sentence.",
-    "- count = how many different chats show it. chats = the chat numbers (#n) that show it.",
+    "- count = how many different chats show it. chats = up to 10 example chat numbers (#n) that show it, not all of them.",
     "- quotes: up to 2 per item, copied EXACTLY from a patient line of that chat (a short part of the line is fine). Never quote a clinic line. Never rephrase.",
     "- At most 5 items per list, most common first. Leave a list empty rather than guess.",
     "",

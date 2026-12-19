@@ -3,6 +3,7 @@ import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { forEachActiveClinic } from "@/lib/automation/forEachActiveClinic";
 import { learningModel, learningModelName } from "@/lib/bot/learn/model";
 import { buildWeeklyReport } from "@/lib/whatsappReport/build.server";
+import { INSIGHT_MAX_TOKENS } from "@/lib/whatsappReport/insights";
 import { lastFinishedWeek } from "@/lib/whatsappReport/week";
 
 export const runtime = "nodejs";
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
   if (!isCronAuthorized(request)) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   const now = Date.now();
   const week = lastFinishedWeek(now);
-  const model = learningModel();
+  const model = learningModel(process.env, { maxTokens: INSIGHT_MAX_TOKENS });
   const modelName = learningModelName();
   const clinics = await forEachActiveClinic(async (clinicId) => {
     if (Date.now() - now > BUDGET_MS) return { status: "deferred" };

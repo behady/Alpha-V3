@@ -13,8 +13,8 @@ export function learningModelName(env: Record<string, string | undefined> = proc
 }
 
 /** Null when there is no key: the run is skipped, never failed. */
-export function learningModel(env: Record<string, string | undefined> = process.env): JsonModel | null {
+export function learningModel(env: Record<string, string | undefined> = process.env, opts: { maxTokens?: number } = {}): JsonModel | null {
   if (testModel) return testModel;
   const key = (env.ANTHROPIC_API_KEY || "").trim();
-  return key ? claudeJson(key, learningModelName(env)) : null;
+  return key ? claudeJson(key, learningModelName(env), opts) : null;
 }
