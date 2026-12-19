@@ -1031,6 +1031,13 @@ assert.equal(empty.seats.length, 0);
   assert.deepEqual(money.expenseFixPatch(fx, { ...fx.form, from: "Drawer", note: " Masks " }, "en"), { patch: { description: "Masks", method: "Cash" } });
   assert.equal("problem" in money.expenseFixPatch(fx, fx.form, "en"), true, "nothing changed, and InstaPay is kept");
   assert.equal("problem" in money.expenseFixPatch(fx, { ...fx.form, amount: "" }, "en"), true);
+  // The receipt photo: a new one counts as a change (the screen adds it after upload); taking it off sends null.
+  assert.equal(fx.photo, "");
+  const [withPhoto] = money.movesOf([{ id: "e2", atMs: 6, type: "expense", cost: 80, category: "Supplies", receiptImageUrl: "https://x/p.jpg", date: "2026-12-18" }], "en");
+  assert.equal(withPhoto.fixExp!.photo, "https://x/p.jpg");
+  assert.deepEqual(money.expenseFixPatch(withPhoto.fixExp!, withPhoto.fixExp!.form, "en", "new"), { patch: {} });
+  assert.deepEqual(money.expenseFixPatch(withPhoto.fixExp!, withPhoto.fixExp!.form, "en", "removed"), { patch: { receipt: null } });
+  assert.deepEqual(money.receiptPatch({ receiptId: "r", path: "p", url: "u" }), { receipt: { receiptId: "r", path: "p", url: "u" } });
 }
 
 console.log("desk app: ok");

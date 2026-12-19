@@ -54,7 +54,7 @@ export type Move = {
 };
 
 /** An expense as it stands, for the edit sheet: the form it fills, and the stored method kept apart. */
-export type ExpenseFix = { id: string; date: string; method: string; form: ExpenseForm };
+export type ExpenseFix = { id: string; date: string; method: string; form: ExpenseForm; /** The receipt photo's link, "" when none. */ photo: string };
 
 const clockOf = (ms: number, lang: Lang) => {
   if (!ms) return "";
@@ -126,6 +126,7 @@ export function movesOf(rows: readonly MoneyRow[], lang: Lang): Move[] {
                 id: r.id,
                 date: str(r.date),
                 method: method || "Cash",
+                photo: str(r.receiptImageUrl),
                 form: {
                   category: str(r.category),
                   note: note && note !== "No Description" ? note : "",
@@ -293,7 +294,7 @@ export function expenseBody(clinicId: string, f: ExpenseForm, branchId = ""): Re
  * The way it was paid changes only when the Drawer/Card choice changed, so an expense once paid
  * by InstaPay keeps that.
  */
-export function expenseFixPatch(before: ExpenseFix, f: ExpenseForm, lang: Lang): { patch: Record<string, unknown> } | { problem: string } {
+export function expenseFixPatch(before: ExpenseFix, f: ExpenseForm, lang: Lang, photo: "same" | "new" | "removed" = "same"): { patch: Record<string, unknown> } | { problem: string } {
   const problem = expenseProblem(f, lang);
   if (problem) return { problem };
   const patch: Record<string, unknown> = {};
@@ -302,7 +303,9 @@ export function expenseFixPatch(before: ExpenseFix, f: ExpenseForm, lang: Lang):
   if (f.category !== before.form.category) patch.category = f.category;
   if (f.note.trim() !== before.form.note.trim()) patch.description = f.note.trim();
   if (f.from !== before.form.from) patch.method = f.from === "Drawer" ? "Cash" : "Card";
-  if (!Object.keys(patch).length) return { problem: lang === "ar" ? "مفيش حاجة اتغيرت" : "Nothing changed" };
+  // A photo taken off is sent here; a new one is added by the screen once it has uploaded.
+  if (photo === "removed") patch.receipt = null;
+  if (!Object.keys(patch).length && photo === "same") return { problem: lang === "ar" ? "مفيش حاجة اتغيرت" : "Nothing changed" };
   return { patch };
 }
 
@@ -378,6 +381,9 @@ export function closeRefusal(error: string, lang: Lang): string {
  * POST /api/finance/ledger create-receipt-entries: the same expense with its receipt photo, which the
  * phone has already put in the clinic's receipts folder (lib/receiptScan receiptFolder).
  */
+/** The new receipt photo of an edited expense, as the update route takes it. */
+export const receiptPatch = (photo: { receiptId: string; path: string; url: string }) => ({ receipt: { receiptId: photo.receiptId, path: photo.path, url: photo.url } });
+
 export function expenseWithPhotoBody(clinicId: string, f: ExpenseForm, photo: { receiptId: string; path: string; url: string }, branchId = ""): Record<string, unknown> {
   return {
     action: "create-receipt-entries",

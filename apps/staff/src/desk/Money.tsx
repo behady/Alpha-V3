@@ -34,6 +34,7 @@ import {
   amountOf,
   expenseBody,
   expenseFixPatch,
+  receiptPatch,
   expenseWithPhotoBody,
   expenseProblem,
   movesOf,
@@ -541,6 +542,8 @@ function ExpenseSheet({ branchId, onClose, onSaved, editing = null, rights = { e
   const [f, setF] = useState<ExpenseForm>(editing ? editing.form : EMPTY_EXPENSE);
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  /** Editing: the saved receipt photo was taken off (sent on save). */
+  const [photoOff, setPhotoOff] = useState(false);
   const { today } = useClock();
   const refusal = (res: Parameters<typeof saveErrorText>[0]) =>
     !res.ok && res.kind === "refused" && typeof res.data.error === "string" && res.data.error.trim() ? oneLanguage(res.data.error.trim(), lang) : saveErrorText(res, lang);
@@ -569,11 +572,20 @@ function ExpenseSheet({ branchId, onClose, onSaved, editing = null, rights = { e
   };
   const save = async () => {
     if (editing) {
-      const out = expenseFixPatch(editing, f, lang);
+      const out = expenseFixPatch(editing, f, lang, shot ? "new" : editing.photo && photoOff ? "removed" : "same");
       if ("problem" in out) return setWarn(out.problem);
       if (sent.current) return;
       sent.current = true;
       setBusy(true);
+      if (shot) {
+        try {
+          Object.assign(out.patch, receiptPatch(await uploadExpenseReceipt(clinicId, shot)));
+        } catch {
+          sent.current = false;
+          setBusy(false);
+          return setWarn(a ? "صورة الإيصال ما اترفعتش. جرّب تاني." : "The receipt photo did not upload. Try again.");
+        }
+      }
       const res = await callApi("/api/finance/ledger", updateBody(clinicId, editing.id, out.patch));
       sent.current = false;
       setBusy(false);
@@ -660,10 +672,31 @@ function ExpenseSheet({ branchId, onClose, onSaved, editing = null, rights = { e
           </View>
         </View>
         <Field a={a} label={a ? "المبلغ (جنيه)" : "Amount (EGP)"} value={f.amount} onChange={(v) => set({ amount: v })} keyboard="number-pad" max={10} />
-        {editing ? null : (
         <View style={{ gap: 6 }}>
           <Label>{a ? "صورة الإيصال (لو موجود)" : "Receipt photo (optional)"}</Label>
-          {shot ? (
+          {!shot && editing?.photo && !photoOff ? (
+            <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+              <Image source={{ uri: editing.photo }} style={{ width: 88, height: 88, borderRadius: 12, backgroundColor: "#F1F5F9" }} accessibilityLabel={a ? "صورة الإيصال" : "Receipt photo"} />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Press
+                  onPress={async () => {
+                    const s2 = await takeShot("photo");
+                    if (s2) setShot(s2);
+                  }}
+                  style={{ height: 40, borderRadius: 12, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}
+                >
+                  <Txt size={14} weight="600">
+                    {a ? "غيّر الصورة" : "Change photo"}
+                  </Txt>
+                </Press>
+                <Press onPress={() => setPhotoOff(true)} style={{ height: 40, borderRadius: 12, borderWidth: 1, borderColor: "#E2E8F0", alignItems: "center", justifyContent: "center" }}>
+                  <Txt size={14} weight="600" color="#B91C1C">
+                    {a ? "شيل الصورة" : "Remove"}
+                  </Txt>
+                </Press>
+              </View>
+            </View>
+          ) : shot ? (
             <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
               <Image source={{ uri: shot.uri }} style={{ width: 88, height: 88, borderRadius: 12, backgroundColor: "#F1F5F9" }} accessibilityLabel={a ? "صورة الإيصال" : "Receipt photo"} />
               <View style={{ flex: 1, gap: 8 }}>
@@ -693,8 +726,14 @@ function ExpenseSheet({ branchId, onClose, onSaved, editing = null, rights = { e
               </Txt>
             </Press>
           )}
+          {editing?.photo && photoOff && !shot ? (
+            <Press onPress={() => setPhotoOff(false)} style={{ alignSelf: "flex-start", paddingVertical: 6 }}>
+              <Txt size={13} weight="600" color="#2563EB">
+                {a ? "الصورة هتتشال لما تحفظ · رجّعها" : "The photo comes off when you save · Undo"}
+              </Txt>
+            </Press>
+          ) : null}
         </View>
-        )}
         {editing && rights.del ? (
           asking ? (
             <Card gap={10}>

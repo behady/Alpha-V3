@@ -887,6 +887,25 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
     if (locked) return locked;
   }
 
+  // An expense's receipt photo, swapped or taken off (the desk app's "Fix this expense"). A new
+  // photo is checked as create-receipt-entries checks it: this clinic's receipts folder, and a
+  // link to exactly that file. Taking it off stores nulls (a delete sentinel would break the
+  // audit copy of the change). The row then stands alone: its new receipt id is its own.
+  let receiptUpdate: Record<string, unknown> | null = null;
+  if (patch.receipt !== undefined) {
+    if (patch.receipt === null) {
+      receiptUpdate = { receiptGroupId: null, receiptPath: null, receiptImageUrl: null };
+    } else {
+      const r = (patch.receipt && typeof patch.receipt === "object" ? patch.receipt : {}) as Record<string, unknown>;
+      const receiptId = typeof r.receiptId === "string" ? r.receiptId.trim() : "";
+      const receiptPath = typeof r.path === "string" ? r.path.trim() : "";
+      const receiptImageUrl = typeof r.url === "string" ? r.url.trim() : "";
+      if (!isOwnReceiptPath(receiptPath, clinicId, receiptId)) return bad("That receipt is not in this clinic's receipts folder.");
+      if (!isDownloadUrlFor(receiptImageUrl, receiptPath)) return bad("The receipt photo link does not match the uploaded file.");
+      receiptUpdate = { receiptGroupId: receiptId, receiptPath, receiptImageUrl };
+    }
+  }
+
   const staff = await loadStaff(clinicId);
 
   // Only read the policy when the patch could change a discount — every other edit (a date, a
@@ -1151,6 +1170,7 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
         update.paid = type === "income" ? amount : 0;
         update.cost = type === "expense" ? amount : 0;
       }
+      if (receiptUpdate && type === "expense") Object.assign(update, receiptUpdate);
     } else if (approvalRow) {
       // A date, a description or a note: nothing derived moves. The price and the dentist's
       // stamped share stay as the approval wrote them.
@@ -1169,6 +1189,8 @@ async function updateRow(args: { clinicId: string; actor: Actor; body: Record<st
     // A treatment re-saved with the discount it already carries (the Money tab's "apply discount"
     // pressed twice) changes nothing now that an unchanged discount is no longer re-priced. That is
     // a success with nothing to write, not an error toast at the desk.
+    // Only an expense carries a receipt photo; asked of any other row, it is refused, not ignored.
+    if (receiptUpdate && type !== "expense") throw new Error("UNKNOWN_ROW_TYPE");
     if (Object.keys(update).length === 0 && type === "procedure") return { before, update, type, unchanged: true, requested };
     if (Object.keys(update).length === 0) throw new Error("NOTHING_TO_DO");
 
