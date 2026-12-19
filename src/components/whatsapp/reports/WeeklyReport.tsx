@@ -82,23 +82,32 @@ export default function WeeklyReport() {
   const [notice, setNotice] = useState("");
   const [showUnanswered, setShowUnanswered] = useState(false);
 
-  const load = useCallback(async (prefer?: string) => {
-    try {
-      const list = await listReports();
-      setReports(list);
-      setLoadError(false);
-      const wanted = prefer || new URLSearchParams(window.location.search).get("week") || "";
-      setWeekId(list.some((r) => r.weekId === wanted) ? wanted : list[0]?.weekId || "");
-    } catch {
+  const apply = useCallback((list: ReportDoc[] | null, prefer?: string) => {
+    if (!list) {
       setReports([]);
       setLoadError(true);
+      return;
     }
+    setReports(list);
+    setLoadError(false);
+    const wanted = prefer || new URLSearchParams(window.location.search).get("week") || "";
+    setWeekId(list.some((r) => r.weekId === wanted) ? wanted : list[0]?.weekId || "");
   }, []);
+  const load = useCallback(async () => apply(await listReports().catch(() => null)), [apply]);
 
   // The page mounts this with key={clinicId}, so a clinic switch starts from a fresh `null`.
   useEffect(() => {
-    if (clinicId) void load();
-  }, [clinicId, load]);
+    if (!clinicId) return;
+    let live = true;
+    listReports()
+      .catch(() => null)
+      .then((list) => {
+        if (live) apply(list);
+      });
+    return () => {
+      live = false;
+    };
+  }, [clinicId, apply]);
 
   const report = useMemo(() => reports?.find((r) => r.weekId === weekId) ?? null, [reports, weekId]);
 
