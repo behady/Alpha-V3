@@ -30,6 +30,11 @@ import { loadMetaWhatsappConfig, sendMetaWhatsappMedia } from "@/lib/metaWhatsap
 import type { MetaInteractive } from "@/lib/metaWhatsapp";
 import type { BotBrief, BotFacts, BotMedicine, BotScript } from "@/types/whatsapp";
 import { cleanBrief, exactPrices, priceLine } from "./brief";
+import { effectiveBotSettings } from "./rules/effective";
+import { loadRules } from "./rules/store";
+import { cairoTodayKey } from "./rules/activeOffers";
+import type { BotRules } from "./rules/types";
+import type { ClinicLayer } from "@/lib/botPro/layer";
 import { cleanScripts } from "./scripts";
 import { arabicClock, arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { normalizeReplyText } from "@/lib/patientMessaging";
@@ -138,18 +143,47 @@ interface BotSettings {
   closedNote: boolean;
   /** Which brain writes AI-first replies; "standard" unless the clinic chose Pro and has the add-on. */
   aiBrain: AiBrain;
+  /** The Bot rules page as Pro's clinic layer, for a clinic that switched to it; else null. */
+  rulesLayer: ClinicLayer | null;
+  /** The Bot rules themselves (reply checks), for a switched clinic; else null. */
+  rules: BotRules | null;
+  /** The running offer's campaign welcome bubbles, for a switched clinic; else empty. */
+  welcome: string[];
+}
+
+/**
+ * A clinic that switched to the Bot rules page (botRulesLive) reads its rules through one adapter;
+ * a failed read keeps today's settings rather than answering without any.
+ */
+async function rulesFor(clinicId: string, live: boolean): Promise<BotRules | null> {
+  if (!live) return null;
+  try {
+    return await loadRules(clinicId);
+  } catch (e) {
+    console.warn("[bot] rules read failed; using the old settings", clinicId, e);
+    return null;
+  }
 }
 
 async function loadBotSettings(clinicId: string): Promise<BotSettings> {
   const snap = await adminClinicDoc(clinicId, "settings", "whatsapp").get();
   const d = snap.exists ? snap.data() || {} : {};
+  const live = d.botRulesLive === true;
+  const eff = effectiveBotSettings({
+    facts: (d.botFacts && typeof d.botFacts === "object" ? d.botFacts : {}) as BotFacts,
+    brief: cleanBrief(d.botBrief),
+    coaching: typeof d.botCoaching === "string" ? d.botCoaching : "",
+    rules: await rulesFor(clinicId, live),
+    live,
+    todayKey: cairoTodayKey(),
+  });
   return {
     enabled: d.botEnabled === true,
     scripts: cleanScripts(Array.isArray(d.botScripts) ? (d.botScripts as BotScript[]) : []),
     answerStrangers: d.botAnswerStrangers === true,
     autoConfirm: d.botAutoConfirmBookings === true,
     aiEnabled: d.botAiEnabled === true || d.botMode === "ai_first",
-    facts: (d.botFacts && typeof d.botFacts === "object" ? d.botFacts : {}) as BotFacts,
+    facts: eff.facts,
     aiFirst: d.botMode === "ai_first",
     clinicalDentist: d.botClinicalMode === "dentist",
     humanClaimMs: humanClaimMsFromSetting(d.botHumanClaimMinutes),
@@ -166,8 +200,8 @@ async function loadBotSettings(clinicId: string): Promise<BotSettings> {
     medicineScreening: String(d.botMedicineScreening || "").trim() || DEFAULT_SCREENING,
     aiMaxReplies:
       typeof d.botAiMaxReplies === "number" && d.botAiMaxReplies >= 0 ? Math.floor(d.botAiMaxReplies) : d.botMode === "ai_first" ? 0 : 3,
-    coaching: typeof d.botCoaching === "string" ? d.botCoaching : "",
-    brief: cleanBrief(d.botBrief),
+    coaching: eff.coaching,
+    brief: eff.brief,
     personaName: typeof d.botPersonaName === "string" ? d.botPersonaName.trim() : "",
     humanTouch: d.botHumanTouch !== false,
     // Owners' switches. Both off unless an admin turns them on: the closed note was asked to stop
@@ -176,6 +210,9 @@ async function loadBotSettings(clinicId: string): Promise<BotSettings> {
     closedNote: d.botClosedNote === true,
     // The add-on is read only for a clinic that chose Pro: every other clinic reads what it did before.
     aiBrain: d.botAiBrain === "pro" ? aiBrainOf(d, await clinicHasFeature(clinicId, "whatsappPro").catch(() => false)) : "standard",
+    rulesLayer: eff.layer,
+    rules: eff.rules,
+    welcome: eff.welcome,
   };
 }
 
@@ -1592,7 +1629,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       const brain: AiBrain = (args.dryRun && args.brainOverride) || settings.aiBrain;
       const brainReply = await pickReply(
         brain === "pro" && sales ? "pro" : "standard",
-        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: conversation.pendingSlots, branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}), ...(settings.clinicalDentist ? { dentistClinic: true } : {}) }),
+        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: conversation.pendingSlots, branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}), ...(settings.clinicalDentist ? { dentistClinic: true } : {}), ...(settings.rulesLayer ? { coaching: "", rulesLayer: settings.rulesLayer } : {}) }),
         () => answerWithAi(aiArgs)
       );
       const ai = brainReply.ai;
