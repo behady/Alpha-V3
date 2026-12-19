@@ -41,6 +41,7 @@ const CANNOT_MOVE_A_SHARE: Record<string, string> = {
   "src/lib/revenueRecovery.ts": "reads ledger to find missed charges",
   "src/lib/sara/answers.server.ts": "reads ledger for the assistant's ready answers; writes nothing (its only .set is on a Map)",
   "src/lib/server/companySheetData.ts": "reads ledger for the insurance company sheet",
+  "src/lib/whatsappReport/followUp.server.ts": "reads ledger for what WhatsApp bookings paid; writes whatsapp_reports only",
   "src/lib/serverLogger.ts": "writes system_logs",
 };
 
