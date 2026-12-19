@@ -3,7 +3,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
-import { respondToPatientMessage } from "@/lib/bot/respond";
+import { recordAdReferral, respondToPatientMessage } from "@/lib/bot/respond";
 import { raiseComplaintIfAny } from "@/lib/alerts/complaint";
 import { conversationKey, markConversationOptedOut } from "@/lib/bot/conversation";
 import { attachTranscript, recordThreadMessage } from "@/lib/bot/thread";
@@ -154,6 +154,12 @@ export async function POST(request: NextRequest) {
       const address = socialAddress(msg.channel, msg.senderId);
       if (!address) continue;
 
+      // Opened the chat from an ad, typed nothing yet: credit the ad, send nothing.
+      if (msg.referralOnly) {
+        if (msg.ad) await recordAdReferral(clinicId, address, "", msg.ad, "").catch((e) => console.warn("[meta-social] ad referral not recorded:", e));
+        continue;
+      }
+
       // Stop first, always — before the assistant is consulted.
       if (msg.text && isOptOutReply(msg.label || msg.text)) {
         await recordThreadMessage(clinicId, address, { direction: "in", author: "patient", text: msg.label || msg.text, messageId: msg.messageId, channel: msg.channel }).catch(() => "");
@@ -251,6 +257,7 @@ export async function POST(request: NextRequest) {
             text,
             media,
             mediaNote,
+            ad: msg.ad,
           });
         } catch (e) {
           reportServerError("[meta-social] Background reply failed:", e);

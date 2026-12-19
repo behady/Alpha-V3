@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isSocialAddress, parseSocialAddress, socialAddress, socialKey, splitForSocial } from "../src/lib/socialAddress";
 import { extractSocialMessages } from "../src/lib/socialInbound";
+import { parseMessengerReferral } from "../src/lib/bot/adReferral";
 import { isHiddenSender } from "../src/lib/waUserId";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -157,6 +158,32 @@ test("functions: hasMessaging tells chat deliveries from lead deliveries", () =>
   assert.equal(hasMessaging({ entry: [{ messaging: [{ sender: { id: "1" } }] }] }), true);
   assert.equal(hasMessaging({ entry: [{ changes: [{ field: "leadgen" }] }] }), false);
   assert.equal(hasMessaging({}), false);
+});
+
+test("Messenger ad referrals: read from the message, the postback and a bare referral event", () => {
+  const ref = { source: "ADS", type: "OPEN_THREAD", ad_id: "6001", ads_context_data: { ad_title: "Implant offer", photo_url: "https://x/p.jpg", post_id: "77" } };
+  assert.deepEqual(parseMessengerReferral(ref), { sourceId: "6001", sourceType: "ad", headline: "Implant offer", thumbnailUrl: "https://x/p.jpg", mediaType: "image" });
+  assert.equal(parseMessengerReferral({ ...ref, ads_context_data: { video_url: "https://x/v.mp4" } })?.mediaType, "video");
+  assert.equal(parseMessengerReferral({ source: "SHORTLINK", ref: "x" }), null);
+  assert.equal(parseMessengerReferral({ source: "ADS" }), null);
+  const page = (ev: object) => ({ object: "page", entry: [{ id: "P1", messaging: [{ sender: { id: "U1" }, timestamp: 5, ...ev }] }] });
+  const inMsg = extractSocialMessages(page({ message: { mid: "m1", text: "سعر الزرعة؟", referral: ref } }));
+  assert.equal(inMsg[0].ad?.sourceId, "6001");
+  const inPostback = extractSocialMessages(page({ postback: { mid: "m2", title: "Get started", payload: "GET_STARTED", referral: ref } }));
+  assert.equal(inPostback[0].ad?.sourceId, "6001");
+  const bare = extractSocialMessages(page({ referral: ref }));
+  assert.equal(bare.length, 1);
+  assert.equal(bare[0].text, "");
+  assert.equal(bare[0].referralOnly, true);
+  assert.equal(bare[0].ad?.headline, "Implant offer");
+  assert.equal(extractSocialMessages(page({ referral: { source: "SHORTLINK" } })).length, 0, "a non-ad referral alone is nothing");
+  assert.equal(extractSocialMessages(page({ message: { mid: "m3", text: "hi" } }))[0].ad, undefined);
+});
+
+test("meta-social route: a bare ad referral is recorded and never answered; a message carries its ad to the bot", () => {
+  const r = src("src/app/api/webhooks/meta-social/route.ts");
+  assert.match(r, /if \(msg\.referralOnly\) \{[\s\S]{0,400}recordAdReferral\(/);
+  assert.match(r, /respondToPatientMessage\(\{[\s\S]{0,400}ad: msg\.ad,/);
 });
 
 console.log("all social messaging checks passed");

@@ -498,7 +498,7 @@ function closedNote(schedule: ClinicScheduleConfig): string {
  * The first ad wins. A person who taps two ads in a week is one person who came from the first;
  * re-attributing them would count them twice and credit the wrong creative.
  */
-async function recordAdReferral(clinicId: string, chatId: string, phone: string, ad: AdReferral, text: string): Promise<void> {
+export async function recordAdReferral(clinicId: string, chatId: string, phone: string, ad: AdReferral, text: string): Promise<void> {
   const key = conversationKey(chatId);
   const ref = adminClinicDoc(clinicId, "whatsapp_conversations", key);
   const snap = await ref.get();

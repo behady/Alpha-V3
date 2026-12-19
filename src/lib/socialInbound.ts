@@ -1,4 +1,5 @@
 import type { SocialChannel } from "@/lib/socialAddress";
+import { parseMessengerReferral, type AdReferral } from "@/lib/bot/adReferral";
 
 /**
  * Reading a Facebook Messenger / Instagram webhook delivery. Pure, so it can be tested without Meta.
@@ -22,6 +23,10 @@ export interface SocialInbound {
   mediaUrl?: string;
   /** Something we keep but do not answer: a shared post, a story mention, a reel. */
   unsupported?: string;
+  /** The ad this chat was opened from (Messenger / Instagram ad referral). */
+  ad?: AdReferral;
+  /** A bare referral event: the person opened the chat from an ad and typed nothing yet. Recorded, never answered. */
+  referralOnly?: boolean;
 }
 
 const ATTACHMENT: Record<string, SocialMedia> = { image: "image", video: "video", audio: "audio", file: "document", location: "location" };
@@ -42,14 +47,21 @@ export function extractSocialMessages(body: unknown): SocialInbound[] {
       const postback = ev?.postback;
       // Our own messages (and anything the Page itself sent) come back as echoes: not the patient.
       if (!senderId || senderId === accountId || m?.is_echo) continue;
+      const ad = parseMessengerReferral(m?.referral ?? postback?.referral ?? ev?.referral) || undefined;
+      const withAd = <T extends SocialInbound>(x: T): T => (ad ? { ...x, ad } : x);
+
+      if (!m && !postback && ev?.referral) {
+        if (ad) out.push({ channel, accountId, senderId, messageId: `ref_${senderId}_${ev?.timestamp || Date.now()}`, text: "", ad, referralOnly: true });
+        continue;
+      }
 
       if (postback && (postback.payload || postback.title)) {
-        out.push({
+        out.push(withAd({
           channel, accountId, senderId,
           messageId: String(postback.mid || `${senderId}_${ev?.timestamp || Date.now()}`),
           text: String(postback.payload || postback.title || "").trim(),
           label: String(postback.title || "").trim() || undefined,
-        });
+        }));
         continue;
       }
       if (!m || m.is_deleted) continue;
@@ -72,9 +84,9 @@ export function extractSocialMessages(body: unknown): SocialInbound[] {
       }
 
       if (tapped) {
-        out.push({ channel, accountId, senderId, messageId, text: tapped, label: typed || undefined });
+        out.push(withAd({ channel, accountId, senderId, messageId, text: tapped, label: typed || undefined }));
       } else if (typed || media || unsupported) {
-        out.push({ channel, accountId, senderId, messageId, text: typed, media, mediaUrl, unsupported });
+        out.push(withAd({ channel, accountId, senderId, messageId, text: typed, media, mediaUrl, unsupported }));
       }
     }
   }
