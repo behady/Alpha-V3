@@ -29,7 +29,7 @@ const PAGE_FIELDS = "leadgen,messages,messaging_postbacks";
 
 export async function GET(request: Request) {
   const requested = new URL(request.url).searchParams.get("clinicId") || "";
-  const authz = await requireAdminUser(request, requested || undefined, { allowInactive: true });
+  const authz = await requireAdminUser(request, requested || undefined);
   if (!authz.ok) return authz.response;
   try {
     const clinicId = await resolveUserClinicId(authz.uid, requested);
