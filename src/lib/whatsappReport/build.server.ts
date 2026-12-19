@@ -1,0 +1,184 @@
+import { Timestamp } from "firebase-admin/firestore";
+import { adminDb } from "@/lib/firebaseAdmin";
+import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
+import { logAiCreditUsage } from "@/lib/aiCreditLog";
+import { sendClinicPush } from "@/lib/push";
+import type { JsonModel } from "@/lib/botPro/onboarding/jsonModel";
+import { countWeek, type ReportChat, type ReportLine, type WeekCounts } from "@/lib/whatsappReport/counts";
+import { INSIGHT_SCHEMA, insightPrompt, vetInsights, type Insights } from "@/lib/whatsappReport/insights";
+import { toMs, weekOf, type ReportWeek } from "@/lib/whatsappReport/week";
+
+/**
+ * Builds one clinic's WhatsApp report for one week and saves it at
+ * `clinics/{id}/whatsapp_reports/{weekId}`. The daily cron and the owner's "Make it now" both come
+ * through here.
+ *
+ * Never charges twice: a finished (non-partial) week is left alone unless forced, and a build in
+ * progress holds a 10-minute lock. A model failure still saves the numbers.
+ */
+
+export const LOCK_MS = 10 * 60_000;
+const MAX_CONVERSATIONS = 300;
+const MAX_CHATS = 200;
+const MAX_MESSAGES = 40;
+
+export type BuildStatus = "done" | "numbers_only" | "skipped" | "locked";
+export type BuildOptions = {
+  nowMs: number;
+  partial: boolean;
+  scheduled: boolean;
+  force?: boolean;
+  notify?: (counts: WeekCounts, weekId: string) => Promise<void>;
+};
+
+export const reportRef = (clinicId: string, weekId: string) => adminClinicDoc(clinicId, "whatsapp_reports", weekId);
+
+const authorOf = (a: unknown): ReportLine["by"] | null => (a === "patient" ? "patient" : a === "staff" ? "staff" : a === "bot" ? "bot" : null);
+
+/**
+ * The last messages of one chat. `at` is a number on some lines and a Timestamp on others, and
+ * Firestore orders the two types apart — so each type is read by its own range and merged in code.
+ */
+async function lastLines(ref: FirebaseFirestore.DocumentReference): Promise<ReportLine[]> {
+  const col = ref.collection("messages");
+  const [nums, stamps] = await Promise.all([
+    col.where("at", ">=", 0).orderBy("at", "desc").limit(MAX_MESSAGES).get(),
+    col.where("at", ">=", Timestamp.fromMillis(0)).orderBy("at", "desc").limit(MAX_MESSAGES).get(),
+  ]);
+  const lines: ReportLine[] = [];
+  for (const m of [...nums.docs, ...stamps.docs]) {
+    const d = m.data() || {};
+    const by = authorOf(d.author);
+    const text = String(d.text || "").replace(/\s+/g, " ").trim();
+    const atMs = toMs(d.at);
+    if (by && text && atMs) lines.push({ by, text, atMs });
+  }
+  return lines.sort((a, b) => a.atMs - b.atMs).slice(-MAX_MESSAGES);
+}
+
+async function readChats(clinicId: string, week: ReportWeek): Promise<ReportChat[]> {
+  const snap = await adminClinicCollection(clinicId, "whatsapp_conversations")
+    .where("lastMessageAt", ">=", week.startMs)
+    .orderBy("lastMessageAt", "desc")
+    .limit(MAX_CONVERSATIONS)
+    .get();
+  const rows = snap.docs.filter((d) => !d.id.startsWith("play_")).slice(0, MAX_CHATS);
+  const chats: ReportChat[] = [];
+  for (const d of rows) {
+    const c = d.data() || {};
+    const ad = c.ad && typeof c.ad === "object" ? (c.ad as Record<string, unknown>) : null;
+    const adKey = ad ? String(ad.id || ad.headline || "").trim() : "";
+    const lines = await lastLines(d.ref);
+    if (!lines.some((l) => l.by === "patient" && l.atMs >= week.startMs && l.atMs < week.endMs)) continue;
+    chats.push({
+      chatId: d.id,
+      ...(typeof c.patientId === "string" && c.patientId ? { patientId: c.patientId } : {}),
+      ...(adKey ? { ad: { key: adKey, label: String(ad!.headline || ad!.id || adKey).slice(0, 80) } } : {}),
+      lines,
+    });
+  }
+  return chats;
+}
+
+/** Patients among these chats who had an appointment created during the week. */
+async function bookedPatients(clinicId: string, patientIds: string[], week: ReportWeek): Promise<Set<string>> {
+  const out = new Set<string>();
+  const ids = [...new Set(patientIds)];
+  for (let i = 0; i < ids.length; i += 30) {
+    const snap = await adminClinicCollection(clinicId, "appointments").where("patientId", "in", ids.slice(i, i + 30)).get();
+    for (const a of snap.docs) {
+      const d = a.data() || {};
+      const created = toMs(d.createdAtMs) || toMs(d.createdAt);
+      if (created >= week.startMs && created < week.endMs && typeof d.patientId === "string") out.add(d.patientId);
+    }
+  }
+  return out;
+}
+
+const fmtAr = (n: number) => n.toLocaleString("ar-EG");
+
+async function defaultNotify(clinicId: string, counts: WeekCounts, weekId: string): Promise<void> {
+  await sendClinicPush(
+    clinicId,
+    {
+      title: "أسبوع واتساب جاهز",
+      body: `أسبوع واتساب جاهز: ${fmtAr(counts.chats)} محادثة، ${fmtAr(counts.booked)} حجز، ${fmtAr(counts.notAnswered)} من غير رد`,
+    },
+    { event: "whatsappWeekReady", actionUrl: `/chats/reports?week=${weekId}`, data: { screen: "whatsapp_reports", week: weekId } },
+  );
+}
+
+export async function buildWeeklyReport(
+  clinicId: string,
+  week: ReportWeek,
+  model: JsonModel | null,
+  modelName: string,
+  opts: BuildOptions,
+): Promise<{ status: BuildStatus; counts?: WeekCounts }> {
+  const ref = reportRef(clinicId, week.weekId);
+
+  // Claim the week, or step aside.
+  const claim = await adminDb().runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() as Record<string, unknown> | undefined;
+    const status = cur?.status;
+    if (cur && (status === "done" || status === "numbers_only") && cur.partial !== true && !opts.force) return "skipped" as const;
+    if (status === "building" && opts.nowMs - Number(cur?.lockAtMs || 0) < LOCK_MS) return "locked" as const;
+    tx.set(ref, { status: "building", lockAtMs: opts.nowMs }, { merge: true });
+    return "claimed" as const;
+  });
+  if (claim !== "claimed") return { status: claim };
+
+  try {
+    const chats = await readChats(clinicId, week);
+    const booked = await bookedPatients(clinicId, chats.map((c) => c.patientId).filter((x): x is string => Boolean(x)), week);
+    const counts = countWeek(chats, booked, week, opts.nowMs);
+
+    const prevDoc = (await reportRef(clinicId, weekOf(week.startMs - 1).weekId).get()).data() as Record<string, unknown> | undefined;
+    const pc = prevDoc?.counts as WeekCounts | undefined;
+    const prev = pc ? { chats: pc.chats, booked: pc.booked, answered: pc.answered, notAnswered: pc.notAnswered } : null;
+
+    let insights: Insights | null = null;
+    let usage = { inTok: 0, outTok: 0 };
+    if (model && chats.length) {
+      try {
+        const clinicName = String(((await adminDb().doc(`clinics/${clinicId}`).get()).data() || {}).name || "");
+        const res = await model.generate(insightPrompt(chats, clinicName), INSIGHT_SCHEMA);
+        usage = res.usage;
+        insights = vetInsights(res.json, chats);
+      } catch (e) {
+        console.warn("[whatsappReport] model failed", clinicId, week.weekId, e instanceof Error ? e.message : e);
+      }
+      if (usage.inTok || usage.outTok) {
+        await logAiCreditUsage({
+          clinicId,
+          feature: "whatsapp_report",
+          credits: 0,
+          detail: `week ${week.weekId}, ${chats.length} chats`,
+          usage: { model: modelName, apiCalls: 1, inputTokens: usage.inTok, outputTokens: usage.outTok, thoughtTokens: 0, cachedTokens: 0 },
+        }).catch(() => {});
+      }
+    }
+
+    const status: "done" | "numbers_only" = insights ? "done" : "numbers_only";
+    await ref.set({
+      weekId: week.weekId,
+      startMs: week.startMs,
+      endMs: week.endMs,
+      partial: opts.partial,
+      status,
+      counts,
+      prev,
+      insights,
+      chatsRead: chats.length,
+      model: insights ? modelName : "",
+      usage,
+      builtAtMs: opts.nowMs,
+    });
+
+    if (opts.scheduled) await (opts.notify ? opts.notify(counts, week.weekId) : defaultNotify(clinicId, counts, week.weekId)).catch(() => {});
+    return { status, counts };
+  } catch (e) {
+    await ref.set({ status: "failed", lockAtMs: 0, failedAtMs: opts.nowMs }, { merge: true }).catch(() => {});
+    throw e;
+  }
+}

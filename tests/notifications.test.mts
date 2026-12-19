@@ -121,6 +121,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "src/app/api/appointments/note-lines/route.ts",
     "src/lib/server/discountRequests.ts",
     "src/lib/dayCloseServer.ts",
+    "src/lib/whatsappReport/build.server.ts",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {

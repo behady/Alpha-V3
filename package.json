@@ -388,7 +388,8 @@
     "test:supply": "npx tsx tests/supplyStore.test.mts",
     "_comment_test_supplyreviews": "Clinic-to-clinic reviews of the supply store. The running average is the fragile part — it is kept rather than recomputed, so a rating applied twice or reversed once too often corrupts a number nobody watches; every path into it is here. Plus the purchase check, which is the only thing separating a review worth reading from a way to rubbish a competitor's stock.",
     "test:supplyreviews": "npx tsx tests/supplyReviews.test.mts",
-    "test:wa-report": "npx tsx tests/whatsappReportCounts.test.mts && npx tsx tests/whatsappReportInsights.test.mts"
+    "test:wa-report": "npx tsx tests/whatsappReportCounts.test.mts && npx tsx tests/whatsappReportInsights.test.mts",
+    "test:wa-report-build": "npx tsx tests/whatsappReportBuild.test.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

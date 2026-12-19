@@ -749,6 +749,18 @@ exports.NOTIFY_EVENTS = [
         ],
     },
     {
+        id: "whatsappWeekReady",
+        group: "reports",
+        en: "WhatsApp week is ready",
+        ar: "أسبوع واتساب جاهز",
+        whenEn: "Saturday morning, when the WhatsApp Reports tab has last week: chats, bookings, chats nobody answered, and what people asked about.",
+        whenAr: "صباح السبت، لما تقرير واتساب للأسبوع اللي فات يجهز: المحادثات، الحجوزات، اللي محدش رد عليهم، والناس سألت عن إيه.",
+        roles: ["Owner", "Admin"],
+        rolesMax: ["Owner", "Admin"],
+        bell: true,
+        push: true,
+    },
+    {
         id: "monthlyReport",
         group: "reports",
         waReady: true,
