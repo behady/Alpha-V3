@@ -1,142 +1,212 @@
-# Media buying — the system runs each clinic's Meta ads
+# Media buying: the system runs each clinic's Meta ads (experiment engine)
 
-Date: 2026-12-20 · Owner request: "I want the system to manage the media buying for the connected page, with modes
-of work and settings" → "write plan for both" (manage existing ads AND make new ones).
+Date: 2026-12-20 · Revision 2 (rebuilt around the experiment engine after the research report
+`docs/research/2026-12-20-meta-ads-research.md`).
+
+Owner's words, in order: "I want the system to manage the media buying for the connected page, with modes of work
+and settings" → "write plan for both" (manage + make ads) → "gemini write the arabic ad text not claude" → "lets
+give it ads management" → "it shouldn't be a fixed rule… make deep research first" → "update the design around the
+experiment engine".
 
 ## Decisions taken with the owner
 
-- **The system runs ads.** This reverses the 2026-09-09 decision ("Alpha never runs or pays for ads"). Each clinic
-  still owns its ad account and its card; the clinic shares the ad account with Alpha's business
-  (1135213139685152) and it is assigned to system user "Ahmed Tarek", exactly like pages today.
-- **Both halves are in scope:** manage existing ads, and make new ads.
-- **AI split:** Claude = buying decisions + reports. Gemini = Arabic ad text (Egyptian dialect) + ad pictures.
-- **New ads always need a human Approve**, in every mode.
-- **Grant `ads_management`** to the app and the system-user token.
-- A "professional, later" list is kept at the end — not built now.
+- **The system runs ads.** Reverses 2026-09-09 ("Alpha never runs ads"). Each clinic still owns its ad account and
+  card; it shares the ad account with Alpha's business (1135213139685152), assigned to system user Ahmed Tarek.
+- **Manage and make ads**, both in scope.
+- **AI split:** Claude = buying decisions, experiment reading, reports. Gemini = Arabic ad text (Egyptian
+  dialect), filming scripts, offer designs and pictures.
+- **No fixed rules.** Everything the research calls a "rule" is a **starting value** the system tunes per clinic.
+- **New ads always need a human Launch**, in every mode.
+- **Grant `ads_management`** to the app and the token.
 
 ## What success looks like
 
-A clinic owner turns on Autopilot, sets "max 6,000 EGP a month, target 150 EGP per booking", and from then on the
-spend goes to the ads that bring **real bookings and paid visits** (our data), weak ads stop by themselves, the
-monthly cap is never crossed, and every change has a reason and an Undo.
+After a month a clinic owner can open one page and read, in plain Arabic: "for your clinic, **patient-review
+videos about implants** bring a booking for **140 EGP**, offer pictures for **310 EGP**; the system moved the money
+there, stopped two weak ads, and is testing two new ideas this week." The monthly cap was never crossed, and every
+change has a reason and an Undo.
 
-## 1. Modes (per clinic)
+---
+
+## 1. The core idea: an experiment engine
+
+The system is not a rulebook. It runs a **continuous loop**, per clinic:
+
+```
+   ideas ──► make ads ──► run ──► measure real bookings ──► learn what won ──► next ideas
+     ▲                                                                            │
+     └────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Every ad carries labels** that describe the idea, so the system can learn which *kind* of ad works, not only which
+single ad:
+
+| Label | Examples |
+|---|---|
+| angle | dentist trust, patient review, fear/pain, specific problem, offer/price, education |
+| format | short video, photo, offer design, carousel |
+| person | the dentist, a patient, none |
+| opening | the first 3 seconds / first line (question, result, problem, price) |
+| service | implants, braces, whitening, checkup… |
+| destination | WhatsApp, Messenger, lead form |
+
+Labels come from the wizard when the ad is made in the system; for ads the clinic made in Meta, Claude proposes
+labels once and a person confirms.
+
+**Two lanes, always:**
+- **Proving lane:** new ideas, small fixed budget each (default 15% of the daily budget, tunable), so every idea
+  gets a fair, equal chance.
+- **Winning lane:** proven ads, one shared budget Meta divides (the rest of the budget).
+
+An ad moves from Proving to Winning when it beats the clinic's target cost per booking with enough evidence
+(section 3). A winner that fatigues is retired and its idea goes back to the idea pool with a "needs fresh
+version" note.
+
+**The clinic's playbook** (`ads_playbook/{clinicId}`): a living record Claude reads before every decision and
+updates after every judgement. It holds what won and lost for this clinic, per label, with numbers, plus the
+current tuned values (section 4). The owner can read it in plain Arabic.
+
+## 2. Modes (per clinic)
 
 | Mode | What happens |
 |---|---|
-| **Off** (default) | Nothing changes. Spend is still read nightly, as today. |
-| **Advisor** | Every morning a list of suggested changes; each needs **Approve** (or Approve all). Unapproved suggestions expire at night. |
-| **Autopilot** | The changes are made by themselves; a WhatsApp note to the owner number says what changed and why. |
+| **Off** (default) | Nothing changes. Spend is read nightly, as today. |
+| **Advisor** | Every morning a list of suggested moves (budget, pause, promote to Winning, new ideas to make). Each needs Approve, or Approve all. Unapproved suggestions expire at night. |
+| **Autopilot** | Budget moves, pauses and promotions happen by themselves; a WhatsApp note says what and why. New ads still need a human Launch. |
 
-Mode, settings and the Stop button sit in one new page: **Marketing → Ads** (permission `marketing.ads`,
-Owner/Admin always pass).
+Page: **Marketing → Ads** (permission `marketing.ads`, Owner/Admin always pass). Sections: overview, ideas board,
+running ads by lane, playbook, settings, history with Undo, the red **Stop all ads** button.
 
-## 2. Settings (per clinic)
+## 3. Measuring: real bookings, judged with patience
 
-- Monthly cap and daily cap (EGP). **Enforced in code before every Meta call**, never trusted to the AI.
-- Max change per day per ad set (default ±20% of budget).
-- Target cost per booking (EGP).
-- Services to advertise + the current offer (reuses the Bot rules offers where present).
-- Area: radius around the clinic's map pin; age range.
-- Quiet hours for changes (none at night by default).
-- Only touch campaigns the system made **or** the clinic ticked "let the system manage" — never a campaign it was
-  not given.
-- **Stop all ads** button: pauses every managed campaign at once, works in every mode.
+**The join** (our edge; Meta does not have it): ad → chat (bot already records `ad` / `ctwa_clid`,
+`adReferral.ts`; Messenger `referral` on the first FB/IG message is added) or lead form (`ad_id` on Meta leads) →
+patient → appointment → arrived → money in the ledger.
 
-## 3. The judge: cost per real booking
+Per ad, per label, per day: spend, chats, **reply speed**, bookings, arrivals, money in, cost per booking, cost per
+arrival, return. Pure module `src/lib/ads/scoring.ts`, snapshot `ad_scores/{clinicId}__{day}`.
 
-Meta only reports messages/clicks/leads. The system joins Meta's numbers to our own:
+**Judging (starting values, tunable):**
+- **Not judged yet** until spend reaches 2× the target cost per booking, or the ad is younger than 3 days.
+- **Weak:** spent 3× target with no booking, or clearly worse than the lane's average over 7 days.
+- **Winner:** under target for 5+ days with at least 2 bookings.
+- **Late bookings count:** a booking up to 7 days after the click is credited to the ad. Never judge on one day.
+- **By label too:** with few bookings per ad, the system also pools results by label (e.g. all "patient review"
+  ads) so it learns faster; Claude uses both.
 
-- ad → conversation (`ad` / `ctwa_clid` already recorded by the bot, `adReferral.ts`), Messenger referrals (new,
-  `referral` on the first FB/IG message), lead forms (`meta_pages` leads with `ad_id`)
-- conversation/lead → patient → appointment → arrived → ledger money.
+Meta itself is told to optimise for **conversations** (it needs volume); the system moves money by **cost per real
+booking**. Where Meta allows it (Messenger), Conversions API events teach Meta bookings too.
 
-Per ad and per ad set, per day: spend, messages, bookings, arrivals, money in, **cost per booking**, **return**.
-Pure module `src/lib/ads/scoring.ts` (tested without Meta), nightly snapshot `ad_scores/{clinicId}__{day}`.
-Bookings land days after the click, so a 7-day attribution window and a "too early to judge" flag (spend below
-2× target CPB, or ad younger than 3 days) protect new ads from being killed early.
+## 4. Tuned values (start → learned)
 
-## 4. Managing ads — Claude
+Each clinic starts with these research-based values and the system adjusts them from its own results:
+
+| Value | Start | Tuned by |
+|---|---|---|
+| Judge after spend | 2× target | how late this clinic's bookings arrive |
+| Weak at spend | 3× target | same |
+| Budget step for winners | +15% every 3 days | whether past steps kept the cost steady |
+| Proving lane share | 15% | how often new ideas win |
+| Fatigue | 7-day frequency > 3 and clicks −20% week on week | when this clinic's winners actually started to fade |
+| Area radius | 8 km | reach saturation (cost rising while clicks hold) |
+
+Claude proposes a change to a tuned value with evidence; in Advisor a person approves it, in Autopilot it applies
+within hard limits (the guard, section 6).
+
+## 5. Making ads: Gemini, with a human Launch
+
+**Ideas board.** Each week Claude reads the playbook and proposes 2–4 next ideas ("patient review, implants, opening
+on the fear of pain"), weighted to what is winning plus one untested angle. The clinic can add its own idea.
+
+**From idea to ad (wizard):**
+1. Pick an idea from the board (or a service + offer).
+2. Material:
+   - **Video ideas** (dentist, patient): Gemini writes a 20–30 second **filming script** in Egyptian Arabic with
+     3 different openings; the clinic films and uploads. Patient videos need the **consent tick** (written consent
+     on file) before upload.
+   - **Offer design / picture**: Gemini makes 3 options in the clinic's colours and logo.
+3. Text: Gemini writes 3 primary texts + headlines, each with a different opening.
+4. **Rules check (code, before Launch):** 18+ for cosmetic services; banned wording (pointing at the viewer's
+   problem, promises, "guaranteed", unproven medical claims); consent present for patient media; no before/after
+   unless the clinic confirms it is allowed.
+5. Destination (WhatsApp / Messenger / lead form, from what the clinic has connected), area, daily budget.
+6. Preview → **Launch** (human). Created paused, then turned on, so a mid-way failure leaves nothing running.
+   It enters the Proving lane with its labels.
+
+Gemini credit line `ads_creative`; no Gemini test calls without asking the owner.
+
+## 6. Deciding: Claude, behind a code guard
 
 Morning cron (after the nightly spend pull):
 
-1. Pull fresh insights for managed campaigns (extends `metaSpendServer.ts` from account level to ad set / ad level).
-2. Score (section 3).
-3. Claude gets scores + settings + last 14 days of its own decisions, returns a **structured list** (tool call, not
-   free text): `{ target, action: raise|lower|pause|resume|keep, amount, reason_ar }`.
-4. **Guard (code)**: drops anything over the caps, over the daily change limit, on an unmanaged object, during
-   quiet hours, or that undoes a human action from the last 48 h.
-5. Advisor → stored as suggestions. Autopilot → applied via the Marketing API, each change logged in
-   `ad_actions/{id}` with before/after values and an **Undo** (re-applies "before").
+1. Fresh insights per ad / ad set (extends `metaSpendServer.ts` below account level).
+2. Scores (section 3), fatigue signals, reach.
+3. **Claude** gets scores, the playbook, settings and its last 14 days of decisions, and returns structured moves
+   (tool call): `raise | lower | pause | resume | promote | retire | widen_area | tune_value | propose_idea`,
+   each with a one-line Arabic reason and the evidence.
+4. **Guard (code, not AI)** drops any move that: crosses the monthly or daily cap; changes a budget more than the
+   daily limit (default ±20%); touches an ad set the clinic did not give the system; undoes a human action from
+   the last 48 h; falls in quiet hours; tunes a value outside its hard limits.
+5. Advisor → suggestions. Autopilot → applied via the Marketing API, logged in `ad_actions/{id}` with before/after
+   and an **Undo**.
+6. The playbook is updated with what was learned.
 
-Daily-cap safety even without the AI: a 30-minute check pauses all managed ad sets if today's spend reaches the
-daily cap (Meta spends ahead of the budget at times).
+**Daily-cap safety without AI:** a 30-minute check pauses every managed ad set if today's spend reaches the daily
+cap.
 
-Model: Claude (the strongest buying model available at build time, per [[ai-keys-per-feature]] its own key and
-credit line `ads_buying`). One call per clinic per day.
+## 7. Settings (per clinic)
 
-## 5. Making ads — Gemini (text + picture), human Approve
+Monthly cap, daily cap, target cost per booking, services to advertise, offers, area centre (map pin) and starting
+radius, age range, quiet hours, which existing campaigns the system may manage, mode. Caps and limits are enforced
+in code before every Meta call.
 
-Wizard in Marketing → Ads → **New ad**:
+## 8. Reports: Claude
 
-1. Pick a service + offer (or type one).
-2. Picture: upload a photo/video **or** "make one" → Gemini image model, clinic logo + colours, 3 options.
-3. Text: Gemini writes 3 Egyptian-Arabic texts (primary text + headline), checked by code for Meta's dental
-   rules (no before/after claims, no "guaranteed", no personal-attribute wording like "do you have bad teeth?").
-4. Destination: WhatsApp (click-to-WhatsApp, our bot answers) or Messenger (our bot answers) — chosen from what
-   the clinic has connected.
-5. Audience: radius around the clinic, age range, Arabic; budget per day (inside the caps).
-6. Preview card → **Launch** (human). Created paused, then activated, so a failure mid-way leaves nothing running.
+Weekly (Saturday, beside the WhatsApp weekly report) and on demand, in plain Arabic: spent, bookings, arrivals,
+money in, cost per booking **by angle and by service**, what was tested and what won, what the system changed and
+how it turned out, reply speed on ad chats, the ideas for next week. A short version goes to the owner's WhatsApp.
 
-Every made ad is tagged managed. Gemini credit line `ads_creative`. Per the standing rule, **no Gemini test calls
-without asking the owner first**.
+## 9. Data
 
-## 6. Reports — Claude
+Top-level, server-only rules, read by browsers only through API routes (never under `clinics/{id}/*`, the wildcard
+grant):
+`ads_settings/{clinicId}` · `ads_playbook/{clinicId}` · `ad_labels/{adId}` · `ad_scores/{clinicId}__{day}` ·
+`ad_suggestions/{clinicId}__{day}` · `ad_actions/{id}` · `ad_ideas/{id}` · `ad_drafts/{id}` ·
+`meta_ad_accounts` (exists; add `managed`).
 
-Weekly (Saturday, next to the WhatsApp weekly report) and on demand: spent, bookings, arrivals, money in, cost per
-booking per service, what the AI changed and the result of each change, what it suggests next. Arabic, plain.
-Lives in Reports → Marketing → "الإعلانات" and goes to the owner's WhatsApp as a short summary.
+## 10. One-time setup (owner)
 
-## 7. Data
+1. App → add **ads_management** → regenerate the Ahmed Tarek token with it → paste in Super Admin → Meta key.
+2. Per clinic: share the ad account with Alpha's business → assign to Ahmed Tarek with "Manage campaigns".
+3. Superadmin → Ad accounts → connect to the clinic (exists) → the clinic picks a mode.
 
-- `ads_settings/{clinicId}` — mode, caps, limits, targets, services, area (server-written via an admin route).
-- `meta_ad_accounts` (exists) — add `managed: true` once the clinic opts in.
-- `ad_scores/{clinicId}__{day}`, `ad_suggestions/{clinicId}__{day}`, `ad_actions/{id}`, `ad_drafts/{id}`.
-- All top-level, server-only rules (same pattern as `meta_ad_spend`); browsers read through API routes.
-  Never under `clinics/{id}/*` (the wildcard grant, [[firestore-rules-or-combination-bug]]).
+**Risk to check first:** `ads_management` on another business's ad account may need Meta App Review. Asnany is the
+first test.
 
-## 8. Setup the owner does (one time)
+## 11. Build order
 
-1. App → add **ads_management** (and `ads_read`, already used for spend) → regenerate the Ahmed Tarek token with
-   it → paste in Super Admin → Meta key (the box checks it).
-2. Per clinic: the clinic shares its **ad account** with Alpha's business (or Alpha requests access and the clinic
-   approves) → assign to Ahmed Tarek with "Manage campaigns".
-3. Superadmin → Ad accounts → connect it to the clinic (exists) → the clinic turns on Advisor.
+1. **Measure:** permission + token, ad-level insights, Messenger referral, the join, scoring, labels, the
+   overview page. (Read-only: nothing changes on Meta.)
+2. **Advisor:** Claude moves + guard + suggestions + Approve + Undo + Stop all + playbook.
+3. **Autopilot:** applying moves, the 30-minute cap check, WhatsApp notes, value tuning.
+4. **Make ads:** ideas board, Gemini scripts/text/designs, rules check, create paused → Launch.
+5. **Reports:** weekly + on demand.
 
-**Risk to check first:** `ads_management` on ad accounts owned by another business may need Meta App Review
-(Advanced Access). Asnany will be the first test; if Meta blocks it, App Review is step zero.
+Every push touches money → SENSITIVE: owner's yes for each part. First real run: **Asnany in Advisor for at least
+a week** before Autopilot.
 
-## 9. Build order
+## 12. Testing
 
-1. **Read + Advisor** — permission/token, ad-set/ad insights, scoring, Claude suggestions, Approve, Undo, Stop.
-2. **Autopilot** — guard, apply, 30-minute daily-cap check, WhatsApp notes.
-3. **Ad wizard** — Gemini text + pictures, compliance check, create paused → activate.
-4. **Reports** — weekly + on demand.
+- Pure modules with unit tests (no Meta, no AI): scoring, judging, label pooling, guard, rules check, value tuning,
+  Messenger referral parsing.
+- One Marketing API client module with a fake for tests.
+- Claude's moves tested with recorded inputs: the guard must reject every unsafe move whatever the AI says.
 
-Each part goes live on its own (branch → GitHub green → owner yes: this is money, so every push is SENSITIVE).
+## 13. Professional, later
 
-## 10. Testing
-
-- Pure modules (scoring, guard, compliance check, Messenger referral parsing) with unit tests, no Meta, no AI.
-- Marketing API calls behind one client module with a fake for tests.
-- First real run on **Asnany in Advisor mode** for a week before any Autopilot.
-
-## 11. Professional, later (not built now)
-
-- A/B tests run by the system (two pictures or texts, the loser paused automatically).
-- Creative fatigue: notice when an ad's results drop as the same people see it again, ask Gemini for a fresh one.
-- Audiences from our own patients: lookalikes of patients who paid, excluding current patients.
-- Conversions API on (built, off today) so Meta itself optimises for bookings, not messages.
-- Hour-of-day budgets (more when the desk answers fast).
-- Seasonal plans (Ramadan, Eid, school holidays) proposed in advance.
-- Comparison across clinics (anonymous) to set better default targets.
+- Hook tests: same video, 3–5 different openings, the system keeps the winner.
+- Lookalike audiences from patients who paid; exclude current patients.
+- Conversions API on, so Meta also learns bookings where it can.
+- Hour-of-day budgets (more when the desk/bot converts best).
+- Ramadan and Eid plans from the clinic's own past seasons.
+- Anonymous comparison across clinics to give new clinics better starting values.
