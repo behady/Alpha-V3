@@ -229,6 +229,17 @@ await check("manual route: admin builds once, second press the same day is 429",
   assert.equal(b.status, 429);
 });
 
+await check("manual route: a press that finds the week locked does not use up the day", async () => {
+  await db.doc(`clinics/${CLINIC}/whatsapp_reports/state`).delete();
+  const current = weekOf(Date.now());
+  await reportRef(CLINIC, current.weekId).set({ status: "building", lockAtMs: Date.now() });
+  const a = await manualRoute.POST(post(`/api/whatsapp/reports?clinicId=${CLINIC}`, ADMIN));
+  assert.equal(a.status, 409);
+  await reportRef(CLINIC, current.weekId).set({ status: "partial_done", lockAtMs: 0 });
+  const b = await manualRoute.POST(post(`/api/whatsapp/reports?clinicId=${CLINIC}`, ADMIN));
+  assert.equal(b.status, 200);
+});
+
 await check("cron without the bearer secret is rejected", async () => {
   process.env.CRON_SECRET = "s3cret";
   const res = await cronRoute.GET(post("/api/automation/whatsapp-report", null));

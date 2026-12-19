@@ -27,21 +27,33 @@ export async function POST(request: Request) {
   const now = Date.now();
   const today = cairoDay(now);
   const stateRef = adminClinicDoc(clinicId, "whatsapp_reports", "state");
-  const allowed = await adminDb().runTransaction(async (tx) => {
-    const last = (await tx.get(stateRef)).data()?.lastManualDay;
-    if (last === today) return false;
+  const claimed = await adminDb().runTransaction(async (tx) => {
+    const data = (await tx.get(stateRef)).data();
+    if (data?.lastManualDay === today) return null;
     tx.set(stateRef, { lastManualDay: today, lastManualBy: staff.uid }, { merge: true });
-    return true;
+    return { previousDay: (data?.lastManualDay as string | undefined) ?? null };
   });
-  if (!allowed) return NextResponse.json({ ok: false, error: "اتعمل النهارده خلاص. جرّب بكرة." }, { status: 429 });
+  if (!claimed) return NextResponse.json({ ok: false, error: "اتعمل النهارده خلاص. جرّب بكرة." }, { status: 429 });
+  // A press that built nothing (week already being built, or the build broke) gives the day back.
+  const giveDayBack = () => stateRef.set({ lastManualDay: claimed.previousDay }, { merge: true }).catch(() => {});
 
   const week = weekOf(now);
-  const result = await buildWeeklyReport(clinicId, week, learningModel(), learningModelName(), {
-    nowMs: now,
-    partial: true,
-    scheduled: false,
-    force: true,
-  });
-  if (result.status === "locked") return NextResponse.json({ ok: false, error: "التقرير بيتعمل دلوقتي. استنى دقايق." }, { status: 409 });
+  let result: Awaited<ReturnType<typeof buildWeeklyReport>>;
+  try {
+    result = await buildWeeklyReport(clinicId, week, learningModel(), learningModelName(), {
+      nowMs: now,
+      partial: true,
+      scheduled: false,
+      force: true,
+    });
+  } catch (e) {
+    console.error("[whatsappReport] manual build failed", clinicId, e instanceof Error ? e.message : e);
+    await giveDayBack();
+    return NextResponse.json({ ok: false, error: "معرفناش نعمل التقرير دلوقتي. جرّب تاني." }, { status: 500 });
+  }
+  if (result.status === "locked") {
+    await giveDayBack();
+    return NextResponse.json({ ok: false, error: "التقرير بيتعمل دلوقتي. استنى دقايق." }, { status: 409 });
+  }
   return NextResponse.json({ ok: true, status: result.status, weekId: week.weekId });
 }
