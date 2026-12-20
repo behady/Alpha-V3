@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { actionText, bestAndWorst, judgementText, moneyEGP, moveText } from "../src/components/marketing/ads/adsText";
+import { actionText, actorText, bestAndWorst, judgementText, moneyEGP, moveText } from "../src/components/marketing/ads/adsText";
 import type { LabelScore } from "../src/lib/ads/scoring";
 
 let checks = 0;
@@ -31,7 +31,8 @@ const all = readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join
 ok(!/metaSpendServer|graph\.facebook\.com|firebase-admin/.test(all), "the tab never talks to Meta or the Admin SDK");
 const paths = [...all.matchAll(/["'`](\/api\/[^"'`?$]+)/g)].map((m) => m[1]);
 ok(paths.length > 0 && paths.every((p) => p.startsWith("/api/marketing/ads")), `only the ads API (${paths.join(", ")})`);
-ok(/قريباً/.test(all), "autopilot still says coming soon");
+ok(/الطيار الآلي/.test(all) && !/قريباً/.test(all), "autopilot is offered, no longer 'coming soon'");
+ok(/modeChange\(/.test(all), "the card shows how many days until autopilot opens");
 
 // Part 2: the Advisor's words.
 eq(moveText({ id: "m1", kind: "raise", objectName: "Broad", from: 300, to: 345, reason: "", evidence: "" }, true), "زوّد ميزانية «Broad» من 300 ج لـ 345 ج في اليوم", "raise in Arabic");
@@ -47,5 +48,14 @@ ok(/متأكد/.test(all), "Stop all asks first");
 const page = readFileSync(join(process.cwd(), "src/app/(dashboard)/marketing/page.tsx"), "utf8");
 ok(/holdsPermission\(role, user\?\.permissions, "marketing\.ads"\)/.test(page), "the page checks marketing.ads");
 ok(/tab === "ads" && clinicId && canSeeAds/.test(page), "the Ads tab shows only with the permission");
+
+// Part 3 words.
+eq(moveText({ kind: "tune_value", key: "judgeAfterX", objectName: "judgeAfterX", from: 2, to: 2.4 }, true), "غيّر «نحكم على الإعلان بعد ما يصرف (× الهدف)» من 2 لـ 2.4", "a tune in Arabic");
+eq(moveText({ kind: "tune_value", key: "windowDays", objectName: "windowDays", from: 28, to: 21 }, false), "Change «Look back (days)» from 28 to 21", "a tune in English");
+eq(actionText({ kind: "tune_value", objectName: "windowDays", before: { value: 28 }, after: { value: 21 } }, true), "«بنحسب آخر (يوم)»: من 28 لـ 21", "a tune in the history");
+eq(actionText({ kind: "cap_stop", objectName: "Implants", before: { status: "ACTIVE" }, after: { status: "PAUSED" } }, true), "«Implants»: اتوقفت (أقصى صرف اليوم)", "a cap stop");
+eq(actionText({ kind: "cap_resume", objectName: "Implants", before: { status: "PAUSED" }, after: { status: "ACTIVE" } }, false), "«Implants»: back on (new day)", "a cap resume");
+eq(actorText("autopilot", "Autopilot", true), "الطيار الآلي", "the autopilot by name");
+eq(actorText("u1", "Sara", true), "Sara", "a person by name");
 
 console.log(`ads tab: ${checks} checks passed`);

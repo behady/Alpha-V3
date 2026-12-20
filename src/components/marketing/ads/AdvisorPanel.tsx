@@ -10,7 +10,7 @@ import { Loader2, OctagonX, Undo2 } from "lucide-react";
 import type { AdAction, SuggestionsDoc } from "@/lib/ads/advisorServer";
 import { DROP_WHY_AR } from "@/lib/ads/guard";
 import { adsApi } from "./api";
-import { actionText, moveText } from "./adsText";
+import { actionText, actorText, moveText } from "./adsText";
 
 export type AdvisorData = {
   today: string;
@@ -32,7 +32,7 @@ const whyText = (why: string | undefined, isAr: boolean) => (isAr ? WHY_AR[why ?
 const card = "rounded-2xl border border-line bg-surface p-5";
 const title = "text-sm font-black tracking-tight text-ink";
 
-export default function AdvisorPanel({ clinicId, isAr, data, reload }: { clinicId: string; isAr: boolean; data: AdvisorData; reload: () => void }) {
+export default function AdvisorPanel({ clinicId, isAr, autopilot, data, reload }: { clinicId: string; isAr: boolean; autopilot: boolean; data: AdvisorData; reload: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -61,7 +61,7 @@ export default function AdvisorPanel({ clinicId, isAr, data, reload }: { clinicI
     send("stop", "/api/marketing/ads/stop-all", { confirm: "STOP" }, (j) => {
       setConfirmStop(false);
       const failed = (j.failed as string[]) ?? [];
-      return failed.length ? (isAr ? `اتوقف كله ما عدا: ${failed.join("، ")}` : `Stopped all except: ${failed.join(", ")}`) : isAr ? "كل الحملات اتوقفت والمستشار اتقفل" : "All campaigns stopped; Advisor off";
+      return failed.length ? (isAr ? `اتوقف كله ما عدا: ${failed.join("، ")}` : `Stopped all except: ${failed.join(", ")}`) : isAr ? "كل الحملات اتوقفت والسيستم اتقفل" : "All campaigns stopped; the system is off";
     });
 
   const btn = "rounded-lg px-3 py-1.5 text-xs font-black disabled:opacity-60 max-lg:min-h-10";
@@ -70,7 +70,9 @@ export default function AdvisorPanel({ clinicId, isAr, data, reload }: { clinicI
     <div className="space-y-5">
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className={title}>{isAr ? "اقتراحات النهارده" : "Today's suggestions"}</div>
+          <div className={title}>
+            {autopilot ? (isAr ? "اللي الطيار الآلي عمله النهارده" : "What Autopilot did today") : isAr ? "اقتراحات النهارده" : "Today's suggestions"}
+          </div>
           {pending.length > 1 && (
             <button type="button" disabled={!!busy} onClick={() => void approve(pending.map((m) => m.id), "all")} className={`${btn} bg-slate-900 text-white`}>
               {busy === "all" ? <Loader2 size={13} className="animate-spin" /> : isAr ? `وافق على الكل (${pending.length})` : `Approve all (${pending.length})`}
@@ -141,7 +143,7 @@ export default function AdvisorPanel({ clinicId, isAr, data, reload }: { clinicI
                   <div className="text-[13px] font-bold text-ink">{actionText(a, isAr)}</div>
                   <div className="font-figure text-[11px] font-semibold text-ink-faint">
                     {new Date(a.at).toLocaleString(isAr ? "ar-EG" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-                    {a.by?.name ? ` · ${a.by.name}` : ""}
+                    {a.by?.name ? ` · ${actorText(a.by.uid, a.by.name, isAr)}` : ""}
                   </div>
                 </div>
                 {a.kind !== "undo" && !a.undoneBy && (
@@ -163,7 +165,7 @@ export default function AdvisorPanel({ clinicId, isAr, data, reload }: { clinicI
         ) : (
           <div className="space-y-2 text-center">
             <div className="text-[13px] font-black text-ink">
-              {isAr ? "متأكد؟ كل الحملات اللي سيبتها للسيستم هتقف، والمستشار هيتقفل." : "Sure? Every campaign you gave the system stops, and the Advisor switches off."}
+              {isAr ? "متأكد؟ كل الحملات اللي سيبتها للسيستم هتقف، والسيستم هيتقفل." : "Sure? Every campaign you gave the system stops, and the Advisor switches off."}
             </div>
             <div className="flex justify-center gap-2">
               <button type="button" disabled={!!busy} onClick={() => void stopAll()} className={`${btn} bg-rose-600 text-white`}>

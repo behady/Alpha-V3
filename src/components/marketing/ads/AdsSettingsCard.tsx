@@ -2,19 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { DEFAULT_TUNED, type AdsSettings, type TunedValues } from "@/lib/ads/settings";
+import { DEFAULT_TUNED, modeChange, type AdsSettings, type TunedValues } from "@/lib/ads/settings";
 import { adsApi } from "./api";
+import { TUNED_NAME } from "./adsText";
 
-const TUNED_NAME: Record<keyof TunedValues, [string, string]> = {
-  judgeAfterX: ["نحكم على الإعلان بعد ما يصرف (× الهدف)", "Judge after spending (× target)"],
-  weakAtX: ["ضعيف لو صرف ومفيش حجز (× الهدف)", "Weak after spending with no booking (× target)"],
-  winnerMinDays: ["الكسبان: أقل عدد أيام", "Winner: fewest days"],
-  winnerMinBookings: ["الكسبان: أقل عدد حجوزات", "Winner: fewest bookings"],
-  minAgeDays: ["مفيش حكم قبل (أيام)", "No verdict before (days)"],
-  fatigueFrequency: ["زهق: الشخص شافه أكتر من (مرة في الأسبوع)", "Tired: seen more than (times a week)"],
-  fatigueCtrDrop: ["زهق: الضغطات قلت بنسبة", "Tired: clicks down by"],
-  windowDays: ["بنحسب آخر (يوم)", "Look back (days)"],
-};
 
 type Campaign = { id: string; name: string; status: string; adsets: number };
 
@@ -38,7 +29,11 @@ export default function AdsSettingsCard({ clinicId, settings, isAr, open, onSave
     });
   }, [show, campaigns, clinicId]);
 
-  const advisorBlocked = draft.mode === "advisor" && (draft.targetCpb === null || draft.managedCampaignIds.length === 0);
+  // Autopilot opens a week after advisor started; the server checks again on save.
+  const [now] = useState(() => Date.now());
+  const autopilot = modeChange(settings, "autopilot", now);
+  const [lockedNote, setLockedNote] = useState<number | null>(null);
+  const advisorBlocked = draft.mode !== "off" && (draft.targetCpb === null || draft.managedCampaignIds.length === 0);
   const toggleCampaign = (id: string) =>
     setDraft({ ...draft, managedCampaignIds: draft.managedCampaignIds.includes(id) ? draft.managedCampaignIds.filter((x) => x !== id) : [...draft.managedCampaignIds, id] });
 
@@ -49,6 +44,7 @@ export default function AdsSettingsCard({ clinicId, settings, isAr, open, onSave
     const r = await adsApi("/api/marketing/ads/settings", { clinicId, settings: draft });
     setSaving(false);
     if (r.status === 200 && r.json.ok) { onSaved(r.json.settings as AdsSettings); setShow(false); }
+    else if (r.json.reason === "autopilot_locked") setLockedNote(Number(r.json.daysLeft) || 7);
     else setFailed(true);
   };
 
@@ -76,30 +72,42 @@ export default function AdsSettingsCard({ clinicId, settings, isAr, open, onSave
       <div className="mt-3 flex items-center gap-2">
         <span className="text-[12px] font-black text-ink-muted">{isAr ? "طريقة الشغل:" : "Mode:"}</span>
         <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-black text-white">
-          {settings.mode === "advisor" ? (isAr ? "مستشار" : "Advisor") : isAr ? "قياس بس" : "Measure only"}
+          {settings.mode === "autopilot" ? (isAr ? "الطيار الآلي" : "Autopilot") : settings.mode === "advisor" ? (isAr ? "مستشار" : "Advisor") : isAr ? "قياس بس" : "Measure only"}
         </span>
-        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-500">{isAr ? "طيار آلي — قريباً" : "Autopilot — coming soon (قريباً)"}</span>
       </div>
       {show && (
         <div className="mt-4 space-y-4">
           <div>
             <div className="text-[12px] font-black text-ink-muted">{isAr ? "طريقة الشغل" : "Mode"}</div>
-            <div className="mt-1 grid gap-2 sm:grid-cols-2">
+            <div className="mt-1 grid gap-2 sm:grid-cols-3">
               {([
                 ["off", "قياس بس", "Measure only", "بنحسب كل إعلان ومش بنقترح حاجة", "Scores only, no suggestions"],
                 ["advisor", "مستشار", "Advisor", "كل يوم الصبح اقتراحات، ومفيش حاجة تتنفذ غير لما توافق", "Morning suggestions; nothing happens until you approve"],
-              ] as const).map(([m, ar, en, dar, den]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setDraft({ ...draft, mode: m })}
-                  className={`rounded-xl border p-3 text-start max-lg:min-h-12 ${draft.mode === m ? "border-slate-900 bg-slate-900 text-white" : "border-line bg-surface text-ink"}`}
-                >
-                  <div className="text-[13px] font-black">{isAr ? ar : en}</div>
-                  <div className={`mt-0.5 text-[11px] font-semibold ${draft.mode === m ? "text-white/80" : "text-ink-muted"}`}>{isAr ? dar : den}</div>
-                </button>
-              ))}
+                ["autopilot", "الطيار الآلي", "Autopilot", "نفس الاقتراحات بس بتتنفذ لوحدها، وبنبعتلك رسالة باللي حصل", "The same moves, applied by themselves; you get a message"],
+              ] as const).map(([m, ar, en, dar, den]) => {
+                const locked = m === "autopilot" && !autopilot.ok && settings.mode !== "autopilot";
+                const days = !autopilot.ok ? autopilot.daysLeft : 0;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => setDraft({ ...draft, mode: m })}
+                    className={`rounded-xl border p-3 text-start disabled:opacity-60 max-lg:min-h-12 ${draft.mode === m ? "border-slate-900 bg-slate-900 text-white" : "border-line bg-surface text-ink"}`}
+                  >
+                    <div className="text-[13px] font-black">{isAr ? ar : en}</div>
+                    <div className={`mt-0.5 text-[11px] font-semibold ${draft.mode === m ? "text-white/80" : "text-ink-muted"}`}>
+                      {locked ? (isAr ? `بيفتح بعد أسبوع على المستشار (فاضل ${days} يوم)` : `Opens after a week in Advisor (${days} days left)`) : isAr ? dar : den}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
+            {lockedNote !== null && (
+              <div className="mt-2 text-[12px] font-bold text-ink-muted">
+                {isAr ? `الطيار الآلي بيفتح بعد أسبوع على المستشار (فاضل ${lockedNote} يوم).` : `Autopilot opens after a week in Advisor (${lockedNote} days left).`}
+              </div>
+            )}
           </div>
           <div>
             <div className="text-[12px] font-black text-ink-muted">{isAr ? "الحملات اللي السيستم يقدر يلمسها" : "Campaigns the system may touch"}</div>
@@ -127,7 +135,7 @@ export default function AdsSettingsCard({ clinicId, settings, isAr, open, onSave
           <div className="grid gap-4 sm:grid-cols-3">
             {money("targetCpb", "الحجز يتكلف كام بالظبط؟ (الهدف)", "Target cost per booking", ["الرقم ده هو اللي بنحكم بيه على كل إعلان", "Every ad is judged against this"])}
             {money("monthlyCap", "أقصى صرف في الشهر", "Monthly cap", ["السيستم مش هيقترح حاجة تعدّيه", "No suggestion may pass it"])}
-            {money("dailyCap", "أقصى صرف في اليوم", "Daily cap", ["السيستم مش هيقترح حاجة تعدّيه", "No suggestion may pass it"])}
+            {money("dailyCap", "أقصى صرف في اليوم", "Daily cap", ["في الطيار الآلي: لو وصلناله الإعلانات بتقف لحد بكرة", "In Autopilot: reaching it stops the ads until tomorrow"])}
           </div>
           <button type="button" onClick={() => setAdvanced((v) => !v)} className="text-[12px] font-black text-ink-muted underline">
             {isAr ? "أرقام متقدمة" : "Advanced numbers"}

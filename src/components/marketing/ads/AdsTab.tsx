@@ -85,8 +85,8 @@ export default function AdsTab({ clinicId, isAr }: { clinicId: string; isAr: boo
         open={noTarget}
         onSaved={(settings) => setData({ ...data, settings })}
       />
-      {(data.settings.mode === "advisor" || data.suggestions || data.actions.length > 0) && (
-        <AdvisorPanel clinicId={clinicId} isAr={isAr} data={data} reload={() => void fetchAds()} />
+      {(data.settings.mode !== "off" || data.suggestions || data.actions.length > 0) && (
+        <AdvisorPanel clinicId={clinicId} isAr={isAr} autopilot={data.settings.mode === "autopilot"} data={data} reload={() => void fetchAds()} />
       )}
 
       {!s ? (
