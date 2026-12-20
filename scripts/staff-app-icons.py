@@ -1,5 +1,5 @@
 """
-The dentist app's icons, made from the website's own Alpha mark (public/icons/icon-512.png), so the
+The phone apps' icons (Dentist on white, Desk on dark, so the two never look alike on one phone), made from the website's own Alpha mark (public/icons/icon-512.png), so the
 phone app and the website wear the same badge. Run from the repo root:  python scripts/staff-app-icons.py
 Needs Pillow. Writes into apps/staff/assets/images.
 """
@@ -55,4 +55,28 @@ splash.crop(splash.getbbox()).save(OUT + "splash-icon.png")
 fav = white(48)
 fav.alpha_composite(placed(m, 48, 0.8))
 fav.convert("RGB").save(OUT + "favicon.png")
+
+# --- the Desk app: the same mark on the dark tile, its black A turned white -------------------------
+DARK = (17, 19, 24)  # #111318, the apps' own near-black
+
+
+def on_dark(m):
+    """The mark with its black parts white; the yellow alpha keeps its colour."""
+    out = m.copy()
+    px = out.load()
+    for y in range(out.height):
+        for x in range(out.width):
+            r, g, b, a = px[x, y]
+            if a and max(r, g, b) - min(r, g, b) < 70:
+                px[x, y] = (255, 255, 255, a)
+    return out
+
+
+d = on_dark(m)
+dark = lambda size: Image.new("RGBA", (size, size), DARK + (255,))
+desk_icon = dark(1024)
+desk_icon.alpha_composite(placed(d, 1024, 0.72))
+desk_icon.convert("RGB").save(OUT + "desk-icon.png")
+placed(d, 1024, 0.5).save(OUT + "desk-android-icon-foreground.png")
+dark(512).convert("RGB").save(OUT + "desk-android-icon-background.png")
 print("icons written")

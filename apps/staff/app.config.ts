@@ -20,7 +20,8 @@ const config: ExpoConfig = {
   version: "0.1.0",
   // A desk tablet may stand either way; the dentist app is held upright.
   orientation: desk ? "default" : "portrait",
-  icon: "./assets/images/icon.png",
+  // Two apps on one phone must not look alike: the Desk wears the mark on the dark tile.
+  icon: desk ? "./assets/images/desk-icon.png" : "./assets/images/icon.png",
   scheme: desk ? "alphadesk" : "alphadentist",
   // Light only in version 1 (spec section 9).
   userInterfaceStyle: "light",
@@ -30,9 +31,9 @@ const config: ExpoConfig = {
     package: desk ? "com.alphadental.desk" : "com.alphadental.dentist",
     googleServicesFile: "./google-services.json",
     adaptiveIcon: {
-      backgroundColor: "#FFFFFF",
-      foregroundImage: "./assets/images/android-icon-foreground.png",
-      backgroundImage: "./assets/images/android-icon-background.png",
+      backgroundColor: desk ? "#111318" : "#FFFFFF",
+      foregroundImage: desk ? "./assets/images/desk-android-icon-foreground.png" : "./assets/images/android-icon-foreground.png",
+      backgroundImage: desk ? "./assets/images/desk-android-icon-background.png" : "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
   },
