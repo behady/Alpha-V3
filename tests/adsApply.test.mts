@@ -1,0 +1,66 @@
+/**
+ * Media buying part 2: applying an approved move, undoing an action, and Stop all — planned purely
+ * from Meta's CURRENT state, run against a fake Meta.
+ *
+ *   npx tsx tests/adsApply.test.mts
+ */
+import assert from "node:assert/strict";
+import { planApply, planStopAll, planUndo, runOps, type MetaOp } from "../src/lib/ads/apply";
+import type { MetaFetch } from "../src/lib/ads/metaAdsServer";
+import { cleanSettings } from "../src/lib/ads/settings";
+import type { MetaCampaign } from "../src/lib/ads/metaAds";
+
+let checks = 0;
+const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); checks += 1; };
+
+const NOW = Date.parse("2026-12-20T09:00:00Z");
+const OLD = NOW - 10 * 86_400_000;
+const structure = (budget = 300, status = "ACTIVE"): MetaCampaign[] => [
+  { id: "100", name: "Implants", status: "ACTIVE", effectiveStatus: "ACTIVE", dailyBudget: null, objective: "", updatedTime: OLD, adsets: [
+    { id: "101", name: "Broad", status, effectiveStatus: status, dailyBudget: budget, updatedTime: OLD, campaignId: "100" },
+  ] },
+  { id: "200", name: "CBO", status: "ACTIVE", effectiveStatus: "ACTIVE", dailyBudget: 500, objective: "", updatedTime: OLD, adsets: [] },
+  { id: "300", name: "Paused", status: "PAUSED", effectiveStatus: "PAUSED", dailyBudget: 100, objective: "", updatedTime: OLD, adsets: [] },
+  { id: "900", name: "Not managed", status: "ACTIVE", effectiveStatus: "ACTIVE", dailyBudget: 100, objective: "", updatedTime: OLD, adsets: [] },
+];
+const settings = cleanSettings({ mode: "advisor", managedCampaignIds: ["100", "200", "300"], targetCpb: 150 });
+const ctx = (s = structure()) => ({ structure: s, settings, scores: null, recentActions: [], now: NOW });
+const raise = { id: "m1", kind: "raise" as const, objectId: "101", objectType: "adset" as const, objectName: "Broad", from: 300, to: 345, reason: "r", evidence: "" };
+
+// Apply
+eq(planApply(raise, ctx()), { ok: true, op: { objectId: "101", objectType: "adset", objectName: "Broad", set: { budget: 345 }, before: { budget: 300 } } }, "raise planned from Meta's current 300");
+eq(planApply(raise, ctx(structure(320))), { ok: false, why: "changed_since" }, "someone changed the budget since the suggestion");
+eq(planApply({ ...raise, kind: "pause", from: undefined, to: undefined }, ctx()).ok, true, "pause planned");
+eq(planApply({ ...raise, kind: "pause", from: undefined, to: undefined }, ctx(structure(300, "PAUSED"))), { ok: false, why: "already_paused" }, "re-guarded on the fresh state");
+eq(planApply({ ...raise, objectId: "900", objectType: "campaign" }, ctx()), { ok: false, why: "not_managed" }, "never an unmanaged campaign");
+eq(planApply({ id: "m9", kind: "propose_idea", idea: "x", reason: "", evidence: "" }, ctx()), { ok: false, why: "nothing_to_apply" }, "an idea changes nothing on Meta");
+
+// Undo
+const action = { objectId: "101", objectType: "adset" as const, objectName: "Broad", before: { budget: 300 }, after: { budget: 345 } };
+eq(planUndo(action, structure(345)), { ok: true, op: { objectId: "101", objectType: "adset", objectName: "Broad", set: { budget: 300 }, before: { budget: 345 } } }, "undo sets it back");
+eq(planUndo(action, structure(400)), { ok: false, why: "changed_since" }, "changed again since: refuse");
+eq(planUndo({ ...action, undoneBy: "x" }, structure(345)), { ok: false, why: "already_undone" }, "undo once");
+eq(planUndo({ ...action, objectId: "555" }, structure(345)), { ok: false, why: "unknown_object" }, "object gone");
+const statusAction = { objectId: "200", objectType: "campaign" as const, objectName: "CBO", before: { status: "ACTIVE" }, after: { status: "PAUSED" } };
+const pausedCbo = structure(); pausedCbo[1].status = "PAUSED";
+eq(planUndo(statusAction, pausedCbo).ok, true, "undo a pause");
+
+// Stop all: every managed ACTIVE campaign, nothing else.
+eq(planStopAll(structure(), settings).map((o) => o.objectId), ["100", "200"], "managed active campaigns only");
+
+// Running ops: partial failure listed, the rest still applied.
+const seen: string[] = [];
+const fake: MetaFetch = async (url, init) => {
+  const id = url.split("/").pop()!;
+  if (id === "200") throw new Error("Meta said no");
+  seen.push(`${id}:${new URLSearchParams(String(init?.body)).get("status") ?? new URLSearchParams(String(init?.body)).get("daily_budget")}`);
+  return { success: true };
+};
+const results = await runOps(planStopAll(structure(), settings), "TOK", fake);
+eq(seen, ["100:PAUSED"], "the first campaign paused");
+eq(results.map((r) => [r.op.objectId, r.ok]), [["100", true], ["200", false]], "the failure is listed, not thrown");
+const one: MetaOp = { objectId: "101", objectType: "adset", objectName: "Broad", set: { budget: 345 }, before: { budget: 300 } };
+await runOps([one], "TOK", fake);
+eq(seen[1], "101:34500", "budget written in piasters");
+
+console.log(`ads apply: ${checks} checks passed`);

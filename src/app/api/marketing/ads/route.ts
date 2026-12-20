@@ -6,6 +6,8 @@ import { cleanLabels, type AdLabels } from "@/lib/ads/labels";
 import { cleanSettings } from "@/lib/ads/settings";
 import { ADS_SETTINGS_COLLECTION, loadClinicScores, loadLabelDocs } from "@/lib/ads/scoresServer";
 import { reportServerError } from "@/lib/server/reportError";
+import { usageDay } from "@/lib/usage";
+import { AD_SUGGESTIONS_COLLECTION, ADS_PLAYBOOK_COLLECTION, loadActions, suggestionsDocId } from "@/lib/ads/advisorServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,11 +28,16 @@ export async function GET(request: Request) {
 
   try {
     const db = adminDb();
-    const [accounts, settingsSnap, labelDocs, scores] = await Promise.all([
+    const now = Date.now();
+    const today = usageDay(new Date(now));
+    const [accounts, settingsSnap, labelDocs, scores, suggestionsSnap, playbookSnap, actions] = await Promise.all([
       db.collection("meta_ad_accounts").where("clinicId", "==", clinicId).select("enabled").get(),
       db.collection(ADS_SETTINGS_COLLECTION).doc(clinicId).get(),
       loadLabelDocs(clinicId),
       loadClinicScores(clinicId),
+      db.collection(AD_SUGGESTIONS_COLLECTION).doc(suggestionsDocId(clinicId, today)).get(),
+      db.collection(ADS_PLAYBOOK_COLLECTION).doc(clinicId).get(),
+      loadActions(clinicId, now - 30 * 86_400_000, 50),
     ]);
     const prefix = `${clinicId}__`;
     const labels: Record<string, AdLabels> = {};
@@ -41,6 +48,10 @@ export async function GET(request: Request) {
       scores,
       settings: cleanSettings(settingsSnap.data()),
       labels,
+      today,
+      suggestions: suggestionsSnap.data() ?? null,
+      playbook: { notes: Array.isArray(playbookSnap.data()?.notes) ? playbookSnap.data()!.notes : [], updatedAt: playbookSnap.data()?.updatedAt ?? null },
+      actions,
     });
   } catch (error) {
     reportServerError("[Ads] read failed", error, { clinicId });

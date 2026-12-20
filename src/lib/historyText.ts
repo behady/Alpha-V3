@@ -63,6 +63,7 @@ const AREA: Record<string, Area> = {
   official_whatsapp: { en: "the official WhatsApp line", ar: "خط الواتساب الرسمي" },
   marketing_rate: { en: "the marketing currency rate", ar: "سعر العملة في التسويق" },
   ads_settings: { en: "the ads settings", ar: "إعدادات الإعلانات" },
+  ads_actions: { en: "a change to the ads on Meta", ar: "تغيير في الإعلانات على ميتا" },
   ad_labels: { en: "an ad's labels", ar: "تصنيف إعلان" },
   ai_key: { en: "an AI assistant key", ar: "مفتاح للمساعد الذكي" },
   price: { en: "the price of", ar: "سعر", of: true },

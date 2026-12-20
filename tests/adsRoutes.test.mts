@@ -39,4 +39,17 @@ ok(/writeHistory\(/.test(src("src/app/api/marketing/ads/labels/route.ts")) && /a
 ok(/writeHistory\(/.test(src("src/app/api/marketing/ads/settings/route.ts")) && /area: "ads_settings"/.test(src("src/app/api/marketing/ads/settings/route.ts")), "settings changes are in history");
 ok(/loadClinicScores\(clinicId\)/.test(src("src/app/api/marketing/ads/route.ts")), "GET reads the newest scores");
 
+// Part 2: the Advisor routes.
+for (const p of ["approve", "reject", "undo", "stop-all"]) {
+  const r = src(`src/app/api/marketing/ads/${p}/route.ts`);
+  ok(/await adsGate\(request, clinicId\)/.test(r), `${p}: gated on marketing.ads and the add-on`);
+}
+const gate = src("src/lib/ads/routeGate.ts");
+ok(/requireStaffPermission\(request, clinicId, "marketing\.ads"\)/.test(gate) && /clinicHasFeature\(clinicId, "marketingText"\)/.test(gate), "the gate checks both");
+ok(/b\.confirm !== "STOP"/.test(src("src/app/api/marketing/ads/stop-all/route.ts")), "stop all needs an explicit confirm");
+ok(/usageDay\(new Date\(now\)\)/.test(src("src/app/api/marketing/ads/approve/route.ts")), "approve only for today's suggestions");
+ok(!/setDailyBudget|setStatus|runOps/.test(src("src/app/api/marketing/ads/reject/route.ts")), "reject never touches Meta");
+const applySrv = src("src/lib/ads/applyServer.ts");
+ok(applySrv.indexOf('set({ mode: "off"') < applySrv.indexOf("planStopAll("), "stop all switches the mode off before touching Meta");
+
 console.log(`ads routes: ${checks} checks passed`);
