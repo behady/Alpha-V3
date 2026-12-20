@@ -3,7 +3,8 @@
 import Link from "next/link";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessageCircle, Save, Loader2, Send, Plug, CheckCircle2, AlertCircle, Lock, QrCode, Unplug, RefreshCw, MessageSquareText } from "lucide-react";
+import { MessageCircle, Save, Loader2, Send, Plug, CheckCircle2, AlertCircle, Lock, QrCode, Unplug, RefreshCw, MessageSquareText, KeyRound } from "lucide-react";
+import LinkByCode from "@/components/whatsapp/LinkByCode";
 import { deleteField, doc, onSnapshot, setDoc, type DocumentReference } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import BotPlayground from "./BotPlayground";
@@ -294,6 +295,8 @@ type GatewayView = {
   state?: string;
   phone?: string | null;
   qr?: string | null;
+  /** 8-letter link code while one waits to be typed on the phone (link by code instead of QR). */
+  pairingCode?: string | null;
   lastError?: string | null;
   /** Clinic hours and the queue, as the gateway reports them (whatsapp-gateway/src/policy.js). */
   sending?: { windowOpen: boolean; window: string; nextOpenAt: number | null; queued: number; waiting: number; dailyCap: number; sentToday: number } | null;
@@ -311,6 +314,7 @@ function readGateway(data: Record<string, unknown>): GatewayView {
     state: typeof data.state === "string" ? data.state : undefined,
     phone: typeof data.phone === "string" ? data.phone : null,
     qr: typeof data.qr === "string" ? data.qr : null,
+    pairingCode: typeof data.pairingCode === "string" ? data.pairingCode : null,
     lastError: typeof data.lastError === "string" ? data.lastError : null,
     sending: s
       ? {
@@ -422,6 +426,8 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
   // credentials point at it. Neither is assumed: with no gateway the card is the old form.
   const [gateway, setGateway] = useState<GatewayView | null>(null);
   const [gatewayBusy, setGatewayBusy] = useState(false);
+  // Link with a code instead of the QR — for an owner doing this on the clinic phone itself.
+  const [gwByCode, setGwByCode] = useState(false);
 
   // Official Meta Cloud API connection — the drop-proof channel. Mirrors the Wapilot block:
   // status is loaded (never the token), an empty token on save keeps the stored one.
@@ -979,6 +985,8 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       gwStep1: language === "ar" ? "افتح واتساب على موبايل العيادة" : "Open WhatsApp on the clinic's phone",
       gwStep2: language === "ar" ? "الإعدادات ← الأجهزة المرتبطة ← ربط جهاز" : "Settings → Linked devices → Link a device",
       gwStep3: language === "ar" ? "امسح الكود ده. بيتجدد لوحده لو اتأخرت." : "Scan this code. It refreshes on its own if it expires.",
+      gwUseCode: language === "ar" ? "فاتح من نفس الموبايل؟ اربط برقم الموبايل بدل QR" : "On the same phone? Link with the phone number instead",
+      gwUseQr: language === "ar" ? "ارجع لكود QR" : "Back to the QR code",
       gwConfirmDisconnect:
         language === "ar"
           ? "فصل واتساب العيادة؟ رسائل المرضى الأوتوماتيكية هتقف لحد ما توصّل تاني."
@@ -2096,7 +2104,15 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
                     {txt.gwDisconnect}
                   </button>
                 </div>
+              ) : gwByCode && ["qr", "starting", "closed", "connecting"].includes(gateway.state ?? "") ? (
+                <div className="space-y-3">
+                  <LinkByCode clinicId={clinicId} pairingCode={gateway.pairingCode} ar={language === "ar"} onData={(d) => setGateway(readGateway(d))} />
+                  <button type="button" onClick={() => setGwByCode(false)} className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-ink">
+                    <QrCode size={12} /> {txt.gwUseQr}
+                  </button>
+                </div>
               ) : gateway.state === "qr" && gateway.qr ? (
+                <div className="space-y-3">
                 <div className="flex flex-col md:flex-row items-center gap-5">
                   {/* A data URL that changes every few seconds; next/image has nothing to optimise here. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2106,6 +2122,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
                     <li>{txt.gwStep2}</li>
                     <li>{txt.gwStep3}</li>
                   </ol>
+                </div>
+                <button type="button" onClick={() => setGwByCode(true)} className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-ink">
+                  <KeyRound size={12} /> {txt.gwUseCode}
+                </button>
                 </div>
               ) : gateway.state === "restricted" ? (
                 <div className="space-y-3">

@@ -13,10 +13,12 @@ import {
   gatewayInstanceIdForClinic,
   gatewayInstanceStatus,
   gatewayLogout,
+  gatewayRequestPairingCode,
   gatewayResume,
   inboundWebhookUrlForClinic,
   isAlphaGatewayCredentials,
 } from "@/lib/waGateway";
+import { normalizeToE164AssumingCountry } from "@/lib/phoneNumber";
 import { CLINIC_SECRETS_COLLECTION, PLATFORM_SECRETS_DOC, WAPILOT_SECRET_FIELD } from "@/types/wapilot";
 
 /**
@@ -31,6 +33,12 @@ import { CLINIC_SECRETS_COLLECTION, PLATFORM_SECRETS_DOC, WAPILOT_SECRET_FIELD }
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** The number being linked, as WhatsApp wants it: digits with the country code, no plus. "" if unusable. */
+function toWhatsAppDigits(typed: string): string {
+  const digits = normalizeToE164AssumingCountry(typed).replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15 ? digits : "";
+}
 
 type Target = { kind: "clinic"; clinicId: string; uid: string } | { kind: "platform"; uid: string };
 
@@ -111,6 +119,7 @@ async function describe(t: Target) {
     phone: status.phone,
     qr: status.state === "qr" ? status.qr : null,
     qrAt: status.qrAt,
+    pairingCode: status.pairingCode ?? null,
     lastError: status.lastError,
     connectedAt: status.connectedAt,
     warmth: t.kind === "clinic" ? await conversationWarmth(t.clinicId) : null,
@@ -134,7 +143,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     clinicId?: string;
-    action?: "connect" | "disconnect" | "relink" | "resume";
+    action?: "connect" | "disconnect" | "relink" | "resume" | "pair";
+    /** pair only: the WhatsApp number being linked, as typed (local 01… or with country code). */
+    phone?: string;
     /** connect only: the admin confirmed swapping the clinic's Wapilot keys for a QR. */
     replaceWapilot?: boolean;
   };
@@ -197,6 +208,17 @@ export async function POST(request: Request) {
       if (!isAlphaGatewayCredentials(existing)) return NextResponse.json({ ok: false, error: "Not connected through the gateway" }, { status: 400 });
       await gatewayLogout(instanceId);
       return NextResponse.json(await describe(target));
+    }
+
+    if (body.action === "pair") {
+      // Link by code instead of QR, for a clinic setting up on the very phone it is linking.
+      // Same instance and same saved credentials as the QR; only the way the phone proves itself differs.
+      const existing = await storedCredentials(target);
+      if (!isAlphaGatewayCredentials(existing)) return NextResponse.json({ ok: false, error: "Press Connect first" }, { status: 400 });
+      const phone = toWhatsAppDigits(String(body.phone || ""));
+      if (!phone) return NextResponse.json({ ok: false, code: "bad_phone", error: "Enter the WhatsApp number, e.g. 01001234567" }, { status: 400 });
+      const status = await gatewayRequestPairingCode(instanceId, phone);
+      return NextResponse.json({ ...(await describe(target)), pairingCode: status.pairingCode ?? null });
     }
 
     if (body.action === "resume") {

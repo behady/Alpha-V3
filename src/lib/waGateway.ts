@@ -43,6 +43,9 @@ export type GatewayInstanceStatus = {
   webhookUrl: string;
   /** PNG data URL while `state === "qr"`, else null. */
   qr: string | null;
+  /** 8-letter link code while one is waiting to be typed on the phone. Older gateways leave it out. */
+  pairingCode?: string | null;
+  pairingAt?: number | null;
   sending?: GatewaySending;
   token?: string;
 };
@@ -118,6 +121,15 @@ export async function gatewayInstanceStatus(instanceId: string): Promise<Gateway
 /** Forget the login; the instance comes back waiting for a new scan. */
 export async function gatewayLogout(instanceId: string): Promise<GatewayInstanceStatus> {
   const res = await adminFetch(`/admin/instances/${encodeURIComponent(instanceId)}/logout`, { method: "POST" });
+  return readJson(res);
+}
+
+/**
+ * Ask for an 8-letter link code for `phone` (digits with country code), for a clinic linking the
+ * phone it is holding: WhatsApp → Linked devices → Link a device → Link with phone number instead.
+ */
+export async function gatewayRequestPairingCode(instanceId: string, phone: string): Promise<GatewayInstanceStatus> {
+  const res = await adminFetch(`/admin/instances/${encodeURIComponent(instanceId)}/pair`, { method: "POST", json: { phone } });
   return readJson(res);
 }
 
