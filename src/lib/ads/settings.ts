@@ -1,7 +1,8 @@
 /**
  * Each clinic's media-buying settings (`ads_settings/{clinicId}`). The tuned values start at the
  * spec's section 4 numbers and are per clinic. Modes: "off" (measure only) and "advisor" (morning
- * suggestions, applied only when a person approves). Autopilot is Part 3.
+ * suggestions, applied only when a person approves) and "autopilot" (the same moves, applied by
+ * themselves behind the guard; only after a week in advisor).
  * Pure.
  */
 
@@ -24,7 +25,7 @@ export type TunedValues = {
   windowDays: number;
 };
 
-export type AdsMode = "off" | "advisor";
+export type AdsMode = "off" | "advisor" | "autopilot";
 
 export type AdsSettings = {
   mode: AdsMode;
@@ -36,6 +37,8 @@ export type AdsSettings = {
   dailyCap: number | null;
   tuned: TunedValues;
   updatedAt?: number;
+  /** When advisor mode started (server-set). Autopilot opens AUTOPILOT_AFTER_DAYS later. */
+  advisorSince?: number;
 };
 
 export const DEFAULT_TUNED: TunedValues = {
@@ -79,8 +82,30 @@ export function cleanSettings(raw: unknown): AdsSettings {
   tuned.weakAtX = Math.max(tuned.weakAtX, tuned.judgeAfterX + 0.5);
   const ids = Array.isArray(r.managedCampaignIds) ? r.managedCampaignIds : [];
   const managedCampaignIds = [...new Set(ids.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter((v) => /^\d{1,40}$/.test(v)))].slice(0, 50);
-  const mode: AdsMode = r.mode === "advisor" ? "advisor" : "off";
+  const mode: AdsMode = r.mode === "advisor" || r.mode === "autopilot" ? r.mode : "off";
   const out: AdsSettings = { mode, managedCampaignIds, targetCpb: money(r.targetCpb), monthlyCap: money(r.monthlyCap), dailyCap: money(r.dailyCap), tuned };
   if (typeof r.updatedAt === "number") out.updatedAt = r.updatedAt;
+  if (typeof r.advisorSince === "number" && Number.isFinite(r.advisorSince)) out.advisorSince = r.advisorSince;
   return out;
+}
+
+/** Days in advisor before autopilot may be chosen (spec section 11: a week in advisor first). */
+export const AUTOPILOT_AFTER_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether a clinic may move to `wanted`, and the advisor clock to store. Off resets the clock;
+ * advisor starts it (or keeps it); autopilot needs it to be a week old.
+ */
+export function modeChange(
+  before: AdsSettings | null,
+  wanted: AdsMode,
+  now: number,
+): { ok: true; advisorSince: number | null } | { ok: false; reason: "autopilot_locked"; daysLeft: number } {
+  if (wanted === "off") return { ok: true, advisorSince: null };
+  const since = before && before.mode !== "off" && typeof before.advisorSince === "number" ? before.advisorSince : null;
+  if (wanted === "advisor") return { ok: true, advisorSince: since ?? now };
+  const days = since === null ? 0 : (now - since) / DAY_MS;
+  if (days < AUTOPILOT_AFTER_DAYS) return { ok: false, reason: "autopilot_locked", daysLeft: Math.ceil(AUTOPILOT_AFTER_DAYS - days) };
+  return { ok: true, advisorSince: since };
 }

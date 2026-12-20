@@ -20,8 +20,8 @@ eq(readLabelsBody({ clinicId: " C1 ", adId: "6001", labels: { angle: "fear_pain"
 eq(readLabelsBody({ clinicId: "C1", adId: "a/b", labels: {} }).ok, false, "an ad id with a slash is refused");
 eq(readLabelsBody({ clinicId: "C1", adId: "name:Summer smile", labels: {} }).ok, true, "a name: key is allowed");
 eq(readLabelsBody({ adId: "1" }).ok, false, "clinicId required");
-const st = readSettingsBody({ clinicId: "C1", settings: { targetCpb: "150", mode: "autopilot" } });
-ok(st.ok && st.settings.targetCpb === 150 && st.settings.mode === "off", "settings cleaned, mode stays off");
+const st = readSettingsBody({ clinicId: "C1", settings: { targetCpb: "150", mode: "boss" } });
+ok(st.ok && st.settings.targetCpb === 150 && st.settings.mode === "off", "settings cleaned, an unknown mode is off");
 eq(readSettingsBody({ clinicId: "C1" }).ok, false, "settings required");
 
 // Permission in the catalogue
@@ -53,5 +53,10 @@ const applySrv = src("src/lib/ads/applyServer.ts");
 ok(applySrv.indexOf('set({ mode: "off"') < applySrv.indexOf("planStopAll("), "stop all switches the mode off before touching Meta");
 
 ok(/structure = afterOp\(structure, plan\.op\)/.test(applySrv), "approve-all re-checks each move after the one before");
+
+// Part 3: autopilot only after a week in advisor, and the clock is the server's.
+const settingsRoute = src("src/app/api/marketing/ads/settings/route.ts");
+ok(/modeChange\(/.test(settingsRoute) && /status: 409/.test(settingsRoute), "the settings route refuses a locked autopilot");
+ok(/advisorSince: _client/.test(settingsRoute), "a client-sent advisorSince is thrown away");
 
 console.log(`ads routes: ${checks} checks passed`);
