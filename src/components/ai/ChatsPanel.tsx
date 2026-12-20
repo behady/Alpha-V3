@@ -42,7 +42,7 @@ import {
 import QuickReplies from "./QuickReplies";
 import AutoReplySwitch from "./AutoReplySwitch";
 import ChatInfoPanel, { chatAddressLabel, tagLabel, tagTone } from "./ChatInfoPanel";
-import { deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, startAfter, updateDoc, where } from "firebase/firestore";
+import { type DocumentData, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, startAfter, updateDoc, where } from "firebase/firestore";
 import { testCaseId, turnsFromLines } from "@/lib/bot/testCases";
 import { STAFF_QUESTION_HOLD_MS, staffQuestionAt } from "@/lib/bot/staffHold";
 import { botPauseActive } from "@/lib/bot/botSwitch";
@@ -226,6 +226,25 @@ const WA = {
 const WALLPAPER_PATTERN =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23000' stroke-opacity='0.045' stroke-width='1.4' stroke-linecap='round'%3E%3Ccircle cx='20' cy='22' r='6'/%3E%3Cpath d='M60 12l4 8 8 1-6 6 2 8-8-4-8 4 2-8-6-6 8-1z'/%3E%3Cpath d='M96 30c6-8 16-4 14 4-2 6-14 12-14 12s-12-6-14-12c-2-8 8-12 14-4z'/%3E%3Cpath d='M14 70h18M23 61v18'/%3E%3Cpath d='M56 66c0-8 14-8 14 0 0 6-7 6-7 12'/%3E%3Ccircle cx='63' cy='84' r='1'/%3E%3Cpath d='M92 76a8 8 0 1 0 8 8'/%3E%3Cpath d='M30 104c6-6 12 0 18-6'/%3E%3Cpath d='M76 108l6-8 6 8'/%3E%3C/g%3E%3C/svg%3E\")";
 
+/** How many chats the list reads at a time, newest first. */
+const CHAT_PAGE = 150;
+
+/**
+ * Chat rows from Firestore docs. Staff rehearsals in Settings live in this collection too
+ * (play_<uid>): only your own is yours to see. A staff member's own chat with the clinic number
+ * (the owner asking for a report) is flagged staffLine by the webhook and is nobody's business at
+ * the front desk.
+ */
+function chatRowsFrom(docs: { id: string; data(): unknown }[], mine: string): ChatRow[] {
+  const rows: ChatRow[] = [];
+  for (const d of docs) {
+    const data = d.data() as DocumentData | undefined;
+    if (!data || (d.id.startsWith("play_") && d.id !== mine) || data.staffLine === true) continue;
+    rows.push({ id: d.id, ...data, ...(d.id === mine ? { isPlayground: true } : {}) } as ChatRow);
+  }
+  return rows;
+}
+
 function lastActivity(c: ChatRow): number {
   return Math.max(c.lastAt || 0, c.lastMessageAt || 0, c.handoffAtMs || 0);
 }
@@ -332,7 +351,15 @@ export default function ChatsPanel({
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [chats, setChats] = useState<ChatRow[]>([]);
+  const [recent, setRecent] = useState<ChatRow[]>([]);
+  const [pageSize, setPageSize] = useState(CHAT_PAGE);
+  const [recentEnd, setRecentEnd] = useState(false);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [needsRows, setNeedsRows] = useState<ChatRow[]>([]);
+  const [unreadRows, setUnreadRows] = useState<ChatRow[]>([]);
+  const [mineRows, setMineRows] = useState<ChatRow[]>([]);
+  const [pinnedRows, setPinnedRows] = useState<ChatRow[]>([]);
+  const [everything, setEverything] = useState<ChatRow[] | null>(null);
   // The clock the list's "Bot off" marks are read against, taken with every snapshot (render must
   // not read the clock). An old 12-hour pause therefore drops its mark at the next change in the list.
   const [listNow, setListNow] = useState(0);
@@ -356,31 +383,104 @@ export default function ChatsPanel({
   }, [user]);
   const myUid = user?.uid || "";
 
+  // The newest chats, a page at a time. A clinic with years of WhatsApp (a few thousand chats) used
+  // to read every chat it ever had just to show the twenty on screen.
   useEffect(() => {
     if (!user || !clinicId) return;
+    const mine = playgroundIdFor(user.uid);
     const unsub = onSnapshot(
-      getClinicCollection("whatsapp_conversations"),
+      // `lastAt` is stamped on every message in and out (lib/bot/thread.ts), so it is the list's order.
+      query(getClinicCollection("whatsapp_conversations"), orderBy("lastAt", "desc"), limit(pageSize)),
       (snap) => {
-        // Staff rehearsals in Settings live in this collection too (play_<uid>); not chats.
-        // Only your own rehearsal is yours to see; colleagues' play_ rows are theirs.
-        const mine = playgroundIdFor(user.uid);
         setListNow(Date.now());
-        setChats(
-          snap.docs
-            // A staff member's own chat with the clinic number (the owner asking for a report) is
-            // flagged staffLine by the webhook and is nobody's business at the front desk.
-            .filter((d) => (!d.id.startsWith("play_") || d.id === mine) && d.data().staffLine !== true)
-            .map((d) => ({ id: d.id, ...d.data(), ...(d.id === mine ? { isPlayground: true } : {}) } as ChatRow))
-        );
+        setRecent(chatRowsFrom(snap.docs, mine));
+        setRecentEnd(snap.size < pageSize);
         setLoading(false);
+        setMoreLoading(false);
       },
       (e) => {
         console.error("Chats list failed:", e);
         setLoading(false);
+        setMoreLoading(false);
       }
     );
     return () => unsub();
-  }, [user]);
+  }, [user, clinicId, pageSize]);
+
+  // The chips count every chat, not only the loaded page: each is its own small live query.
+  useEffect(() => {
+    if (!user || !clinicId) return;
+    const mine = playgroundIdFor(user.uid);
+    const col = getClinicCollection("whatsapp_conversations");
+    const watch = (q: ReturnType<typeof query>, set: (rows: ChatRow[]) => void) =>
+      onSnapshot(
+        q,
+        (snap) => set(chatRowsFrom(snap.docs, mine)),
+        (e) => console.error("Chats count failed:", e)
+      );
+    const unsubs = [
+      watch(query(col, where("needsHuman", "==", true)), setNeedsRows),
+      watch(query(col, where("unreadCount", ">", 0)), setUnreadRows),
+      watch(query(col, where("assignedTo", "==", user.uid)), setMineRows),
+    ];
+    return () => unsubs.forEach((u) => u());
+  }, [user, clinicId]);
+
+  // Your own rehearsal and the open chat, wherever they fall in the list — a link to an old chat
+  // (`?chat=`) or a patient picked from the directory still opens their real thread.
+  useEffect(() => {
+    if (!user || !clinicId) return;
+    const mine = playgroundIdFor(user.uid);
+    const ids = [mine, ...(selectedId && selectedId !== mine ? [selectedId] : [])];
+    const got: Record<string, ChatRow | null> = {};
+    const unsubs = ids.map((id) =>
+      onSnapshot(
+        getClinicDoc("whatsapp_conversations", id),
+        (snap) => {
+          got[id] = snap.exists() ? chatRowsFrom([snap], mine)[0] || null : null;
+          setPinnedRows(Object.values(got).filter((r): r is ChatRow => !!r));
+        },
+        () => {}
+      )
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [user, clinicId, selectedId]);
+
+  // Search and the Archived chip look through every chat, so only they read them all — and only
+  // while they are in use.
+  const wantAll = search.trim() !== "" || filter === "archived";
+  useEffect(() => {
+    if (!wantAll || !user || !clinicId) {
+      setEverything(null);
+      return;
+    }
+    const mine = playgroundIdFor(user.uid);
+    const unsub = onSnapshot(
+      getClinicCollection("whatsapp_conversations"),
+      (snap) => setEverything(chatRowsFrom(snap.docs, mine)),
+      (e) => {
+        console.error("Chats search failed:", e);
+        setEverything([]);
+      }
+    );
+    return () => unsub();
+  }, [wantAll, user, clinicId]);
+
+  // One row per chat; the live sets win over the search read, which is listed first.
+  const chats = useMemo(() => {
+    const byId = new Map<string, ChatRow>();
+    for (const list of [everything || [], recent, needsRows, unreadRows, mineRows, pinnedRows]) {
+      for (const c of list) byId.set(c.id, c);
+    }
+    return [...byId.values()];
+  }, [everything, recent, needsRows, unreadRows, mineRows, pinnedRows]);
+
+  const canLoadMore = filter === "all" && !search.trim() && !recentEnd && !loading && !moreLoading;
+  const loadMore = () => {
+    if (!canLoadMore) return;
+    setMoreLoading(true);
+    setPageSize((n) => n + CHAT_PAGE);
+  };
 
   // The rehearsal row exists even before the first message, so the entry point is always there.
   const playRow = useMemo<ChatRow>(
@@ -538,8 +638,14 @@ export default function ChatsPanel({
           </div>
         </div>
 
-        <div className={`flex-1 overflow-y-auto bg-surface dark:bg-slate-900/60 ${pickerOpen ? "hidden" : ""}`}>
-          {loading ? (
+        <div
+          className={`flex-1 overflow-y-auto bg-surface dark:bg-slate-900/60 ${pickerOpen ? "hidden" : ""}`}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) loadMore();
+          }}
+        >
+          {loading || (wantAll && !everything && visible.length === 0) ? (
             <div className="p-6 flex justify-center text-ink-muted dark:text-slate-400">
               <Loader2 size={18} className="animate-spin" />
             </div>
@@ -666,6 +772,17 @@ export default function ChatsPanel({
                 </button>
               );
             })
+          )}
+          {/* Older chats: loads by itself near the bottom; the button is for a short list. */}
+          {!loading && filter === "all" && !search.trim() && !recentEnd && (
+            <button
+              onClick={loadMore}
+              disabled={moreLoading}
+              className="w-full py-3 flex items-center justify-center gap-2 text-[13px] font-bold"
+              style={{ color: WA.greenDark }}
+            >
+              {moreLoading ? <Loader2 size={16} className="animate-spin" /> : isAr ? "محادثات أقدم" : "Older chats"}
+            </button>
           )}
         </div>
       </aside>
