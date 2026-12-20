@@ -162,7 +162,7 @@ export function withoutSecret(error: unknown, secret: string): Error {
 }
 
 /** Anthropic's usage → the shape the credit log keeps (its `inputTokens` include the cached ones). */
-function tokenUsage(message: Anthropic.Beta.BetaMessage): AiTokenUsage {
+export function tokenUsage(message: Anthropic.Beta.BetaMessage): AiTokenUsage {
   const u = message.usage;
   const cached = u.cache_read_input_tokens ?? 0;
   return {
