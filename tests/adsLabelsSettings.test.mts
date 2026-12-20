@@ -25,7 +25,11 @@ const s = cleanSettings({ targetCpb: "150", monthlyCap: -5, dailyCap: "abc", mod
 eq(s.targetCpb, 150, "money from a string");
 eq(s.monthlyCap, null, "negative money is null");
 eq(s.dailyCap, null, "non-numeric money is null");
-eq(s.mode, "off", "part 1 accepts only off");
+eq(s.mode, "off", "autopilot is not offered yet: off");
+eq(cleanSettings({ mode: "advisor" }).mode, "advisor", "advisor kept");
+eq(cleanSettings({ managedCampaignIds: ["123", " 456 ", "x9", 7, "123"] }).managedCampaignIds, ["123", "456"], "managed ids: digits, trimmed, no repeats");
+eq(cleanSettings({}).managedCampaignIds, [], "none managed by default");
+eq(cleanSettings({ managedCampaignIds: Array.from({ length: 80 }, (_, i) => String(1000 + i)) }).managedCampaignIds.length, 50, "50 at most");
 eq(s.tuned.weakAtX, 2.5, "weakAtX at least judgeAfterX + 0.5");
 eq(cleanSettings(undefined).tuned, DEFAULT_TUNED, "missing tuned values are the defaults");
 eq(DEFAULT_TUNED, { judgeAfterX: 2, weakAtX: 3, winnerMinDays: 5, winnerMinBookings: 2, minAgeDays: 3, fatigueFrequency: 3, fatigueCtrDrop: 0.2, windowDays: 28 }, "spec starting values");

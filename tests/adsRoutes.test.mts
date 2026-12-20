@@ -29,11 +29,11 @@ const ids = JSON.stringify(PERMISSIONS_CATALOG);
 ok(ids.includes('"marketing.ads"'), "marketing.ads is in the catalogue");
 
 // Routes
-for (const p of ["src/app/api/marketing/ads/route.ts", "src/app/api/marketing/ads/labels/route.ts", "src/app/api/marketing/ads/settings/route.ts"]) {
+for (const p of ["src/app/api/marketing/ads/route.ts", "src/app/api/marketing/ads/labels/route.ts", "src/app/api/marketing/ads/settings/route.ts", "src/app/api/marketing/ads/structure/route.ts"]) {
   const r = src(p);
   ok(/requireStaffPermission\(request, clinicId, "marketing\.ads"/.test(r), `${p}: gated on marketing.ads`);
   ok(/clinicHasFeature\(clinicId, "marketingText"\)/.test(r), `${p}: needs the marketing add-on`);
-  ok(!/graph\.facebook\.com|metaSpendServer/.test(r), `${p}: never calls Meta`);
+  ok(!/graph\.facebook\.com|metaSpendServer|setDailyBudget|setStatus/.test(r), `${p}: never writes to Meta`);
 }
 ok(/writeHistory\(/.test(src("src/app/api/marketing/ads/labels/route.ts")) && /area: "ad_labels"/.test(src("src/app/api/marketing/ads/labels/route.ts")), "label changes are in history");
 ok(/writeHistory\(/.test(src("src/app/api/marketing/ads/settings/route.ts")) && /area: "ads_settings"/.test(src("src/app/api/marketing/ads/settings/route.ts")), "settings changes are in history");

@@ -1,6 +1,7 @@
 /**
  * Each clinic's media-buying settings (`ads_settings/{clinicId}`). The tuned values start at the
- * spec's section 4 numbers and are per clinic. Part 1 only measures, so the mode is always "off".
+ * spec's section 4 numbers and are per clinic. Modes: "off" (measure only) and "advisor" (morning
+ * suggestions, applied only when a person approves). Autopilot is Part 3.
  * Pure.
  */
 
@@ -23,8 +24,12 @@ export type TunedValues = {
   windowDays: number;
 };
 
+export type AdsMode = "off" | "advisor";
+
 export type AdsSettings = {
-  mode: "off";
+  mode: AdsMode;
+  /** The campaigns the system may touch (Meta ids). Nothing else is ever changed. */
+  managedCampaignIds: string[];
   /** Target cost per real booking, in the ad account's currency; null until the clinic sets it. */
   targetCpb: number | null;
   monthlyCap: number | null;
@@ -72,7 +77,10 @@ export function cleanSettings(raw: unknown): AdsSettings {
   }
   // "Weak" must sit above "judge", or an ad is weak before it may be judged at all.
   tuned.weakAtX = Math.max(tuned.weakAtX, tuned.judgeAfterX + 0.5);
-  const out: AdsSettings = { mode: "off", targetCpb: money(r.targetCpb), monthlyCap: money(r.monthlyCap), dailyCap: money(r.dailyCap), tuned };
+  const ids = Array.isArray(r.managedCampaignIds) ? r.managedCampaignIds : [];
+  const managedCampaignIds = [...new Set(ids.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter((v) => /^\d{1,40}$/.test(v)))].slice(0, 50);
+  const mode: AdsMode = r.mode === "advisor" ? "advisor" : "off";
+  const out: AdsSettings = { mode, managedCampaignIds, targetCpb: money(r.targetCpb), monthlyCap: money(r.monthlyCap), dailyCap: money(r.dailyCap), tuned };
   if (typeof r.updatedAt === "number") out.updatedAt = r.updatedAt;
   return out;
 }
