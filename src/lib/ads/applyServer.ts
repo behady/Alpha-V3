@@ -10,7 +10,7 @@ import {
   type AdAction,
   type SuggestionsDoc,
 } from "./advisorServer";
-import { planApply, planStopAll, planUndo, runOps, type MetaOp, type OpResult } from "./apply";
+import { afterOp, planApply, planStopAll, planUndo, runOps, type MetaOp, type OpResult } from "./apply";
 import type { RecentAction } from "./guard";
 import { fetchStructure, graphFetch, type MetaFetch } from "./metaAdsServer";
 import { ADS_SETTINGS_COLLECTION, loadClinicScores } from "./scoresServer";
@@ -35,13 +35,15 @@ export async function approveMoves(clinicId: string, day: string, today: string,
   const snap = await ref.get();
   if (!snap.exists) return "not_found";
   const doc = snap.data() as SuggestionsDoc;
-  const [settingsSnap, scores, structure, actions] = await Promise.all([
+  const [settingsSnap, scores, fetched, actions] = await Promise.all([
     db.collection(ADS_SETTINGS_COLLECTION).doc(clinicId).get(),
     loadClinicScores(clinicId),
     fetchStructure(clinicId, f),
     loadActions(clinicId, now - 2 * 86_400_000),
   ]);
   const settings = cleanSettings(settingsSnap.data());
+  // Updated after each write, so every next move is checked (caps, status) against the state it lands on.
+  let structure = fetched;
   const recent: RecentAction[] = actions.filter((a) => a.kind !== "undo").map((a) => ({ objectId: a.objectId, kind: a.kind, at: a.at }));
   const token = await systemUserToken();
   const results: MoveResult[] = [];
@@ -69,6 +71,7 @@ export async function approveMoves(clinicId: string, day: string, today: string,
     const actionId = actionDocId(clinicId, now);
     await db.collection(AD_ACTIONS_COLLECTION).doc(actionId).set(actionFrom(clinicId, move.kind as AdAction["kind"], plan.op, move.reason, by, now, { suggestion: { day, moveId: move.id } }));
     recent.push({ objectId: plan.op.objectId, kind: move.kind, at: now });
+    structure = afterOp(structure, plan.op);
     Object.assign(move, { status: "applied", actionId, decidedBy: by.uid, decidedAt: now });
     results.push({ moveId: move.id, ok: true, actionId });
   }

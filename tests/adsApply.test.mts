@@ -5,7 +5,7 @@
  *   npx tsx tests/adsApply.test.mts
  */
 import assert from "node:assert/strict";
-import { planApply, planStopAll, planUndo, runOps, type MetaOp } from "../src/lib/ads/apply";
+import { afterOp, planApply, planStopAll, planUndo, runOps, type MetaOp } from "../src/lib/ads/apply";
 import type { MetaFetch } from "../src/lib/ads/metaAdsServer";
 import { cleanSettings } from "../src/lib/ads/settings";
 import type { MetaCampaign } from "../src/lib/ads/metaAds";
@@ -62,5 +62,17 @@ eq(results.map((r) => [r.op.objectId, r.ok]), [["100", true], ["200", false]], "
 const one: MetaOp = { objectId: "101", objectType: "adset", objectName: "Broad", set: { budget: 345 }, before: { budget: 300 } };
 await runOps([one], "TOK", fake);
 eq(seen[1], "101:34500", "budget written in piasters");
+
+// Approving several at once: each next move is checked against the state after the last one.
+const capped = { ...ctx(), settings: cleanSettings({ mode: "advisor", managedCampaignIds: ["100", "200"], dailyCap: 900 }) };
+const p1 = planApply({ ...raise, to: 330 }, capped);
+eq(p1.ok, true, "300 → 330 fits a 900 cap (830)");
+const s2 = afterOp(capped.structure, (p1 as { op: MetaOp }).op);
+eq(s2[0].adsets[0].dailyBudget, 330, "the structure now shows 330");
+eq(capped.structure[0].adsets[0].dailyBudget, 300, "the original is not changed");
+const cboRaise = { id: "m2", kind: "raise" as const, objectId: "200", objectType: "campaign" as const, objectName: "CBO", from: 500, to: 580, reason: "r", evidence: "" };
+eq(planApply(cboRaise, capped).ok, true, "alone, 500 → 580 fits (880)");
+eq(planApply(cboRaise, { ...capped, structure: s2 }), { ok: false, why: "daily_cap" }, "after the first raise it would be 910: refused");
+eq(afterOp(structure(), { objectId: "200", objectType: "campaign", objectName: "CBO", set: { status: "PAUSED" }, before: { status: "ACTIVE" } })[1].status, "PAUSED", "a pause shows too");
 
 console.log(`ads apply: ${checks} checks passed`);

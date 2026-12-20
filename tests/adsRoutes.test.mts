@@ -52,4 +52,6 @@ ok(!/setDailyBudget|setStatus|runOps/.test(src("src/app/api/marketing/ads/reject
 const applySrv = src("src/lib/ads/applyServer.ts");
 ok(applySrv.indexOf('set({ mode: "off"') < applySrv.indexOf("planStopAll("), "stop all switches the mode off before touching Meta");
 
+ok(/structure = afterOp\(structure, plan\.op\)/.test(applySrv), "approve-all re-checks each move after the one before");
+
 console.log(`ads routes: ${checks} checks passed`);

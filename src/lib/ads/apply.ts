@@ -81,3 +81,16 @@ export async function runOps(ops: MetaOp[], token: string, f: MetaFetch): Promis
   }
   return out;
 }
+
+/** The structure as it is after one write: a copy, so the next approved move is checked against it. */
+export function afterOp(structure: MetaCampaign[], op: MetaOp): MetaCampaign[] {
+  const set = <T extends { id: string; dailyBudget: number | null; status: string; effectiveStatus: string }>(x: T): T =>
+    x.id !== op.objectId
+      ? x
+      : {
+          ...x,
+          ...(op.set.budget !== undefined ? { dailyBudget: op.set.budget } : {}),
+          ...(op.set.status ? { status: op.set.status, effectiveStatus: op.set.status } : {}),
+        };
+  return structure.map((c) => ({ ...set(c), adsets: c.adsets.map(set) }));
+}
