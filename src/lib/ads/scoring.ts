@@ -14,6 +14,7 @@ export type AdScore = {
   adId: string;
   adName: string;
   campaignName: string;
+  campaignId?: string;
   adsetId?: string;
   labels: AdLabels;
   firstDay: string;
@@ -143,6 +144,7 @@ export function scoreAds(args: {
     a.adName = r.adName || a.adName;
     a.campaignName = r.campaignName || a.campaignName;
     if (r.adsetId) a.adsetId = r.adsetId;
+    if (r.campaignId) a.campaignId = r.campaignId;
     a.spend += r.spend;
     a.impressions += r.impressions ?? 0;
     a.clicks += r.clicks ?? 0;
