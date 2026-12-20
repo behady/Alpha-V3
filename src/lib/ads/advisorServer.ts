@@ -31,12 +31,12 @@ export type SuggestionsDoc = { clinicId: string; day: string; moves: Suggestion[
 export type AdAction = {
   clinicId: string;
   at: number;
-  kind: "raise" | "lower" | "pause" | "resume" | "undo" | "stop_all";
+  kind: "raise" | "lower" | "pause" | "resume" | "tune_value" | "undo" | "stop_all" | "cap_stop" | "cap_resume";
   objectId: string;
-  objectType: "campaign" | "adset";
+  objectType: "campaign" | "adset" | "setting";
   objectName: string;
-  before: { budget?: number; status?: string };
-  after: { budget?: number; status?: string };
+  before: { budget?: number; status?: string; value?: number };
+  after: { budget?: number; status?: string; value?: number };
   reason: string;
   by: { uid: string; name: string | null };
   suggestion?: { day: string; moveId: string };

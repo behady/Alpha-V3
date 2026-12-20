@@ -52,7 +52,8 @@ export const DEFAULT_TUNED: TunedValues = {
   windowDays: 28,
 };
 
-const LIMITS: Record<keyof TunedValues, [min: number, max: number]> = {
+/** The hard limits of each tuned value: no person or AI can set one outside them. */
+export const LIMITS: Record<keyof TunedValues, [min: number, max: number]> = {
   judgeAfterX: [1, 5],
   weakAtX: [2, 8],
   winnerMinDays: [3, 14],

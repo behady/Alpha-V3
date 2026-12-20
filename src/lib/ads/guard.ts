@@ -6,20 +6,22 @@
  */
 import type { MetaAdSet, MetaCampaign } from "./metaAds";
 import type { ClinicScores } from "./scoring";
-import type { AdsSettings } from "./settings";
+import { cleanSettings, LIMITS, type AdsSettings, type TunedValues } from "./settings";
 
-export type MoveKind = "raise" | "lower" | "pause" | "resume" | "propose_idea";
-export const MOVE_KINDS: readonly MoveKind[] = ["raise", "lower", "pause", "resume", "propose_idea"];
+export type MoveKind = "raise" | "lower" | "pause" | "resume" | "tune_value" | "propose_idea";
+export const MOVE_KINDS: readonly MoveKind[] = ["raise", "lower", "pause", "resume", "tune_value", "propose_idea"];
 
 export type Move = {
   id: string;
   kind: MoveKind;
   objectId?: string;
-  objectType?: "campaign" | "adset";
+  objectType?: "campaign" | "adset" | "setting";
   objectName?: string;
   /** Budget moves: pounds a day now (from Meta) and after. */
   from?: number;
   to?: number;
+  /** tune_value: which value. */
+  key?: keyof TunedValues;
   /** propose_idea: the idea, in Arabic. */
   idea?: string;
   reason: string;
@@ -41,6 +43,9 @@ export type Dropped = { move: Move; why: string };
 
 /** Largest budget change one move may make. */
 export const MAX_BUDGET_STEP = 0.2;
+/** Largest change to a tuned value in one move. */
+export const MAX_TUNE_STEP = 0.25;
+export const tuneObjectId = (key: string) => `tune:${key}`;
 const HOUR = 3_600_000;
 /** Meta's `updated_time` lands a little after our own write. */
 const OUR_WRITE_SLACK = 2 * 60_000;
@@ -106,6 +111,15 @@ export function guardMoves(moves: Move[], ctx: GuardContext): { kept: Move[]; dr
       continue;
     }
 
+    if (move.kind === "tune_value") {
+      const why = tuneWhy(move, ctx, touched);
+      if (why) { drop(move, why); continue; }
+      const key = move.key!;
+      touched.add(tuneObjectId(key));
+      kept.push({ ...move, objectId: tuneObjectId(key), objectType: "setting", objectName: key, from: ctx.settings.tuned[key], to: move.to });
+      continue;
+    }
+
     const t = move.objectId ? find(ctx.structure, move.objectId) : null;
     if (!t) { drop(move, "unknown_object"); continue; }
     if (!managed.has(t.c.id)) { drop(move, "not_managed"); continue; }
@@ -153,6 +167,23 @@ export function guardMoves(moves: Move[], ctx: GuardContext): { kept: Move[]; dr
   return { kept, dropped };
 }
 
+function tuneWhy(move: Move, ctx: GuardContext, touched: Set<string>): string {
+  const key = move.key;
+  if (!key || !(key in LIMITS)) return "unknown_value";
+  const id = tuneObjectId(key);
+  if (touched.has(id)) return "duplicate_object";
+  if (ctx.recentActions.some((r) => r.objectId === id && ctx.now - r.at < 24 * HOUR)) return "same_day";
+  if (typeof move.to !== "number" || !Number.isFinite(move.to)) return "no_amount";
+  const from = ctx.settings.tuned[key];
+  if (move.to === from) return "wrong_direction";
+  if (Math.abs(move.to - from) / from > MAX_TUNE_STEP + 1e-9) return "too_big_change";
+  // Inside the hard limits, and still a valid set (weak above judge): cleaning must not change it.
+  const cleaned = cleanSettings({ ...ctx.settings, tuned: { ...ctx.settings.tuned, [key]: move.to } }).tuned;
+  const [min, max] = LIMITS[key];
+  if (move.to < min || move.to > max || Object.keys(cleaned).some((k) => cleaned[k as keyof TunedValues] !== (k === key ? move.to : ctx.settings.tuned[k as keyof TunedValues]))) return "out_of_limits";
+  return "";
+}
+
 function capsFit(ctx: GuardContext, managed: Set<string>, override: Map<string, { budget?: number; active?: boolean }>): boolean {
   return capWhy(ctx, managed, override) === "";
 }
@@ -184,5 +215,7 @@ export const DROP_WHY_AR: Record<string, string> = {
   too_big_change: "التغيير أكبر من ٢٠٪",
   too_small: "الميزانية صغيرة جداً",
   daily_cap: "هتعدي أقصى صرف في اليوم",
+  unknown_value: "رقم مش معروف",
+  out_of_limits: "الرقم برّه الحدود المسموحة",
   monthly_cap: "هتعدي أقصى صرف في الشهر",
 };

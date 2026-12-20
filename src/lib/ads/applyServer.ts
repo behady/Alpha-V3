@@ -10,7 +10,7 @@ import {
   type AdAction,
   type SuggestionsDoc,
 } from "./advisorServer";
-import { afterOp, planApply, planStopAll, planUndo, runOps, type MetaOp, type OpResult } from "./apply";
+import { afterOp, planApply, planStopAll, planUndo, planUndoSetting, runOps, type MetaOp, type OpResult } from "./apply";
 import type { RecentAction } from "./guard";
 import { fetchStructure, graphFetch, type MetaFetch } from "./metaAdsServer";
 import { ADS_SETTINGS_COLLECTION, loadClinicScores } from "./scoresServer";
@@ -35,8 +35,9 @@ export async function approveMoves(clinicId: string, day: string, today: string,
   const snap = await ref.get();
   if (!snap.exists) return "not_found";
   const doc = snap.data() as SuggestionsDoc;
+  const settingsRef = db.collection(ADS_SETTINGS_COLLECTION).doc(clinicId);
   const [settingsSnap, scores, fetched, actions] = await Promise.all([
-    db.collection(ADS_SETTINGS_COLLECTION).doc(clinicId).get(),
+    settingsRef.get(),
     loadClinicScores(clinicId),
     fetchStructure(clinicId, f),
     loadActions(clinicId, now - 2 * 86_400_000),
@@ -62,11 +63,17 @@ export async function approveMoves(clinicId: string, day: string, today: string,
       results.push({ moveId: move.id, ok: false, why: plan.why });
       continue;
     }
-    const [r] = await runOps([plan.op], token, f);
-    if (!r.ok) {
-      Object.assign(move, { status: "failed", error: "meta_refused", decidedBy: by.uid, decidedAt: now });
-      results.push({ moveId: move.id, ok: false, why: "meta_refused" });
-      continue;
+    if (plan.op.objectType === "setting") {
+      // A tuned value lives in the clinic's settings, not on Meta.
+      await settingsRef.set({ tuned: { [plan.op.objectName]: plan.op.set.value }, updatedAt: now }, { merge: true });
+      settings.tuned = { ...settings.tuned, [plan.op.objectName]: plan.op.set.value! };
+    } else {
+      const [r] = await runOps([plan.op], token, f);
+      if (!r.ok) {
+        Object.assign(move, { status: "failed", error: "meta_refused", decidedBy: by.uid, decidedAt: now });
+        results.push({ moveId: move.id, ok: false, why: "meta_refused" });
+        continue;
+      }
     }
     const actionId = actionDocId(clinicId, now);
     await db.collection(AD_ACTIONS_COLLECTION).doc(actionId).set(actionFrom(clinicId, move.kind as AdAction["kind"], plan.op, move.reason, by, now, { suggestion: { day, moveId: move.id } }));
@@ -100,7 +107,17 @@ export async function undoAction(clinicId: string, actionId: string, by: Actor, 
   if (!snap.exists) return { ok: false, why: "not_found" };
   const action = snap.data() as AdAction;
   if (action.kind === "undo") return { ok: false, why: "cannot_undo_undo" };
-  const plan = planUndo(action, await fetchStructure(clinicId, f));
+  if (action.objectType === "setting") {
+    const settingsRef = db.collection(ADS_SETTINGS_COLLECTION).doc(clinicId);
+    const plan = planUndoSetting(action, cleanSettings((await settingsRef.get()).data()));
+    if (!plan.ok) return { ok: false, why: plan.why };
+    await settingsRef.set({ tuned: { [plan.op.objectName]: plan.op.set.value }, updatedAt: now }, { merge: true });
+    const id = actionDocId(clinicId, now);
+    await db.collection(AD_ACTIONS_COLLECTION).doc(id).set(actionFrom(clinicId, "undo", plan.op, `رجوع عن: ${action.reason}`, by, now));
+    await ref.set({ undoneBy: id }, { merge: true });
+    return { ok: true, actionId: id };
+  }
+  const plan = planUndo({ ...action, objectType: action.objectType }, await fetchStructure(clinicId, f));
   if (!plan.ok) return { ok: false, why: plan.why };
   const [r] = await runOps([plan.op], await systemUserToken(), f);
   if (!r.ok) return { ok: false, why: "meta_refused" };

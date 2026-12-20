@@ -5,7 +5,7 @@
  *   npx tsx tests/adsApply.test.mts
  */
 import assert from "node:assert/strict";
-import { afterOp, planApply, planStopAll, planUndo, runOps, type MetaOp } from "../src/lib/ads/apply";
+import { afterOp, planApply, planStopAll, planUndo, planUndoSetting, runOps, type MetaOp } from "../src/lib/ads/apply";
 import type { MetaFetch } from "../src/lib/ads/metaAdsServer";
 import { cleanSettings } from "../src/lib/ads/settings";
 import type { MetaCampaign } from "../src/lib/ads/metaAds";
@@ -74,5 +74,15 @@ const cboRaise = { id: "m2", kind: "raise" as const, objectId: "200", objectType
 eq(planApply(cboRaise, capped).ok, true, "alone, 500 → 580 fits (880)");
 eq(planApply(cboRaise, { ...capped, structure: s2 }), { ok: false, why: "daily_cap" }, "after the first raise it would be 910: refused");
 eq(afterOp(structure(), { objectId: "200", objectType: "campaign", objectName: "CBO", set: { status: "PAUSED" }, before: { status: "ACTIVE" } })[1].status, "PAUSED", "a pause shows too");
+
+// Part 3: a tuned value is a settings write, never a Meta call.
+const tuneMove = { id: "m5", kind: "tune_value" as const, key: "judgeAfterX" as const, objectId: "tune:judgeAfterX", objectType: "setting" as const, objectName: "judgeAfterX", from: 2, to: 2.4, reason: "r", evidence: "" };
+eq(planApply(tuneMove, ctx()), { ok: true, op: { objectId: "tune:judgeAfterX", objectType: "setting", objectName: "judgeAfterX", set: { value: 2.4 }, before: { value: 2 } } }, "tune planned");
+eq(planApply({ ...tuneMove, from: 1.8 }, ctx()), { ok: false, why: "changed_since" }, "the value changed since the suggestion");
+const tuneAction = { objectId: "tune:judgeAfterX", objectType: "setting" as const, objectName: "judgeAfterX", before: { value: 2 }, after: { value: 2.4 } };
+eq(planUndoSetting(tuneAction, cleanSettings({ tuned: { judgeAfterX: 2.4 } })), { ok: true, op: { objectId: "tune:judgeAfterX", objectType: "setting", objectName: "judgeAfterX", set: { value: 2 }, before: { value: 2.4 } } }, "undo a tune");
+eq(planUndoSetting(tuneAction, cleanSettings({ tuned: { judgeAfterX: 3 } })), { ok: false, why: "changed_since" }, "changed again: refuse");
+const noMeta: MetaFetch = async () => { throw new Error("Meta must not be called"); };
+eq((await runOps([{ objectId: "tune:judgeAfterX", objectType: "setting", objectName: "x", set: { value: 2 }, before: { value: 2.4 } }], "T", noMeta))[0].ok, false, "runOps refuses a setting op (it is not Meta's)");
 
 console.log(`ads apply: ${checks} checks passed`);

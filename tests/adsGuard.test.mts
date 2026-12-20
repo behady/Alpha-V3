@@ -73,4 +73,17 @@ const ideas = guardMoves([1, 2, 3, 4].map((i) => mv({ kind: "propose_idea", idea
 eq(ideas.kept.length, 3, "three ideas at most");
 eq(why({ objectId: "101", to: 345 }, { settings: cleanSettings({ mode: "off", managedCampaignIds: ["100"] }) }), "mode_off", "nothing while the mode is off");
 
+// Part 3: tuning a value, within its hard limits.
+const tune = (m: Partial<Move>, c?: Partial<GuardContext>) => one({ kind: "tune_value", ...m }, c);
+const tk = tune({ key: "judgeAfterX", to: 2.4 });
+eq([tk.kept.length, tk.kept[0]?.from, tk.kept[0]?.objectId, tk.kept[0]?.objectType], [1, 2, "tune:judgeAfterX", "setting"], "2 → 2.4 kept, from = the clinic's value");
+eq(why({ kind: "tune_value", key: "judgeAfterX", to: 2.6 }), "too_big_change", "+30% is more than 25%");
+eq(why({ kind: "tune_value", key: "windowDays", to: 70 }, { settings: cleanSettings({ mode: "advisor", managedCampaignIds: ["100"], tuned: { windowDays: 60 } }) }), "out_of_limits", "60 is the most days");
+eq(why({ kind: "tune_value", key: "weakAtX", to: 2.4 }), "out_of_limits", "weak must stay above judge + 0.5");
+eq(why({ kind: "tune_value", key: "nonsense" as never, to: 1 }), "unknown_value", "only the tuned values");
+eq(why({ kind: "tune_value", key: "judgeAfterX" }), "no_amount", "a number is needed");
+eq(why({ kind: "tune_value", key: "judgeAfterX", to: 2 }), "wrong_direction", "no change is not a move");
+eq(why({ kind: "tune_value", key: "judgeAfterX", to: 2.2 }, { recentActions: [{ objectId: "tune:judgeAfterX", kind: "tune_value", at: NOW - 3_600_000 }] }), "same_day", "one change per value per day");
+eq(guardMoves([mv({ kind: "tune_value", key: "judgeAfterX", to: 2.2 }), mv({ kind: "tune_value", key: "judgeAfterX", to: 2.3 })], ctx()).dropped[0]?.why, "duplicate_object", "one move per value");
+
 console.log(`ads guard: ${checks} checks passed`);

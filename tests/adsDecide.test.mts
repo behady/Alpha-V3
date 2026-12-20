@@ -44,11 +44,14 @@ const reply = JSON.stringify({ moves: [
   { kind: "raise", objectId: "101", to: 345, reason: "كسبان وتحت الهدف", evidence: "12 حجز بـ 100 ج" },
   { kind: "propose_idea", idea: "فيديو مريضة بتحكي", reason: "رأي المريض شغال", evidence: "" },
   { kind: "explode", objectId: "101" },
+  { kind: "tune_value", key: "judgeAfterX", to: 2.4, reason: "الحجوزات بتيجي متأخر", evidence: "" },
   "junk",
 ], playbookNotes: ["  ثقة الدكتور أرخص حجز  ", ""] });
 const r = readAdvisorReply(reply);
 ok(r, "reply read");
-eq(r!.moves.map((m) => m.kind), ["raise", "propose_idea", "explode"], "junk rows dropped, unknown kinds left for the guard");
+eq(r!.moves.map((m) => m.kind), ["raise", "propose_idea", "explode", "tune_value"], "junk rows dropped, unknown kinds left for the guard");
+eq([r!.moves[3].key, r!.moves[3].to], ["judgeAfterX", 2.4], "a tune keeps its key and number");
+ok(JSON.stringify(req.output_config).includes("tune_value") && /tune_value/.test(req.system as string), "the AI is told about tuning");
 ok(r!.moves.every((m) => /^m\d+$/.test(m.id)), "each move gets an id");
 eq(r!.notes, ["ثقة الدكتور أرخص حجز"], "notes trimmed, blanks dropped");
 eq(readAdvisorReply("not json"), null, "bad JSON → null");

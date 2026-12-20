@@ -61,6 +61,7 @@ const MOVE_SCHEMA = {
   properties: {
     kind: { type: "string", enum: [...MOVE_KINDS] },
     objectId: { type: "string" },
+    key: { type: "string" },
     to: { type: "number" },
     idea: { type: "string" },
     reason: { type: "string" },
@@ -86,6 +87,7 @@ Moves (kind):
 - raise / lower: change the daily budget of a campaign or ad set that has one ("dailyBudget" not null). "to" is the new daily budget in EGP. Never more than maxBudgetStep (20%) up or down.
 - pause: stop a campaign or ad set that wastes money (judgement "weak", or tired: fatigue true and no booking lately).
 - resume: restart a paused one only with a clear reason.
+- tune_value: change one of the clinic's judging numbers ("key" = a name from rules.tuned, "to" = the new number), at most 25% at a time, only when the clinic's own results show the number is wrong (for example bookings arrive later than "judgeAfterX" allows). At most one a day.
 - propose_idea: a new ad idea to test (no objectId). Say the angle, the format, who is on camera and the first 3 seconds, in Egyptian Arabic. At most 3.
 
 Rules:
@@ -132,6 +134,7 @@ export function readAdvisorReply(raw: string): { moves: Move[]; notes: string[] 
       id: `m${moves.length + 1}`,
       kind: kind as Move["kind"],
       ...(text(r.objectId, 40) ? { objectId: text(r.objectId, 40) } : {}),
+      ...(text(r.key, 40) ? { key: text(r.key, 40) as Move["key"] } : {}),
       ...(typeof r.to === "number" && Number.isFinite(r.to) ? { to: r.to } : {}),
       ...(text(r.idea, 400) ? { idea: text(r.idea, 400) } : {}),
       reason: text(r.reason, 300),
