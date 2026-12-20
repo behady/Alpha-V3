@@ -10,7 +10,7 @@ const WINDOW_DAYS = 35;
 const MAX_PAGES = 20;
 const BATCH_SIZE = 400;
 
-async function systemUserToken(): Promise<string> {
+export async function systemUserToken(): Promise<string> {
   const snap = await adminDb().doc("meta_integrations/config").get();
   const token = snap.exists ? String(snap.data()?.systemUserToken || "").trim() : "";
   if (!token) throw new Error("Meta integration is not configured (missing system user token)");
