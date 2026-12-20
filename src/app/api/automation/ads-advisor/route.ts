@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
-import { runAdvisor } from "@/lib/ads/advisorServer";
+import { runMorning } from "@/lib/ads/autopilotServer";
 import { ADS_SETTINGS_COLLECTION } from "@/lib/ads/scoresServer";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { reportServerError } from "@/lib/server/reportError";
@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * Morning (~03:10 Cairo, an hour after the scores): the Advisor's suggestions for every clinic whose
- * ads mode is "advisor". Only suggestions are written; nothing changes on Meta until a person approves.
+ * Morning (~03:10 Cairo, an hour after the scores): the morning run for every clinic in "advisor"
+ * (suggestions only; nothing changes until a person approves) or "autopilot" (the guarded moves are
+ * applied by themselves and the owner gets a note).
  * `?clinicId=` runs one clinic. One clinic's failure never stops the rest.
  */
 
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
     const only = new URL(request.url).searchParams.get("clinicId")?.trim();
     const ids = only
       ? [only]
-      : (await adminDb().collection(ADS_SETTINGS_COLLECTION).where("mode", "==", "advisor").select().get()).docs.map((d) => d.id);
+      : (await adminDb().collection(ADS_SETTINGS_COLLECTION).where("mode", "in", ["advisor", "autopilot"]).select().get()).docs.map((d) => d.id);
     const clinics: Array<{ clinicId: string; outcome?: string; error?: string }> = [];
     for (const clinicId of ids) {
       try {
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
           clinics.push({ clinicId, outcome: "feature_locked" });
           continue;
         }
-        clinics.push({ clinicId, outcome: String(await runAdvisor(clinicId, today, now)) });
+        clinics.push({ clinicId, outcome: String(await runMorning(clinicId, today, now)) });
       } catch (error) {
         clinics.push({ clinicId, error: error instanceof Error ? error.message : "failed" });
       }

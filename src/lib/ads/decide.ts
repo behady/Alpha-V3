@@ -16,7 +16,7 @@ export type AdvisorSkip = "mode_off" | "no_managed" | "no_target" | "no_scores" 
 
 /** Why no call is made (and nothing is charged), or null when the run may go ahead. */
 export function advisorSkip(a: { settings: AdsSettings; scores: ClinicScores | null; hasKey: boolean }): AdvisorSkip | null {
-  if (a.settings.mode !== "advisor") return "mode_off";
+  if (a.settings.mode === "off") return "mode_off";
   if (a.settings.managedCampaignIds.length === 0) return "no_managed";
   if (a.settings.targetCpb === null) return "no_target";
   if (!a.scores || a.scores.ads.length === 0) return "no_scores";

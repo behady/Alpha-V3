@@ -527,6 +527,20 @@ exports.NOTIFY_EVENTS = [
         push: true,
         timings: [{ key: "hour", kind: "hourOfDay", en: "Send at", ar: "ابعت الساعة", fallback: 10, min: 0, max: 23 }],
     },
+    {
+        id: "adsAutopilot",
+        group: "leads",
+        en: "Autopilot changed your ads",
+        ar: "الطيار الآلي غيّر في الإعلانات",
+        whenEn: "After the morning ads run in Autopilot, and when the daily spend limit stops the ads.",
+        whenAr: "بعد ما الطيار الآلي يشتغل الصبح، ولما أقصى صرف اليوم يوقّف الإعلانات.",
+        roles: ["Owner", "Admin"],
+        rolesMax: ["Owner", "Admin"],
+        bell: true,
+        push: true,
+        whatsapp: true,
+        waReady: true,
+    },
     // --- Daily briefs --------------------------------------------------------------------------
     {
         id: "morningBriefClinic",

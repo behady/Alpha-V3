@@ -107,6 +107,10 @@
     {
       "path": "/api/automation/ads-advisor",
       "schedule": "10 1 * * *"
+    },
+    {
+      "path": "/api/automation/ads-cap",
+      "schedule": "*/30 * * * *"
     }
   ]
 }

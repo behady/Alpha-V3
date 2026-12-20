@@ -67,10 +67,21 @@ ok(!/setDailyBudget|setStatus/.test(srv), "the morning run never changes anythin
 
 // The morning cron.
 const cron = readFileSync("src/app/api/automation/ads-advisor/route.ts", "utf8");
-ok(/where\("mode", "==", "advisor"\)/.test(cron), "only clinics in advisor mode");
+ok(/where\("mode", "in", \["advisor", "autopilot"\]\)/.test(cron) && /runMorning\(/.test(cron), "advisor and autopilot clinics, through the morning run");
 ok(/isCronAuthorized\(request\)/.test(cron) && /requireSuperAdmin/.test(cron), "cron secret or super admin");
 ok(/clinicHasFeature\(clinicId, "marketingText"\)/.test(cron), "only with the marketing add-on");
 const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
 ok(vercel.crons.some((c: { path: string; schedule: string }) => c.path === "/api/automation/ads-advisor" && c.schedule === "10 1 * * *"), "scheduled an hour after the scores");
+
+// Part 3: autopilot.
+const auto = readFileSync("src/lib/ads/autopilotServer.ts", "utf8");
+ok(/if \(settings\.mode !== "autopilot"\) return runAdvisor\(/.test(auto), "advisor clinics only get suggestions");
+ok(/m\.kind !== "propose_idea"/.test(auto) && /approveMoves\(clinicId, today, today, ids, AUTOPILOT/.test(auto), "autopilot applies the guarded moves through the approve path, never ideas");
+ok(auto.indexOf("resumeCapStops(") < auto.indexOf("runAdvisor(clinicId, today, now, f);\n  if (outcome"), "yesterday's cap stops come back before the new moves");
+ok(/event: "adsAutopilot"/.test(auto), "the owner gets a note");
+ok(/settings\.mode !== "autopilot" \|\| settings\.dailyCap === null/.test(auto), "the cap check only in autopilot with a cap");
+const capCron = readFileSync("src/app/api/automation/ads-cap/route.ts", "utf8");
+ok(/where\("mode", "==", "autopilot"\)/.test(capCron) && /isCronAuthorized\(request\)/.test(capCron), "cap cron: autopilot clinics, cron secret");
+ok(vercel.crons.some((c: { path: string; schedule: string }) => c.path === "/api/automation/ads-cap" && c.schedule === "*/30 * * * *"), "the cap check every 30 minutes");
 
 console.log(`ads decide: ${checks} checks passed`);

@@ -123,6 +123,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     "src/lib/dayCloseServer.ts",
     "src/lib/whatsappReport/build.server.ts",
     "src/lib/alerts/newMessage.ts",
+    "src/lib/ads/autopilotServer.ts",
   ];
   const raised = new Set<string>();
   for (const rel of SOURCES) {

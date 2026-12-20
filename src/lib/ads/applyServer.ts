@@ -21,7 +21,7 @@ import { cleanSettings } from "./settings";
 export type Actor = { uid: string; name: string | null };
 export type MoveResult = { moveId: string; ok: boolean; why?: string; actionId?: string };
 
-function actionFrom(clinicId: string, kind: AdAction["kind"], op: MetaOp, reason: string, by: Actor, at: number, extra: Partial<AdAction> = {}): AdAction {
+export function actionFrom(clinicId: string, kind: AdAction["kind"], op: MetaOp, reason: string, by: Actor, at: number, extra: Partial<AdAction> = {}): AdAction {
   return stripUndefined({
     clinicId, at, kind, objectId: op.objectId, objectType: op.objectType, objectName: op.objectName,
     before: stripUndefined(op.before), after: stripUndefined(op.set), reason, by, ...extra,
