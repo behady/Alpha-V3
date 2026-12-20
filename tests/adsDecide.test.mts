@@ -62,4 +62,12 @@ ok(srv.indexOf("guardMoves(") < srv.indexOf(".doc(suggestionsDocId("), "moves ar
 ok(srv.indexOf(".doc(suggestionsDocId(") < srv.indexOf("reserved.charge()"), "credits charged after the suggestions are stored");
 ok(!/setDailyBudget|setStatus/.test(srv), "the morning run never changes anything on Meta");
 
+// The morning cron.
+const cron = readFileSync("src/app/api/automation/ads-advisor/route.ts", "utf8");
+ok(/where\("mode", "==", "advisor"\)/.test(cron), "only clinics in advisor mode");
+ok(/isCronAuthorized\(request\)/.test(cron) && /requireSuperAdmin/.test(cron), "cron secret or super admin");
+ok(/clinicHasFeature\(clinicId, "marketingText"\)/.test(cron), "only with the marketing add-on");
+const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
+ok(vercel.crons.some((c: { path: string; schedule: string }) => c.path === "/api/automation/ads-advisor" && c.schedule === "10 1 * * *"), "scheduled an hour after the scores");
+
 console.log(`ads decide: ${checks} checks passed`);
