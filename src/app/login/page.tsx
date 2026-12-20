@@ -69,6 +69,9 @@ export default function LoginPage() {
    */
   const [signupKind, setSignupKind] = useState<"owner" | "staff">("owner");
   const [clinicName, setClinicName] = useState("");
+  // Does the owner treat patients? Yes by default: without a dentist on the team the booking
+  // pop-up has no doctor to pick.
+  const [ownerTreats, setOwnerTreats] = useState(true);
   // The wait between "account created" and "clinic created", so the button can say so.
   const [creatingClinic, setCreatingClinic] = useState(false);
 
@@ -127,6 +130,9 @@ export default function LoginPage() {
       ? "هتعمل الحساب، وبعدها هتدخل معرّف العيادة اللي هيدهولك مديرك."
       : "You'll create your account, then enter the Clinic ID your admin gives you.",
     clinicName: language === 'ar' ? "اسم العيادة" : "Clinic name",
+    treatsLabel: language === 'ar' ? "بتكشف على المرضى بنفسك؟" : "Do you treat patients yourself?",
+    treatsYes: language === 'ar' ? "أيوه، أنا الدكتور" : "Yes, I'm a dentist",
+    treatsNo: language === 'ar' ? "لأ، بدير العيادة بس" : "No, I only run it",
     clinicNameHint: language === 'ar' ? "زي ما هيظهر على الروشتة والفاتورة. تقدر تغيّره بعدين." : "As it should appear on prescriptions and invoices. You can change it later.",
     creatingClinic: language === 'ar' ? "بنجهّز عيادتك…" : "Setting up your clinic…",
     clinicCreateFailed: language === 'ar'
@@ -351,7 +357,7 @@ export default function LoginPage() {
           const res = await fetch("/api/onboarding/create-clinic", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-            body: JSON.stringify({ clinicName: clinicName.trim(), signupKey: currentSignupKey() }),
+            body: JSON.stringify({ clinicName: clinicName.trim(), signupKey: currentSignupKey(), ownerTreats }),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data?.ok) throw new Error(data?.error || "create-clinic failed");
@@ -590,6 +596,23 @@ export default function LoginPage() {
                   />
                 </div>
                 <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.clinicNameHint}</p>
+                <p className={`text-sm font-bold text-slate-700 mt-4 mb-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.treatsLabel}</p>
+                <div className="grid grid-cols-2 gap-2 p-1 bg-surface-subtle rounded-2xl border-2 border-slate-100" role="radiogroup" aria-label={txt.treatsLabel}>
+                  {([true, false] as const).map((yes) => (
+                    <button
+                      key={String(yes)}
+                      type="button"
+                      role="radio"
+                      aria-checked={ownerTreats === yes}
+                      onClick={() => setOwnerTreats(yes)}
+                      className={`py-3 px-3 rounded-xl text-sm font-black transition-colors ${
+                        ownerTreats === yes ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {yes ? txt.treatsYes : txt.treatsNo}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 

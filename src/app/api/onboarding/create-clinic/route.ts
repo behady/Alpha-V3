@@ -1,6 +1,6 @@
 import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebaseAdmin";
+import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { requireAuthedUser } from "@/lib/apiStaffAuth";
 import { addHistoryToBatch } from "@/lib/server/history";
 import { FieldValue } from "firebase-admin/firestore";
@@ -127,14 +127,25 @@ export async function POST(request: Request) {
     const policy = await readTrialPolicy(db);
     const expiresAt = trialExpiryFrom(new Date(), policy);
 
-    // The owner's name for the clinic's first history row; a failed read only leaves it blank.
-    const ownerName = await userRef
+    // Absent (an older page that never asked) counts as yes: most clinics that sign up are one
+    // dentist who also owns the place.
+    const ownerTreats = body?.ownerTreats !== false;
+
+    // The owner's name and email, for the first history row and the owner's team card. The user
+    // document can still be racing into existence on a first Google sign-in, so the sign-in
+    // account fills whatever it lacks. A failed read only leaves them blank.
+    const ownerProfile = await userRef
       .get()
-      .then((s) => {
-        const u = s.data() || {};
-        return String(u.displayName || u.name || u.email || "").trim().slice(0, 80) || null;
-      })
+      .then((s) => s.data() || {})
+      .catch(() => ({} as Record<string, unknown>));
+    const authProfile = await adminAuth()
+      .getUser(uid)
       .catch(() => null);
+    const ownerName =
+      String(ownerProfile.displayName || ownerProfile.name || authProfile?.displayName || ownerProfile.email || authProfile?.email || "")
+        .trim()
+        .slice(0, 80) || null;
+    const ownerEmail = String(ownerProfile.email || authProfile?.email || "").trim().toLowerCase();
     await db.runTransaction(async (tx) => {
       tx.set(clinicRef, {
         name: clinicName,
@@ -191,6 +202,25 @@ export async function POST(request: Request) {
         clinicName,
         currency: "EGP",
         createdAt: new Date().toISOString(),
+      });
+      /**
+       * The owner's own team card.
+       *
+       * Nothing used to write one, so a new owner was in nobody's team: the booking pop-up had no
+       * doctor to pick and "Confirm booking" stayed locked, setup said "no dentists registered",
+       * and the owner was missing from Settings → Users, where they could have switched it on.
+       * Same shape as the owner card a clinic gets when the owner is added by hand: role Owner,
+       * no permission list (the role already grants everything), and the dentist flag from the
+       * one question sign-up asks. Written even on "no", so the owner can flip it later.
+       */
+      tx.set(clinicRef.collection("staff").doc(), {
+        name: ownerName || "Owner",
+        email: ownerEmail,
+        uid,
+        role: OWNER_ROLE,
+        isDentist: ownerTreats,
+        permissions: [],
+        createdAt: FieldValue.serverTimestamp(),
       });
       // The clinic's first history row: who opened it.
       addHistoryToBatch(tx, {

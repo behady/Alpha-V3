@@ -54,6 +54,9 @@ export default function OnboardingPage() {
   const lang: "en" | "ar" = isAr ? "ar" : "en";
 
   const [clinicName, setClinicName] = useState("");
+  // Most clinics that sign up are one dentist who also owns the place, so "yes" is the default.
+  // Without it the owner had no dentist record and the booking pop-up had no doctor to pick.
+  const [ownerTreats, setOwnerTreats] = useState(true);
   const [joinClinicId, setJoinClinicId] = useState("");
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -96,6 +99,9 @@ export default function OnboardingPage() {
     clinicNameLabel: isAr ? "اسم العيادة" : "Clinic name",
     clinicNamePlaceholder: isAr ? "مثال: عيادة النور للأسنان" : "e.g. Nour Dental Clinic",
     createBtn: isAr ? "إنشاء العيادة" : "Create clinic",
+    treatsLabel: isAr ? "بتكشف على المرضى بنفسك؟" : "Do you treat patients yourself?",
+    treatsYes: isAr ? "أيوه، أنا الدكتور" : "Yes, I'm a dentist",
+    treatsNo: isAr ? "لأ، بدير العيادة بس" : "No, I only run it",
     creating: isAr ? "بنجهّز العيادة…" : "Setting up your clinic…",
     almost: isAr ? "خلصنا تقريباً — بنفعّل صلاحياتك…" : "Almost there — activating your access…",
     slow: isAr
@@ -244,7 +250,7 @@ export default function OnboardingPage() {
       const res = await fetch("/api/onboarding/create-clinic", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ clinicName: name, signupKey: currentSignupKey() }),
+        body: JSON.stringify({ clinicName: name, signupKey: currentSignupKey(), ownerTreats }),
       });
       const data = await res.json().catch(() => ({}));
       // The server answers with a code; the sentence comes from the reader's language, never
@@ -261,7 +267,7 @@ export default function OnboardingPage() {
       setError(isNetworkFailure(err) ? friendlyError({ code: "network" }, lang, "network") : err instanceof Error ? err.message : t.createFailed);
       setCreating(false);
     }
-  }, [clinicName, lang, t.nameRequired, t.sessionExpired, t.createFailed]);
+  }, [clinicName, ownerTreats, lang, t.nameRequired, t.sessionExpired, t.createFailed]);
 
   /**
    * Approval arrives as a role on this user's document. The snapshot listener normally delivers
@@ -417,6 +423,30 @@ export default function OnboardingPage() {
               disabled={creating}
               className="w-full px-4 py-3 bg-surface-subtle border border-line rounded-xl font-semibold text-ink outline-none focus:bg-surface focus:border-accent-soft transition-all disabled:opacity-60"
             />
+            <p className="mt-5 mb-2 text-sm font-bold text-ink">{t.treatsLabel}</p>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t.treatsLabel}>
+              {[
+                { value: true, label: t.treatsYes },
+                { value: false, label: t.treatsNo },
+              ].map((opt) => {
+                const on = ownerTreats === opt.value;
+                return (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setOwnerTreats(opt.value)}
+                    disabled={creating}
+                    className={`px-3 py-3 rounded-xl border text-sm font-bold transition-colors disabled:opacity-60 ${
+                      on ? "bg-accent border-accent text-ink" : "bg-surface-subtle border-line text-ink-muted hover:border-accent-soft"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
             <button
               onClick={() => void handleCreateClinic()}
               disabled={creating || joining}
