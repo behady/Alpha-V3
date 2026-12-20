@@ -25,6 +25,7 @@ import * as delBook from "../../apps/staff/src/logic/desk/deleteBooking";
 import * as claimLink from "../../apps/staff/src/logic/desk/claimLink";
 import * as scan from "../../apps/staff/src/logic/desk/approvalScan";
 import { parsePayers } from "../../src/lib/payers";
+import { notifyEvent } from "../../src/lib/notificationCatalog";
 import { blankOption, planWritePayload, blankLine } from "../../src/lib/plansV2";
 import { toLabCase } from "../../src/lib/labCases";
 import { newPatientDoc, parseNewPatientBody } from "../../src/lib/deskPatient";
@@ -618,14 +619,20 @@ assert.equal(empty.seats.length, 0);
     { id: "201006", patientName: "Never spoke" },
   ];
   assert.deepEqual(chats.shownChats(list, "all", "", "u-hoda").map((c) => c.id), ["201001", "201002", "201003"]);
-  assert.deepEqual(chats.shownChats(list, "unread", "", "u-hoda").map((c) => c.id), ["201001", "201002"]);
+  // The bot already answered Ahmed (its line is last): not unread for the desk, though nobody opened it.
+  assert.deepEqual(chats.shownChats(list, "unread", "", "u-hoda").map((c) => c.id), ["201001"]);
+  assert.equal(chats.waitsForReading(list[1]), false);
+  assert.equal(chats.waitsForReading({ id: "a", unreadCount: 3, lastDirection: "in" }), true);
+  assert.equal(chats.waitsForReading({ id: "b", unreadCount: 1, lastDirection: "out", needsHuman: true }), true);
+  assert.equal(chats.waitsForReading({ id: "c", unreadCount: 0, lastDirection: "in" }), false);
+  assert.equal(chats.unreadTotal(list), 2);
   assert.deepEqual(chats.shownChats(list, "needs", "", "u-hoda").map((c) => c.id), ["201001"]);
   assert.deepEqual(chats.shownChats(list, "mine", "", "u-hoda").map((c) => c.id), ["201003"]);
   assert.deepEqual(chats.shownChats(list, "mine", "", "").map((c) => c.id), []);
   // The number as the desk says it finds the stored +20 number.
   assert.deepEqual(chats.shownChats(list, "all", "0111 450", "u-hoda").map((c) => c.id), ["201003"]);
   assert.deepEqual(chats.shownChats(list, "all", "ahmed", "u-hoda").map((c) => c.id), ["201002"]);
-  assert.equal(chats.chipCountChats(list, "unread", "u-hoda"), 2);
+  assert.equal(chats.chipCountChats(list, "unread", "u-hoda"), 1);
   assert.equal(chats.chatName(list[1], "en"), "Ahmed Gamal");
   assert.equal(chats.chatName({ id: "x" }, "en"), "Hidden number");
   assert.equal(chats.previewOf(list[1], "en"), "Bot: Hi");
@@ -767,6 +774,20 @@ assert.equal(empty.seats.length, 0);
   assert.equal(alerts.deskAlertPath({ screen: "lab" }), "/lab");
   assert.equal(alerts.deskAlertPath({ screen: "settings" }), "/");
   assert.equal(alerts.deskAlertPath(null), "/");
+  // A message alert opens its chat; a strange id is dropped, not passed on.
+  assert.equal(alerts.deskAlertPath({ screen: "chats", chatId: "201001", __id: "n-1" }), "/chats?chat=201001&tap=n-1");
+  assert.equal(alerts.deskAlertPath({ screen: "chats", chatId: "fb_123" }), "/chats?chat=fb_123");
+  assert.equal(alerts.deskAlertPath({ screen: "chats", chatId: "../x?y" }), "/chats");
+  assert.equal(alerts.deskAlertPath({ screen: "lab", chatId: "201001" }), "/lab");
+  // Phone alert switches: off mutes the whole group, on clears it; every id is a real alert.
+  const rows0 = alerts.deskAlertRows([], "en");
+  assert.ok(rows0.every((r) => r.on));
+  const offChats = alerts.toggleDeskGroup([], "chats");
+  assert.ok(offChats.includes("botHandedOff") && offChats.includes("patientWaitingReply"));
+  assert.equal(alerts.deskAlertRows(offChats, "en").find((r) => r.id === "chats")?.on, false);
+  assert.deepEqual(alerts.toggleDeskGroup([...offChats, "x"], "chats"), ["x"]);
+  for (const g of alerts.DESK_ALERT_GROUPS) for (const id of g.events) assert.ok(notifyEvent(id), `desk alert group ${g.id}: unknown alert ${id}`);
+  assert.equal(notifyEvent("whatsappNewMessage")?.bell, false);
   assert.equal(alerts.summonTitle("Dr Ali", "en"), "Dr Ali is calling you");
   assert.equal(alerts.summonTitle(" ", "ar"), "الدكتور بيطلبك");
   assert.equal(alerts.summonAgo(0, 1000, "en"), "Just now");

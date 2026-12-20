@@ -204,6 +204,22 @@ exports.NOTIFY_EVENTS = [
         bell: true,
         push: true,
     },
+    {
+        // Every new patient message, even the ones the bot answers. Nobody gets it until they switch
+        // it on for themselves in the desk app (users/{uid}.newMessageAlertClinics), so the roles
+        // here only say who may: the clinic's switch is still the ceiling. No bell row: one per
+        // message would bury everything else in it.
+        id: "whatsappNewMessage",
+        group: "unanswered",
+        en: "Every new WhatsApp message",
+        ar: "كل رسالة واتساب جديدة",
+        whenEn: "A patient wrote, even if the bot answers. Only for people who turn it on in the desk app.",
+        whenAr: "مريض كتب، حتى لو البوت هيرد. بيوصل بس للي شغّله من تطبيق الاستقبال.",
+        roles: ["Owner", "Admin", "Receptionist"],
+        rolesFixed: true,
+        bell: false,
+        push: true,
+    },
     // --- Front desk ----------------------------------------------------------------------------
     {
         id: "patientArrived",

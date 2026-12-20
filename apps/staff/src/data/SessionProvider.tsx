@@ -8,7 +8,7 @@ import { permissionsInClinic } from "@/lib/permissions";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { getLocales } from "expo-localization";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
-import { collection, doc, limit, onSnapshot, query, setDoc, where } from "firebase/firestore";
+import { arrayRemove, arrayUnion, collection, doc, limit, onSnapshot, query, setDoc, where } from "firebase/firestore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { clinicRolesOf, type ClinicAccess, type Row, type StaffMe } from "~/logic/access";
@@ -43,6 +43,9 @@ type Value = {
   /** Both save on the person's own profile, as the website's settings do; false when it did not go through. */
   setLanguage: (lang: Lang) => Promise<boolean>;
   setMutes: (next: string[]) => Promise<boolean>;
+  /** "Every new WhatsApp message" on this person's phones, in the clinic on screen (desk app; `newMessageAlertClinics`). */
+  newMessageAlert: boolean;
+  setNewMessageAlert: (on: boolean) => Promise<boolean>;
   /** Moving drawings: what this person switched off, on every phone they sign in to (`animationsOff`). */
   motion: MotionPrefs;
   setMotion: (next: MotionPrefs) => Promise<boolean>;
@@ -251,6 +254,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback((next: Lang) => saveMine({ language: next }), [saveMine]);
   // Per clinic, merged: muting at one clinic leaves the other clinic's list alone.
   const setMutes = useCallback((next: string[]) => (clinicNow ? saveMine({ notificationMutes: { [clinicNow]: next } }) : Promise.resolve(false)), [saveMine, clinicNow]);
+  const newMsgList = userDoc?.newMessageAlertClinics;
+  const newMessageAlert = !!clinicNow && Array.isArray(newMsgList) && newMsgList.includes(clinicNow);
+  // One list of clinics: switching it on here leaves the person's other clinics as they were.
+  const setNewMessageAlert = useCallback(
+    (on: boolean) => (clinicNow ? saveMine({ newMessageAlertClinics: on ? arrayUnion(clinicNow) : arrayRemove(clinicNow) }) : Promise.resolve(false)),
+    [saveMine, clinicNow]
+  );
   const offList = userDoc?.animationsOff;
   const offKey = Array.isArray(offList) ? offList.filter((x) => typeof x === "string").join("|") : "";
   const motion = useMemo(() => readMotion(offKey ? offKey.split("|") : []), [offKey]);
@@ -263,8 +273,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Merged: flipping one switch leaves the other as it was.
   const setSwitch = useCallback((name: keyof Switches, on: boolean) => saveMine({ appSwitches: { [name]: on } }), [saveMine]);
   const value = useMemo<Value>(
-    () => ({ session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, switches, orthoOn, setSwitch, chooseClinic, leaveClinic, signOut }),
-    [session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, motion, setMotion, switches, orthoOn, setSwitch, chooseClinic, leaveClinic, signOut]
+    () => ({ session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, newMessageAlert, setNewMessageAlert, motion, setMotion, switches, orthoOn, setSwitch, chooseClinic, leaveClinic, signOut }),
+    [session, lang, uid, personName, access, role, permissions, mutes, setLanguage, setMutes, newMessageAlert, setNewMessageAlert, motion, setMotion, switches, orthoOn, setSwitch, chooseClinic, leaveClinic, signOut]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

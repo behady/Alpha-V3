@@ -50,10 +50,27 @@ export const CHAT_CHIPS: Array<{ id: ChatChip; en: string; ar: string }> = [
   { id: "mine", en: "Mine", ar: "بتوعي" },
 ];
 
+/**
+ * Unread for the desk: the patient's last message still waits for someone. A chat the bot already
+ * answered (its line is the last one) is handled, even though nobody at the desk opened it — the
+ * website's raw `unreadCount` counts those too, which made nearly every chat look unread.
+ * A chat handed to a person stays unread until it is opened.
+ */
+export function waitsForReading(c: Chat): boolean {
+  if (num(c.unreadCount) <= 0) return false;
+  if (c.needsHuman === true) return true;
+  return c.lastDirection !== "out";
+}
+
+/** The header's number: messages in chats that still wait (see waitsForReading). */
+export function unreadTotal(all: readonly Chat[]): number {
+  return all.filter((c) => listable(c) && c.archived !== true && waitsForReading(c)).reduce((n, c) => n + num(c.unreadCount), 0);
+}
+
 export function inChatChip(c: Chat, chip: ChatChip, myUid: string): boolean {
   switch (chip) {
     case "unread":
-      return num(c.unreadCount) > 0;
+      return waitsForReading(c);
     case "needs":
       return c.needsHuman === true;
     case "mine":

@@ -5,6 +5,7 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { recordAdReferral, respondToPatientMessage } from "@/lib/bot/respond";
 import { raiseComplaintIfAny } from "@/lib/alerts/complaint";
+import { raiseNewMessageAlert } from "@/lib/alerts/newMessage";
 import { conversationKey, markConversationOptedOut } from "@/lib/bot/conversation";
 import { attachTranscript, recordThreadMessage } from "@/lib/bot/thread";
 import { attachInboundBytes } from "@/lib/bot/media";
@@ -196,6 +197,7 @@ export async function POST(request: NextRequest) {
         return "";
       });
       if (msg.text) void raiseComplaintIfAny({ clinicId, phone: who.name || address, text: msg.text, chatId: conversationKey(address) });
+      if (lineId) void raiseNewMessageAlert({ clinicId, who: who.name || address, text: shown, media: msg.media, chatId: conversationKey(address) });
 
       // Kept, shown to staff, not answered: a shared post or a story mention is not a question.
       if (msg.unsupported) continue;

@@ -8,6 +8,7 @@
  * it and the first reply claims it, as the website does. Prototype: apps/staff/design/desk-prototype/Chats.dc.html.
  */
 import { holdsPermission } from "@/lib/permissions";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Image, KeyboardAvoidingView, Linking, Platform, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -38,6 +39,8 @@ import {
   replyBody,
   shownChats,
   tickOf,
+  unreadTotal,
+  waitsForReading,
   whenWord,
   type Chat,
   type ChatChip,
@@ -64,10 +67,17 @@ export function Chats() {
   const [q, setQ] = useState("");
   const [chip, setChip] = useState<ChatChip>("all");
   const [openId, setOpenId] = useState<string | null>(null);
+  // A tapped message alert lands here with ?chat=<id>: open that chat.
+  const params = useLocalSearchParams<{ chat?: string; tap?: string }>();
+  const askedId = typeof params.chat === "string" ? params.chat : "";
+  const tapId = typeof params.tap === "string" ? params.tap : "";
+  useEffect(() => {
+    if (askedId) setOpenId(askedId);
+  }, [askedId, tapId]);
 
   const rows = useMemo(() => shownChats(list.chats, chip, q, myUid), [list.chats, chip, q, myUid]);
   const needs = chipCountChats(list.chats, "needs", myUid);
-  const unread = list.chats.filter((c) => c.archived !== true && !c.id.startsWith("play_") && c.staffLine !== true).reduce((n, c) => n + (Number(c.unreadCount) || 0), 0);
+  const unread = unreadTotal(list.chats);
   const open = openId ? list.chats.find((c) => c.id === openId) ?? null : null;
   const head = !list.ready ? (a ? "بيحمّل…" : "Loading…") : a ? `${needs} محتاجينك · ${unread} مش مقروءة` : `${needs} need you · ${unread} unread`;
 
@@ -158,7 +168,8 @@ function ChatRow({ c, lang, now, onPress }: { c: Chat; lang: "en" | "ar"; now: n
   const a = lang === "ar";
   const name = chatName(c, lang);
   const av = avatarOf(name);
-  const unread = Number(c.unreadCount) || 0;
+  // A chat the bot already answered shows no green count: nothing waits there.
+  const unread = waitsForReading(c) ? Number(c.unreadCount) || 0 : 0;
   const tags = chatTags(c, now, lang);
   return (
     <Press accessibilityLabel={a ? `افتح شات ${name}` : `Open chat with ${name}`} onPress={onPress} style={[{ minHeight: 76, borderRadius: 20, backgroundColor: "#FFFFFF", padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }, shadow.card]}>

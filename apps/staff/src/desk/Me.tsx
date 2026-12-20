@@ -1,16 +1,21 @@
 /**
  * Me on the desk app — design/desk-prototype/Main.dc.html (isMe): who is signed in, then language,
  * clinic and sign out, the same sheets as the dentist app's Me; Settings: receipts on WhatsApp by
- * themselves (off until turned on). Clock in, phone alerts and arranging the pages come later.
+ * themselves (off until turned on); Phone alerts: every new WhatsApp message (off until turned on)
+ * and the website's alerts by kind (on until switched off, the same list the website's own page edits).
  */
-import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReceiptAuto } from "~/data/deskPrefs";
+import { askForToken, pushPermission } from "~/data/push";
+import { sendToken } from "~/data/pushMark";
 import { useSession } from "~/data/SessionProvider";
 import { mayUseDeskApp } from "~/logic/access";
 import { initialsOf } from "~/logic/card";
+import { deskAlertRows, toggleDeskGroup } from "~/logic/desk/alerts";
+import { type PushPermission } from "~/logic/push";
 import { roleLabel, t } from "~/logic/strings";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
@@ -20,12 +25,69 @@ import { Txt } from "~/ui/Txt";
 import { shadow } from "~/theme";
 
 export default function DeskMe() {
-  const { session, lang, access, role, setLanguage, chooseClinic, signOut } = useSession();
+  const { session, lang, access, role, setLanguage, chooseClinic, signOut, mutes, setMutes, newMessageAlert, setNewMessageAlert } = useSession();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<"lang" | "clinic" | "out" | null>(null);
   const [receiptAuto, setReceiptAuto] = useReceiptAuto();
+  // A switch moves the moment it is tapped; the saved list takes over once it is back.
+  const [tapped, setTapped] = useState<string[] | null>(null);
+  const [newTapped, setNewTapped] = useState<boolean | null>(null);
+  const [phone, setPhone] = useState<PushPermission>("granted");
+  useEffect(() => {
+    let live = true;
+    pushPermission().then((p) => live && setPhone(p));
+    return () => {
+      live = false;
+    };
+  }, []);
   if (session.phase !== "in") return null;
   const ar = lang === "ar";
+  const muted = tapped ?? mutes;
+  const newOn = newTapped ?? newMessageAlert;
+  const notSaved = () => say(ar ? "ما اتحفظش. جرّب تاني." : "Not saved. Try again.");
+  const flipGroup = async (groupId: string) => {
+    const next = toggleDeskGroup(muted, groupId);
+    setTapped(next);
+    const ok = await setMutes(next);
+    setTapped(null);
+    if (!ok) notSaved();
+  };
+  const flipNew = async () => {
+    const next = !newOn;
+    setNewTapped(next);
+    const ok = await setNewMessageAlert(next);
+    setNewTapped(null);
+    if (!ok) notSaved();
+    // Turning it on is the moment to make sure this phone can ring at all.
+    if (ok && next && phone !== "granted") await turnOn();
+  };
+  const turnOn = async () => {
+    // The phone's own question while it still allows one; after that only its settings can.
+    const token = await askForToken(true);
+    const now = await pushPermission();
+    setPhone(now);
+    if (token) void sendToken(session.uid, token);
+    else if (now !== "granted") Linking.openSettings().catch(() => {});
+  };
+  const toggle = (key: string, label: string, sub: string, on: boolean, onPress: () => void, first: boolean) => (
+    <Press
+      key={key}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingVertical: 8, borderTopWidth: first ? 0 : 1, borderTopColor: "#EEF2F6" }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Txt weight="600">{label}</Txt>
+        <Txt size={13} color="#64748B" lh={1.4}>
+          {sub}
+        </Txt>
+      </View>
+      <View style={{ width: 50, height: 30, borderRadius: 15, backgroundColor: on ? "#16A34A" : "#CBD5E1", padding: 3, alignItems: on ? "flex-end" : "flex-start" }}>
+        <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFFFFF" }} />
+      </View>
+    </Press>
+  );
   const clinics = (access ?? []).filter((a) => mayUseDeskApp(a.role)).sort((a, b) => a.clinicName.localeCompare(b.clinicName));
   const canSwitch = session.canSwitch && clinics.length > 1;
 
@@ -119,6 +181,35 @@ export default function DeskMe() {
             </View>
           </Press>
         </View>
+        <Txt size={13} weight="600" color="#64748B">
+          {ar ? "تنبيهات الموبايل" : "Phone alerts"}
+        </Txt>
+        {phone !== "granted" ? (
+          <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: "#FEF3C7", gap: 10 }}>
+            <Txt size={15} lh={1.45} color="#92400E">
+              {ar ? "الموبايل مش بيسمح للتطبيق ده يبعت تنبيهات." : "This phone does not let the app send alerts."}
+            </Txt>
+            <Press onPress={turnOn} style={{ height: 44, borderRadius: 12, backgroundColor: "#111318", alignItems: "center", justifyContent: "center" }}>
+              <Txt size={15} weight="600" color="#FFFFFF">
+                {ar ? "شغّل التنبيهات" : "Turn alerts on"}
+              </Txt>
+            </Press>
+          </View>
+        ) : null}
+        <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16 }, shadow.hairline]}>
+          {toggle(
+            "new",
+            ar ? "كل رسالة واتساب جديدة" : "Every new WhatsApp message",
+            ar ? "حتى لو البوت رد. مقفول من الأول." : "Even when the bot answers. Off to start with.",
+            newOn,
+            flipNew,
+            true
+          )}
+          {deskAlertRows(muted, lang).map((r) => toggle(r.id, r.label, r.sub, r.on, () => flipGroup(r.id), false))}
+        </View>
+        <Txt size={13} color="#64748B" lh={1.4}>
+          {ar ? "اللي تقفله هنا بيتقفل ليك إنت بس، وعلى الموقع كمان." : "What you switch off here is off for you only, on the website too."}
+        </Txt>
       </ScrollView>
 
       <Sheet open={sheet === "lang"} title={ar ? "اللغة" : "Language"} sub={ar ? "التطبيق كله يتغيّر، والعربية تُقرأ من اليمين لليسار." : "The whole app changes, Arabic reads right to left."} onClose={() => setSheet(null)}>
