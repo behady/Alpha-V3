@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Marketing → Ads (media buying, part 1: measure). Every ad on cost per real booking, judged, with
- * its labels; what kind of ad works for this clinic; the ads settings. Read-only towards Meta:
- * nothing on this tab changes a campaign.
+ * Marketing → Ads (media buying). Every ad on cost per real booking, judged, with its labels; what
+ * kind of ad works for this clinic; the ads settings. In Advisor mode, today's suggestions too: a
+ * change on Meta happens only when a person presses approve (or Undo / Stop all).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Link2 } from "lucide-react";
@@ -13,10 +13,11 @@ import type { ClinicScores, Judgement } from "@/lib/ads/scoring";
 import type { AdsSettings } from "@/lib/ads/settings";
 import AdRow from "./AdRow";
 import AdsSettingsCard from "./AdsSettingsCard";
+import AdvisorPanel, { type AdvisorData } from "./AdvisorPanel";
 import { adsApi } from "./api";
 import { bestAndWorst, moneyEGP } from "./adsText";
 
-type Data = { connected: boolean; scores: ClinicScores | null; settings: AdsSettings; labels: Record<string, AdLabels> };
+type Data = { connected: boolean; scores: ClinicScores | null; settings: AdsSettings; labels: Record<string, AdLabels> } & AdvisorData;
 
 const GROUPS: Array<[Judgement, string, string]> = [
   ["winner", "الكسبانين", "Winners"],
@@ -84,6 +85,9 @@ export default function AdsTab({ clinicId, isAr }: { clinicId: string; isAr: boo
         open={noTarget}
         onSaved={(settings) => setData({ ...data, settings })}
       />
+      {(data.settings.mode === "advisor" || data.suggestions || data.actions.length > 0) && (
+        <AdvisorPanel clinicId={clinicId} isAr={isAr} data={data} reload={() => void fetchAds()} />
+      )}
 
       {!s ? (
         <div className="rounded-2xl border border-line bg-surface p-5 text-[13px] font-bold text-ink-muted">

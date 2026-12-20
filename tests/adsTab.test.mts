@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { bestAndWorst, judgementText, moneyEGP } from "../src/components/marketing/ads/adsText";
+import { actionText, bestAndWorst, judgementText, moneyEGP, moveText } from "../src/components/marketing/ads/adsText";
 import type { LabelScore } from "../src/lib/ads/scoring";
 
 let checks = 0;
@@ -31,7 +31,19 @@ const all = readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join
 ok(!/metaSpendServer|graph\.facebook\.com|firebase-admin/.test(all), "the tab never talks to Meta or the Admin SDK");
 const paths = [...all.matchAll(/["'`](\/api\/[^"'`?$]+)/g)].map((m) => m[1]);
 ok(paths.length > 0 && paths.every((p) => p.startsWith("/api/marketing/ads")), `only the ads API (${paths.join(", ")})`);
-ok(/قريباً/.test(all), "the mode switch says coming soon");
+ok(/قريباً/.test(all), "autopilot still says coming soon");
+
+// Part 2: the Advisor's words.
+eq(moveText({ id: "m1", kind: "raise", objectName: "Broad", from: 300, to: 345, reason: "", evidence: "" }, true), "زوّد ميزانية «Broad» من 300 ج لـ 345 ج في اليوم", "raise in Arabic");
+eq(moveText({ id: "m1", kind: "lower", objectName: "Broad", from: 300, to: 250, reason: "", evidence: "" }, false), "Lower «Broad» from EGP 300 to EGP 250 a day", "lower in English");
+eq(moveText({ id: "m1", kind: "pause", objectName: "Old offer", reason: "", evidence: "" }, true), "وقّف «Old offer»", "pause");
+eq(moveText({ id: "m1", kind: "resume", objectName: "Old offer", reason: "", evidence: "" }, false), "Turn «Old offer» back on", "resume");
+eq(moveText({ id: "m1", kind: "propose_idea", idea: "فيديو مريضة", reason: "", evidence: "" }, true), "فكرة إعلان جديدة: فيديو مريضة", "idea");
+eq(actionText({ kind: "raise", objectName: "Broad", before: { budget: 300 }, after: { budget: 345 } }, true), "«Broad»: الميزانية من 300 ج لـ 345 ج", "a budget action");
+eq(actionText({ kind: "stop_all", objectName: "Implants", before: { status: "ACTIVE" }, after: { status: "PAUSED" } }, false), "«Implants»: stopped", "a pause action");
+eq(actionText({ kind: "undo", objectName: "Implants", before: { status: "PAUSED" }, after: { status: "ACTIVE" } }, true), "«Implants»: اشتغلت تاني (رجوع)", "an undo");
+ok(/confirm: "STOP"/.test(all), "Stop all sends the explicit confirm");
+ok(/متأكد/.test(all), "Stop all asks first");
 const page = readFileSync(join(process.cwd(), "src/app/(dashboard)/marketing/page.tsx"), "utf8");
 ok(/holdsPermission\(role, user\?\.permissions, "marketing\.ads"\)/.test(page), "the page checks marketing.ads");
 ok(/tab === "ads" && clinicId && canSeeAds/.test(page), "the Ads tab shows only with the permission");
