@@ -1,5 +1,6 @@
 "use client";
 
+import { chatWaitsForReading, waitingUnreadCount } from "@/lib/chatUnread";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -398,7 +399,7 @@ export default function ChatsPanel({
         filter === "needs"
           ? c.needsHuman === true
           : filter === "unread"
-            ? (c.unreadCount || 0) > 0
+            ? chatWaitsForReading(c)
             : filter === "mine"
               ? !!myUid && c.assignedTo === myUid
               : true
@@ -422,7 +423,7 @@ export default function ChatsPanel({
     (draft && draft.id === selectedId ? draft : null);
   const needsCount = chats.filter((c) => c.needsHuman === true).length;
   const mineCount = user?.uid ? chats.filter((c) => c.assignedTo === user.uid).length : 0;
-  const unreadCount = chats.reduce((n, c) => n + (c.unreadCount || 0), 0);
+  const unreadCount = chats.reduce((n, c) => n + waitingUnreadCount(c), 0);
 
   const open = (id: string) => {
     setSelectedId(id);
@@ -558,7 +559,8 @@ export default function ChatsPanel({
           ) : (
             visible.map((c) => {
               const active = c.id === selectedId;
-              const unread = (c.unreadCount || 0) > 0;
+              // A chat the bot already answered shows no count: nothing waits there.
+              const unread = chatWaitsForReading(c);
               const urgent = c.needsHuman && c.severity === "urgent";
               const botOff = !c.isPlayground && botPauseActive(c, listNow);
               const title = c.isPlayground ? (isAr ? "جرّب البوت" : "Test the bot") : c.patientName || chatAddressLabel(c, isAr);

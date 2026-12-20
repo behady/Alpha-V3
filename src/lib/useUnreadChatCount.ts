@@ -5,9 +5,11 @@ import { onSnapshot } from "firebase/firestore";
 import { getClinicCollection } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
+import { waitingUnreadCount } from "@/lib/chatUnread";
 
 /**
- * How many patient WhatsApp messages nobody has opened yet, across every chat.
+ * How many patient WhatsApp messages nobody has opened yet, across every chat — not counting
+ * chats the bot already answered (see chatWaitsForReading).
  *
  * Drives the count on the rail's WhatsApp icon, so it is mounted for the whole session. It reads
  * the same collection the Chats page does, and Firestore shares one listener between identical
@@ -32,7 +34,7 @@ export function useUnreadChatCount(): number {
       // play_<uid> rows are staff rehearsing the bot, not patients; they never count.
       (snap) =>
         setCount(
-          snap.docs.filter((d) => !d.id.startsWith("play_")).reduce((n, d) => n + (Number(d.data().unreadCount) || 0), 0)
+          snap.docs.filter((d) => !d.id.startsWith("play_")).reduce((n, d) => n + waitingUnreadCount(d.data()), 0)
         ),
       () => setCount(0)
     );
