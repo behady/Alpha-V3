@@ -604,7 +604,6 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     rolesMax: ["Owner", "Admin"],
     bell: true,
     push: true,
-    whatsapp: true,
     waReady: true,
   },
 

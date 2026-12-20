@@ -538,7 +538,6 @@ exports.NOTIFY_EVENTS = [
         rolesMax: ["Owner", "Admin"],
         bell: true,
         push: true,
-        whatsapp: true,
         waReady: true,
     },
     // --- Daily briefs --------------------------------------------------------------------------
