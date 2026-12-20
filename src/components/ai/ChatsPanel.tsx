@@ -239,8 +239,10 @@ function chatRowsFrom(docs: { id: string; data(): unknown }[], mine: string): Ch
   const rows: ChatRow[] = [];
   for (const d of docs) {
     const data = d.data() as DocumentData | undefined;
-    if (!data || (d.id.startsWith("play_") && d.id !== mine) || data.staffLine === true) continue;
-    rows.push({ id: d.id, ...data, ...(d.id === mine ? { isPlayground: true } : {}) } as ChatRow);
+    const yours = !d.id.startsWith("play_") || d.id === mine;
+    if (data && yours && data.staffLine !== true) {
+      rows.push({ id: d.id, ...data, ...(d.id === mine ? { isPlayground: true } : {}) } as ChatRow);
+    }
   }
   return rows;
 }
@@ -450,10 +452,7 @@ export default function ChatsPanel({
   // while they are in use.
   const wantAll = search.trim() !== "" || filter === "archived";
   useEffect(() => {
-    if (!wantAll || !user || !clinicId) {
-      setEverything(null);
-      return;
-    }
+    if (!wantAll || !user || !clinicId) return;
     const mine = playgroundIdFor(user.uid);
     const unsub = onSnapshot(
       getClinicCollection("whatsapp_conversations"),
@@ -466,14 +465,17 @@ export default function ChatsPanel({
     return () => unsub();
   }, [wantAll, user, clinicId]);
 
+  // Kept only while search or Archived is on: once they close, the read stops and goes stale.
+  const allRows = wantAll ? everything : null;
+
   // One row per chat; the live sets win over the search read, which is listed first.
   const chats = useMemo(() => {
     const byId = new Map<string, ChatRow>();
-    for (const list of [everything || [], recent, needsRows, unreadRows, mineRows, pinnedRows]) {
+    for (const list of [allRows || [], recent, needsRows, unreadRows, mineRows, pinnedRows]) {
       for (const c of list) byId.set(c.id, c);
     }
     return [...byId.values()];
-  }, [everything, recent, needsRows, unreadRows, mineRows, pinnedRows]);
+  }, [allRows, recent, needsRows, unreadRows, mineRows, pinnedRows]);
 
   const canLoadMore = filter === "all" && !search.trim() && !recentEnd && !loading && !moreLoading;
   const loadMore = () => {
@@ -645,7 +647,7 @@ export default function ChatsPanel({
             if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) loadMore();
           }}
         >
-          {loading || (wantAll && !everything && visible.length === 0) ? (
+          {loading || (wantAll && !allRows && visible.length === 0) ? (
             <div className="p-6 flex justify-center text-ink-muted dark:text-slate-400">
               <Loader2 size={18} className="animate-spin" />
             </div>
