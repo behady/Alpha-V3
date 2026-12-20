@@ -159,7 +159,8 @@ test("functions: hasMessaging tells chat deliveries from lead deliveries", () =>
   assert.equal(hasMessaging({ entry: [{ changes: [{ field: "leadgen" }] }] }), false);
   assert.equal(hasMessaging({}), false);
 });
-
+
+
 test("Messenger ad referrals: read from the message, the postback and a bare referral event", () => {
   const ref = { source: "ADS", type: "OPEN_THREAD", ad_id: "6001", ads_context_data: { ad_title: "Implant offer", photo_url: "https://x/p.jpg", post_id: "77" } };
   assert.deepEqual(parseMessengerReferral(ref), { sourceId: "6001", sourceType: "ad", headline: "Implant offer", thumbnailUrl: "https://x/p.jpg", mediaType: "image" });
