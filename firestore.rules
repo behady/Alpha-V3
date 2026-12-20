@@ -1060,6 +1060,15 @@ service cloud.firestore {
     match /ad_scores/{docId} {
       allow read, write: if false;
     }
+    match /ad_suggestions/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_actions/{docId} {
+      allow read, write: if false;
+    }
+    match /ads_playbook/{clinicId} {
+      allow read, write: if false;
+    }
 
     // The lead replay queue: one doc per lead Meta has announced, holding delivery state
     // until it lands. Written only by the webhook and its retry sweep, both Admin SDK.

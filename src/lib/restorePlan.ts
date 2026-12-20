@@ -31,6 +31,10 @@ export const ROOT_COLLECTIONS = [
   "ad_labels",
   "ad_reach",
   "ad_scores",
+  // Advisor: suggestions, the record of changes made on Meta, the learned playbook — restoring old ones would offer stale moves.
+  "ad_suggestions",
+  "ad_actions",
+  "ads_playbook",
   "sms_pairing_codes",
   // Platform-wide, not this clinic's: how long a free trial lasts and whether trials expire.
   // Restoring it while recovering ONE clinic would reach across every tenant on the platform
