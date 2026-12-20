@@ -26,6 +26,11 @@ export const ROOT_COLLECTIONS = [
   "meta_integrations",
   "meta_pages",
   "meta_lead_events",
+  // Media buying: per-clinic ads settings, labels, nightly reach and scores (rebuilt every night).
+  "ads_settings",
+  "ad_labels",
+  "ad_reach",
+  "ad_scores",
   "sms_pairing_codes",
   // Platform-wide, not this clinic's: how long a free trial lasts and whether trials expire.
   // Restoring it while recovering ONE clinic would reach across every tenant on the platform
