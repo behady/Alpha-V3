@@ -4,6 +4,8 @@ import { Clock, Loader2, RotateCcw, Save } from "lucide-react";
 import { useSettingsText } from "@/lib/useSettingsText";
 import { useLanguage } from "@/context/LanguageContext";
 import { countedNoun } from "@/lib/arabicCount";
+import DayHoursEditor from "@/components/settings/DayHoursEditor";
+import { daysFromSingleRange, daysProblem, daysTextFrom, withDays, type DaysText } from "@/lib/dayHours";
 
 /** Stored against these English names; only the label on screen is translated. */
 const DAYS_OF_WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -33,7 +35,7 @@ export default function ScheduleSettings({
   discard,
   saving,
 }: {
-  schedule: { start: string; end: string; slotDuration: string; offDays: string[] };
+  schedule: { start: string; end: string; slotDuration: string; offDays: string[]; days?: unknown };
   setSchedule: (next: unknown) => void;
   handleSaveClinic: (e?: { preventDefault?: () => void }) => void | Promise<void>;
   isDirty?: boolean;
@@ -53,6 +55,13 @@ export default function ScheduleSettings({
       };
     });
   };
+
+  // Per-day hours / two shifts (lib/dayHours). null = one range every day, the boxes below.
+  const days = daysTextFrom(schedule.days);
+  const daysBad = days ? daysProblem(days) !== null : false;
+  const toggleDays = (on: boolean) =>
+    setSchedule(on ? withDays({ ...schedule, days: null }, days ?? daysFromSingleRange(schedule)) : { days: null });
+  const changeDays = (next: DaysText) => setSchedule(withDays({ ...schedule, days: null }, next));
 
   const dayLabel = (day: string) => txt[DAY_KEYS[day] as keyof typeof txt] ?? day;
   const clock = (hhmm: string) => {
@@ -85,14 +94,17 @@ export default function ScheduleSettings({
       ? txt.openEveryDay
       : `${txt.closedOnPrefix} ${closedDays.map(dayLabel).join(isAr ? " و" : ", ")}`;
 
-  const headline =
-    openMinutes === null
+  const headline = days
+    ? isAr
+      ? `مواعيد مختلفة لكل يوم، ${closedPhrase}.`
+      : `Hours differ by day, ${closedPhrase}.`
+    : openMinutes === null
       ? txt.notSetYet
       : isAr
         ? `مفتوحة من ${clock(schedule.start)} لـ ${clock(schedule.end)}، ${closedPhrase}.`
         : `Open ${clock(schedule.start)} to ${clock(schedule.end)}, ${closedPhrase}.`;
 
-  const facts = [
+  const facts = days ? "" : [
     openHours !== null
       ? countedNoun(openHours, isAr, { one: txt.hourOne, two: txt.hourTwo, few: txt.hourFew, many: txt.hourMany })
       : null,
@@ -123,7 +135,11 @@ export default function ScheduleSettings({
         <h3 className="mb-3 font-display text-[11px] font-black uppercase tracking-[0.18em] text-ink-muted">
           {txt.hoursGroup}
         </h3>
+        <div className="mb-4">
+          <DayHoursEditor ar={isAr} days={days} onToggle={toggleDays} onChange={changeDays} />
+        </div>
         <div className="grid grid-cols-1 gap-5 rounded-2xl border border-line bg-surface p-5 sm:grid-cols-3 sm:p-6">
+          {!days && (<>
           <label className="block space-y-2">
             <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {txt.openTime}
@@ -147,6 +163,7 @@ export default function ScheduleSettings({
               className={FIELD}
             />
           </label>
+          </>)}
           <label className="block space-y-2">
             <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {txt.slotDuration}
@@ -168,6 +185,8 @@ export default function ScheduleSettings({
 
       {/* A week is seven things, so it is one row of seven — the shape of the working week is the
           point, and it was wrapping six-and-one with the seventh alone on its own line. */}
+      {/* With per-day hours, a closed day is set on its own row above. */}
+      {!days && (
       <section>
         <h3 className="mb-1 font-display text-[11px] font-black uppercase tracking-[0.18em] text-ink-muted">
           {txt.closedGroup}
@@ -203,6 +222,7 @@ export default function ScheduleSettings({
           })}
         </div>
       </section>
+      )}
 
       {isDirty ? (
         <div className="sticky bottom-4 z-20 flex flex-wrap items-center max-lg:bottom-24 justify-between gap-3 rounded-2xl border border-white/10 bg-ink-slab px-4 py-3 shadow-2xl">
@@ -225,7 +245,7 @@ export default function ScheduleSettings({
                 e.preventDefault();
                 void handleSaveClinic(e);
               }}
-              disabled={saving}
+              disabled={saving || daysBad}
               className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-bold text-ink-on-accent transition hover:bg-accent-strong disabled:opacity-50"
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}

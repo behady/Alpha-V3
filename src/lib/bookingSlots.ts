@@ -8,14 +8,17 @@
  */
 import { findDoctorConflicts, findRoomConflicts, type ConflictCandidate } from "@/lib/appointmentConflicts";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
-import { clinicDayBoundsMinutes, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
+import { clinicDayBoundsMinutes, openRangesOn, weekDayOf, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 
-/** Every bookable start time of a clinic day, in the stored "hh:mm AM" form. */
-export function buildDaySlots(sched: ClinicScheduleConfig): string[] {
+/**
+ * Every bookable start time of a clinic day, in the stored "hh:mm AM" form. With per-day hours
+ * (schedule.days) and a date, only that day's shifts: no times in the midday break.
+ */
+export function buildDaySlots(sched: ClinicScheduleConfig, dateKey?: string): string[] {
   const step = sched.slotDuration > 0 ? sched.slotDuration : 30;
-  const { start, end } = clinicDayBoundsMinutes(sched);
+  const ranges = sched.days && dateKey ? openRangesOn(sched, weekDayOf(dateKey)) : [clinicDayBoundsMinutes(sched)];
   const out: string[] = [];
-  for (let m = start; m < end; m += step) out.push(minutesToTimeKey(m));
+  for (const { start, end } of ranges) for (let m = start; m < end; m += step) out.push(minutesToTimeKey(m));
   return out;
 }
 

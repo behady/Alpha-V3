@@ -174,12 +174,17 @@ export function scheduleDocFrom(input: {
   end: string;
   slotDuration: string;
   offDays: string[];
+  /** Per-day hours / two shifts (lib/dayHours); null when every day keeps the same hours. */
+  days?: Record<string, Array<{ start: string; end: string }>> | null;
 }): Record<string, unknown> {
   return {
     start: input.start,
     end: input.end,
     slotDuration: input.slotDuration,
     offDays: input.offDays.filter((d) => (WEEK_DAYS as readonly string[]).includes(d)),
+    // null, never undefined: Firestore refuses a write carrying undefined, and null is what
+    // switches per-day hours off for a clinic that had them on.
+    days: input.days ?? null,
     configuredAt: new Date().toISOString(),
   };
 }

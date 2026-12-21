@@ -22,7 +22,7 @@ import { writeHistory } from "@/lib/server/history";
 /** Bookings the WhatsApp assistant writes, in the clinic's history under the assistant's name. */
 const BOT_ACTOR = { uid: "system:bot", name: "bot", role: "system" } as const;
 import { parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
-import { clinicDayBoundsMinutes, parseClinicSchedule, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
+import { openRangesOn, parseClinicSchedule, weekDayOf, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { apptBlocksDoctor } from "@/lib/appointmentConflicts";
 import { minutesToTimeKey, normalizeDateKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
@@ -33,7 +33,6 @@ import { systemNoteFields } from "@/lib/noteLines";
 /** Statuses that do NOT hold a slot. A cancelled 3pm must not block 3pm forever. */
 const RELEASED_STATUSES = new Set(["Cancelled", "No Show"]);
 
-const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 export type PublicClinicProfile = {
   clinicName: string;
@@ -210,9 +209,8 @@ export function clinicNow(): { dateKey: string; minutes: number } {
 
 /** Is this YYYY-MM-DD one of the clinic's days off? */
 export function isClinicClosedOn(dateKey: string, schedule: ClinicScheduleConfig): boolean {
-  const parsed = new Date(`${dateKey}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) return true;
-  return schedule.offDays.includes(DAY_NAMES[parsed.getDay()]);
+  // No open range that day: a day off, or a day the per-day hours leave empty.
+  return openRangesOn(schedule, weekDayOf(dateKey)).length === 0;
 }
 
 /**
@@ -283,7 +281,9 @@ export async function computeAvailableSlots(args: {
     busy.push({ start, end: start + dur });
   }
 
-  const { start: dayStart, end: dayEnd } = clinicDayBoundsMinutes(schedule);
+  // Each shift of the day on its own (one for most clinics; two with a midday break), stepped
+  // from its own start so a 5 pm shift offers 5:00, not 5:15.
+  const ranges = openRangesOn(schedule, weekDayOf(dateKey));
   const step = schedule.slotDuration;
   const need = profile.defaultDurationMinutes;
 
@@ -292,10 +292,12 @@ export async function computeAvailableSlots(args: {
   const { dateKey: todayKey, minutes: minutesNow } = clinicNow();
 
   const free: string[] = [];
-  for (let m = dayStart; m + need <= dayEnd; m += step) {
-    if (dateKey === todayKey && m <= minutesNow) continue;
-    const overlaps = busy.some((b) => m < b.end && m + need > b.start);
-    if (!overlaps) free.push(minutesToTimeKey(m));
+  for (const { start: dayStart, end: dayEnd } of ranges) {
+    for (let m = dayStart; m + need <= dayEnd; m += step) {
+      if (dateKey === todayKey && m <= minutesNow) continue;
+      const overlaps = busy.some((b) => m < b.end && m + need > b.start);
+      if (!overlaps) free.push(minutesToTimeKey(m));
+    }
   }
   return free;
 }

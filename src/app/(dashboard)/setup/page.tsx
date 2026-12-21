@@ -8,6 +8,8 @@ import dynamic from "next/dynamic";
 import { Bot, Check, ChevronRight, Clock, Copy, ExternalLink, Globe, Loader2, ListChecks, Lock, MessageCircle, Phone, Plus, ShieldPlus, Sparkles, Trash2, Users } from "lucide-react";
 import { useClinic } from "@/context/ClinicContext";
 import BookingLinkName from "@/components/settings/BookingLinkName";
+import DayHoursEditor from "@/components/settings/DayHoursEditor";
+import { daysFromSingleRange, daysProblem, daysTextFrom, withDays, type ScheduleText } from "@/lib/dayHours";
 import { bookingLinkPath } from "@/lib/bookingLink";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
@@ -92,7 +94,9 @@ function SetupWizard() {
   const [saving, setSaving] = useState(false);
 
   // Hours
-  const [schedule, setSchedule] = useState({ ...DEFAULT_SCHEDULE, offDays: [...DEFAULT_SCHEDULE.offDays] });
+  const [schedule, setSchedule] = useState<ScheduleText>({ ...DEFAULT_SCHEDULE, offDays: [...DEFAULT_SCHEDULE.offDays], days: null });
+  const scheduleDays = schedule.days ?? null;
+  const scheduleDaysBad = scheduleDays ? daysProblem(scheduleDays) !== null : false;
   const [hoursDone, setHoursDone] = useState(false);
   /**
    * The hours as stored, to tell "already set" from "already set and just edited". Before the
@@ -276,6 +280,7 @@ function SetupWizard() {
             end: typeof stored.end === "string" ? stored.end : DEFAULT_SCHEDULE.end,
             slotDuration: String(stored.slotDuration ?? DEFAULT_SCHEDULE.slotDuration),
             offDays: Array.isArray(stored.offDays) ? stored.offDays.map(String) : [],
+            days: daysTextFrom(stored.days),
           };
           setSchedule(loaded);
           setStoredSchedule(JSON.stringify(loaded));
@@ -531,7 +536,14 @@ function SetupWizard() {
           <div className="space-y-6">
             <StepHeading icon={<Clock size={20} />} title={t.steps.hours} why={t.hoursWhy} />
             {hoursDone && <Notice text={t.hoursAlready} />}
+            <DayHoursEditor
+              ar={lang === "ar"}
+              days={scheduleDays}
+              onToggle={(on) => setSchedule((s) => (on ? withDays({ ...s, days: null }, daysFromSingleRange(s)) : { ...s, days: null }))}
+              onChange={(next) => setSchedule((s) => withDays({ ...s, days: null }, next))}
+            />
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {!scheduleDays && (<>
               <label className="block">
                 <span className="block text-[11px] font-black text-ink-muted uppercase tracking-widest mb-2">{t.open}</span>
                 <input type="time" value={schedule.start} onChange={(e) => setSchedule((s) => ({ ...s, start: e.target.value }))} className={inputCls} />
@@ -540,6 +552,7 @@ function SetupWizard() {
                 <span className="block text-[11px] font-black text-ink-muted uppercase tracking-widest mb-2">{t.close}</span>
                 <input type="time" value={schedule.end} onChange={(e) => setSchedule((s) => ({ ...s, end: e.target.value }))} className={inputCls} />
               </label>
+              </>)}
               <label className="block">
                 <span className="block text-[11px] font-black text-ink-muted uppercase tracking-widest mb-2">{t.slot}</span>
                 <select value={schedule.slotDuration} onChange={(e) => setSchedule((s) => ({ ...s, slotDuration: e.target.value }))} className={inputCls}>
@@ -549,6 +562,7 @@ function SetupWizard() {
                 </select>
               </label>
             </div>
+            {!scheduleDays && (
             <div>
               <span className="block text-[11px] font-black text-ink-muted uppercase tracking-widest mb-2">{t.closedDays}</span>
               <div className="flex flex-wrap gap-2">
@@ -570,9 +584,10 @@ function SetupWizard() {
                 })}
               </div>
             </div>
+            )}
             <Footer
               primary={hoursUnchanged ? t.next : t.saveNext}
-              onPrimary={hoursUnchanged && !saving ? goNext : saveHours}
+              onPrimary={hoursUnchanged && !saving ? goNext : scheduleDaysBad ? () => undefined : saveHours}
               onSkip={goNext}
               skipLabel={t.skip}
               saving={saving}

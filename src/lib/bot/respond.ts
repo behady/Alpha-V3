@@ -12,7 +12,8 @@ import {
 import type { ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { normalizeDateKey } from "@/lib/appointmentTime";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
-import { clinicDayBoundsMinutes } from "@/lib/clinicSchedule";
+import { clinicDayBoundsMinutes, openRangesOn, weekDayOf } from "@/lib/clinicSchedule";
+import { arabicHoursText } from "@/lib/hoursText";
 import { honourAskedHour, pickOfferedTimes, readTimePreference, type TimePreference } from "./slotPreference";
 import { dayOfferText, deniedDay } from "./dayDenial";
 import { waitForQuiet } from "./settle";
@@ -238,8 +239,6 @@ async function loadBotSettings(clinicId: string, opts: { draft?: boolean } = {})
   };
 }
 
-const ARABIC_DAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-const DAY_KEYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 /**
  * Opening hours as a patient would read them.
@@ -249,13 +248,8 @@ const DAY_KEYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
  * inventing hours, which is worse than admitting a person will answer.
  */
 function formatHours(schedule: ClinicScheduleConfig): string {
-  if (!schedule.isConfigured) return "";
-  const lines = [
-    `من ${arabicClock(schedule.startHour, schedule.startMinute)} إلى ${arabicClock(schedule.endHour, schedule.endMinute)}`,
-  ];
-  const off = schedule.offDays.map((d) => ARABIC_DAYS[DAY_KEYS.indexOf(d)]).filter(Boolean);
-  if (off.length) lines.push(`الإجازة: ${off.join(" و")}`);
-  return lines.join("\n");
+  // One range for every day reads as it always has; per-day hours and two shifts list each day.
+  return arabicHoursText(schedule);
 }
 
 
@@ -274,7 +268,7 @@ function upcomingOpenDays(schedule: ClinicScheduleConfig, count = 6, horizonDays
   const d = new Date(`${clinicNow().dateKey}T12:00:00`);
   for (let i = 0; i < horizonDays && out.length < count; i++) {
     const key = normalizeDateKey(d.toISOString().split("T")[0]);
-    if (!schedule.offDays.includes(DAY_KEYS[new Date(`${key}T12:00:00`).getDay()])) out.push(key);
+    if (openRangesOn(schedule, weekDayOf(key)).length > 0) out.push(key);
     d.setDate(d.getDate() + 1);
   }
   return out;
@@ -423,13 +417,17 @@ async function findNextAppointment(
  * The assistant had the opening hours and no clock, so asked "are you open now" it recited
  * "3pm to 11pm" in a confident voice — at 1pm, and on the Friday it is closed.
  */
-function openRightNow(schedule: ClinicScheduleConfig): { open: boolean; opensLaterToday: boolean } {
+function openRightNow(schedule: ClinicScheduleConfig): { open: boolean; opensLaterToday: boolean; opensAt: string } {
   const now = clinicNow();
-  const closedToday = schedule.offDays.includes(DAY_KEYS[new Date(`${now.dateKey}T12:00:00`).getDay()]);
-  if (closedToday) return { open: false, opensLaterToday: false };
-  const start = schedule.startHour * 60 + schedule.startMinute;
-  const end = schedule.endHour * 60 + schedule.endMinute;
-  return { open: now.minutes >= start && now.minutes < end, opensLaterToday: now.minutes < start };
+  // Today's shifts: one for most clinics, two with a midday break, none on a day off.
+  const ranges = openRangesOn(schedule, weekDayOf(now.dateKey));
+  const open = ranges.some((r) => now.minutes >= r.start && now.minutes < r.end);
+  const next = ranges.find((r) => r.start > now.minutes);
+  return {
+    open,
+    opensLaterToday: !open && Boolean(next),
+    opensAt: next ? arabicClock(Math.floor(next.start / 60) % 24, next.start % 60) : "",
+  };
 }
 
 /**
@@ -440,13 +438,14 @@ function openRightNow(schedule: ClinicScheduleConfig): { open: boolean; opensLat
  */
 function nextOpening(schedule: ClinicScheduleConfig): { dateKey: string; clock: string } | null {
   const now = clinicNow();
-  const start = schedule.startHour * 60 + schedule.startMinute;
   const d = new Date(`${now.dateKey}T12:00:00`);
   for (let i = 0; i < 8; i++) {
     const key = d.toISOString().slice(0, 10);
-    const off = schedule.offDays.includes(DAY_KEYS[new Date(`${key}T12:00:00`).getDay()]);
-    if (!off && (i > 0 || now.minutes < start)) {
-      return { dateKey: key, clock: arabicClock(schedule.startHour, schedule.startMinute) };
+    // The first shift that has not started yet: later today (a second shift counts), or the
+    // first shift of the next open day.
+    const next = openRangesOn(schedule, weekDayOf(key)).find((r) => i > 0 || now.minutes < r.start);
+    if (next) {
+      return { dateKey: key, clock: arabicClock(Math.floor(next.start / 60) % 24, next.start % 60) };
     }
     d.setDate(d.getDate() + 1);
   }
@@ -1565,7 +1564,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       replyText = state.open
         ? `أيوه احنا فاتحين دلوقتي ✅${hours}`
         : state.opensLaterToday
-          ? `لسه مافتحناش، بنفتح النهارده الساعة ${arabicClock(profile.schedule.startHour, profile.schedule.startMinute)} 🕐${hours}`
+          ? `لسه مافتحناش، بنفتح النهارده الساعة ${state.opensAt} 🕐${hours}`
           : `احنا مقفولين دلوقتي 🙏${hours}`;
       structure = { body: replyText, buttons: menuButtons(Boolean(ctx.canOfferBooking)) };
       reason = "open_now";

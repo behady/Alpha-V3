@@ -364,6 +364,8 @@ export default function BookingModal({
     slotDuration: settingsConfig?.slotDuration ?? 30,
     offDays: settingsConfig?.offDays ?? [],
     isConfigured: settingsConfig?.isConfigured ?? false,
+    // Per-day hours / two shifts, so the time grid skips a midday break.
+    ...(settingsConfig?.days ? { days: settingsConfig.days } : {}),
   };
 
   const getLocalDate = () => {
