@@ -1283,7 +1283,8 @@ export default function FinancePage() {
             </button>
             {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic.
                 The owner gets a tab per branch; everyone else keeps the fixed pill of the branch they work in. */}
-            {canChooseAll ? (
+            {/* An insurance company's tab is always every branch (owner, 2026-12-21), so no branch choice is offered there. */}
+            {activeInsurer ? null : canChooseAll ? (
               <BranchTabs branches={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} />
             ) : (
               <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
@@ -1640,7 +1641,9 @@ export default function FinancePage() {
               payerId={activeInsurer.id}
               payerName={payerDisplayName(activeInsurer)}
               rows={insurerTabRows}
-              scopeBranchId={scopeBranchId}
+              // Every branch, always: a company's account and month sheet are one for the whole
+              // clinic. Following the branch on screen hid a second branch's patients (2026-12-21).
+              scopeBranchId=""
               isLoading={isLoading}
               collect={collectForInsurer}
               collectClaim={collectClaimForInsurer}
