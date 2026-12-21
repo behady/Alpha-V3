@@ -11,5 +11,7 @@ android {
   defaultConfig {
     versionCode 1
     versionName '1.0.0'
+    // Keeps what WorkManager needs through the release shrinker (see the file).
+    consumerProguardFiles 'proguard-rules.pro'
   }
 }
