@@ -80,6 +80,26 @@ export default function DeleteAccountPage() {
               <Mail /> and we will handle it with the clinic.
             </p>
 
+            <h3 id="facebook" className="text-base font-black text-ink mt-6 mb-2">
+              If you messaged a clinic on Facebook or Instagram
+            </h3>
+            <p>
+              When you message a clinic&apos;s Facebook Page or Instagram account, the clinic keeps
+              your messages, your name as Meta shows it, and the ID Meta gives that conversation, so
+              it can answer you and book your visit. To have them deleted:
+            </p>
+            <ol className="list-decimal ps-5 space-y-1">
+              <li>
+                Email <Mail /> with the clinic&apos;s name and the name on your Facebook or Instagram
+                account, or send the clinic the word &quot;stop&quot; and then ask it to delete your
+                chat.
+              </li>
+              <li>We delete the conversation, your name and the Meta ID within 30 days and confirm.</li>
+            </ol>
+            <p>
+              If you also became a patient, the clinic keeps your medical file as described above.
+            </p>
+
             <p className="pt-2">
               More in our{" "}
               <a href="/privacy" className="text-teal-700 font-bold">
@@ -129,6 +149,14 @@ export default function DeleteAccountPage() {
             <p>
               ملفك ملك عيادتك، فكلم العيادة الأول. وتقدر كمان تبعتلنا على <Mail /> واحنا هنتصرف مع
               العيادة.
+            </p>
+
+            <H>لو بعت رسالة للعيادة على فيسبوك أو إنستجرام</H>
+            <p>
+              لما تبعت رسالة لصفحة العيادة على فيسبوك أو حسابها على إنستجرام، العيادة بتحتفظ برسايلك،
+              واسمك زي ما Meta بتظهره، والرقم اللي Meta بتديه للمحادثة، علشان ترد عليك وتحجزلك. علشان
+              تمسحهم: ابعت إيميل على <Mail /> باسم العيادة واسم حسابك على فيسبوك أو إنستجرام، وهنمسح
+              المحادثة واسمك والرقم ده خلال ٣٠ يوم ونأكدلك.
             </p>
 
             <p className="pt-2">

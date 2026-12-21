@@ -17,8 +17,8 @@ export const metadata: Metadata = {
  */
 
 const CONTACT_EMAIL = "behady2014@gmail.com";
-const UPDATED_EN = "18 December 2026";
-const UPDATED_AR = "١٨ ديسمبر ٢٠٢٦";
+const UPDATED_EN = "21 December 2026";
+const UPDATED_AR = "٢١ ديسمبر ٢٠٢٦";
 
 function H({ children }: { children: ReactNode }) {
   return <h3 className="text-base font-black text-ink mt-6 mb-2">{children}</h3>;
@@ -82,6 +82,22 @@ export default function PrivacyPage() {
               phone number and, optionally, the service asked about, so the clinic can reply.
             </p>
 
+            <H>Messages on Facebook and Instagram</H>
+            <p>
+              A clinic can connect its Facebook Page and Instagram account so it answers messages in
+              Alpha Dental. When you message that Page or account, we receive from Meta: the ID Meta
+              gives the conversation, your public name, and the messages, photos and voice notes you
+              send. We use them only so the clinic (and, if the clinic switches it on, its automatic
+              assistant) can answer you, book your visit and keep the conversation in its records.
+              We do not use them for ads, do not sell them, and do not share them with any other
+              clinic. Send &quot;stop&quot; at any time and no more automatic messages are sent. To
+              have this data deleted, see{" "}
+              <a href="/delete-account#facebook" className="text-teal-700 font-bold">
+                deleting Facebook and Instagram messages
+              </a>
+              .
+            </p>
+
             <H>What the phone apps ask permission for</H>
             <ul className="list-disc ps-5 space-y-1">
               <li>
@@ -128,8 +144,8 @@ export default function PrivacyPage() {
                 an x-ray or a document. Only what that task needs is sent.
               </li>
               <li>
-                <strong>Meta (WhatsApp):</strong> carries the messages a clinic sends to and receives
-                from its patients.
+                <strong>Meta (WhatsApp, Facebook Messenger and Instagram):</strong> carries the
+                messages a clinic sends to and receives from its patients.
               </li>
             </ul>
             <p>We share information with no one else, unless the law requires it.</p>
@@ -200,6 +216,20 @@ export default function PrivacyPage() {
               واختيارياً الخدمة اللي بيسأل عنها، علشان العيادة ترد عليه.
             </p>
 
+            <H>الرسايل على فيسبوك وإنستجرام</H>
+            <p>
+              العيادة تقدر تربط صفحتها على فيسبوك وحسابها على إنستجرام علشان ترد على الرسايل من ألفا
+              دنتال. لما تبعت رسالة للصفحة دي، بيوصلنا من Meta: الرقم اللي Meta بتديه للمحادثة، اسمك
+              العام، والرسايل والصور والفويسات اللي بتبعتها. بنستخدمهم بس علشان العيادة (ومساعدها الآلي لو
+              العيادة شغّلته) ترد عليك وتحجزلك وتحتفظ بالمحادثة في سجلاتها. مش بنستخدمهم في إعلانات، ومش
+              بنبيعهم، ومش بنشاركهم مع أي عيادة تانية. ابعت &quot;إيقاف&quot; في أي وقت ومش هيوصلك رسايل
+              آلية تاني. علشان تمسح البيانات دي شوف{" "}
+              <a href="/delete-account#facebook" className="text-teal-700 font-bold">
+                مسح رسايل فيسبوك وإنستجرام
+              </a>
+              .
+            </p>
+
             <H>الأذونات اللي تطبيقات الموبايل بتطلبها</H>
             <ul className="list-disc ps-5 space-y-1">
               <li>
@@ -243,7 +273,7 @@ export default function PrivacyPage() {
                 ورقة. بيتبعت بس اللي المهمة دي محتاجاه.
               </li>
               <li>
-                <strong>Meta (واتساب):</strong> بتوصّل الرسايل بين العيادة والمرضى.
+                <strong>Meta (واتساب وماسنجر وإنستجرام):</strong> بتوصّل الرسايل بين العيادة والمرضى.
               </li>
             </ul>
             <p>مش بنشارك البيانات مع أي حد تاني، إلا لو القانون طلب كده.</p>
