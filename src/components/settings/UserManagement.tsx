@@ -15,6 +15,7 @@ import { effectivePermissions, getAllPermissionIds, listHoldsPermission, withPer
 import { countedNoun } from "@/lib/arabicCount";
 import UserAccessModal from "./UserAccessModal";
 import InviteLinks from "./InviteLinks";
+import { displayLoginId } from "@/lib/loginId";
 type UserRow = {
   id: string;
   uid?: string;
@@ -690,7 +691,7 @@ export default function UserManagement({ usersList, currentUser, openAddUser, cl
                 <p className="mt-0.5 truncate text-[11px] font-medium text-ink-muted">
                   {isOrphan
                     ? `${txt.authStatus} ${txt.active} · ${txt.staffStatus} ${txt.missing}`
-                    : u.email || txt.noEmail}
+                    : displayLoginId(u.email) || txt.noEmail}
                 </p>
               </div>
               </div>

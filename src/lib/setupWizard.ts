@@ -1,3 +1,5 @@
+import { isValidLoginId } from "@/lib/loginId";
+
 /**
  * The two-minute setup a brand-new clinic is walked through right after it is created.
  *
@@ -205,7 +207,8 @@ export const MIN_STAFF_PASSWORD = 6;
  */
 export function teamMemberProblem(form: { name: string; email: string; password: string }): "name" | "email" | "password" | null {
   if (!form.name.trim()) return "name";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return "email";
+  // An email, or a mobile number for staff who have none (lib/loginId).
+  if (!isValidLoginId(form.email)) return "email";
   if (form.password.length < MIN_STAFF_PASSWORD) return "password";
   return null;
 }

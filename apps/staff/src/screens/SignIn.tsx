@@ -5,6 +5,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+import { toLoginEmail } from "@/lib/loginId";
 import { auth } from "~/data/firebase";
 import { signInWithGoogle } from "~/data/googleSignIn";
 import { useSession } from "~/data/SessionProvider";
@@ -49,7 +50,8 @@ export function SignIn({ checking }: { checking: boolean }) {
     setErr("");
     setInfo("");
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), pass);
+      // An email, or a mobile number for staff who have none (lib/loginId).
+      await signInWithEmailAndPassword(auth, toLoginEmail(email), pass);
       // Signed in: the session takes over and this screen goes away.
     } catch (e) {
       setPass("");
@@ -73,7 +75,8 @@ export function SignIn({ checking }: { checking: boolean }) {
   const forgot = async () => {
     setErr("");
     const address = email.trim();
-    if (!address) return setInfo(t("signIn.resetNeedEmail", lang));
+    // A mobile-number login has no inbox: only an email can get a reset link.
+    if (!address || !address.includes("@")) return setInfo(t("signIn.resetNeedEmail", lang));
     try {
       await sendPasswordResetEmail(auth, address);
     } catch (e) {

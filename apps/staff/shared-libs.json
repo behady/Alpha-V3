@@ -12,6 +12,7 @@
   "src/lib/visitKind.ts",
   "src/lib/flexibleSearch.ts",
   "src/lib/patientPhone.ts",
+  "src/lib/loginId.ts",
   "src/lib/patientNotebook.ts",
   "src/lib/notePhotos.ts",
   "src/lib/discountMath.ts",

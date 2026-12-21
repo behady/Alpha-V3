@@ -16,7 +16,7 @@ export const STRINGS = {
   "signIn.sub": { en: "Use the same account you use on alphadental.app.", ar: "استخدم نفس حسابك على alphadental.app." },
   "signIn.google": { en: "Continue with Google", ar: "المتابعة بحساب Google" },
   "signIn.or": { en: "or with email", ar: "أو بالبريد الإلكتروني" },
-  "signIn.email": { en: "Email", ar: "البريد الإلكتروني" },
+  "signIn.email": { en: "Email or mobile number", ar: "الإيميل أو رقم الموبايل" },
   "signIn.password": { en: "Password", ar: "كلمة المرور" },
   "signIn.passwordHint": { en: "Your password", ar: "كلمة المرور" },
   "signIn.go": { en: "Sign in", ar: "دخول" },
@@ -34,7 +34,7 @@ export const STRINGS = {
     en: "We sent a reset link to {email}. It is the same password as the website.",
     ar: "أرسلنا رابط تغيير كلمة المرور إلى {email}. هي نفس كلمة مرور الموقع.",
   },
-  "signIn.resetNeedEmail": { en: "Type your email first.", ar: "اكتب بريدك الإلكتروني أولًا." },
+  "signIn.resetNeedEmail": { en: "Type your email first. If you sign in with your mobile number, ask your clinic admin to reset the password.", ar: "اكتب إيميلك الأول. لو بتدخل برقم الموبايل، اطلب من مدير العيادة يغيّر الباسورد." },
   "signIn.busy": { en: "Checking your account…", ar: "جارٍ التحقق من حسابك…" },
 
   "pick.title": { en: "Where are you working today?", ar: "أين تعمل اليوم؟" },

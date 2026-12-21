@@ -20,6 +20,7 @@ import { useUI } from "@/context/UIContext";
 import { logActivity } from "@/lib/logger";
 import { isFullAccessRole } from "@/lib/permissions";
 import { createStaffLogin } from "@/lib/staffLogin";
+import { isValidLoginId } from "@/lib/loginId";
 
 export default function AddUserModal({
   clinicId,
@@ -45,6 +46,10 @@ export default function AddUserModal({
 
   const handleSaveUser = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!isValidLoginId(form.email)) {
+      showToast(isRTL ? "اكتب إيميل صح أو رقم موبايل زي 01001234567." : "Type a real email or a mobile number like 01001234567.", "error");
+      return;
+    }
     setSaving(true);
     try {
       const result = await createStaffLogin({ clinicId, ...form });
@@ -52,7 +57,7 @@ export default function AddUserModal({
       await logActivity(
         { uid: user?.uid, name: user?.name, role: user?.role },
         "User Created",
-        `Created user ${form.name} (${form.email.toLowerCase()})`
+        `Created user ${form.name} (${form.email.trim()})`
       );
 
       // The server's sentence is English only: the screen says it in the reader's language.
@@ -112,7 +117,7 @@ export default function AddUserModal({
               <Mail size={18} className={iconClass} />
               <input
                 required
-                type="email" dir="ltr" data-tour="user-email" autoComplete="off"
+                type="text" inputMode="email" dir="ltr" data-tour="user-email" autoComplete="off"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 className={fieldClass}

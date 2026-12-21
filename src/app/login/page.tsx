@@ -19,6 +19,7 @@ import {
 import { deleteApp, initializeApp } from "firebase/app";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import firebaseApp, { auth, db } from "@/lib/firebase";
+import { isPhoneLogin, toLoginEmail } from "@/lib/loginId";
 import { useLanguage } from "@/context/LanguageContext";
 import { currentSignupKey, finishSignupAttempt } from "@/lib/onboardingSignup";
 import { SETUP_ROUTE } from "@/lib/setupWizard";
@@ -142,6 +143,11 @@ export default function LoginPage() {
     resetSub: language === 'ar' ? "سنرسل لك رابطاً لإنشاء كلمة مرور جديدة" : "We'll send you a link to create a new password",
     name: language === 'ar' ? "اسمك" : "Your name",
     email: language === 'ar' ? "البريد الإلكتروني" : "Email Address",
+    // Sign in, change and reset take a mobile number too: staff with no email log in by number (lib/loginId).
+    loginId: language === 'ar' ? "الإيميل أو رقم الموبايل" : "Email or mobile number",
+    phoneReset: language === 'ar'
+      ? "الحسابات اللي برقم الموبايل مالهاش إيميل نبعت عليه. اطلب من مدير العيادة يغيّر الباسورد من الإعدادات ← الموظفون."
+      : "Mobile-number logins have no inbox to send to. Ask your clinic admin to reset the password in Settings → Staff & logins.",
     password: language === 'ar' ? "كلمة المرور" : "Password",
     passwordHint: language === 'ar' ? "٦ أحرف على الأقل." : "At least 6 characters.",
     loginBtn: language === 'ar' ? "تسجيل الدخول" : "Sign In",
@@ -308,7 +314,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const cred = await signInWithEmailAndPassword(auth, toLoginEmail(email), password);
       if (!(await applyClinicSelection(cred.user.uid))) return;
       markSignedIn();
       afterAuth();
@@ -390,6 +396,11 @@ export default function LoginPage() {
     setSuccessMsg("");
     setLoading(true);
 
+    if (isPhoneLogin(toLoginEmail(email))) {
+      setErrorMsg(txt.phoneReset);
+      setLoading(false);
+      return;
+    }
     try {
       await sendPasswordResetEmail(auth, email);
       setSuccessMsg(txt.successReset);
@@ -419,7 +430,7 @@ export default function LoginPage() {
     const scratch = initializeApp(firebaseApp.options, `password-change-${Date.now()}`);
     try {
       const scratchAuth = initializeAuth(scratch, { persistence: inMemoryPersistence });
-      const { user } = await signInWithEmailAndPassword(scratchAuth, email.trim(), password);
+      const { user } = await signInWithEmailAndPassword(scratchAuth, toLoginEmail(email), password);
       await updatePassword(user, newPassword);
       setPassword("");
       setNewPassword("");
@@ -492,10 +503,11 @@ export default function LoginPage() {
             <div className="relative">
               <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
               <input
-                type="email"
+                type="text"
+                inputMode="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={txt.email}
+                placeholder={txt.loginId}
                 autoComplete="username"
                 className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
                 required
@@ -540,10 +552,12 @@ export default function LoginPage() {
               <div className="relative">
                 <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={txt.email}
+                  placeholder={txt.loginId}
                   className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
                   required
                 />
@@ -709,10 +723,12 @@ export default function LoginPage() {
               <div className="relative">
                 <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={txt.email}
+                  placeholder={txt.loginId}
                   className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
                   required
                 />

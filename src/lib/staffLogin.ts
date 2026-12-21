@@ -1,5 +1,6 @@
 import { auth } from "@/lib/firebase";
 import { isFullAccessRole } from "@/lib/permissions";
+import { toLoginEmail } from "@/lib/loginId";
 
 /**
  * Create a colleague's login and their staff card at one clinic.
@@ -28,7 +29,8 @@ export async function createStaffLogin(input: {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify({
-      email: input.email.trim().toLowerCase(),
+      // An email as typed, or a mobile number turned into its login (lib/loginId).
+      email: toLoginEmail(input.email),
       password: input.password,
       name: input.name.trim(),
       role: input.role,
