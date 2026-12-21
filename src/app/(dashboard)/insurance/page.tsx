@@ -29,7 +29,6 @@ import InsurerTab from "@/components/finance/InsurerTab";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useClinic } from "@/context/ClinicContext";
-import { useActiveBranch } from "@/lib/useActiveBranch";
 import { collectFromInsurer } from "@/lib/moneyApi";
 import type { LedgerLite } from "@/lib/insurerLedger";
 import { useUI } from "@/context/UIContext";
@@ -70,7 +69,6 @@ function InsurancePage() {
   const { clinicId, isAdmin } = useClinic();
   const { user } = useAuth();
   const { showToast } = useUI();
-  const { scopeBranchId } = useActiveBranch();
   /** The company tabs are Finance's own; someone who cannot open Finance does not get them here either. */
   const canSeeFinance = isAdmin || !!user?.permissions?.includes("access.finance");
 
@@ -502,7 +500,10 @@ function InsurancePage() {
                   payerId={contractPayer.id}
                   payerName={payerLabel(contractPayer)}
                   rows={NO_ROWS}
-                  scopeBranchId={scopeBranchId}
+                  // Every branch, always: this page has no branch picker, and a company's month is
+                  // ONE sheet for the whole clinic. Following the branch picked on another screen
+                  // hid a second branch's patients from the list AND the Excel (owner, 2026-12-21).
+                  scopeBranchId=""
                   isLoading={false}
                   collect={(id, chargeIds) => collectFromInsurer({ payerId: id, chargeIds, clinicId })}
                   collectClaim={(claimId, branchId) => recordInsurerPayment(clinicId || "", claimId, branchId || undefined)}
