@@ -73,13 +73,13 @@ export default function DayHoursEditor({
             const open = list.length > 0;
             const bad = problem?.day === day;
             return (
-              <div key={day} className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 ${bad ? "bg-rose-50" : ""}`}>
+              <div key={day} className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 ${bad ? "bg-danger-tint" : ""}`}>
                 <span className="w-20 shrink-0 text-sm font-black text-ink">{ar ? DAY_AR[day] : DAY_EN[day]}</span>
                 <button
                   type="button"
                   onClick={() => setDay(day, open ? [] : [{ start: "10:00", end: "22:00" }])}
                   className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-black ${
-                    open ? "bg-emerald-50 text-emerald-700" : "bg-surface-subtle text-ink-muted"
+                    open ? "bg-ok-tint text-ok" : "bg-surface-subtle text-ink-muted"
                   }`}
                 >
                   {open ? (ar ? "شغالين" : "Open") : ar ? "أجازة" : "Closed"}
@@ -142,7 +142,7 @@ export default function DayHoursEditor({
       )}
 
       {problem && (
-        <p className="text-sm font-bold text-rose-700">
+        <p className="text-sm font-bold text-danger">
           {problem.code === "order"
             ? ar
               ? `${DAY_AR[problem.day]}: ميعاد القفل لازم يكون بعد ميعاد الفتح.`
