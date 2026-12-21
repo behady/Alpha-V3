@@ -143,6 +143,15 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
             <h2 id="clinic-drawer-title" className="font-display text-2xl font-bold leading-tight truncate" dir="auto">{clinic.name}</h2>
             <span className="text-[13px] text-white/60 truncate">
               {clinic.ownerEmail ? <span dir="ltr">{clinic.ownerEmail}</span> : t("noOwner")}
+              {/* The mobile typed at sign-up, one tap to a WhatsApp chat with the owner. */}
+              {clinic.ownerPhone && (
+                <>
+                  {" · "}
+                  <a href={`https://wa.me/${clinic.ownerPhone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" dir="ltr" className="underline underline-offset-2 hover:text-white">
+                    {clinic.ownerPhone}
+                  </a>
+                </>
+              )}
               {start && <> · {t("joined", { d: date(start) })}</>}
             </span>
           </div>

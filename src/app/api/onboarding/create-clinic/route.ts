@@ -5,7 +5,7 @@ import { requireAuthedUser } from "@/lib/apiStaffAuth";
 import { addHistoryToBatch } from "@/lib/server/history";
 import { FieldValue } from "firebase-admin/firestore";
 import { OWNER_ROLE } from "@/lib/permissions";
-import { isValidSignupKey, pickExistingClinic } from "@/lib/onboardingSignup";
+import { isValidSignupKey, ownerPhoneFrom, pickExistingClinic } from "@/lib/onboardingSignup";
 import {
   PLATFORM_SETTINGS_COLLECTION,
   TRIAL_POLICY_DOC,
@@ -130,6 +130,8 @@ export async function POST(request: Request) {
     // Absent (an older page that never asked) counts as yes: most clinics that sign up are one
     // dentist who also owns the place.
     const ownerTreats = body?.ownerTreats !== false;
+    // The owner's mobile, so the platform can follow up the trial. Optional: an older page sends none.
+    const ownerPhone = ownerPhoneFrom(body?.ownerPhone);
 
     // The owner's name and email, for the first history row and the owner's team card. The user
     // document can still be racing into existence on a first Google sign-in, so the sign-in
@@ -156,6 +158,7 @@ export async function POST(request: Request) {
         ...(expiresAt ? { expiresAt } : {}),
         // Which signup attempt made this clinic, so a retry of that attempt finds it.
         ...(signupKey ? { signupKey } : {}),
+        ...(ownerPhone ? { ownerPhone } : {}),
       });
       /**
        * The role has to be written as a NESTED OBJECT, not a dotted key.

@@ -1,3 +1,5 @@
+import { normalizeToE164AssumingCountry } from "@/lib/phoneNumber";
+
 /**
  * The one decision behind the "Create clinic" button: hand back a clinic this owner already has,
  * or make a new one?
@@ -120,4 +122,16 @@ export function finishSignupAttempt(): void {
   } catch {
     /* nothing to clear */
   }
+}
+
+/**
+ * The owner's mobile from the sign-up form, as "+<digits>", or "" when it is missing or not a
+ * phone. Asked so the platform can follow up a trial by WhatsApp; a bad value is dropped rather
+ * than failing the sign-up.
+ */
+export function ownerPhoneFrom(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  const e164 = normalizeToE164AssumingCountry(raw.trim());
+  const digits = e164.replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : "";
 }
