@@ -7,6 +7,9 @@ import { getDoc, setDoc } from "firebase/firestore";
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { storage } from "@/lib/firebase";
 import { getClinicDoc, getGlobalClinicId } from "@/lib/db-utils";
+import { useClinic } from "@/context/ClinicContext";
+import { bookingLinkPath } from "@/lib/bookingLink";
+import BookingLinkName from "@/components/settings/BookingLinkName";
 import { useSettingsDraft } from "@/lib/settingsDraft";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
@@ -101,10 +104,13 @@ export default function OnlineBookingSettings() {
   } = useSettingsDraft<BookingSettings>("online_booking", stored, EMPTY_BOOKING_SETTINGS);
 
   const clinicId = getGlobalClinicId();
+  const { clinic } = useClinic();
+  // The readable name when the clinic chose one (lib/bookingLink), the id otherwise.
+  const bookingPath = bookingLinkPath(clinicId, clinic?.bookingSlug);
   const bookingUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/book/${clinicId}`
-      : `https://.../book/${clinicId}`;
+      ? `${window.location.origin}${bookingPath}`
+      : `https://...${bookingPath}`;
 
   useEffect(() => {
     getDoc(getClinicDoc("settings", "onlineBooking")).then((snap) => {
@@ -248,6 +254,7 @@ export default function OnlineBookingSettings() {
                 {copied === "main" ? <Check size={13} /> : <Copy size={13} />}
               </button>
             </div>
+            <BookingLinkName dark />
           </div>
 
           <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:items-end">

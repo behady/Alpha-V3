@@ -7,6 +7,8 @@ import { db } from "@/lib/firebase";
 import dynamic from "next/dynamic";
 import { Bot, Check, ChevronRight, Clock, Copy, ExternalLink, Globe, Loader2, ListChecks, Lock, MessageCircle, Phone, Plus, ShieldPlus, Sparkles, Trash2, Users } from "lucide-react";
 import { useClinic } from "@/context/ClinicContext";
+import BookingLinkName from "@/components/settings/BookingLinkName";
+import { bookingLinkPath } from "@/lib/bookingLink";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import { useWelcomeOptional } from "@/context/WelcomeContext";
@@ -446,7 +448,7 @@ function SetupWizard() {
   const bookingChanged =
     JSON.stringify(bookingDocFrom({ ...booking, enabled: bookingOn === true })) !== JSON.stringify(bookingDocFrom(storedBooking));
   const dentistCount = team.filter(isDentistStaff).length;
-  const bookingUrl = typeof window !== "undefined" && clinicId ? `${window.location.origin}/book/${clinicId}` : "";
+  const bookingUrl = typeof window !== "undefined" && clinicId ? `${window.location.origin}${bookingLinkPath(clinicId, clinic?.bookingSlug)}` : "";
 
   if (!clinicId || loadingState) {
     return (
@@ -748,6 +750,7 @@ function SetupWizard() {
                           </a>
                         )}
                       </div>
+                      <BookingLinkName dark />
                       <p className="text-xs font-medium text-white/60">{t.bookingShare}</p>
                     </div>
 
