@@ -243,7 +243,11 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
           the redirect lands throws "No clinic selected globally". The old gate dropped on
           `loading` alone, which the redirect branches cleared first. */}
       {user && !isClinicFreeRoute(pathname) && (loading || !resolvedClinicId) ? (
-        <div className="flex h-screen w-screen items-center justify-center">Loading Clinic...</div>
+        // A spinner, not words: this shows before the language is known, and "Loading Clinic..."
+        // was the first thing an Arabic clinic read after signing up.
+        <div className="flex h-screen w-screen items-center justify-center" role="status" aria-label="Loading">
+          <span className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-slate-700" />
+        </div>
       ) : (
         children
       )}

@@ -126,7 +126,8 @@ export default function AiChatWidget() {
    * messages. So below lg the launcher steps aside until the conversation is closed.
    */
   const [chatOpen, setChatOpen] = useState(false);
-  const hideLauncherOnPhone = lifted && chatOpen;
+  // Also off during the setup wizard on a phone: there the orb sat on the Save button.
+  const hideLauncherOnPhone = (lifted && chatOpen) || pathname === "/setup";
 
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState("");

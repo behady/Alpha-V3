@@ -697,8 +697,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          </main>
       </div>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <div className="lg:hidden fixed bottom-4 left-4 right-4 h-16 rounded-[2rem] bg-ink-slab backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.2)] z-[80] px-6 flex justify-between items-center border border-white/10">
+      {/* MOBILE BOTTOM NAVIGATION BAR — not during the setup wizard: there it covered the Save
+          button and invited the owner to wander off mid-setup ("Skip all" is the way out). */}
+      <div className={`${pathname === "/setup" ? "hidden" : "flex lg:hidden"} fixed bottom-4 left-4 right-4 h-16 rounded-[2rem] bg-ink-slab backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.2)] z-[80] px-6 justify-between items-center border border-white/10`}>
           {mobileNavItems.map((item) => {
              if (item.key === 'menu') {
                  return (
