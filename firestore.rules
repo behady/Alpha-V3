@@ -235,6 +235,10 @@ service cloud.firestore {
         && sub != 'call_reminders'
         // Recall answers: written only by /api/recalls/outcome, in a transaction (members read).
         && sub != 'recall_outcomes'
+        // Printed receipts (the patient's Receipts tab): written only by /api/finance/receipts, which
+        // sums the money from the ledger and mints a combined receipt's number. A client write here
+        // could forge a receipt for money never taken, or change one already handed to a patient.
+        && sub != 'printed_receipts'
         // Discount requests (W7): written by the two save doors and /api/discounts/decide only. A
         // client write here would approve its own discount, or erase the request the owner was asked.
         && sub != 'discount_requests'
@@ -242,6 +246,14 @@ service cloud.firestore {
         // with the writer's name and role. A client write here could sign a note as someone else,
         // edit a colleague's words, or erase an entry hidden for the record.
         && sub != 'patient_notebook'
+        // The Bot rules page (rules, versions, the learner's cards, learned words, the learner's lock):
+        // written only by the /api/whatsapp/rules routes and /api/automation/bot-learn. A client write here
+        // would change what the bot tells every patient with no version kept, or approve a card the
+        // owner never saw.
+        && sub != 'bot_rules' && sub != 'bot_rules_versions' && sub != 'bot_suggestions'
+        && sub != 'bot_slang' && sub != 'bot_learning'
+        // WhatsApp weekly report: written only by /api/automation/whatsapp-report and /api/whatsapp/reports.
+        && sub != 'whatsapp_reports'
         // Close the day: written by /api/finance/day-close only, in a transaction.
         && sub != 'day_closures'
         && sub != 'ledger' && sub != 'ledger_audit'
@@ -411,8 +423,9 @@ service cloud.firestore {
       // the appointments screen reads patients, the ledger reads patients, and so on.
       match /{subcollection}/{document=**} {
         // day_closures is read through /api/finance/day-close only (see its block below); rules OR
-        // together, so it has to be held out of this read as well as out of memberMayWrite.
-        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && subcollection != 'day_closures');
+        // together, so it has to be held out of this read as well as out of memberMayWrite. The same
+        // goes for whatsapp_reports, which only admins may read.
+        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && subcollection != 'day_closures' && subcollection != 'whatsapp_reports');
         allow create: if isSuperAdmin()
           || (memberMayWrite(clinicId, subcollection) && holdsPermission(clinicId, permCreate(subcollection)));
         allow update: if isSuperAdmin()
@@ -756,6 +769,34 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // The Bot rules page and its learner (held out of memberMayWrite above): read by the clinic,
+      // written only on the server.
+      match /bot_rules/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_rules_versions/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_suggestions/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_slang/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_learning/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      // The WhatsApp weekly report: admins read it; only the server writes it.
+      match /whatsapp_reports/{docId} {
+        allow read: if isSuperAdmin() || isClinicAdmin(clinicId);
+        allow write: if false;
+      }
+
       // The AI credit meter and its per-event usage log. Every charge is written by an API
       // route on the Admin SDK; no client ever needs write access — and must not have it,
       // because a member who can edit the counter can quietly refill their clinic's own
@@ -906,6 +947,14 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
 
+      // Every receipt (إيصال) printed from a patient's Finance tab: its number, date, amount and the
+      // payments on it. Read by the clinic (the Receipts tab, the printed marks); written only by
+      // /api/finance/receipts (held out of memberMayWrite above), which sums the money server-side.
+      match /printed_receipts/{receiptId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow create, update, delete: if false;
+      }
+
       // Phones offering to send this clinic's reminders. The app writes a heartbeat here every
       // time its background job wakes up, and the nightly job refuses to queue anything unless one
       // of these was seen recently. Clinic members may write because the phone IS a clinic member
@@ -1011,6 +1060,29 @@ service cloud.firestore {
     }
 
     match /meta_pages/{pageId} {
+      allow read, write: if false;
+    }
+
+    // Media buying (server-only, Admin SDK): per-clinic settings, ad labels, nightly reach and scores.
+    match /ads_settings/{clinicId} {
+      allow read, write: if false;
+    }
+    match /ad_labels/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_reach/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_scores/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_suggestions/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_actions/{docId} {
+      allow read, write: if false;
+    }
+    match /ads_playbook/{clinicId} {
       allow read, write: if false;
     }
 

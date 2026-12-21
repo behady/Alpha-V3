@@ -1,3 +1,9 @@
+# THE COMPLETE ONE: the "All tests" job runs every test file under tests/ (scripts/run-all-tests.mjs)
+# against one Firestore emulator. The hand-listed steps in the other two jobs cover only about a
+# third of the files; they stay for now and can be pruned once "All tests" has been green a while.
+# Files it skips (they need other emulators) and files known to be red are listed, each with its
+# reason, at the top of scripts/run-all-tests.mjs.
+#
 # Every push gets the same inspection the go-live got by hand: the unit suites, the Firestore
 # rules against a real emulator, the typecheck, a production build, and the lint baseline.
 #
@@ -37,6 +43,10 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit -p tsconfig.json
+      - name: "Phone app: shared website files stay pure"
+        run: npm run --silent test:staff-shared
+      - name: "Phone app: sign-in gate, Today list, stages, formats"
+        run: npm run --silent test:staff-app
       - name: Permissions catalogue + rules drift checks
         run: npm run --silent test:permissions
       - name: WhatsApp line watchdog
@@ -90,6 +100,10 @@ jobs:
         run: npm run --silent test:patient-search-match
       - name: Print receipt button picks the payments the list shows, newest first
         run: npm run --silent test:receipt-pick
+      - name: One payment over several services (oldest first) and what the server accepts as a split
+        run: npm run --silent test:payment-split
+      - name: Printed receipts (a split payment is one tick, two or more get a new number, printed marks per payment and service)
+        run: npm run --silent test:printed-receipts
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
       - name: Patient broadcasts
@@ -229,6 +243,33 @@ jobs:
           done
           echo "all functions/*.js parse"
 
+  # The phone apps (apps/staff: Dentist, and Desk for reception) are their own project with their own packages. This job proves it
+  # still typechecks and still bundles for Android, with no key file present: the repo is public and
+  # google-services.json and .env never live in it.
+  staff-app:
+    name: "Phone app: typecheck and bundle"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/staff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/staff/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Bundle for Android
+        run: npx expo export --platform android --output-dir dist-android
+      # The same project builds the reception app (Alpha Dental Desk) with its own screens, src/app-desk.
+      - name: Bundle the desk app for Android
+        run: npx expo export --platform android --output-dir dist-android-desk --clear
+        env:
+          APP_VARIANT: desk
+
   rules:
     name: Firestore rules in the emulator
     runs-on: ubuntu-latest
@@ -247,6 +288,8 @@ jobs:
         run: npm run --silent test:rules
       - name: Branch money routes (ledger, settlements, insurance claims and the daily briefing, real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:branch-money-routes"
+      - name: Printed receipts route (server sums the money, new number only when combined, same print is one record, real handler on the emulator)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:printed-receipts-route"
       - name: Ortho case routes (real handlers on the emulator)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:ortho-route"
       - name: Ortho diagnosis sheet and visit records route (real handler on the emulator)
@@ -283,6 +326,24 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:plan-jobs-route"
       - name: Patient notebook - signed entries through the server, hide by writer or Owner/Admin (W10, real handler)
         run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:notebook-route"
+
+  all-tests:
+    name: All tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Every test file, one Firestore emulator (summary line at the end)
+        run: npx firebase-tools@13 emulators:exec --only firestore "npm run --silent test:all"
 
   build:
     name: Production build

@@ -4,6 +4,8 @@ export interface Clinic {
   id: string;
   name: string;
   ownerId: string;
+  /** The owner's mobile as typed at sign-up ("+20…"), for following up a trial. Absent on older clinics. */
+  ownerPhone?: string;
   subscriptionTier: SubscriptionTier;
   expiresAt: Date | any; // Firestore Timestamp
   status: 'Active' | 'Suspended' | 'Expired';

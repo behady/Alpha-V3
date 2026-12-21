@@ -697,14 +697,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          </main>
       </div>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <div className="lg:hidden fixed bottom-4 left-4 right-4 h-16 rounded-[2rem] bg-ink-slab backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.2)] z-[80] px-6 flex justify-between items-center border border-white/10">
+      {/* MOBILE BOTTOM NAVIGATION BAR — not during the setup wizard: there it covered the Save
+          button and invited the owner to wander off mid-setup ("Skip all" is the way out). */}
+      <div className={`${pathname === "/setup" ? "hidden" : "flex lg:hidden"} fixed bottom-4 left-4 right-4 h-16 rounded-[2rem] bg-ink-slab backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.2)] z-[80] px-6 justify-between items-center border border-white/10`}>
           {mobileNavItems.map((item) => {
              if (item.key === 'menu') {
                  return (
                     <button key="menu" data-tour="nav-menu"
-                       /* Everything in the sheet is reachable through this button — for a lesson's ring. */
-                       data-tour-opens={[...allNavItems.map((i) => `nav-${String(i.href).replace(/^\//, "")}`), "nav-settings", "menu-welcome", "menu-help"].join(" ")}
+                       /* Everything in the sheet is reachable through this button — for a lesson's ring.
+                          Only what the sheet really shows: claiming a link it hides (the calendar, for
+                          a desk whose home already is the calendar) pinned the booking lesson's ring
+                          on this button with nothing inside to press. */
+                       data-tour-opens={[...allNavItems.filter((i) => hasAccess(i.key, true)).map((i) => `nav-${String(i.href).replace(/^\//, "")}`), "nav-settings", "menu-welcome", "menu-help"].join(" ")}
                        onClick={() => setIsOpen(true)}
                        aria-label={language === "ar" ? "القائمة" : "Menu"}
                        className="flex items-center justify-center transition-all active:scale-95 group outline-none">

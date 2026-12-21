@@ -18,12 +18,14 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import {
   addRow,
+  addTreatment,
   chooseOption,
   closeDropdown,
   currentOption,
   deleteTicked,
   dragTo,
   initState,
+  markTooth,
   moveTickedToVisit,
   moveUpDown,
   pickService,
@@ -31,6 +33,7 @@ import {
   parseNumberInput,
   printCopy,
   refreshDirty,
+  serviceNeedsTeeth,
   setStatus,
   showAll,
   tapTooth,
@@ -41,7 +44,8 @@ import {
   type ServiceLike,
 } from "../src/components/patients/plan-v2/builderState";
 import { blankLine, buildSchedule, filterChipText, legacyCopy, lineVisitIndexes, plannedLinesForChart, planWritePayload, splitPlanDocs, toPlanLine, type PlanLine, type PlanV2 } from "../src/lib/plansV2";
-import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments } from "../src/lib/toothTreatments";
+import { mergeTreatments, plannedFromPlanLines, pendingTreatments, resolveTreatments, type TreatmentStateId } from "../src/lib/toothTreatments";
+import { MOTIONS, toothLayers, type Layer } from "../src/components/patients/plan-v2/toothLayers";
 import { toothLabel } from "../src/lib/toothNumbering";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -155,19 +159,22 @@ const names = (s: BuilderState) => {
 };
 const svc = (id: string) => services.find((x) => x.id === id)!;
 
-check("tap UR6: only UR6 lines + a new line on top with the list open; chip 'Only UR6 · 2 lines' (t5)", () => {
+check("tap UR6: only UR6 lines, nothing opens; Add makes a line on UR6 with its list SHUT; chip 'Only UR6 · 2 lines' (t5, owner 2026-12-12)", () => {
   let s = initState(demoPlan());
   s = tapTooth(s, 16, ctx());
+  assert.equal(s.draftId, null, "a tap makes no line");
+  assert.equal(s.dd, null, "a tap opens no list");
+  s = addRow(s);
   const v = visibleLines(s);
   assert.ok(v.draft && v.draft.teeth.join() === "16");
   assert.deepEqual(v.lines.map((l) => l.id), ["rct", "crown"]);
-  assert.deepEqual(s.dd, { lineId: v.draft!.id, col: "tx" });
+  assert.equal(s.dd, null, "the new line's list opens only when clicked");
   assert.equal(filterChipText(s.ft.map((t) => toothLabel(t, "palmer")), v.lines.length, "en"), "Only UR6 · 2 lines");
   assert.equal(filterChipText(s.ft.map((t) => toothLabel(t, "palmer")), v.lines.length, "ar"), "UR6 بس · سطرين");
 });
 
 check("add UR7, pick a filling: the line drops to the END with 'treatment 7 of 7' (t5)", () => {
-  let s = tapTooth(initState(demoPlan()), 16, ctx());
+  let s = addRow(tapTooth(initState(demoPlan()), 16, ctx()));
   s = tapTooth(s, 17, ctx());
   assert.deepEqual(visibleLines(s).draft!.teeth, [17, 16], "chart order");
   const draftId = s.draftId!;
@@ -185,7 +192,7 @@ check("add UR7, pick a filling: the line drops to the END with 'treatment 7 of 7
 });
 
 check("tap a tooth and close without picking: a view only; tap again clears (t5)", () => {
-  let s = tapTooth(initState(demoPlan()), 46, ctx());
+  let s = addRow(tapTooth(initState(demoPlan()), 46, ctx()));
   s = closeDropdown(s, ctx());
   assert.equal(s.draftId, null);
   assert.deepEqual(visibleLines(s).lines.map((l) => l.id), ["implant", "icrown"]);
@@ -196,7 +203,7 @@ check("tap a tooth and close without picking: a view only; tap again clears (t5)
 });
 
 check("a whole-mouth treatment picked from a tooth clears the filter so the line stays in sight (t5)", () => {
-  let s = tapTooth(initState(demoPlan()), 21, ctx());
+  let s = addRow(tapTooth(initState(demoPlan()), 21, ctx()));
   s = pickService(s, s.draftId!, svc("scale"), ctx());
   assert.deepEqual(s.ft, []);
   const last = currentOption(s).lines[currentOption(s).lines.length - 1];
@@ -268,6 +275,74 @@ check("chart: the open plan's lines are planned (dashed) work and never repaint 
   assert.ok(chart.includes("hasPlannedWork={pending.some((t) => t.source === \"plan\")}"));
   assert.ok(chart.includes("hasPendingTreatment={pending.some((t) => t.source !== \"plan\")}"), "other charts are unchanged");
   assert.ok(src("src/components/teeth/ToothSVG.tsx").includes("border-dashed"));
+});
+
+/*
+ * The animated teeth move the way the Dentist app's chart language draws ongoing work (owner-approved
+ * board, 2026-12), with CSS keyframes, not the old SMIL opacity loops.
+ */
+const tt = (state: TreatmentStateId, status: "Planned" | "Ongoing" | "Completed") => ({ state, noteId: `n-${state}`, procedure: state, status, date: "2026-01-01" });
+const motionsOf = (layers: Layer[]) => layers.flatMap((l) => l.motion ?? []);
+
+check("animated teeth: each ongoing procedure gets its own motion; done and planned never move", () => {
+  for (const fdi of [16, 11, 23, 45, 37]) {
+    // Root canal: the file works the canal (with its flutes and handle) while the canal fills from the tip.
+    const rct = toothLayers([tt("root_canal", "Ongoing")], false, fdi);
+    assert.equal(rct.filter((l) => l.motion?.includes("file")).length, 3, `file, flutes, handle on ${fdi}`);
+    assert.ok(rct.filter((l) => l.motion?.includes("file")).every((l) => l.when === "moving"), "the tool hides when motion is off");
+    assert.equal(rct.filter((l) => l.motion?.includes("fillup")).length, 1);
+    // Filling: the curing light blinks over a white cavity.
+    const fill = toothLayers([tt("filled", "Ongoing")], false, fdi);
+    assert.deepEqual(motionsOf(fill), ["cure"]);
+    // Crown: the cap settles onto the prepared stump.
+    const crown = toothLayers([tt("crowned", "Ongoing")], false, fdi);
+    assert.deepEqual(motionsOf(crown), ["settle"]);
+    assert.equal(crown.find((l) => l.motion?.includes("settle"))!.fo, 0.85);
+    // Extraction: the tooth lifts out with everything on it; the gum line stays.
+    const ext = toothLayers([tt("extracted", "Ongoing"), tt("filled", "Completed")], true, fdi);
+    const lifting = ext.filter((l) => l.motion?.[0] === "lift");
+    assert.equal(lifting.length, 2, "the tooth and its filling lift");
+    assert.equal(ext[0].motion, undefined, "the pick frame never lifts");
+    assert.ok(!ext.some((l) => l.dash === "6 6"), "no planned cross while it is coming out");
+    // Gum treatment flows; a veneer breathes; other work under way breathes.
+    assert.deepEqual(motionsOf(toothLayers([tt("perio", "Ongoing")], false, fdi)), ["gumflow"]);
+    assert.deepEqual(motionsOf(toothLayers([tt("veneered", "Ongoing")], false, fdi)), ["breathe", "breathe"]);
+    assert.deepEqual(motionsOf(toothLayers([tt("treated", "Ongoing")], false, fdi)), ["breathe"]);
+    // Every ongoing drawing carries the still "in progress" dot for when motion is off.
+    for (const s of ["root_canal", "filled", "crowned", "extracted", "perio", "veneered", "treated", "implant"] as const) {
+      const ls = toothLayers([tt(s, "Ongoing")], false, fdi);
+      assert.equal(ls.filter((l) => l.when === "still").length, 1, `${s} dot on ${fdi}`);
+    }
+    // Done and planned stand still, and planned work is dashed.
+    for (const s of ["root_canal", "filled", "crowned", "extracted", "perio", "veneered", "treated", "implant"] as const) {
+      assert.deepEqual(motionsOf(toothLayers([tt(s, "Completed")], false, fdi)), [], `${s} done`);
+      const p = toothLayers([tt(s, "Planned")], false, fdi);
+      assert.deepEqual(motionsOf(p), [], `${s} planned`);
+      assert.ok(!p.some((l) => l.when), `${s} planned has no dot`);
+      if (s !== "extracted") assert.ok(p.some((l) => l.dash), `${s} planned is dashed`);
+    }
+  }
+  // Implant in a gap: the threads turn while the ring fills where the crown will go…
+  const gap = toothLayers([tt("extracted", "Completed"), tt("implant", "Ongoing")], false, 36);
+  assert.deepEqual(motionsOf(gap), ["threads", "heal"]);
+  // …and once its crown is under way, the crown settles instead of the ring.
+  const gapCrown = toothLayers([tt("extracted", "Completed"), tt("implant", "Ongoing"), tt("crowned", "Ongoing")], false, 36);
+  assert.deepEqual(motionsOf(gapCrown), ["threads", "settle"]);
+  // A done root canal is sealed; a done crown has its gloss; a done implant its abutment.
+  assert.equal(toothLayers([tt("root_canal", "Completed")], false, 16).filter((l) => l.fill === "var(--tc-seal)").length, 1);
+  assert.equal(toothLayers([tt("implant", "Completed")], false, 16).filter((l) => l.fill === "var(--tc-metal)").length, 1);
+});
+
+check("animated teeth: CSS keyframes for every motion, none under reduced motion, no SMIL left", () => {
+  const sheet = src("src/components/patients/plan-v2/AnimatedTeeth.module.css");
+  const view = src("src/components/patients/plan-v2/AnimatedTeeth.tsx");
+  for (const m of MOTIONS) assert.ok(new RegExp(`\\.${m}\\s*[,{]`).test(sheet), `.${m} class`);
+  for (const k of ["file", "fillup", "cure", "settle", "lift", "flow", "heal", "breathe"]) assert.ok(sheet.includes(`@keyframes ${k} {`), `@keyframes ${k}`);
+  assert.ok(sheet.includes("transform-box: fill-box;"));
+  assert.ok(/@media \(prefers-reduced-motion: reduce\) \{\s*\.chart \* \{\s*animation: none !important;/.test(sheet), "no motion at all when the reader asks");
+  assert.ok(/\.still \{\s*display: none;/.test(sheet) && /\.moving \{\s*display: none;/.test(sheet), "tools hide and the dot shows when motion is off");
+  assert.ok(!view.includes("<animate") && !view.includes("MOTION["), "no SMIL loops");
+  assert.ok(view.includes("toothLayers(x.list, on, fdi).map(drawLayer)"));
 });
 
 const dir = "src/components/patients/plan-v2";
@@ -475,4 +550,100 @@ check("diagnosis chart: shows done and planned work, a 'Diagnosis only' switch h
   assert.ok(!/addDoc|setDoc|deleteDoc/.test(page));
 });
 
+/* ------------------------------------------------------------------ 5. phone / tablet sheet (owner, 2026-12-11) */
+
+check("narrow: a tooth tap only MARKS it — no waiting line, no list open; tapping again unmarks", () => {
+  let s = initState(demoPlan());
+  const before = currentOption(s).lines.length;
+  s = refreshDirty(markTooth(s, 16, ctx()));
+  assert.deepEqual(s.ft, [16]);
+  assert.equal(s.draftId, null, "no line waits");
+  assert.equal(s.dd, null, "no list opens");
+  assert.equal(currentOption(s).lines.length, before, "no line is made");
+  assert.equal(s.dirty, false, "marking is not a change to the plan");
+  // It filters the sheet as a laptop tap does.
+  assert.deepEqual(visibleLines(s).lines.map((l) => l.id), ["rct", "crown"]);
+  s = markTooth(s, 14, ctx());
+  assert.deepEqual(s.ft, [16, 14], "chart order");
+  s = markTooth(markTooth(s, 16, ctx()), 14, ctx());
+  assert.deepEqual(s.ft, []);
+  assert.equal(currentOption(s).lines.length, before);
+  // A laptop tap only marks too (owner, 2026-12-12): no line, no list.
+  const wide = tapTooth(initState(demoPlan()), 16, ctx());
+  assert.ok(!wide.draftId && wide.dd === null);
+  assert.deepEqual(wide.ft, [16]);
+});
+
+check("narrow: a waiting empty line left by a wider sheet goes on the next tap; an open teeth list still edits its line", () => {
+  let s = addRow(tapTooth(initState(demoPlan()), 26, ctx()));
+  assert.ok(s.draftId);
+  s = refreshDirty(markTooth(s, 26, ctx()));
+  assert.equal(s.draftId, null);
+  assert.equal(currentOption(s).lines.length, demoPlan().options[0].lines.length);
+  assert.equal(s.dirty, false);
+  s = { ...initState(demoPlan()), dd: { lineId: "fill", col: "th" } };
+  s = markTooth(s, 38, ctx());
+  assert.deepEqual(currentOption(s).lines.find((l) => l.id === "fill")!.teeth, [36, 37, 38]);
+  assert.deepEqual(s.ft, []);
+});
+
+check("narrow Add screen: one treatment on the marked teeth, at the end, with the toast; the marks clear", () => {
+  const comp = services.find((x) => x.id === "comp")!;
+  let s = markTooth(markTooth(initState(demoPlan()), 15, ctx()), 14, ctx());
+  s = refreshDirty(addTreatment(s, comp, s.ft, ctx(), "new1"));
+  const lines = currentOption(s).lines;
+  const added = lines[lines.length - 1];
+  assert.equal(added.id, "new1");
+  assert.deepEqual(added.teeth, [15, 14]);
+  assert.equal(added.serviceId, "comp");
+  assert.equal(added.unitPrice, 900, "the price list's price, as the sheet's own pick");
+  assert.equal(s.toast, "Composite filling UR5 UR4 added as treatment 7 of 7");
+  assert.deepEqual(s.ft, [], "the next tap starts fresh");
+  assert.equal(s.draftId, null);
+  assert.equal(s.dd, null);
+  assert.equal(s.dirty, true);
+  // The same line as the laptop's tap → pick (price, visits, wait).
+  let w = tapTooth(addRow(tapTooth(initState(demoPlan()), 15, ctx())), 14, ctx());
+  w = pickService(w, w.draftId!, comp, ctx());
+  const wl = currentOption(w).lines[currentOption(w).lines.length - 1];
+  const { id: _a, ...a } = added;
+  const { id: _b, ...b } = wl;
+  void _a;
+  void _b;
+  assert.deepEqual(a, b);
+  // A whole-mouth treatment picked with teeth marked keeps no teeth (as on a laptop).
+  const scale = services.find((x) => x.id === "scale")!;
+  const m = addTreatment(markTooth(initState(demoPlan()), 16, ctx()), scale, [16], ctx());
+  assert.deepEqual(currentOption(m).lines.at(-1)!.teeth, []);
+  // A per-tooth treatment with no teeth is never added half-made (the screen asks for teeth first).
+  const none = addTreatment(initState(demoPlan()), comp, [], ctx());
+  assert.equal(currentOption(none).lines.length, demoPlan().options[0].lines.length);
+  assert.equal(serviceNeedsTeeth(comp), true);
+  assert.equal(serviceNeedsTeeth(scale), false);
+  assert.equal(serviceNeedsTeeth({ id: "x", name: "X" }), true, "no pricing mode = per tooth");
+});
+
+check("narrow screen wiring: the chart tap marks only on a narrow sheet; Add opens the Add screen; desktop keeps its tap", () => {
+  const b = src(`${dir}/PlanBuilder.tsx`);
+  const sheet = src(`${dir}/PlanSheet.tsx`);
+  const css = src(`${dir}/PlanSheet.module.css`);
+  const picker = src(`${dir}/AddPicker.tsx`);
+  assert.ok(b.includes("onTap={(t) => act((s) => (narrow ? markTooth(s, t, ctx) : tapTooth(s, t, ctx)))}"));
+  assert.ok(b.includes('onFit={(f) => setNarrow(f === "narrow")}'));
+  assert.ok(b.includes("act((s) => addTreatment(s, svc, teeth, ctx, id));"));
+  assert.ok(sheet.includes("const add = () => (narrow && onNarrowAdd ? onNarrowAdd() : act(addRow));"), "a laptop's Add makes the waiting row");
+  assert.ok(sheet.includes("const shut = narrow && !isDraft && openCard !== line.id;"), "cards closed on a narrow sheet only");
+  assert.ok(css.includes(".narrow .shut .fields") && css.includes(".sum,\n.fold {\n  display: none;"), "summary and fold never show on wide / mid");
+  assert.ok(picker.includes("serviceNeedsTeeth(s) && marked.length === 0"), "Which teeth? only when needed and none marked");
+  assert.ok(picker.includes("treatmentOptions(services, ctx, \"\", currencyLabel)") && sheet.includes("treatmentOptions(services, ctx, line.payerId, currencyLabel, line.serviceId)"), "the same rows as the sheet");
+  assert.ok(/z-\[2\d\d\]/.test(picker), "above the tap-outside layer (z-40) and the cell lists (z-60)");
+});
+
+
+check("chart: a service with no type on the price list is read by its name, so started work shows as ongoing", () => {
+  const b = readFileSync(new URL("../src/components/patients/plan-v2/PlanBuilder.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.ok(b.includes("const guess = suggestCategory(String(s.name || \"\"));"));
+  assert.ok(b.includes("return guess && guess !== \"other\" ? guess : undefined;"), "a name that names nothing stays off the chart");
+  assert.ok(b.includes("const categoryById = new Map(allServices.map((s) => [String(s.id), typeOf(s)]));"), "every service, not only the open list");
+});
 console.log(`plan builder ui: ${passed} passed`);

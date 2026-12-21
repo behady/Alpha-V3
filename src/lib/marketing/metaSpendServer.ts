@@ -1,8 +1,8 @@
 import { FieldPath, type WriteBatch } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { dayMinus } from "@/lib/usage";
-import { groupByDay, insightsUrl, parseInsights, stripToken } from "./metaInsights";
-import type { SpendRow } from "./analysisTypes";
+import { groupByDay, insightsUrl, parseInsights, parseReach, reachUrl, stripToken } from "./metaInsights";
+import type { ReachRow, SpendRow } from "./analysisTypes";
 
 /** The nightly Meta spend pull: each enabled ad account's last 35 days into `meta_ad_spend/{clinicId}__{day}`. */
 
@@ -10,7 +10,7 @@ const WINDOW_DAYS = 35;
 const MAX_PAGES = 20;
 const BATCH_SIZE = 400;
 
-async function systemUserToken(): Promise<string> {
+export async function systemUserToken(): Promise<string> {
   const snap = await adminDb().doc("meta_integrations/config").get();
   const token = snap.exists ? String(snap.data()?.systemUserToken || "").trim() : "";
   if (!token) throw new Error("Meta integration is not configured (missing system user token)");
@@ -91,4 +91,28 @@ export async function pullAdSpend(clinicId: string, today: string): Promise<{ da
     await batch.commit();
   }
   return { days: Object.keys(byDay).length, currency };
+}
+
+/**
+ * Each enabled ad account's 7-day reach and frequency per ad, into `ad_reach/{clinicId}__{today}`.
+ * Returns the row count; `null` when the clinic has no enabled ad account. A Graph error throws (token-free).
+ */
+export async function pullAdReach(clinicId: string, today: string): Promise<number | null> {
+  const db = adminDb();
+  const accounts = await db.collection("meta_ad_accounts").where("clinicId", "==", clinicId).get();
+  const enabled = accounts.docs.filter((d) => d.data().enabled === true);
+  if (enabled.length === 0) return null;
+  const token = await systemUserToken();
+  const rows: ReachRow[] = [];
+  for (const account of enabled) {
+    let after: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const parsed = parseReach(await fetchPage(reachUrl(account.id, today, token, after)));
+      rows.push(...parsed.rows);
+      if (!parsed.next) break;
+      after = parsed.next;
+    }
+  }
+  await db.collection("ad_reach").doc(`${clinicId}__${today}`).set({ clinicId, day: today, rows, pulledAt: Date.now() });
+  return rows.length;
 }

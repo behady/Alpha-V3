@@ -450,6 +450,7 @@ export const SETTINGS_TEXT = {
     showCollectedBy: { en: "Who collected it", ar: "مين استلم" },
     showChargeProgress: { en: "Paid so far and remaining on the treatment", ar: "المدفوع والمتبقي على العلاج" },
     showAccountBalance: { en: "Account balance after this payment", ar: "رصيد الحساب بعد الدفعة" },
+    showOrthoReminder: { en: "Braces balance reminder", ar: "تذكير بباقي التقويم" },
     showPaymentsHistory: { en: "Payments table on the statement", ar: "جدول الدفعات في كشف الحساب" },
     showSignatureLine: { en: "Signature line", ar: "سطر للتوقيع" },
     showFooter: { en: "Footer line", ar: "سطر التذييل" },
@@ -1029,7 +1030,7 @@ export const SETTINGS_TEXT = {
     alsoDentist: { en: "Also works as dentist (shows in doctor lists & appointments)", ar: "يعمل أيضاً كطبيب (يظهر في قوائم الأطباء والمواعيد)" },
     title: { en: "Invite Team Member", ar: "إضافة عضو للفريق" },
     fullName: { en: "Full Name", ar: "الاسم الكامل" },
-    email: { en: "Email Address", ar: "البريد الإلكتروني" },
+    email: { en: "Email or mobile number", ar: "الإيميل أو رقم الموبايل" },
     password: { en: "Initial Password", ar: "كلمة السر الأولية" },
     passwordHint: { en: "Minimum 6 characters", ar: "6 حروف على الأقل" },
     role: { en: "System Role", ar: "دور النظام" },
@@ -1042,7 +1043,7 @@ export const SETTINGS_TEXT = {
     // only, so its sentence is kept for the one outcome this side has no wording for — an
     // existing account being reused, where the message names the person it found.
     created: { en: "Account created!", ar: "تم إنشاء الحساب!" },
-    existingAccount: { en: "This email already has an account. They were added to the clinic and keep their own password.", ar: "الإيميل ده عليه حساب قبل كده. اتضاف للعيادة وفضل بكلمة السر بتاعته." },
+    existingAccount: { en: "This email or number already has an account. They were added to the clinic and keep their own password.", ar: "الإيميل أو الرقم ده عليه حساب قبل كده. اتضاف للعيادة وفضل بكلمة السر بتاعته." },
     failed: { en: "Operation failed", ar: "لم تتم العملية" },
   },
 } as const;

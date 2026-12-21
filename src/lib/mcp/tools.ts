@@ -143,6 +143,8 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "ai_deletion_log",
   "ai_pending_actions",
   "xray_reports",
+  // Printed receipts: written only by /api/finance/receipts, which sums the money server-side.
+  "printed_receipts",
   "insurance_claims",
   "insurance_docs",
   "ortho_ai_reports",
@@ -168,6 +170,14 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
   "day_closures",
   // Recall answers: written only by /api/recalls/outcome, which keeps the "No answer" count.
   "recall_outcomes",
+  // The Bot rules page: rules and versions written only by the /api/whatsapp/rules routes, which
+  // keep a version per save; cards, learned words and the learner lock only by the weekly learner.
+  "bot_rules",
+  "bot_rules_versions",
+  "bot_suggestions",
+  "bot_slang",
+  "bot_learning",
+  "whatsapp_reports",
 ]);
 
 /** The clinic's Owner or an Admin only — the rules' isClinicAdmin blocks. Payroll and prices. */

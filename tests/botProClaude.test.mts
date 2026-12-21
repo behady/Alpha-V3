@@ -5,7 +5,7 @@
  * Run: npm run test:pro-claude
  */
 import assert from "node:assert/strict";
-import { CLAUDE_CANCEL_NOTE, CLAUDE_CARE_NOTE, CLAUDE_DENTIST_NOTE, CLAUDE_OTHER_NOTE, CLAUDE_PERSONA_NOTE, CLAUDE_PRO_TOOLS, claudeNotes, toClaudeMessages } from "../src/lib/botPro/claudeModel";
+import { CLAUDE_CANCEL_NOTE, CLAUDE_CARE_NOTE, CLAUDE_DENTIST_NOTE, CLAUDE_OTHER_NOTE, CLAUDE_PERSONA_NOTE, CLAUDE_PRO_TOOLS, claudeNotes, forcedToolChoiceOk, toClaudeMessages } from "../src/lib/botPro/claudeModel";
 import { PRO_REPLY_ACTIONS } from "../src/lib/botPro/tools";
 
 function test(name: string, fn: () => void) {
@@ -116,4 +116,11 @@ test("persona note: every turn, in every mode, with no digits", () => {
     }
   }
   for (const w of ["آسفة", "فاهمة", "المؤنث", "المريض"]) assert.ok(CLAUDE_PERSONA_NOTE.includes(w), w);
+});
+
+test("Sonnet 5.5 refuses a forced tool choice, so it runs on auto; Haiku keeps the forced choice", () => {
+  assert.equal(forcedToolChoiceOk("claude-sonnet-5-5"), false);
+  assert.equal(forcedToolChoiceOk(" claude-sonnet-5-5 "), false);
+  assert.equal(forcedToolChoiceOk("claude-haiku-5-5"), true);
+  assert.equal(forcedToolChoiceOk("claude-sonnet-5"), true);
 });

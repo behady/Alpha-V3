@@ -43,7 +43,7 @@ export interface ThreadMessageInput {
    */
   kind?: string;
   /** Which gateway carried it: "meta" for the official channel, "wapilot" for the unofficial one. */
-  channel?: "meta" | "wapilot";
+  channel?: "meta" | "wapilot" | "facebook" | "instagram";
   /** For a file the clinic sent: where the bubble renders it from, and what it is. */
   mediaUrl?: string;
   mime?: string;
@@ -136,7 +136,7 @@ export async function recordThreadMessage(
   // A number the bot never identified (bot off, stranger, opt-out) still deserves a name in the
   // list. One exact-match query, the shape the app stores E.164 phones in — never the 3000-row
   // scan the bot uses, which is too heavy to pay on every message.
-  if (m.direction === "in" && !key.startsWith("lid_") && !key.startsWith("uid_")) {
+  if (m.direction === "in" && !key.startsWith("lid_") && !key.startsWith("uid_") && !key.startsWith("fb_") && !key.startsWith("ig_")) {
     await attachPatientIfMissing(clinicId, key, address).catch(() => {});
   }
   // A confirmation or reminder opens the chat before the patient ever writes, and its sender

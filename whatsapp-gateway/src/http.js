@@ -122,7 +122,7 @@ export function createHttpServer({ registry, logger }) {
         return json(res, created ? 201 : 200, { ok: true, created, token, ...instance.status() });
       }
 
-      const m = /^\/admin\/instances\/([^/]+)(?:\/(qr|logout|restart|resume|webhook))?$/.exec(path);
+      const m = /^\/admin\/instances\/([^/]+)(?:\/(qr|logout|restart|resume|webhook|pair))?$/.exec(path);
       if (m) {
         const inst = registry.get(decodeURIComponent(m[1]));
         if (!inst) return json(res, 404, { ok: false, error: "No such instance" });
@@ -153,6 +153,17 @@ export function createHttpServer({ registry, logger }) {
           await inst.stop();
           await inst.start();
           return json(res, 200, { ok: true, ...inst.status() });
+        }
+        if (sub === "pair" && method === "POST") {
+          // Link by an 8-letter code typed on the phone, for a clinic that cannot scan its own
+          // screen. Errors carry their own status (400 bad number, 409 already linked, 503 not ready).
+          const body = await parseBody(req);
+          try {
+            const { code, at } = await inst.requestPairingCode(body.phone);
+            return json(res, 200, { ok: true, ...inst.status(), pairingCode: code, pairingAt: at });
+          } catch (e) {
+            return json(res, e?.statusCode || 502, { ok: false, error: e?.message || "Could not get a code" });
+          }
         }
         if (sub === "resume" && method === "POST") {
           // A person has looked at a tripped brake: reconnect with the same session.

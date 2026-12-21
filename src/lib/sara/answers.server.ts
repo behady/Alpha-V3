@@ -11,6 +11,7 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { rowInScope } from "@/lib/branchAccess";
 import { LOCATIONS_DOC, parseClinicBranches } from "@/lib/clinicLocations";
 import { isFullAccessRole } from "@/lib/permissions";
+import { isDentistStaff } from "@/lib/staffRoles";
 import { allowedFor } from "@/lib/server/branchAccess";
 import { LEDGER_AUDIT_COLLECTION } from "@/lib/server/ledgerAuditWrite";
 import { buildMoneyDay, type MoneyDay } from "./cashAnswer";
@@ -29,7 +30,7 @@ import { buildApprovals, type ApprovalFilter, type Approvals } from "./approvals
 import { buildLeadsAnswer, type LeadFilter, type LeadsAnswer } from "./leadsAnswer";
 import type { StockDelivery, StockDrawer, StockItem, StockLine, StockUse, StockVariant } from "@/lib/stock/types";
 import { buildStockAnswer, type StockAnswer, type StockFilter } from "./stockAnswer";
-import { PRICE_LISTS_DOC, parsePriceLists } from "@/lib/priceLists";
+import { DISCOUNTS_DOC, PRICE_LISTS_DOC, parseDiscountSettings, parsePriceLists } from "@/lib/priceLists";
 import { buildPriceAnswer, type PriceAnswer } from "./priceAnswer";
 import { WORDING_DOC } from "@/lib/insurance/claims";
 import { DEFAULT_METLIFE_WORDING } from "@/lib/insuranceStatementMetlife";
@@ -417,21 +418,73 @@ export async function answerStock(args: { clinicId: string; filter: StockFilter;
   });
 }
 
-/** A treatment's price on the standard list and on a company's list. Four fields per treatment are read. */
+/** A treatment's price on the standard list, a company's list or a named list ("VIP"). Five fields per treatment are read. */
 export async function answerPrice(args: { clinicId: string; service: string; company?: string }): Promise<PriceAnswer> {
   const { clinicId } = args;
   const [services, listsSnap, payersSnap] = await Promise.all([
-    adminClinicCollection(clinicId, "services").select("name", "price", "prices", "listId").get(),
+    adminClinicCollection(clinicId, "services").select("name", "nameAr", "price", "prices", "listId").get(),
     adminClinicDoc(clinicId, "settings", PRICE_LISTS_DOC).get(),
     adminClinicDoc(clinicId, "settings", "payers").get(),
   ]);
   return buildPriceAnswer({
     services: rows(services as Snap),
-    lists: parsePriceLists((listsSnap.data() as Record<string, unknown> | undefined) ?? null).map((l) => ({ id: l.id, name: l.name })),
+    lists: parsePriceLists((listsSnap.data() as Record<string, unknown> | undefined) ?? null),
     payers: parsePayers(payersSnap.data() ?? null).map((p) => ({ id: p.id, name: p.name, priceListId: p.priceListId, format: p.format })),
     service: args.service,
     company: args.company,
   });
+}
+
+/**
+ * What the "log my work" summary needs besides the patient: the price list (with each row's
+ * pricing rule), the patient's own list, whether the asker is a dentist (then the work is theirs),
+ * the team's dentists (to find one named), the patient's notes and plans (open work is finished,
+ * never charged twice; a plan job is linked) and the clinic's discount reasons. Reads only; the
+ * Save goes to /api/clinical/procedures like the procedure editor.
+ */
+export async function loadTreatmentDraftInputs(args: { clinicId: string; patientId: string; uid: string }) {
+  const { clinicId } = args;
+  const [services, listsSnap, patientSnap, meSnap, staffSnap, notesSnap, plansSnap, discountsSnap, chargesSnap] = await Promise.all([
+    adminClinicCollection(clinicId, "services").select("name", "nameAr", "price", "prices", "listId", "pricingMode", "visits", "waitDays", "durationMinutes").get(),
+    adminClinicDoc(clinicId, "settings", PRICE_LISTS_DOC).get(),
+    adminClinicDoc(clinicId, "patients", args.patientId).get(),
+    adminClinicCollection(clinicId, "staff").where("uid", "==", args.uid).limit(1).get(),
+    adminClinicCollection(clinicId, "staff").select("name", "role", "isDentist").get(),
+    adminClinicCollection(clinicId, "clinical_notes")
+      .where("patientId", "==", args.patientId)
+      .select(
+        "status", "procedure", "procedures", "serviceId", "serviceIds", "tooth", "cost", "ledgerId", "date", "doctor", "doctorId",
+        "planId", "planOptionId", "planLineId", "planVisit", "isContinued", "continuedFromNoteId",
+      )
+      .get(),
+    adminClinicCollection(clinicId, "treatment_plans").where("patientId", "==", args.patientId).get(),
+    adminClinicDoc(clinicId, "settings", DISCOUNTS_DOC).get(),
+    // Charges that point back at a note: the other link direction older rows were written with.
+    adminClinicCollection(clinicId, "ledger").where("patientId", "==", args.patientId).select("type", "clinicalNoteId").get(),
+  ]);
+  const charged = new Set(
+    rows(chargesSnap as Snap)
+      .filter((r) => r.type === "procedure" && typeof r.clinicalNoteId === "string" && r.clinicalNoteId)
+      .map((r) => String(r.clinicalNoteId)),
+  );
+  const me = meSnap.docs[0];
+  const meData = (me?.data() ?? {}) as Record<string, unknown>;
+  const dentist = !!me && isDentistStaff({ role: String(meData.role || ""), isDentist: meData.isDentist === true });
+  const patientListId = String((patientSnap.data() as Record<string, unknown> | undefined)?.defaultPriceListId || "").trim();
+  return {
+    services: rows(services as Snap),
+    lists: parsePriceLists((listsSnap.data() as Record<string, unknown> | undefined) ?? null),
+    patientListId: patientListId || null,
+    doctorId: dentist ? me.id : "",
+    doctorName: dentist ? String(meData.name || "").trim() : "",
+    dentists: rows(staffSnap as Snap)
+      .filter((s) => isDentistStaff({ role: String(s.role || ""), isDentist: s.isDentist === true }))
+      .map((s) => ({ id: String(s.id), name: String(s.name || "").trim() }))
+      .filter((s) => s.name),
+    notes: rows(notesSnap as Snap).map((n) => (charged.has(n.id) ? { ...n, chargeLinked: true } : n)),
+    plans: (plansSnap as Snap).docs.map((d) => ({ id: d.id, data: d.data() })),
+    discountReasons: parseDiscountSettings((discountsSnap.data() as Record<string, unknown> | undefined) ?? null).reasons,
+  };
 }
 
 export type StaffOwedResult =

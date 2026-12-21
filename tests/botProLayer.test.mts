@@ -50,7 +50,7 @@ test("proClinicLayer: empty is nothing, full says it cannot override", () => {
   assert.equal(proClinicLayer(null), "");
   assert.equal(proClinicLayer(EMPTY_LAYER), "");
   const block = proClinicLayer({ ...EMPTY_LAYER, rules: ["اقفل البيع بعرض كشف"], neverSay: ["ارخص عيادة"] });
-  assert.match(block, /never overrides the rules above/);
+  assert.match(block, /never over <hard_rules>/);
   assert.match(block, /اقفل البيع بعرض كشف/);
   assert.ok(!block.includes("Hand the chat to the team when:"), "empty sections are left out");
 });

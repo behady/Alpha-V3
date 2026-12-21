@@ -248,6 +248,21 @@ await test("already booked + extraAppointment: true books", async () => {
   assert.equal(model.calls.length, 2);
 });
 
+/* Owner 19/12/2026: a move is talked through, not a numbered day list. While the patient is moving
+   their appointment, a pick books — the old appointment moves to it — and the turn is told so. */
+await test("mid-move: the pick books and moves the appointment, not 'already booked'", async () => {
+  const p = person({ upcoming: [appt()] });
+  const model = fakeModel([
+    call("find_slots", { from: TODAY, to: TODAY }),
+    reply({ action: "book_slot", reply: "تمام", slotId: "s1" }),
+  ]);
+  const r = await answerWithPro(args({ question: "الساعة 5", movingAppointmentId: appt().id, movingAppointment: "السبت الساعة 9:00 م" }), { model, context: makeContext({ person: p }), sink: fakeSink() });
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.bookSlot, slotKey(TODAY, "05:00 PM", ""));
+  assert.equal(model.calls.length, 2, "no 'already booked' correction round");
+  assert.ok(model.systems[0].includes("المريض بيغيّر ميعاده (السبت الساعة 9:00 م)"));
+});
+
 await test("re-check finds a new appointment: one more corrective round", async () => {
   const fresh = person({ upcoming: [appt({ id: "new1", date: addDays(TODAY, 1), time: "02:00 PM" })] });
   const ctx = makeContext({ reloadPerson: async () => fresh });
@@ -772,6 +787,30 @@ await test("the clinic layer is in the prompt and its never-say is enforced", as
   if (r.kind === "answer") assert.equal(r.text, "أهلاً بحضرتك");
 });
 
+await test("a never-say phrase twice: the clean sentences are sent, not handed off", async () => {
+  const layer = { ...EMPTY_LAYER, neverSay: ["ارخص عيادة"] };
+  const model = fakeModel([
+    reply({ action: "answer", reply: "احنا ارخص عيادة. العنوان في الهرم." }),
+    reply({ action: "answer", reply: "احنا ارخص عيادة برضه. العنوان في الهرم." }),
+  ]);
+  const sink = fakeSink();
+  const r = await answerWithPro(args({ question: "فين العيادة" }), { model, context: makeContext({ layer }), sink });
+  assert.equal(r.kind, "answer");
+  if (r.kind === "answer") assert.equal(r.text, "العنوان في الهرم.");
+  assert.deepEqual(sink.rows[0].ruleCatch, { rule: "never_say", action: "trimmed" });
+});
+
+await test("an ended offer twice with nothing else to say is a hand-off", async () => {
+  const model = fakeModel([
+    reply({ action: "answer", reply: "تبييض الأسنان بالليزر بعرض خاص" }),
+    reply({ action: "answer", reply: "تبييض الأسنان بالليزر بعرض خاص جداً" }),
+  ]);
+  const ended = [{ id: "o", text: "تبييض الأسنان بالليزر", endsOn: "2026-11-29" }];
+  const r = await answerWithPro(args({ question: "عندكم عروض؟", ruleCheck: { neverSay: [], ended } }), { model, context: makeContext(), sink: fakeSink() });
+  assert.deepEqual(r, { kind: "handoff", topic: "other" });
+  assert.match(lastText(model.calls[1]), /العرض ده خلص/);
+});
+
 await test("no layer (null) changes nothing", async () => {
   const model = fakeModel([reply({ action: "answer", reply: "احنا ارخص عيادة" })]);
   const r = await answerWithPro(args({ question: "اهلا" }), { model, context: makeContext({ layer: null }), sink: fakeSink() });
@@ -1033,6 +1072,9 @@ await test("which model answers a clinic: Claude first only for a listed clinic 
   // No Gemini key: Claude alone for a listed clinic, nothing for the rest (the standard brain answers).
   assert.deepEqual(proEngines("c1", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), [{ engine: "claude", name: "claude-haiku-5-5" }]);
   assert.deepEqual(proEngines("c2", { ANTHROPIC_API_KEY: "a", CLAUDE_PRO_CLINICS: "c1" }), []);
+  // "*" = every clinic.
+  assert.equal(proEngines("any-clinic", { ...env, CLAUDE_PRO_CLINICS: "*" })[0].engine, "claude");
+  assert.equal(proEngines("", { ...env, CLAUDE_PRO_CLINICS: "*" })[0].engine, "gemini");
 });
 
 await test("the first model cannot answer: the second answers the same turn, one row each, charged once", async () => {

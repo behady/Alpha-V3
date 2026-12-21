@@ -20,6 +20,7 @@ import {
   WEEK_DAYS,
   answerModeOf,
   answersFromSettings,
+  consultationFactFrom,
   chosenAnswerMode,
   bookingAnswersFrom,
   bookingDocFrom,
@@ -160,11 +161,15 @@ assert.equal(clampAnswerMode("ai", { ...ALL, ai: false }), "bot", "no AI add-on:
 assert.equal(clampAnswerMode("both", { ...ALL, ai: false }), "bot");
 assert.equal(clampAnswerMode("bot", { ...ALL, bot: false }), "off", "no bot add-on: nobody answers");
 
-// A clinic that never opened WhatsApp settings starts from the recommended, cautious answers.
+// A clinic that never opened WhatsApp settings starts from the recommended answers: the AI
+// answering, new numbers (ad leads) answered too.
 const fresh = answersFromSettings(undefined);
 assert.equal(fresh.autoMessages, true);
-assert.equal(fresh.answerMode, "bot");
-assert.equal(fresh.answerStrangers, false, "strangers off: the ban-protection default");
+assert.equal(fresh.answerMode, "ai");
+assert.equal(clampAnswerMode(fresh.answerMode, { ...ALL, ai: false }), "bot", "a plan without AI starts on the bot");
+assert.equal(fresh.answerStrangers, true, "new numbers answered: most first messages are ad leads");
+// A clinic that saved "no" keeps its no.
+assert.equal(answersFromSettings({ botEnabled: true, botAnswerStrangers: false }).answerStrangers, false);
 assert.equal(fresh.autoConfirm, false, "bookings reviewed by the desk by default");
 assert.deepEqual(Object.keys(fresh.facts).sort(), [...SETUP_FACT_KEYS].sort());
 
@@ -303,5 +308,12 @@ const addUser = readFileSync(join(REPO, "src/components/settings/AddUserModal.ts
 assert.ok(usersHost.includes("<AddUserModal") && addUser.includes("createStaffLogin("), "Staff & logins and the wizard share one create call");
 assert.ok(page.includes('"onlineBooking"') && page.includes("bookingDocFrom("), "the booking step writes the document the Online booking screen does");
 assert.ok(page.includes('isUnlocked(clinic, "onlineBooking")'), "the booking step respects the plan");
+
+// The consultation price comes from the prices step instead of being asked twice.
+assert.equal(consultationFactFrom([{ name: "خلع", price: 300 }, { name: "كشف", nameAr: "كشف", price: 200 }], "ar"), "الكشف 200 جنيه.");
+assert.equal(consultationFactFrom([{ name: "Consultation", nameAr: "كشف", price: 1500 }], "en"), "A consultation is 1,500 EGP.");
+assert.equal(consultationFactFrom([{ name: "كشف", price: 0 }], "ar"), "", "no price, no answer");
+assert.equal(consultationFactFrom([{ name: "استشارة تقويم", price: 300 }], "ar"), "", "an ortho consultation is not the consultation");
+assert.equal(consultationFactFrom([], "ar"), "");
 
 console.log("setupWizard: all assertions passed");

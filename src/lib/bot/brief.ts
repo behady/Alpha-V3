@@ -79,7 +79,7 @@ export function briefLines(b: BotBrief | undefined): string {
   const c = cleanBrief(b);
   const lines: string[] = [];
   if (c.focus) lines.push(`- ركّز في كلامك على: ${c.focus}. اقترحها لما يكون مناسب، من غير ضغط.`);
-  if (c.tone === "formal") lines.push("- اتكلم بأسلوب رسمي ومحترم، من غير هزار ولا إيموجي.");
+  if (c.tone === "formal") lines.push("- اتكلم بأسلوب رسمي ومحترم (حضرتك)، من غير هزار ولا إيموجي — بس بالعامية المصرية دايماً، مش فصحى.");
   if (c.tone === "short") lines.push("- خلي ردودك قصيرة ومباشرة: جملة أو اتنين.");
   if (c.prices === "consult") {
     lines.push("- العيادة مش بتقول أسعار على واتساب. لو اتسألت عن سعر، قول إن الدكتور بيحدد السعر بعد الكشف واعرض تحجز كشف.");

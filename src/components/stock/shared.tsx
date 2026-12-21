@@ -75,7 +75,7 @@ export function LinePicture({ variant, item, className = "" }: { variant?: Stock
 }
 
 /**
- * A row's picture that is also its camera button: tap it, take or pick a photo, and that photo
+ * A row's picture that is also its camera button: tap it, take a photo, and that photo
  * replaces the drawing. The small camera badge is what tells a person the picture can be changed.
  */
 export function PhotoTile({ variant, item, onFile, busy, className = "" }: { variant?: StockVariant; item?: StockItem; onFile: (f: File) => void; busy?: boolean; className?: string }) {
@@ -90,6 +90,7 @@ export function PhotoTile({ variant, item, onFile, busy, className = "" }: { var
         ref={ref}
         type="file"
         accept="image/*"
+        capture="environment"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];

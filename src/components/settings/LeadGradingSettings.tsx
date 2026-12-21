@@ -62,7 +62,7 @@ export default function LeadGradingSettings({ canEdit }: SettingsPanelProps) {
 
   const pending = useMemo(() => flows.find((f) => f.status === "pending") || null, [flows]);
   const history = useMemo(() => flows.filter((f) => f.status !== "pending"), [flows]);
-  const enabled = settings?.enabled !== false;
+  const enabled = settings?.enabled === true;
   const approved = settings?.approvedFlow?.text ? settings.approvedFlow : null;
   const threshold = settings?.threshold || 10;
   const graded = settings?.stats?.staffGraded ?? 0;

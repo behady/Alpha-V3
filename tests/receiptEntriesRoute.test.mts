@@ -176,6 +176,33 @@ console.log("a checked receipt saves as one expense per category");
   check("each row is in the audit trail", (await clinic.collection("ledger_audit").where("documentId", "in", r.json.ids).get()).size === 2);
 }
 
+console.log("an expense's receipt photo can be swapped or taken off (finance.edit)");
+{
+  await db.collection("users").doc(DESK).set({ clinicPermissions: { [CLINIC]: ["finance.add", "finance.edit", "access.appointments"] } }, { merge: true });
+  const made = await post(ledgerRoute, DESK, { clinicId: CLINIC, action: "create-entry", type: "expense", amount: 90, description: "Gloves", category: "Supplies", date: "2026-10-02", branchId: "hel" });
+  const id = made.json.id as string;
+  const swap = (receipt: Json | null) => post(ledgerRoute, DESK, { clinicId: CLINIC, action: "update", id, patch: { receipt } });
+  const p2 = path(CLINIC, "rcpt9");
+  const ok = await swap({ receiptId: "rcpt9", path: p2, url: urlFor(p2) });
+  let row = (await ledger.doc(id).get()).data() as Json;
+  check("a new photo saves", ok.status === 200 && row.receiptGroupId === "rcpt9" && row.receiptPath === p2 && row.receiptImageUrl === urlFor(p2), { ok, row });
+  check("the money is untouched", row.cost === 90 && row.amount === 90 && row.category === "Supplies", row);
+  const foreign = await swap({ receiptId: "rcpt9", path: path(OTHER, "rcpt9"), url: urlFor(path(OTHER, "rcpt9")) });
+  const mismatch = await swap({ receiptId: "rcpt9", path: p2, url: urlFor(path(CLINIC, "other")) });
+  check("another clinic's file or a wrong link: 400, nothing changed", foreign.status === 400 && mismatch.status === 400 && ((await ledger.doc(id).get()).data() as Json).receiptPath === p2, { foreign, mismatch });
+  const off = await swap(null);
+  row = (await ledger.doc(id).get()).data() as Json;
+  check("taken off: the three fields are empty", off.status === 200 && row.receiptGroupId === null && row.receiptPath === null && row.receiptImageUrl === null, { off, row });
+  check("each change is in the audit trail", (await clinic.collection("ledger_audit").where("documentId", "==", id).get()).size >= 3);
+  const pay = await ledger.add({ type: "payment", paid: 10, amount: 10, date: "2026-10-02", branchId: "hel", patientId: "p1" });
+  const onPay = await post(ledgerRoute, DESK, { clinicId: CLINIC, action: "update", id: pay.id, patch: { receipt: { receiptId: "rcpt9", path: p2, url: urlFor(p2) } } });
+  check("a payment takes no receipt photo: 400", onPay.status === 400 && !((await pay.get()).data() as Json).receiptPath, onPay);
+  const nurse = await post(ledgerRoute, NURSE, { clinicId: CLINIC, action: "update", id, patch: { receipt: null } });
+  check("no finance.edit: 403", nurse.status === 403, nurse);
+  await ledger.doc(id).delete();
+  await pay.delete();
+}
+
 console.log("one bad line refuses the whole receipt");
 {
   const before = await count();

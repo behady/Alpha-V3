@@ -38,7 +38,10 @@
  *              (what authType / authId production really sends) be answered with zero writes.
  *   "record"   the only other value: write the history row (and merge), as designed.
  */
-const WATCH_MODE = "observe";
+// "record" since 2026-12-11: three hours of observe lines on production showed every person write
+// as api_key + a uid that resolves in users/, and every server write as a service-account email
+// (caught by isServerWrite). Set it back to "observe" to stop all writes.
+const WATCH_MODE = "record";
 
 const HISTORY_ROOT = "clinic_history";
 const HISTORY_ROWS = "rows";

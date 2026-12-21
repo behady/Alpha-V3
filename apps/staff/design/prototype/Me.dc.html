@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Me</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=IBM+Plex+Sans+Arabic:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}
+.me button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.me .m{font-family:Montserrat,sans-serif}
+.noBar{scrollbar-width:none}.noBar::-webkit-scrollbar{display:none}
+@keyframes meSpin{to{transform:rotate(360deg)}}.meSpin{animation:meSpin .9s linear infinite}
+@keyframes mePulse{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.45)}50%{box-shadow:0 0 0 8px rgba(22,163,74,0)}}.mePulse{animation:mePulse 1.8s ease-in-out infinite}
+@keyframes meIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.meIn{animation:meIn .35s ease-out both}
+@media (prefers-reduced-motion:reduce){.meSpin,.mePulse,.meIn{animation:none}}
+</style>
+</helmet>
+<div class="me" style="width:390px;height:768px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A;font-family:'IBM Plex Sans',system-ui,sans-serif">
+<div style="position:absolute;inset:0;overflow-y:auto;overflow-x:hidden">
+
+<div style="padding:24px 16px 8px;display:flex;align-items:center;gap:12px">
+<span class="m" style="width:52px;height:52px;flex:none;border-radius:50%;background:#111318;color:#FACC15;font-size:18px;font-weight:700;display:grid;place-items:center">{{initials}}</span>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">{{name}}</span><span style="font-size:13px;color:#64748B">{{role}}</span></div>
+</div>
+
+<div style="padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px">
+
+<div style="background:#FFFFFF;border-radius:24px;padding:20px 16px;display:flex;flex-direction:column;gap:16px;box-shadow:0 1px 2px rgba(15,23,42,.04);border:{{clockBorder}}">
+<div style="display:flex;align-items:center;gap:12px">
+<span class="{{dotCls}}" style="width:12px;height:12px;flex:none;border-radius:50%;background:{{dot}}"></span>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:18px;font-weight:700">{{clockTitle}}</span><span style="font-size:13px;color:#64748B">{{clockSub}}</span></div>
+<sc-if value="{{isIn}}" hint-placeholder-val="{{ false }}"><span class="m" style="font-size:20px;font-weight:700">{{worked}}</span></sc-if>
+</div>
+<sc-if value="{{isBusy}}" hint-placeholder-val="{{ false }}"><div style="height:60px;border-radius:18px;background:#F1F5F9;display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:600;color:#334155"><svg class="meSpin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>Checking you're at the clinic…</div></sc-if>
+<sc-if value="{{showBtn}}" hint-placeholder-val="{{ true }}"><button onClick="{{onClock}}" style="height:60px;border-radius:18px;border:{{btnBorder}};background:{{btnBg}};color:{{btnInk}};font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>{{btnLabel}}</button></sc-if>
+<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:#64748B"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>{{where}}</div>
+</div>
+
+<div style="background:#FFFFFF;border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="m" style="font-size:16px;font-weight:700">My notes</span><span style="font-size:13px;color:#64748B">calls and reminders</span></div>
+<div class="noBar" style="display:flex;gap:6px;overflow-x:auto"><sc-for list="{{noteChips}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" style="flex:none;height:40px;padding:0 14px;border-radius:999px;border:1px solid {{c.bd}};background:{{c.bg}};color:{{c.ink}};font-size:14px;font-weight:600;white-space:nowrap">{{c.label}}</button></sc-for></div>
+<sc-if value="{{noNotes}}" hint-placeholder-val="{{ false }}"><span style="font-size:15px;color:#64748B">Nothing here.</span></sc-if>
+<sc-for list="{{noteRows}}" as="n" hint-placeholder-count="2"><button onClick="{{n.open}}" aria-label="{{n.aria}}" style="display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 0;border:none;border-top:1px solid #EEF2F6;background:transparent;color:inherit;text-align:left"><span style="width:40px;height:40px;flex:none;border-radius:12px;background:{{n.iconBg}};color:{{n.iconInk}};display:grid;place-items:center"><sc-if value="{{n.isCall}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg></sc-if><sc-if value="{{n.isRem}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 5 3 3H7l3-3z"></path><path d="M12 12v8"></path></svg></sc-if></span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600">{{n.patient}}</span><span style="font-size:14px;color:#475569;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">{{n.reason}}</span><sc-if value="{{n.hasFor}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:#64748B">For {{n.forLabel}}</span></sc-if></span><span style="flex:none;max-width:96px;text-align:right;font-size:13px;font-weight:700;color:{{n.whenInk}}">{{n.when}}</span></button></sc-for>
+<span style="font-size:13px;color:#64748B;line-height:1.5">To add one, open a patient and tap Follow-up.</span>
+</div>
+
+<div style="background:#FFFFFF;border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="m" style="font-size:16px;font-weight:700">My month · {{monthName}}</span><span style="font-size:13px;color:#64748B">so far</span></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><sc-for list="{{tiles}}" as="t" hint-placeholder-count="4"><div style="border-radius:16px;background:{{t.bg}};padding:12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:{{t.sub}}">{{t.label}}</span><span class="m" style="font-size:20px;font-weight:700;color:{{t.ink}}">{{t.value}}</span><span style="font-size:12px;color:{{t.sub}}">{{t.note}}</span></div></sc-for></div>
+<button onClick="{{toggleDays}}" style="height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:15px;font-weight:600">{{daysLabel}}</button>
+<sc-if value="{{showDays}}" hint-placeholder-val="{{ false }}"><div class="meIn" style="display:flex;flex-direction:column"><sc-for list="{{days}}" as="d" hint-placeholder-count="3"><div style="display:flex;align-items:center;gap:12px;min-height:52px;border-top:1px solid #EEF2F6"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">{{d.day}}</span><span style="font-size:13px;color:#64748B">{{d.times}}</span></div><sc-if value="{{d.isLate}}" hint-placeholder-val="{{ false }}"><span style="height:24px;padding:0 8px;border-radius:999px;background:#FEF3C7;color:#92400E;font-size:12px;font-weight:700;display:flex;align-items:center">{{d.late}}</span></sc-if><span class="m" style="font-size:15px;font-weight:600">{{d.hours}}</span></div></sc-for></div></sc-if>
+</div>
+
+<div style="background:#FFFFFF;border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="m" style="font-size:16px;font-weight:700">My lab cases</span><span style="font-size:13px;color:{{labHintInk}}">{{labHint}}</span></div>
+<div class="noBar" style="display:flex;gap:6px;overflow-x:auto"><sc-for list="{{labChips}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" style="flex:none;height:40px;padding:0 14px;border-radius:999px;border:1px solid {{c.bd}};background:{{c.bg}};color:{{c.ink}};font-size:14px;font-weight:600;white-space:nowrap">{{c.label}}</button></sc-for></div>
+<sc-if value="{{noLabs}}" hint-placeholder-val="{{ false }}"><span style="font-size:15px;color:#64748B">Nothing here.</span></sc-if>
+<sc-for list="{{labRows}}" as="l" hint-placeholder-count="3"><button onClick="{{l.open}}" aria-label="{{l.aria}}" style="display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 0;border:none;border-top:1px solid #EEF2F6;background:transparent;color:inherit;text-align:left">
+<span style="width:40px;height:40px;flex:none;border-radius:12px;background:{{l.iconBg}};color:{{l.iconInk}};display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"></path></svg></span>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600;line-height:1.3">{{l.patient}} · {{l.tooth}}</span><span style="font-size:13px;color:#64748B">{{l.work}} · {{l.code}}</span></div>
+<span style="flex:none;max-width:120px;text-align:right;font-size:13px;font-weight:700;color:{{l.ink}}">{{l.status}}</span></button></sc-for>
+</div>
+
+<div style="background:#FFFFFF;border-radius:24px;padding:4px 16px;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<sc-for list="{{settings}}" as="s" hint-placeholder-count="3"><button onClick="{{s.open}}" style="display:flex;align-items:center;gap:12px;min-height:56px;width:100%;padding:0;border:none;border-top:{{s.line}};background:transparent;color:{{s.ink}};text-align:left"><span style="flex:1;font-size:16px;font-weight:{{s.fw}}">{{s.label}}</span><span dir="auto" style="font-size:14px;color:#64748B;max-width:200px;text-align:right">{{s.value}}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;opacity:{{s.chev}}"><path d="M9 6l6 6-6 6"></path></svg></button></sc-for>
+</div>
+
+</div>
+</div>
+<sc-if value="{{shOpen}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;z-index:20;background:rgba(17,19,24,.44);display:flex;align-items:flex-end">
+<div class="meIn" style="width:100%;max-height:92%;overflow-y:auto;box-sizing:border-box;background:#FFFFFF;border-radius:24px 24px 0 0;padding:24px 16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;align-items:center"><span class="m" style="font-size:20px;font-weight:700">{{shTitle}}</span><button onClick="{{shClose}}" style="height:44px;padding:0 8px;border:none;background:transparent;color:#475569;font-size:16px">Close</button></div>
+<sc-if value="{{shHasSub}}" hint-placeholder-val="{{ false }}"><span style="font-size:14px;color:#64748B;line-height:1.5">{{shSub}}</span></sc-if>
+<sc-for list="{{shRows}}" as="o" hint-placeholder-count="3"><button onClick="{{o.pick}}" role="{{o.role}}" aria-checked="{{o.aria}}" style="min-height:64px;padding:8px 14px;border-radius:16px;border:1px solid {{o.bd}};background:{{o.bg}};color:#0F172A;display:flex;align-items:center;gap:12px;text-align:left"><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span dir="auto" style="font-size:16px;font-weight:600">{{o.label}}</span><span style="font-size:13px;color:#64748B">{{o.sub}}</span></span><sc-if value="{{o.isSw}}" hint-placeholder-val="{{ false }}"><span style="width:50px;height:30px;flex:none;border-radius:999px;background:{{o.swBg}};position:relative;transition:background .2s ease"><i style="position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.2);transform:{{o.knob}};transition:transform .2s ease"></i></span></sc-if><sc-if value="{{o.isTick}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7A5C00" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;opacity:{{o.chk}}"><path d="M5 12l5 5 9-10"></path></svg></sc-if></button></sc-for>
+<sc-if value="{{shHasMain}}" hint-placeholder-val="{{ false }}"><button onClick="{{shMain}}" style="height:56px;border-radius:16px;border:none;background:#B91C1C;color:#FFFFFF;font-size:16px;font-weight:600">{{shMainLabel}}</button></sc-if>
+</div></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"me":{"editor":null},"clock":{"editor":null},"onClock":{"editor":null},"month":{"editor":null},"labs":{"editor":null},"onOpenPatient":{"editor":null},"onOpenCase":{"editor":null},"notes":{"editor":null},"onOpenNote":{"editor":null},"alertsOff":{"editor":null},"lang":{"editor":null},"clinic":{"editor":null},"onAlerts":{"editor":null},"onLang":{"editor":null},"onClinic":{"editor":null},"onSignOut":{"editor":null},"$preview":{"width":390,"height":768}}'>
+const SAMPLE_LABS = [
+  { code: 'MAD-0142', pid: 'p2', patient: 'Karim Hassan', tooth: 'UL4', work: 'Zirconia crown · A2', status: 'back', due: 'Mon 4 Dec' },
+  { code: 'MAD-0145', pid: 't2', patient: 'Omar Saeed', tooth: 'UL6', work: 'Implant crown · A3', status: 'at', due: 'Wed 6 Dec', late: true }
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { lk: 'open', days: false, nk: 'today', sh: null, offL: {}, langL: 'en', clinicL: 'alpha-main', outL: false }; }
+  renderVals() {
+    const st = this.state, pr = this.props;
+    const me = pr.me || { name: 'Dr Ali Samir', role: 'Dentist · Alpha Dental Clinic · Main branch' };
+    const ck = pr.clock || { in: false, busy: false, since: '', shift: '10:00 AM – 6:00 PM', worked: '', where: '' };
+    const mo = pr.month || { name: 'December', days: 5, hours: '38 h 30 m', late: '12 min', lateDays: 2, pay: '6,450 EGP', basis: '30% of your treatments', canPay: true, rows: [] };
+    const labs = pr.labs || SAMPLE_LABS;
+    const LS = { requested: ['Waiting for the desk', '#475569', '#F1F5F9'], at: ['At the lab', '#B45309', '#FEF3C7'], back: ['Back ✓', '#166534', '#DCFCE7'], fitted: ['Fitted', '#64748B', '#F1F5F9'] };
+    const lk = st.lk;
+    const inGroup = (l) => lk === 'open' ? l.status !== 'fitted' : l.status === lk;
+    const cnt = (k) => labs.filter((l) => (k === 'open' ? l.status !== 'fitted' : l.status === k)).length;
+    const lateN = labs.filter((l) => l.status === 'at' && l.late).length;
+    const backN = labs.filter((l) => l.status === 'back').length;
+    const tiles = [
+      { label: 'Days worked', value: String(mo.days), note: 'this month' },
+      { label: 'Hours', value: mo.hours, note: 'clocked in' },
+      { label: 'Late', value: mo.late, note: mo.lateDays + ' days', warn: true }
+    ].concat(mo.canPay ? [{ label: 'My earnings', value: mo.pay, note: mo.basis, money: true }] : [{ label: 'Earnings', value: '—', note: 'owner keeps this private' }]);
+    const notes = pr.notes || [];
+    const NG = { today: (n) => n.status === 'open' && n.mine && n.day === 0, upcoming: (n) => n.status === 'open' && n.mine && n.day > 0, late: (n) => n.status === 'open' && n.mine && n.day < 0, done: (n) => n.status !== 'open' && n.mine, asked: (n) => !n.mine && n.byMe && n.status === 'open' };
+    const nk = st.nk; const nIn = notes.filter(NG[nk] || NG.today);
+    return {
+      noteChips: [['today', 'Today'], ['late', 'Late'], ['upcoming', 'Upcoming'], ['done', 'Done'], ['asked', 'I asked others']].filter((c) => c[0] === 'today' || notes.some(NG[c[0]]) || nk === c[0]).map((c) => { const on = nk === c[0]; const n = notes.filter(NG[c[0]]).length; const late = c[0] === 'late' && n > 0; return { label: c[1] + ' ' + n, bg: on ? '#111318' : (late ? '#FEE2E2' : '#FFFFFF'), ink: on ? '#FFFFFF' : (late ? '#991B1B' : '#0F172A'), bd: on ? '#111318' : (late ? '#FECACA' : '#E2E8F0'), pick: () => this.setState({ nk: c[0] }) }; }),
+      noNotes: nIn.length === 0,
+      noteRows: nIn.map((n) => Object.assign({}, n, { open: () => { if (pr.onOpenNote) pr.onOpenNote(n.id); } })),
+      initials: me.name.replace(/^Dr\.?\s*/, '').split(' ').map((w) => w[0]).slice(0, 2).join(''),
+      name: me.name, role: me.role,
+      isIn: !!ck.in && !ck.busy, isBusy: !!ck.busy, showBtn: !ck.busy,
+      dot: ck.in ? '#16A34A' : (ck.out ? '#94A3B8' : '#F59E0B'), dotCls: ck.in ? 'mePulse' : '',
+      clockBorder: ck.in || ck.out ? '1px solid transparent' : '2px solid #FDE68A',
+      clockTitle: ck.busy ? 'One moment' : (ck.in ? 'Clocked in · ' + ck.since : (ck.out ? 'Clocked out at ' + ck.out : 'Not clocked in')),
+      clockSub: ck.out && !ck.in ? 'Worked today · ' + (ck.worked || '0 m') : 'Today\'s shift · ' + ck.shift,
+      worked: ck.worked || '0 m',
+      btnLabel: ck.in ? 'Clock out' : (ck.out ? 'Clock in again' : 'Clock in'),
+      btnBg: ck.in ? '#FFFFFF' : '#111318', btnInk: ck.in ? '#0F172A' : '#FFFFFF', btnBorder: ck.in ? '1.5px solid #0F172A' : 'none',
+      onClock: () => { if (pr.onClock) pr.onClock(); },
+      where: ck.where || 'Your location is checked against the clinic when you tap',
+      monthName: mo.name,
+      tiles: tiles.map((t) => ({ label: t.label, value: t.value, note: t.note, bg: t.money ? '#FEF9C3' : '#F8FAFC', ink: t.warn && mo.lateDays ? '#92400E' : '#0F172A', sub: '#64748B' })),
+      showDays: st.days, daysLabel: st.days ? 'Hide days' : 'See every day',
+      toggleDays: () => this.setState({ days: !st.days }),
+      days: (mo.rows || []).map((d) => ({ day: d[0], times: d[1], hours: d[2], isLate: !!d[3], late: d[3] || '' })),
+      labHint: lateN ? lateN + ' late at the lab' : (backN ? backN + ' back, ready to fit' : ''), labHintInk: lateN ? '#B91C1C' : '#166534',
+      labChips: [['open', 'Open'], ['requested', 'Waiting for desk'], ['at', 'At the lab'], ['back', 'Back'], ['fitted', 'Fitted']].filter((c) => c[0] === 'open' || cnt(c[0]) > 0 || lk === c[0]).map((c) => { const on = lk === c[0]; return { label: c[1] + ' ' + cnt(c[0]), bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', bd: on ? '#111318' : '#E2E8F0', pick: () => this.setState({ lk: c[0] }) }; }),
+      labRows: labs.filter(inGroup).map((l) => { const s = LS[l.status] || LS.at; const late = l.status === 'at' && l.late; return { patient: l.patient, tooth: l.tooth, work: l.work, code: l.code + (l.remake ? ' · Remake ' + l.remake : ''), aria: 'Open lab case ' + l.code, status: l.change ? 'Change asked' : l.status === 'at' ? (late ? 'Late · was due ' + l.due : 'Due ' + l.due) : s[0], ink: late ? '#B91C1C' : s[1], iconBg: late ? '#FEE2E2' : s[2], iconInk: late ? '#B91C1C' : s[1], open: () => { if (pr.onOpenCase) pr.onOpenCase(l.code); else if (pr.onOpenPatient) pr.onOpenPatient(l.pid); } }; }),
+      noLabs: labs.filter(inGroup).length === 0,
+      ...(function (self) {
+        const ALERTS = [['patient', 'My patient arrived', 'When the desk marks your patient as here'], ['booking', 'Booking changes', 'Added, moved or cancelled for you'], ['lab', 'Lab cases', 'Back, late, or a change agreed'], ['notes', 'Follow-up notes', 'Calls and reminders when they are due'], ['clock', 'Clock-in reminders', 'Shift start, shift end, forgot to clock out'], ['disc', 'Discount answers', 'When the owner approves a discount']];
+        const CLIN = [['alpha-main', 'Alpha Dental Clinic', 'Main branch · Nasr City'], ['smile', 'Smile Care Clinic', 'Heliopolis']];
+        const off = pr.alertsOff || st.offL, lang = pr.lang || st.langL, clinic = pr.clinic || st.clinicL;
+        const onN = ALERTS.filter((a) => !off[a[0]]).length;
+        const cl = CLIN.find((c) => c[0] === clinic) || CLIN[0];
+        const tick = (on) => ({ isTick: true, isSw: false, chk: on ? 1 : 0, bg: on ? '#FFFBEB' : '#FFFFFF', bd: on ? '#FACC15' : '#E2E8F0', role: 'radio', aria: on ? 'true' : 'false' });
+        let rows = [], title = '', sub = '', hasMain = false;
+        if (st.sh === 'alerts') { title = 'Phone alerts'; sub = 'Choose which alerts reach your phone. Everything still shows inside the app.'; rows = ALERTS.map((a) => { const on = !off[a[0]]; return { label: a[1], sub: a[2], isSw: true, isTick: false, swBg: on ? '#16A34A' : '#CBD5E1', knob: on ? 'translateX(20px)' : 'none', bg: '#FFFFFF', bd: '#E2E8F0', role: 'switch', aria: on ? 'true' : 'false', pick: () => { if (pr.onAlerts) pr.onAlerts(a[0], on); else { const o = Object.assign({}, self.state.offL); if (on) o[a[0]] = true; else delete o[a[0]]; self.setState({ offL: o }); } } }; }); }
+        if (st.sh === 'lang') { title = 'Language'; sub = 'The whole app changes, Arabic reads right to left.'; rows = [['en', 'English', 'Left to right'], ['ar', 'العربية', 'من اليمين لليسار']].map((x) => Object.assign({ label: x[1], sub: x[2], pick: () => { if (pr.onLang) pr.onLang(x[0]); else self.setState({ langL: x[0] }); self.setState({ sh: null }); } }, tick(lang === x[0]))); }
+        if (st.sh === 'clinic') { title = 'Clinic'; sub = 'You work at two clinics. Today, patients and notes change to the clinic you pick.'; rows = CLIN.map((c) => Object.assign({ label: c[1], sub: c[2], pick: () => { if (c[0] !== clinic) { if (pr.onClinic) pr.onClinic(c[0]); else self.setState({ clinicL: c[0] }); } self.setState({ sh: null }); } }, tick(clinic === c[0]))); }
+        if (st.sh === 'out') { title = 'Sign out?'; sub = 'You sign back in with the same email or Google account. Notes you saved stay in the clinic.'; hasMain = true; }
+        return {
+          settings: [['alerts', 'Phone alerts', onN === ALERTS.length ? 'All on' : onN + ' of ' + ALERTS.length + ' on'], ['lang', 'Language', lang === 'ar' ? 'العربية' : 'English'], ['clinic', 'Clinic', cl[1]], ['out', 'Sign out', '']].map((s, i) => ({ label: s[1], value: s[2], line: i ? '1px solid #EEF2F6' : 'none', ink: s[0] === 'out' ? '#B91C1C' : '#0F172A', fw: s[0] === 'out' ? '600' : '400', chev: s[0] === 'out' ? 0 : 1, open: () => self.setState({ sh: s[0] }) })),
+          shOpen: !!st.sh, shTitle: title, shSub: sub, shHasSub: !!sub, shRows: rows, shHasMain: hasMain, shMainLabel: 'Sign out',
+          shClose: () => self.setState({ sh: null }),
+          shMain: () => { self.setState({ sh: null }); if (pr.onSignOut) pr.onSignOut(); else self.setState({ outL: true }); }
+        };
+      })(this)
+    };
+  }
+}
+</script>
+</body>
+</html>

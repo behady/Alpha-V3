@@ -2,6 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { phoneMatchKey } from "@/lib/patientPhone";
 import { waUserIdKey } from "@/lib/waUserId";
+import { socialKey } from "@/lib/socialAddress";
 import type { BotState } from "./engine";
 import { readStoredAd, type AdReferral } from "./adReferral";
 import { mergeClicks, type AdClick } from "@/lib/metaConversions";
@@ -252,6 +253,9 @@ export function conversationKey(address: string): string {
   // The official channel's hidden sender (Meta's user id): its own prefix, for the same reason.
   const userKey = waUserIdKey(raw);
   if (userKey) return userKey;
+  // Facebook Messenger and Instagram (lib/socialAddress): never a phone, so never reduced like one.
+  const social = socialKey(raw);
+  if (social) return social;
   return phoneMatchKey(raw) || raw.replace(/\D/g, "") || "unknown";
 }
 

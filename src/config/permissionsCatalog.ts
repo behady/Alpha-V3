@@ -72,6 +72,7 @@ export const PERMISSIONS_CATALOG: PermissionCatalogGroup[] = [
         hintEn: "Money and patient names per ad. Owners and Admins always see it.",
         hintAr: "الفلوس وأسماء المرضى لكل إعلان. المالك والمديرين بيشوفوه دايماً.",
       },
+      // "marketing.ads" (Ads / media buying) removed from the list 2026-12-21: the owner took the Ads tab out.
       { id: "access.settings", labelEn: "Settings (full page)", labelAr: "الإعدادات (الصفحة)" },
       {
         id: "access.clinical",

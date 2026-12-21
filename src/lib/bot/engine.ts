@@ -43,6 +43,8 @@ export type BotState =
  * prose about data it never saw — is how a bot confirms an appointment that was never written.
  */
 export type BotAction =
+  /** On the way: the reply is already written; the caller pushes the desk. */
+  | { type: "arriving" }
   | { type: "list_doctors" }
   /** Typed pick from the stored dentist list; index 1-based, last row is "any". */
   | { type: "list_days_doctor_index"; index: number }
@@ -164,6 +166,8 @@ export interface BotContext {
    * Greet, name the ad, offer the menu — and nothing else, since there is nothing to answer.
    */
   welcome?: boolean;
+  /** A switched clinic's campaign welcome, set only on an ad's first message (rules/welcome). */
+  welcomeBubbles?: string[];
   /** The patient has an appointment within two days — a one-word "تمام" then confirms it. */
   hasSoonAppointment?: boolean;
   /** Guessed from the patient's name, so the reply is not addressed to every woman as a man. */
@@ -218,6 +222,8 @@ export interface BotContext {
    * the conversation document; the engine only needs to know whether "4" is a choice or noise.
    */
   optionCount?: number;
+  /** The times list ("HH:MM", in list order) when the last list was times: "2- 4:00" is checked against it. */
+  optionTimes?: string[];
 }
 
 export interface BotDecision {
@@ -300,7 +306,38 @@ function hoursAndAddress(ctx: BotContext): string {
 
 const HANDOFF_REPLY = "تمام، حد من الاستقبال هيتواصل مع حضرتك في أقرب وقت 🙏";
 /** A lid sender who wants to book: the number first, because WhatsApp did not pass it on. */
-const ASK_PHONE_REPLY = "عشان نحجزلك ميعاد، ابعتلنا رقم موبايلك الأول 📱 (واتساب مش بيظهرلنا رقم حضرتك).";
+export const ASK_PHONE_REPLY = "عشان نحجزلك ميعاد، ابعتلنا رقم موبايلك الأول 📱 (واتساب مش بيظهرلنا رقم حضرتك).";
+
+/*
+ * The model's sentence when it chose to open the booking for a hidden number. A promise of times
+ * ("هختارلك أقرب ميعاد متاح 👇", "ثواني بدورلك") can never be kept until the number comes, so
+ * those sentences go; the kind words stay. If what is left already asks for the number, it is
+ * sent as it is; otherwise the ask is added. 18/12/2026: a patient in pain waited for times
+ * that never came, and Haiku kept the promise 4 times in 4 even with the rule in the prompt.
+ */
+const TIME_PROMISE = /👇|هختار|هشوف|هدور|هدوّر|بدور|بدوّر|بفتح|هفتح|ثواني|ثانية|لحظة|لحظات|أقرب ميعاد|اقرب ميعاد|المواعيد المتاحة|مواعيد متاحة/;
+const ASKS_NUMBER = /رقم (?:موبايل|الموبايل|تليفون|التليفون|تلفون|الهاتف|هاتف)|رقمك/;
+
+export function hiddenNumberReply(intro: string): string {
+  const kept: string[] = [];
+  for (const sentence of intro.split(/\n+|(?<=[.!؟?])\s+/).map((x) => x.trim()).filter(Boolean)) {
+    if (!TIME_PROMISE.test(sentence)) {
+      kept.push(sentence);
+      continue;
+    }
+    // "أحسن حاجة الدكتور يشوفك، وهختارلك أقرب ميعاد 👇": the clauses before the promise stay.
+    const before: string[] = [];
+    for (const clause of sentence.split("،")) {
+      if (TIME_PROMISE.test(clause)) break;
+      before.push(clause.trim());
+    }
+    const head = before.filter(Boolean).join("، ");
+    if (head) kept.push(/[.!؟?]$/.test(head) ? head : `${head}.`);
+  }
+  const text = kept.join(" ").trim();
+  if (!text) return ASK_PHONE_REPLY;
+  return ASKS_NUMBER.test(text) ? text : `${text}\n\n${ASK_PHONE_REPLY}`;
+}
 
 /**
  * The reply to a message that needs a clinician.
@@ -342,6 +379,32 @@ export function numberChoice(text: string): number | null {
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
   if (!/^\d{1,2}$/.test(n)) return null;
   return parseInt(n, 10);
+}
+
+/**
+ * A numbered list line pasted or typed back: "2- 4:00", "1 - السبت 19/12", "3) 5:00 م".
+ *
+ * Asnany, 19/12/2026: shown the times list, a patient answered "2- 4:00" — option 2, written the
+ * way the list wrote it. numberChoice wants a bare digit, so the pick went to the model, which
+ * said "registered, one moment" and reopened the day list; the chat ended with a hand-off.
+ * Only a dash, a closing bracket or "." followed by a space marks the number as the option:
+ * "4:00" and "4.30" are times, and must stay with the time readers.
+ */
+export function listLineChoice(text: string, times?: string[]): number | null {
+  // The raw text, not normalizeReplyText: that strips "." and ")", the very marks read here.
+  const n = String(text || "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\*/g, "")
+    .trim();
+  const m = n.match(/^(\d{1,2})\s*(?:[-–—)]|\.(?=\s))\s*\S/);
+  if (!m) return null;
+  const pick = parseInt(m[1], 10);
+  // "2- 5:00" when option 2 is 4:00 says two different things: the model asks which one.
+  const clock = n.slice(m[0].length - 1).match(/(\d{1,2}):(\d{2})/);
+  const listed = times?.[pick - 1]?.match(/^(\d{1,2}):(\d{2})/);
+  if (clock && listed && (Number(clock[1]) % 12 !== Number(listed[1]) % 12 || clock[2] !== listed[2])) return null;
+  return pick;
 }
 
 /** The single word "1", "١", "1." and so on. Patients answer a numbered menu in every shape. */
@@ -470,6 +533,9 @@ function answerIntent(intent: QuickIntent, ctx: BotContext): BotDecision | null 
       return { reply: "", action: { type: "appointment_change", kind: "cancel" }, next: "handed_off", handoff: true, reason: "cancel_request" };
     case "reschedule":
       return { reply: "", action: { type: "reschedule_start" }, next: "awaiting_choice", handoff: false, reason: "reschedule_start" };
+    case "arriving":
+      return { reply: "تمام، في انتظار حضرتك 🌷", action: { type: "arriving" }, next: "awaiting_choice", handoff: false, reason: "arriving" };
+
     case "late":
       return { reply: "", action: { type: "appointment_change", kind: "late" }, next: "handed_off", handoff: true, reason: "late_notice" };
 
@@ -760,6 +826,11 @@ export function decideBotReply(args: {
    * tapped "book" button and a typed digit still open the lists directly: those are the
    * clinic's own buttons, and a tap is not talk.
    */
+  // A campaign chat opens with the running offer's own messages, in the clinic's words.
+  if (!inBooking && ctx.welcomeBubbles?.length) {
+    return { reply: ctx.welcomeBubbles.join("\n---\n"), next: "awaiting_choice", handoff: false, reason: "campaign_welcome" };
+  }
+
   if (!inBooking && ctx.aiFirst && ctx.aiAvailable && numberChoice(text) === null) {
     // "تمام" confirms an appointment only when there is one to confirm; after a sales pitch it
     // is agreement, and agreement is the model's moment, not a canned "we're here if you need us".
@@ -775,7 +846,7 @@ export function decideBotReply(args: {
      * flag and the same notification through handoff_complaint, so nothing is lost but the
      * coldness. Only the courtesies stay deterministic, because they cost nothing to get right.
      */
-    const ACTIONS = new Set<QuickIntent>(["thanks", ...(ctx.hasSoonAppointment ? (["ack"] as QuickIntent[]) : [])]);
+    const ACTIONS = new Set<QuickIntent>(["thanks", "arriving", ...(ctx.hasSoonAppointment ? (["ack"] as QuickIntent[]) : [])]);
     // "لا شكرا بعيد عليا" thanks nobody: it refuses, with a reason the model can answer (another
     // branch, or a person). The fixed "العفو" closed that chat on 26/11/2026.
     const farNotThanks = intent === "thanks" && saysTooFar(text);
@@ -809,7 +880,7 @@ export function decideBotReply(args: {
     if (namesADay && ctx.dayWord) {
       return { reply: "", action: { type: "list_times_date", dateKey: ctx.dayWord }, next: "booking_time", handoff: false, reason: "booking_times" };
     }
-    const n = numberChoice(text);
+    const n = numberChoice(text) ?? listLineChoice(text, state === "booking_time" ? ctx.optionTimes : undefined);
     if (n === 0) {
       if (state === "booking_time") {
         return { reply: "", action: { type: "list_days" }, next: "booking_day", handoff: false, reason: "booking_back" };

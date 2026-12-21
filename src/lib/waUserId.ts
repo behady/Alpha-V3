@@ -27,7 +27,8 @@ export function isWaUserId(value: unknown): boolean {
 export function isHiddenSender(address: unknown): boolean {
   if (typeof address !== "string") return false;
   const s = address.trim();
-  return /@lid$/i.test(s) || WA_USER_ID.test(s);
+  // Facebook Messenger / Instagram senders (`fb:…`, `ig:…`, lib/socialAddress) never carry a phone either.
+  return /@lid$/i.test(s) || WA_USER_ID.test(s) || /^(fb|ig)[:_]\d{5,40}$/.test(s);
 }
 
 /**

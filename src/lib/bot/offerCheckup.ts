@@ -34,6 +34,22 @@ export function namesCheckup(s: string): boolean {
 }
 
 /**
+ * The offers text with every "the check-up is NOT in it" phrase taken out, so «الكشف مش داخل في
+ * العرض» (Asnany's owner, 19/12/2026) does not read as an offer that includes the check-up.
+ */
+const CHECKUP = "(?:[وفبلك]{0,3}(?:ال)?كشف)";
+const CHECKUP_DENIALS = [
+  new RegExp(`${CHECKUP}\\s+(?:مش|مو|غير|ليس|لا)\\s+(?:داخل|شامل|ضمن|مشمول|موجود|مع|تابع)`, "g"),
+  new RegExp(`(?:مش|غير|بدون|من غير|لا يشمل|لا تشمل|ما بيشملش|مش بيشمل|ميشملش)\\s+(?:شامل\\s+|يشمل\\s+)?${CHECKUP}`, "g"),
+  new RegExp(`${CHECKUP}\\s+(?:منفصل|لوحده|بره|خارج|(?:بيتدفع|يتدفع|بيتحسب|يتحسب)(?:\\s+(?:لوحده|منفصل))?)`, "g"),
+];
+export function withoutCheckupDenials(offers: string): string {
+  let s = normalizeReplyText(offers);
+  for (const re of CHECKUP_DENIALS) s = s.replace(re, " ");
+  return s;
+}
+
+/**
  * The patient came from an ad for the RUNNING offer, and that offer includes the check-up.
  *
  * True only when the offer text names the check-up AND the ad either names it too or quotes one
@@ -44,7 +60,7 @@ export function namesCheckup(s: string): boolean {
  */
 export function checkupIsInAdOffer(a: { adText: string; offersText: string }): boolean {
   const offers = a.offersText?.trim() || "";
-  if (!offers || !namesCheckup(offers)) return false;
+  if (!offers || !namesCheckup(withoutCheckupDenials(offers))) return false;
   const offerPrices = new Set(priceNumbers(offers));
   return namesCheckup(a.adText || "") || priceNumbers(a.adText || "").some((n) => offerPrices.has(n));
 }

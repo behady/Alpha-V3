@@ -610,6 +610,27 @@ console.log("remake");
   check("the HEL counter moved on, MAD untouched", (await counters()).HEL === 3 && (await counters()).MAD === 5, await counters());
 }
 
+// ---------------------------------------------------------------- an order with no branch
+
+console.log("create: an order to the desk that names no branch (the phone)");
+{
+  await clinic.collection("patients").doc("pat-b").set({ name: "Branch B Patient", branchId: "B" });
+  const dent = await act(DENT, "create", { case: { ...CROWN, patientId: "pat-b", status: "requested" } });
+  const d = await doc(dent.json.id || "none");
+  check("a dentist's order with no branch: 200", dent.status === 200 && d?.status === "requested", dent.json);
+  check("it takes the patient's branch", d?.branchId === "B" && d?.branchName === "Heliopolis" && d?.branchCode === "HEL", d);
+  const owner = await act(OWNER, "create", { case: { workType: "crown", teeth: [46], units: 1, patientId: "pat-nowhere", patientName: "No Branch", status: "requested" } });
+  const o = await doc(owner.json.id || "none");
+  check("an owner's order to the desk, patient with no branch: the clinic's first", owner.status === 200 && o?.branchId === "A" && o?.status === "requested", owner.json);
+  const ticked = await act(DESK_A, "create", { case: { workType: "crown", teeth: [46], units: 1, patientId: "pat-b", patientName: "Branch B Patient", status: "requested" } });
+  const tk = await doc(ticked.json.id || "none");
+  check("someone ticked to A only never writes into B: the order lands in A", ticked.status === 200 && tk?.branchId === "A", ticked.json);
+  for (const status of ["at_lab", "draft"]) {
+    const sent = await act(DESK, "create", { case: { ...CROWN, status } });
+    check(`a desk ${status} with no branch is still refused`, sent.status === 400 && sent.json.code === "branch_required", sent.json);
+  }
+}
+
 // ---------------------------------------------------------------- the lab fee
 
 console.log("the lab fee is in no answer");

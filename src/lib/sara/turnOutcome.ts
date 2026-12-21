@@ -55,6 +55,29 @@ export function withoutEmptyTurns<T extends Turn>(history: readonly T[]): T[] {
   return out;
 }
 
+/** A chat line as the widget keeps it. */
+export type WidgetLine = {
+  role: string;
+  content: string;
+  /** She could not answer: shown, never sent back (and never charged). */
+  noAnswer?: boolean;
+  /** A line the app wrote, not Sara ("✅ saved", "cancelled"): shown, never sent back as her words. */
+  appNote?: boolean;
+  /** What to send back instead of what is shown (a work summary's bullets, not just its head). */
+  historyText?: string;
+};
+
+/**
+ * The thread as the widget sends it back. A turn that got no answer is left out with its question
+ * (sent back, the model reads its own failure as the way to reply); the app's own notes are left
+ * out too, or Sara reads "✅ saved" as something she said and repeats it (2026-12-15 test, bug 3).
+ */
+export function historyToSend(lines: readonly WidgetLine[]): Array<{ role: string; parts: [{ text: string }] }> {
+  return lines
+    .filter((m, i, all) => !m.noAnswer && !m.appNote && !(m.role === "user" && all[i + 1]?.noAnswer))
+    .map((m) => ({ role: m.role, parts: [{ text: m.historyText ?? m.content }] }));
+}
+
 /** ready = a ready-made answer; read = raw records; deep = the paid deeper search; none = no answer; action = she did or staged something. */
 export type SaraOutcome = "ready" | "read" | "deep" | "none" | "action" | "talk";
 

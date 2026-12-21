@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Loader2, Lock, QrCode, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
+import { CheckCircle2, KeyRound, Loader2, Lock, QrCode, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -10,6 +10,7 @@ import { useUI } from "@/context/UIContext";
 import { isAnyUnlocked, SUPPORT_WHATSAPP } from "@/lib/featureCatalog";
 import { logActivity } from "@/lib/logger";
 import { useAuth } from "@/context/AuthContext";
+import LinkByCode from "@/components/whatsapp/LinkByCode";
 
 /**
  * Setup step: connect the clinic's own WhatsApp number by scanning a QR.
@@ -30,6 +31,7 @@ type Gateway = {
   state?: string;
   phone?: string | null;
   qr?: string | null;
+  pairingCode?: string | null;
 };
 
 /**
@@ -57,6 +59,7 @@ function readGateway(d: Record<string, unknown>): Gateway {
     state: typeof d.state === "string" ? d.state : undefined,
     phone: typeof d.phone === "string" ? d.phone : null,
     qr: typeof d.qr === "string" ? d.qr : null,
+    pairingCode: typeof d.pairingCode === "string" ? d.pairingCode : null,
   };
 }
 
@@ -74,6 +77,14 @@ export default function WhatsAppConnectStep({ onConnectedChange }: { onConnected
   /** Connected some other way — the clinic's own Wapilot account. */
   const [viaWapilot, setViaWapilot] = useState<string | null>(null);
   const [phoneKind, setPhoneKind] = useState<"android" | "iphone">("android");
+  /**
+   * Scan a QR (setting up on a computer) or type a code (setting up on the clinic phone itself,
+   * which cannot scan its own screen). A phone-sized screen starts on the code.
+   */
+  const [method, setMethod] = useState<"qr" | "code">("qr");
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 767px)").matches) setMethod("code");
+  }, []);
 
   const t = {
     intro: ar
@@ -90,6 +101,9 @@ export default function WhatsAppConnectStep({ onConnectedChange }: { onConnected
       ? "خلي الموبايل ده مشحون وعليه نت، وافتح واتساب عليه مرة على الأقل كل أسبوعين — وإلا الربط بيفصل لوحده."
       : "Keep that phone charged and online, and open WhatsApp on it at least once every two weeks — otherwise the link drops on its own.",
     connect: ar ? "اعرض كود QR" : "Show the QR code",
+    connectCode: ar ? "ابدأ الربط" : "Start linking",
+    methodQr: ar ? "امسح QR من كمبيوتر" : "Scan a QR from a computer",
+    methodCode: ar ? "اربط من نفس الموبايل" : "Link from this phone",
     howTo: ar ? "إزاي تمسح الكود" : "How to scan it",
     android: "Android",
     iphone: "iPhone",
@@ -239,6 +253,26 @@ export default function WhatsAppConnectStep({ onConnectedChange }: { onConnected
         </div>
       )}
 
+      {gateway.state !== "restricted" && (
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl border border-line bg-surface-subtle" role="radiogroup">
+          {(["code", "qr"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={method === m}
+              onClick={() => setMethod(m)}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-black transition-colors ${
+                method === m ? "bg-ink-slab text-white" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              {m === "qr" ? <QrCode size={14} /> : <KeyRound size={14} />}
+              {m === "qr" ? t.methodQr : t.methodCode}
+            </button>
+          ))}
+        </div>
+      )}
+
       {gateway.state === "restricted" ? (
         <p className="text-sm text-danger bg-danger/5 border border-danger/25 rounded-xl px-4 py-3 leading-relaxed">
           {t.restricted}{" "}
@@ -253,10 +287,12 @@ export default function WhatsAppConnectStep({ onConnectedChange }: { onConnected
             disabled={busy}
             className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-ink-slab text-white text-sm font-black hover:bg-ink disabled:opacity-50 transition-all"
           >
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
-            {t.connect}
+            {busy ? <Loader2 size={16} className="animate-spin" /> : method === "qr" ? <QrCode size={16} /> : <KeyRound size={16} />}
+            {method === "qr" ? t.connect : t.connectCode}
           </button>
         </div>
+      ) : method === "code" ? (
+        <LinkByCode clinicId={clinicId} pairingCode={gateway.pairingCode} ar={ar} onData={(d) => setGateway(readGateway(d))} />
       ) : (
         <div className="flex flex-col md:flex-row md:items-start gap-6">
           <div className="shrink-0 mx-auto md:mx-0 text-center">

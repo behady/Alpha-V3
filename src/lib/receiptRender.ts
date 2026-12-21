@@ -89,6 +89,10 @@ export type ReceiptPaymentPart = {
   method: string;
   amount: number;
   receiptSerial: string;
+  /** The treatment this payment settles (its procedure line), parsed as a single receipt does. Absent when unlinked. */
+  service?: string;
+  /** That treatment's teeth, as stored ("26", "gen"…). Absent when unlinked or none. */
+  teeth?: string;
 };
 
 /** The one payment a payment receipt is for. */
@@ -130,6 +134,12 @@ export type ReceiptPdfSinglePayment = {
    * Absent on a single payment's receipt, which prints exactly as it always did.
    */
   parts?: ReceiptPaymentPart[];
+  /**
+   * The parts are ONE payment received, split over several services (one receipt number, one
+   * date, one amount; the rows share a `receiptGroupId`). Then the sheet prints the shared number
+   * once and lists the services, not "payments". Absent on every other receipt.
+   */
+  grouped?: boolean;
 };
 
 /** An ortho case after a payment, as its receipt prints it. */
@@ -272,6 +282,8 @@ const LABELS = {
   partsCount: { ar: "عدد الدفعات", en: "Number of payments" },
   partsTotal: { ar: "إجمالي المستلم", en: "Total received" },
   accountBalanceAfterLast: { ar: "رصيد الحساب بعد آخر دفعة", en: "Account balance after the last payment" },
+  servicesHeading: { ar: "الخدمات المسددة بهذا الإيصال", en: "Services paid on this receipt" },
+  servicesCount: { ar: "عدد الخدمات", en: "Number of services" },
 } as const;
 
 type LabelKey = keyof typeof LABELS;
@@ -651,10 +663,12 @@ export function buildDentalReceiptSrcDoc(
 
   const title = kind === "payment" ? L("titlePayment") : L("titleStatement");
   // A combined receipt's number is every payment's own number: it wraps between them, not inside one.
-  const combined = kind === "payment" && (p.payment?.parts?.length ?? 0) > 1;
+  // One payment split over services has one number and prints like any single receipt's.
+  const combined = kind === "payment" && (p.payment?.parts?.length ?? 0) > 1 && !p.payment?.grouped;
   const numberHtml = combined
     ? `<div class="meta" style="white-space:normal;">${L("number")}: <span class="mono strong" style="white-space:normal;">${p.receiptSerial
         .split(" ")
+        .reduce<string[]>((acc, w) => (w === "،" && acc.length ? [...acc.slice(0, -1), `${acc[acc.length - 1]} ${w}`] : [...acc, w]), [])
         .map((w) => `<span style="white-space:nowrap;font-family:inherit !important;">${esc(w)}</span>`)
         .join(" ")}</span></div>`
     : `<div class="meta">${L("number")}: <span class="mono strong">${esc(p.receiptSerial)}</span></div>`;
@@ -843,7 +857,7 @@ export function buildDentalReceiptSrcDoc(
       const credit = p.balance < -0.005;
       detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L("accountBalance")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
     }
-    const aside = !ortho ? pay.orthoAside : undefined;
+    const aside = !ortho && show.orthoReminder ? pay.orthoAside : undefined;
     if (aside && aside.remaining > 0.005) {
       // A normal payment for a patient with an ortho case still running: one line for the case,
       // kept apart from the account balance above it (which never includes ortho).
@@ -959,25 +973,37 @@ function combinedPaymentItemsHtml(
   },
 ): string {
   const { L, money, show, en } = ctx;
+  // One payment split over services: the parts are services, all under the one number and date.
+  const grouped = pay.grouped === true;
   const payHtml = `<div class="pay">
       <div>
         <div class="lbl muted">${L("received")}</div>
-        <div class="strong" style="font-size:13px;margin-top:4px;">${L("partsCount")}: ${parts.length.toLocaleString(en ? "en-US" : "ar-EG")}</div>
+        <div class="strong" style="font-size:13px;margin-top:4px;">${L(grouped ? "servicesCount" : "partsCount")}: ${parts.length.toLocaleString(en ? "en-US" : "ar-EG")}</div>
       </div>
       <div class="big">${money(pay.amount)}</div>
     </div>`;
+  // A part linked to a treatment leads with that treatment (and its teeth when they print); the
+  // payment's own words follow small, only when they say something the treatment name does not.
+  const partDescriptionHtml = (part: ReceiptPaymentPart) => {
+    const own = (part.description || "").trim();
+    if (!part.service) return `<div class="strong">${esc(own || "—")}</div>`;
+    const teeth = show.teeth && part.teeth ? ` <span class="muted" style="font-size:10.5px;font-weight:600;">(${L("teeth")}: ${esc(fmtTeethLabel(part.teeth, en))})</span>` : "";
+    // A split payment's rows are named by the server after their treatment: nothing more to say.
+    const extra = own && own !== part.service && !grouped ? `<div class="muted" style="font-size:10px;margin-top:2px;">${esc(own)}</div>` : "";
+    return `<div class="strong">${esc(part.service)}${teeth}</div>${extra}`;
+  };
   const rows = parts
     .map(
       (part) => `<tr>
             <td class="muted" style="white-space:nowrap;font-size:10.5px;">${esc(part.date || "—")}</td>
-            <td><div class="strong">${esc(part.description || "—")}</div><div class="muted mono" style="font-size:9.5px;margin-top:2px;">${esc(part.receiptSerial)}</div></td>
+            <td>${partDescriptionHtml(part)}${grouped ? "" : `<div class="muted mono" style="font-size:9.5px;margin-top:2px;">${esc(part.receiptSerial)}</div>`}</td>
             ${show.paymentMethod ? `<td class="muted">${esc(part.method || (en ? "Cash" : "نقدي"))}</td>` : ""}
             <td class="num strong">${money(part.amount)}</td>
           </tr>`,
     )
     .join("");
   const cols = show.paymentMethod ? 4 : 3;
-  const tableHtml = `<h4>${L("partsHeading")}</h4>
+  const tableHtml = `<h4>${L(grouped ? "servicesHeading" : "partsHeading")}</h4>
       <table><thead><tr><th>${L("date")}</th><th>${L("description")}</th>${show.paymentMethod ? `<th>${L("method")}</th>` : ""}<th class="num" style="width:100px;">${L("amount")}</th></tr></thead>
       <tbody>${rows}<tr><td colspan="${cols - 1}" class="strong">${L("partsTotal")}</td><td class="num strong">${money(pay.amount)}</td></tr></tbody></table>`;
 
@@ -987,9 +1013,9 @@ function combinedPaymentItemsHtml(
   if (show.accountBalance) {
     const due = p.balance > 0.005;
     const credit = p.balance < -0.005;
-    detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L("accountBalanceAfterLast")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
+    detailRows.push(`<div class="row grand ${due ? "due" : ""}"><span>${credit ? L("credit") : L(grouped ? "accountBalance" : "accountBalanceAfterLast")}</span><span>${due ? money(p.balance) : credit ? money(-p.balance) : L("settled")}</span></div>`);
   }
-  const aside = pay.orthoAside;
+  const aside = show.orthoReminder ? pay.orthoAside : undefined;
   if (aside && aside.remaining > 0.005) {
     detailRows.push(`<div class="row"><span class="muted">${L("orthoRemaining")}</span><span class="strong">${money(aside.remaining)}</span></div>`);
     if (aside.nextDue) {
@@ -1059,6 +1085,8 @@ export type ReceiptLedgerTransaction = {
   insurerPaidAt?: string | null;
   /** Set on ortho rows only. They stay findable by id, but never count in this account's balance. */
   orthoCaseId?: string | null;
+  /** The rows of ONE payment split over several services share this (and one receipt number). */
+  receiptGroupId?: string | null;
 };
 
 /**
@@ -1287,6 +1315,26 @@ export function joinReceiptList(items: readonly string[], language: ReceiptSetti
   return items.join(language === "en" ? ", " : " ، ");
 }
 
+/**
+ * The payment rows that make up the receipt `paymentId` belongs to: every live payment sharing its
+ * `receiptGroupId` (one payment split over several services), oldest first, or just the row itself
+ * for a payment that was never split. Empty when `paymentId` is not a live payment.
+ */
+export function receiptGroupRowIds(
+  transactions: readonly Pick<ReceiptLedgerTransaction, "id" | "type" | "status" | "date" | "receiptGroupId">[],
+  paymentId: string,
+): string[] {
+  const live = transactions.filter((t) => t.type === "payment" && t.status !== "deleted" && t.status !== "cancelled");
+  const own = live.find((t) => t.id === paymentId);
+  if (!own) return [];
+  const group = String(own.receiptGroupId || "").trim();
+  if (!group) return [own.id];
+  return live
+    .filter((t) => String(t.receiptGroupId || "").trim() === group)
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((t) => t.id);
+}
+
 /** Distinct non-empty values, first seen first. */
 function distinctInOrder(values: readonly (string | null | undefined)[]): string[] {
   const out: string[] = [];
@@ -1348,20 +1396,37 @@ export function buildPaymentsReceiptPayload(options: Omit<Parameters<typeof buil
   if (anyOrtho) delete base.payment.orthoAside;
 
   const language = options.language ?? "ar";
-  const parts: ReceiptPaymentPart[] = chosen.map((t) => ({
-    ledgerId: t.id,
-    date: t.date || "",
-    description: t.description || "",
-    method: t.method || "",
-    amount: Number(t.paid) || 0,
-    receiptSerial: t.receiptNumber?.trim() || paymentFallbackSerial(t.id),
-  }));
+  // ONE payment split over services (the rows share a group id): one number, printed once, and
+  // the services listed oldest first, the order the money filled them; money on account last.
+  const groupIds = distinctInOrder(chosen.map((t) => t.receiptGroupId));
+  const grouped = groupIds.length === 1 && chosen.every((t) => String(t.receiptGroupId || "").trim() === groupIds[0]);
+  if (grouped) {
+    const serviceDate = (t: ReceiptLedgerTransaction) =>
+      (t.procedureId ? active.find((r) => r.id === t.procedureId && r.type === "procedure")?.date : null) || "\uffff";
+    chosen.sort((a, b) => serviceDate(a).localeCompare(serviceDate(b)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  const parts: ReceiptPaymentPart[] = chosen.map((t) => {
+    // The treatment it settles, named exactly as the single receipt names it.
+    const charge = t.procedureId ? active.find((r) => r.id === t.procedureId && r.type === "procedure") : undefined;
+    const parsed = charge ? parseLedgerProcedureDescription(charge.description) : null;
+    return {
+      ledgerId: t.id,
+      date: t.date || "",
+      description: t.description || "",
+      method: t.method || "",
+      amount: Number(t.paid) || 0,
+      receiptSerial: t.receiptNumber?.trim() || paymentFallbackSerial(t.id),
+      ...(parsed && parsed.procedureLine?.trim() ? { service: parsed.procedureLine.trim() } : {}),
+      ...(parsed && parsed.teeth?.trim() ? { teeth: parsed.teeth.trim() } : {}),
+    };
+  });
   const amount = Math.round(parts.reduce((s, x) => s + x.amount, 0) * 100) / 100;
   const collectors = distinctInOrder(chosen.map((t) => t.addedBy));
+  const serials = distinctInOrder(parts.map((x) => x.receiptSerial));
 
   return {
     ...base,
-    receiptSerial: joinReceiptList(parts.map((x) => x.receiptSerial), language),
+    receiptSerial: grouped && serials.length === 1 ? serials[0] : joinReceiptList(parts.map((x) => x.receiptSerial), language),
     payment: {
       ledgerId: newest.id,
       amount,
@@ -1371,8 +1436,38 @@ export function buildPaymentsReceiptPayload(options: Omit<Parameters<typeof buil
       ...(collectors.length ? { collectedBy: joinReceiptList(collectors, language) } : {}),
       ...(base.payment.orthoAside ? { orthoAside: base.payment.orthoAside } : {}),
       parts,
+      ...(grouped ? { grouped: true } : {}),
     },
   };
+}
+
+/**
+ * A saved receipt (lib/printedReceipts) printed from its record: its own number and its chosen
+ * date put on the payload the builders above made from the ledger.
+ *
+ * - `receiptNumber`: a combined receipt's NEW number (minted by /api/finance/receipts); it replaces
+ *   the list of the payments' own numbers. Each payment keeps its own number in the parts table.
+ * - `date` (YYYY-MM-DD): the receipt's date as chosen. When it is the payment's own date the
+ *   payload is returned untouched, so a single payment's receipt prints byte for byte as before.
+ *   Otherwise the sheet's date (the header stamp keeps the time of printing; the voucher's date
+ *   line) moves to that day.
+ * Neither changes any money.
+ */
+export function withReceiptOverrides(
+  payload: DentalReceiptPdfPayload,
+  overrides: { receiptNumber?: string | null; date?: string | null },
+  now: Date = new Date(),
+): DentalReceiptPdfPayload {
+  let out = payload;
+  const number = String(overrides.receiptNumber ?? "").trim();
+  if (number && number !== out.receiptSerial) out = { ...out, receiptSerial: number };
+  const date = String(overrides.date ?? "").trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (m && out.payment && out.payment.date !== date) {
+    const stamp = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), now.getHours(), now.getMinutes(), now.getSeconds());
+    out = { ...out, printedAtIso: stamp.toISOString(), payment: { ...out.payment, date } };
+  }
+  return out;
 }
 
 /** Sample data for the settings screen's live preview. Never printed for a real patient. */

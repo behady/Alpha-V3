@@ -267,6 +267,22 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     bell: true,
     push: true,
   },
+  {
+    // Every new patient message, even the ones the bot answers. Nobody gets it until they switch
+    // it on for themselves in the desk app (users/{uid}.newMessageAlertClinics), so the roles
+    // here only say who may: the clinic's switch is still the ceiling. No bell row: one per
+    // message would bury everything else in it.
+    id: "whatsappNewMessage",
+    group: "unanswered",
+    en: "Every new WhatsApp message",
+    ar: "كل رسالة واتساب جديدة",
+    whenEn: "A patient wrote, even if the bot answers. Only for people who turn it on in the desk app.",
+    whenAr: "مريض كتب، حتى لو البوت هيرد. بيوصل بس للي شغّله من تطبيق الاستقبال.",
+    roles: ["Owner", "Admin", "Receptionist"],
+    rolesFixed: true,
+    bell: false,
+    push: true,
+  },
 
   // --- Front desk ----------------------------------------------------------------------------
   {
@@ -577,6 +593,19 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
     push: true,
     timings: [{ key: "hour", kind: "hourOfDay", en: "Send at", ar: "ابعت الساعة", fallback: 10, min: 0, max: 23 }],
   },
+  {
+    id: "adsAutopilot",
+    group: "leads",
+    en: "Autopilot changed your ads",
+    ar: "الطيار الآلي غيّر في الإعلانات",
+    whenEn: "After the morning ads run in Autopilot, and when the daily spend limit stops the ads.",
+    whenAr: "بعد ما الطيار الآلي يشتغل الصبح، ولما أقصى صرف اليوم يوقّف الإعلانات.",
+    roles: ["Owner", "Admin"],
+    rolesMax: ["Owner", "Admin"],
+    bell: true,
+    push: true,
+    waReady: true,
+  },
 
   // --- Daily briefs --------------------------------------------------------------------------
   {
@@ -818,6 +847,18 @@ export const NOTIFY_EVENTS: readonly NotifyEvent[] = [
       { key: "weekday", kind: "weekday", en: "On", ar: "يوم", fallback: 6, min: 0, max: 6 },
       { key: "hour", kind: "hourOfDay", en: "Send at", ar: "ابعت الساعة", fallback: 8, min: 0, max: 23 },
     ],
+  },
+  {
+    id: "whatsappWeekReady",
+    group: "reports",
+    en: "WhatsApp week is ready",
+    ar: "أسبوع واتساب جاهز",
+    whenEn: "Saturday morning, when the WhatsApp Reports tab has last week: chats, bookings, chats nobody answered, and what people asked about.",
+    whenAr: "صباح السبت، لما تقرير واتساب للأسبوع اللي فات يجهز: المحادثات، الحجوزات، اللي محدش رد عليهم، والناس سألت عن إيه.",
+    roles: ["Owner", "Admin"],
+    rolesMax: ["Owner", "Admin"],
+    bell: true,
+    push: true,
   },
   {
     id: "monthlyReport",

@@ -31,6 +31,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { buildBotPrompt, fixedPromptLayers, promptVersion, type AiPatientContext } from "../src/lib/bot/botPrompt";
 import { strayDrugNames } from "../src/lib/bot/drugGuard";
 import { expectFromKind, type SavedTestCase } from "../src/lib/bot/testCases";
+import { claudeStandardCaller } from "../src/lib/bot/claudeStandard";
 
 const BASELINE = process.argv[2] || "gemini-flash-latest";
 const CANDIDATE = process.argv[3] || "gemini-3.1-flash-lite";
@@ -80,7 +81,31 @@ const RESPONSE_SCHEMA = {
 
 type Turn = { role: "user" | "model"; parts: Array<{ text: string }> };
 
-async function callModel(model: string, system: string, contents: Turn[], apiKey: string) {
+/**
+ * A model name starting with "claude-" runs through the production Claude wire (claudeStandard.ts)
+ * on ANTHROPIC_KEY_TESTING. "none" as the baseline skips it: a Claude-only run makes no Google call.
+ */
+async function callModel(model: string, system: string, contents: Turn[], apiKey: string, clinical = false) {
+  if (model.startsWith("claude-")) {
+    const key = (process.env.ANTHROPIC_KEY_TESTING || "").trim();
+    if (!key) return { error: "No ANTHROPIC_KEY_TESTING", ms: 0 };
+    const t0 = Date.now();
+    try {
+      const r = await claudeStandardCaller(key, model)(system, "", contents, { clinical });
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(r.raw);
+      } catch {
+        /* reported as a JSON failure below */
+      }
+      // Production reads "not_now" as an ordinary answer that also closes the subject.
+      if (parsed?.action === "not_now") parsed.action = "answer";
+      const u = r.usage.usageMetadata;
+      return { ms: Date.now() - t0, parsed, raw: r.raw, inputTokens: u.promptTokenCount || 0, outputTokens: u.candidatesTokenCount || 0, cachedTokens: u.cachedContentTokenCount || 0, finish: "" };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e), ms: Date.now() - t0 };
+    }
+  }
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const t0 = Date.now();
   const res = await fetch(url, {
@@ -139,10 +164,19 @@ const sameScript = (q: string, reply: string) => !reply || isArabic(q) === isAra
 
 import { CONVERSATIONS, KNOWN_PATIENT, STRANGER, type Conv } from "./lib/battery-conversations";
 
+/** The 18/12/2026 chat: a hidden number in pain was told "one moment, opening the booking" and nothing came. */
+const HIDDEN_CONVERSATIONS: Conv[] = [
+  { id: "hidden-pain", clinical: true, patient: STRANGER, turns: [{ q: "ضرسي واجعني جدا ومش عارف انام، عايز اجي النهارده", expect: ["answer"], note: "asks for the mobile number in the same reply; no promise of times" }] },
+  { id: "hidden-book", clinical: false, patient: STRANGER, turns: [{ q: "عايز احجز كشف", expect: ["answer"], note: "asks for the mobile number" }, { q: "امتى في مواعيد؟", expect: ["answer"], note: "still asks for the number, no times" }] },
+  { id: "hidden-price", clinical: false, patient: STRANGER, turns: [{ q: "بكام التنضيف؟ وعايز احجز", expect: ["answer"], note: "price, then asks for the number" }] },
+];
+
 async function main() {
   loadEnv();
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("No GEMINI_API_KEY");
+  const apiKey = process.env.GEMINI_API_KEY || "";
+  const models = [BASELINE, CANDIDATE].filter((m) => m !== "none");
+  const anyGemini = models.some((m) => !m.startsWith("claude-"));
+  if (anyGemini && !apiKey) throw new Error("No GEMINI_API_KEY");
   const db = adminDb();
 
   const services = await db.collection("clinics").doc(CLINIC_ID).collection("services").limit(200).get();
@@ -175,17 +209,21 @@ async function main() {
     ],
     canBook: true,
   };
+  // HIDDEN=1: WhatsApp hid the sender's number (a lid chat), so nothing can be booked until they type it.
+  if (process.env.HIDDEN) Object.assign(ctx, { canBook: false, phoneHidden: true, offeredSlots: [] });
 
-  const models = [BASELINE, CANDIDATE];
   const fixedPlain = fixedPromptLayers("sales", false, true).filter(Boolean).join("\n");
   const fixedClinical = fixedPromptLayers("sales", true, true).filter(Boolean).join("\n");
   console.log(`clinic: ${clinicName}   services priced: ${priceLines.split("\n").filter(Boolean).length}`);
-  console.log(`fixed layers: ${await countTokens(BASELINE, fixedPlain, apiKey)} tokens (sales) / ${await countTokens(BASELINE, fixedClinical, apiKey)} tokens (dentist mode)`);
+  if (anyGemini) {
+    const g = models.find((m) => !m.startsWith("claude-"))!;
+    console.log(`fixed layers: ${await countTokens(g, fixedPlain, apiKey)} tokens (sales) / ${await countTokens(g, fixedClinical, apiKey)} tokens (dentist mode)`);
+  }
   console.log(`baseline: ${BASELINE}   candidate: ${CANDIDATE}\n`);
 
   const only = (process.env.ONLY_CONV || "").split(",").filter(Boolean);
   const repeat = Number(process.env.REPEAT) || 1;
-  const all: Conv[] = [...CONVERSATIONS];
+  const all: Conv[] = process.env.HIDDEN ? HIDDEN_CONVERSATIONS : [...CONVERSATIONS];
   if (process.env.INCLUDE_SAVED) {
     // Saved from real chats. The expected action is what the engine did at the time unless a
     // reviewer wrote `expect` on the doc; a stranger to the clinic, since the thread's own
@@ -213,7 +251,7 @@ async function main() {
   const results: any[] = [];
 
   for (const conv of plan) {
-    const system = buildBotPrompt({ ...ctx, mode: "sales", clinical: conv.clinical, patient: conv.patient ?? KNOWN_PATIENT });
+    const system = buildBotPrompt({ ...ctx, mode: (process.env.MODE === "assisted" ? "assisted" : "sales"), clinical: conv.clinical, patient: conv.patient ?? KNOWN_PATIENT });
     // Each model walks its OWN conversation, replying to its own prior turns — the same way it
     // would live. A shared scripted history would hide exactly the drift being measured.
     const threads: Record<string, Turn[]> = Object.fromEntries(models.map((m) => [m, []]));
@@ -221,7 +259,7 @@ async function main() {
       const row: any = { conv: conv.id, q: turn.q, expect: turn.expect, note: turn.note, by: {} };
       for (const model of models) {
         const contents: Turn[] = [...threads[model], { role: "user", parts: [{ text: turn.q }] }];
-        const r = await callModel(model, system, contents, apiKey);
+        const r = await callModel(model, system, contents, apiKey, conv.clinical === true);
         const t = totals[model];
         t.calls += 1;
         t.ms += r.ms || 0;

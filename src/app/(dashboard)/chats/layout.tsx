@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bot, Lock, Megaphone, MessageCircle, MessageSquareWarning, Settings, Users, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { limit, onSnapshot, query, where } from "firebase/firestore";
+import { getClinicCollection } from "@/lib/db-utils";
+import { BarChart3, Bot, Lock, MessageCircle, MessageSquareWarning, Settings, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -30,7 +33,7 @@ import { isAnyUnlocked, type FeatureKey } from "@/lib/featureCatalog";
  */
 
 type HubTab = {
-  key: "chats" | "leads" | "broadcast" | "bot" | "ai" | "misses" | "settings";
+  key: "chats" | "leads" | "broadcast" | "bot" | "ai" | "misses" | "reports" | "settings";
   href: string;
   icon: LucideIcon;
   en: string;
@@ -56,20 +59,31 @@ function WhatsAppHub({ children }: { children: React.ReactNode }) {
   const { language, isRTL } = useLanguage();
   const isAr = language === "ar";
   const { user } = useAuth();
-  const { clinic, isAdmin, isReadOnly } = useClinic();
+  const { clinic, clinicId, isAdmin, isReadOnly } = useClinic();
+  // Suggestions from the weekly learner waiting for the owner: a number on the Auto-reply tab.
+  const [openCards, setOpenCards] = useState(0);
+  useEffect(() => {
+    if (!isAdmin || !clinicId) return;
+    return onSnapshot(
+      query(getClinicCollection("bot_suggestions"), where("status", "==", "open"), limit(20)),
+      (snap) => setOpenCards(snap.size),
+      () => setOpenCards(0)
+    );
+  }, [clinicId, isAdmin]);
 
   const can = (permission: string) => isAdmin || !!user?.permissions?.includes(permission);
   const viewer = { isAdmin, isReadOnly, role: user?.role, permissions: user?.permissions };
 
   const all: HubTab[] = [
     { key: "chats", href: "/chats", icon: MessageCircle, en: "Chats", ar: "المحادثات", allowed: can("access.patients") },
-    { key: "leads", href: "/chats/leads", icon: Users, en: "Leads", ar: "العملاء المحتملين", feature: "leads", allowed: can("access.patients") },
-    // Admins only: it reads the whole patient list and messages all of it.
-    { key: "broadcast", href: "/chats/broadcast", icon: Megaphone, en: "Message all", ar: "رسالة للكل", feature: "whatsappIntegration", allowed: isAdmin },
+    // Leads and Message all left this strip on 2026-12-19 (owner): Leads has its own page in the
+    // main menu (/leads) and Message all is opened from Marketing. Their /chats/… addresses stay.
     { key: "bot", href: "/chats/bot", icon: Bot, en: "Auto-reply", ar: "الرد الآلي", feature: "whatsappBot", allowed: canViewSection(section("whatsapp_bot"), viewer).allowed },
     // Not an add-on of its own, and empty without a bot to miss anything — so hidden rather than
     // locked when there is none; the Bot tab's lock already says what to buy.
     { key: "misses", href: "/chats/misses", icon: MessageSquareWarning, en: "Bot misses", ar: "اللي فات البوت", allowed: can("access.patients") && isAnyUnlocked(clinic, ["whatsappBot", "aiChat"]) },
+    // The weekly WhatsApp report: admins only, like the bot rules it helps tune.
+    { key: "reports", href: "/chats/reports", icon: BarChart3, en: "Reports", ar: "التقارير", feature: "whatsappIntegration", allowed: isAdmin },
     // The number, the automatic messages' wording and the alerts — Settings → WhatsApp setup until 2026-10-22.
     { key: "settings", href: "/chats/settings", icon: Settings, en: "Settings", ar: "الإعدادات", allowed: canViewSection(section("whatsapp"), viewer).allowed },
   ];
@@ -110,6 +124,9 @@ function WhatsAppHub({ children }: { children: React.ReactNode }) {
                   <Icon size={14} />
                   {isAr ? tab.ar : tab.en}
                   {tab.locked && <Lock size={11} className={active ? "text-white/60" : "text-ink-faint"} />}
+                  {tab.key === "bot" && isAdmin && openCards > 0 && (
+                    <span className={`rounded-full px-1.5 text-[10px] font-black ${active ? "bg-white/20 text-white" : "bg-ink-slab text-white"}`}>{openCards}</span>
+                  )}
                 </Link>
               );
             })}

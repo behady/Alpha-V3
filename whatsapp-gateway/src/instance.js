@@ -90,6 +90,11 @@ export class Instance {
     this.reconnectTimer = null;
     this.logoutTimes = [];
     this.qrCycles = 0;
+    // Link by code instead of QR (for a clinic setting up on the very phone it is linking): the
+    // 8-letter code WhatsApp asks for, and the socket it belongs to — a code dies with its socket.
+    this.pairingCode = null;
+    this.pairingSock = null;
+    this.pairingAt = null;
 
     // Outbound.
     this.queue = new PersistedQueue(join(this.dir, "queue.json"));
@@ -166,6 +171,46 @@ export class Instance {
     await this.start();
   }
 
+  /**
+   * Link by code instead of QR.
+   *
+   * A clinic signing up on its own phone cannot point that phone's camera at its own screen. On
+   * the phone, WhatsApp → Linked devices → Link a device → "Link with phone number instead" asks
+   * for an 8-letter code; this asks WhatsApp for that code for `phone` (digits with the country
+   * code). Only while the line is waiting to be linked; the code lives as long as the waiting
+   * socket does, so a code that times out is replaced by asking again.
+   */
+  async requestPairingCode(phone) {
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 15) {
+      throw Object.assign(new Error("Phone number must include the country code, e.g. 201001234567"), { statusCode: 400 });
+    }
+    if (this.state === "open") throw Object.assign(new Error("This line is already connected"), { statusCode: 409 });
+    if (this.state === "restricted") throw Object.assign(new Error(this.lastError || "The line is paused"), { statusCode: 409 });
+
+    // Codes ran out, or the line is between sockets: start a fresh waiting socket first.
+    if (this.state !== "qr" || !this.sock) {
+      if (this.state === "qr_expired" || !this.sock) await this.resume();
+      const deadline = Date.now() + 15_000;
+      while ((this.state !== "qr" || !this.sock) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (this.state !== "qr" || !this.sock) {
+        throw Object.assign(new Error("WhatsApp is not ready for a code yet. Try again in a few seconds."), { statusCode: 503 });
+      }
+    }
+
+    const sock = this.sock;
+    const raw = await sock.requestPairingCode(digits);
+    // Only keep it if the socket it belongs to is still the current one.
+    if (this.sock !== sock) throw Object.assign(new Error("The code expired before it arrived. Try again."), { statusCode: 503 });
+    this.pairingCode = String(raw || "").toUpperCase();
+    this.pairingSock = sock;
+    this.pairingAt = Date.now();
+    this.log.info("link code issued");
+    return { code: this.pairingCode, at: this.pairingAt };
+  }
+
   /** A person has looked: lift the brake and reconnect with the same session. */
   async resume() {
     this.logoutTimes = [];
@@ -234,6 +279,19 @@ export class Instance {
 
     try {
       this.auth = await useEncryptedFileAuthState(join(this.dir, "auth"), config.sessionKey);
+      // A link code that was asked for and never typed leaves `me` written into the creds with no
+      // account behind it. Baileys would then try to LOG IN as that half-made device, WhatsApp
+      // would refuse it, and the refusals would count towards the logout brake. Only a code
+      // request writes `pairingCode`, and a finished pairing always writes `account`, so this
+      // never touches a number that is really linked.
+      const c = this.auth.state.creds;
+      if (c?.pairingCode && !c?.account) {
+        this.log.info("clearing an unfinished link-code attempt");
+        await this.auth.clear();
+        this.auth = await useEncryptedFileAuthState(join(this.dir, "auth"), config.sessionKey);
+      }
+      this.pairingCode = null;
+      this.pairingSock = null;
       const { version, source } = await resolveWaVersion(this.log);
       this.waVersion = version ? `${version.join(".")} (${source})` : "bundled";
       if (this.stopping) return;
@@ -286,6 +344,8 @@ export class Instance {
       this.lastError = null;
       this.reconnectAttempt = 0;
       this.qrCycles = 0;
+      this.pairingCode = null;
+      this.pairingSock = null;
       this.connectedAt = Date.now();
       // The number's age, for the warm-up curve, is counted from its FIRST successful link — a
       // reconnect after a Wi-Fi drop must not reset a week of trust to day zero.
@@ -787,6 +847,12 @@ export class Instance {
       waVersion: this.waVersion,
       firstConnectedAt: this.meta.firstConnectedAt || null,
       qrAt: this.qrAt,
+      // Only while the socket that produced it is still waiting: a code dies with its socket.
+      pairingCode:
+        this.pairingCode && this.pairingSock && this.pairingSock === this.sock && (this.state === "qr" || this.state === "connecting")
+          ? this.pairingCode
+          : null,
+      pairingAt: this.pairingAt,
       lastError: this.lastError,
       webhookUrl: this.meta.webhookUrl || "",
       createdAt: this.meta.createdAt,

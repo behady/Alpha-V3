@@ -395,7 +395,7 @@ export function selfMentionsAi(reply: string): boolean {
 /* ------------------------------------------------------------------------------------------- */
 
 export type Violation = {
-  rule: "price" | "clock" | "drug" | "script" | "claims_human" | "volunteers_ai" | "never_say";
+  rule: "price" | "clock" | "drug" | "script" | "claims_human" | "volunteers_ai" | "never_say" | "ended_offer";
   detail: string;
 };
 

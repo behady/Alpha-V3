@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Me — Chart animations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sw{width:52px;height:32px;border-radius:999px;border:none;padding:0;position:relative;flex:none;transition:background .25s ease}
+.sw i{position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(15,23,42,.25);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+@keyframes file{0%,100%{transform:translateY(0)}50%{transform:translateY(18px)}}
+@keyframes fillup{0%,15%{stroke-dashoffset:46}70%,100%{stroke-dashoffset:18}}
+@keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.mv *{animation:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;min-height:844px;box-sizing:border-box;background:#F5F6F8;color:#0F172A;font-family:'IBM Plex Sans',system-ui,sans-serif;display:flex;flex-direction:column">
+
+<div style="position:sticky;top:0;z-index:3;background:rgba(245,246,248,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:12px 16px;display:flex;align-items:center;gap:8px">
+<button aria-label="Back to Me" style="width:44px;height:44px;border-radius:50%;border:none;background:#FFFFFF;display:grid;place-items:center;box-shadow:0 1px 2px rgba(15,23,42,.06)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F172A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>
+<div style="display:flex;flex-direction:column"><span style="font-size:13px;color:#64748B">Me</span><span class="m" style="font-size:20px;font-weight:700;line-height:1.2">Chart animations</span></div>
+</div>
+
+<div style="padding:8px 16px 32px;display:flex;flex-direction:column;gap:16px">
+
+<div style="background:#FFFFFF;border-radius:24px;padding:16px;display:flex;gap:16px;align-items:center;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="width:88px;height:120px;flex:none;border-radius:16px;background:#F5F6F8;display:grid;place-items:center">
+<sc-if value="{{pvMoving}}" hint-placeholder-val="{{ true }}"><svg class="mv" width="64" height="100" viewBox="0 -14 80 124" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Root canal ongoing, moving"><path d="{{M}}" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"></path><path d="M30 52 C29 70 29 86 30 98 M50 52 C51 70 51 86 50 98" stroke="#FBD5DC" stroke-width="5"></path><path d="M30 98 C29 86 29 70 30 52" stroke="#EF7F95" stroke-width="5" stroke-dasharray="46 60" style="animation:fillup 3s ease-in-out infinite"></path><g style="animation:file 1s ease-in-out infinite"><path d="M50 -6 L50 70" stroke="#64748B" stroke-width="2"></path><rect x="44" y="-14" width="12" height="12" rx="3" fill="#FACC15" stroke="#0F172A" stroke-width="1.5"></rect></g></svg></sc-if>
+<sc-if value="{{pvStill}}" hint-placeholder-val="{{ false }}"><svg width="64" height="100" viewBox="0 -14 80 124" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Root canal ongoing, still with a yellow dot"><path d="{{M}}" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"></path><path d="M30 52 C29 70 29 86 30 98 M50 52 C51 70 51 86 50 98" stroke="#FBD5DC" stroke-width="5"></path><path d="M30 52 C29 70 29 86 30 98" stroke="#EF7F95" stroke-width="5" stroke-dasharray="26 60"></path><circle cx="64" cy="0" r="9" fill="#FACC15" stroke="#FFFFFF" stroke-width="3"></circle></svg></sc-if>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px"><span class="m" style="font-size:16px;font-weight:700">{{pvTitle}}</span><span style="font-size:13px;color:#475569;line-height:1.5">{{pvText}}</span></div>
+</div>
+
+<div style="background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<div style="min-height:64px;padding:8px 16px;display:flex;align-items:center;gap:12px"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600">Moving drawings</span><span style="font-size:13px;color:#64748B">{{countLine}}</span></div><button class="sw" role="switch" aria-checked="{{masterAria}}" aria-label="Moving drawings" onClick="{{toggleMaster}}" style="background:{{masterBg}}"><i style="transform:{{masterKnob}}"></i></button></div>
+<div style="height:1px;background:#EEF2F6;margin-left:16px"></div>
+<div style="min-height:64px;padding:8px 16px;display:flex;align-items:center;gap:12px"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600">Follow my phone</span><span style="font-size:13px;color:#64748B;line-height:1.4">If the phone is set to reduce motion, keep everything still</span></div><button class="sw" role="switch" aria-checked="{{phoneAria}}" aria-label="Follow my phone" onClick="{{togglePhone}}" style="background:{{phoneBg}}"><i style="transform:{{phoneKnob}}"></i></button></div>
+</div>
+
+<span style="font-size:13px;color:#64748B;line-height:1.5;padding:0 8px">Only for you, on every phone you sign in to. Done and Planned never move, so these only change how ongoing work looks.</span>
+
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="2"><div style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 8px 0"><span class="m" style="font-size:16px;font-weight:700">{{g.title}}</span><div style="display:flex;gap:4px"><button onClick="{{g.allOn}}" disabled="{{g.locked}}" style="height:44px;padding:0 12px;border:none;background:transparent;color:#0F172A;font-size:13px;font-weight:600;opacity:{{g.op}}">All on</button><button onClick="{{g.allOff}}" disabled="{{g.locked}}" style="height:44px;padding:0 12px;border:none;background:transparent;color:#0F172A;font-size:13px;font-weight:600;opacity:{{g.op}}">All off</button></div></div>
+<div style="background:#FFFFFF;border-radius:24px;overflow:hidden;opacity:{{g.op}};transition:opacity .25s ease;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4"><div style="min-height:56px;padding:4px 16px;display:flex;align-items:center;gap:12px;border-top:{{r.line}}"><span style="width:8px;height:8px;border-radius:50%;flex:none;background:{{r.dot}}"></span><span style="flex:1;font-size:16px;line-height:1.3">{{r.name}}</span><span style="font-size:13px;color:#64748B">{{r.state}}</span><button class="sw" role="switch" aria-checked="{{r.aria}}" aria-label="{{r.name}}" disabled="{{g.locked}}" onClick="{{r.toggle}}" style="background:{{r.bg}}"><i style="transform:{{r.knob}}"></i></button></div></sc-for>
+</div>
+</div></sc-for>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const GROUPS = [
+  { id: 'single', title: 'Single teeth', items: ['Root canal', 'Filling', 'Temporary filling', 'Crown', 'Temporary crown', "Children's metal crown", 'Inlay / onlay', 'Post and core', 'Veneer', 'Extraction', 'Wisdom tooth (stuck)', 'Implant', 'Bone graft', 'Sinus lift', 'Cyst removal', 'Gum treatment', 'MTA lining', 'Broken tooth'] },
+  { id: 'mouth', title: 'Whole mouth', items: ['Whitening', 'Cleaning', 'Fluoride', 'Night guard', 'Complete denture', 'Partial denture', 'Bridge', 'Braces'] },
+  { id: 'file', title: 'Patient file', items: ['Medical alert pulse', 'Visits slide in', 'Chart fills in', 'X-ray scanner light', 'Plan progress ring', 'New patient wave', 'Birthday cake', 'Saved tooth glow'] }
+];
+const ALL = GROUPS.reduce((a, g) => a.concat(g.items), []);
+const ON_BG = '#111318', OFF_BG = '#CBD5E1';
+
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { master: true, phone: true, off: {}, last: 'Root canal' }; }
+  setOff(names, value) {
+    const off = Object.assign({}, this.state.off);
+    names.forEach((n) => { if (value) off[n] = true; else delete off[n]; });
+    this.setState({ off: off, last: names.length === 1 ? names[0] : this.state.last });
+  }
+  sw(on) { return { bg: on ? ON_BG : OFF_BG, knob: on ? 'translateX(20px)' : 'none', aria: on ? 'true' : 'false' }; }
+  renderVals() {
+    const s = this.state;
+    const moving = (n) => s.master && !s.off[n];
+    const count = ALL.filter(moving).length;
+    const groups = GROUPS.map((g) => ({
+      title: g.title,
+      locked: !s.master,
+      op: s.master ? 1 : 0.45,
+      allOn: () => this.setOff(g.items, false),
+      allOff: () => this.setOff(g.items, true),
+      rows: g.items.map((n, i) => {
+        const on = !s.off[n];
+        const k = this.sw(on && s.master);
+        return { name: n, line: i === 0 ? 'none' : '1px solid #EEF2F6', dot: on && s.master ? '#FACC15' : '#CBD5E1', state: on && s.master ? 'Moving' : 'Still', bg: k.bg, knob: k.knob, aria: k.aria, toggle: () => this.setOff([n], on) };
+      })
+    }));
+    const pvOn = moving(s.last);
+    const m = this.sw(s.master), p = this.sw(s.phone);
+    return {
+      M: 'M14 40 C10 22 18 10 28 12 C34 13 36 18 40 18 C44 18 46 13 52 12 C62 10 70 22 66 40 C64 50 60 54 58 58 C58 76 56 92 52 102 C49 105 46 100 46 92 C45 80 44 68 40 64 C36 68 35 80 34 92 C34 100 31 105 28 102 C24 92 22 76 22 58 C20 54 16 50 14 40 Z',
+      pvMoving: pvOn, pvStill: !pvOn,
+      pvTitle: s.last + (pvOn ? ': moving' : ': still'),
+      pvText: pvOn ? 'Ongoing work moves gently on the chart, like this root canal.' : 'Ongoing work stands still with a small yellow dot, so you still see it is in progress.',
+      countLine: s.master ? count + ' of ' + ALL.length + ' moving' : 'All still',
+      masterBg: m.bg, masterKnob: m.knob, masterAria: m.aria, toggleMaster: () => this.setState({ master: !s.master }),
+      phoneBg: p.bg, phoneKnob: p.knob, phoneAria: p.aria, togglePhone: () => this.setState({ phone: !s.phone }),
+      groups: groups
+    };
+  }
+}
+</script>
+</body>
+</html>

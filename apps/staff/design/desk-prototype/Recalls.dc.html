@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk app — Recalls</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'IBM Plex Sans',system-ui,sans-serif}.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;transition:transform .15s ease,background .25s ease,color .25s ease,border-color .25s ease}button:active{transform:scale(.97)}button:disabled{cursor:default;opacity:.45}
+textarea{font:inherit}
+.hs{scrollbar-width:none}.hs::-webkit-scrollbar{display:none}.sh>*{flex-shrink:0}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.sc{animation:rise .35s ease-out both}
+@keyframes up{from{opacity:0;transform:translateY(48px)}to{opacity:1;transform:none}}.up{animation:up .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes barUp{from{transform:translateY(120%)}to{transform:none}}.barUp{animation:barUp .3s cubic-bezier(.2,.8,.2,1) both}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}.fadeIn{animation:fadeIn .2s ease-out both}
+@keyframes land{0%{transform:scale(1.04);box-shadow:0 0 0 3px #FACC15}60%{transform:scale(.98)}100%{transform:none}}.land{animation:land .5s ease-out}
+@keyframes pop{0%{transform:scale(0)}60%{transform:scale(1.2)}100%{transform:scale(1)}}.pop{animation:pop .35s cubic-bezier(.2,.8,.2,1) both}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(22,163,74,.45)}100%{box-shadow:0 0 0 22px rgba(22,163,74,0)}}.ring{animation:ring 1.2s ease-out infinite}
+@keyframes fly{0%{transform:none}40%{transform:translate(4px,-4px) rotate(-8deg)}100%{transform:none}}.fly{animation:fly .5s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;height:{{H}}px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A">
+
+<div style="position:absolute;inset:0;overflow-y:auto;overflow-x:hidden">
+<div style="position:sticky;top:0;z-index:5;background:rgba(245,246,248,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 0 10px;display:flex;flex-direction:column;gap:12px">
+<div style="padding:0 16px;display:flex;justify-content:space-between;align-items:center;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="m" style="font-size:20px;font-weight:700">Recalls</span><span style="font-size:13px;color:#64748B">{{sub}}</span></div>
+<button onClick="{{toggleSel}}" aria-pressed="{{selMode}}" style="height:44px;padding:0 16px;border-radius:999px;border:none;background:{{selBg}};color:{{selInk}};box-shadow:0 2px 8px rgba(17,19,24,.08);font-size:14px;font-weight:600;flex:none">{{selLabel}}</button>
+</div>
+<div class="hs sh" style="display:flex;gap:6px;overflow-x:auto;padding:0 16px">
+<sc-for list="{{tabs}}" as="tb" hint-placeholder-count="4"><button onClick="{{tb.pick}}" aria-pressed="{{tb.on}}" style="height:44px;padding:0 14px;border-radius:22px;border:{{tb.border}};background:{{tb.bg}};color:{{tb.ink}};font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;white-space:nowrap">{{tb.label}}<span style="min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:{{tb.cBg}};color:{{tb.cInk}};font-size:12px;display:grid;place-items:center">{{tb.count}}</span></button></sc-for>
+</div>
+</div>
+
+<div style="padding:4px 16px {{padBottom}}px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px;padding:0 4px">
+<span style="font-size:13px;color:#475569;line-height:1.4">{{hint}}</span>
+<span style="font-size:12px;color:#64748B;display:flex;align-items:center;gap:4px;flex-wrap:wrap"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2"></path></svg>Check-up every 6 months ·<button onClick="{{goSettings}}" style="height:32px;padding:0 2px;border:none;background:transparent;color:#2563EB;font-size:12px;font-weight:600">change in Settings</button></span>
+</div>
+
+<sc-for list="{{cards}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" style="background:#FFFFFF;border-radius:20px;border:{{r.border}};box-shadow:0 8px 24px rgba(17,19,24,.06);display:flex;flex-direction:column;overflow:hidden">
+<button onClick="{{r.tap}}" aria-label="{{r.aria}}" aria-pressed="{{r.picked}}" style="border:none;background:transparent;color:#0F172A;text-align:left;padding:14px 14px 12px;display:flex;gap:12px;align-items:flex-start">
+<sc-if value="{{selMode}}" hint-placeholder-val="{{ false }}"><span style="width:26px;height:26px;flex:none;margin-top:7px;border-radius:8px;border:{{r.boxBorder}};background:{{r.boxBg}};box-sizing:border-box;display:grid;place-items:center"><sc-if value="{{r.picked}}" hint-placeholder-val="{{ false }}"><svg class="pop" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></sc-if></span></sc-if>
+<span class="m" style="width:40px;height:40px;flex:none;border-radius:50%;background:#F1F5F9;color:#334155;font-size:14px;font-weight:700;display:grid;place-items:center">{{r.ini}}</span>
+<span style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0">
+<span style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.name}}</span><sc-if value="{{r.hasBadge}}" hint-placeholder-val="{{ false }}"><span class="pop" style="flex:none;height:24px;padding:0 9px;border-radius:12px;background:{{r.badgeBg}};color:{{r.badgeInk}};font-size:12px;font-weight:600;display:flex;align-items:center">{{r.badge}}</span></sc-if></span>
+<span style="font-size:14px;color:#0F172A;line-height:1.4">{{r.why}}</span>
+<span style="font-size:12px;color:#64748B;line-height:1.4">{{r.last}}</span>
+</span>
+</button>
+<sc-if value="{{r.showActs}}" hint-placeholder-val="{{ true }}"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 14px 14px">
+<button onClick="{{r.call}}" style="height:44px;border-radius:12px;border:none;background:#F1F5F9;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg>Call</button>
+<button onClick="{{r.wa}}" style="height:44px;border-radius:12px;border:none;background:#F1F5F9;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"></path></svg>WhatsApp</button>
+<button onClick="{{r.book}}" style="height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">Book now</button>
+</div></sc-if>
+</div></sc-for>
+
+<sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}"><div class="sc" style="padding:40px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center"><span style="width:52px;height:52px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:grid;place-items:center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></span><span style="font-size:16px;font-weight:600">Nobody left in this list</span><span style="font-size:13px;color:#64748B">Nice work.</span></div></sc-if>
+<sc-if value="{{hasHidden}}" hint-placeholder-val="{{ false }}"><span style="text-align:center;font-size:12px;color:#94A3B8">{{hiddenLabel}}</span></sc-if>
+</div>
+</div>
+
+<sc-if value="{{selMode}}" hint-placeholder-val="{{ false }}"><div class="barUp" style="position:absolute;left:12px;right:12px;bottom:12px;z-index:8;background:#FFFFFF;border-radius:22px;box-shadow:0 12px 32px rgba(17,19,24,.18);padding:10px;display:flex;flex-direction:column;gap:8px">
+<sc-if value="{{isSending}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px;padding:4px 4px 2px">
+<div style="display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600"><svg class="fly" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"></path></svg>{{sendingLabel}}</div>
+<div style="height:8px;border-radius:4px;background:#E2E8F0;overflow:hidden"><div style="height:8px;border-radius:4px;background:#16A34A;width:{{sendPct}};transition:width .4s ease"></div></div>
+</div></sc-if>
+<sc-if value="{{notSending}}" hint-placeholder-val="{{ true }}"><div style="display:flex;gap:8px">
+<button onClick="{{selectAll}}" style="height:52px;padding:0 14px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600;flex:none">{{allLabel}}</button>
+<button onClick="{{openBulk}}" disabled="{{bulkDis}}" style="flex:1;height:52px;border-radius:16px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"></path></svg>{{bulkLabel}}</button>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{hasSheet}}" hint-placeholder-val="{{ false }}"><div class="fadeIn" style="position:absolute;inset:0;z-index:20;background:rgba(15,23,42,.4);display:flex;flex-direction:column;justify-content:flex-end">
+<button onClick="{{closeSheet}}" aria-label="Close" style="flex:1;min-height:40px;border:none;background:transparent"></button>
+<div class="up" style="background:#FFFFFF;border-radius:24px 24px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:12px;max-height:{{sheetMax}}px;overflow-y:auto;box-sizing:border-box">
+<div style="align-self:center;width:40px;height:4px;flex:none;border-radius:2px;background:#CBD5E1"></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:18px;font-weight:700">{{shTitle}}</span><span style="font-size:13px;color:#64748B;line-height:1.4">{{shSub}}</span></div>
+
+<sc-if value="{{sRing}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;align-items:center;gap:14px;padding:8px 0 4px">
+<span class="ring" style="width:72px;height:72px;border-radius:50%;background:#16A34A;color:#FFFFFF;display:grid;place-items:center"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg></span>
+<span class="m" style="font-size:18px;font-weight:700">{{ringPhone}}</span>
+<button onClick="{{endCall}}" style="width:100%;height:52px;border-radius:16px;border:none;background:#DC2626;color:#FFFFFF;font-size:16px;font-weight:600">Call ended</button>
+</div></sc-if>
+
+<sc-if value="{{sOut}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<sc-for list="{{outcomes}}" as="oc" hint-placeholder-count="4"><button onClick="{{oc.fn}}" style="min-height:76px;border-radius:16px;border:none;background:{{oc.bg}};color:{{oc.ink}};text-align:left;padding:12px;display:flex;flex-direction:column;gap:6px;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{oc.icon}}"></path></svg><span style="display:flex;flex-direction:column;gap:1px"><span style="font-size:15px;font-weight:600">{{oc.t}}</span><span style="font-size:12px;opacity:.75">{{oc.sub}}</span></span></button></sc-for>
+</div></sc-if>
+
+<sc-if value="{{sTimes}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:8px">
+<sc-for list="{{timeRows}}" as="tr" hint-placeholder-count="3"><button onClick="{{tr.fn}}" aria-pressed="{{tr.on}}" style="min-height:52px;border-radius:14px;border:1px solid #E2E8F0;background:{{tr.bg}};color:#0F172A;padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:600"><span>{{tr.t}}</span><span style="font-size:13px;font-weight:400;color:#64748B">{{tr.sub}}</span></button></sc-for>
+<sc-if value="{{pickOpen}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{pickDays}}" as="dy" hint-placeholder-count="6"><button onClick="{{dy.fn}}" style="height:56px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-size:12px;color:#64748B;font-weight:600">{{dy.wd}}</span><span class="m" style="font-size:15px;font-weight:700">{{dy.n}}</span></button></sc-for>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{sWa}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:10px">
+<span style="font-size:12px;font-weight:600;color:#64748B">{{waFor}}</span>
+<textarea value="{{waText}}" onInput="{{typeWa}}" rows="5" aria-label="Message" style="border-radius:16px;border:1px solid #E2E8F0;background:#F0FDF4;padding:12px 14px;font-size:15px;line-height:1.45;color:#0F172A;resize:none;outline:none"></textarea>
+<span style="font-size:12px;color:#64748B;line-height:1.4">Changes you make are kept for everyone in “{{waGroup}}”.</span>
+<span style="display:flex;gap:6px;align-items:flex-start;font-size:12px;color:#94A3B8;line-height:1.4"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v6M12 7.5v.5"></path></svg>Official WhatsApp line: a paid message template is used.</span>
+<button onClick="{{sendWa}}" disabled="{{waDis}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"></path></svg>{{waBtn}}</button>
+</div></sc-if>
+</div>
+</div></sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="sc" role="status" style="position:absolute;left:16px;right:16px;{{toastPos}};z-index:40;display:flex;justify-content:center;pointer-events:none"><span style="padding:0 6px 0 16px;min-height:42px;border-radius:999px;background:#111318;color:#FFFFFF;font-size:14px;line-height:1.35;display:flex;align-items:center;gap:6px;pointer-events:auto"><span style="padding:10px 10px 10px 0">{{toast}}</span><sc-if value="{{hasUndo}}" hint-placeholder-val="{{ false }}"><button onClick="{{toastUndo}}" style="height:36px;padding:0 12px;border:none;border-left:1px solid rgba(255,255,255,.25);background:transparent;color:#FFFFFF;font-size:14px;font-weight:700">Undo</button></sc-if></span></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"height":{"editor":null},"onBook":{"editor":null},"$preview":{"width":390,"height":768}}'>
+const NOW = 662;
+const DAYS = [['Tue', 9], ['Wed', 10], ['Thu', 11], ['Fri', 12], ['Sat', 13], ['Sun', 14], ['Mon', 15], ['Tue', 16]];
+const IC = {
+  cal: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8 3v4M16 3v4M3 10h18',
+  clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2',
+  miss: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2M15 3l6 6M21 3l-6 6',
+  no: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M6 6l12 12'
+};
+const GROUPS = [
+  { id: 'check', label: 'Check-up due', hint: 'No visit for 6 months or more.' },
+  { id: 'plan', label: 'Unfinished plan', hint: 'Planned treatments that have no booking yet.' },
+  { id: 'missed', label: 'Missed, not rebooked', hint: 'Did not come or cancelled, and no new booking within a week.' },
+  { id: 'owe', label: 'Owes money', hint: 'Patients with money still open on their file.' }
+];
+const TPL = {
+  check: 'Hello [name], this is Alpha Dental Clinic. It has been 6 months since your last check-up. Shall we book you a visit? Reply with a day that suits you.',
+  plan: 'Hello [name], this is Alpha Dental Clinic. Your [detail] is still waiting to be booked. Shall we find you a time this week?',
+  missed: 'Hello [name], we missed you at Alpha Dental Clinic on [detail]. Would you like a new appointment? Reply with a day that suits you.',
+  owe: 'Hello [name], a friendly note from Alpha Dental Clinic: [detail] EGP is still open on your file. You can pay at your next visit or by InstaPay. Thank you!'
+};
+function hm(t) { const h = Math.floor(t / 60), m = t % 60; return (((h + 11) % 12) + 1) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+function dayName(d) { return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : DAYS[d][0] + ' ' + DAYS[d][1] + ' Dec'; }
+function ini(n) { return n.split(' ').map(w => w[0]).join('').slice(0, 2); }
+function first(n) { return n.split(' ')[0]; }
+function pill(on) { return { on, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '1px solid #111318' : '1px solid #E2E8F0' }; }
+function fill(tpl, r) { return tpl.split('[name]').join(first(r.name)).split('[detail]').join(r.detail || ''); }
+function unfill(text, r) { let t = text.split(first(r.name)).join('[name]'); if (r.detail) t = t.split(r.detail).join('[detail]'); return t; }
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      tab: 'check', sel: false, picked: [], sheet: null, toast: null, fresh: null, bulk: null, tpl: Object.assign({}, TPL),
+      list: [
+        { id: 'r1', g: 'check', name: 'Heba Sherif', phone: '0100 318 2276', why: 'Last visit 14 Jun · 6 months', last: 'Never contacted' },
+        { id: 'r2', g: 'check', name: 'Mostafa Kamel', phone: '0111 640 9921', why: 'Last visit 2 Jun · 6 months', last: 'WhatsApp 3 Dec · no reply' },
+        { id: 'r3', g: 'check', name: 'Yasmin Adly', phone: '0122 517 0384', why: 'Last visit 28 May · 6 months', last: 'Called 20 Nov · asked us to call later' },
+        { id: 'r4', g: 'check', name: 'Khaled Fikry', phone: '0106 205 7719', why: 'Last visit 9 May · 7 months', last: 'Never contacted' },
+        { id: 'r5', g: 'check', name: 'Nadia Samir', phone: '0128 774 1052', why: 'Last visit 30 Apr · 7 months', last: 'WhatsApp 1 Dec · read, no reply' },
+        { id: 'r6', g: 'check', name: 'Walid Hosny', phone: '0155 093 6648', why: 'Last visit 11 Mar · 9 months', last: 'Called 25 Nov · no answer' },
+        { id: 'r7', g: 'plan', pid: 'p3', name: 'Omar Nabil', phone: '0122 908 4410', why: 'Crown UL6 planned, not booked · 4,050 EGP', detail: 'crown (UL6)', reason: 'Crown UL6', last: 'In clinic today · Dr Ehab' },
+        { id: 'r8', g: 'plan', pid: 'p1', name: 'Ahmed Gamal', phone: '0100 234 5678', why: 'Filling LL4 planned, not booked · 600 EGP', detail: 'filling (LL4)', reason: 'Filling LL4', last: 'Coming today for crowns · ask at the desk' },
+        { id: 'r9', g: 'plan', name: 'Fatma Zaki', phone: '0112 480 3397', why: 'Implant LL6 planned, not booked · 18,000 EGP', detail: 'implant (LL6)', reason: 'Implant LL6', last: 'Called 2 Dec · thinking about the price' },
+        { id: 'r10', g: 'plan', name: 'Sherine Magdy', phone: '0120 966 1203', why: 'Cleaning + 2 fillings planned, not booked · 1,200 EGP', detail: 'cleaning and 2 fillings', reason: 'Cleaning + fillings', last: 'Never contacted' },
+        { id: 'r11', g: 'missed', name: 'Mahmoud Fathy', phone: '0109 551 8820', why: 'Missed 1 Dec · no new booking', detail: '1 Dec', reason: 'Check-up', last: 'WhatsApp 1 Dec · no reply' },
+        { id: 'r12', g: 'missed', name: 'Reem Ashraf', phone: '0114 302 7765', why: 'Cancelled 27 Nov · no new booking', detail: '27 Nov', reason: 'Filling', last: 'She cancelled by WhatsApp · was sick' },
+        { id: 'r13', g: 'missed', name: 'Adel Mounir', phone: '0127 118 4409', why: 'Missed 24 Nov · no new booking', detail: '24 Nov', reason: 'Root canal', last: 'Called 25 Nov · no answer' },
+        { id: 'r14', g: 'owe', pid: 'p3', name: 'Omar Nabil', phone: '0122 908 4410', why: 'Owes 1,200 EGP · root canal UL6', detail: '1,200', reason: 'Pay the balance', last: 'In clinic today · left without paying' },
+        { id: 'r15', g: 'owe', name: 'Rania Saad', phone: '0112 873 0046', why: 'Owes 800 EGP · since 18 Nov', detail: '800', reason: 'Pay the balance', last: 'Called 2 Dec · promised this week' },
+        { id: 'r16', g: 'owe', pid: 'p7', name: 'Nour Hassan', phone: '0114 620 3381', why: 'Owes 495 EGP · her 20% MetLife share', detail: '495', reason: 'Pay the balance', last: 'Never contacted' }
+      ]
+    };
+  }
+  componentWillUnmount() { (this.tm || []).forEach(clearTimeout); clearTimeout(this.tT); }
+  later(fn, ms) { (this.tm = this.tm || []).push(setTimeout(fn, ms)); }
+  say(t, undo) { this.setState({ toast: { t, undo } }); clearTimeout(this.tT); this.tT = setTimeout(() => this.setState({ toast: null }), 4000); }
+  row(id) { return this.state.list.find(r => r.id === id); }
+  patch(id, p) { this.setState(s => ({ list: s.list.map(r => r.id === id ? Object.assign({}, r, p) : r) })); }
+  flash(id) { this.setState({ fresh: id }); this.later(() => this.setState(s => s.fresh === id ? { fresh: null } : {}), 700); }
+  book(o) { if (this.props.onBook) this.props.onBook(o); else this.say('Opens the booking pop-up'); }
+  startCall(r) {
+    this.say('Calling ' + r.phone + ' …');
+    this.setState({ sheet: { k: 'call', id: r.id, step: 'ring' } });
+    this.later(() => this.setState(s => s.sheet && s.sheet.id === r.id && s.sheet.step === 'ring' ? { sheet: Object.assign({}, s.sheet, { step: 'out' }) } : {}), 2400);
+  }
+  callAgain(id, d, t) { const r = this.row(id); this.patch(id, { last: 'Called today ' + hm(NOW) + ' · call again ' + dayName(d) + ' ' + hm(t) }); this.setState({ sheet: null }); this.flash(id); this.say('Call ' + first(r.name) + ' again · ' + dayName(d) + ' ' + hm(t)); }
+  renderVals() {
+    const s = this.state, H = this.props.height || 768, sh = s.sheet;
+    const live = s.list.filter(r => !r.hidden && !r.booked);
+    const inTab = live.filter(r => r.g === s.tab);
+    const g = GROUPS.find(x => x.id === s.tab);
+    const sending = !!s.bulk && s.bulk.sent < s.bulk.ids.length;
+    const tabs = GROUPS.map(x => { const on = s.tab === x.id; return Object.assign(pill(on), { label: x.label, count: live.filter(r => r.g === x.id).length, cBg: on ? 'rgba(255,255,255,.2)' : '#F1F5F9', cInk: on ? '#FFFFFF' : '#334155', pick: () => { if (sending) return; this.setState({ tab: x.id, picked: [] }); } }); });
+    const cards = inTab.map(r => {
+      const picked = s.picked.includes(r.id);
+      const bulkSent = s.bulk && s.bulk.ids.indexOf(r.id) > -1 && s.bulk.ids.indexOf(r.id) < s.bulk.sent;
+      const bulkNow = sending && s.bulk.ids[s.bulk.sent] === r.id;
+      const badge = bulkNow ? 'Sending…' : (bulkSent || r.sent) ? 'Sent ✓' : r.tries ? 'No answer ×' + r.tries : '';
+      return {
+        name: r.name, ini: ini(r.name), why: r.why, last: 'Last contact: ' + r.last, aria: s.sel ? 'Tick ' + r.name : 'Open ' + r.name,
+        picked, boxBg: picked ? '#111318' : '#FFFFFF', boxBorder: picked ? '2px solid #111318' : '2px solid #CBD5E1',
+        border: s.sel && picked ? '2px solid #111318' : '2px solid transparent',
+        hasBadge: !!badge, badge, badgeBg: bulkNow ? '#DBEAFE' : badge === 'Sent ✓' ? '#DCFCE7' : '#FEF3C7', badgeInk: bulkNow ? '#1E40AF' : badge === 'Sent ✓' ? '#166534' : '#B45309',
+        showActs: !s.sel, cls: s.fresh === r.id ? 'land' : 'sc',
+        tap: () => { if (s.sel) { if (sending) return; this.setState({ picked: picked ? s.picked.filter(x => x !== r.id) : s.picked.concat([r.id]) }); } else this.book({ mode: 'edit', pid: r.pid, name: r.name, tab: 'hist' }); },
+        call: () => this.startCall(r),
+        wa: () => this.setState({ sheet: { k: 'wa', ids: [r.id] } }),
+        book: () => this.book({ mode: 'new', pid: r.pid, name: r.name, reason: r.reason || 'Check-up' })
+      };
+    });
+    const hidden = s.list.filter(r => r.hidden && r.g === s.tab).length;
+    const toast = s.toast;
+    const v = {
+      H, tabs, cards, sub: live.length + ' patients to bring back', hint: g.hint, isEmpty: cards.length === 0,
+      hasHidden: hidden > 0, hiddenLabel: hidden + ' hidden for 3 months (not interested)',
+      selMode: s.sel, selLabel: s.sel ? 'Cancel' : 'Select', selBg: s.sel ? '#111318' : '#FFFFFF', selInk: s.sel ? '#FFFFFF' : '#0F172A',
+      toggleSel: () => { if (sending) return; this.setState({ sel: !s.sel, picked: [] }); },
+      padBottom: s.sel ? 120 : 32,
+      isSending: sending, notSending: !sending,
+      sendingLabel: sending ? 'Sending ' + (s.bulk.sent + 1) + ' of ' + s.bulk.ids.length + ' on WhatsApp…' : '',
+      sendPct: s.bulk ? Math.round(s.bulk.sent / s.bulk.ids.length * 100) + '%' : '0%',
+      allLabel: s.picked.length === inTab.length && inTab.length ? 'Clear' : 'Select all',
+      selectAll: () => this.setState({ picked: s.picked.length === inTab.length ? [] : inTab.map(r => r.id) }),
+      bulkDis: s.picked.length === 0, bulkLabel: s.picked.length ? 'Send WhatsApp to ' + s.picked.length : 'Tick patients to send',
+      openBulk: () => { if (s.picked.length) this.setState({ sheet: { k: 'wa', ids: s.picked.slice() } }); },
+      goSettings: () => this.say('Opens Settings → Recalls'),
+      hasToast: !!toast, toast: toast ? toast.t : '', hasUndo: !!(toast && toast.undo), toastUndo: () => { if (toast && toast.undo) { toast.undo(); this.setState({ toast: null }); } },
+      toastPos: sh ? 'top:16px' : s.sel ? 'bottom:104px' : 'bottom:16px',
+      hasSheet: !!sh, sheetMax: H - 40, closeSheet: () => this.setState({ sheet: null }),
+      sRing: !!sh && sh.k === 'call' && sh.step === 'ring', sOut: !!sh && sh.k === 'call' && sh.step === 'out', sTimes: !!sh && sh.k === 'call' && sh.step === 'later', sWa: !!sh && sh.k === 'wa',
+      shTitle: '', shSub: '', ringPhone: '', endCall: () => {}, outcomes: [], timeRows: [], pickOpen: false, pickDays: [],
+      waFor: '', waText: '', typeWa: () => {}, waGroup: g.label, waDis: false, waBtn: '', sendWa: () => {}
+    };
+    if (sh && sh.k === 'call') {
+      const r = this.row(sh.id), fn = first(r.name);
+      const setStep = (step, extra) => this.setState({ sheet: Object.assign({}, sh, { step }, extra || {}) });
+      Object.assign(v, {
+        shTitle: sh.step === 'ring' ? 'Calling ' + r.name : sh.step === 'out' ? 'How did the call go?' : 'When should we call again?',
+        shSub: sh.step === 'ring' ? r.why : r.name + ' · ' + r.why, ringPhone: r.phone, endCall: () => setStep('out'),
+        outcomes: [
+          { t: 'Booked', sub: 'Open the booking', icon: IC.cal, bg: '#DCFCE7', ink: '#166534', fn: () => { this.patch(r.id, { booked: true }); this.setState({ sheet: null }); this.book({ mode: 'new', pid: r.pid, name: r.name, reason: r.reason || 'Check-up' }); } },
+          { t: 'Call later', sub: 'Pick a time', icon: IC.clock, bg: '#DBEAFE', ink: '#1E40AF', fn: () => setStep('later', { pick: false }) },
+          { t: 'Not interested', sub: 'Hide for 3 months', icon: IC.no, bg: '#F1F5F9', ink: '#334155', fn: () => { this.patch(r.id, { hidden: true }); this.setState({ sheet: null }); this.say(fn + ' hidden until 9 Mar', () => { this.patch(r.id, { hidden: false }); this.flash(r.id); }); } },
+          { t: 'No answer', sub: 'Try again later', icon: IC.miss, bg: '#FEF3C7', ink: '#92400E', fn: () => { this.patch(r.id, { tries: (r.tries || 0) + 1, last: 'Called today ' + hm(NOW) + ' · no answer' }); this.setState({ sheet: null }); this.flash(r.id); this.say('No answer · ' + fn + ' stays on the list'); } }
+        ]
+      });
+      if (sh.step === 'later') {
+        v.timeRows = [
+          { t: 'In 1 hour', sub: hm(NOW + 60), on: false, bg: '#FFFFFF', fn: () => this.callAgain(r.id, 0, NOW + 60) },
+          { t: 'Tomorrow', sub: 'Wed 10 Dec · 10:00 AM', on: false, bg: '#FFFFFF', fn: () => this.callAgain(r.id, 1, 600) },
+          { t: 'Pick a day', sub: sh.pick ? '' : 'Choose', on: !!sh.pick, bg: sh.pick ? '#F1F5F9' : '#FFFFFF', fn: () => setStep('later', { pick: !sh.pick }) }
+        ];
+        v.pickOpen = !!sh.pick;
+        v.pickDays = [2, 3, 4, 5, 6, 7].map(d => ({ wd: DAYS[d][0], n: DAYS[d][1] + ' Dec', fn: () => this.callAgain(r.id, d, 600) }));
+      }
+    }
+    if (sh && sh.k === 'wa') {
+      const rows = sh.ids.map(id => this.row(id)), r0 = rows[0], grp = r0.g, many = rows.length > 1;
+      const text = fill(s.tpl[grp], r0);
+      Object.assign(v, {
+        shTitle: many ? 'WhatsApp to ' + rows.length + ' patients' : 'WhatsApp to ' + r0.name,
+        shSub: many ? rows.map(r => first(r.name)).join(', ') : r0.phone + ' · ' + r0.why,
+        waFor: many ? 'EXAMPLE FOR ' + first(r0.name).toUpperCase() + ' · EACH PATIENT GETS THEIR OWN NAME' : 'MESSAGE',
+        waGroup: GROUPS.find(x => x.id === grp).label,
+        waText: text, typeWa: e => this.setState({ tpl: Object.assign({}, s.tpl, { [grp]: unfill(e.target.value, r0) }) }),
+        waDis: !text.trim(), waBtn: many ? 'Send to ' + rows.length : 'Send',
+        sendWa: () => {
+          if (!many) { this.patch(r0.id, { sent: true, last: 'WhatsApp sent today ' + hm(NOW) }); this.setState({ sheet: null }); this.flash(r0.id); this.say('Sent to ' + first(r0.name) + ' on WhatsApp'); return; }
+          const ids = sh.ids.slice();
+          this.setState({ sheet: null, bulk: { ids, sent: 0 } });
+          ids.forEach((id, i) => this.later(() => { this.patch(id, { sent: true, last: 'WhatsApp sent today ' + hm(NOW) }); this.setState(st => ({ bulk: Object.assign({}, st.bulk, { sent: i + 1 }) })); }, 550 * (i + 1)));
+          this.later(() => { this.setState({ bulk: null, sel: false, picked: [] }); this.say('WhatsApp sent to ' + ids.length + ' patients'); }, 550 * ids.length + 500);
+        }
+      });
+    }
+    return v;
+  }
+}
+</script>
+</body>
+</html>

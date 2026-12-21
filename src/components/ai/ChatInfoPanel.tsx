@@ -8,6 +8,7 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { patientCostPaid } from "@/lib/patientLedgerBalance";
+import { parseSocialAddress, socialChannelLabel } from "@/lib/socialAddress";
 
 /**
  * The patient, beside the conversation.
@@ -32,6 +33,12 @@ import { patientCostPaid } from "@/lib/patientLedgerBalance";
  * name and @username do.
  */
 export function chatAddressLabel(c: { id: string; phone?: string; waUsername?: string; waName?: string }, isAr: boolean): string {
+  // Facebook Messenger / Instagram: a name from Meta, never a number.
+  const social = parseSocialAddress(c.id);
+  if (social) {
+    const parts = [c.waName, c.waUsername ? `@${c.waUsername}` : ""].filter(Boolean);
+    return parts.join(" · ") || socialChannelLabel(social.channel, isAr);
+  }
   if (!c.id.startsWith("uid_")) return c.phone || c.id;
   const parts = [c.waName, c.waUsername ? `@${c.waUsername}` : ""].filter(Boolean);
   return parts.join(" · ") || (isAr ? "مستخدم واتساب — الرقم مخفي" : "WhatsApp user — number hidden");

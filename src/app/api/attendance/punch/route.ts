@@ -114,6 +114,9 @@ export async function POST(request: Request) {
     let whereIn: Record<string, unknown> = { checkInLocationOff: true };
     let whereOut: Record<string, unknown> = { checkOutLocationOff: true };
     let place = "";
+    // For the phone app's "32 m from the clinic · inside the 100 m circle"; null when the location is not checked.
+    let distance: number | null = null;
+    let radius: number | null = null;
     if (checks.location) {
       if (sites.length === 0) return refuse({ kind: "noLocationSet" }, 403, { reason: "noLocationSet" });
       const lat = num(body.lat);
@@ -144,6 +147,8 @@ export async function POST(request: Request) {
       whereIn = { checkInDistanceM: verdict.distance, checkInAccuracyM: verdict.accuracy, ...punchBranchFields(verdict.site, "in") };
       whereOut = { checkOutDistanceM: verdict.distance, checkOutAccuracyM: verdict.accuracy, ...punchBranchFields(verdict.site, "out") };
       place = verdict.site.branchName;
+      distance = verdict.distance;
+      radius = verdict.site.radius;
     }
 
     let attendanceId: string;
@@ -194,7 +199,7 @@ export async function POST(request: Request) {
       }),
     ).catch((e) => console.warn("punch alert failed:", e));
 
-    return NextResponse.json({ ok: true, type, attendanceId, place });
+    return NextResponse.json({ ok: true, type, attendanceId, place, distance, radius });
   } catch (e: unknown) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Failed" }, { status: 500 });
   }

@@ -325,7 +325,7 @@ export default function PatientsPage() {
                       <UserX size={24} className="text-slate-400" />
                   </div>
                   <p className="text-base font-black text-ink">{t.noPatients}</p>
-                  <p className="text-ink-muted text-sm mt-1 font-medium">Try adjusting your search criteria</p>
+                  <p className="text-ink-muted text-sm mt-1 font-medium">{language === "ar" ? "جرّب تدوّر بكلمة تانية أو بالرقم." : "Try another word, or the phone number."}</p>
               </div>
           )}
           

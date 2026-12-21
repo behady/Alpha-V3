@@ -1267,6 +1267,15 @@ export default function FinancePage() {
               bar for every page, and the bell here was decorative anyway: a red dot that was
               always on and a button that did nothing. */}
           <PageHeader title={t("finance")} subtitle={periodLabel}>
+            {/* Who still owes, treatment by treatment, with call / file / pay / notes. */}
+            <button
+              type="button"
+              onClick={() => router.push("/finance/dues-followup")}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-line bg-surface text-sm font-bold text-ink-body hover:bg-surface-muted transition-colors"
+            >
+              <Users size={16} />
+              {language === "ar" ? "متابعة المديونيات" : "Follow-up dues"}
+            </button>
             {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic.
                 The owner gets a tab per branch; everyone else keeps the fixed pill of the branch they work in. */}
             {canChooseAll ? (

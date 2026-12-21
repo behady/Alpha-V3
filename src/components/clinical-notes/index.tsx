@@ -428,7 +428,9 @@ export default function ClinicalNotesContainer({
       onContinueService={(note) => openTransferModal(note, "continue")}
       onCallReminderService={(note) => setCallNote(note)}
       onReorder={handleReorder}
-      hideMoney={chair}
+      // Owner 2026-12-15: "don't make the dentist screen hide the price anymore". Treatment
+      // prices show to everyone; the balance and the Money tab still follow "See patient money".
+      hideMoney={false}
       canEditNote={canEditNote}
       plans={plans}
       upcoming={upcoming}

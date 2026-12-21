@@ -71,6 +71,7 @@ import { generalDoctorLabel } from "@/lib/generalDentist";
 import { normalizeOrthoDays } from "@/lib/ortho/orthoDays";
 import { orthoVisitFields, orthoVisitTag } from "@/lib/ortho/visitTag";
 import OrthoVisitTag from "@/components/appointments/OrthoVisitTag";
+import { arabicTimeLabel } from "@/lib/arabicDateTime";
 
 /**
  * How the phone draws its calendar. The desk's switch (Timeline / Week / Rooms / Doctors / List)
@@ -1096,6 +1097,8 @@ export default function MobileDashboard() {
             </button>
 
             <button
+              /* The booking lesson's "press to book" step, as on the desk dashboard. */
+              data-tour="appointment-add"
               onClick={() => { setAppointmentToEdit(null); setActiveModal('booking'); }}
               className="w-full flex items-center py-3 px-4 rounded-[1.2rem] bg-white/60 backdrop-blur-xl border border-white shadow-[0_4px_20px_rgb(0,0,0,0.03)] active:scale-[0.98] transition-transform"
             >
@@ -1630,7 +1633,9 @@ export default function MobileDashboard() {
                             const isHourSlot = slot.minutes % 60 === 0;
                             const [timePart, ampm] = slot.label.split(" ");
                             const [hours] = timePart.split(":");
-                            const labelText = isHourSlot ? `${Number(hours)} ${ampm}` : "";
+                            // Stored as "10:00 AM"; an Arabic screen reads "10 ص".
+                            const shownAmPm = language === "ar" ? (ampm === "AM" ? "ص" : "م") : ampm;
+                            const labelText = isHourSlot ? `${Number(hours)} ${shownAmPm}` : "";
 
                             return (
                               <div
@@ -1750,7 +1755,9 @@ export default function MobileDashboard() {
                                           <OrthoVisitTag appointment={apt} isAr={language === "ar"} size="xs" />
                                         </h4>
                                         <span className="text-[10px] font-bold text-slate-400">
-                                          {normalizeTimeKey(apt.time)} — {getEndTimeStr(apt.time, apt.duration || 30)}
+                                          {language === "ar"
+                                            ? `${arabicTimeLabel(normalizeTimeKey(apt.time))} — ${arabicTimeLabel(getEndTimeStr(apt.time, apt.duration || 30))}`
+                                            : `${normalizeTimeKey(apt.time)} — ${getEndTimeStr(apt.time, apt.duration || 30)}`}
                                         </span>
                                       </div>
                                       {/* Right: Status dot + Label */}

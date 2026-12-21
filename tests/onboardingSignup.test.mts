@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   isValidSignupKey,
+  ownerPhoneFrom,
   normalizeClinicName,
   pickExistingClinic,
 } from "../src/lib/onboardingSignup";
@@ -113,4 +114,13 @@ console.log("onboardingSignup: all assertions passed");
 assert.ok(page.includes("awaitingClinicId"), "the onboarding screen watches for the approved role");
 assert.ok(page.includes("getDocFromServer("), "and polls the server in case the listener is quiet");
 assert.ok(!page.includes("sign in again then"), "nobody is told to sign in again after approval");
+
+// The owner's mobile from the sign-up form: any usual way of typing an Egyptian mobile.
+assert.equal(ownerPhoneFrom("01001234567"), "+201001234567");
+assert.equal(ownerPhoneFrom(" ٠١٠٠١٢٣٤٥٦٧ "), "+201001234567", "Arabic digits");
+assert.equal(ownerPhoneFrom("+20 100 123 4567"), "+201001234567");
+assert.equal(ownerPhoneFrom("123"), "", "too short");
+assert.equal(ownerPhoneFrom(""), "");
+assert.equal(ownerPhoneFrom(undefined), "", "an older page sends none");
+assert.equal(ownerPhoneFrom(42), "");
 console.log("onboardingSignup: join-approval wiring ok");

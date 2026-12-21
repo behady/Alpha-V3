@@ -12,6 +12,7 @@ import { isFullAccessRole } from "@/lib/permissions";
 import { MIN_STAFF_PASSWORD, SETUP_TEAM_ROLES, teamMemberProblem } from "@/lib/setupWizard";
 import { formatStaffRoleLabel } from "@/lib/staffRoles";
 import { createStaffLogin } from "@/lib/staffLogin";
+import { displayLoginId } from "@/lib/loginId";
 import InviteLinks from "@/components/settings/InviteLinks";
 
 export type TeamMember = {
@@ -55,10 +56,10 @@ export default function TeamStep({ team }: { team: TeamMember[] }) {
     login: ar ? "اعمل له حساب دلوقتي" : "Create their login",
     link: ar ? "ابعت له رابط دعوة" : "Send an invite link",
     loginHint: ar
-      ? "اكتب اسمه وإيميله وباسورد مبدئي، وقوله عليهم. تقدر تغيّر الباسورد بعدين من الإعدادات ← الموظفون."
-      : "Type their name, email and a first password, then give them both. You can reset the password later in Settings → Staff & logins.",
+      ? "اكتب اسمه وإيميله أو رقم موبايله، وباسورد مبدئي، وقوله عليهم. تقدر تغيّر الباسورد بعدين من الإعدادات ← الموظفون."
+      : "Type their name, their email or mobile number, and a first password, then give them both. You can reset the password later in Settings → Staff & logins.",
     name: ar ? "الاسم" : "Name",
-    email: ar ? "الإيميل" : "Email",
+    email: ar ? "الإيميل أو رقم الموبايل" : "Email or mobile number",
     password: ar ? "باسورد مبدئي" : "First password",
     passwordHint: ar ? `${MIN_STAFF_PASSWORD} حروف على الأقل` : `At least ${MIN_STAFF_PASSWORD} characters`,
     role: ar ? "الدور" : "Role",
@@ -73,7 +74,7 @@ export default function TeamStep({ team }: { team: TeamMember[] }) {
     added: (name: string) => (ar ? `${name} اتضاف للفريق` : `${name} is on the team`),
     problems: {
       name: ar ? "اكتب الاسم." : "Type their name.",
-      email: ar ? "الإيميل ده مش مظبوط." : "That email doesn't look right.",
+      email: ar ? "اكتب إيميل صح أو رقم موبايل زي 01001234567." : "Type a real email or a mobile number like 01001234567.",
       password: ar ? `الباسورد لازم يكون ${MIN_STAFF_PASSWORD} حروف على الأقل.` : `The password needs at least ${MIN_STAFF_PASSWORD} characters.`,
     },
     failed: ar ? "مقدرناش نضيفه. جرّب تاني." : "Couldn't add them. Try again.",
@@ -91,9 +92,9 @@ export default function TeamStep({ team }: { team: TeamMember[] }) {
       await logActivity(
         { uid: user?.uid, name: user?.name, role: user?.role },
         "User Created",
-        `Created user ${form.name.trim()} (${form.email.trim().toLowerCase()}) from clinic setup`
+        `Created user ${form.name.trim()} (${form.email.trim()}) from clinic setup`
       );
-      if (!result.isNewUser) showToast(ar ? "الإيميل ده عليه حساب قبل كده. اتضاف للعيادة وفضل بكلمة السر بتاعته." : "This email already has an account. They were added to the clinic and keep their own password.", "info");
+      if (!result.isNewUser) showToast(ar ? "الإيميل أو الرقم ده عليه حساب قبل كده. اتضاف للعيادة وفضل بكلمة السر بتاعته." : "This email already has an account. They were added to the clinic and keep their own password.", "info");
       else showToast(t.added(form.name.trim()), "success");
       // The role stays: a clinic adding its dentists adds them one after another.
       setForm((f) => ({ ...f, name: "", email: "", password: "", isDentist: false }));
@@ -118,9 +119,9 @@ export default function TeamStep({ team }: { team: TeamMember[] }) {
             {team.map((m) => (
               <li key={m.id} className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-subtle ps-1.5 pe-3 py-1.5">
                 <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent-tint text-[12px] font-black text-accent">
-                  {(m.name || m.email || "?").trim().charAt(0).toUpperCase()}
+                  {(m.name || displayLoginId(m.email) || "?").trim().charAt(0).toUpperCase()}
                 </span>
-                <span className="text-sm font-bold text-ink">{m.name || m.email || "—"}</span>
+                <span className="text-sm font-bold text-ink">{m.name || displayLoginId(m.email) || "—"}</span>
                 <span className="text-[11px] font-bold text-ink-muted">
                   {formatStaffRoleLabel(m, ar)}
                   {m.uid && m.uid === user?.uid ? ` · ${t.you}` : ""}
@@ -178,7 +179,8 @@ export default function TeamStep({ team }: { team: TeamMember[] }) {
             <label className="block">
               <span className={labelCls}>{t.email}</span>
               <input
-                type="email"
+                type="text"
+                inputMode="email"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 dir="ltr"

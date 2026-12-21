@@ -65,6 +65,13 @@ export const LOCATION_PIN_LABEL = "📍 لوكيشن العيادة على ال�
 const SPEAKS_OF_PIN = /لوك[يا]?ش|خريط|\b(location|google maps?|maps?)\b/;
 /** A branch, by the word: "فرع حدائق الأهرام", "فرعنا التاني", "our other branch". */
 const NAMES_A_BRANCH = /فرع|فروع|branch/;
+/**
+ * "مفيش فروع تانية": the one-branch rule has the model say it, and it is the opposite of branch
+ * talk — at Asnany (19/12/2026) it dropped the pin while the next bubble promised it. Removed
+ * before the branch check; "مفيش فروع تانية غير فرع X" still names X.
+ */
+const NO_OTHER_BRANCHES = /(مفيش|مافيش|معندناش|ماعندناش|ملناش|مالناش|ملهاش|مالهاش|مش عندنا|لا يوجد|ليس لدينا|ليس لها)\s+(?:[اأ]ي\s+)?فروع(?:\s+(?:تاني[ةه]|[اأ]خر[يى]))?/g;
+const namesABranch = (text: string): boolean => NAMES_A_BRANCH.test(text.replace(NO_OTHER_BRANCHES, " "));
 
 /**
  * The pin to add under a reply, or "" — when neither the patient nor the reply is about where the
@@ -90,7 +97,7 @@ export function locationPinLine(a: { asked: string | string[]; reply: string; ad
   if (asked.length && asked.every((q) => NAMES_A_BRANCH.test(normalize(q))) && !(address && a.reply.includes(address))) return "";
   // ...nor under a reply, or right after a turn, that talks about branches: whose door is unclear.
   const before = (Array.isArray(a.before) ? a.before : [a.before ?? ""]).join("\n");
-  if (NAMES_A_BRANCH.test(reply) || NAMES_A_BRANCH.test(normalize(before))) return "";
+  if (namesABranch(reply) || namesABranch(normalize(before))) return "";
   return `${LOCATION_PIN_LABEL}\n${lines}`;
 }
 

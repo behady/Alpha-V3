@@ -161,6 +161,13 @@ const MUST_BE_EXCLUDED = [
   // The patient notebook (W10): written only by /api/patients/notebook, which signs each entry with
   // the caller's name and role from the server. A member able to write here could sign as anyone.
   "patient_notebook",
+  // The Bot rules page and its learner: written only by /api/whatsapp/rules/* and the weekly run.
+  "bot_rules",
+  "bot_rules_versions",
+  "bot_suggestions",
+  "bot_slang",
+  "bot_learning",
+  "whatsapp_reports",
   "ledger",
   "ledger_audit",
   "clinical_notes",
@@ -208,6 +215,9 @@ const MUST_BE_EXCLUDED = [
   // `allow write: if false` for weeks while this exclusion was missing, so a dentist could delete
   // the deduction against him from the browser.
   "staff_settlements",
+  // Printed receipts: written only by /api/finance/receipts, which sums the money from the ledger
+  // and mints a combined receipt's number. A member able to write here could forge a receipt.
+  "printed_receipts",
 ];
 
 const rules = readFileSync(join(REPO, "firestore.rules"), "utf8");
@@ -737,6 +747,7 @@ const ALLOWED_INACTIVE = [
                                           // Its POST (save, test send, send pending) is gated.
   "admin/wapilot-config/route.ts",        // GET: the clinic's gateway settings, read
   "admin/wapilot-config/gateway/route.ts", // GET: gateway status, read
+  "finance/dues-followup/route.ts",       // GET: the follow-up list, read (its POST note stays gated)
   "finance/recovery/route.ts",            // GET: the unpaid-balances list, read
   "history/route.ts",                     // GET: the clinic's history (owner/admin), read
   "push/register-token/route.ts",         // POST, but writes only the caller's own users/ doc

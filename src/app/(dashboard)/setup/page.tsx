@@ -84,6 +84,8 @@ function SetupWizard() {
   const lang: "en" | "ar" = isAr ? "ar" : "en";
 
   const [step, setStep] = useState<SetupStepId>(SETUP_STEPS[0]);
+  /** The insurer wizard inside the insurance step is open (it has its own Next). */
+  const [payerEditing, setPayerEditing] = useState(false);
   const [loadingState, setLoadingState] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -608,7 +610,7 @@ function SetupWizard() {
                   const update = (patch: Partial<ServiceChoice>) =>
                     setChoices((c) => c.map((x) => (x.key === choice.key ? { ...x, ...patch } : x)));
                   return (
-                    <li key={choice.key} className={`flex items-center gap-3 px-3 sm:px-4 py-2 ${choice.selected ? "" : "opacity-50"}`}>
+                    <li key={choice.key} className={`flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-3 sm:px-4 py-2 ${choice.selected ? "" : "opacity-50"}`}>
                       <input
                         type="checkbox"
                         checked={choice.selected}
@@ -616,7 +618,9 @@ function SetupWizard() {
                         className="w-4 h-4 accent-slate-900 shrink-0"
                         aria-label={shownName}
                       />
-                      <span className="flex-1 min-w-0 flex items-center gap-2">
+                      {/* On a phone the name takes its own full line and the price drops under it:
+                          side by side, the name was cut to a few letters. */}
+                      <span className="flex-1 min-w-0 max-sm:basis-[calc(100%-1.75rem)] flex items-center gap-2">
                         <input
                           type="text"
                           value={choice.name ?? ""}
@@ -630,7 +634,7 @@ function SetupWizard() {
                         />
                         {tpl?.requiresLab && <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 shrink-0">{t.lab}</span>}
                       </span>
-                      <span className="flex items-center gap-1.5 shrink-0">
+                      <span className="flex items-center gap-1.5 shrink-0 max-sm:ms-7">
                         <input
                           type="number"
                           min={0}
@@ -838,11 +842,15 @@ function SetupWizard() {
               <>
                 <Notice text={insurerCount > 0 ? t.insuranceAlready(insurerCount) : t.insuranceHowTo} tone={insurerCount > 0 ? "done" : "info"} />
                 <div className="rounded-2xl border border-line p-4 sm:p-6">
-                  <PayersSettings canEdit />
+                  <PayersSettings canEdit onEditingChange={setPayerEditing} />
                 </div>
               </>
             )}
-            <Footer primary={t.next} onPrimary={() => void goNext()} onSkip={takesInsurance === null ? goNext : undefined} skipLabel={t.skip} saving={false} />
+            {/* While an insurer is being added, its own Next/Done lead; a second Next here would
+                leave the step with the insurer half-typed. */}
+            {!payerEditing && (
+              <Footer primary={t.next} onPrimary={() => void goNext()} onSkip={takesInsurance === null ? goNext : undefined} skipLabel={t.skip} saving={false} />
+            )}
           </div>
         )}
 

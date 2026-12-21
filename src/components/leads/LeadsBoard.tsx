@@ -140,7 +140,7 @@ function LeadsPage({ whatsappOnly = false }: { whatsappOnly?: boolean }) {
     const unsubGrading = onSnapshot(getClinicDoc("settings", "lead_grading"), (snap) => {
       const d = snap.data() || {};
       const flow = d.approvedFlow && typeof d.approvedFlow === "object" ? (d.approvedFlow as { text?: string }) : null;
-      setAiGradingApproved(Boolean(flow?.text) && d.enabled !== false);
+      setAiGradingApproved(Boolean(flow?.text) && d.enabled === true);
       setPendingFlowWeek(typeof d.pendingWeek === "string" ? d.pendingWeek : "");
     }, () => {});
     getDoc(getClinicDoc("settings", "patient_sources")).then((snap) => {

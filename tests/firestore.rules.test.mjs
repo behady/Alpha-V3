@@ -239,6 +239,20 @@ async function main() {
       countedCash: 150,
       difference: 0,
     });
+    // A WhatsApp weekly report: written only by the report routes, read by admins.
+    await setDoc(doc(db, "clinics/clinicA/whatsapp_reports/2026-12-12"), { weekId: "2026-12-12", status: "done" });
+    // A printed receipt (patient Receipts tab): written only by /api/finance/receipts.
+    await setDoc(doc(db, "clinics/clinicA/printed_receipts/recA1"), {
+      receiptNumber: "R-2026-0900",
+      receiptSeq: 900,
+      mintedNew: true,
+      date: "2026-12-10",
+      amount: 400,
+      paymentIds: ["ledA1"],
+      procedureIds: [],
+      patientId: "patA1",
+      status: "active",
+    });
     // A recall answer (Recalls list): written only by /api/recalls/outcome.
     await setDoc(doc(db, "clinics/clinicA/recall_outcomes/checkup_patA1"), {
       outcome: "no_answer",
@@ -1133,6 +1147,14 @@ async function main() {
   await check("an Admin cannot flip the Close the day switch", setDoc(doc(admin1, "clinics/clinicA/settings/dayClose"), { enabled: true }), "deny");
   await check("an Admin may still write other settings", setDoc(doc(admin1, "clinics/clinicA/settings/dayCloseNeighbour"), { x: 1 }), "allow");
 
+  // The WhatsApp weekly report is for admins; the clinic-wide read must not hand it to everyone.
+  console.log("WhatsApp weekly report is admin-only and server-written");
+  await check("an Admin can read the WhatsApp report", getDoc(doc(admin1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "allow");
+  await check("the Owner can read the WhatsApp report", getDoc(doc(owner1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "allow");
+  await check("a member cannot read the WhatsApp report", getDoc(doc(assistant1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "deny");
+  await check("even an Admin cannot write the WhatsApp report", setDoc(doc(admin1, "clinics/clinicA/whatsapp_reports/2026-12-12"), { status: "done" }), "deny");
+  await check("an outsider cannot read the WhatsApp report", getDoc(doc(rando1, "clinics/clinicA/whatsapp_reports/2026-12-12")), "deny");
+
   // Recall answers keep the "No answer" count and hide a card for a while; a browser write could
   // reset the count or hide a patient for ever. Members read them; only the route writes them.
   console.log("recall answers are server-written");
@@ -1143,6 +1165,20 @@ async function main() {
   await check("even an Admin cannot write a recall answer directly", setDoc(doc(admin1, "clinics/clinicA/recall_outcomes/checkup_patA1"), { outcome: "booked" }), "deny");
   await check("an outsider cannot read a recall answer", getDoc(doc(rando1, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
   await check("another clinic's Admin cannot read clinic A's recall answer", getDoc(doc(adminB, "clinics/clinicA/recall_outcomes/checkup_patA1")), "deny");
+
+  // Printed receipts carry the number and the amount a patient was handed; a browser write could
+  // forge one or change one already printed. Members read them; only /api/finance/receipts writes.
+  console.log("printed receipts are server-written");
+  await check("a member can read a printed receipt", getDoc(doc(assistant1, "clinics/clinicA/printed_receipts/recA1")), "allow");
+  await check("a member can list printed receipts", getDocs(collection(assistant1, "clinics/clinicA/printed_receipts")), "allow");
+  await check("a member cannot create a printed receipt", setDoc(doc(assistant1, "clinics/clinicA/printed_receipts/forged1"), { amount: 1, paymentIds: [] }), "deny");
+  await check("a member cannot change a printed receipt's amount", updateDoc(doc(assistant1, "clinics/clinicA/printed_receipts/recA1"), { amount: 1 }), "deny");
+  await check("a member cannot delete a printed receipt", deleteDoc(doc(assistant1, "clinics/clinicA/printed_receipts/recA1")), "deny");
+  await check("even an Admin cannot write a printed receipt directly", setDoc(doc(admin1, "clinics/clinicA/printed_receipts/recA1"), { amount: 1 }), "deny");
+  await check("even the Owner cannot delete a printed receipt", deleteDoc(doc(owner1, "clinics/clinicA/printed_receipts/recA1")), "deny");
+  await check("an outsider cannot read a printed receipt", getDoc(doc(rando1, "clinics/clinicA/printed_receipts/recA1")), "deny");
+  await check("another clinic's Admin cannot read clinic A's printed receipt", getDoc(doc(adminB, "clinics/clinicA/printed_receipts/recA1")), "deny");
+  await check("another clinic's Admin cannot list clinic A's printed receipts", getDocs(collection(adminB, "clinics/clinicA/printed_receipts")), "deny");
 
   console.log("clinical notes are server-only, except the drag order");
   await check("a member can read a note", getDoc(doc(assistant1, "clinics/clinicA/clinical_notes/noteA1")), "allow");

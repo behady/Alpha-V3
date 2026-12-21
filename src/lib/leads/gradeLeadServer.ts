@@ -47,7 +47,7 @@ export async function loadLeadGradingSettings(clinicId: string): Promise<LeadGra
   const approvedFlow = f && typeof f.text === "string" && f.text.trim()
     ? { text: String(f.text), weekKey: String(f.weekKey || ""), approvedAtMs: Number(f.approvedAtMs) || 0, approvedBy: typeof f.approvedBy === "string" ? f.approvedBy : undefined }
     : null;
-  return { enabled: d.enabled !== false, approvedFlow };
+  return { enabled: d.enabled === true, approvedFlow };
 }
 
 function e164(phone: string): string {

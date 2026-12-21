@@ -16,6 +16,8 @@ import {
 import { sendWhatsAppPdfFromUrl } from "@/lib/whatsapp";
 import { recordThreadMessage } from "@/lib/bot/thread";
 import { clinicDisplayName } from "@/lib/sms/events";
+import { parseSocialAddress, socialAddress } from "@/lib/socialAddress";
+import { loadMetaSocialPage, sendSocialAttachment, sendSocialText } from "@/lib/metaSocial";
 
 export const runtime = "nodejs";
 
@@ -114,7 +116,11 @@ export async function POST(request: Request) {
   // A hidden-number chat (`…@lid`) has no phone to normalise; the gateway delivers to the id itself.
   // The official channel's hidden sender is Meta's user id, which must go back out untouched.
   const rawTo = String(body.phone || "").trim();
-  const phone = isWaUserId(rawTo)
+  // A Facebook Messenger / Instagram chat (`fb:…` / `ig:…`) goes back out untouched too.
+  const socialTo = parseSocialAddress(rawTo);
+  const phone = socialTo
+    ? socialAddress(socialTo.channel, socialTo.id)
+    : isWaUserId(rawTo)
     ? rawTo
     : /^\d{6,20}@lid$/i.test(rawTo) ? rawTo.toLowerCase() : normalizeToE164AssumingCountry(rawTo);
   if (!phone) return NextResponse.json({ ok: false, error: "A valid phone number is required" }, { status: 400 });
@@ -122,6 +128,10 @@ export async function POST(request: Request) {
   const patientId = typeof body.patientId === "string" ? body.patientId.trim() : "";
   const patientName = typeof body.patientName === "string" ? body.patientName.trim() : "";
   const isTemplate = body.template === "followup";
+  // Facebook and Instagram have no approved templates: past 24 hours nothing can be sent.
+  if (socialTo && isTemplate) {
+    return NextResponse.json({ ok: false, error: "Facebook and Instagram chats have no follow-up template" }, { status: 400 });
+  }
 
   const media = body.media && typeof body.media === "object" ? body.media : null;
   const mediaKind = media?.kind as MetaMediaKind | undefined;
@@ -157,7 +167,31 @@ export async function POST(request: Request) {
     // "blocked" cannot reach here — the flood guard exempts what a person typed — but the type
     // says it can, and a staff reply that silently vanished would be the worst way to find out.
     let delivery: { mode: "auto" | "queued" | "manual" | "blocked" };
-    if (isMedia && mediaKind) {
+    if (isMedia && mediaKind && socialTo) {
+      // Facebook / Instagram: the file, then the caption as its own message (no captions there).
+      const page = await loadMetaSocialPage(clinicId);
+      if (!page) return NextResponse.json({ ok: false, error: "Facebook/Instagram messaging is not switched on" }, { status: 400 });
+      const r = await sendSocialAttachment({ page, to: phone, kind: mediaKind, url: mediaUrl });
+      if (!r.ok) throw new Error(r.error || "Send failed");
+      if (text) {
+        const c = await sendSocialText({ page, to: phone, text });
+        if (!c.ok) throw new Error(c.error || "Send failed");
+      }
+      await recordThreadMessage(clinicId, phone, {
+        direction: "out",
+        author: "staff",
+        text,
+        media: mediaKind,
+        mediaUrl,
+        mime: String(media?.mime || "").slice(0, 100) || undefined,
+        uid: authz.uid,
+        name: authz.name || undefined,
+        kind: "staff_media",
+        waMessageId: r.messageId,
+        channel: socialTo.channel,
+      }).catch(() => {});
+      delivery = { mode: "auto" };
+    } else if (isMedia && mediaKind) {
       /*
        * Files do not pass through deliverWhatsAppMessage: that path composes text and queues
        * for the manual list, neither of which fits a photo. On the official channel Meta fetches

@@ -238,13 +238,21 @@ export type CreatePaymentArgs = {
   clinicId?: string | null;
   /** Which branch the money belongs to. Only pass a real id; omitted, the on-screen branch rides along. */
   branchId?: string;
+  /**
+   * ONE payment over several services (lib/paymentSplit): each service's share, plus at most one
+   * part with procedureId null for money on account. Shares add up to `amount`. The server writes
+   * one row per part under ONE receipt number. Omit for a payment on one service or on account.
+   */
+  allocations?: { procedureId: string | null; amount: number }[];
 };
 
 /**
  * Record a payment. The dentist, the lab fee and the commission are all resolved server-side from
  * the procedure being settled — the caller does not (and must not) work them out.
  */
-export function createPayment(args: CreatePaymentArgs): Promise<{ id: string; receiptNumber?: string } & PlacedOn> {
+export function createPayment(
+  args: CreatePaymentArgs,
+): Promise<{ id: string; receiptNumber?: string; ids?: string[]; receiptGroupId?: string } & PlacedOn> {
   return post("/api/finance/ledger", { action: "create-payment", ...args });
 }
 

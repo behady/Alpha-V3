@@ -5,6 +5,7 @@ import { UIProvider } from "@/context/UIContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme/bootScript"; 
+import { PHONE_NO_ZOOM_SCRIPT } from "@/lib/phoneNoZoom";
 import { AuthProvider } from "@/context/AuthContext"; 
 import { ClinicProvider } from "@/context/ClinicContext";
 
@@ -73,6 +74,8 @@ export default function RootLayout({
           parser, leaving <html> with children React never rendered.
         */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        {/* Phones only: no pinch or double-tap zoom of the whole page. See lib/phoneNoZoom.ts. */}
+        <script dangerouslySetInnerHTML={{ __html: PHONE_NO_ZOOM_SCRIPT }} />
         <AuthProvider>
           <ClinicProvider>
             <ThemeProvider>
