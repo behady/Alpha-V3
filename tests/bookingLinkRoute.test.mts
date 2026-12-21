@@ -19,6 +19,7 @@
  *   npx firebase-tools@13 emulators:exec --only firestore "npx tsx tests/createClinicOwnerCard.test.mts"
  */
 
+import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
 
@@ -83,7 +84,6 @@ function idToken(uid: string): string {
 
 const { adminDb } = await import("../src/lib/firebaseAdmin");
 const route = await import("../src/app/api/clinic/booking-link/route");
-const assert = (await import("node:assert/strict")).default;
 
 const db = adminDb();
 for (const id of ["c1", "c2"]) await db.collection("clinics").doc(id).set({ name: id, ownerId: `u-${id}`, status: "Active" });
