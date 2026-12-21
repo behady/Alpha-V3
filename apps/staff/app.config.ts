@@ -36,6 +36,9 @@ const config: ExpoConfig = {
       backgroundImage: desk ? "./assets/images/desk-android-icon-background.png" : "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
+    // The desk app can be the clinic's SMS sender, like the old clinic app (modules/alpha-sms). Google
+    // Play restricts this permission: a Play build of the desk app would have to drop it.
+    ...(desk ? { permissions: ["android.permission.SEND_SMS"] } : {}),
   },
   web: { output: "single", favicon: "./assets/images/favicon.png" },
   plugins: [
@@ -49,6 +52,8 @@ const config: ExpoConfig = {
     ["expo-notifications", { icon: "./assets/images/notification-icon.png", color: "#111318", defaultChannel: "alpha_general" }],
     "@react-native-google-signin/google-signin",
     // Clock-in: the clinic checks the phone is at the clinic at the moment of the tap, never in the background.
+    // The SMS sender keeps working with the app closed (src/data/smsBackground.native.ts).
+    ...(desk ? ["expo-background-task"] : []),
     ["expo-location", { locationWhenInUsePermission: "Alpha Dental checks you are at the clinic when you clock in or out.", isAndroidBackgroundLocationEnabled: false, isIosBackgroundLocationEnabled: false }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },

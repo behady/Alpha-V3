@@ -9,12 +9,16 @@ import { Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReceiptAuto } from "~/data/deskPrefs";
+import { startBackground, stopBackground } from "~/data/smsBackground";
+import { available as smsAvailable, askPermission as askSmsPermission } from "~/data/smsPhone";
+import { onStats, onSwitch, readStats, senderClinic, sendWaiting, setSender, type SmsStats, waitingCount } from "~/data/smsSender";
 import { askForToken, pushPermission } from "~/data/push";
 import { sendToken } from "~/data/pushMark";
 import { useSession } from "~/data/SessionProvider";
 import { mayUseDeskApp } from "~/logic/access";
 import { initialsOf } from "~/logic/card";
 import { deskAlertRows, toggleDeskGroup } from "~/logic/desk/alerts";
+import { lastRunWords } from "~/logic/desk/sms";
 import { type PushPermission } from "~/logic/push";
 import { roleLabel, t } from "~/logic/strings";
 import { Icon } from "~/ui/Icon";
@@ -33,6 +37,27 @@ export default function DeskMe() {
   const [tapped, setTapped] = useState<string[] | null>(null);
   const [newTapped, setNewTapped] = useState<boolean | null>(null);
   const [phone, setPhone] = useState<PushPermission>("granted");
+  const [smsFor, setSmsFor] = useState("");
+  const [smsBusy, setSmsBusy] = useState(false);
+  const [smsStats, setSmsStats] = useState<SmsStats | null>(null);
+  const [smsWaiting, setSmsWaiting] = useState(0);
+  const smsClinic = session.phase === "in" ? session.clinicId : "";
+  useEffect(() => {
+    let live = true;
+    senderClinic().then((c) => live && setSmsFor(c));
+    readStats().then((st) => live && setSmsStats(st));
+    const a = onSwitch((c) => setSmsFor(c));
+    const b = onStats((st) => {
+      setSmsStats(st);
+      if (smsClinic) waitingCount(smsClinic).then((n) => live && setSmsWaiting(n));
+    });
+    if (smsClinic) waitingCount(smsClinic).then((n) => live && setSmsWaiting(n));
+    return () => {
+      live = false;
+      a();
+      b();
+    };
+  }, [smsClinic]);
   useEffect(() => {
     let live = true;
     pushPermission().then((p) => live && setPhone(p));
@@ -68,6 +93,29 @@ export default function DeskMe() {
     setPhone(now);
     if (token) void sendToken(session.uid, token);
     else if (now !== "granted") Linking.openSettings().catch(() => {});
+  };
+  const smsOn = !!smsFor && smsFor === session.clinicId;
+  const flipSms = async () => {
+    if (smsBusy) return;
+    setSmsBusy(true);
+    try {
+      if (smsOn) {
+        if (await setSender("")) await stopBackground();
+        else notSaved();
+        return;
+      }
+      if (!(await askSmsPermission())) {
+        say(ar ? "لازم تسمح للتطبيق يبعت رسايل من إعدادات الموبايل." : "Allow the app to send texts in the phone's settings.");
+        Linking.openSettings().catch(() => {});
+        return;
+      }
+      // The wake-up push needs alerts allowed on this phone.
+      if (phone !== "granted") await turnOn();
+      if (await setSender(session.clinicId)) await startBackground();
+      else notSaved();
+    } finally {
+      setSmsBusy(false);
+    }
   };
   const toggle = (key: string, label: string, sub: string, on: boolean, onPress: () => void, first: boolean) => (
     <Press
@@ -181,6 +229,48 @@ export default function DeskMe() {
             </View>
           </Press>
         </View>
+        <Txt size={13} weight="600" color="#64748B">
+          {ar ? "رسائل SMS" : "Text messages (SMS)"}
+        </Txt>
+        <View style={[{ backgroundColor: "#FFFFFF", borderRadius: 24, paddingVertical: 4, paddingHorizontal: 16 }, shadow.hairline]}>
+          {smsAvailable() ? (
+            toggle(
+              "sms",
+              ar ? "ابعت SMS من الموبايل ده" : "Send SMS from this phone",
+              ar ? "رسايل المرضى تطلع من شريحة الموبايل ده وتتحسب على رصيدها." : "Patient texts go out from this phone's SIM, paid from its credit.",
+              smsOn,
+              flipSms,
+              true
+            )
+          ) : (
+            <View style={{ minHeight: 56, paddingVertical: 12, gap: 2 }}>
+              <Txt weight="600">{ar ? "ابعت SMS من الموبايل ده" : "Send SMS from this phone"}</Txt>
+              <Txt size={13} color="#64748B" lh={1.4}>
+                {ar ? "الموبايل ده مش بيقدر يبعت SMS (مفيش شريحة)." : "This phone cannot send SMS (no SIM service)."}
+              </Txt>
+            </View>
+          )}
+          {smsOn ? (
+            <View style={{ borderTopWidth: 1, borderTopColor: "#EEF2F6", paddingVertical: 12, gap: 10 }}>
+              <Txt size={14} lh={1.45}>
+                {lastRunWords(lang, smsStats?.at ?? 0, smsStats?.sent ?? 0, smsStats?.tried ?? 0, smsStats?.problem ?? "", Date.now())}
+              </Txt>
+              <Txt size={13} color="#64748B" lh={1.4}>
+                {ar ? `مستني: ${smsWaiting} · اتبعت من الموبايل ده: ${smsStats?.total ?? 0}` : `Waiting: ${smsWaiting} · Sent from this phone: ${smsStats?.total ?? 0}`}
+              </Txt>
+              <Press onPress={() => void sendWaiting("button")} style={{ height: 44, borderRadius: 12, backgroundColor: "#111318", alignItems: "center", justifyContent: "center" }}>
+                <Txt size={15} weight="600" color="#FFFFFF">
+                  {ar ? "ابعت اللي مستني دلوقتي" : "Send what is waiting now"}
+                </Txt>
+              </Press>
+            </View>
+          ) : null}
+        </View>
+        <Txt size={13} color="#64748B" lh={1.4}>
+          {ar
+            ? "سيب الموبايل ده على النت والشاحن. إيه الرسايل اللي تطلع بيتحدد من الموقع: الإعدادات ← الرسائل النصية."
+            : "Keep this phone online and charging. Which texts go out is set on the website: Settings → SMS."}
+        </Txt>
         <Txt size={13} weight="600" color="#64748B">
           {ar ? "تنبيهات الموبايل" : "Phone alerts"}
         </Txt>

@@ -14,6 +14,7 @@ import { View } from "react-native";
 
 import { SessionProvider, useSession } from "~/data/SessionProvider";
 import { DeskPushHost, SummonCard } from "~/desk/DeskAlerts";
+import { DeskSmsHost } from "~/desk/DeskSms";
 import { Gate } from "~/screens/Gate";
 import { PickClinic } from "~/screens/PickClinic";
 import { SignIn } from "~/screens/SignIn";
@@ -68,6 +69,7 @@ export default function DeskRootLayout() {
         <StatusBar style="dark" />
         <Door />
         <DeskPushHost />
+        <DeskSmsHost />
       </MotionGate>
     </SessionProvider>
   );

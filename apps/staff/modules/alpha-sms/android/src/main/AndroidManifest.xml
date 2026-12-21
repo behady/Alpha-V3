@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- SEND_SMS is asked for by the desk app's config (app.config.ts), not here: the dentist app
+       carries this module too and must not ask for it. -->
+</manifest>

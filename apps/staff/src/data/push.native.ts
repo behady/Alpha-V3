@@ -13,8 +13,13 @@ import { markAsked, wasAsked } from "./pushMark";
 export type TapData = Record<string, unknown>;
 
 // An alert that arrives while the app is open still drops down: the dentist may be on another page.
+// The website's SMS wake-up (`sms_wake`) is a data-only nudge for the sender phone: never shown.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  handleNotification: async (n) => {
+    const c = n.request.content;
+    const quiet = c.data?.type === "sms_wake" || (!c.title && !c.body);
+    return { shouldShowBanner: !quiet, shouldShowList: !quiet, shouldPlaySound: !quiet, shouldSetBadge: false };
+  },
 });
 
 /** Makes (or renames, after a language change) the channels the website sends to. */
