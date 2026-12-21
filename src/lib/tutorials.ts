@@ -265,8 +265,8 @@ export const TUTORIALS: Tutorial[] = [
         route: "/appointments",
         anchor: "appointment-add",
         text: {
-          en: "Click Appointment to start a new booking. (Tip: clicking any empty slot in the calendar books that exact time.)",
-          ar: "اضغط موعد عشان تبدأ حجز جديد. (معلومة: لو ضغطت على أي خانة فاضية في الجدول بيتحجز الوقت ده على طول.)",
+          en: "Press here to start a new booking. (Tip: on a computer, clicking any empty slot in the calendar books that exact time.)",
+          ar: "اضغط هنا عشان تبدأ حجز جديد. (معلومة: على الكمبيوتر، لو ضغطت على أي خانة فاضية في الجدول بيتحجز الوقت ده على طول.)",
         },
       },
       {

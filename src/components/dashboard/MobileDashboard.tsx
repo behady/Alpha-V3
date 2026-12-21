@@ -1081,6 +1081,8 @@ export default function MobileDashboard() {
             </button>
 
             <button
+              /* The booking lesson's "press to book" step, as on the desk dashboard. */
+              data-tour="appointment-add"
               onClick={() => { setAppointmentToEdit(null); setActiveModal('booking'); }}
               className="w-full flex items-center py-3 px-4 rounded-[1.2rem] bg-white/60 backdrop-blur-xl border border-white shadow-[0_4px_20px_rgb(0,0,0,0.03)] active:scale-[0.98] transition-transform"
             >
