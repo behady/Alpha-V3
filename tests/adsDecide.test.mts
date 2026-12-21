@@ -71,7 +71,7 @@ ok(/where\("mode", "in", \["advisor", "autopilot"\]\)/.test(cron) && /runMorning
 ok(/isCronAuthorized\(request\)/.test(cron) && /requireSuperAdmin/.test(cron), "cron secret or super admin");
 ok(/clinicHasFeature\(clinicId, "marketingText"\)/.test(cron), "only with the marketing add-on");
 const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
-ok(vercel.crons.some((c: { path: string; schedule: string }) => c.path === "/api/automation/ads-advisor" && c.schedule === "10 1 * * *"), "scheduled an hour after the scores");
+ok(!vercel.crons.some((c: { path: string }) => c.path === "/api/automation/ads-advisor"), "the morning ads run is off (owner removed the Ads tab 2026-12-21)");
 
 // Part 3: autopilot.
 const auto = readFileSync("src/lib/ads/autopilotServer.ts", "utf8");
@@ -82,6 +82,6 @@ ok(/event: "adsAutopilot"/.test(auto), "the owner gets a note");
 ok(/settings\.mode !== "autopilot" \|\| settings\.dailyCap === null/.test(auto), "the cap check only in autopilot with a cap");
 const capCron = readFileSync("src/app/api/automation/ads-cap/route.ts", "utf8");
 ok(/where\("mode", "==", "autopilot"\)/.test(capCron) && /isCronAuthorized\(request\)/.test(capCron), "cap cron: autopilot clinics, cron secret");
-ok(vercel.crons.some((c: { path: string; schedule: string }) => c.path === "/api/automation/ads-cap" && c.schedule === "*/30 * * * *"), "the cap check every 30 minutes");
+ok(!vercel.crons.some((c: { path: string }) => c.path === "/api/automation/ads-cap"), "the 30-minute cap check is off (owner removed the Ads tab 2026-12-21)");
 
 console.log(`ads decide: ${checks} checks passed`);

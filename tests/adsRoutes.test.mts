@@ -26,7 +26,7 @@ eq(readSettingsBody({ clinicId: "C1" }).ok, false, "settings required");
 
 // Permission in the catalogue
 const ids = JSON.stringify(PERMISSIONS_CATALOG);
-ok(ids.includes('"marketing.ads"'), "marketing.ads is in the catalogue");
+ok(!ids.includes('"marketing.ads"'), "marketing.ads is off the team list while the Ads tab is removed (2026-12-21)");
 
 // Routes
 for (const p of ["src/app/api/marketing/ads/route.ts", "src/app/api/marketing/ads/labels/route.ts", "src/app/api/marketing/ads/settings/route.ts", "src/app/api/marketing/ads/structure/route.ts"]) {
