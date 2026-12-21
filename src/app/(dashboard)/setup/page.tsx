@@ -84,6 +84,8 @@ function SetupWizard() {
   const lang: "en" | "ar" = isAr ? "ar" : "en";
 
   const [step, setStep] = useState<SetupStepId>(SETUP_STEPS[0]);
+  /** The insurer wizard inside the insurance step is open (it has its own Next). */
+  const [payerEditing, setPayerEditing] = useState(false);
   const [loadingState, setLoadingState] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -838,11 +840,15 @@ function SetupWizard() {
               <>
                 <Notice text={insurerCount > 0 ? t.insuranceAlready(insurerCount) : t.insuranceHowTo} tone={insurerCount > 0 ? "done" : "info"} />
                 <div className="rounded-2xl border border-line p-4 sm:p-6">
-                  <PayersSettings canEdit />
+                  <PayersSettings canEdit onEditingChange={setPayerEditing} />
                 </div>
               </>
             )}
-            <Footer primary={t.next} onPrimary={() => void goNext()} onSkip={takesInsurance === null ? goNext : undefined} skipLabel={t.skip} saving={false} />
+            {/* While an insurer is being added, its own Next/Done lead; a second Next here would
+                leave the step with the insurer half-typed. */}
+            {!payerEditing && (
+              <Footer primary={t.next} onPrimary={() => void goNext()} onSkip={takesInsurance === null ? goNext : undefined} skipLabel={t.skip} saving={false} />
+            )}
           </div>
         )}
 
