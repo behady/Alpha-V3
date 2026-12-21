@@ -29,6 +29,8 @@ const config: ExpoConfig = {
   ios: { bundleIdentifier: desk ? "com.alphadental.desk" : "com.alphadental.dentist", supportsTablet: desk },
   android: {
     package: desk ? "com.alphadental.desk" : "com.alphadental.dentist",
+    // The build job passes its run number, so each Google Play upload is newer than the last.
+    versionCode: Number(process.env.ANDROID_VERSION_CODE) || 1,
     googleServicesFile: "./google-services.json",
     adaptiveIcon: {
       backgroundColor: desk ? "#111318" : "#FFFFFF",
