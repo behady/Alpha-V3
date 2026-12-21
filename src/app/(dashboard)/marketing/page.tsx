@@ -84,8 +84,12 @@ export default function MarketingPage() {
   const unlocked = hasFeature(clinic, "marketingText");
   /** Money and patient names per ad: the Owner and Admins always, anyone else by `marketing.analysis`. */
   const canSeeAnalysis = isAdmin || holdsPermission(role, user?.permissions, "marketing.analysis");
-  /** Media buying: each ad's cost per booking and the ads settings. Owner/Admins always, others by `marketing.ads`. */
-  const canSeeAds = isAdmin || holdsPermission(role, user?.permissions, "marketing.ads");
+  /**
+   * Media buying (the Ads tab: report, Advisor, Autopilot) is switched off for everyone: the owner
+   * removed it 2026-12-21, and its morning and every-30-minutes jobs are gone from vercel.json.
+   * The code stays; to bring it back, restore `isAdmin || holdsPermission(role, user?.permissions, "marketing.ads")`.
+   */
+  const canSeeAds: boolean = false;
 
   // The tab someone picked; until they pick one, Analysis for whoever may see it, else Follow-ups.
   // Derived rather than set once: the role can arrive after the first render, and an Owner must
