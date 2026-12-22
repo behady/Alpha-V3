@@ -63,7 +63,7 @@ export function returnOn(money: number, spend: number | null): number | null {
 }
 
 const emptyLadder = (): Ladder => ({
-  people: 0, talkedBack: 0, hot: 0, warm: 0, cold: 0, booked: 0, came: 0, paid: 0, money: 0, spend: null,
+  people: 0, talkedBack: 0, booked: 0, came: 0, paid: 0, money: 0, spend: null,
 });
 
 /** A month, or a branch, with nobody and no spend: every count zero, spend unknown. */
@@ -281,9 +281,6 @@ function ladderOf(people: Person[], spend: number | null): Ladder {
     const booked = p.booked || came;
     l.people += 1;
     if (p.talkedBack || booked) l.talkedBack += 1;
-    if (p.grade === "hot") l.hot += 1;
-    else if (p.grade === "warm") l.warm += 1;
-    else if (p.grade === "cold") l.cold += 1;
     if (booked) l.booked += 1;
     if (came) l.came += 1;
     if (p.paid) l.paid += 1;

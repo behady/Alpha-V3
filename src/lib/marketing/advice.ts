@@ -207,7 +207,7 @@ Rules:
 - If "monthFinished" is false the month is still running: its numbers are so far, not a whole month.
 
 How to read the input:
-- Each "ladder" counts people who reached each step or a later one: people → talkedBack → booked → came → paid. "hot", "warm" and "cold" are how promising the people looked, not steps.
+- Each "ladder" counts people who reached each step or a later one: people → talkedBack → booked → came → paid.
 - "totals" and "sources" hold new people only. "returning" holds people who were already patients; they are not in the totals.
 - "sources" go source → campaigns → ads. "Ad not known" holds Meta ads people whose ad is not known. An ad's "firstSeen" is the first day it was seen, this month or before.
 - "newPatients" is how many new people became patients; "unknownSource" is how many of them have no source written.
