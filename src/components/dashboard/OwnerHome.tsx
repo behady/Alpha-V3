@@ -66,6 +66,8 @@ import Sparkline from "@/components/dashboard/Sparkline";
  */
 
 type Period = "day" | "week" | "month";
+type Briefs = Partial<Record<Period, Briefing>>;
+const NO_BRIEFS: Briefs = {};
 type Tab = "money" | "team" | "floor" | "growth";
 const INK = "var(--ink-slab)";
 const MUTED = "#CBD5E1";
@@ -88,14 +90,18 @@ export default function OwnerHome() {
 
   // --- The Brief, per period ---------------------------------------------------------------------
   const [tab, setTab] = useState<Tab>("money");
-  const [briefs, setBriefs] = useState<Partial<Record<Period, Briefing>>>({});
-  const [loadingPeriod, setLoadingPeriod] = useState<Period | null>(null);
+  const briefScope = `${clinicId}|${scopeBranchId}`;
+  // Kept with the clinic and branch they were built for, so a new branch starts empty by itself.
+  const [held, setHeld] = useState<{ scope: string; briefs: Briefs }>({ scope: "", briefs: NO_BRIEFS });
+  const briefs = held.scope === briefScope ? held.briefs : NO_BRIEFS;
+  const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // The clinic and branch the newest request was made for: an answer for an older one must not land.
-  const briefScope = `${clinicId}|${scopeBranchId}`;
+  // What is on screen now: an answer for an earlier clinic or branch must not land.
   const scopeRef = useRef(briefScope);
-  scopeRef.current = briefScope;
+  useEffect(() => {
+    scopeRef.current = briefScope;
+  }, [briefScope]);
   const [inFlight] = useState(createInFlight);
   /**
    * One request for every period asked for, and never a period that is already on its way: each brief
@@ -106,6 +112,8 @@ export default function OwnerHome() {
     async (wanted: Period[], fresh = false) => {
       if (!clinicId || !branchReady) return;
       const scope = `${briefScope}|${fresh ? "fresh" : ""}|`;
+      // Filled only by the call that sent the request; a call that merely waited has nothing to add.
+      let answer: Briefs | null = null;
       try {
         await inFlight(wanted.map((p) => scope + p), async (keys) => {
           const periods = keys.map((key) => key.slice(scope.length)).join(",");
@@ -116,21 +124,18 @@ export default function OwnerHome() {
           });
           const data = await res.json();
           if (!res.ok || !data.ok) throw new Error(data.error || "failed");
-          if (scopeRef.current !== briefScope) return;
-          setBriefs((prev) => ({ ...prev, ...(data.briefings as Partial<Record<Period, Briefing>>) }));
-          setFailed(false);
+          answer = data.briefings as Briefs;
         });
+        const got: Briefs | null = answer;
+        if (!got || scopeRef.current !== briefScope) return;
+        setHeld((prev) => ({ scope: briefScope, briefs: { ...(prev.scope === briefScope ? prev.briefs : NO_BRIEFS), ...(got as Briefs) } }));
+        setFailed(false);
       } catch {
         setFailed(true);
       }
     },
     [clinicId, branchReady, scopeBranchId, briefScope, inFlight]
   );
-
-  // A new branch is a new brief: drop the old ones so the chosen period loads again for it.
-  useEffect(() => {
-    setBriefs({});
-  }, [briefScope]);
 
   // Still to come: the day for the alerts, the month for the targets, and the period on screen. The
   // first load asks for them together; a period picked later loads then.
@@ -153,16 +158,20 @@ export default function OwnerHome() {
   }, [load, missing]);
   useEffect(() => {
     if (!missing) return;
-    setLoadingPeriod(period);
-    void load(missing.split(",") as Period[]).finally(() => setLoadingPeriod((cur) => (cur === period ? null : cur)));
-  }, [period, load, missing]);
+    // On the next tick, so a branch or period still settling asks once, with its final answer.
+    const id = setTimeout(() => void load(missing.split(",") as Period[]), 0);
+    return () => clearTimeout(id);
+  }, [load, missing]);
   const refresh = () => {
-    setLoadingPeriod(period);
-    void load(["day", period, ...(missing.split(",").filter(Boolean) as Period[])], true).finally(() => setLoadingPeriod(null));
+    setRefreshing(true);
+    void load(["day", period, ...(missing.split(",").filter(Boolean) as Period[])], true).finally(() => setRefreshing(false));
   };
 
   const dayBrief = briefs.day;
   const brief = briefs[period];
+  // Nothing to show yet and nothing went wrong: the answer is on its way.
+  const stale = !brief && !failed;
+  const busy = refreshing || stale;
 
   // --- Live rows ----------------------------------------------------------------------------------
   const [loadedLedgerToday, setLedgerToday] = useState<Row[]>([]);
@@ -336,7 +345,6 @@ export default function OwnerHome() {
   ];
   const eyebrow = "font-display text-[11px] font-black uppercase tracking-[0.12em] text-ink-muted";
   const ghost = "inline-flex items-center gap-1.5 h-[30px] px-3 rounded-xl bg-surface border border-line text-ink text-[11px] font-extrabold uppercase tracking-wide shadow-sm hover:bg-surface-subtle transition-colors whitespace-nowrap";
-  const stale = !brief && (loadingPeriod === period || !branchReady);
 
   /** One alert, in words, with where it is handled. */
   const alertLine = (a: NeedsYouItem): { text: string; cta: string; href: string } => {
@@ -394,7 +402,7 @@ export default function OwnerHome() {
                 ))}
               </div>
               <button onClick={refresh} aria-label={isAr ? "تحديث" : "Refresh"} className="shrink-0 inline-flex items-center justify-center w-[30px] h-[30px] rounded-full bg-white/[0.08] text-white/70 hover:text-white transition-colors">
-                {loadingPeriod ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
               </button>
             </div>
           </div>
@@ -512,7 +520,7 @@ export default function OwnerHome() {
 
         {failed && <p className="px-1 text-sm font-semibold text-danger">{isAr ? "معرفناش نجيب الأرقام. جرّب تاني." : "Could not load the numbers. Try again."}</p>}
 
-        <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 transition-opacity ${loadingPeriod === period ? "opacity-60" : ""}`}>
+        <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 transition-opacity ${busy ? "opacity-60" : ""}`}>
           {tab === "money" && (
             <>
               <Card title={isAr ? "الكاش اللي اتحصّل" : "Cash collected"} eyebrow={eyebrow}>

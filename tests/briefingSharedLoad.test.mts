@@ -35,7 +35,7 @@ const day = (delta: number) => {
   return d.toISOString().slice(0, 10);
 };
 const STATUSES = ["Completed", "Scheduled", "Confirmed", "No Show", "Cancelled", "Delayed"];
-let batch = db.batch();
+const batch = db.batch();
 for (let i = 0; i < 240; i++) {
   const branchId = i % 3 === 0 ? "hel" : i % 3 === 1 ? "tag" : undefined;
   const date = day((i % 100) - 80);
@@ -63,8 +63,9 @@ await batch.commit();
 const PERIODS = ["day", "week", "month"] as const;
 const same = (a: unknown, b: unknown, label: string) => {
   const plain = (v: unknown) => {
-    const { generatedAt: _ignored, ...rest } = JSON.parse(JSON.stringify(v));
-    return rest;
+    const copy = JSON.parse(JSON.stringify(v));
+    delete copy.generatedAt;
+    return copy;
   };
   assert.deepEqual(plain(a), plain(b), label);
 };
