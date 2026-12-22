@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Users, Calendar, Wallet, Settings,
   FileBarChart, Menu, X, LogOut, Languages,
   Package, Clock, FlaskConical, ShieldCheck,
-  LifeBuoy, Rocket, ShoppingBag, Lock, Activity, UserRound, StickyNote
+  LifeBuoy, Rocket, ShoppingBag, Lock, UserRound, StickyNote
 } from "lucide-react";
 import { isAnyUnlocked, type FeatureKey } from "@/lib/featureCatalog";
 
@@ -51,7 +51,6 @@ const NAV_FEATURES: Record<string, FeatureKey | FeatureKey[]> = {
   inventory: "inventory",
   lab: "lab",
   insurance: "insurance",
-  ortho: "ortho",
   attendance: "attendance",
   team: "attendance",
   reports: "reports",
@@ -287,10 +286,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // the insurance add-on and on the same `patients` access the desk already holds (the routes
     // behind it check patients.edit).
     { key: "insurance", href: "/insurance", icon: ShieldCheck },
-    // Gated on access.ortho (Dentists hold it by role) and the ortho add-on. The page existed and
-    // was reachable only from a button inside the patient profile, so a clinic that bought the
-    // module could not find its own case list.
-    { key: "ortho", href: "/ortho", icon: Activity },
     { key: "finance", href: "/finance", icon: Wallet },
     { key: "reports", href: "/reports", icon: FileBarChart },
     { key: "attendance", href: "/attendance", icon: Clock },
@@ -357,7 +352,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       "/settings": (t("settings" as any) as string) || (language === "ar" ? "الإعدادات" : "Settings"),
       "/welcome": language === "ar" ? "البداية" : "Getting started",
       "/help": language === "ar" ? "مركز المساعدة" : "Help Center",
-      "/ortho": language === "ar" ? "التقويم" : "Orthodontics",
       "/insurance": language === "ar" ? "التأمين" : "Insurance",
       "/setup": language === "ar" ? "الإعداد" : "Setup",
       "/migrate": language === "ar" ? "استيراد البيانات" : "Import data",

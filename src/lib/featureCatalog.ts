@@ -135,15 +135,6 @@ export const FEATURE_CATALOG: FeatureInfo[] = [
     requires: "aiChat",
   },
   {
-    key: "aiOrtho",
-    group: "ai",
-    labelEn: "AI Orthodontics",
-    labelAr: "الذكاء الاصطناعي للتقويم",
-    descEn: "Cephalometric tracing and analysis, an orthodontic diagnosis, treatment options and follow-up reviews — each confirmed by the orthodontist, who can teach the AI the clinic's own way.",
-    descAr: "تحليل سيفالومتري، وتشخيص تقويمي، وخيارات علاج ومراجعات متابعة — يأكدها أخصائي التقويم ويقدر يعلّم الذكاء الاصطناعي طريقة العيادة.",
-    requires: "aiChat",
-  },
-  {
     key: "onlineBooking",
     group: "modules",
     labelEn: "Online Booking",
@@ -174,14 +165,6 @@ export const FEATURE_CATALOG: FeatureInfo[] = [
     labelAr: "موافقات التأمين",
     descEn: "Upload the insurer's approval, the system reads and logs it, and the monthly statement is built from it.",
     descAr: "ارفع موافقة شركة التأمين، النظام يقرأها ويسجلها، وكشف الشهر يتبني منها.",
-  },
-  {
-    key: "ortho",
-    group: "modules",
-    labelEn: "Orthodontics",
-    labelAr: "التقويم",
-    descEn: "Orthodontic case tracking with visit history.",
-    descAr: "متابعة حالات التقويم وسجل الزيارات.",
   },
   {
     key: "orthoPlans",

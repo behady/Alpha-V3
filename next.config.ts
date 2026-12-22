@@ -48,6 +48,10 @@ const nextConfig: NextConfig = {
       { source: "/ai/:path*", destination: "/", permanent: false },
       { source: "/messages", destination: "/", permanent: false },
       { source: "/marketing", destination: "/", permanent: false },
+      // The old Ortho page (case list + case screen), removed 2026-12-22. Braces instalments live in
+      // the patient file. /api/ortho is untouched: these match page addresses only.
+      { source: "/ortho", destination: "/patients", permanent: false },
+      { source: "/ortho/:id", destination: "/patients/:id", permanent: false },
       { source: "/leads", destination: "/chats", permanent: false },
       { source: "/chats/leads", destination: "/chats", permanent: false },
       // Message all patients, removed the same day.

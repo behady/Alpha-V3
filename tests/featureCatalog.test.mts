@@ -17,8 +17,9 @@ const tierKeys = Object.keys(TIER_LIMITS.Basic.features).sort();
 const catalogKeys = FEATURE_CATALOG.map((f) => f.key).sort();
 // Retired add-ons: still in TIER_LIMITS so a clinic document that carries the switch parses as
 // before, but no longer sold, so not in the catalogue. `marketingDesign` went with the content
-// studio on 2026-12-01.
-const RETIRED = ["marketingDesign"];
+// studio on 2026-12-01. `ortho` and `aiOrtho` went with the old Ortho page on 2026-12-22
+// (braces instalments are `orthoPlans`, still sold).
+const RETIRED = ["marketingDesign", "ortho", "aiOrtho"];
 assert.deepEqual(
   catalogKeys,
   tierKeys.filter((k) => !RETIRED.includes(k)),

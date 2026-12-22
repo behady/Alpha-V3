@@ -57,7 +57,7 @@ The tabs across the top split the patient's file up:
 | **X-Rays & Photos** | Images |
 | **Prescriptions** | Prescriptions written |
 
-And the **Quick Actions** row — Write Rx, Diagnosis, Ortho — jumps to the three things a dentist reaches for mid-appointment.
+And the **Quick Actions** row — Write Rx, Diagnosis — jumps to the two things a dentist reaches for mid-appointment.
 
 ## The medical alert
 

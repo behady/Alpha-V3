@@ -33,7 +33,6 @@ export const NAVIGABLE_EXACT: readonly string[] = [
   "/help",
   "/inventory",
   "/lab",
-  "/ortho",
   "/patients",
   "/reports",
   "/settings",
@@ -50,7 +49,6 @@ const NAVIGABLE_PATTERNS: readonly RegExp[] = [
   /^\/patients\/[A-Za-z0-9_-]+$/,
   /^\/patients\/[A-Za-z0-9_-]+\/rx$/,
   /^\/patients\/[A-Za-z0-9_-]+\/diagnosis$/,
-  /^\/ortho\/[A-Za-z0-9_-]+$/,
   /^\/help\/[A-Za-z0-9_-]+$/,
 ];
 
@@ -73,7 +71,7 @@ export const PATIENT_TABS: readonly string[] = [
 export const NAVIGABLE_PATHS_HINT =
   `${NAVIGABLE_EXACT.join(", ")}; ` +
   `/patients/{id} for one patient's file, optionally with ?tab=${PATIENT_TABS.join("|")}; ` +
-  `/patients/{id}/rx, /patients/{id}/diagnosis, /ortho/{id}, /help/{slug}`;
+  `/patients/{id}/rx, /patients/{id}/diagnosis, /help/{slug}`;
 
 /**
  * Returns the path to hand the client, or null if it is not a screen this app has.

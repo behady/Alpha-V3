@@ -20,7 +20,7 @@ assert.equal(resolveNavigablePath("/patients/abc123"), "/patients/abc123");
 assert.equal(resolveNavigablePath("/patients/AbC-1_2"), "/patients/AbC-1_2", "Firestore ids carry - and _");
 assert.equal(resolveNavigablePath("/patients/abc123/rx"), "/patients/abc123/rx");
 assert.equal(resolveNavigablePath("/patients/abc123/diagnosis"), "/patients/abc123/diagnosis");
-assert.equal(resolveNavigablePath("/ortho/abc123"), "/ortho/abc123");
+assert.equal(resolveNavigablePath("/ortho/abc123"), null, "the old Ortho page is gone");
 assert.equal(resolveNavigablePath("/help/booking"), "/help/booking");
 
 // --- query strings survive: the tab deep link is how "open her finances" lands on the right tab ---
