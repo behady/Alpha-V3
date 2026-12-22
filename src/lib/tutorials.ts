@@ -590,47 +590,6 @@ export const TUTORIALS: Tutorial[] = [
     ],
   },
   {
-    id: "handle-lead",
-    title: { en: "Handle a new inquiry (lead)", ar: "التعامل مع استفسار جديد (عميل محتمل)" },
-    description: {
-      en: "Save a person who asked about the clinic as a lead, and track them until they become a patient.",
-      ar: "تسجيل حد سأل عن العيادة كعميل محتمل، ومتابعته لحد ما يبقى مريض.",
-    },
-    steps: [
-      {
-        route: "/leads",
-        anchor: "leads-add",
-        text: {
-          en: "This is the Leads page — everyone who asked but hasn't booked yet. Click Add lead to save a new inquiry.",
-          ar: "دي صفحة العملاء المحتملين — كل اللي سألوا ولسه محجزوش. اضغط إضافة عميل عشان تسجل استفسار جديد.",
-        },
-      },
-      {
-        anchor: "leads-name",
-        advanceOn: "next",
-        text: {
-          en: "Type their name and phone number — that's all a lead needs to start.",
-          ar: "اكتب الاسم ورقم التليفون — ده كل اللي العميل المحتمل محتاجه في الأول.",
-        },
-      },
-      {
-        anchor: "leads-save",
-        text: {
-          en: "Press Save — the lead appears as a card with a timer showing how long they've been waiting for a reply.",
-          ar: "اضغط حفظ — العميل هيظهر ككارت وعليه عدّاد بيقول مستني رد بقاله قد إيه.",
-        },
-      },
-      {
-        anchor: "leads-stage",
-        advanceOn: "next",
-        text: {
-          en: "This dropdown tracks the lead's stage — new, contacted, booked… When they decide to come, the teal person button on the card turns them into a real patient file in one tap.",
-          ar: "القايمة دي بتتابع مرحلة العميل — جديد، تم التواصل، حجز… ولما يقرر ييجي، زرار الشخص التركوازي على الكارت بيحوّله لملف مريض حقيقي بضغطة واحدة.",
-        },
-      },
-    ],
-  },
-  {
     id: "set-working-hours",
     title: { en: "Set the clinic's working hours", ar: "ضبط مواعيد عمل العيادة" },
     description: {

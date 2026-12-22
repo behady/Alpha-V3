@@ -120,7 +120,6 @@ export type MissionSignal =
   | "prescriptions"
   | "payments"
   | "expenses"
-  | "leads"
   | "inventory"
   | "labCases";
 
@@ -323,29 +322,6 @@ export const MISSIONS: Mission[] = [
   },
 
   // --- Stage 4: get more out of it --------------------------------------------------------
-  {
-    id: "first-lead",
-    stage: "grow",
-    title: { en: "Catch an inquiry", ar: "امسك استفسار" },
-    payoff: {
-      en: "Everyone who asked and hasn't booked, with a timer on how long they've waited for a reply.",
-      ar: "كل اللي سأل ولسه محجزش، وعليه عدّاد بيقول مستني رد بقاله قد إيه.",
-    },
-    tutorialId: "handle-lead",
-    route: "/leads",
-    signal: "leads",
-    minutes: 3,
-    /**
-     * `access.patients`, which looks wrong for a page called Leads and is not.
-     *
-     * There is no `access.leads` in the permissions catalogue, and the dashboard layout gates the
-     * Leads rail item on `canAccessNavItem('leads') || canAccessNavItem('patients')` — where the
-     * first half can only ever pass on a permission an admin cannot grant. So the grant that
-     * actually opens that page is the patients one, and naming anything else here would offer the
-     * mission to somebody whose sidebar has no Leads in it.
-     */
-    requires: "access.patients",
-  },
   {
     id: "find-patient",
     stage: "grow",

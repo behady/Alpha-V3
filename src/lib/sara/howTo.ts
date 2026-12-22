@@ -58,7 +58,8 @@ export const ARTICLE_GATES: Record<string, Gate> = {
   "dentist-screen": { requires: "access.clinical" },
   "auto-reply": { adminOnly: true, feature: "whatsappBot" },
   broadcast: { adminOnly: true, feature: "whatsappIntegration" },
-  leads: { requires: "access.patients", feature: "leads", tutorialId: "handle-lead" },
+  // The Leads page was removed 2026-12-22; the website still has the article, so the gate stays (see RETIRED_ARTICLES).
+  leads: { requires: "access.patients", feature: "leads" },
   "add-patient": { requires: "patients.add", tutorialId: "add-patient" },
   "record-payment": { requires: "access.finance", tutorialId: "record-payment" },
   "give-discount": { requires: "access.finance" },
@@ -120,7 +121,13 @@ export type HowToTopic = {
  */
 const WRITTEN_TOPICS: HowToTopic[] = [];
 
-const ARTICLE_TOPICS: HowToTopic[] = HOWTO_ARTICLES.map((a) => {
+/**
+ * Website lessons about a screen the app no longer has. They stay in the generated list (it mirrors
+ * the website), but nobody is offered them: a card that says "open the Leads page" would lead nowhere.
+ */
+export const RETIRED_ARTICLES: ReadonlySet<string> = new Set(["leads"]);
+
+const ARTICLE_TOPICS: HowToTopic[] = HOWTO_ARTICLES.filter((a) => !RETIRED_ARTICLES.has(a.key)).map((a) => {
   const gate: Gate = ARTICLE_GATES[a.key] ?? { adminOnly: true };
   return {
     id: a.key,

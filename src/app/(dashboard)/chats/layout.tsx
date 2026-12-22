@@ -76,8 +76,8 @@ function WhatsAppHub({ children }: { children: React.ReactNode }) {
 
   const all: HubTab[] = [
     { key: "chats", href: "/chats", icon: MessageCircle, en: "Chats", ar: "المحادثات", allowed: can("access.patients") },
-    // Leads and Message all left this strip on 2026-12-19 (owner): Leads has its own page in the
-    // main menu (/leads) and Message all is opened from Marketing. Their /chats/… addresses stay.
+    // Leads and Message all left this strip on 2026-12-19 (owner). The Leads board was removed
+    // altogether on 2026-12-22; Message all still lives at /chats/broadcast.
     { key: "bot", href: "/chats/bot", icon: Bot, en: "Auto-reply", ar: "الرد الآلي", feature: "whatsappBot", allowed: canViewSection(section("whatsapp_bot"), viewer).allowed },
     // Not an add-on of its own, and empty without a bot to miss anything — so hidden rather than
     // locked when there is none; the Bot tab's lock already says what to buy.

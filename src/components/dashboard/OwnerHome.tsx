@@ -360,7 +360,7 @@ export default function OwnerHome() {
       case "unconfirmed":
         return { text: isAr ? `${a.n} مواعيد بكرة لسه مش مؤكدة` : `${a.n} visits tomorrow still unconfirmed`, cta: isAr ? "فكّرهم" : "Remind", href: "/appointments" };
       case "noshow_spike":
-        return { text: isAr ? `${a.n} غياب الأسبوع ده (العادي ${a.extra ?? 0})` : `${a.n} no-shows this week (usually ${a.extra ?? 0})`, cta: isAr ? "شوف مين" : "See who", href: "/ai?tab=noshows" };
+        return { text: isAr ? `${a.n} غياب الأسبوع ده (العادي ${a.extra ?? 0})` : `${a.n} no-shows this week (usually ${a.extra ?? 0})`, cta: isAr ? "التقارير" : "Reports", href: "/reports" };
       case "overtime":
         return { text: isAr ? `${a.n} من الفريق عندهم أوفرتايم مستني موافقتك` : `${a.n} staff with overtime waiting for your approval`, cta: isAr ? "وافق" : "Approve", href: "/attendance" };
     }

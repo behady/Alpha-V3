@@ -10,7 +10,7 @@ import { capStopsToResume, managedSpend, parseTodaySpend, todaySpendUrl } from "
 import { fetchStructure, graphFetch, type MetaFetch } from "./metaAdsServer";
 import { ADS_SETTINGS_COLLECTION, loadClinicScores } from "./scoresServer";
 import { cleanSettings } from "./settings";
-import { moveText } from "@/components/marketing/ads/adsText";
+import { moveText } from "@/lib/ads/adsText";
 
 /**
  * Autopilot (media buying spec, section 2 and 6). The morning run: turn back on what yesterday's
@@ -26,7 +26,7 @@ async function note(clinicId: string, lines: string[]): Promise<void> {
   const body = lines.join("\n");
   await deliverClinicNotification(clinicId, { title: "الطيار الآلي — الإعلانات", body }, {
     event: "adsAutopilot",
-    actionUrl: "/marketing?tab=ads",
+    actionUrl: "/",
     whatsappText: `🤖 الطيار الآلي — الإعلانات\n${body}\n\nتقدر ترجّع أي تغيير من صفحة الإعلانات.`,
   }).catch((error) => reportServerError("[Ads] autopilot note failed", error, { clinicId }));
 }

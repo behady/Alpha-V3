@@ -87,7 +87,6 @@ function probes(): Probe[] {
     { key: "appointments", run: () => anyDoc("appointments") },
     { key: "treatments", run: () => anyDoc("clinical_notes") },
     { key: "prescriptions", run: () => anyDoc("prescriptions") },
-    { key: "leads", run: () => anyDoc("leads") },
     // The cupboard first: stock moved to `stock_items`, and a clinic that started on the new page
     // has nothing in the old `inventory` collection, so its step never ticked. The old one is still
     // asked for the clinics that only ever used it.

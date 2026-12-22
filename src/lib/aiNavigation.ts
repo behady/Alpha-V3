@@ -25,7 +25,6 @@ export const NAVIGABLE_EXACT: readonly string[] = [
   "/chats",
   // The WhatsApp page's other tabs; /chats itself is the inbox.
   "/chats/bot",
-  "/chats/leads",
   "/chats/misses",
   "/chats/settings",
   "/chats/broadcast",
@@ -35,9 +34,6 @@ export const NAVIGABLE_EXACT: readonly string[] = [
   "/help",
   "/inventory",
   "/lab",
-  "/leads",
-  "/marketing",
-  "/messages",
   "/ortho",
   "/patients",
   "/reports",
@@ -46,15 +42,6 @@ export const NAVIGABLE_EXACT: readonly string[] = [
   "/settings/dentists",
   "/store",
   "/welcome",
-  "/ai",
-  // These three redirect into /ai now — the brief, the message queue and patient no-shows became
-  // its three tabs. They stay on the list because they still resolve, and because the model has
-  // been describing them by name for months.
-  "/ai/attendance",
-  "/ai/briefing",
-  "/ai/operations",
-  "/ai/reactivation",
-  "/ai/revenue",
 ];
 
 const EXACT = new Set(NAVIGABLE_EXACT);

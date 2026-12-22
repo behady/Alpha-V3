@@ -479,14 +479,16 @@ export function screenToUrl(screen: string | undefined): string | null {
       return "/appointments";
     case "chats":
       return "/chats";
+    // The Leads page was removed 2026-12-22: a new person who wrote in is a chat on the WhatsApp page.
     case "leads":
-      return "/leads";
+      return "/chats";
     case "money":
       return "/reports";
     case "inventory":
       return "/inventory";
+    // The Marketing page was removed 2026-12-22; its alerts open the dashboard.
     case "marketing":
-      return "/marketing";
+      return "/";
     case "settings":
       return "/settings";
     case "lab":
