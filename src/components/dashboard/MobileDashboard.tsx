@@ -43,7 +43,7 @@ import ServiceEditorDrawer from "@/components/clinical-notes/ServiceEditorDrawer
 import { logActivity } from "@/lib/logger";
 import { MoneyApiError, deleteAppointment } from "@/lib/moneyApi";
 import { isDentistStaff } from "@/lib/staffRoles";
-import { parseClinicSchedule, clinicDayBoundsMinutes, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
+import { parseClinicSchedule, scheduleForBranch, clinicDayBoundsMinutes, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { rowInScope } from "@/lib/branchAccess";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import BranchSelector from "@/components/shared/BranchSelector";
@@ -257,6 +257,8 @@ export default function MobileDashboard() {
     // Placeholder until the clinic's own settings load.
     isConfigured: false,
   });
+  // The hours of the branch on screen (the clinic's when it has none of its own).
+  const branchConfig = useMemo(() => scheduleForBranch(config, scopeBranchId), [config, scopeBranchId]);
   const [appointmentToEdit, setAppointmentToEdit] = useState<BookingEditSnapshot | null>(null);
   const [scheduleViewDate, setScheduleViewDate] = useState(getLocalDateKey);
   const daysOfWeek = useMemo(() => {
@@ -1379,7 +1381,7 @@ export default function MobileDashboard() {
               ) : (
                 <div className="lg:flex-1 overflow-visible lg:overflow-y-auto lg:overflow-x-auto custom-scrollbar relative pb-48">
                   {(() => {
-                    const sched = config;
+                    const sched = branchConfig;
                     const bounds = clinicDayBoundsMinutes(sched);
                     const slotDuration = sched.slotDuration || 30;
                     const rowHeight = 90; // Optimized, compact mobile slot height
@@ -1504,7 +1506,7 @@ export default function MobileDashboard() {
 
                           /** "3 visits · 12 free slots" — the desk week view's free-slot count, for one dentist's day. */
                           const busySummary = (items: any[]) => {
-                            const s = daySummary(items, config, scheduleViewDate);
+                            const s = daySummary(items, branchConfig, scheduleViewDate);
                             /** Arabic counting: زيارة (1), زيارتين (2), زيارات (3–10), زيارة (11+). */
                             const visitsText = (n: number) =>
                               ar
@@ -1543,7 +1545,7 @@ export default function MobileDashboard() {
                                           {d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "short" })}
                                           {isTodayKey && <span className="ms-2 text-[10px] font-black uppercase text-emerald-600">{ar ? "اليوم" : "Today"}</span>}
                                         </span>
-                                        {isOffDay(key, config) && items.length === 0 ? (
+                                        {isOffDay(key, branchConfig) && items.length === 0 ? (
                                           <span className="shrink-0 text-[11px] font-bold text-ink-muted">{ar ? "إجازة" : "Day off"}</span>
                                         ) : (
                                           <span className={`shrink-0 min-w-7 h-7 px-2 rounded-full text-xs font-black flex items-center justify-center ${items.length ? "bg-ink-slab text-white" : "bg-surface text-ink-muted"}`}>

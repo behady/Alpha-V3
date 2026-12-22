@@ -13,7 +13,7 @@ import type { ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { normalizeDateKey } from "@/lib/appointmentTime";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { clinicDayBoundsMinutes, openRangesOn, weekDayOf } from "@/lib/clinicSchedule";
-import { arabicHoursText } from "@/lib/hoursText";
+import { arabicHoursTextByBranch } from "@/lib/hoursText";
 import { honourAskedHour, pickOfferedTimes, readTimePreference, type TimePreference } from "./slotPreference";
 import { dayOfferText, deniedDay } from "./dayDenial";
 import { waitForQuiet } from "./settle";
@@ -247,9 +247,10 @@ async function loadBotSettings(clinicId: string, opts: { draft?: boolean } = {})
  * 9:00-21:00 seven days a week for anything unset, and repeating that fallback to a patient is
  * inventing hours, which is worse than admitting a person will answer.
  */
-function formatHours(schedule: ClinicScheduleConfig): string {
-  // One range for every day reads as it always has; per-day hours and two shifts list each day.
-  return arabicHoursText(schedule);
+function formatHours(schedule: ClinicScheduleConfig, branches?: ReadonlyArray<{ id: string; name: string }>): string {
+  // One range for every day reads as it always has; per-day hours and two shifts list each day;
+  // branches that keep their own hours are listed one by one (unchanged when none does).
+  return arabicHoursTextByBranch(schedule, branches);
 }
 
 
@@ -915,7 +916,7 @@ export async function respondToPatientMessage(args: {
     // first — tying it to the public-page switch would silently disable booking for every clinic
     // that never wanted a public booking page.
     profile = await loadPublicClinicProfile(clinicId, { requireEnabled: false, loadDoctors: true });
-    ctx.hoursText = formatHours(profile.schedule);
+    ctx.hoursText = formatHours(profile.schedule, profile.branches);
     // Both of these were declared on the context and never assigned: the menu promised "hours and
     // address" and printed hours alone, and the emergency reply told patients to ring a number it
     // did not include. The data has been sitting in clinic_info the whole time.

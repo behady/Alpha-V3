@@ -27,8 +27,11 @@ export default function DayHoursEditor({
   days,
   onToggle,
   onChange,
+  labels,
 }: {
   ar: boolean;
+  /** The two switch buttons' words, when this is not the clinic's own week (a branch's hours). */
+  labels?: { off: string; on: string };
   /** null = same hours every day. */
   days: DaysText | null;
   onToggle: (on: boolean) => void;
@@ -59,9 +62,11 @@ export default function DayHoursEditor({
               on === value ? "border-accent bg-accent-tint text-ink" : "border-line bg-surface-subtle text-ink-muted hover:border-line-strong"
             }`}
           >
-            {value
-              ? ar ? "مواعيد مختلفة لكل يوم أو فترتين" : "Different hours per day, or two shifts"
-              : ar ? "نفس المواعيد كل يوم" : "Same hours every day"}
+            {labels
+              ? value ? labels.on : labels.off
+              : value
+                ? ar ? "مواعيد مختلفة لكل يوم أو فترتين" : "Different hours per day, or two shifts"
+                : ar ? "نفس المواعيد كل يوم" : "Same hours every day"}
           </button>
         ))}
       </div>

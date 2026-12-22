@@ -26,6 +26,12 @@ export type ClinicScheduleConfig = {
    * use openRangesOn instead.
    */
   days?: Partial<Record<WeekDayKey, Shift[]>>;
+  /**
+   * A branch that keeps its own hours: branch id -> its week, in the shape of `days`. Stored at
+   * `schedule.branchDays[branchId]` (null = follows the clinic). Absent for every clinic that
+   * never set one, so nothing changes for them. Read through scheduleForBranch, never directly.
+   */
+  branchDays?: Record<string, Partial<Record<WeekDayKey, Shift[]>>>;
 };
 
 export const WEEK_DAY_KEYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
@@ -136,6 +142,49 @@ export function parseClinicSchedule(data: Record<string, unknown> | undefined | 
     offDays,
     isConfigured,
     ...(parseDayShifts(sched.days) ? { days: parseDayShifts(sched.days) } : {}),
+    ...(parseBranchDays(sched.branchDays) ? { branchDays: parseBranchDays(sched.branchDays) } : {}),
+  };
+}
+
+/** The stored `schedule.branchDays` map, read safely; undefined when no branch has its own hours. */
+export function parseBranchDays(raw: unknown): ClinicScheduleConfig["branchDays"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: NonNullable<ClinicScheduleConfig["branchDays"]> = {};
+  for (const [branchId, value] of Object.entries(raw as Record<string, unknown>)) {
+    const days = parseDayShifts(value);
+    if (branchId && days) out[branchId] = days;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Whether this branch keeps hours of its own. */
+export function branchHasOwnHours(c: ClinicScheduleConfig, branchId?: string | null): boolean {
+  return Boolean(branchId && c.branchDays?.[branchId]);
+}
+
+/**
+ * The hours to use at this branch: its own week when it has one, otherwise the clinic's, exactly
+ * as given (the same object, so a clinic with no branch hours is untouched). No branch id (a
+ * clinic without branches, "all branches", the WhatsApp bot of a clinic with several) reads the
+ * clinic's hours.
+ */
+export function scheduleForBranch(c: ClinicScheduleConfig, branchId?: string | null): ClinicScheduleConfig {
+  const days = branchId ? c.branchDays?.[branchId] : undefined;
+  if (!days) return c;
+  const env = scheduleEnvelope(days);
+  // Closed all week: keep the clinic's drawn range, mark every day off.
+  if (!env) return { ...c, days, offDays: [...WEEK_DAY_KEYS], isConfigured: true };
+  const start = hmToMinutes(env.start) ?? 0;
+  const end = hmToMinutes(env.end) ?? 0;
+  return {
+    ...c,
+    days,
+    startHour: Math.floor(start / 60),
+    startMinute: start % 60,
+    endHour: Math.floor(end / 60),
+    endMinute: end % 60,
+    offDays: env.offDays.map((d) => d.toLowerCase()),
+    isConfigured: true,
   };
 }
 

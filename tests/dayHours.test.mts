@@ -4,9 +4,9 @@
  *   npx tsx tests/dayHours.test.mts
  */
 import assert from "node:assert/strict";
-import { openRangesOn, parseClinicSchedule, weekDayOf } from "../src/lib/clinicSchedule";
+import { branchHasOwnHours, openRangesOn, parseClinicSchedule, scheduleForBranch, weekDayOf } from "../src/lib/clinicSchedule";
 import { daysFromSingleRange, daysProblem, daysTextFrom, withDays } from "../src/lib/dayHours";
-import { arabicHoursText } from "../src/lib/hoursText";
+import { arabicHoursText, arabicHoursTextByBranch } from "../src/lib/hoursText";
 import { buildDaySlots } from "../src/lib/bookingSlots";
 import { scheduleDocFrom } from "../src/lib/setupWizard";
 
@@ -63,5 +63,53 @@ assert.deepEqual(daysProblem({ ...days, monday: [{ start: "10:00", end: "15:00" 
 // 7. Every day closed is still a valid save (all days off).
 const allOff = withDays(base, daysFromSingleRange({ ...base, offDays: ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] }));
 assert.equal(allOff.offDays.length, 7);
+
+// --- hours per branch (schedule.branchDays) ---------------------------------------------------
+{
+  const week = (start: string, end: string, closed: string[] = ["friday"]) =>
+    Object.fromEntries(["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].map((d) => [d, closed.includes(d) ? [] : [{ start, end }]]));
+  const clinicDoc = { schedule: { start: "15:00", end: "23:00", slotDuration: "30", offDays: ["Friday"] } };
+  const plain = parseClinicSchedule(clinicDoc);
+  const branches = [{ id: "loc_a", name: "فرع المعادي" }, { id: "loc_b", name: "فرع مدينة نصر" }];
+
+  // A clinic with no branch hours: nothing is added, the very same object comes back, and the
+  // hours text is what it always was — with or without branches.
+  assert.equal(plain.branchDays, undefined);
+  assert.equal(scheduleForBranch(plain, "loc_a"), plain);
+  assert.equal(scheduleForBranch(plain, null), plain);
+  assert.equal(arabicHoursTextByBranch(plain, branches), arabicHoursText(plain));
+  assert.equal(arabicHoursTextByBranch(plain, undefined), arabicHoursText(plain));
+
+  // One branch keeps its own week (mornings, closed Friday and Saturday); null = follows the clinic.
+  const withBranch = parseClinicSchedule({
+    schedule: { ...clinicDoc.schedule, branchDays: { loc_b: week("10:00", "14:00", ["friday", "saturday"]), loc_a: null, loc_gone: "junk" } },
+  });
+  assert.deepEqual(Object.keys(withBranch.branchDays ?? {}), ["loc_b"]);
+  assert.equal(branchHasOwnHours(withBranch, "loc_b"), true);
+  assert.equal(branchHasOwnHours(withBranch, "loc_a"), false);
+
+  // The clinic's own hours do not move, for no branch and for the branch that follows the clinic.
+  assert.equal(scheduleForBranch(withBranch, ""), withBranch);
+  assert.equal(scheduleForBranch(withBranch, "loc_a"), withBranch);
+  assert.deepEqual(openRangesOn(withBranch, "saturday"), [{ start: 900, end: 1380 }]);
+
+  // The branch with its own hours: its shifts, its days off, and a matching one-range envelope.
+  const b = scheduleForBranch(withBranch, "loc_b");
+  assert.deepEqual(openRangesOn(b, "sunday"), [{ start: 600, end: 840 }]);
+  assert.deepEqual(openRangesOn(b, "saturday"), []);
+  assert.deepEqual([b.startHour, b.startMinute, b.endHour, b.endMinute], [10, 0, 14, 0]);
+  assert.deepEqual([...b.offDays].sort(), ["friday", "saturday"]);
+  assert.equal(b.slotDuration, 30);
+  assert.deepEqual(buildDaySlots(b, "2026-12-20").slice(0, 2).length, 2); // Sunday: open
+  assert.equal(buildDaySlots(b, "2026-12-20").length, 8); // 10:00–14:00 in half hours
+
+  // What a patient is told: each branch under its name, the follower with the clinic's hours.
+  const told = arabicHoursTextByBranch(withBranch, branches);
+  assert.ok(told.startsWith("فرع المعادي:\n" + arabicHoursText(withBranch)));
+  assert.ok(told.includes("فرع مدينة نصر:\n"));
+  assert.ok(told.includes(arabicHoursText(b)));
+  // One branch only: no names, just the clinic's text.
+  assert.equal(arabicHoursTextByBranch(withBranch, [branches[0]]), arabicHoursText(withBranch));
+}
 
 console.log("dayHours: all checks passed");

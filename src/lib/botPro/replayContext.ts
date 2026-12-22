@@ -9,7 +9,7 @@
  * plan/credit gate (`blocked`) is dropped by the replay because it is not what is under test.
  */
 import { adminDb } from "@/lib/firebaseAdmin";
-import { arabicHoursText } from "@/lib/hoursText";
+import { arabicHoursTextByBranch } from "@/lib/hoursText";
 import { cleanBrief } from "@/lib/bot/brief";
 import { loadPublicClinicProfile } from "@/lib/publicBooking";
 import { loadProContext, type ProArgs, type ProContext } from "./proContext";
@@ -42,7 +42,7 @@ export async function loadReplayContext(clinicId: string, opts: { chatId?: strin
 
   let hoursText = "";
   // Same words the standard bot uses, per-day hours and two shifts included.
-  if (profile?.schedule?.isConfigured) hoursText = arabicHoursText(profile.schedule);
+  if (profile?.schedule?.isConfigured) hoursText = arabicHoursTextByBranch(profile.schedule, profile.branches);
   const addressText = profile?.address || "";
   const clinicPhone = profile?.phone || "";
 

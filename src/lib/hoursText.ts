@@ -1,5 +1,5 @@
 import { arabicClock } from "@/lib/arabicDateTime";
-import { WEEK_DAY_KEYS, clinicDayBoundsMinutes, openRangesOn, type ClinicScheduleConfig, type Shift } from "@/lib/clinicSchedule";
+import { WEEK_DAY_KEYS, branchHasOwnHours, clinicDayBoundsMinutes, openRangesOn, scheduleForBranch, type ClinicScheduleConfig, type Shift } from "@/lib/clinicSchedule";
 
 const ARABIC_DAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 
@@ -36,4 +36,23 @@ export function arabicHoursText(schedule: ClinicScheduleConfig): string {
   const lines = groups.map((g) => `${g.days.join(" و")}: ${g.text}`);
   if (off.length) lines.push(`الإجازة: ${off.join(" و")}`);
   return lines.join("\n");
+}
+
+/**
+ * Opening hours for a clinic whose branches may keep their own (schedule.branchDays).
+ *
+ * With fewer than two branches, or when no branch has hours of its own, this is arabicHoursText
+ * to the letter: what every clinic had before branch hours existed. Otherwise each branch is
+ * listed under its name, a branch without hours of its own with the clinic's.
+ */
+export function arabicHoursTextByBranch(schedule: ClinicScheduleConfig, branches: ReadonlyArray<{ id: string; name: string }> | undefined): string {
+  const list = branches ?? [];
+  if (list.length < 2 || !list.some((b) => branchHasOwnHours(schedule, b.id))) return arabicHoursText(schedule);
+  return list
+    .map((b) => {
+      const text = arabicHoursText(scheduleForBranch(schedule, b.id));
+      return text ? `${String(b.name || "").trim()}:\n${text}` : "";
+    })
+    .filter(Boolean)
+    .join("\n\n");
 }

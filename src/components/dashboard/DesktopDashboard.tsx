@@ -51,7 +51,7 @@ import { logActivity } from "@/lib/logger";
 import { MoneyApiError, deleteAppointment } from "@/lib/moneyApi";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { GENERAL_DOCTOR_VALUE, doctorCardLabel, generalDoctorLabel, pickerValueFromDoctorField } from "@/lib/generalDentist";
-import { parseClinicSchedule, dayBoundsCovering, visitStartInDay, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
+import { parseClinicSchedule, scheduleForBranch, dayBoundsCovering, visitStartInDay, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { weekDaysFrom } from "@/lib/weekSchedule";
 import InsurerBadge from "@/components/shared/InsurerBadge";
 import type { ClaimLink } from "@/lib/insurance/appointments";
@@ -284,6 +284,8 @@ export default function DesktopDashboard() {
     scopeBranchId,
     matches: branchMatches,
   } = useActiveBranch();
+  // The hours of the branch on screen (the clinic's when it has none of its own, or under all branches).
+  const branchConfig = useMemo(() => scheduleForBranch(config, scopeBranchId), [config, scopeBranchId]);
   const scheduleDateInputRef = useRef<HTMLInputElement>(null);
   const lastTapRef = useRef<{ time: number; id: string } | null>(null);
   const [printingRxPatientId, setPrintingRxPatientId] = useState<string | null>(null);
@@ -1536,7 +1538,7 @@ export default function DesktopDashboard() {
                                     appointments={appointments}
                                     currentDate={scheduleViewDate}
                                     language={language === "ar" ? "ar" : "en"}
-                                    config={config}
+                                    config={branchConfig}
                                     patientsList={patientsList}
                                     onSelectAppointment={(apt, time, date) => {
                                         // In pop-up mode a card opens the booking popup on that visit, as the day view does.
@@ -1568,7 +1570,7 @@ export default function DesktopDashboard() {
                                     appointments={appointments}
                                     date={normalizeDateKey(scheduleViewDate) || scheduleViewDate}
                                     language={language === "ar" ? "ar" : "en"}
-                                    config={config}
+                                    config={branchConfig}
                                     branches={branches}
                                     scopeBranchId={scopeBranchId}
                                     currentTime={currentTime}
@@ -1589,7 +1591,7 @@ export default function DesktopDashboard() {
                                     appointments={appointments}
                                     date={normalizeDateKey(scheduleViewDate) || scheduleViewDate}
                                     language={language === "ar" ? "ar" : "en"}
-                                    config={config}
+                                    config={branchConfig}
                                     branches={branches}
                                     scopeBranchId={scopeBranchId}
                                     currentTime={currentTime}
@@ -1605,7 +1607,7 @@ export default function DesktopDashboard() {
                                     }}
                                 />
                             ) : (() => {
-                                const sched = config;
+                                const sched = branchConfig;
                                 // Widened to cover every visit on the day — a booking outside the
                                 // clinic's hours is still a booking, and used to be dropped here.
                                 const bounds = dayBoundsCovering(

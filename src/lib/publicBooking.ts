@@ -22,7 +22,7 @@ import { writeHistory } from "@/lib/server/history";
 /** Bookings the WhatsApp assistant writes, in the clinic's history under the assistant's name. */
 const BOT_ACTOR = { uid: "system:bot", name: "bot", role: "system" } as const;
 import { parseClinicBranches, type ClinicBranch } from "@/lib/clinicLocations";
-import { openRangesOn, parseClinicSchedule, weekDayOf, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
+import { openRangesOn, parseClinicSchedule, scheduleForBranch, weekDayOf, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { apptBlocksDoctor } from "@/lib/appointmentConflicts";
 import { minutesToTimeKey, normalizeDateKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
@@ -170,7 +170,8 @@ export async function loadPublicClinicProfile(
     reasons,
     doctors,
     doctorIdsByName,
-    schedule,
+    // One branch with hours of its own IS the clinic's hours, for every reader of this profile.
+    schedule: branches.length === 1 ? scheduleForBranch(schedule, branches[0].id) : schedule,
     branches,
     address: String(info.address || "").trim(),
     phone: String(info.phone || "").trim(),
@@ -241,7 +242,8 @@ export async function computeAvailableSlots(args: {
   ignoreAppointmentId?: string | null;
 }): Promise<string[]> {
   const { clinicId, dateKey, doctorName, branchId, profile, ignoreAppointmentId } = args;
-  const schedule = profile.schedule;
+  // A branch with hours of its own offers its own times; no branch reads the clinic's.
+  const schedule = scheduleForBranch(profile.schedule, branchId);
 
   if (isClinicClosedOn(dateKey, schedule)) return [];
 
