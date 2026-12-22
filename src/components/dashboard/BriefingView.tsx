@@ -213,7 +213,7 @@ export default function BriefingView({ period }: { period: Period }) {
     currency: "EGP",
   });
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     if (!clinicId) return;
     setLoading(true);
     setError(null);
@@ -222,7 +222,7 @@ export default function BriefingView({ period }: { period: Period }) {
       if (!token) throw new Error("no session");
 
       const res = await fetch(
-        `/api/ai/daily-briefing?clinicId=${encodeURIComponent(clinicId)}&period=${period}`,
+        `/api/ai/daily-briefing?clinicId=${encodeURIComponent(clinicId)}&period=${period}${fresh ? "&fresh=1" : ""}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const data = await res.json();
@@ -301,7 +301,7 @@ export default function BriefingView({ period }: { period: Period }) {
       <div className="bg-white rounded-[2rem] border border-slate-200/60 p-8 text-center">
         <p className="text-[13px] font-bold text-slate-500">{error}</p>
         <button
-          onClick={() => void load()}
+          onClick={() => void load(true)}
           className="mt-4 inline-flex items-center gap-2 rounded-full bg-ink-slab px-5 py-2 text-xs font-bold text-white"
         >
           <RefreshCw size={13} />
@@ -344,7 +344,7 @@ export default function BriefingView({ period }: { period: Period }) {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => void load()}
+              onClick={() => void load(true)}
               title={isAr ? "تحديث" : "Refresh"}
               className="rounded-full border border-white/15 p-2 text-white/70 hover:text-white hover:bg-white/10 transition-colors"
             >

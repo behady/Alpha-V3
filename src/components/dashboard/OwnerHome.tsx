@@ -11,6 +11,7 @@ import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import { useActiveBranch } from "@/lib/useActiveBranch";
+import { createInFlight } from "@/lib/inFlight";
 import { rowInScope } from "@/lib/branchAccess";
 import BranchSelector from "@/components/shared/BranchSelector";
 import { localYmd } from "@/lib/clinicDate";
@@ -75,7 +76,7 @@ export default function OwnerHome() {
   const { clinicId } = useClinic();
   const { language, isRTL } = useLanguage();
   const { ownerPeriod: period, setOwnerPeriod: setPeriod } = useUI();
-  const { branches, allowedBranches, activeBranchId, setActiveBranchId, canChooseAll, activeBranch, matches, scopeBranchId } = useActiveBranch();
+  const { branches, allowedBranches, activeBranchId, setActiveBranchId, canChooseAll, activeBranch, matches, scopeBranchId, ready: branchReady } = useActiveBranch();
   const isAr = language === "ar";
   const today = localYmd();
 
@@ -89,51 +90,75 @@ export default function OwnerHome() {
   const [tab, setTab] = useState<Tab>("money");
   const [briefs, setBriefs] = useState<Partial<Record<Period, Briefing>>>({});
   const [loadingPeriod, setLoadingPeriod] = useState<Period | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  // The branch the newest request was made for: an answer for an older one must not land.
-  const scopeRef = useRef(scopeBranchId);
-  scopeRef.current = scopeBranchId;
+  // The clinic and branch the newest request was made for: an answer for an older one must not land.
+  const briefScope = `${clinicId}|${scopeBranchId}`;
+  const scopeRef = useRef(briefScope);
+  scopeRef.current = briefScope;
+  const [inFlight] = useState(createInFlight);
+  /**
+   * One request for every period asked for, and never a period that is already on its way: each brief
+   * costs the clinic's whole patient list and ledger. Waits for the branch, or the first answer would
+   * be for the wrong one and thrown away. `fresh` is the Refresh button.
+   */
   const load = useCallback(
-    async (p: Period) => {
-      if (!clinicId) return;
+    async (wanted: Period[], fresh = false) => {
+      if (!clinicId || !branchReady) return;
+      const scope = `${briefScope}|${fresh ? "fresh" : ""}|`;
       try {
-        const token = await auth.currentUser?.getIdToken();
-        if (!token) return;
-        const res = await fetch(`/api/ai/daily-briefing?clinicId=${encodeURIComponent(clinicId)}&period=${p}${scopeBranchId ? `&branchId=${encodeURIComponent(scopeBranchId)}` : ""}`, {
-          headers: { Authorization: `Bearer ${token}` },
+        await inFlight(wanted.map((p) => scope + p), async (keys) => {
+          const periods = keys.map((key) => key.slice(scope.length)).join(",");
+          const token = await auth.currentUser?.getIdToken();
+          if (!token) return;
+          const res = await fetch(`/api/ai/daily-briefing?clinicId=${encodeURIComponent(clinicId)}&periods=${periods}${scopeBranchId ? `&branchId=${encodeURIComponent(scopeBranchId)}` : ""}${fresh ? "&fresh=1" : ""}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || "failed");
+          if (scopeRef.current !== briefScope) return;
+          setBriefs((prev) => ({ ...prev, ...(data.briefings as Partial<Record<Period, Briefing>>) }));
+          setFailed(false);
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || "failed");
-        if (scopeRef.current !== scopeBranchId) return;
-        setBriefs((prev) => ({ ...prev, [p]: data.briefing as Briefing }));
-        setError(null);
       } catch {
-        setError(isAr ? "معرفناش نجيب الأرقام. جرّب تاني." : "Could not load the numbers. Try again.");
+        setFailed(true);
       }
     },
-    [clinicId, isAr, scopeBranchId]
+    [clinicId, branchReady, scopeBranchId, briefScope, inFlight]
   );
 
   // A new branch is a new brief: drop the old ones so the chosen period loads again for it.
   useEffect(() => {
     setBriefs({});
-  }, [scopeBranchId]);
+  }, [briefScope]);
 
-  // The day brief feeds the alerts and refreshes on its own; the chosen period loads on demand.
+  // Still to come: the day for the alerts, the month for the targets, and the period on screen. The
+  // first load asks for them together; a period picked later loads then.
+  const missing = [...new Set<Period>(["day", "month", period])].filter((p) => !briefs[p]).join(",");
+
+  // The day brief feeds the alerts and refreshes on its own, but only while someone can see it.
   useEffect(() => {
-    void load("day");
-    const id = setInterval(() => void load("day"), 180_000);
-    return () => clearInterval(id);
-  }, [load]);
+    let last = Date.now();
+    const again = () => {
+      if (document.hidden || Date.now() - last < 180_000) return;
+      last = Date.now();
+      void load(["day", ...(missing.split(",").filter(Boolean) as Period[])]);
+    };
+    const id = setInterval(again, 60_000);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [load, missing]);
   useEffect(() => {
-    if (briefs[period]) return;
+    if (!missing) return;
     setLoadingPeriod(period);
-    void load(period).finally(() => setLoadingPeriod((cur) => (cur === period ? null : cur)));
-  }, [period, load, briefs]);
+    void load(missing.split(",") as Period[]).finally(() => setLoadingPeriod((cur) => (cur === period ? null : cur)));
+  }, [period, load, missing]);
   const refresh = () => {
     setLoadingPeriod(period);
-    void Promise.all([load("day"), period === "day" ? Promise.resolve() : load(period)]).finally(() => setLoadingPeriod(null));
+    void load(["day", period, ...(missing.split(",").filter(Boolean) as Period[])], true).finally(() => setLoadingPeriod(null));
   };
 
   const dayBrief = briefs.day;
@@ -218,7 +243,7 @@ export default function OwnerHome() {
       try {
         const token = await auth.currentUser?.getIdToken();
         if (!token) return;
-        const duesRes = await fetch(`/api/finance/recovery?clinicId=${encodeURIComponent(clinicId)}`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
+        const duesRes = await fetch(`/api/finance/recovery?clinicId=${encodeURIComponent(clinicId)}&home=1`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
         if (cancelled) return;
         if (duesRes?.ok) setDues({ totalOwed: Number(duesRes.totals?.totalOwed) || 0, patients: Number(duesRes.totals?.patients) || 0, rows: (duesRes.rows || []).slice(0, 3) });
       } catch {
@@ -263,11 +288,6 @@ export default function OwnerHome() {
   const revenueTarget = useMemo(() => targetProgress(monthBrief?.money?.collected ?? 0, targets.monthlyRevenue, monthElapsed), [monthBrief, targets.monthlyRevenue, monthElapsed]);
   // The target is measured on new patients actually SEEN — a file made for an enquiry is not a patient yet.
   const patientsTarget = useMemo(() => targetProgress(monthBrief?.growth.newPatientsSeen ?? 0, targets.monthlyNewPatients, monthElapsed), [monthBrief, targets.monthlyNewPatients, monthElapsed]);
-  // The month brief feeds the target bars whatever period is on screen.
-  useEffect(() => {
-    if ((targets.monthlyRevenue > 0 || targets.monthlyNewPatients > 0) && !briefs.month) void load("month");
-  }, [targets, briefs.month, load]);
-
   const weeks = useMemo(() => noShowsByWeek(apptsRecent.filter(inBranch), today, 4), [apptsRecent, inBranch, today]);
   const spike = useMemo(() => noShowSpike(weeks), [weeks]);
 
@@ -316,7 +336,7 @@ export default function OwnerHome() {
   ];
   const eyebrow = "font-display text-[11px] font-black uppercase tracking-[0.12em] text-ink-muted";
   const ghost = "inline-flex items-center gap-1.5 h-[30px] px-3 rounded-xl bg-surface border border-line text-ink text-[11px] font-extrabold uppercase tracking-wide shadow-sm hover:bg-surface-subtle transition-colors whitespace-nowrap";
-  const stale = loadingPeriod === period && !brief;
+  const stale = !brief && (loadingPeriod === period || !branchReady);
 
   /** One alert, in words, with where it is handled. */
   const alertLine = (a: NeedsYouItem): { text: string; cta: string; href: string } => {
@@ -490,7 +510,7 @@ export default function OwnerHome() {
           ))}
         </div>
 
-        {error && <p className="px-1 text-sm font-semibold text-danger">{error}</p>}
+        {failed && <p className="px-1 text-sm font-semibold text-danger">{isAr ? "معرفناش نجيب الأرقام. جرّب تاني." : "Could not load the numbers. Try again."}</p>}
 
         <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 transition-opacity ${loadingPeriod === period ? "opacity-60" : ""}`}>
           {tab === "money" && (

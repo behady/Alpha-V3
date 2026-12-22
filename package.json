@@ -356,6 +356,8 @@
     "test:listmenu": "npx tsx tests/listMenu.test.mjs",
     "_comment_test_briefing": "The arithmetic behind the daily and weekly brief: double-counted revenue, lateness read on the clinic clock, absence claimed before a shift starts. No network, no emulator.",
     "test:briefing": "npx tsx tests/briefing.test.mts",
+    "test:briefing-shared": "npx tsx tests/briefingSharedLoad.test.mts",
+    "test:shared-reads": "npx tsx tests/sharedReads.test.mts",
     "test:migration": "npx tsx tests/migration.test.mts",
     "_comment_test_modeltext": "Markdown/bidi/injection cases for the model-text renderer used by the printed treatment plan. No network, no emulator.",
     "_comment_test_theme": "Preset completeness, mint-matches-globals.css, token guards, and the boot script executed against a fake DOM. The boot script is a string the compiler never sees.",

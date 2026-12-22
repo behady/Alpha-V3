@@ -4,6 +4,7 @@ import { chargeAmount, overAllocation } from "@/lib/paymentAllocation";
 import { rowAmount } from "@/lib/revenueRecovery";
 import { patientPortion } from "@/lib/ledgerInsurer";
 import { isOrthoRow } from "@/lib/ortho/isOrthoRow";
+import type { SharedReader } from "@/lib/server/sharedReads";
 
 /**
  * The collection list for the Recover Payments screen: who owes the clinic money, and how to
@@ -380,17 +381,19 @@ export function buildRecoveryList(
   };
 }
 
-async function readCollection(clinicId: string, path: string): Promise<Record<string, unknown>[]> {
-  const snap = await adminClinicCollection(clinicId, path).limit(SCAN_LIMIT).get();
+async function readCollection(clinicId: string, path: string, share?: SharedReader): Promise<Record<string, unknown>[]> {
+  const load = () => adminClinicCollection(clinicId, path).limit(SCAN_LIMIT).get();
+  // The key and the cap match the briefing loader's, so the owner's home reads these rows once.
+  const snap = await (share ? share(`${clinicId}|${path}`, load) : load());
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
-/** Load a clinic's records and build the debtors list. */
-export async function loadRecoveryList(clinicId: string): Promise<RecoveryList> {
+/** Load a clinic's records and build the debtors list. `share` is for the owner's home tile only. */
+export async function loadRecoveryList(clinicId: string, share?: SharedReader): Promise<RecoveryList> {
   const [ledger, notes, patients] = await Promise.all([
-    readCollection(clinicId, "ledger"),
-    readCollection(clinicId, "clinical_notes"),
-    readCollection(clinicId, "patients"),
+    readCollection(clinicId, "ledger", share),
+    readCollection(clinicId, "clinical_notes", share),
+    readCollection(clinicId, "patients", share),
   ]);
 
   return buildRecoveryList(clinicId, ledger, notes, patients);

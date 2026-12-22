@@ -2,6 +2,7 @@ import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { holdsPermission } from "@/lib/permissions";
 import { parseLedgerProcedureDescription } from "@/lib/ledgerProcedureParse";
+import type { SharedReader } from "@/lib/server/sharedReads";
 import { loadBriefingData, type LedgerRow } from "./data";
 import { buildHrSection, rosteredOn } from "./hr";
 import { buildMoneySection, buildProductionSection } from "./money";
@@ -153,6 +154,8 @@ export async function buildBriefing(args: {
   access: BriefingAccess;
   /** Only this branch's appointments and money; absent = the whole clinic. */
   branchId?: string;
+  /** Reuse whole-collection reads between briefs; absent = read everything live. */
+  share?: SharedReader;
 }): Promise<Briefing> {
   const { clinicId, period, endDate, access } = args;
 
@@ -186,6 +189,7 @@ export async function buildBriefing(args: {
     needsMoney: access.money,
     needsHr: access.hr,
     ...(args.branchId ? { branchId: args.branchId } : {}),
+    share: args.share,
   });
 
   const appointments = [...data.inRange].sort((a, b) =>
