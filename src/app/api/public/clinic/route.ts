@@ -2,6 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { loadPublicClinicProfile, PublicBookingError } from "@/lib/publicBooking";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { scheduleForBranch } from "@/lib/clinicSchedule";
 import { normalizeBookingSlug } from "@/lib/bookingLink";
 
 export const runtime = "nodejs";
@@ -46,7 +47,8 @@ export async function GET(request: Request) {
         reasons: profile.reasons,
         doctors: profile.doctors,
         // Branch names and addresses only — a patient picking where to be seen needs no more.
-        branches: profile.branches.map((b) => ({ id: b.id, name: b.name, address: b.address || "" })),
+        // Each branch's own days off, for the calendar to grey out once a branch is picked.
+        branches: profile.branches.map((b) => ({ id: b.id, name: b.name, address: b.address || "", offDays: scheduleForBranch(profile.schedule, b.id).offDays })),
         // Only what the date picker needs. Never the raw settings document.
         offDays: profile.schedule.offDays,
         scheduleConfigured: profile.schedule.isConfigured,

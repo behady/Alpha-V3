@@ -360,6 +360,7 @@ async function runTurn(
     patientFile: ctx.patientFile,
     prices: consult ? [] : ctx.prices,
     shown,
+    ...(args.branchPrompt && "ask" in args.branchPrompt ? { branchFirst: true } : {}),
   };
 
   const coaching = args.coaching?.trim();
@@ -378,6 +379,7 @@ async function runTurn(
     clinicPhone: args.clinicPhone,
     // Owner switches; absent (not undefined) when off, so the input is Plan 1's.
     ...(args.branchesText?.trim() ? { branchesText: args.branchesText } : {}),
+    ...(args.branchPrompt ? { branchPrompt: args.branchPrompt } : {}),
     ...(hideDoctors ? { hideDoctorNames: true } : {}),
     // "No prices on WhatsApp": the names stay, the figures leave the prompt and the number guard.
     priceLines: consult ? serviceNamesOnly(ctx.priceLines) : ctx.priceLines,

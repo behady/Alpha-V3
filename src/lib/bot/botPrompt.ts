@@ -2,6 +2,7 @@ import type { BotBrief, BotFacts } from "@/types/whatsapp";
 import { adPromptLines, type AdReferral } from "./adReferral";
 import { briefLines, exactPrices, serviceNamesOnly } from "./brief";
 import { arabicDayLabel } from "@/lib/arabicDateTime";
+import { branchPromptLine, type BranchPrompt } from "./branchChoice";
 import { relativeDayWord, shiftDateKey } from "./relativeDay";
 import { CHECKUP_IN_OFFER_FACT, CHECKUP_IN_OFFER_RULE, checkupPriceInOffer } from "./offerCheckup";
 
@@ -65,6 +66,8 @@ export interface BotPromptInput {
   addressText?: string;
   /** "• name: address — ت: phone" per branch, for a clinic with two or more; empty = none. */
   branchesText?: string;
+  /** Two or more branches and booking is open: the names to ask about, or the one chosen. */
+  branchPrompt?: BranchPrompt;
   clinicPhone?: string;
   /** The owner's "don't mention dentists' names" switch (settings/whatsapp botHideDoctorNames). */
   hideDoctorNames?: boolean;
@@ -520,6 +523,8 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
       : addressText?.trim()
         ? [ONE_BRANCH_RULE]
         : []),
+    // Spread again: a clinic with no choice of branch reads the prompt it always had.
+    ...(input.branchPrompt ? [branchPromptLine(input.branchPrompt)] : []),
     clinicPhone?.trim() ? `تليفون العيادة: ${clinicPhone.trim()}` : "",
     // "No prices on WhatsApp": the service names only (so "do you do implants?" is answered, not
     // handed off), never the prices, and never the "unavailable, hand off" fallback, which would

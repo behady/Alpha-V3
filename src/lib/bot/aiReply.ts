@@ -12,6 +12,7 @@ import type { BotBrief, BotFacts } from "@/types/whatsapp";
 import { briefLines, exactPrices, priceLine, serviceNamesOnly } from "./brief";
 import { dossierLines, type PatientDossier } from "./patientDossier";
 import { branchNumbersOf } from "./ownerRules";
+import type { BranchPrompt } from "./branchChoice";
 import { strayDrugNames } from "./drugGuard";
 import { clinicAndPatientLayer, factLines, fixedPromptLayers, promptVersion, type AiPatientContext } from "./botPrompt";
 import { getRulebookCache } from "./rulebookCache";
@@ -171,6 +172,8 @@ export async function answerWithAi(args: {
   addressText?: string;
   /** The clinic's branches, one per line, when it has two or more (respond.ts branchesTextOf). */
   branchesText?: string;
+  /** Two or more branches and booking is open: ask which one first, or the one already chosen. */
+  branchPrompt?: BranchPrompt;
   clinicPhone?: string;
   /** The owner's "don't mention dentists' names" switch. */
   hideDoctorNames?: boolean;
@@ -306,6 +309,7 @@ export async function answerWithAi(args: {
     clinicPhone,
     // Owner switches; absent (not undefined) when off, so the prompt input is what it always was.
     ...(args.branchesText?.trim() ? { branchesText: args.branchesText } : {}),
+    ...(args.branchPrompt ? { branchPrompt: args.branchPrompt } : {}),
     ...(args.hideDoctorNames === true ? { hideDoctorNames: true } : {}),
     ...(args.phoneHidden === true ? { phoneHidden: true } : {}),
     // Offer patient whose offer covers the check-up. Layer 5 only; the number guard below still

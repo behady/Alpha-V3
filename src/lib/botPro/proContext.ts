@@ -13,6 +13,7 @@ import { logAiCreditUsage, type AiTokenUsage } from "@/lib/aiCreditLog";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { isUnlocked } from "@/lib/featureCatalog";
 import { clinicNow, computeAvailableSlots, isClinicClosedOn, loadPublicClinicProfile, type PublicClinicProfile } from "@/lib/publicBooking";
+import { scheduleForBranch } from "@/lib/clinicSchedule";
 import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
 import type { Clinic } from "@/types/saas";
 import type { answerWithAi, AiThreadLine } from "@/lib/bot/aiReply";
@@ -196,8 +197,8 @@ export async function loadProContext(args: ProArgs): Promise<ProContext> {
     args.profile ? Promise.resolve(args.profile) : loadPublicClinicProfile(clinicId, { requireEnabled: false, loadDoctors: true }).catch(() => null),
     args.rulesLayer && args.proLayer !== "draft" ? Promise.resolve(args.rulesLayer) : loadClinicLayer(clinicId, args.proLayer === "draft" ? "draft" : "live"),
   ]);
-  const schedule = profile?.schedule;
   const branchId = args.branchId ?? null;
+  const schedule = profile ? scheduleForBranch(profile.schedule, branchId) : undefined;
 
   return {
     ...(blocked ? { blocked } : {}),
