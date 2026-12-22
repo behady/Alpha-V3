@@ -175,8 +175,8 @@ const rulesCode = rules
 // The shapes this file pins down, named so the assertions below read as prose.
 const RX_CLINIC = /match \/clinics\/\{clinicId\}\/\{allPaths=\*\*\}\s*\{([\s\S]*?)\n    \}/;
 const RX_CROSS  = /firestore\.(get|exists)\s*\(\s*\/databases\/\(default\)/;
-const RX_GET    = /allow get: if isAuth\(\);/;
-const RX_WRITE  = /allow create, update: if isAuth\(\) && sizeOk\(\);/;
+const RX_GET    = /allow get: if inClinic\(clinicId\);/;
+const RX_WRITE  = /allow create, update: if inClinic\(clinicId\) && sizeOk\(\);/;
 const RX_BROAD  = /allow (read|write)\b/;
 const RX_UID    = /fileName\.split\('_'\)\[0\] == request\.auth\.uid/;
 
