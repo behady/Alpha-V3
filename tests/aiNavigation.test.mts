@@ -52,7 +52,7 @@ assert.equal(resolveNavigablePath("/migrate"), null, "a data tool is not somewhe
 
 // --- pages removed on 2026-12-22 (owner): Leads, Marketing and the AI page ---
 // The assistant must not send anybody to a page that is gone.
-for (const gone of ["/ai", "/ai?tab=messages", "/messages", "/ai/briefing", "/ai/attendance", "/leads", "/chats/leads", "/marketing"]) {
+for (const gone of ["/ai", "/ai?tab=messages", "/messages", "/ai/briefing", "/ai/attendance", "/leads", "/chats/leads", "/chats/broadcast", "/marketing"]) {
   assert.equal(resolveNavigablePath(gone), null, `${gone} is no longer a screen`);
 }
 

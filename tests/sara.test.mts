@@ -657,7 +657,7 @@ eq(new Set(ids(ownerTopics)).size, ownerTopics.length, "no two topics share an i
 ok(HOWTO_ARTICLES.every((a) => a.steps.en.length > 0 && a.steps.en.length === a.steps.ar.length && a.title.ar && a.ask.ar), "every lesson has its steps and its name in both languages");
 
 ok(HOWTO_ARTICLES.every((a) => RETIRED_ARTICLES.has(a.key) || ids(ownerTopics).includes(a.key)), "an owner is offered every lesson film");
-ok(!ids(ownerTopics).includes("leads"), "the Leads lesson is not offered: its page was removed");
+ok(!ids(ownerTopics).includes("leads") && !ids(ownerTopics).includes("broadcast"), "the Leads and Message-all lessons are not offered: their pages were removed");
 ok(TUTORIALS.every((t) => ownerTopics.some((o) => o.tutorialId === t.id)), "and every guided lesson, on a film's card or on its own");
 ok(["add-patient", "record-payment", "give-discount", "fix-payment", "daily-sheet", "metlife", "booking-popup"].every((id) => ids(deskTopics).includes(id)), "reception is offered the desk's own how-tos");
 eq(ids(deskTopics).filter((id) => ["staff-pay", "user-permissions", "owner-dashboard", "quick-setup", "branches", "price-import", "auto-reply", "broadcast", "stock", "teeth-chart"].includes(id)), [], "and none for a screen reception cannot open");

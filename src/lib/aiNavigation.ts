@@ -27,7 +27,6 @@ export const NAVIGABLE_EXACT: readonly string[] = [
   "/chats/bot",
   "/chats/misses",
   "/chats/settings",
-  "/chats/broadcast",
   "/chats/reports",
   "/finance",
   "/finance/recovery",

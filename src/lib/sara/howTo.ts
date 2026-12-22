@@ -125,7 +125,7 @@ const WRITTEN_TOPICS: HowToTopic[] = [];
  * Website lessons about a screen the app no longer has. They stay in the generated list (it mirrors
  * the website), but nobody is offered them: a card that says "open the Leads page" would lead nowhere.
  */
-export const RETIRED_ARTICLES: ReadonlySet<string> = new Set(["leads"]);
+export const RETIRED_ARTICLES: ReadonlySet<string> = new Set(["leads", "broadcast"]);
 
 const ARTICLE_TOPICS: HowToTopic[] = HOWTO_ARTICLES.filter((a) => !RETIRED_ARTICLES.has(a.key)).map((a) => {
   const gate: Gate = ARTICLE_GATES[a.key] ?? { adminOnly: true };

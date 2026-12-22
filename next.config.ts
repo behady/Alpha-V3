@@ -50,6 +50,8 @@ const nextConfig: NextConfig = {
       { source: "/marketing", destination: "/", permanent: false },
       { source: "/leads", destination: "/chats", permanent: false },
       { source: "/chats/leads", destination: "/chats", permanent: false },
+      // Message all patients, removed the same day.
+      { source: "/chats/broadcast", destination: "/chats", permanent: false },
       // The team page left the time clock. The query (?staff=) is carried across by Next.
       { source: "/attendance/team", destination: "/team", permanent: false },
       // The WhatsApp page's AI tab joined the Bot tab as one "Auto-reply" tab; old links open on its AI step.

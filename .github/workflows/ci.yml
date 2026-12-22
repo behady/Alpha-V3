@@ -106,8 +106,6 @@ jobs:
         run: npm run --silent test:printed-receipts
       - name: AI token meter (voice notes and photos log their cost)
         run: npm run --silent test:tokens
-      - name: Patient broadcasts
-        run: npm run --silent test:broadcast
       - name: Attendance geofence
         run: npm run --silent test:attendance
       - name: Team clock-in sheet (day's pay adds up to the payroll engine) and its Excel file
