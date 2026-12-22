@@ -64,6 +64,7 @@ const SENTENCES: Array<[string, string]> = [
   // --- menus, lists and prompts ---------------------------------------------------------------
   ["📅 اختار اليوم اللي يناسبك:", "📅 Pick the day that suits you:"],
   ["📅 اختار اليوم اللي يناسبك مع", "📅 Pick the day that suits you with"],
+  ["📍 تحب تحجز في أنهي فرع؟", "📍 Which branch would you like?"],
   ["👨‍⚕️ تحب تحجز مع مين؟", "👨‍⚕️ Who would you like to see?"],
   ["⏰ المواعيد المتاحة يوم", "⏰ Available times on"],
   ["*0* — رجوع للقائمة", "*0* — back to the menu"],
@@ -109,6 +110,7 @@ const LABELS: Array<[string, string]> = [
   ["الحجز مع الاستقبال", "Book via reception"],
   ["مواعيد العمل 🕐", "Opening hours 🕐"],
   ["الاستقبال 💬", "Reception 💬"],
+  ["اختيار الفرع", "Choose a branch"],
   ["اختيار الدكتور", "Choose a dentist"],
   ["اختيار اليوم", "Choose a day"],
   ["اختيار الميعاد", "Choose a time"],

@@ -362,6 +362,8 @@ export async function createPatientBooking(args: {
    * to just fill. The slot recomputation above makes either safe against double-booking.
    */
   autoConfirm?: boolean;
+  /** The branch the patient chose, for a clinic with several. A single branch needs no choice. */
+  branchId?: string | null;
   /** Dentist display name, or empty for "any chair". */
   doctorName?: string;
   /**
@@ -393,11 +395,10 @@ export async function createPatientBooking(args: {
 
   // Recomputed at the moment of writing, against the chosen dentist's own calendar. The list the
   // patient chose from is already stale.
-  const branchId = profile.branches.length === 1 ? profile.branches[0].id : null;
-  const free = await computeAvailableSlots({ clinicId, dateKey, doctorName: doctorName || null, branchId, profile });
+  const branch = profile.branches.length === 1 ? profile.branches[0] : profile.branches.find((b) => b.id === args.branchId) ?? null;
+  const free = await computeAvailableSlots({ clinicId, dateKey, doctorName: doctorName || null, branchId: branch?.id ?? null, profile });
   if (!free.includes(time)) return { ok: false, reason: "slot_taken" };
 
-  const branch = branchId ? profile.branches[0] : null;
   const added = await appointmentsRef.add({
     patientId,
     patientName,
@@ -441,6 +442,8 @@ export async function movePatientBooking(args: {
   time: string;
   doctorName?: string;
   autoConfirm?: boolean;
+  /** The branch the new time is at, for a clinic with several. Absent, the appointment stays where it was. */
+  branchId?: string | null;
 }): Promise<PatientBookingResult | { ok: false; reason: "not_found" }> {
   const { clinicId, profile, appointmentId, dateKey, time, autoConfirm } = args;
   const doctorName = String(args.doctorName || "").trim();
@@ -450,17 +453,20 @@ export async function movePatientBooking(args: {
   const current = snap.data() || {};
   if (dateKey < clinicNow().dateKey) return { ok: false, reason: "slot_taken" };
 
-  const branchId = profile.branches.length === 1 ? profile.branches[0].id : null;
+  const wantedBranch = String(args.branchId || current.branchId || "");
+  const branch = profile.branches.length === 1 ? profile.branches[0] : profile.branches.find((b) => b.id === wantedBranch) ?? null;
+  // Written only when the move is to another branch of a clinic that has several.
+  const changesBranch = profile.branches.length > 1 && branch !== null && branch.id !== String(current.branchId || "");
   const free = await computeAvailableSlots({
     clinicId,
     dateKey,
     doctorName: doctorName || null,
-    branchId,
+    branchId: branch?.id ?? null,
     profile,
     ignoreAppointmentId: appointmentId,
   });
   // Belt and braces: the same slot is trivially free once its own appointment is excluded.
-  const sameSlot = String(current.date) === dateKey && String(current.time) === time;
+  const sameSlot = !changesBranch && String(current.date) === dateKey && String(current.time) === time;
   if (!free.includes(time) && !sameSlot) return { ok: false, reason: "slot_taken" };
 
   await ref.set(
@@ -469,6 +475,8 @@ export async function movePatientBooking(args: {
       time,
       doctor: doctorName || String(current.doctor || "Any"),
       doctorId: doctorName ? profile.doctorIdsByName[doctorName.toLowerCase()] || null : current.doctorId ?? null,
+      // The old branch's room does not exist at the new one.
+      ...(changesBranch && branch ? { branchId: branch.id, branchName: branch.name, ...(current.roomId ? { roomId: null } : {}) } : {}),
       status: autoConfirm ? "Confirmed" : "Scheduled",
       previousDate: String(current.date || ""),
       previousTime: String(current.time || ""),
@@ -486,6 +494,7 @@ export async function movePatientBooking(args: {
     changes: [
       { field: "date", from: String(current.date || "") || null, to: dateKey },
       { field: "time", from: String(current.time || "") || null, to: time },
+      ...(changesBranch && branch ? [{ field: "branchName", from: String(current.branchName || "") || null, to: branch.name }] : []),
     ],
   });
   return { ok: true, dateKey, time };

@@ -26,6 +26,8 @@ export type BotState =
   | "reprompted"
   /** Asked an unrecognised sender for their name, to create their patient record. */
   | "booking_name"
+  /** The branches were sent; waiting for the pick (only clinics with two or more). */
+  | "booking_branch"
   /** A dentist list was sent; waiting for the pick (only clinics with several dentists). */
   | "booking_doctor"
   /** A list of days was sent; waiting for the patient to pick one. */
@@ -46,6 +48,9 @@ export type BotAction =
   /** On the way: the reply is already written; the caller pushes the desk. */
   | { type: "arriving" }
   | { type: "list_doctors" }
+  /** The branch the patient chose: a tap carries its id, a typed number its place on the list. */
+  | { type: "pick_branch"; branchId: string }
+  | { type: "pick_branch"; index: number }
   /** Typed pick from the stored dentist list; index 1-based, last row is "any". */
   | { type: "list_days_doctor_index"; index: number }
   /** `doctorName` empty means "any chair". Travels inside tap ids so stale taps stay exact. */
@@ -118,6 +123,7 @@ export function parseTapId(
   text: string
 ):
   | { kind: "menu"; choice: "1" | "2" | "3" }
+  | { kind: "branch"; branchId: string }
   | { kind: "doctor"; doctorName: string }
   | { kind: "day"; dateKey: string; doctorName: string }
   | { kind: "time"; dateKey: string; time: string; doctorName: string }
@@ -128,6 +134,7 @@ export function parseTapId(
   if (t === "m1" || t === "m2" || t === "m3") return { kind: "menu", choice: t[1] as "1" | "2" | "3" };
   if (t === "back_menu") return { kind: "back_menu" };
   if (t === "back_days") return { kind: "back_days" };
+  if (t.startsWith("br|")) return { kind: "branch", branchId: t.slice(3).trim() };
   if (t.startsWith("dr|")) return { kind: "doctor", doctorName: t.slice(3).trim() };
   const day = /^d(\d{4}-\d{2}-\d{2})(?:\|(.*))?$/.exec(t);
   if (day) return { kind: "day", dateKey: day[1], doctorName: (day[2] || "").trim() };
@@ -174,6 +181,8 @@ export interface BotContext {
   gender?: Gender;
   /** A day the patient named in THIS message ("بكره", "الخميس"), as a date key. */
   dayWord?: string;
+  /** The branch the patient named in THIS message, when they were asked (lib/bot/branchChoice). */
+  branchNamed?: string;
   /** A service the patient named in this message, matched against the clinic's own list. */
   serviceMatch?: string;
   /** This message asks to book for somebody else. */
@@ -703,6 +712,8 @@ export function decideBotReply(args: {
         return { reply: greeting(ctx), next: "awaiting_choice", handoff: false, reason: "back_to_menu" };
       case "back_days":
         return { reply: "", action: { type: "list_days" }, next: "booking_day", handoff: false, reason: "booking_back" };
+      case "branch":
+        return { reply: "", action: { type: "pick_branch", branchId: tap.branchId }, next: "booking_day", handoff: false, reason: "booking_branch_picked" };
       case "doctor":
         return { reply: "", action: { type: "list_days", doctorName: tap.doctorName }, next: "booking_day", handoff: false, reason: "booking_days" };
       case "day":
@@ -778,7 +789,8 @@ export function decideBotReply(args: {
   ]);
   // "بكرة ينفع؟" at the day list is a day pick with a question mark on it, not a change of subject.
   const namesADay = state === "booking_day" && !!ctx.dayWord;
-  const asksSomething = !namesADay && (looksLikeQuestion(text) || (intent !== null && INFO_INTENTS.has(intent)));
+  const namesABranch = state === "booking_branch" && !!ctx.branchNamed;
+  const asksSomething = !namesADay && !namesABranch && (looksLikeQuestion(text) || (intent !== null && INFO_INTENTS.has(intent)));
 
   if (state === "booking_name" && !asksSomething) {
     /*
@@ -808,7 +820,7 @@ export function decideBotReply(args: {
   // Mid-booking means "answering a numbered list" — unless the message is a question, in which
   // case the list is set aside and the question wins (see above).
   const inBooking =
-    (state === "booking_doctor" || state === "booking_day" || state === "booking_time") && !asksSomething;
+    (state === "booking_branch" || state === "booking_doctor" || state === "booking_day" || state === "booking_time") && !asksSomething;
 
   // Mid-booking the digits own the conversation, but abandoning it is still allowed: relisting the
   // same days at someone who just said "cancel" is the loop that has no exit.
@@ -883,6 +895,9 @@ export function decideBotReply(args: {
     if (namesADay && ctx.dayWord) {
       return { reply: "", action: { type: "list_times_date", dateKey: ctx.dayWord }, next: "booking_time", handoff: false, reason: "booking_times" };
     }
+    if (namesABranch && ctx.branchNamed) {
+      return { reply: "", action: { type: "pick_branch", branchId: ctx.branchNamed }, next: "booking_day", handoff: false, reason: "booking_branch_picked" };
+    }
     const n = numberChoice(text) ?? listLineChoice(text, state === "booking_time" ? ctx.optionTimes : undefined);
     if (n === 0) {
       if (state === "booking_time") {
@@ -891,6 +906,9 @@ export function decideBotReply(args: {
       return { reply: greeting(ctx), next: "awaiting_choice", handoff: false, reason: "back_to_menu" };
     }
     if (n !== null && n >= 1 && n <= (ctx.optionCount ?? 0)) {
+      if (state === "booking_branch") {
+        return { reply: "", action: { type: "pick_branch", index: n }, next: "booking_day", handoff: false, reason: "booking_branch_picked" };
+      }
       if (state === "booking_doctor") {
         return { reply: "", action: { type: "list_days_doctor_index", index: n }, next: "booking_day", handoff: false, reason: "booking_days" };
       }

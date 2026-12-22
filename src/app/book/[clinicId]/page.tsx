@@ -50,7 +50,7 @@ type ClinicProfile = {
   defaultDurationMinutes: number;
   reasons: string[];
   doctors: string[];
-  branches: { id: string; name: string; address: string }[];
+  branches: { id: string; name: string; address: string; offDays?: string[] }[];
   offDays: string[];
   scheduleConfigured: boolean;
 };
@@ -589,7 +589,7 @@ export default function OnlineBookingPage() {
                           </span>
                           {b.address && (
                             <span
-                              className={`block text-xs mt-1 font-medium ${selectedBranchId === b.id ? "text-white/80" : "text-ink-faint"}`}
+                              className={`block text-xs mt-1 font-medium ${selectedBranchId === b.id ? "text-ink-on-accent" : "text-ink-faint"}`}
                             >
                               {b.address}
                             </span>
@@ -627,7 +627,7 @@ export default function OnlineBookingPage() {
                     <MonthCalendar
                       value={selectedDate}
                       onChange={setSelectedDate}
-                      offDays={clinic.offDays || []}
+                      offDays={selectedBranch?.offDays ?? clinic.offDays ?? []}
                       minKey={todayKey}
                       maxKey={maxKey}
                       disabled={!branchChosen}

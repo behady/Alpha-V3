@@ -12,7 +12,7 @@ import {
 import type { ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { normalizeDateKey } from "@/lib/appointmentTime";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
-import { clinicDayBoundsMinutes, openRangesOn, weekDayOf } from "@/lib/clinicSchedule";
+import { clinicDayBoundsMinutes, openRangesOn, scheduleForBranch, weekDayOf } from "@/lib/clinicSchedule";
 import { arabicHoursTextByBranch } from "@/lib/hoursText";
 import { honourAskedHour, pickOfferedTimes, readTimePreference, type TimePreference } from "./slotPreference";
 import { dayOfferText, deniedDay } from "./dayDenial";
@@ -66,6 +66,7 @@ import { answerWithPro } from "@/lib/botPro/answerWithPro";
 import { isLatinMessage, localizeOutbound } from "./localize";
 import { joinBubbles, priceBeforeQuestions, splitBubbles } from "./bubbles";
 import { dossierWithoutDoctors, loadPatientDossier, type PatientDossier } from "./patientDossier";
+import { branchFromText, branchesSaid } from "./branchChoice";
 import { appointmentLine, branchesTextOf, stripDoctorNames } from "./ownerRules";
 import { isBareAgreement, resolveSpokenPick, spokenSlots } from "./spokenPick";
 import { fixRelativeDayWords } from "./relativeDay";
@@ -83,7 +84,7 @@ import { adSubjectText, adSystemLine, readStoredAd, type AdReferral } from "./ad
 import { checkupFees, checkupIsInAdOffer, isPlainCheckup, namesCheckup, plainCheckupPrices, stripCheckupFee } from "./offerCheckup";
 import { attributionFromClicks, clickFromReferral, mergeClicks, type AdClick } from "@/lib/metaConversions";
 import { ASK_PHONE_REPLY, clinicalReplyText, hiddenNumberReply,
-  urgentCallLine, decideBotReply, type BotContext, type BotState } from "./engine";
+  urgentCallLine, decideBotReply, numberChoice, parseTapId, type BotContext, type BotState } from "./engine";
 import { needsHuman } from "./clinicalTriage";
 import { asksPrice, isDecline, mentionsRelative, quickIntent } from "./quickAnswers";
 import { markConversationDeclined } from "./conversation";
@@ -310,10 +311,11 @@ function claimsBooked(text: string): boolean {
  * Without this, a patient who asked to move Tuesday's appointment, changed their mind, and then
  * booked a cleaning got the cleaning written on top of Tuesday.
  */
-const FRESH_BOOKING_REASONS = new Set(["booking_doctors", "booking_days", "ask_name", "ai_ask_name", "ai_ask_name_slot", "registered", "back_to_menu", "greeted"]);
+const FRESH_BOOKING_REASONS = new Set(["booking_branch", "booking_doctors", "booking_days", "ask_name", "ai_ask_name", "ai_ask_name_slot", "registered", "back_to_menu", "greeted"]);
 
 /** Everything a turn can leave on the conversation for the next one to read. */
 type PendingOptions = {
+  branches?: string[];
   days?: string[];
   times?: string[];
   slots?: string[];
@@ -328,9 +330,16 @@ type PendingOptions = {
   medicine?: string;
 };
 
+/** "فرع المعادي" as the prompt says it after its own word "فرع"; a name that is only a number keeps it. */
+function shortBranchName(name: string): string {
+  const short = name.trim().replace(/^فرع\s+/, "");
+  return /^\d+$/.test(short) ? name.trim() : short;
+}
+
 /** The options already on the patient's screen, for a turn that is not replacing them. */
 function pendingFrom(c: BotConversation) {
   return {
+    branches: c.pendingBranches,
     days: c.pendingDays,
     times: c.pendingTimes,
     slots: c.pendingSlots,
@@ -387,7 +396,7 @@ function optionList(
 async function findNextAppointment(
   clinicId: string,
   patientId: string
-): Promise<{ id: string; date: string; time: string; doctor: string; status: string } | null> {
+): Promise<{ id: string; date: string; time: string; doctor: string; status: string; branchId: string } | null> {
   const today = clinicNow().dateKey;
   const snap = await adminClinicCollection(clinicId, "appointments")
     .where("patientId", "==", patientId)
@@ -402,6 +411,7 @@ async function findNextAppointment(
         time: String(a.time || ""),
         doctor: String(a.doctor || ""),
         status: String(a.status || ""),
+        branchId: String(a.branchId || ""),
       };
     })
     .filter((a) => a.date >= today && !/cancel|no.?show/i.test(a.status))
@@ -992,6 +1002,45 @@ export async function respondToPatientMessage(args: {
   };
   if (settings.aiFirst && patient && quickIntent(text) === "ack") ctx.hasSoonAppointment = await soonAppointment();
   ctx.clinicalMode = settings.clinicalDentist ? "dentist" : "handoff";
+  /*
+   * Which branch, before any time is offered (lib/bot/branchChoice; owner 22/12/2026). A clinic
+   * with two or more branches: the choice is read from the patient's own words, kept on the
+   * conversation for the sitting, and every list, slot and booking below uses it. With no branches
+   * or one there is nothing to choose, and nothing here runs.
+   */
+  const branches = profile?.branches ?? [];
+  const hasBranchChoice = branches.length >= 2;
+  const knownBranch = (id?: string | null): string | null => (id && branches.some((b) => b.id === id) ? id : null);
+  let branchId: string | null = branches.length === 1 ? branches[0].id : knownBranch(conversation.pendingBranch);
+  let branchNamedNow = false;
+  const chooseBranch = (id: string) => {
+    if (id !== branchId) {
+      // Days and times offered for another branch are not this one's.
+      conversation.pendingDays = undefined;
+      conversation.pendingTimes = undefined;
+      conversation.pendingSlots = undefined;
+      conversation.pendingDate = undefined;
+    }
+    branchId = id;
+    conversation.pendingBranch = id;
+  };
+  // At the name step the words are a name, and a tapped button carries its own meaning.
+  if (hasBranchChoice && conversation.state !== "booking_name" && text.trim() && !parseTapId(text)) {
+    const asked = conversation.pendingBranches;
+    // "فين فرع المعادي؟" asks where it is; it chooses nothing.
+    const asksWhere = !asked?.length && ["location", "parking"].includes(quickIntent(text) ?? "");
+    // The model asked in words and the answer is a bare "2": counted in the order it named them.
+    const n = settings.aiFirst && conversation.state !== "booking_branch" ? numberChoice(text) : null;
+    const named = asksWhere ? null : knownBranch(n ? asked?.[n - 1] : null) ?? branchFromText(text, branches, asked);
+    if (named) {
+      chooseBranch(named);
+      branchNamedNow = true;
+      ctx.branchNamed = named;
+      // Answered in words, in sales mode: the model carries on from here, not the list.
+      if (settings.aiFirst && ctx.aiAvailable && conversation.state === "booking_branch") conversation.state = "awaiting_choice";
+    }
+  }
+  if (conversation.state === "booking_branch") ctx.optionCount = conversation.pendingBranches?.length ?? 0;
   if (conversation.state === "booking_doctor") ctx.optionCount = conversation.pendingDoctors?.length ?? 0;
   if (conversation.state === "booking_day") ctx.optionCount = conversation.pendingDays?.length ?? 0;
   if (conversation.state === "booking_time") {
@@ -1161,7 +1210,12 @@ export async function respondToPatientMessage(args: {
 
   if (decision.action && profile) {
     const act = decision.action;
-    const branchId = profile.branches.length === 1 ? profile.branches[0].id : null;
+    const mustAskBranch = () => hasBranchChoice && !branchId;
+    const chosenBranch = () => (hasBranchChoice ? branches.find((b) => b.id === branchId) ?? null : null);
+    /** The chosen branch's hours; the clinic's own everywhere else. */
+    const branchSchedule = () => scheduleForBranch(profile!.schedule, branchId);
+    /** The branch over a list of days or times, so nobody picks a time at the wrong door. */
+    const underBranch = (body: string) => (chosenBranch() ? `📍 ${chosenBranch()!.name}\n\n${body}` : body);
 
     const ANY_DOCTOR = "أي دكتور 👌";
     // Named at the start of the booking, carried through every step, written on the appointment.
@@ -1169,7 +1223,37 @@ export async function respondToPatientMessage(args: {
     const treatment = conversation.pendingTreatment || ctx.serviceMatch || conversation.lastInterest || "";
     const v = voiceFor(ctx.gender ?? "unknown");
 
+    /*
+     * "أنهي فرع؟" Every list of dentists, days or times, and the booking itself, comes here first
+     * while a clinic with several branches does not know which one the patient wants. What they
+     * had already said (a dentist, a day) waits on the conversation and is used after the pick.
+     */
+    const listBranches = (doctorName?: string, dayKey?: string) => {
+      const nameOf = (id: string) => branches.find((b) => b.id === id)?.name || "";
+      const ids = branches.map((b) => b.id);
+      const question = "📍 تحب تحجز في أنهي فرع؟";
+      replyText = [
+        question,
+        "",
+        ...branches.map((b, i) => `*${i + 1}* — ${b.name}${b.address?.trim() ? ` (${b.address.trim()})` : ""}`),
+        "",
+        "*0* — رجوع للقائمة",
+      ].join("\n");
+      structure = {
+        body: question,
+        list: optionList("اختيار الفرع", ids, nameOf, (id) => `br|${id}`, { id: "back_menu", title: "رجوع للقائمة" }),
+      };
+      nextState = "booking_branch";
+      // A fresh booking stays fresh: only a step of the move itself may carry the move along.
+      reason = rescheduleId && !FRESH_BOOKING_REASONS.has(reason) ? "booking_branch_move" : "booking_branch";
+      pending = { branches: ids, doctor: doctorName || conversation.pendingDoctor, treatment, dayWord: dayKey ?? ctx.dayWord ?? conversation.pendingDayWord };
+    };
+
     const listDoctors = () => {
+      if (mustAskBranch()) {
+        listBranches();
+        return;
+      }
       // Names hidden by the owner: no dentist question at all — days for any chair, exactly the
       // "أي دكتور 👌" pick (the appointment is written with doctor ""). Every caller lands here.
       if (settings.hideDoctorNames) {
@@ -1196,7 +1280,11 @@ export async function respondToPatientMessage(args: {
     };
 
     const listDays = (doctorName = "") => {
-      const days = upcomingOpenDays(profile!.schedule);
+      if (mustAskBranch()) {
+        listBranches(doctorName);
+        return;
+      }
+      const days = upcomingOpenDays(branchSchedule());
       if (!days.length) {
         replyText = "تمام 👍 الاستقبال هيتواصل معاك في أقرب وقت لتحديد الميعاد.";
         nextState = "handed_off";
@@ -1205,9 +1293,9 @@ export async function respondToPatientMessage(args: {
         return;
       }
       const heading = doctorName && !settings.hideDoctorNames ? `📅 اختار اليوم اللي يناسبك مع ${doctorName}:` : "📅 اختار اليوم اللي يناسبك:";
-      replyText = renderDayList(days);
+      replyText = underBranch(renderDayList(days));
       structure = {
-        body: heading,
+        body: underBranch(heading),
         // The chosen dentist rides inside every day id, so even a stale tap keeps its doctor.
         list: optionList("اختيار اليوم", days, arabicDayLabel, (d) => `d${d}|${doctorName}`, { id: "back_menu", title: "رجوع للقائمة" }),
       };
@@ -1216,11 +1304,15 @@ export async function respondToPatientMessage(args: {
     };
 
     const listTimes = async (dateKey: string, doctorName = "") => {
+      if (mustAskBranch()) {
+        listBranches(doctorName, dateKey);
+        return;
+      }
       // Mid-move, the patient's own appointment must not read as a booked slot: it made a
       // half-hour shift look impossible and a quiet day look full.
       const slots = await computeAvailableSlots({ clinicId, dateKey, doctorName: doctorName || null, branchId, profile: profile!, ignoreAppointmentId: rescheduleId || null });
       if (!slots.length) {
-        const days = conversation.pendingDays?.length ? conversation.pendingDays : upcomingOpenDays(profile!.schedule);
+        const days = conversation.pendingDays?.length ? conversation.pendingDays : upcomingOpenDays(branchSchedule());
         replyText = `اليوم ده كل مواعيده اتحجزت 🙏\n\n${renderDayList(days)}`;
         structure = {
           body: "اليوم ده كل مواعيده اتحجزت 🙏 اختار يوم تاني:",
@@ -1232,9 +1324,9 @@ export async function respondToPatientMessage(args: {
         return;
       }
       const times = slots.slice(0, 8);
-      replyText = renderTimeList(dateKey, times);
+      replyText = underBranch(renderTimeList(dateKey, times));
       structure = {
-        body: `⏰ المواعيد المتاحة يوم ${arabicDayLabel(dateKey)}:`,
+        body: underBranch(`⏰ المواعيد المتاحة يوم ${arabicDayLabel(dateKey)}:`),
         list: optionList("اختيار الميعاد", times, arabicTimeLabel, (t) => `t${dateKey}|${t}|${doctorName}`, { id: "back_days", title: "رجوع لاختيار اليوم" }),
       };
       nextState = "booking_time";
@@ -1243,6 +1335,12 @@ export async function respondToPatientMessage(args: {
       pending = { days: conversation.pendingDays, times, date: dateKey, doctor: doctorName, treatment };
     };
 
+    /** The branch is known now: on to the dentist, the day they named, or the days. */
+    const listAfterBranch = async (doctorName?: string, dayKey?: string) => {
+      if (doctorName === undefined && !rescheduleId && !settings.hideDoctorNames && profile!.doctors.length >= 2) listDoctors();
+      else if (dayKey && dayKey >= clinicNow().dateKey) await listTimes(dayKey, doctorName ?? "");
+      else listDays(doctorName ?? "");
+    };
 
     /*
      * Write one appointment at the given slot, or move the one being rescheduled there.
@@ -1254,6 +1352,14 @@ export async function respondToPatientMessage(args: {
         listDays();
         return;
       }
+      if (mustAskBranch()) {
+        listBranches(doctorName, dateKey);
+        return;
+      }
+      const branch = chosenBranch();
+      const branchLine = branch ? [`📍 ${branch.name}${branch.address?.trim() ? ` — ${branch.address.trim()}` : ""}`] : [];
+      // The clinic's one address and map are not directions to another branch.
+      const mainDoor = !branch || (Boolean(branch.address?.trim()) && branch.address?.trim() === ctx.addressText?.trim());
       if (args.dryRun) {
         // The rehearsal shows what WOULD be written. It must not touch the real calendar: the
         // playground once left test patients and Confirmed appointments in the live day view.
@@ -1261,6 +1367,7 @@ export async function respondToPatientMessage(args: {
           "✅ (تجربة) الحجز كان هيتسجل كده:",
           `📅 ${arabicDayLabel(dateKey)}`,
           `⏰ ${arabicTimeLabel(time)}`,
+          ...branchLine,
           ...(doctorName && !settings.hideDoctorNames ? [`👨‍⚕️ ${doctorName}`] : []),
           ...(treatment ? [`🦷 ${treatment}`] : []),
         ].join("\n");
@@ -1269,12 +1376,13 @@ export async function respondToPatientMessage(args: {
         return;
       }
       if (rescheduleId) {
-        const moved = await movePatientBooking({ clinicId, profile, appointmentId: rescheduleId, dateKey, time, doctorName, autoConfirm: settings.autoConfirm });
+        const moved = await movePatientBooking({ clinicId, profile, appointmentId: rescheduleId, dateKey, time, doctorName, autoConfirm: settings.autoConfirm, ...(branch ? { branchId: branch.id } : {}) });
         if (moved.ok) {
           replyText = [
             "✅ تم تعديل ميعادك:",
             `📅 ${arabicDayLabel(dateKey)}`,
             `⏰ ${arabicTimeLabel(time)}`,
+            ...branchLine,
             ...(doctorName && !settings.hideDoctorNames ? [`👨‍⚕️ ${doctorName}`] : []),
             "",
             `${v.waitingForYou} 🦷`,
@@ -1284,7 +1392,7 @@ export async function respondToPatientMessage(args: {
           rescheduleId = "";
           void push(
             clinicId,
-            { title: "تعديل ميعاد من واتساب 🔁", body: `${ctx.patientName || phone} — ${dateKey} ${time}${doctorName ? ` — ${doctorName}` : ""}` },
+            { title: "تعديل ميعاد من واتساب 🔁", body: `${ctx.patientName || phone} — ${dateKey} ${time}${doctorName ? ` — ${doctorName}` : ""}${branch ? ` — ${branch.name}` : ""}` },
             { event: "botRescheduled", channel: "alpha_bookings", data: { screen: "day" } }
           );
         } else if (moved.reason === "slot_taken") {
@@ -1311,12 +1419,14 @@ export async function respondToPatientMessage(args: {
           autoConfirm: settings.autoConfirm,
           doctorName,
           treatment,
+          ...(branch ? { branchId: branch.id } : {}),
         });
         if (booked.ok) {
           replyText = [
             settings.autoConfirm ? "✅ تم تأكيد حجزك:" : "✅ تم تسجيل طلب حجزك:",
             `📅 ${arabicDayLabel(dateKey)}`,
             `⏰ ${arabicTimeLabel(time)}`,
+            ...branchLine,
             ...(doctorName && !settings.hideDoctorNames ? [`👨‍⚕️ ${doctorName}`] : []),
             ...(treatment ? [`🦷 ${treatment}`] : []),
             "",
@@ -1325,9 +1435,9 @@ export async function respondToPatientMessage(args: {
               : `العيادة هتراجع الطلب وهتتواصل مع حضرتك للتأكيد. لو حبيت تعدّل، ${v.send} *3*.`,
             // The care note: where to come, how to park, what the first visit is. The message a
             // receptionist adds by hand when there is time, which is never.
-            ...(ctx.addressText?.trim() ? ["", `📍 ${ctx.addressText.trim()}`] : []),
+            ...(mainDoor && ctx.addressText?.trim() ? ["", `📍 ${ctx.addressText.trim()}`] : []),
             // Not the raw field: a clinic that pasted its address above the link would say it twice.
-            ...(mapLinesBesideAddress(ctx.addressText, ctx.facts?.mapsUrl) ? [mapLinesBesideAddress(ctx.addressText, ctx.facts?.mapsUrl)] : []),
+            ...(mainDoor && mapLinesBesideAddress(ctx.addressText, ctx.facts?.mapsUrl) ? [mapLinesBesideAddress(ctx.addressText, ctx.facts?.mapsUrl)] : []),
             ...(ctx.facts?.parking?.trim() ? [`🅿️ ${ctx.facts.parking.trim()}`] : []),
             // Someone who came from an ad for a running offer booked the OFFER. Quoting the
             // ordinary consultation fee under their confirmation ("الكشف 200 ج.م") contradicts
@@ -1340,7 +1450,7 @@ export async function respondToPatientMessage(args: {
           // point of a bot is that nobody was at a screen when this arrived.
           void push(
             clinicId,
-            { title: "حجز جديد من واتساب 🤖", body: `${ctx.patientName || "Patient"} — ${dateKey} ${time}${doctorName ? ` — ${doctorName}` : ""}` },
+            { title: "حجز جديد من واتساب 🤖", body: `${ctx.patientName || "Patient"} — ${dateKey} ${time}${doctorName ? ` — ${doctorName}` : ""}${branch ? ` — ${branch.name}` : ""}` },
             { event: "botBooked", channel: "alpha_bookings", data: { screen: "day" } }
           );
         } else if (booked.reason === "slot_taken") {
@@ -1374,13 +1484,17 @@ export async function respondToPatientMessage(args: {
         return;
       }
       rescheduleId = appt.id;
+      // A move stays at the appointment's own branch unless the patient has just named another.
+      const apptBranch = hasBranchChoice && !branchNamedNow ? knownBranch(appt.branchId) : null;
+      if (apptBranch) chooseBranch(apptBranch);
       const doctorName = appt.doctor && appt.doctor.toLowerCase() !== "any" ? appt.doctor : "";
       listDays(doctorName);
-      if (nextState === "booking_day") {
+      const askedBranch = (nextState as BotState) === "booking_branch";
+      if (nextState === "booking_day" || askedBranch) {
         const intro = ["تمام، هنعدّل ميعادك ده 🔁", "", appointmentLine(appt, settings.hideDoctorNames), ""].join("\n");
         replyText = intro + "\n" + replyText;
         if (structure) structure = { ...structure, body: `${intro}\n${structure.body}` };
-        reason = "reschedule_days";
+        reason = askedBranch ? "reschedule_branch" : "reschedule_days";
       }
     };
 
@@ -1560,7 +1674,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         { event: "patientRequestedChange", channel: "alpha_bookings", data: { screen: "day" } }
       );
     } else if (act.type === "open_now") {
-      const state = openRightNow(profile.schedule);
+      const state = openRightNow(branchSchedule());
       const hours = ctx.hoursText?.trim() ? `\n\n🕐 مواعيدنا:\n${ctx.hoursText.trim()}` : "";
       replyText = state.open
         ? `أيوه احنا فاتحين دلوقتي ✅${hours}`
@@ -1632,7 +1746,6 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         if (settled === "superseded") return skip("superseded_waiting");
       }
       const salesContext = sales ? await loadSalesContext(clinicId, chatId, patient, ctx, settings.hideDoctorNames) : null;
-      let slotOffer = sales && profile?.schedule.isConfigured && (ctx.canOfferBooking || ctx.canRegister) ? await nextSlots(clinicId, profile, branchId, conversation.pendingDoctor ?? "", rescheduleId || null, readTimePreference(act.question, clinicDayBoundsMinutes(profile.schedule)), settings.hideDoctorNames) : [];
       heardIntroBefore = (salesContext?.thread || []).some(
         (line) => line.author === "bot" && Boolean(settings.personaName) && line.text.includes(settings.personaName)
       );
@@ -1651,6 +1764,14 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       }
       // A move in progress: both brains are told which appointment the pick will move.
       const movingAppt = conversation.pendingReschedule && patient ? await findNextAppointment(clinicId, patient.id) : null;
+      if (hasBranchChoice && !branchId) {
+        // The branch may sit in a message sent just before this one and answered together with it.
+        const named = askedTogether.map((line) => branchFromText(line, branches, conversation.pendingBranches)).find(Boolean);
+        const at = named ?? (movingAppt?.id === conversation.pendingReschedule ? knownBranch(movingAppt?.branchId) : null);
+        if (at) chooseBranch(at);
+      }
+      // No branch chosen yet, no times: the model is told to ask which one (branchPrompt below).
+      let slotOffer = sales && !mustAskBranch() && profile?.schedule.isConfigured && (ctx.canOfferBooking || ctx.canRegister) ? await nextSlots(clinicId, profile, branchId, conversation.pendingDoctor ?? "", rescheduleId || null, readTimePreference(act.question, clinicDayBoundsMinutes(branchSchedule())), settings.hideDoctorNames) : [];
       const movingAppointment = movingAppt && movingAppt.id === conversation.pendingReschedule ? `${arabicDayLabel(movingAppt.date)} الساعة ${arabicTimeLabel(movingAppt.time)}` : "";
       const aiArgs: Parameters<typeof answerWithAi>[0] = {
         clinicId,
@@ -1661,6 +1782,10 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         addressText: ctx.addressText,
         branchesText,
         clinicPhone: ctx.clinicPhone,
+        // Absent for a clinic without a choice of branch, so its prompt is what it always was.
+        ...(sales && hasBranchChoice && (ctx.canOfferBooking || ctx.canRegister)
+          ? { branchPrompt: chosenBranch() ? { chosen: shortBranchName(chosenBranch()!.name) } : { ask: branches.map((b) => shortBranchName(b.name)) } }
+          : {}),
         hideDoctorNames: settings.hideDoctorNames,
         phoneHidden: ctx.phoneHidden === true,
         facts: ctx.facts,
@@ -1698,7 +1823,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       const brain: AiBrain = (args.dryRun && args.brainOverride) || settings.aiBrain;
       const brainReply = await pickReply(
         brain === "pro" && sales ? "pro" : "standard",
-        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: conversation.pendingSlots, ...(movingAppointment ? { movingAppointmentId: conversation.pendingReschedule } : {}), branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}), ...(settings.clinicalDentist ? { dentistClinic: true } : {}), ...(settings.rulesLayer ? { coaching: "", rulesLayer: settings.rulesLayer } : {}) }),
+        () => answerWithPro({ ...aiArgs, chatId, phone, conversationPatientId: conversation.patientId, previousSlotKeys: mustAskBranch() ? undefined : conversation.pendingSlots, ...(movingAppointment ? { movingAppointmentId: conversation.pendingReschedule } : {}), branchId, profile, ...(args.dryRun && args.proLayer ? { proLayer: args.proLayer } : {}), ...(settings.clinicalDentist ? { dentistClinic: true } : {}), ...(settings.rulesLayer ? { coaching: "", rulesLayer: settings.rulesLayer } : {}) }),
         () => answerWithAi(aiArgs)
       );
       const ai = brainReply.ai;
@@ -1822,7 +1947,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
        * the patient is told plainly which nearby times there are.
        */
       if (ai.kind === "answer" && ai.bookSlot && profile?.schedule.isConfigured) {
-        const asked = readTimePreference(act.question, clinicDayBoundsMinutes(profile.schedule));
+        const asked = readTimePreference(act.question, clinicDayBoundsMinutes(branchSchedule()));
         if (asked?.kind === "at") {
           const honoured = honourAskedHour(asked.minutes, ai.bookSlot, slotOffer.map((s) => s.key));
           if (honoured) {
@@ -1896,7 +2021,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       if (
         ai.kind === "answer" && ai.text &&
         !ai.bookSlot && !ai.openBooking && !ai.medicineId && !ai.appointmentChange && !ai.reschedule &&
-        sales && profile?.schedule.isConfigured && (ctx.canOfferBooking || ctx.canRegister)
+        sales && !mustAskBranch() && profile?.schedule.isConfigured && (ctx.canOfferBooking || ctx.canRegister)
       ) {
         const todayKey = clinicNow().dateKey;
         const day = deniedDay(ai.text, todayKey);
@@ -2036,6 +2161,11 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           reason = "reschedule_no_appointment";
         } else {
           rescheduleId = appt.id;
+          const apptBranch = hasBranchChoice && !branchNamedNow ? knownBranch(appt.branchId) : null;
+          if (apptBranch && apptBranch !== branchId) {
+            chooseBranch(apptBranch);
+            spokenSlotKeys = [];
+          }
           replyText = intro || "تمام 👍 يناسب حضرتك يوم إيه ووقت إيه؟";
           structure = undefined;
           nextState = "awaiting_choice";
@@ -2181,6 +2311,7 @@ ${askWho}` : askWho;
         if (conversation.state.startsWith("booking_")) {
           nextState = conversation.state;
           pending = {
+            branches: conversation.pendingBranches,
             days: conversation.pendingDays,
             times: conversation.pendingTimes,
             date: conversation.pendingDate,
@@ -2191,6 +2322,24 @@ ${askWho}` : askWho;
             dayWord: conversation.pendingDayWord,
             reschedule: conversation.pendingReschedule,
           };
+        }
+        /*
+         * The model asked which branch: what it named, in its order, is what "2" or "التاني"
+         * answers next turn. And when the patient's answer was one only the model could read
+         * ("اللي جنب المترو"), the one branch it names back is the choice.
+         */
+        if (mustAskBranch() && sales && conversation.state !== "booking_name") {
+          const said = branchesSaid(ai.text, branches);
+          if (said.length === 1 && conversation.pendingBranches?.length) {
+            chooseBranch(said[0]);
+            if ((nextState as BotState) === "booking_branch") {
+              nextState = "awaiting_choice";
+              pending = undefined;
+            }
+          } else {
+            const list = said.length >= 2 ? said : conversation.pendingBranches;
+            if (list?.length) pending = { ...(pending ?? {}), branches: list };
+          }
         }
       } else if (ai.kind === "handoff") {
         // The model recognised a person's job — a complaint, a named dentist, something medical,
@@ -2287,6 +2436,18 @@ ${askWho}` : askWho;
           reason = "gave_up";
         }
       }
+    } else if (act.type === "pick_branch") {
+      const picked = knownBranch("index" in act ? conversation.pendingBranches?.[act.index - 1] : act.branchId);
+      const { pendingDoctor, pendingDayWord } = conversation;
+      if (picked) chooseBranch(picked);
+      if (!patient && ctx.canRegister) {
+        replyText = `عشان نسجل الحجز، ياريت حضرتك ${v.send === "ابعتي" ? "تبعتيلنا" : "تبعتلنا"} الاسم الكامل 🙏`;
+        nextState = "booking_name";
+        reason = "ask_name";
+      } else {
+        // A branch that is gone, or a list that is: the lists ask again by themselves.
+        await listAfterBranch(pendingDoctor, pendingDayWord);
+      }
     } else if (act.type === "list_doctors") {
       listDoctors();
     } else if (act.type === "list_days_doctor_index") {
@@ -2354,7 +2515,13 @@ ${askWho}` : askWho;
         listDays(doctorName);
       }
     } else if (act.type === "relist") {
-      if (conversation.state === "booking_time" && conversation.pendingDate && conversation.pendingTimes?.length) {
+      if (conversation.state === "booking_branch") {
+        if (mustAskBranch()) {
+          listBranches();
+          replyText = RELIST_PREFIX + replyText;
+          reason = "booking_relist";
+        } else await listAfterBranch(conversation.pendingDoctor, conversation.pendingDayWord);
+      } else if (conversation.state === "booking_time" && conversation.pendingDate && conversation.pendingTimes?.length) {
         replyText = RELIST_PREFIX + renderTimeList(conversation.pendingDate, conversation.pendingTimes);
         structure = {
           body: RELIST_PREFIX.trim(),
@@ -3040,7 +3207,7 @@ export async function nextSlots(
 ): Promise<Array<{ key: string; label: string }>> {
   const out: Array<{ key: string; label: string }> = [];
   try {
-    const days = upcomingOpenDays(profile.schedule).slice(0, 4);
+    const days = upcomingOpenDays(scheduleForBranch(profile.schedule, branchId)).slice(0, 4);
     const perDay = askedFor?.kind === "at" ? 2 : 3;
 
     /*

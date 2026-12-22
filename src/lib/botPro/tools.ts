@@ -15,6 +15,7 @@
 import { SchemaType, type FunctionDeclaration } from "@google/generative-ai";
 import { minutesToTimeKey, parseApptTimeToMinutes } from "@/lib/appointmentTime";
 import { arabicDayLabel } from "@/lib/arabicDateTime";
+import { BRANCH_FIRST_NOTE } from "@/lib/bot/branchChoice";
 import type { ProPerson } from "./person";
 
 /**
@@ -108,6 +109,8 @@ export interface ToolEnv {
   prices: Array<{ name: string; price: number }>;
   /** Every slot offered so far this turn: id -> `date|time|doctor` key and label. */
   shown: Map<string, { key: string; label: string }>;
+  /** The clinic has several branches and the patient has not chosen one: no times until they do. */
+  branchFirst?: boolean;
 }
 
 const MAX_DAYS_AHEAD = 14;
@@ -158,6 +161,7 @@ function pastWindowNote(todayKey: string): string {
 }
 
 async function findSlots(args: Record<string, unknown>, env: ToolEnv): Promise<Record<string, unknown>> {
+  if (env.branchFirst) return { slots: [], note: BRANCH_FIRST_NOTE };
   const today = parseDateKey(env.todayKey);
   const fromRaw = parseDateKey(args.from);
   const hasTo = args.to !== undefined && args.to !== null && args.to !== "";
