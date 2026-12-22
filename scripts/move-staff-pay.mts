@@ -4,6 +4,8 @@
  *   npx tsx scripts/move-staff-pay.mts                  count what would move, write nothing
  *   npx tsx scripts/move-staff-pay.mts --copy           write the pay records (Team rows untouched)
  *   npx tsx scripts/move-staff-pay.mts --strip          take the pay fields off the Team rows
+ *   npx tsx scripts/move-staff-pay.mts --strip --keep=commissionPercentage
+ *                                                       the same, leaving the named fields where they are
  *   npx tsx scripts/move-staff-pay.mts --restore=FILE   put back what a --strip removed
  *
  * --copy is safe to run at any time and as often as needed: the app reads the pay record first and
@@ -11,6 +13,8 @@
  * --strip is the step that closes the hole, and the one that old phone apps notice: an app that
  * still reads the Team row shows a dentist's share as 0 from then on. It first saves everything it
  * removes to a file outside the repository, and skips any row whose pay record is not complete.
+ * The phone apps read nothing but commissionPercentage off the Team row, so --keep of that one
+ * field hides salaries and every other rate at once and leaves the phones as they are.
  *
  * Prints counts, never names or figures.
  */
@@ -29,6 +33,9 @@ const { readOrthoPay } = await import("../src/lib/ortho/share");
 const copy = process.argv.includes("--copy");
 const strip = process.argv.includes("--strip");
 const restoreArg = process.argv.find((a) => a.startsWith("--restore="));
+const keep = (process.argv.find((a) => a.startsWith("--keep="))?.slice("--keep=".length) ?? "").split(",").filter(Boolean);
+const unknown = keep.filter((k) => !(PAY_FIELDS as readonly string[]).includes(k));
+if (unknown.length) throw new Error(`--keep names a field that is not pay: ${unknown.join(", ")}`);
 const backupDir = process.env.ALPHA_BACKUP_DIR || "C:/Users/PC/alpha-backups";
 const db = adminDb();
 
@@ -80,9 +87,11 @@ for (const clinic of clinics.docs) {
       if (strip) {
         // Only when the pay record really holds everything this row is about to lose.
         const now = (await db.doc(`clinics/${clinic.id}/${STAFF_PAY_COLLECTION}/${row.id}`).get()).data() ?? {};
-        const complete = Object.entries(onRow).every(([k, v]) => now[k] !== undefined && (existing[k] !== undefined || isDeepStrictEqual(now[k], v)));
+        const going = Object.fromEntries(Object.entries(onRow).filter(([k]) => !keep.includes(k)));
+        if (Object.keys(going).length === 0) continue;
+        const complete = Object.entries(going).every(([k, v]) => now[k] !== undefined && (existing[k] !== undefined || isDeepStrictEqual(now[k], v)));
         if (!complete) { skipped++; continue; }
-        removed.push({ clinicId: clinic.id, staffId: row.id, pay: onRow });
+        removed.push({ clinicId: clinic.id, staffId: row.id, pay: going });
       }
     } catch (e) {
       failed++;
@@ -96,9 +105,9 @@ if (strip && removed.length) {
   const file = `${backupDir}/staff-pay-removed-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
   writeFileSync(file, JSON.stringify(removed));
   console.log("saved what is being removed to", file);
-  const gone = Object.fromEntries(PAY_FIELDS.map((k) => [k, FieldValue.delete()]));
   for (const r of removed) {
     try {
+      const gone = Object.fromEntries(Object.keys(r.pay).map((k) => [k, FieldValue.delete()]));
       await db.doc(`clinics/${r.clinicId}/staff/${r.staffId}`).update(gone);
       stripped++;
     } catch (e) {
@@ -110,6 +119,7 @@ if (strip && removed.length) {
 
 console.log({
   mode: strip ? "STRIP" : copy ? "COPY" : "dry run",
+  kept: keep.join(",") || "nothing",
   clinics: clinics.size,
   staffRows,
   rowsStillCarryingPay: withPay,
