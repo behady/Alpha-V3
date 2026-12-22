@@ -13,9 +13,10 @@ import { hasInsurers } from "@/lib/payers";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
 import { db, auth } from "@/lib/firebase";
 import { 
-    collection, query, where, getDocs, orderBy, 
+    collection, query, where, getDocs, 
     doc, updateDoc, deleteDoc, onSnapshot, limit, addDoc, serverTimestamp, getDoc, arrayUnion
 } from "firebase/firestore";
+import { watchPatients } from "@/lib/patientList";
 import PatientHistoryDrawer from "@/components/appointments/PatientHistoryDrawer";
 import StarRating from "@/components/StarRating";
 import { useRouter } from "next/navigation";
@@ -619,22 +620,18 @@ export default function DesktopDashboard() {
 
   // 2. Live lists (patients, doctors, services) so dashboard actions sync without refresh.
   useEffect(() => {
-    const unsubPatients = onSnapshot(
-      // Feeds the booking picker, which filters by name and phone in the browser. The whole
-      // list, never a slice: a cap here hid every patient past it from the picker.
-      query(getClinicCollection("patients"), orderBy("name")),
+    // Feeds the booking picker, which filters by name and phone in the browser.
+    const unsubPatients = watchPatients((rows) => setPatientsList(rows.map((p) => ({
+      id: p.id,
+      name: p.name,
+      phone: p.phone,
       // Allergies and history ride along for the medical-alert badge on the cards. Without them
       // `medicalAlert()` had nothing to read and the badge never appeared, on any card.
-      (snap) => setPatientsList(snap.docs.map((d) => ({
-        id: d.id,
-        name: d.data().name,
-        phone: d.data().phone,
-        allergies: d.data().allergies,
-        medicalHistory: d.data().medicalHistory,
-        // The x-ray machine's name for the patient, shown and edited on each card.
-        xrayCode: d.data().xrayCode,
-      })))
-    );
+      allergies: p.allergies,
+      medicalHistory: p.medicalHistory,
+      // The x-ray machine's name for the patient, shown and edited on each card.
+      xrayCode: p.xrayCode,
+    }))));
     const unsubDoctors = onSnapshot(getClinicCollection("staff"), (snap) => {
       setDoctorsList(
         snap.docs

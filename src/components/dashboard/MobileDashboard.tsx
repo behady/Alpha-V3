@@ -16,9 +16,10 @@ import DiscountsWaitingCard from "@/components/dashboard/DiscountsWaitingCard";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
 import { db, auth } from "@/lib/firebase";
 import {
-  collection, query, where, getDocs, orderBy,
+  collection, query, where, getDocs,
   doc, updateDoc, deleteDoc, onSnapshot, limit, addDoc, serverTimestamp, getDoc, arrayUnion
 } from "firebase/firestore";
+import { watchPatients } from "@/lib/patientList";
 import PatientHistoryDrawer from "@/components/appointments/PatientHistoryDrawer";
 import StarRating from "@/components/StarRating";
 import { useRouter } from "next/navigation";
@@ -490,9 +491,8 @@ export default function MobileDashboard() {
 
   // 2. Live lists (patients, doctors, services) so dashboard actions sync without refresh.
   useEffect(() => {
-    const unsubPatients = onSnapshot(
-      query(getClinicCollection("patients"), orderBy("name")),
-      (snap) => setPatientsList(snap.docs.map((d) => ({ id: d.id, name: d.data().name, phone: d.data().phone })))
+    const unsubPatients = watchPatients((rows) =>
+      setPatientsList(rows.map((p) => ({ id: p.id, name: p.name, phone: p.phone })))
     );
     const unsubDoctors = onSnapshot(getClinicCollection("staff"), (snap) => {
       setDoctorsList(

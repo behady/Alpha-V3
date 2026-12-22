@@ -4,8 +4,9 @@ import { foldArabicDigits } from "@/lib/phoneNumber";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  arrayUnion, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where,
+  arrayUnion, getDoc, getDocs, limit, onSnapshot, query, serverTimestamp, updateDoc, where,
 } from "firebase/firestore";
+import { watchPatients } from "@/lib/patientList";
 import { Armchair, CalendarDays, Check, ChevronDown, Loader2, Plus, Search, User, X } from "lucide-react";
 import ChairPopup from "@/components/chair/ChairPopup";
 import VisitNoteLines from "@/components/appointments/VisitNoteLines";
@@ -140,7 +141,7 @@ export default function DentistHome() {
         setTodayAppts(rows(s));
         setLoaded(true);
       }),
-      onSnapshot(query(getClinicCollection("patients"), orderBy("name")), (s) => setPatients(rows(s) as Patient[])),
+      watchPatients((list) => setPatients(list as Patient[])),
       onSnapshot(getClinicCollection("staff"), (s) =>
         setDoctors(
           rows(s)

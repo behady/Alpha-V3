@@ -17,6 +17,7 @@ import BranchTabs from "@/components/finance/BranchTabs";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { holdsPermission } from "@/lib/permissions";
 import { getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { loadPatients } from "@/lib/patientList";
 import { auth } from "@/lib/firebase";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useLanguage } from "@/context/LanguageContext";
@@ -389,14 +390,13 @@ export default function MarketingPage() {
     if (tab !== "referrals" || refData || refLoading || refFailed || !user || !unlocked) return;
     setRefLoading(true);
     Promise.all([
-      getDocs(query(getClinicCollection("patients"), orderBy("name"))),
+      loadPatients(),
       getDocs(query(getClinicCollection("leads"), where("referredByPatientId", ">", ""))),
     ])
-      .then(([patientsSnap, leadsSnap]) => {
+      .then(([patientRows, leadsSnap]) => {
         setRefData({
-          patients: patientsSnap.docs.map((d) => {
-            const p = d.data() as { name?: unknown; phone?: unknown; phoneNumber?: unknown };
-            return { id: d.id, name: String(p.name || ""), phone: String(p.phone || p.phoneNumber || "") };
+          patients: patientRows.map((p) => {
+            return { id: p.id, name: String(p.name || ""), phone: String(p.phone || p.phoneNumber || "") };
           }),
           leads: leadsSnap.docs.map((d) => d.data() as Record<string, unknown>),
         });
