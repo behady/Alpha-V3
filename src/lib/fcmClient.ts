@@ -27,6 +27,20 @@ export async function registerSummonServiceWorker(): Promise<ServiceWorkerRegist
   }
 }
 
+/** Resolves once the worker is active, or after 10 seconds, when getToken reports the failure. */
+function workerActive(registration: ServiceWorkerRegistration): Promise<void> {
+  const incoming = registration.installing || registration.waiting;
+  if (registration.active || !incoming) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 10_000);
+    incoming.addEventListener("statechange", () => {
+      if (incoming.state !== "activated") return;
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 /** Request notification permission, register SW, obtain FCM token, save on server. */
 export async function enableFcmPushForUser(): Promise<{ ok: boolean; reason?: string }> {
   if (typeof window === "undefined") return { ok: false, reason: "ssr" };
@@ -55,6 +69,9 @@ export async function enableFcmPushForUser(): Promise<{ ok: boolean; reason?: st
 
   let token: string;
   try {
+    // The SDK waits for a worker it registered itself, not for ours. On a first tap ours is still
+    // installing, and subscribing before it is active fails.
+    await workerActive(registration);
     token = await getToken(messaging, { vapidKey: key, serviceWorkerRegistration: registration });
   } catch (e) {
     console.warn("FCM getToken failed", e);

@@ -142,6 +142,8 @@ jobs:
         run: npm run --silent test:lab-ui
       - name: AI connector write policy (server-only collections stay closed)
         run: npm run --silent test:mcp
+      - name: Phone notifications from the website (iPhone steps, alerts shown while Alpha is open)
+        run: npm run --silent test:push-setup
       - name: Dentist money switch (chair mode read-only, finance.see)
         run: npm run --silent test:money-switch
       - name: Price list visits and wait per treatment (plan builder part 7; old services get no new keys)
