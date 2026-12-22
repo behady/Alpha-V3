@@ -1,7 +1,7 @@
 /** The "new version" bar's decision (apps/staff/src/logic/update.ts). */
 import assert from "node:assert/strict";
 
-import { downloadPage, LATER_MS, newerBuild, putOff } from "../../apps/staff/src/logic/update.ts";
+import { downloadPage, LATER_MS, newerBuild, putOff } from "../../apps/staff/src/logic/update";
 
 const file = { dentist: { code: 14 }, desk: { code: 25 } };
 assert.equal(newerBuild(file, "dentist", "13"), 14, "a newer build is out");
