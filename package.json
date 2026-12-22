@@ -451,7 +451,7 @@
     "@types/react-dom": "^19",
     "@types/react-signature-canvas": "^1.0.7",
     "eslint": "^9",
-    "eslint-config-next": "16.5.3",
+    "eslint-config-next": "16.1.1",
     "tailwindcss": "^4.1.18",
     "typescript": "^5"
   }
