@@ -24,7 +24,7 @@ import { localYmd } from "@/lib/clinicDate";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
 import { orthoPaymentOrder } from "@/lib/ortho/schedule";
-import { readOrthoPay } from "@/lib/ortho/share";
+import { hasOrthoPaySet } from "@/lib/ortho/share";
 import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_REFUND_CATEGORY, safeOrthoState } from "@/lib/ortho/workRows";
 import { orthoReceiptLines } from "@/lib/ortho/receiptLines";
 import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
@@ -106,7 +106,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
     () =>
       Object.values(staff)
         .filter((s) => isDentistStaff(s as Parameters<typeof isDentistStaff>[0]))
-        .map((s) => ({ id: String(s.id), name: typeof s.name === "string" ? s.name : "", hasOrthoPay: readOrthoPay(s) !== null }))
+        .map((s) => ({ id: String(s.id), name: typeof s.name === "string" ? s.name : "", hasOrthoPay: hasOrthoPaySet(s) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     [staff],
   );
@@ -147,7 +147,7 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
 
   const doctorOf = (id: string): OrthoDoctor | undefined => {
     const s = staff[id];
-    return s ? { id, name: typeof s.name === "string" ? s.name : "", hasOrthoPay: readOrthoPay(s) !== null } : undefined;
+    return s ? { id, name: typeof s.name === "string" ? s.name : "", hasOrthoPay: hasOrthoPaySet(s) } : undefined;
   };
 
   const printReceipt = async (paymentId: string, extra?: OrthoPayment) => {

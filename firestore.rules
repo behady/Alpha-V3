@@ -292,7 +292,9 @@ service cloud.firestore {
         // Its block below says `allow write: if false`, but that did nothing while this name was
         // still inside the general grant: a dentist could delete the deduction against him, or
         // write himself a payout, straight from the browser.
-        && sub != 'staff_settlements';
+        && sub != 'staff_settlements'
+        // What each person is paid. Admins write it, through its own block below.
+        && sub != 'staff_pay';
     }
 
     /**
@@ -320,10 +322,15 @@ service cloud.firestore {
                 && clinicPermissions(clinicId).hasAny(['attendance.admin', 'access.settings'])));
     }
 
+    /** What a person is paid. Kept in step with PAY_FIELDS in src/lib/staffPay.ts. */
+    function staffPayFields() {
+      return ['baseSalary', 'commissionPercentage', 'commissionByPayer', 'commissionByList', 'orthoPay'];
+    }
+
     /** Read by a narrower block of their own; the general member read must not hand them out. */
     function hasOwnReadRule(sub) {
       return sub in ['day_closures', 'whatsapp_reports', 'ledger', 'ledger_audit', 'lab_payments',
-                     'printed_receipts', 'ortho_plans', 'staff_settlements'];
+                     'printed_receipts', 'ortho_plans', 'staff_settlements', 'staff_pay'];
     }
 
     // Two accounts that work at the same clinic. Used to scope who may read whose profile.
@@ -465,7 +472,14 @@ service cloud.firestore {
       // If you need more granular permissions (e.g. only Admins can delete staff)
       match /staff/{staffId} {
         allow read: if isSuperAdmin() || hasClinicRole(clinicId);
-        allow write: if isSuperAdmin() || (isClinicAdmin(clinicId) && isClinicActive(clinicId));
+        // Every member reads this row, so pay never goes on it: salary and rates are written to
+        // staff_pay below. A row that still carries them from before the move may be edited, as
+        // long as the edit leaves those fields alone (an old tab saving pay here is refused).
+        allow create: if (isSuperAdmin() || (isClinicAdmin(clinicId) && isClinicActive(clinicId)))
+          && !request.resource.data.keys().hasAny(staffPayFields());
+        allow update: if (isSuperAdmin() || (isClinicAdmin(clinicId) && isClinicActive(clinicId)))
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(staffPayFields());
+        allow delete: if isSuperAdmin() || (isClinicAdmin(clinicId) && isClinicActive(clinicId));
 
         /**
          * Your own row, your own details.
@@ -852,6 +866,21 @@ service cloud.firestore {
       // Money paid to staff, or held back from them. Written only by /api/staff/settlements
       // (admins; a payout also writes its expense row on the ledger in the same transaction).
       // Any clinic member may read: the Team page shows them next to the earnings they settle.
+      /**
+       * What a person is paid: salary and commission rates, one record per Team row (same id).
+       *
+       * These sat on the Team row, which every member of the clinic reads for names and roles, so
+       * every member could read every colleague's pay. Here they open to admins, to whoever runs
+       * the team (the people the Team page opens for), and to the person themself: the dentist's
+       * home and phone app show them their own share. Only an admin writes, as on the Team row.
+       */
+      match /staff_pay/{staffId} {
+        allow read: if isSuperAdmin() || mayReadPayouts(clinicId)
+          || (hasClinicRole(clinicId)
+              && get(/databases/$(database)/documents/clinics/$(clinicId)/staff/$(staffId)).data.get('uid', '') == request.auth.uid);
+        allow write: if isSuperAdmin() || (isClinicAdmin(clinicId) && isClinicActive(clinicId));
+      }
+
       match /staff_settlements/{entryId} {
         allow read: if isSuperAdmin() || mayReadPayouts(clinicId);
         allow write: if false;

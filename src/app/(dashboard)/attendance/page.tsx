@@ -13,6 +13,8 @@ import { useUI } from "@/context/UIContext";
 import { useLanguage } from "@/context/LanguageContext";
 import PageHeader from "@/components/dashboard/PageHeader";
 import { logActivity } from "@/lib/logger";
+import { withPay } from "@/lib/staffPay";
+import { saveStaffPay, watchClinicStaffPay, watchStaffPay } from "@/lib/staffPayClient";
 import { hasFeature } from "@/lib/subscriptions";
 import { FeatureLocked } from "@/components/FeatureGate";
 
@@ -135,7 +137,10 @@ export default function AttendancePage() {
   // PERSONAL STATE
   const [activeSession, setActiveSession] = useState<any | null>(null);
   const [personalLogs, setPersonalLogs] = useState<any[]>([]);
-  const [myProfile, setMyProfile] = useState<any | null>(null);
+  // The person's own Team row, and their own pay record laid over it.
+  const [myProfileRow, setMyProfile] = useState<any | null>(null);
+  const [myPay, setMyPay] = useState<Record<string, unknown> | null>(null);
+  const myProfile = useMemo(() => (myProfileRow ? withPay(myProfileRow, myPay) : null), [myProfileRow, myPay]);
   // `myProfile` alone cannot tell "still looking" from "no profile" from "lookup failed": all three
   // were null, so a tap in the first second after opening the page told staff their profile did
   // not exist (DENT INN, 2026-12-05). The status keeps the three apart.
@@ -143,7 +148,10 @@ export default function AttendancePage() {
   const [liveDuration, setLiveDuration] = useState("");
 
   // ADMIN STATE
-  const [allStaff, setAllStaff] = useState<any[]>([]);
+  // Team rows as stored, and pay (kept apart: lib/staffPay.ts). `allStaff` is the two laid together.
+  const [allStaffRows, setAllStaff] = useState<any[]>([]);
+  const [allStaffPay, setAllStaffPay] = useState<Map<string, Record<string, unknown>>>(new Map());
+  const allStaff = useMemo(() => allStaffRows.map((s) => withPay(s, allStaffPay.get(s.id))), [allStaffRows, allStaffPay]);
   const [allLogs, setAllLogs] = useState<any[]>([]);
   /** Payment ledger rows in the selected period that carry doctor commission (re-aggregated when staff roster loads). */
   const [ledgerCommissionPaymentRows, setLedgerCommissionPaymentRows] = useState<CommissionLedgerRow[]>([]);
@@ -167,7 +175,7 @@ export default function AttendancePage() {
   // PERSONAL DATA LISTENER
   useEffect(() => {
     if (!user?.uid) return;
-    let unsubStaff: any; let unsubLogs: any;
+    let unsubStaff: any; let unsubLogs: any; let unsubMyPay: any;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     setProfileStatus("loading");
@@ -213,6 +221,7 @@ export default function AttendancePage() {
 
             if (cancelled) return;
             if (staffDocId) {
+                unsubMyPay = watchStaffPay(staffDocId, setMyPay);
                 unsubStaff = onSnapshot(getClinicDoc("staff", staffDocId), (snap) => {
                     if (snap.exists()) { setMyProfile({ id: snap.id, ...snap.data() }); setProfileStatus("found"); }
                     else { setMyProfile(null); setProfileStatus("missing"); }
@@ -238,7 +247,7 @@ export default function AttendancePage() {
         setLoading(false);
     });
 
-    return () => { cancelled = true; if (retryTimer) clearTimeout(retryTimer); if (unsubStaff) unsubStaff(); if (unsubLogs) unsubLogs(); };
+    return () => { cancelled = true; if (retryTimer) clearTimeout(retryTimer); if (unsubStaff) unsubStaff(); if (unsubMyPay) unsubMyPay(); if (unsubLogs) unsubLogs(); };
   }, [user]);
 
   useEffect(() => {
@@ -249,6 +258,7 @@ export default function AttendancePage() {
   useEffect(() => {
       if (!canAdmin) return;
       const unsubAllStaff = onSnapshot(getClinicCollection("staff"), (snap) => setAllStaff(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+      const unsubAllPay = watchClinicStaffPay(setAllStaffPay);
       
       const start = new Date(startDate + 'T00:00:00');
       const end = new Date(endDate + 'T23:59:59');
@@ -361,7 +371,7 @@ export default function AttendancePage() {
           setLedgerCommissionPaymentRows(rows);
       });
 
-      return () => { unsubAllStaff(); unsubAllLogs(); unsubLedger(); };
+      return () => { unsubAllStaff(); unsubAllPay(); unsubAllLogs(); unsubLedger(); };
   }, [canAdmin, startDate, endDate, logsModal.isOpen, logsModal.staffId]);
 
   /** Procedure rows may fall outside the attendance date filter; load linked procedures by id. */
@@ -947,9 +957,11 @@ export default function AttendancePage() {
   const handleUpdateStaffSettings = async (e: React.FormEvent) => {
       e.preventDefault();
       try {
-          await updateDoc(getClinicDoc("staff", settingsModal.staffId), { 
-              attendanceSchedule: settingsModal.schedule, overtimeMultiplier: settingsModal.overtimeMultiplier,
+          await saveStaffPay(settingsModal.staffId, allStaff.find((s) => s.id === settingsModal.staffId), {
               baseSalary: settingsModal.baseSalary, commissionPercentage: settingsModal.commissionPercentage
+          });
+          await updateDoc(getClinicDoc("staff", settingsModal.staffId), { 
+              attendanceSchedule: settingsModal.schedule, overtimeMultiplier: settingsModal.overtimeMultiplier
           });
           await logActivity(
             { uid: user?.uid, name: user?.name, role: user?.role },

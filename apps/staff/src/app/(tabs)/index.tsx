@@ -89,7 +89,7 @@ export default function Today() {
   const top = Math.max(24, insets.top + 8);
   if (todayDay.loading) return <Loading text={t("today.loading", lang, { clinic: session.clinicName })} top={top} />;
 
-  const me = { staffId: session.me.staffId, name: session.me.name, commissionPct: session.me.commissionPct };
+  const me = { staffId: session.me.staffId, name: session.me.name, commissionPct: staffRow.commissionPct };
   const todayRows = accepted ? todayDay.rows.map((r) => (String(r.id) === accepted.id ? { ...r, status: accepted.status } : r)) : todayDay.rows;
   // The other dentists' bookings too, for someone who may see the clinic's calendar and wants them.
   const everyone = switches.allBookings && holdsPermission(role, permissions, "access.appointments");

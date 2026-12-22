@@ -80,6 +80,7 @@ const COLLECTION_NOTES: Record<string, string> = {
   inventory: "Stock items and quantities.",
   inventory_transactions: "Stock movements in and out.",
   staff: "Staff records held by the clinic.",
+  staff_pay: "What each staff member is paid: salary and commission rates, by staff id.",
   attendance: "Clock-in and clock-out punches.",
   leads: "Enquiries that have not become patients yet.",
   marketing_campaigns: "Campaigns and their spend.",
@@ -97,7 +98,7 @@ const COLLECTION_NOTES: Record<string, string> = {
  */
 // ortho_plans: an ortho case is what a patient owes over months — money, like the ledger rows it splits.
 const MONEY_COLLECTIONS = new Set(["ledger", "lab_payments", "ortho_plans"]);
-const HR_COLLECTIONS = new Set(["attendance", "staff"]);
+const HR_COLLECTIONS = new Set(["attendance", "staff", "staff_pay"]);
 
 function readDenial(collection: string, ctx: McpToolContext): string | null {
   const access = resolveBriefingAccess(ctx.role, ctx.permissions);
@@ -178,7 +179,7 @@ export const MCP_SERVER_ONLY_COLLECTIONS = new Set([
 ]);
 
 /** The clinic's Owner or an Admin only — the rules' isClinicAdmin blocks. Payroll and prices. */
-export const MCP_ADMIN_ONLY_COLLECTIONS = new Set(["staff", "settings", "services"]);
+export const MCP_ADMIN_ONLY_COLLECTIONS = new Set(["staff", "staff_pay", "settings", "services"]);
 
 /**
  * Created and edited like any other record, but never deleted from outside: the app deletes these

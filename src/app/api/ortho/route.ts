@@ -18,6 +18,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { staffDataWithPay } from "@/lib/server/staffPay";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { hasFeature } from "@/lib/subscriptions";
@@ -465,7 +466,7 @@ async function takePayment(clinicId: string, actor: Actor, body: Body) {
     if (amount > remaining + EPS) throw refuse(409, "OVERPAY", OVERPAY_TEXT(remaining), { remaining });
 
     const staffSnap = c.doctorId ? await txn.get(adminClinicDoc(clinicId, "staff", c.doctorId)) : null;
-    const pay = readOrthoPay(staffSnap?.exists ? staffSnap.data() : null);
+    const pay = readOrthoPay(staffSnap?.exists ? await staffDataWithPay(clinicId, staffSnap, txn) : null);
     const patientSnap = await txn.get(adminClinicDoc(clinicId, "patients", c.patientId));
     const patientName = (patientSnap.exists && typeof patientSnap.data()?.name === "string" && (patientSnap.data()!.name as string)) || c.patientName || null;
     const receipt = await mintReceiptNumber(txn, { clinicId, branchId: branch.branchId, branch: branch.branch, branches: branch.branches, date: payDate });
@@ -610,7 +611,7 @@ async function editPayment(clinicId: string, actor: Actor, body: Body) {
     const prior = others.filter((p) => orthoPaymentOrder(p, edited) < 0);
     const doctorId = typeof before.doctorId === "string" ? before.doctorId : "";
     const staffSnap = doctorId ? await txn.get(adminClinicDoc(clinicId, "staff", doctorId)) : null;
-    const pay = readOrthoPay(staffSnap?.exists ? staffSnap.data() : null);
+    const pay = readOrthoPay(staffSnap?.exists ? await staffDataWithPay(clinicId, staffSnap, txn) : null);
     const share = orthoShare({ c, prior, priorLabTaken: labTakenBy(caseMoney.rows, others), amount: edited.amount, date: edited.date, pay });
 
     const update: Record<string, unknown> = {

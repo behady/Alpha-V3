@@ -18,6 +18,20 @@ export function useStaffRow(): StaffRow {
   const staffId = session.phase === "in" ? session.me.staffId : "";
   const key = clinicId && staffId ? `${clinicId}/${staffId}` : "";
   const [row, setRow] = useState<{ key: string; value: StaffRow } | null>(null);
+  // Their share sits in their own pay record, which only they and the clinic's admins may read; a
+  // Team row the clinic has not moved yet still carries it, and is what is used until this answers.
+  const [pay, setPay] = useState<{ key: string; pct: number | null } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    return onSnapshot(
+      doc(db, "clinics", clinicId, "staff_pay", staffId),
+      (snap) => {
+        const raw = snap.data()?.commissionPercentage;
+        setPay({ key, pct: raw === undefined ? null : Number(raw) || 0 });
+      },
+      () => setPay({ key, pct: null }),
+    );
+  }, [key, clinicId, staffId]);
   useEffect(() => {
     if (!key) return;
     return onSnapshot(
@@ -30,5 +44,7 @@ export function useStaffRow(): StaffRow {
       () => setRow({ key, value: NONE }),
     );
   }, [key, clinicId, staffId]);
-  return row && row.key === key ? row.value : NONE;
+  if (!row || row.key !== key) return NONE;
+  const own = pay && pay.key === key ? pay.pct : null;
+  return own === null ? row.value : { ...row.value, commissionPct: own };
 }

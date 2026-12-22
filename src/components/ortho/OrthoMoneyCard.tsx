@@ -19,7 +19,7 @@ import { useUI } from "@/context/UIContext";
 import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { mainOrthoSummary, type PatientOrthoSummary } from "@/lib/ortho/patientSummary";
 import { orthoReceiptLines } from "@/lib/ortho/receiptLines";
-import { readOrthoPay } from "@/lib/ortho/share";
+import { hasOrthoPaySet } from "@/lib/ortho/share";
 import { groupOrthoPayments } from "@/lib/ortho/workRows";
 import type { OrthoCase, OrthoPayment } from "@/lib/ortho/types";
 import { printPaymentReceipt } from "@/lib/printPatientReceipt";
@@ -100,7 +100,7 @@ export default function OrthoMoneyCard({ patientId, today, cases, summaries, ort
   const notStarted = c.startDate > today;
   const staffDoc = staff.find((s) => String(s.id) === c.doctorId);
   const doctor: OrthoDoctor | undefined = staffDoc
-    ? { id: c.doctorId, name: typeof staffDoc.name === "string" ? staffDoc.name : c.doctorName, hasOrthoPay: readOrthoPay(staffDoc) !== null }
+    ? { id: c.doctorId, name: typeof staffDoc.name === "string" ? staffDoc.name : c.doctorName, hasOrthoPay: hasOrthoPaySet(staffDoc) }
     : undefined;
   const suggested = shown.lateAmount > 0 ? shown.lateAmount : shown.nextDue?.amount ?? 0;
   const list = shown.payments.filter((p) => p.amount > 0);

@@ -48,6 +48,8 @@ import { buildHrSection } from "@/lib/automation/briefing/hr";
 import type { HrStaffRow } from "@/lib/automation/briefing/types";
 import type { PunchRecord, StaffRecord } from "@/lib/automation/briefing/data";
 import { expectedScheduleFor, punchRecordFrom, staffRecordFrom, type Schedule } from "@/lib/hrClient";
+import { withPay } from "@/lib/staffPay";
+import { rateMapWith, saveStaffPay, watchClinicStaffPay } from "@/lib/staffPayClient";
 import { commissionByStaff, NO_COMMISSION, type StaffCommission } from "@/lib/staffCommission";
 import { buildAttendanceSheet, type AttendanceSheet } from "@/lib/attendanceSheet";
 import { insuranceWorkByStaff, NO_INSURANCE_WORK, type StaffInsuranceWork } from "@/lib/staffInsurance";
@@ -107,7 +109,11 @@ function TeamPage() {
 
   const [range, setRange] = useState<DateRange>({ start: getFirstDay(), end: getToday() });
   const preset = presetOf(range);
-  const [staffDocs, setStaffDocs] = useState<StaffDoc[]>([]);
+  // Team rows as stored, and what each person is paid (kept apart: lib/staffPay.ts). Everything
+  // below reads `staffDocs`, the two laid together.
+  const [staffRows, setStaffDocs] = useState<StaffDoc[]>([]);
+  const [staffPay, setStaffPay] = useState<Map<string, Record<string, unknown>>>(new Map());
+  const staffDocs = useMemo(() => staffRows.map((d) => withPay(d, staffPay.get(d.id))), [staffRows, staffPay]);
   const [punches, setPunches] = useState<PunchRecord[]>([]);
   const [loadedLedger, setLedger] = useState<Record<string, unknown>[]>([]);
   // Commission and payroll are read per branch: only the branch on screen's rows count, and rows
@@ -148,6 +154,7 @@ function TeamPage() {
       setStaffDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setLoading(false);
     });
+    const unsubPay = watchClinicStaffPay(setStaffPay);
     const unsubPunches = onSnapshot(
       query(
         getClinicCollection("attendance"),
@@ -209,6 +216,7 @@ function TeamPage() {
     const unsubClaimsByWorkMonth = months.length >= 1 && months.length <= 30 ? claimsListener("workMonths", byWorkMonth) : () => {};
     return () => {
       unsubStaff();
+      unsubPay();
       unsubPunches();
       unsubLedger();
       unsubClaimsByApproval();
@@ -415,11 +423,14 @@ function TeamPage() {
       if (!selectedDoc || !canEdit) return;
       // The usual rate cannot be cleared: it is what every blank line falls back to.
       if (row.kind === "usual" && value === null) return;
-      const field =
-        row.kind === "usual" ? "commissionPercentage" : `${row.kind === "payer" ? "commissionByPayer" : "commissionByList"}.${row.id}`;
+      const map = row.kind === "payer" ? "commissionByPayer" : "commissionByList";
       try {
         // Cleared = removed, never 0: a blank means "the rate beside it", 0 means "earns nothing".
-        await updateDoc(getClinicDoc("staff", selectedDoc.id), { [field]: value === null ? deleteField() : value });
+        await saveStaffPay(
+          selectedDoc.id,
+          selectedDoc,
+          row.kind === "usual" ? { commissionPercentage: value } : { [map]: rateMapWith(selectedDoc[map], row.id, value) },
+        );
         await logActivity(
           { uid: user?.uid, name: user?.name, role: user?.role },
           "Staff Updated",
@@ -443,7 +454,9 @@ function TeamPage() {
     async (pay: OrthoPay): Promise<boolean> => {
       if (!selectedDoc || !canSetOrthoPay) return false;
       try {
-        await updateDoc(getClinicDoc("staff", selectedDoc.id), { orthoPay: pay });
+        await saveStaffPay(selectedDoc.id, selectedDoc, { orthoPay: pay });
+        // The desk only needs to know a share is set (hasOrthoPaySet), never what it is.
+        await updateDoc(getClinicDoc("staff", selectedDoc.id), { hasOrthoPay: true });
         await logActivity(
           { uid: user?.uid, name: user?.name, role: user?.role },
           "Staff Updated",
@@ -588,11 +601,13 @@ function TeamPage() {
       if (!selectedDoc) return false;
       setSaving(true);
       try {
+        await saveStaffPay(selectedDoc.id, selectedDoc, {
+          baseSalary: draft.baseSalary,
+          commissionPercentage: draft.commissionPercentage,
+        });
         await updateDoc(getClinicDoc("staff", selectedDoc.id), {
           attendanceSchedule: draft.schedule,
           overtimeMultiplier: draft.overtimeMultiplier,
-          baseSalary: draft.baseSalary,
-          commissionPercentage: draft.commissionPercentage,
           // Firestore refuses `undefined` outright, so an empty box is stored as an empty string.
           speciality: draft.speciality.trim(),
           // W7: written only when it changed, so saving the shifts never touches a limit nobody set.

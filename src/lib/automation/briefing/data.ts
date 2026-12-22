@@ -3,6 +3,8 @@ import { rowInScope } from "@/lib/branchAccess";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { parseClinicSchedule, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import type { SharedReader } from "@/lib/server/sharedReads";
+import { loadStaffPay } from "@/lib/server/staffPay";
+import { withPay } from "@/lib/staffPay";
 import type { BriefingAppointment } from "./types";
 
 /**
@@ -337,8 +339,10 @@ export async function loadBriefingData(args: {
     if (created) patientCreatedAt.set(doc.id, created);
   });
 
+  // Salary and commission live apart from the Team row (lib/staffPay.ts).
+  const staffPay = args.needsHr ? await loadStaffPay(clinicId) : new Map<string, Record<string, unknown>>();
   const staff: StaffRecord[] = staffSnap.docs.map((doc) => {
-    const d = (doc.data() || {}) as Record<string, unknown>;
+    const d = withPay((doc.data() || {}) as Record<string, unknown>, staffPay.get(doc.id));
     const raw = d.attendanceSchedule;
     let schedule: StaffRecord["schedule"] = null;
     if (raw && typeof raw === "object") {

@@ -53,6 +53,8 @@ import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { suggestSlots } from "@/lib/automation/slotSuggestions";
 import { holdsPermission, isFullAccessRole, isOwnerRole } from "@/lib/permissions";
 import { readDenial, seesMoney, withoutPayFields } from "@/lib/sara/readPolicy";
+import { loadStaffPay } from "@/lib/server/staffPay";
+import { withPay } from "@/lib/staffPay";
 import { CEILING_MESSAGE, DEEP_LIMITS, DEEP_SEARCH_CREDITS, NORMAL_LIMITS, ReadBudget, rowsFor, slimDoc } from "@/lib/sara/readBudget";
 import { RESCUE_INSTRUCTION, needsRescue, noAnswerText, outcomeOf, withoutEmptyTurns } from "@/lib/sara/turnOutcome";
 import { moneyDayDigest, moneyDayPdfSections } from "@/lib/sara/cashAnswer";
@@ -1717,8 +1719,10 @@ ${replyLanguage}`;
                 }
 
                 const snap = await queryRef.limit(lim).get();
+                // Pay sits apart from the Team row (lib/staffPay.ts); only who runs the team gets it.
+                const staffPay = col === "staff" && access.hr ? await loadStaffPay(clinicId) : null;
                 const found = snap.docs.map((d: any) => {
-                   const row = slimDoc({ id: d.id, ...d.data() });
+                   const row = slimDoc({ id: d.id, ...(staffPay ? withPay(d.data(), staffPay.get(d.id)) : d.data()) });
                    return col === "staff" && !access.hr ? withoutPayFields(row) : row;
                 });
                 const fitted = budget.fit(found);

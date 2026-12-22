@@ -25,7 +25,16 @@ function num(v: unknown): number | null {
   return null;
 }
 
-/** Reads `staff.orthoPay`. Anything missing or malformed is null (no ortho share). */
+/**
+ * Does this dentist have an ortho share set? The share itself is pay and sits in the pay record
+ * (lib/staffPay.ts), which the desk cannot read, so the Team row carries this yes/no beside it.
+ * A row not moved yet still holds the setting, hence the second check.
+ */
+export function hasOrthoPaySet(staffDoc: Record<string, unknown> | null | undefined): boolean {
+  return staffDoc?.hasOrthoPay === true || readOrthoPay(staffDoc) !== null;
+}
+
+/** Reads `orthoPay` from a Team row with its pay laid over it. Missing or malformed is null (no ortho share). */
 export function readOrthoPay(staffDoc: Record<string, unknown> | null | undefined): OrthoPay | null {
   const raw = staffDoc?.orthoPay;
   if (!raw || typeof raw !== "object") return null;

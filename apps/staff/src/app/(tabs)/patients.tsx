@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { usePatientBook } from "~/data/PatientBook";
 import { useSession } from "~/data/SessionProvider";
+import { useStaffRow } from "~/data/useStaffRow";
 import { useClock } from "~/data/useClock";
 import { useDay } from "~/data/useDay";
 import { useRecent } from "~/data/useRecent";
@@ -46,6 +47,7 @@ function Card({ title, body, children }: { title?: string; body: string; childre
 
 export default function Patients() {
   const { session, lang } = useSession();
+  const staffRow = useStaffRow();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const book = usePatientBook();
@@ -65,7 +67,7 @@ export default function Patients() {
   );
 
   if (session.phase !== "in") return null;
-  const me = { staffId: session.me.staffId, name: session.me.name, commissionPct: session.me.commissionPct };
+  const me = { staffId: session.me.staffId, name: session.me.name, commissionPct: staffRow.commissionPct };
   const open = (id: string) => router.push({ pathname: "/patient/[id]", params: { id } });
 
   const typed = q.trim();

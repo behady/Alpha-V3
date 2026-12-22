@@ -19,6 +19,7 @@ import { normalizePatientKind, normalizeWorkKind, patientKindLabel, workKindLabe
 import { openTreatments, patientNotes, visitInsurer, type TodoItem } from "@/lib/dentistVisit";
 import { needsApproval } from "@/lib/visitPayer";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
+import { watchStaffPay } from "@/lib/staffPayClient";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -95,7 +96,7 @@ export default function DentistHome() {
 
   // --- Who am I, on the team list? ----------------------------------------------------------
   // undefined = still looking; null = no staff row carries this login.
-  const [me, setMe] = useState<DentistIdentity | null | undefined>(undefined);
+  const [meRow, setMeRow] = useState<DentistIdentity | null | undefined>(undefined);
   useEffect(() => {
     if (!user?.uid || !clinicId) return;
     const q = query(getClinicCollection("staff"), where("uid", "==", user.uid), limit(1));
@@ -103,17 +104,31 @@ export default function DentistHome() {
       q,
       (snap) => {
         const d = snap.docs[0];
-        if (!d) return setMe(null);
+        if (!d) return setMeRow(null);
         const data = d.data();
-        setMe({
+        setMeRow({
           staffId: d.id,
           name: String(data.name || user.name || ""),
           commissionPct: Number(data.commissionPercentage) || 0,
         });
       },
-      () => setMe(null)
+      () => setMeRow(null)
     );
   }, [user?.uid, user?.name, clinicId]);
+
+  // Their own share lives in their pay record (lib/staffPay.ts), which they may read; a Team row
+  // not moved yet still carries it.
+  const myStaffId = meRow?.staffId;
+  const [myPay, setMyPay] = useState<{ staffId: string; pay: Record<string, unknown> | null } | null>(null);
+  useEffect(() => {
+    if (!myStaffId || !clinicId) return;
+    return watchStaffPay(myStaffId, (pay) => setMyPay({ staffId: myStaffId, pay }));
+  }, [myStaffId, clinicId]);
+  const me = useMemo<DentistIdentity | null | undefined>(() => {
+    if (!meRow) return meRow;
+    const own = myPay && myPay.staffId === meRow.staffId ? myPay.pay?.commissionPercentage : undefined;
+    return own === undefined ? meRow : { ...meRow, commissionPct: Number(own) || 0 };
+  }, [meRow, myPay]);
 
   // --- Live rows -----------------------------------------------------------------------------
   const [todayAppts, setTodayAppts] = useState<Row[]>([]);
@@ -150,7 +165,6 @@ export default function DentistHome() {
               id: String(d.id),
               name: String(d.name || ""),
               role: String(d.role || ""),
-              commissionPercentage: Number(d.commissionPercentage) || 0,
             }))
         )
       ),

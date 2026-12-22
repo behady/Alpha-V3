@@ -4,6 +4,8 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
 import { expandPermissions } from "@/lib/permissions";
 import { FieldValue } from "firebase-admin/firestore";
+import { loadStaffPay } from "@/lib/server/staffPay";
+import { withPay } from "@/lib/staffPay";
 import { clinicPermissionsPatch, staffIdentityPatch } from "@/lib/server/clinicPermissions";
 
 export async function POST(request: Request) {
@@ -30,7 +32,8 @@ export async function POST(request: Request) {
     const staffSnap = await db.collection(staffCollection).get();
 
     const users = usersSnap.docs.map(d => ({ id: d.id, ...d.data() })) as any[];
-    const staff = staffSnap.docs.map(d => ({ id: d.id, ...d.data() })) as any[];
+    const staffPay = await loadStaffPay(clinicId);
+    const staff = staffSnap.docs.map(d => ({ id: d.id, ...withPay(d.data(), staffPay.get(d.id)) })) as any[];
 
     // Only process users that belong to this clinic
     const clinicUsers = users.filter(u => {

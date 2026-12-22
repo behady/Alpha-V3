@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { doc, getDoc, getDocs, setDoc, writeBatch } from "firebase/firestore";
+import { pickPay, STAFF_PAY_COLLECTION, withPay } from "@/lib/staffPay";
+import { staffPayAfter } from "@/lib/staffPayClient";
 import { clearListPrices, countListUsage } from "@/lib/priceListUsage";
 import { db } from "@/lib/firebase";
 import {
@@ -62,6 +64,8 @@ type StaffRow = {
   role: string;
   commissionPercentage: number;
   commissionByPayer: Record<string, number>;
+  /** The whole pay record as loaded, so a save writes it back complete. */
+  pay: Record<string, unknown>;
 };
 
 type ServiceRow = {
@@ -160,18 +164,22 @@ export default function PayersSettings({
   useDirtyFlag("payers", draft !== null);
 
   const load = useCallback(async () => {
-    const [payersSnap, listsSnap, staffSnap, servicesSnap] = await Promise.all([
+    const [payersSnap, listsSnap, staffSnap, servicesSnap, paySnap] = await Promise.all([
       getDoc(getClinicDoc("settings", "payers")),
       getDoc(getClinicDoc("settings", PRICE_LISTS_DOC)),
       getDocs(getClinicCollection("staff")),
       getDocs(getClinicCollection("services")),
+      // What each dentist is paid sits apart from the Team row (lib/staffPay.ts); somebody who
+      // may not read it gets the rows without rates rather than a page that fails to load.
+      getDocs(getClinicCollection(STAFF_PAY_COLLECTION)).catch(() => null),
     ]);
+    const payById = new Map((paySnap?.docs ?? []).map((d) => [d.id, d.data() as Record<string, unknown>]));
     setPayers(parsePayers(payersSnap.exists() ? payersSnap.data() : null));
     setPriceLists(parsePriceLists(listsSnap.exists() ? listsSnap.data() : null));
     setStaff(
       staffSnap.docs
         .map((d) => {
-          const data = d.data() as Record<string, unknown>;
+          const data = withPay(d.data() as Record<string, unknown>, payById.get(d.id));
           const byPayer: Record<string, number> = {};
           const raw = data.commissionByPayer;
           if (raw && typeof raw === "object") {
@@ -185,6 +193,7 @@ export default function PayersSettings({
             role: String(data.role || "").trim(),
             commissionPercentage: pct(data.commissionPercentage),
             commissionByPayer: byPayer,
+            pay: pickPay(data),
           };
         })
         // Only people who can earn commission — an assistant has no percentage to split.
@@ -459,9 +468,10 @@ export default function PayersSettings({
         const beforeSet = typeof before === "number";
         const afterSet = typeof after === "number";
         if (beforeSet === afterSet && (!afterSet || before === after)) continue;
-        batch.update(getClinicDoc("staff", member.id), {
-          commissionByPayer: withCommissionRate(member.commissionByPayer, payerId, afterSet ? after : null),
-        });
+        batch.set(
+          getClinicDoc(STAFF_PAY_COLLECTION, member.id),
+          staffPayAfter(member.pay, { commissionByPayer: withCommissionRate(member.commissionByPayer, payerId, afterSet ? after : null) }),
+        );
         writes++;
       }
       if (writes > 0) await batch.commit();

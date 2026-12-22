@@ -2,6 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { FieldPath, FieldValue, type DocumentData, type DocumentReference, type DocumentSnapshot, type Transaction } from "firebase-admin/firestore";
 import { adminBucket, adminDb } from "@/lib/firebaseAdmin";
+import { staffDataWithPay } from "@/lib/server/staffPay";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
@@ -781,9 +782,10 @@ export async function POST(req: Request) {
         }
         if (staffSnaps.some((s) => !s.exists)) return { kind: "no_staff" };
         if (staffSnaps.some((s) => !isDentistStaff(s.data()))) return { kind: "not_dentist" };
+        const staffPay = await Promise.all(staffSnaps.map((s) => staffDataWithPay(clinicId, s, tx)));
         const staffById = new Map<string, { id: string; name: string } & CommissionRates>();
         staffSnaps.forEach((s, k) => {
-          const d = s.data() ?? {};
+          const d = staffPay[k];
           staffById.set(staffIds[k], {
             id: staffIds[k],
             name: typeof d.name === "string" ? d.name : "",
@@ -1552,9 +1554,10 @@ async function patchClaim(req: Request): Promise<Response> {
       if (picks) {
         const ids = [...new Set(Object.values(picks).filter((v): v is string => typeof v === "string"))];
         const snaps = await Promise.all(ids.map((id) => tx.get(adminClinicDoc(clinicId, "staff", id))));
+        const withRates = await Promise.all(snaps.map((snap) => staffDataWithPay(clinicId, snap, tx)));
         snaps.forEach((snap, i) => {
           if (!snap.exists) return;
-          const d = snap.data() ?? {};
+          const d = withRates[i];
           if (!isDentistStaff(d)) notDentist = true;
           staffById.set(ids[i], {
             id: ids[i],

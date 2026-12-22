@@ -26,6 +26,8 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { loadStaffPay } from "@/lib/server/staffPay";
+import { withPay } from "@/lib/staffPay";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import {
@@ -172,12 +174,15 @@ const ORTHO_REFUND_ROW_MESSAGE = "This is an ortho refund from a stopped case an
 const ORTHO_CASE_REFUNDED_MESSAGE = "This case was stopped with a refund, so its payments can't change. / الحالة دي اتوقّفت بمرتجع، فدفعاتها مينفعش تتغيّر.";
 
 async function loadStaff(clinicId: string): Promise<StaffLite[]> {
-  const snap = await adminClinicCollection(clinicId, "staff").get();
-  return snap.docs.map((d) => ({
-    id: d.id,
-    name: typeof d.data().name === "string" ? d.data().name : null,
-    commissionPercentage: Number(d.data().commissionPercentage) || 0,
-  }));
+  const [snap, pay] = await Promise.all([adminClinicCollection(clinicId, "staff").get(), loadStaffPay(clinicId)]);
+  return snap.docs.map((d) => {
+    const data = withPay(d.data(), pay.get(d.id));
+    return {
+      id: d.id,
+      name: typeof data.name === "string" ? data.name : null,
+      commissionPercentage: Number(data.commissionPercentage) || 0,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------

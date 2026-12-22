@@ -20,6 +20,7 @@ import type { Transaction } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { recalcProcedurePayments, sumPayments } from "@/lib/ledgerWrite";
 import { commissionRateFor, parsePayers } from "@/lib/payers";
+import { staffDataWithPay } from "@/lib/server/staffPay";
 
 export type PaymentRowLite = {
   id: string;
@@ -173,9 +174,10 @@ export async function readProcedureCommissionBasis(
     // that was already agreed.
     return { labFee, commissionPct: Number(procedure.doctorCommissionPercentage) || 0 };
   }
+  const staffWithRates = await staffDataWithPay(clinicId, staffSnap, txn);
   // The company's own dentist rate (set on its insurance price list) sits between the dentist's
   // exception for this payer and their usual rate; only read when there is a payer to look up.
   const payers = payerId || procedure.priceListId ? parsePayers((await txn.get(adminClinicDoc(clinicId, "settings", "payers"))).data()) : undefined;
   const priceListId = typeof procedure.priceListId === "string" && procedure.priceListId.trim() ? procedure.priceListId.trim() : null;
-  return { labFee, commissionPct: commissionRateFor(staffSnap.data(), payerId, payers, priceListId) };
+  return { labFee, commissionPct: commissionRateFor(staffWithRates, payerId, payers, priceListId) };
 }

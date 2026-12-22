@@ -21,6 +21,7 @@ import { afterChargeCreate } from "@/lib/alerts/moneyAlerts";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { staffDataWithPay } from "@/lib/server/staffPay";
 import { adminClinicCollection, adminClinicDoc, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { computeProcedurePricing, type PricedService } from "@/lib/procedurePricing";
@@ -201,7 +202,7 @@ async function priceRequest(
   // Dr Omar Sherif selected on screen, and the app telling him to pick a dentist. The dentist he
   // picked no longer resolves to a staff record, and that is what it should say.
   if (staffSnap && !staffSnap.exists) throw new Error("DOCTOR_NOT_FOUND");
-  const staff = staffSnap?.data() || {};
+  const staff = staffSnap ? await staffDataWithPay(clinicId, staffSnap) : {};
   const doctorId = requestedDoctorId || null;
   const doctorName = doctorId ? String(staff.name || "").trim() || "Unknown Doctor" : "";
 
@@ -887,7 +888,7 @@ async function updateApprovalNote(args: { clinicId: string; actor: Actor; body: 
     if (doctorId) {
       const staffSnap = await tx.get(adminClinicDoc(clinicId, "staff", doctorId));
       if (!staffSnap.exists) return { kind: "no_staff" };
-      const d = staffSnap.data() ?? {};
+      const d = await staffDataWithPay(clinicId, staffSnap, tx);
       if (!isDentistStaff(d)) return { kind: "not_dentist" };
       staffById.set(doctorId, {
         id: doctorId,

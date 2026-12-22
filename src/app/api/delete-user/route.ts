@@ -45,6 +45,8 @@ export async function POST(request: Request) {
     // 1. Remove from clinic staff collection
     if (staffId) {
       await db.collection(`clinics/${clinicId}/staff`).doc(staffId).delete();
+      // Their pay record goes with the row (lib/staffPay.ts); payouts already made stay.
+      await db.collection(`clinics/${clinicId}/staff_pay`).doc(staffId).delete();
     }
 
     // 2. Remove clinicRole from root user doc — and the permission map that goes with it.

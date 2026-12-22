@@ -541,14 +541,35 @@ async function main() {
   console.log("clinics/{clinicId}/staff/{staffId}");
   await check(
     "clinic Admin can edit a staff record",
-    updateDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"), { commissionPercentage: 45 }),
+    updateDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"), { speciality: "Endo" }),
     "allow"
   );
   await check(
     "clinic Owner can edit a staff record",
-    updateDoc(doc(owner1, "clinics/clinicA/staff/staffDoc1"), { commissionPercentage: 46 }),
+    updateDoc(doc(owner1, "clinics/clinicA/staff/staffDoc1"), { speciality: "Ortho" }),
     "allow"
   );
+
+  // Pay lives in staff_pay, because every member of the clinic reads the Team row.
+  console.log("clinics/{clinicId}/staff_pay/{staffId}");
+  const payOf = (db, id) => doc(db, `clinics/clinicA/staff_pay/${id}`);
+  await check("an Admin cannot put pay on the Team row", updateDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"), { commissionPercentage: 45 }), "deny");
+  await check("an Admin cannot put a salary on the Team row", updateDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"), { baseSalary: 9000 }), "deny");
+  await check("an Admin cannot create a Team row carrying pay", setDoc(doc(admin1, "clinics/clinicA/staff/staffNew1"), { name: "New", baseSalary: 1 }), "deny");
+  await check("an Admin creates a Team row without pay", setDoc(doc(admin1, "clinics/clinicA/staff/staffNew1"), { name: "New" }), "allow");
+  await check("an Admin sets a person's pay", setDoc(payOf(admin1, "staffDoc1"), { baseSalary: 9000, commissionPercentage: 45 }), "allow");
+  await check("the Owner sets a person's pay", setDoc(payOf(owner1, "staffAssistant1"), { baseSalary: 5000, commissionPercentage: 10 }), "allow");
+  await check("an Admin reads everybody's pay", getDocs(collection(admin1, "clinics/clinicA/staff_pay")), "allow");
+  await check("whoever runs the team reads everybody's pay", getDocs(collection(testEnv.authenticatedContext("hr1").firestore(), "clinics/clinicA/staff_pay")), "allow");
+  await check("whoever runs the team cannot change pay", setDoc(payOf(testEnv.authenticatedContext("hr1").firestore(), "staffDoc1"), { baseSalary: 1 }), "deny");
+  await check("a member reads their own pay", getDoc(payOf(assistant1, "staffAssistant1")), "allow");
+  await check("a member cannot read a colleague's pay", getDoc(payOf(assistant1, "staffDoc1")), "deny");
+  await check("a member cannot read a colleague's pay (linked colleague)", getDoc(payOf(assistant1, "staffLimited1")), "deny");
+  await check("a member cannot list the clinic's pay", getDocs(collection(assistant1, "clinics/clinicA/staff_pay")), "deny");
+  await check("a member cannot raise their own pay", setDoc(payOf(assistant1, "staffAssistant1"), { commissionPercentage: 99 }), "deny");
+  await check("a member cannot delete their own pay record", deleteDoc(payOf(assistant1, "staffAssistant1")), "deny");
+  await check("a stranger cannot read pay", getDoc(payOf(testEnv.authenticatedContext("rando1").firestore(), "staffDoc1")), "deny");
+  await check("another clinic's Admin cannot read pay", getDoc(payOf(adminB, "staffDoc1")), "deny");
   await check(
     "clinic Owner passes a permission-gated write with no stored list",
     setDoc(doc(owner1, "clinics/clinicA/patients/pOwner1"), { name: "Owner's patient" }),
@@ -565,19 +586,17 @@ async function main() {
     "allow"
   );
 
-  // Ortho pay (Team page → Settings) is written like the commission rates: Admin only, and the
-  // write names `orthoPay` alone, so the commission fields stay as they were.
+  // Ortho pay (Team page → Settings) is pay too: Admin only, in the pay record, never on the row.
   await check(
-    "clinic Admin can set a dentist's ortho pay",
+    "ortho pay cannot go on the Team row",
     updateDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"), { orthoPay: { mode: "percent", pct: 30 } }),
+    "deny"
+  );
+  await check(
+    "clinic Admin marks that a dentist has ortho pay",
+    updateDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"), { hasOrthoPay: true }),
     "allow"
   );
-  {
-    const after = await getDoc(doc(admin1, "clinics/clinicA/staff/staffDoc1"));
-    const ok = after.data()?.commissionPercentage === 46 && after.data()?.orthoPay?.pct === 30;
-    if (ok) { passed++; console.log("  ✓ saving ortho pay leaves commissionPercentage as it was"); }
-    else { failed++; console.error("  ✗ saving ortho pay leaves commissionPercentage as it was", after.data()); }
-  }
   await check(
     "a non-Admin clinic member cannot set ortho pay (not even on their own row)",
     updateDoc(doc(assistant1, "clinics/clinicA/staff/staffAssistant1"), { orthoPay: { mode: "percent", pct: 100 } }),
