@@ -6,7 +6,8 @@ import type { StockDrawer, StockItem, StockLine, StockSnapshot, StockVariant } f
 import type { PaceRow } from "@/lib/stock/math";
 import type { LowRow } from "@/lib/stock/low";
 import { currentClinicId } from "@/lib/db-utils";
-import { clearDraft, draftKey, localDraftStore, parseCount, readDraft, toAsciiDigits, writeDraft, type CountDraft } from "@/lib/stock/input";
+import { clearDraft, draftKey, parseCount, readDraft, toAsciiDigits, writeDraft, type CountDraft } from "@/lib/stock/input";
+import { localDraftStore } from "@/lib/stock/draftStore";
 import { StockPicture } from "./Art";
 
 /** Everything a view needs, resolved once by the page. */

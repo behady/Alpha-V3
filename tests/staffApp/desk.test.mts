@@ -36,7 +36,7 @@ assert.equal(mayUseDeskApp("Receptionist"), true);
 assert.equal(mayUseDeskApp("Admin"), true);
 assert.equal(mayUseDeskApp("Owner"), true);
 assert.equal(mayUseDeskApp("Dentist"), false);
-assert.equal(mayUseDeskApp("Assistant"), false);
+assert.equal(mayUseDeskApp("Assistant"), true);
 assert.equal(mayUseDeskApp(""), false);
 // The dentist app's own rule is untouched.
 assert.equal(mayUseApp("dentist", "Receptionist", row), false);
@@ -75,8 +75,8 @@ assert.equal(
 
 // --- pages -------------------------------------------------------------------------------------
 const ids = (list: Array<{ id: string }>) => list.map((p) => p.id).join(",");
-assert.equal(ids(deskPages("Owner", undefined)), "index,calendar,chats,patients,money,calls,recalls,lab,insurance,me");
-assert.equal(ids(deskPages("Admin", [])), "index,calendar,chats,patients,money,calls,recalls,lab,insurance,me");
+assert.equal(ids(deskPages("Owner", undefined)), "index,calendar,chats,patients,money,calls,recalls,lab,stock,insurance,me");
+assert.equal(ids(deskPages("Admin", [])), "index,calendar,chats,patients,money,calls,recalls,lab,stock,insurance,me");
 assert.equal(ids(deskPages("Receptionist", ["access.appointments", "access.patients"])), "index,calendar,chats,patients,calls,recalls,me");
 assert.equal(ids(deskPages("Receptionist", ["access.finance", "access.lab"])), "index,money,calls,lab,insurance,me");
 

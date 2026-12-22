@@ -45,5 +45,12 @@
   "src/lib/insurance/claims.ts",
   "src/lib/insurance/appointments.ts",
   "src/lib/clinicLocations.ts",
-  "src/lib/receiptScan.ts"
+  "src/lib/receiptScan.ts",
+  "src/lib/stock/types.ts",
+  "src/lib/stock/math.ts",
+  "src/lib/stock/low.ts",
+  "src/lib/stock/browse.ts",
+  "src/lib/stock/input.ts",
+  "src/lib/stock/catalog.ts",
+  "src/lib/stock/errors.ts"
 ]

@@ -107,17 +107,6 @@ export function clearDraft(store: DraftStore, key: string): void {
   }
 }
 
-/** The device's own storage. Every call is guarded: private windows and blocked storage throw. */
-export function localDraftStore(): DraftStore {
-  const ls = () => window.localStorage;
-  return {
-    getItem: (k) => ls().getItem(k),
-    setItem: (k, v) => ls().setItem(k, v),
-    removeItem: (k) => ls().removeItem(k),
-    keys: () => Object.keys(ls()).filter((k) => k.startsWith(PREFIX)),
-  };
-}
-
 // --- a delivery, before it is received -----------------------------------------------------------
 
 /** What the person should be told before a delivery posts an expense: it cannot be taken back. */

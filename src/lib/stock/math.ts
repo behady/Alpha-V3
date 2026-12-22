@@ -107,8 +107,8 @@ export function lastPrice(variant: StockVariant | undefined, deliveries: StockDe
 /**
  * Usage per item over the last `weeks` count intervals.
  *
- * `perWeek[k]` is the usage between count k and count k+1 of the window, so with N counts in
- * the window there are N−1 figures. Cost uses each variant's last purchase price, which is what
+ * `perWeek[k]` is the usage between count k and count k+1 of the span, so with N counts in
+ * the span there are N−1 figures. Cost uses each variant's last purchase price, which is what
  * the next box will cost, not what this one did — the number the owner needs for deciding.
  */
 export function usageByItem(args: {
@@ -120,7 +120,7 @@ export function usageByItem(args: {
   weeks: number;
 }): UsageRow[] {
   const counts = sortCounts(args.counts);
-  const window = counts.slice(-(args.weeks + 1));
+  const span = counts.slice(-(args.weeks + 1));
   const sortedDeliv = [...args.deliveries].sort((a, b) => (a.date < b.date ? -1 : 1));
   const byVariant = new Map(args.variants.map((v) => [v.id, v]));
   const rows: UsageRow[] = [];
@@ -130,10 +130,10 @@ export function usageByItem(args: {
     const perWeek: number[] = [];
     let used = 0;
     let cost = 0;
-    for (let k = 1; k < window.length; k++) {
+    for (let k = 1; k < span.length; k++) {
       let u = 0;
       for (const v of variants) {
-        const x = variantUsage(window[k - 1], window[k], v.id, sortedDeliv);
+        const x = variantUsage(span[k - 1], span[k], v.id, sortedDeliv);
         u += x;
         cost += x * lastPrice(byVariant.get(v.id), sortedDeliv);
       }
@@ -154,7 +154,7 @@ export function paceByItem(args: {
   deliveries: StockDelivery[];
 }): PaceRow[] {
   const counts = sortCounts(args.counts);
-  const window = counts.slice(-4);
+  const span = counts.slice(-4);
   const sortedDeliv = [...args.deliveries].sort((a, b) => (a.date < b.date ? -1 : 1));
   const rows: PaceRow[] = [];
   for (const item of args.items) {
@@ -163,10 +163,10 @@ export function paceByItem(args: {
     const onHand = lines.reduce((a, l) => a + l.qty, 0);
     const variants = args.variants.filter((v) => v.itemId === item.id);
     let total = 0;
-    for (let k = 1; k < window.length; k++) for (const v of variants) total += variantUsage(window[k - 1], window[k], v.id, sortedDeliv);
+    for (let k = 1; k < span.length; k++) for (const v of variants) total += variantUsage(span[k - 1], span[k], v.id, sortedDeliv);
     // Per week of calendar time, not per count: a clinic that counts twice in one week, or
     // skips one, must not see its pace double or halve.
-    const days = window.length > 1 ? daysApart(window[0].date, window[window.length - 1].date) : 0;
+    const days = span.length > 1 ? daysApart(span[0].date, span[span.length - 1].date) : 0;
     const pace = days > 0 ? total / (days / 7) : 0;
     const daysLeft = pace > 0 ? onHand / (pace / 7) : null;
     rows.push({ itemId: item.id, onHand, pace, daysLeft });

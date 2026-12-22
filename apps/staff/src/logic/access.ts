@@ -41,8 +41,12 @@ export type AppKind = "dentist" | "desk";
  * The desk app is for reception (spec 2026-12-09 section 3: Receptionist and Admin). The owner may
  * open it too, so the person who runs the clinic can see what the desk sees. A Team row is not
  * needed: the desk's bookings are everyone's.
+ *
+ * Assistants came in with the Stock page (owner's ruling 2026-12-22): they keep the cupboard and
+ * do the count. Inside, each person still sees only the pages their website permissions open
+ * (logic/desk/pages.ts), so an assistant gets no Money and no Insurance.
  */
-const DESK_ROLES = new Set(["Receptionist", "Admin", "Owner"]);
+const DESK_ROLES = new Set(["Receptionist", "Assistant", "Admin", "Owner"]);
 
 export function mayUseDeskApp(role: string): boolean {
   return DESK_ROLES.has(role);

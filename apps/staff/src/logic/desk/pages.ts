@@ -7,7 +7,7 @@ import { holdsPermission } from "@/lib/permissions";
 
 import type { Lang } from "../format";
 
-export type DeskPageId = "index" | "calendar" | "chats" | "patients" | "money" | "calls" | "recalls" | "lab" | "insurance" | "me";
+export type DeskPageId = "index" | "calendar" | "chats" | "patients" | "money" | "calls" | "recalls" | "lab" | "stock" | "insurance" | "me";
 
 export type DeskPage = {
   /** The route's file name under src/app-desk/(pages). */
@@ -29,6 +29,7 @@ export const DESK_PAGES: readonly DeskPage[] = [
   { id: "calls", en: "Calls", ar: "المكالمات", icon: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2", permission: null },
   { id: "recalls", en: "Recalls", ar: "الاستدعاء", icon: "M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4M12 8v4l3 2", permission: "access.patients" },
   { id: "lab", en: "Lab", ar: "المعمل", icon: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 14h9", permission: "access.lab" },
+  { id: "stock", en: "Stock", ar: "المخزون", icon: "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8", permission: "access.inventory" },
   { id: "insurance", en: "Insurance", ar: "التأمين", icon: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4", permission: "access.finance" },
   { id: "me", en: "Me", ar: "أنا", icon: "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6", permission: null },
 ];
