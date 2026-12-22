@@ -13,6 +13,22 @@ const nextConfig: NextConfig = {
 
 
   /**
+   * Browser safety headers. The app may only be framed by itself, so no other website can lay an
+   * invisible copy of it under its own buttons. The public pages (booking, review, referral) are
+   * left out: a clinic may show its booking form inside its own website.
+   */
+  async headers() {
+    const base = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+    ];
+    return [
+      { source: "/:path*", headers: base },
+      { source: "/((?!book|review|refer).*)", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
+    ];
+  },
+
+  /**
    * The three screens that became tabs of /ai — the brief, the WhatsApp send queue and patient
    * no-shows. Old links land on the right tab instead of a 404.
    *

@@ -1,5 +1,6 @@
 import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
+import { publicFloodCheck } from "@/lib/publicRateLimit";
 import { sendClinicPush } from "@/lib/push";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
@@ -105,6 +106,9 @@ export async function POST(request: Request) {
   if (!/^\d{2}:\d{2} (AM|PM)$/.test(time)) return bad("الميعاد غير صحيح.");
 
   try {
+    const flooded = await publicFloodCheck(request, "book", clinicId);
+    if (flooded) return flooded;
+
     const profile = await loadPublicClinicProfile(clinicId);
 
     // A reason the clinic does not offer suggests a hand-crafted request, not the form.

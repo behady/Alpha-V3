@@ -6,6 +6,7 @@ import { auth, db } from "@/lib/firebase";
 import { doc, onSnapshot, setDoc, getDoc, serverTimestamp } from "firebase/firestore";
 import { UserProfile } from "@/types/saas";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
+import { refreshClinicClaims } from "@/lib/clinicClaims";
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -22,6 +23,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let unsubscribeUserDoc: (() => void) | undefined;
+    // The clinics the sign-in token was last checked against, so an unrelated profile change costs nothing.
+    let claimsKey = "";
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
@@ -62,6 +65,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             userRef,
             (docSnap) => {
               if (docSnap.exists()) {
+                const clinicIds = Object.entries(docSnap.data().clinicRoles || {}).filter(([, role]) => role).map(([id]) => id).sort();
+                const key = `${firebaseUser.uid}|${clinicIds.join(",")}`;
+                if (key !== claimsKey) {
+                  claimsKey = key;
+                  void refreshClinicClaims(firebaseUser, clinicIds, () => claimsKey === key && auth.currentUser?.uid === firebaseUser.uid);
+                }
                 setUser({ uid: firebaseUser.uid, ...docSnap.data() } as UserProfile);
               } else {
                 setUser(null);

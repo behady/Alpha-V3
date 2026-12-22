@@ -103,6 +103,19 @@ async function main() {
     await setDoc(doc(db, "users/nolist1"), {
       clinicRoles: { clinicA: "Assistant" },
     });
+    // Three people whose "See patient money" switch an admin has turned off or never touched.
+    await setDoc(doc(db, "users/moneyOff1"), {
+      clinicRoles: { clinicA: "Dentist" },
+      clinicPermissions: { clinicA: ["access.clinical", "clinical.edit", "finance.add", "no:finance.see"] },
+    });
+    await setDoc(doc(db, "users/moneyOffFinance1"), {
+      clinicRoles: { clinicA: "Receptionist" },
+      clinicPermissions: { clinicA: ["access.finance", "no:finance.see"] },
+    });
+    await setDoc(doc(db, "users/hr1"), {
+      clinicRoles: { clinicA: "Receptionist" },
+      clinicPermissions: { clinicA: ["attendance.admin"] },
+    });
     // An admin who has unticked every box for someone. An empty list is a decision, not a gap.
     await setDoc(doc(db, "users/empty1"), {
       clinicRoles: { clinicA: "Assistant" },
@@ -1107,7 +1120,26 @@ async function main() {
   await check("even a clinic Admin cannot delete a ledger row directly", deleteDoc(doc(admin1, "clinics/clinicA/ledger/ledA1")), "deny");
 
   console.log("the audit trail cannot be edited by the audited");
-  await check("a member can read the audit trail", getDoc(doc(assistant1, "clinics/clinicA/ledger_audit/anything")), "allow");
+  await check("a plain member cannot read the audit trail", getDoc(doc(assistant1, "clinics/clinicA/ledger_audit/anything")), "deny");
+  await check("an Admin can read the audit trail", getDoc(doc(admin1, "clinics/clinicA/ledger_audit/anything")), "allow");
+
+  console.log("the See patient money switch is real");
+  const as = (uid) => testEnv.authenticatedContext(uid).firestore();
+  for (const path of ["ledger/ledA1", "lab_payments/x", "printed_receipts/x", "ortho_plans/planA1"]) {
+    const at = (db) => getDoc(doc(db, `clinics/clinicA/${path}`));
+    await check(`switched off: cannot read ${path}`, at(as("moneyOff1")), "deny");
+    await check(`switched off but holds the Finance page: reads ${path}`, at(as("moneyOffFinance1")), "allow");
+    await check(`never touched: reads ${path}`, at(assistant1), "allow");
+    await check(`no stored list: reads ${path}`, at(as("nolist1")), "allow");
+    await check(`the Owner reads ${path}`, at(as("owner1")), "allow");
+    await check(`a stranger cannot read ${path}`, at(as("rando1")), "deny");
+  }
+  await check("switched off: cannot list the ledger", getDocs(collection(as("moneyOff1"), "clinics/clinicA/ledger")), "deny");
+  await check("never touched: lists the ledger", getDocs(collection(assistant1, "clinics/clinicA/ledger")), "allow");
+  await check("switched off: still reads patients", getDocs(collection(as("moneyOff1"), "clinics/clinicA/patients")), "allow");
+  await check("a member cannot read staff payouts", getDocs(collection(assistant1, "clinics/clinicA/staff_settlements")), "deny");
+  await check("whoever runs the team page reads staff payouts", getDocs(collection(as("hr1"), "clinics/clinicA/staff_settlements")), "allow");
+  await check("an Admin reads staff payouts", getDocs(collection(admin1, "clinics/clinicA/staff_settlements")), "allow");
   await check("a member cannot write an audit entry", setDoc(doc(assistant1, "clinics/clinicA/ledger_audit/forged1"), { action: "delete" }), "deny");
   await check("an Admin cannot erase an audit entry", deleteDoc(doc(admin1, "clinics/clinicA/ledger_audit/anything")), "deny");
 
