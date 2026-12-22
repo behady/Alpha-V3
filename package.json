@@ -413,7 +413,7 @@
     "@capacitor/status-bar": "^8.0.4",
     "@google/generative-ai": "^0.24.1",
     "@imgly/background-removal": "^1.7.0",
-    "@sentry/nextjs": "^10.70.0",
+    "@sentry/nextjs": "^10.78.2",
     "@types/qrcode": "^1.5.6",
     "@zxing/library": "^0.21.3",
     "arabic-persian-reshaper": "^1.0.1",
@@ -427,7 +427,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
     "lucide-react": "^0.562.0",
-    "next": "16.1.1",
+    "next": "16.5.3",
     "nodemailer": "^7.0.13",
     "postcss": "^8.5.6",
     "qrcode": "^1.5.4",
@@ -450,7 +450,7 @@
     "@types/react-dom": "^19",
     "@types/react-signature-canvas": "^1.0.7",
     "eslint": "^9",
-    "eslint-config-next": "16.1.1",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4.1.18",
     "typescript": "^5"
   }
