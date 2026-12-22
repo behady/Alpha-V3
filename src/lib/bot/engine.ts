@@ -741,9 +741,12 @@ export function decideBotReply(args: {
    * a person (above), and the time-critical intents — a cancellation, a "running late", a
    * complaint — because a patient cancelling with a word that happens to be a trigger must be
    * cancelled, not read a paragraph about whitening. A name typed at the name step is a name.
+   *
+   * A campaign's own welcome (below) also comes first: "المكان فين" as an ad's first message gets
+   * the offer, the address and the booking question, where a script would send the address alone.
    */
   const TIME_CRITICAL = new Set<QuickIntent>(["cancel", "late", "reschedule", "my_appointment", "complaint"]);
-  if (state !== "booking_name" && !(intent && TIME_CRITICAL.has(intent))) {
+  if (state !== "booking_name" && !ctx.welcomeBubbles?.length && !(intent && TIME_CRITICAL.has(intent))) {
     const script = matchScript(text, ctx.scripts);
     if (script) {
       return { reply: script.reply, next: state === "new" ? "awaiting_choice" : state, handoff: false, reason: "script" };

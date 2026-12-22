@@ -26,10 +26,38 @@ export function matchScript(text: string, scripts: readonly BotScript[] | undefi
       const t = stripArticle(normalize(trigger));
       if (!t) continue;
       if (!has(norm, [t])) continue;
+      if (script.aloneOnly && !asksOnly(norm, script)) continue;
       if (!best || t.length > best.length) best = { script, length: t.length };
     }
   }
   return best?.script ?? null;
+}
+
+/** Greetings, courtesies and small words that add no second question to a message. */
+const FILLER = new Set(
+  stripArticle(
+    normalize(
+      "السلام سلام عليكم ورحمة الله وبركاته مساء صباح الخير النور اهلا مرحبا هاي hi hello please pls " +
+        "لو سمحت سمحتي سمحتم من فضلك فضلكم بعد اذنك معلش طيب طب تمام اوك ok يا فندم حضرتك حضرتكم دكتور " +
+        "ممكن عايز عايزة عاوز عاوزة محتاج محتاجة اعرف اسال نعرف قولي قوليلي تقولي تقوليلي ابعت ابعتي ابعتلي ابعتيلي تبعت تبعتلي تبعتيلي " +
+        "هو هي ايه فين و عن على بس بالظبط بالضبط بالتفصيل شكرا"
+    )
+  ).split(" ")
+);
+
+/**
+ * True when nothing is left of the message once this script's own triggers and the courtesies are
+ * taken out. Anything left — another service, an area, "بعيد عليا" — is something the script does
+ * not answer, so the message is not its to take.
+ */
+function asksOnly(norm: string, script: BotScript): boolean {
+  let left = ` ${norm.replace(/(^|\s)و(?=\S{2,})/g, "$1و ")} `;
+  const triggers = (script.triggers ?? [])
+    .map((t) => stripArticle(normalize(t)))
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  for (const t of triggers) left = left.split(` ${t} `).join("  ");
+  return left.split(/\s+/).every((w) => !w || FILLER.has(w));
 }
 
 /**
@@ -74,6 +102,7 @@ export function cleanScripts(scripts: readonly BotScript[] | undefined): BotScri
     const title = s.title?.trim();
     if (title) clean.title = title;
     if (s.enabled === false) clean.enabled = false;
+    if (s.aloneOnly === true) clean.aloneOnly = true;
     out.push(clean);
   }
   return out;

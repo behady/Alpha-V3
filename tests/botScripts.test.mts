@@ -68,4 +68,19 @@ assert.equal(say("awaiting_choice", "هتأخر شوية على ميعاد ال�
 assert.equal(say("booking_name", "تقويم").reason, "registered", "a name typed at the name step is a name");
 assert.equal(say("awaiting_choice", "في تقسيط؟").reason, "installments", "no script → built-in answers still work");
 
+// "Only when it is the whole question": courtesies are fine, a second question goes to the AI.
+const alone: BotScript[] = [{ id: "address", triggers: ["العنوان", "المكان فين", "لوكيشن"], reply: "حدائق الأهرام", aloneOnly: true }];
+for (const t of ["العنوان", "السلام عليكم ممكن العنوان لو سمحت؟", "والمكان فين يا فندم", "ممكن اعرف العنوان فين بالظبط", "العنوان واللوكيشن"])
+  assert.equal(matchScript(t, alone)?.id, "address", t);
+for (const t of ["العنوان وبكام الطربوش", "المكان فين وبكام", "العنوان بعيد عني شكرا", "فين المكان في التجمع والعنوان", "ممكن العنوان والمواعيد"])
+  assert.equal(matchScript(t, alone), null, t);
+assert.equal(matchScript("العنوان وبكام الطربوش", [{ ...alone[0], aloneOnly: undefined }])?.id, "address", "without the switch nothing changes");
+assert.deepEqual(cleanScripts(alone), alone, "the switch survives a save");
+
+// An ad's own welcome beats a script on the ad's first message, and only there.
+const adCtx: BotContext = { ...ctx, scripts: alone, aiFirst: true, aiAvailable: true };
+assert.equal(decideBotReply({ state: "new", text: "المكان فين", ctx: { ...adCtx, welcomeBubbles: ["العرض", "العنوان"] } }).reason, "campaign_welcome");
+assert.equal(decideBotReply({ state: "awaiting_choice", text: "المكان فين", ctx: adCtx }).reason, "script");
+assert.equal(decideBotReply({ state: "awaiting_choice", text: "العنوان وبكام الطربوش", ctx: adCtx }).reason, "ai");
+
 console.log("botScripts: ok");
