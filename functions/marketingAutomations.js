@@ -16,7 +16,7 @@
 
 const admin = require("firebase-admin");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { FieldValue, getFirestore } = require("firebase-admin/firestore");
+const { FieldValue, Timestamp, getFirestore } = require("firebase-admin/firestore");
 const { DateTime } = require("luxon");
 const { sendClinicPush, readAlertPreferences } = require("./clinicPush");
 const { notifyTiming } = require("./notificationCatalog");
@@ -44,6 +44,9 @@ const REVIEW_COOLDOWN_DAYS = 90;
  * people paying for the ads, naming whoever owns it. Once per lead: escalation that repeats is
  * just noise with a worse reputation.
  */
+
+/** Covers the longest wait a clinic can set (24 hours) and the job's own night, with a day to spare. */
+const LEAD_LOOKBACK_MS = 3 * 24 * 60 * 60 * 1000;
 
 const DEFAULT_BIRTHDAY_TEMPLATE = `🎂 كل سنة وحضرتك طيب يا {{patient_name}}!
 
@@ -332,12 +335,14 @@ exports.leadSpeedAlerts = onSchedule(
         const cutoffMs = Date.now() - alertAfterMinutes * 60 * 1000;
         const escalateCutoffMs = Date.now() - escalateAfterMinutes * 60 * 1000;
 
+        // Recent leads only: a clinic can leave a thousand in "new", and each run read them all again.
         const snap = await db()
           .collection(`clinics/${clinic.id}/leads`)
-          .where("stage", "==", "new")
+          .where("createdAt", ">=", Timestamp.fromMillis(Date.now() - LEAD_LOOKBACK_MS))
           .get();
+        const fresh = snap.docs.filter((doc) => (doc.data() || {}).stage === "new");
 
-        const waiting = snap.docs.filter((doc) => {
+        const waiting = fresh.filter((doc) => {
           const d = doc.data() || {};
           if (d.speedAlertAt) return false; // one alert per lead, not one per 10 minutes
           const created = d.createdAt && typeof d.createdAt.toMillis === "function" ? d.createdAt.toMillis() : 0;
@@ -372,7 +377,7 @@ exports.leadSpeedAlerts = onSchedule(
         // --- second pass: still nobody, two hours on. Escalate.
         // Only leads that already had their first nudge, which also keeps a lead that arrived
         // overnight from getting both pushes in the same 9am run.
-        const abandoned = snap.docs.filter((doc) => {
+        const abandoned = fresh.filter((doc) => {
           const d = doc.data() || {};
           if (!d.speedAlertAt || d.escalatedAt) return false;
           const created = d.createdAt && typeof d.createdAt.toMillis === "function" ? d.createdAt.toMillis() : 0;
