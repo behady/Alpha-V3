@@ -1,0 +1,5 @@
+{
+  "_comment": "For deploying rules only: `firebase deploy --only firestore,storage --config firebase.rules.json`. firebase-tools 13 treats `--only firestore:rules` as naming no database when firebase.json lists databases in an array, releases nothing and still prints 'Deploy complete!'. `--only firestore` does reach the database, and because this file names no indexes it cannot delete one.",
+  "firestore": [{ "database": "default", "rules": "firestore.rules" }],
+  "storage": { "rules": "storage.rules" }
+}
