@@ -20,6 +20,7 @@ import { SignIn } from "~/screens/SignIn";
 import { colors } from "~/theme";
 import { MotionGate } from "~/ui/Motion";
 import { ToastHost } from "~/ui/Toast";
+import { UpdateBar } from "~/ui/UpdateBar";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -40,6 +41,7 @@ function Door() {
     <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>
       {screen}
       {session.phase === "in" ? <SummonCard /> : null}
+      <UpdateBar />
       <ToastHost />
     </View>
   );
