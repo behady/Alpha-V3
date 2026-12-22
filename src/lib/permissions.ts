@@ -278,6 +278,17 @@ export function seesPatientMoney(
 }
 
 /**
+ * Will firestore.rules refuse this person the clinic's money rows? Mirrors `mayReadMoney` there.
+ *
+ * A screen that asks anyway gets nothing back, and "nothing back" drawn as a balance reads
+ * "Nothing owed", which is a wrong answer about a patient's account. Such screens hide the figure.
+ */
+export function moneyReadBlocked(isAdmin: boolean, permissions: readonly string[] | null | undefined): boolean {
+  if (isAdmin || !permissions) return false;
+  return permissions.includes("no:finance.see") && !permissions.includes("access.finance");
+}
+
+/**
  * Which permission guards a write to each clinic subcollection.
  *
  * Mirrors permCreate/permUpdate/permDelete in firestore.rules. A collection absent from a map is

@@ -8,6 +8,9 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { patientCostPaid } from "@/lib/patientLedgerBalance";
+import { useAuth } from "@/context/AuthContext";
+import { useClinic } from "@/context/ClinicContext";
+import { moneyReadBlocked, permissionsInClinic } from "@/lib/permissions";
 import { parseSocialAddress, socialChannelLabel } from "@/lib/socialAddress";
 
 /**
@@ -91,6 +94,9 @@ function todayKey(): string {
 export default function ChatInfoPanel({ chat, isAr, onClose }: { chat: InfoChat; isAr: boolean; onClose: () => void }) {
   const [appts, setAppts] = useState<Appt[] | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
+  const { user } = useAuth();
+  const { isAdmin, clinicId } = useClinic();
+  const moneyHidden = moneyReadBlocked(isAdmin, permissionsInClinic(user, clinicId));
   const [note, setNote] = useState(chat.note || "");
   const [savingNote, setSavingNote] = useState(false);
   const [customTag, setCustomTag] = useState("");
@@ -225,7 +231,7 @@ export default function ChatInfoPanel({ chat, isAr, onClose }: { chat: InfoChat;
                   {appts === null ? "…" : last ? apptLine(last) : isAr ? "لسه مزارش" : "No past visit"}
                 </dd>
               </div>
-              <div>
+              <div className={moneyHidden ? "hidden" : ""}>
                 <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted dark:text-slate-500">
                   {isAr ? "الحساب" : "Balance"}
                 </dt>

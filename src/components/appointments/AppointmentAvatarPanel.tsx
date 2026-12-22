@@ -14,6 +14,7 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
+import { moneyReadBlocked, permissionsInClinic } from "@/lib/permissions";
 import { useUI } from "@/context/UIContext";
 import { hasFeature, getAiCreditLimit } from "@/lib/subscriptions";
 import { getAppointmentStageLabel } from "@/lib/appointmentStages";
@@ -67,7 +68,8 @@ export default function AppointmentAvatarPanel({
 }: AppointmentAvatarPanelProps) {
   const { language } = useLanguage();
   const { user } = useAuth();
-  const { clinic, clinicId } = useClinic();
+  const { clinic, clinicId, isAdmin } = useClinic();
+  const moneyHidden = moneyReadBlocked(isAdmin, permissionsInClinic(user, clinicId));
   const { setReceptionPanelActive } = useUI();
   const router = useRouter();
   const isAr = language === "ar";
@@ -917,7 +919,7 @@ export default function AppointmentAvatarPanel({
         </span>
       )}
       <span
-        className={`text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border shrink-0 ${
+        className={`text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border shrink-0 ${moneyHidden ? "hidden" : ""} ${
           balance.remaining > 0
             ? "bg-rose-50 text-rose-600 border-rose-100"
             : "bg-emerald-50 text-emerald-700 border-emerald-100"

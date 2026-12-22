@@ -133,7 +133,7 @@ jobs:
       - name: Settings registry and tutorial anchors
         run: npm run --silent test:settings
       - name: Storage paths and rules
-        run: npm run --silent test:storage
+        run: npm run --silent test:storage && npm run --silent test:clinic-claims
       - name: Per-clinic restore policy
         run: npm run --silent test:restore
       - name: Odontogram treatment derivation

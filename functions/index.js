@@ -435,6 +435,8 @@ exports.onAppointmentConversion = require("./metaConversions").onAppointmentConv
 // History, part 2: one trigger per watched path (historyWatchCore.js WATCH_TABLE), deployed as
 // historyWatch-<key>. Records what people save straight from the browser or the phone app.
 exports.historyWatch = require("./historyWatch").historyWatch;
+// Keeps the clinic list inside each sign-in token, which is what storage.rules checks.
+exports.syncClinicClaims = require("./clinicClaims").syncClinicClaims;
 
 const { handleMetaWebhook, retryPendingLeadEvents } = require("./metaLeads");
 

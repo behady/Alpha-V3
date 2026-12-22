@@ -295,6 +295,37 @@ service cloud.firestore {
         && sub != 'staff_settlements';
     }
 
+    /**
+     * May this member READ the clinic's money rows?
+     *
+     * "See patient money" (finance.see) is on for everyone unless an admin switches it off, and off
+     * is stored as the marker 'no:finance.see' (src/lib/permissions.ts). The switch used to hide
+     * money on the screen and nothing else: the rows were still one console call away. Only a
+     * person carrying the marker is refused here, so nobody whose switch was never touched loses
+     * anything. Someone who also holds the Finance page keeps reading: that page is the money.
+     */
+    function mayReadMoney(clinicId) {
+      return hasClinicRole(clinicId)
+        && (isClinicAdmin(clinicId)
+            || clinicPermissions(clinicId) == null
+            || !clinicPermissions(clinicId).hasAny(['no:finance.see'])
+            || clinicPermissions(clinicId).hasAny(['access.finance']));
+    }
+
+    /** Payouts and deductions: the same people the Team page opens for (canAdmin in team/page.tsx). */
+    function mayReadPayouts(clinicId) {
+      return hasClinicRole(clinicId)
+        && (isClinicAdmin(clinicId)
+            || (clinicPermissions(clinicId) != null
+                && clinicPermissions(clinicId).hasAny(['attendance.admin', 'access.settings'])));
+    }
+
+    /** Read by a narrower block of their own; the general member read must not hand them out. */
+    function hasOwnReadRule(sub) {
+      return sub in ['day_closures', 'whatsapp_reports', 'ledger', 'ledger_audit', 'lab_payments',
+                     'printed_receipts', 'ortho_plans', 'staff_settlements'];
+    }
+
     // Two accounts that work at the same clinic. Used to scope who may read whose profile.
     function sharesAClinicWithCaller() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data
@@ -421,7 +452,7 @@ service cloud.firestore {
         // day_closures is read through /api/finance/day-close only (see its block below); rules OR
         // together, so it has to be held out of this read as well as out of memberMayWrite. The same
         // goes for whatsapp_reports, which only admins may read.
-        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && subcollection != 'day_closures' && subcollection != 'whatsapp_reports');
+        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && !hasOwnReadRule(subcollection));
         allow create: if isSuperAdmin()
           || (memberMayWrite(clinicId, subcollection) && holdsPermission(clinicId, permCreate(subcollection)));
         allow update: if isSuperAdmin()
@@ -659,15 +690,20 @@ service cloud.firestore {
       // Note this subcollection is excluded from the blanket member-write grant above; without
       // that exclusion the two rules would OR together and this deny would do nothing at all.
       match /ledger/{rowId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
         allow write: if false;
       }
 
       // Before/after snapshots of every money change: who altered a charge, and what it held
       // beforehand. Server-written only — an audit trail the audited party can edit is not an
       // audit trail. Staff can read it.
+      // Writes to lab_payments stay with the general member rule above (finance.add / edit / delete).
+      match /lab_payments/{paymentId} {
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
+      }
+
       match /ledger_audit/{entryId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || isClinicAdmin(clinicId);
         allow write: if false;
       }
 
@@ -675,7 +711,7 @@ service cloud.firestore {
       // ledger; written only by the ortho API routes, which keep the plan and its ledger rows in
       // step. Excluded from the blanket member-write grant above, or this deny would do nothing.
       match /ortho_plans/{planId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
         allow write: if false;
       }
 
@@ -817,7 +853,7 @@ service cloud.firestore {
       // (admins; a payout also writes its expense row on the ledger in the same transaction).
       // Any clinic member may read: the Team page shows them next to the earnings they settle.
       match /staff_settlements/{entryId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadPayouts(clinicId);
         allow write: if false;
       }
 
@@ -935,7 +971,7 @@ service cloud.firestore {
       // payments on it. Read by the clinic (the Receipts tab, the printed marks); written only by
       // /api/finance/receipts (held out of memberMayWrite above), which sums the money server-side.
       match /printed_receipts/{receiptId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
         allow create, update, delete: if false;
       }
 
