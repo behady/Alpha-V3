@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { resolveUserClinicId } from "@/lib/adminClinicDb";
 import { loadRecoveryList } from "@/lib/paymentRecovery";
+import { homeReads } from "@/lib/server/sharedReads";
 
 /**
  * The debtors list behind the Recover Payments screen.
@@ -25,7 +26,9 @@ export async function GET(request: Request) {
 
   try {
     const clinicId = await resolveUserClinicId(staff.uid, requestedClinicId);
-    const list = await loadRecoveryList(clinicId);
+    // `home=1` is the owner's home tile, which may be a few minutes old; Collect Dues reads live.
+    const forHome = new URL(request.url).searchParams.get("home") === "1";
+    const list = await loadRecoveryList(clinicId, forHome ? homeReads.reader() : undefined);
     return NextResponse.json({ ok: true, ...list });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
