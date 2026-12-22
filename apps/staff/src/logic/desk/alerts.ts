@@ -93,9 +93,9 @@ export const DESK_ALERT_GROUPS: readonly DeskAlertGroup[] = [
     id: "leads",
     en: "New enquiries",
     ar: "استفسارات جديدة",
-    subEn: "From ads, and the ones nobody answered",
-    subAr: "من الإعلانات، واللي محدش رد عليها",
-    events: ["newLead", "leadWaiting", "leadAbandoned", "leadFollowupsDue"],
+    subEn: "New people from your ads",
+    subAr: "ناس جديدة من الإعلانات",
+    events: ["newLead"],
   },
   {
     id: "calls",

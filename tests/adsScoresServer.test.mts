@@ -55,7 +55,7 @@ eq(scoresLoadFrom(TODAY, 28), "2026-11-23", "load from the window start");
 eq(scoresLoadFrom(TODAY, 7), "2026-12-07", "at least 14 days for the week-on-week clicks");
 
 const cron = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-analysis/route.ts"), "utf8");
-ok(/await writeClinicScores\(/.test(cron) && /buildClinicScores\(clinicId, today\)/.test(cron), "the nightly cron builds and writes the scores");
-ok(cron.indexOf("buildClinicScores(") > cron.indexOf("pullAdReach("), "scores after the reach pull");
+ok(!/ClinicScores|pullAd/.test(cron), "the nightly job no longer pulls spend or scores ads (owner, 2026-12-22)");
+ok(/refreshAdSources\(clinicId,/.test(cron), "it still refreshes the ad list the desk picks from");
 
 console.log(`ads scores server: ${checks} checks passed`);

@@ -306,8 +306,6 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
 {
   eq(notifyTiming("patientWaitingReply", "afterMinutes", {}), 15, "the default wait must still be the old constant");
   eq(notifyTiming("patientWaitingReplyEscalated", "afterMinutes", {}), 45, "the default escalation must still be 45 minutes");
-  eq(notifyTiming("leadWaiting", "afterMinutes", {}), 15, "the default lead alert must still be 15 minutes");
-  eq(notifyTiming("leadAbandoned", "afterMinutes", {}), 120, "the default lead escalation must still be two hours");
   eq(notifyTiming("eveningDigest", "hour", {}), 21, "the digest must still default to 21:00");
   eq(notifyTiming("morningBriefClinic", "hour", {}), 7, "the morning brief must still default to the 7 o'clock hour");
   eq(notifyTiming("messagesStuck", "stuckHours", {}), 3, "a message must still count as stuck after three hours");
@@ -353,7 +351,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
   ok(pushAllowedNow("patientArrived", night, 3), "an arrival is useless once the patient has left");
   ok(pushAllowedNow("aiCreditsOut", night, 3), "the bot being down must not wait until morning");
   ok(!pushAllowedNow("eveningDigest", night, 23), "the money digest must respect quiet hours");
-  ok(!pushAllowedNow("birthdayWishesReady", night, 3), "marketing must respect quiet hours");
+  ok(!pushAllowedNow("fiveStarReview", night, 3), "a five-star review must respect quiet hours");
   ok(
     !pushAllowedNow("eveningDigest", { ...night, events: { eveningDigest: { push: false } } }, 12),
     "an alert switched off must not push even outside quiet hours"
@@ -392,7 +390,7 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
 
 // --- 9. Personal mutes only ever subtract ------------------------------------------------------
 {
-  const mutes = { "clinic-a": ["eveningDigest", "birthdayWishesReady"], "clinic-b": [] };
+  const mutes = { "clinic-a": ["eveningDigest", "fiveStarReview"], "clinic-b": [] };
   ok(isMutedFor("eveningDigest", mutes, "clinic-a"), "a mute must apply at the clinic it was set for");
   ok(!isMutedFor("eveningDigest", mutes, "clinic-b"), "and must not follow the person to another clinic");
   ok(!isMutedFor("eveningDigest", mutes, null), "with no clinic in hand, nothing is muted");
@@ -533,7 +531,6 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
   for (const [name, minute] of [
     ["stuckMessagesAlert", "0"],
     ["morningBrief", "30"],
-    ["leadsDueToday", "0"],
     ["eveningDigest", "0"],
   ] as const) {
     const at = push.indexOf(`exports.${name} = onSchedule`);
@@ -563,14 +560,23 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
     !/const STAFF_AFTER_MS/.test(sla) && sla.includes("slaWindows"),
     "the unanswered-patient windows are hard-coded constants again"
   );
-  const marketing = read("functions/marketingAutomations.js");
-  ok(
-    !/const LEAD_ALERT_AFTER_MINUTES\s*=/.test(marketing) && marketing.includes('notifyTiming("leadWaiting"'),
-    "the lead windows are hard-coded constants again"
-  );
 }
 
 // --- 12b. A retired scheduled job keeps its deployed slot --------------------------------------
+// The other four (owner, 2026-12-22, with the Leads and Marketing pages) follow the same rule.
+{
+  const index = read("functions/index.js");
+  for (const [name, file, from] of [
+    ["reviewRequestsNightly", "functions/marketingAutomations.js", "marketingAutomations"],
+    ["birthdayCampaigns", "functions/marketingAutomations.js", "marketingAutomations"],
+    ["leadSpeedAlerts", "functions/marketingAutomations.js", "marketingAutomations"],
+    ["leadsDueToday", "functions/pushPhase1.js", "pushPhase1"],
+  ] as const) {
+    ok(index.includes(`exports.${name} = ${from}.${name};`), `${name} is no longer exported — the next automatic functions deploy would abort`);
+    const at = read(file).indexOf(`exports.${name} = onSchedule`);
+    ok(at > 0 && read(file).slice(at, at + 260).includes(`console.log("${name} retired`), `${name} was retired and must only log one line`);
+  }
+}
 // occasionRadarPush (the "Eid is 10 days away" push) was retired with the content studio on
 // 2026-12-01 and now only logs one line. It must stay exported: the automatic functions deploy runs
 // without --force, and firebase-tools aborts the whole deploy, non-interactively, when a deployed

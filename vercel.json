@@ -73,14 +73,6 @@
       "schedule": "*/5 * * * *"
     },
     {
-      "path": "/api/automation/lead-grades",
-      "schedule": "30 3 * * *"
-    },
-    {
-      "path": "/api/automation/lead-flow",
-      "schedule": "30 4 * * 1"
-    },
-    {
       "path": "/api/automation/meta-conversions",
       "schedule": "*/10 * * * *"
     },
@@ -95,10 +87,6 @@
     {
       "path": "/api/automation/marketing-analysis",
       "schedule": "10 0 * * *"
-    },
-    {
-      "path": "/api/automation/marketing-advice",
-      "schedule": "40 0 * * *"
     }
   ]
 }

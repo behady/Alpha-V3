@@ -406,8 +406,8 @@ exports.dailyClinicReportToOwner = onSchedule(
 // ==========================================
 
 // Push phase 1: targeted pushes — arrival to the treating dentist, the morning
-// brief, lead follow-ups due, and the owner's evening digest. See pushPhase1.js.
-// Marketing automations (Phase 2b): nightly review requests with the happy-check link,
+// brief, and the owner's evening digest (leadsDueToday is retired). See pushPhase1.js.
+// Marketing automations, ALL RETIRED (exports kept for the deploy): nightly review requests,
 // birthday campaigns, lead speed alerts, and the occasion radar. See marketingAutomations.js.
 const marketingAutomations = require("./marketingAutomations");
 exports.reviewRequestsNightly = marketingAutomations.reviewRequestsNightly;

@@ -5,7 +5,6 @@
  *  - A patient checking in pushes the treating dentist, and only them.
  *  - 07:30: each dentist gets their own day; owners and reception get the
  *    clinic's shape.
- *  - 10:00: reception is told how many lead follow-ups are due today.
  *  - 21:00: owners get the day's money and attendance in one line.
  *  - 11:00: owners are told when messages to patients have stopped going out.
  *
@@ -358,41 +357,12 @@ exports.morningBrief = onSchedule(
 // 10:00 — lead follow-ups due, to the people who work the inbox.
 // ---------------------------------------------------------------------------
 
+// RETIRED 2026-12-22 (owner): the Leads page was removed, so nobody could clear a follow-up and the
+// count only grew. The export keeps its slot; see the note at the top of marketingAutomations.js.
 exports.leadsDueToday = onSchedule(
   { schedule: "0 * * * *", timeZone: TIMEZONE, timeoutSeconds: 300, memory: "256MiB" },
   async () => {
-    const date = todayKey();
-    const hour = hourNow();
-    for (const clinicId of await allClinicIds()) {
-      try {
-        if (!(await wantsThisHour(clinicId, "leadFollowupsDue", hour))) continue;
-        const snap = await db()
-          .collection(`clinics/${clinicId}/leads`)
-          .where("followUpDate", "<=", date)
-          .get();
-        const due = snap.docs
-          .map((d) => d.data())
-          .filter((l) => l.followUpDate && l.stage !== "won" && l.stage !== "lost");
-        if (due.length === 0) continue;
-
-        const named = due
-          .map((l) => String(l.name || "").trim())
-          .filter(Boolean)
-          .slice(0, 3)
-          .join(", ");
-        await sendClinicPush(
-          db(),
-          clinicId,
-          {
-            title: `${due.length} lead follow-up${due.length === 1 ? "" : "s"} due`,
-            body: named ? `Waiting on a call: ${named}${due.length > 3 ? "…" : ""}` : "Open the Leads inbox to work through them.",
-          },
-          { event: "leadFollowupsDue", channel: "alpha_leads", data: { screen: "leads" } }
-        );
-      } catch (e) {
-        console.error(`leadsDueToday failed for ${clinicId}:`, e);
-      }
-    }
+    console.log("leadsDueToday retired — the Leads page was removed");
   }
 );
 
