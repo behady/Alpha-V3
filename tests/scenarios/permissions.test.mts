@@ -755,7 +755,9 @@ await scenario("R100", "Browser SDK under firestore.rules: money/clinical/settle
     fs.setDoc(fs.doc(rec, "users/recA"), { uiPreferences: { androidHome: "today" }, notificationMutes: { [A]: ["x"] }, tourIntroSeen: true }, { merge: true }), "allow");
   await expect("first-login provisioning (uid, email, name, createdAt) → allow",
     fs.setDoc(fs.doc(as("fresh"), "users/fresh"), { uid: "fresh", email: "fresh@x.test", name: "Fresh", createdAt: fs.serverTimestamp() }, { merge: true }), "allow");
-  await expect("dentist reads the settlements the Team page shows → allow", fs.getDoc(fs.doc(dent, `clinics/${A}/staff_settlements/ded1`)), "allow");
+  // The Team page shows payouts to whoever runs the team, never to a dentist; their own figures come from the server.
+  await expect("dentist reads staff payouts → deny", fs.getDoc(fs.doc(dent, `clinics/${A}/staff_settlements/ded1`)), "deny");
+  await expect("admin reads the settlements the Team page shows → allow", fs.getDoc(fs.doc(admin, `clinics/${A}/staff_settlements/ded1`)), "allow");
   await env.clearFirestore();
   await env.cleanup();
 });
