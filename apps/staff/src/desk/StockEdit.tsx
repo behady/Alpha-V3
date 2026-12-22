@@ -24,13 +24,12 @@ import { Sheet, SheetHead } from "./Patients";
 import type { StockCtx } from "./Stock";
 import { MainButton, PickSheet, Pill, SearchBox, Stepper, TextBox, Thumb, Warn } from "./StockParts";
 
-/** The count unit, picked from the website's own list. */
-function UnitBox({ unit, onPick, a }: { unit: string; onPick: (u: string) => void; a: boolean }) {
-  const [open, setOpen] = useState(false);
+/** The count unit: the box in the form. Its list (`UnitPick`) is drawn by the sheet's owner, beside the sheet, so it covers the screen. */
+function UnitBox({ unit, onOpen, a }: { unit: string; onOpen: () => void; a: boolean }) {
   return (
     <View style={{ gap: 6 }}>
       <Label>{a ? "وحدة العدّ" : "Count unit"}</Label>
-      <Press onPress={() => setOpen(true)} accessibilityLabel={a ? "وحدة العدّ" : "Count unit"} style={{ height: 52, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", paddingHorizontal: 14 }}>
+      <Press onPress={onOpen} accessibilityLabel={a ? "وحدة العدّ" : "Count unit"} style={{ height: 52, borderRadius: 14, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", paddingHorizontal: 14 }}>
         <Txt size={16} weight="600" style={{ flex: 1 }}>
           {unitLabel(unit, 1, a)}
         </Txt>
@@ -38,21 +37,13 @@ function UnitBox({ unit, onPick, a }: { unit: string; onPick: (u: string) => voi
           ▾
         </Txt>
       </Press>
-      {open ? (
-        <PickSheet
-          a={a}
-          title={a ? "وحدة العدّ" : "Count unit"}
-          picked={unit}
-          options={Object.keys(UNIT_NAMES).map((u) => ({ id: u, label: unitLabel(u, 1, a) }))}
-          onPick={(u) => {
-            onPick(u);
-            setOpen(false);
-          }}
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
     </View>
   );
+}
+
+/** The website's own list of count units. */
+function UnitPick({ unit, onPick, onClose, a }: { unit: string; onPick: (u: string) => void; onClose: () => void; a: boolean }) {
+  return <PickSheet a={a} title={a ? "وحدة العدّ" : "Count unit"} picked={unit} options={Object.keys(UNIT_NAMES).map((u) => ({ id: u, label: unitLabel(u, 1, a) }))} onPick={onPick} onClose={onClose} />;
 }
 
 export function EditLineSheet({ ctx, lineId, onClose }: { ctx: StockCtx; lineId: string; onClose: () => void }) {
@@ -68,6 +59,7 @@ export function EditLineSheet({ ctx, lineId, onClose }: { ctx: StockCtx; lineId:
   const [warn, setWarn] = useState("");
   const [toDrawer, setToDrawer] = useState("");
   const [picking, setPicking] = useState(false);
+  const [unitOpen, setUnitOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const set = (p: Partial<EditForm>) => {
     setF((x) => ({ ...x, ...p }));
@@ -147,7 +139,7 @@ export function EditLineSheet({ ctx, lineId, onClose }: { ctx: StockCtx; lineId:
             <Label>{a ? "الصنف" : "The item"}</Label>
             <TextBox a={a} label={a ? "الاسم بالعربي" : "Name (Arabic)"} value={f.nameAr} onChange={(v) => set({ nameAr: v })} />
             <TextBox a={a} ltr label={a ? "الاسم بالإنجليزي" : "Name (English)"} value={f.nameEn} onChange={(v) => set({ nameEn: v })} />
-            <UnitBox a={a} unit={f.unit} onPick={(u) => set({ unit: u })} />
+            <UnitBox a={a} unit={f.unit} onOpen={() => setUnitOpen(true)} />
             <TextBox a={a} ltr label={a ? "الوحدة فيها إيه" : "What one unit holds"} value={f.per} onChange={(v) => set({ per: v })} placeholder="50 pcs" />
             {inDrawers > 1 ? (
               <Txt size={13} lh={1.4} color="#64748B">
@@ -252,6 +244,17 @@ export function EditLineSheet({ ctx, lineId, onClose }: { ctx: StockCtx; lineId:
           onClose={() => setPicking(false)}
         />
       ) : null}
+      {unitOpen ? (
+        <UnitPick
+          a={a}
+          unit={f.unit}
+          onPick={(u) => {
+            set({ unit: u });
+            setUnitOpen(false);
+          }}
+          onClose={() => setUnitOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -265,6 +268,7 @@ export function AddItemSheet({ ctx, drawer, onClose }: { ctx: StockCtx; drawer: 
   const [f, setF] = useState({ nameAr: "", nameEn: "", unit: "box", per: "", qty: "" });
   const [busy, setBusy] = useState("");
   const [warn, setWarn] = useState("");
+  const [unitOpen, setUnitOpen] = useState(false);
   const close = a ? "اقفل" : "Close";
   const have = new Set(snap.items.map((i) => i.catalogKey).filter(Boolean));
   const hits = catalogHits(q, 40);
@@ -299,6 +303,7 @@ export function AddItemSheet({ ctx, drawer, onClose }: { ctx: StockCtx; drawer: 
   };
 
   return (
+    <>
     <Sheet onClose={onClose} label={close}>
       <SheetHead title={a ? "ضيف صنف" : "Add an item"} sub={`${drawer.code} · ${drawerName(drawer, a)}`} onClose={onClose} closeLabel={close} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 + insets.bottom }} keyboardShouldPersistTaps="handled">
@@ -340,7 +345,7 @@ export function AddItemSheet({ ctx, drawer, onClose }: { ctx: StockCtx; drawer: 
             <Card>
               <TextBox a={a} label={a ? "اسم الصنف" : "Name (Arabic)"} value={f.nameAr} onChange={(v) => setF({ ...f, nameAr: v })} />
               <TextBox a={a} ltr label={a ? "الاسم بالإنجليزي (اختياري)" : "Name (English)"} value={f.nameEn} onChange={(v) => setF({ ...f, nameEn: v })} />
-              <UnitBox a={a} unit={f.unit} onPick={(u) => setF({ ...f, unit: u })} />
+              <UnitBox a={a} unit={f.unit} onOpen={() => setUnitOpen(true)} />
               <TextBox a={a} ltr label={a ? "الوحدة فيها إيه" : "What one unit holds"} value={f.per} onChange={(v) => setF({ ...f, per: v })} placeholder="50 pcs" />
               <TextBox a={a} ltr keyboard="number-pad" max={5} label={a ? "كام دلوقتي" : "How many now"} value={f.qty} onChange={(v) => setF({ ...f, qty: v })} placeholder="0" />
             </Card>
@@ -349,6 +354,18 @@ export function AddItemSheet({ ctx, drawer, onClose }: { ctx: StockCtx; drawer: 
         )}
       </ScrollView>
     </Sheet>
+    {unitOpen ? (
+      <UnitPick
+        a={a}
+        unit={f.unit}
+        onPick={(u) => {
+          setF({ ...f, unit: u });
+          setUnitOpen(false);
+        }}
+        onClose={() => setUnitOpen(false)}
+      />
+    ) : null}
+    </>
   );
 }
 

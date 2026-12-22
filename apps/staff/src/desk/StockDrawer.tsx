@@ -151,7 +151,7 @@ function RowCard({ r, a, value, canCount, canManage, onType, onEdit }: { r: Line
         </View>
         {canCount ? (
           <View style={{ alignItems: "center", gap: 2 }}>
-            <Stepper value={value} onChange={onType} changed={changed} label={r.title} />
+            <Stepper value={value} onChange={onType} changed={changed} label={`${r.title} ${r.sub}`.trim()} />
             <Txt size={12} color="#64748B">
               {changed ? `${a ? "كان" : "was"} ${r.qty} · ${r.unit}` : r.unit}
             </Txt>

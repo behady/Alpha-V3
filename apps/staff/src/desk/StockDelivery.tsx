@@ -8,10 +8,12 @@
  */
 import { toAsciiDigits } from "@/lib/stock/input";
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { takeShot, uploadStockPhoto } from "~/data/media";
 import { addDaysYmd } from "~/logic/calendar";
+import { dayShort } from "~/logic/format";
 import { brandChoices, brandLabel, defaultDrawerFor, deliveryBody, deliveryCheck, deliveryLineView, drawerName, itemName, money, stockErrorText, type DeliveryLine, type NewVariant } from "~/logic/desk/stock";
 import { Icon } from "~/ui/Icon";
 import { Press } from "~/ui/Press";
@@ -28,10 +30,11 @@ const priceOf = (text: string): number => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
 };
 
-export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; draft: DeliveryDraft; setDraft: (d: DeliveryDraft) => void; onCupboard: () => void }) {
+/** Which of the Delivery tab's sheets is open. The page draws it (`DeliverySheets`): a sheet covers the screen only from outside the scrolling list. */
+export type DeliverySheet = null | { kind: "add" } | { kind: "drawer"; key: string };
+
+export function Delivery({ ctx, draft, setDraft, openSheet, onCupboard }: { ctx: StockCtx; draft: DeliveryDraft; setDraft: (d: DeliveryDraft) => void; openSheet: (s: DeliverySheet) => void; onCupboard: () => void }) {
   const { snap, maps, a, lang, today, rights, store, clinicId } = ctx;
-  const [adding, setAdding] = useState(false);
-  const [drawerFor, setDrawerFor] = useState("");
   const [busy, setBusy] = useState<"" | "photo" | "receive">("");
   const [warn, setWarn] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -41,7 +44,8 @@ export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; 
 
   if (!rights.count) return <Notice text={a ? "استلام التوريد محتاج صلاحية «تعديل المخزون»." : "Receiving a delivery needs the “edit stock” permission."} />;
 
-  const supplier = draft.supplier ?? snap.suppliers[0] ?? "";
+  // Nobody is picked for the person: a supplier that was only the first of a list would be saved as fact.
+  const supplier = draft.supplier ?? "";
   const date = draft.date || today;
   const lines = draft.lines;
   const set = (p: Partial<DeliveryDraft>) => {
@@ -62,8 +66,8 @@ export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; 
         <Txt size={15} lh={1.5} color="#475569">
           {done.total > 0
             ? a
-              ? `المخزون زاد في الأدراج اللي اخترتها. ${money(done.total)} جنيه اتسجلوا في الحسابات تحت «مستلزمات» بتاريخ ${done.date}.`
-              : `Stock is up in the drawers you chose. ${money(done.total)} EGP is in the accounts under Supplies, dated ${done.date}.`
+              ? `المخزون زاد في الأدراج اللي اخترتها. ${money(done.total)} جنيه اتسجلوا في الحسابات تحت «مستلزمات» بتاريخ ${dayShort(done.date, lang)}.`
+              : `Stock is up in the drawers you chose. ${money(done.total)} EGP is in the accounts under Supplies, dated ${dayShort(done.date, lang)}.`
             : a
               ? "المخزون زاد في الأدراج اللي اخترتها. مفيش مصروف اتسجل لأن مفيش أسعار."
               : "Stock is up in the drawers you chose. No expense was posted, because no prices were typed."}
@@ -107,8 +111,6 @@ export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; 
     setDone({ total, date });
     say(total > 0 ? (a ? `اتستلم. مصروف مستلزمات ${money(total)} جنيه اتسجل.` : `Received. Supplies expense of ${money(total)} EGP posted.`) : a ? "اتستلم." : "Received.");
   };
-
-  const pickedLine = lines.find((l) => l.key === drawerFor);
 
   return (
     <>
@@ -158,7 +160,7 @@ export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; 
                 <Icon name="x" size={18} color="#64748B" />
               </Press>
             </View>
-            <Press accessibilityLabel={a ? "اختار الدرج" : "Choose the drawer"} onPress={() => setDrawerFor(l.key)} style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: d ? "#E2E8F0" : "#FCA5A5", flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 }}>
+            <Press accessibilityLabel={a ? "اختار الدرج" : "Choose the drawer"} onPress={() => openSheet({ kind: "drawer", key: l.key })} style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: d ? "#E2E8F0" : "#FCA5A5", flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 }}>
               {d ? <CodeBadge code={d.code} /> : null}
               <Txt size={14} weight="600" color={d ? "#0F172A" : "#B91C1C"} style={{ flex: 1 }} numberOfLines={1}>
                 {d ? drawerName(d, a) : a ? "اختار الدرج…" : "Choose the drawer…"}
@@ -193,7 +195,7 @@ export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; 
       })}
 
       <View style={{ flexDirection: "row" }}>
-        <Pill icon="plus" dark={!lines.length} label={lines.length ? (a ? "ضيف سطر كمان" : "Add another line") : a ? "ضيف أول سطر" : "Add the first line"} onPress={() => setAdding(true)} />
+        <Pill icon="plus" dark={!lines.length} label={lines.length ? (a ? "ضيف سطر كمان" : "Add another line") : a ? "ضيف أول سطر" : "Add the first line"} onPress={() => openSheet({ kind: "add" })} />
       </View>
 
       {lines.length ? (
@@ -206,8 +208,8 @@ export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; 
             <View style={{ borderRadius: 14, borderWidth: 1, borderColor: "#FACC15", backgroundColor: "#FEF9E6", padding: 12, gap: 6 }}>
               <Txt size={14} lh={1.5} weight="600">
                 {a
-                  ? `هتستلم ${check.units} وحدة${supplier.trim() ? ` من ${supplier.trim()}` : ""}، ومصروف ${money(check.total)} جنيه هيتسجل بتاريخ ${date}. الاستلام ما بيترجعش.`
-                  : `You are receiving ${check.units} unit${check.units === 1 ? "" : "s"}${supplier.trim() ? ` from ${supplier.trim()}` : ""}, and a ${money(check.total)} EGP expense is posted, dated ${date}. Receiving cannot be taken back.`}
+                  ? `هتستلم ${check.units} وحدة${supplier.trim() ? ` من ${supplier.trim()}` : ""}، ومصروف ${money(check.total)} جنيه هيتسجل بتاريخ ${dayShort(date, lang)}. الاستلام ما بيترجعش.`
+                  : `You are receiving ${check.units} unit${check.units === 1 ? "" : "s"}${supplier.trim() ? ` from ${supplier.trim()}` : ""}, and a ${money(check.total)} EGP expense is posted, dated ${dayShort(date, lang)}. Receiving cannot be taken back.`}
               </Txt>
               {check.noPrice ? (
                 <Txt size={13} lh={1.45} color="#B91C1C">
@@ -236,31 +238,40 @@ export function Delivery({ ctx, draft, setDraft, onCupboard }: { ctx: StockCtx; 
         </View>
       ) : null}
       {!lines.length ? <Warn text={warn} /> : null}
-
-      {adding ? (
-        <AddLineSheet
-          ctx={ctx}
-          onClose={() => setAdding(false)}
-          onAdd={(line) => {
-            set({ lines: [...lines, line] });
-            setAdding(false);
-          }}
-        />
-      ) : null}
-      {pickedLine ? (
-        <PickSheet
-          a={a}
-          title={a ? "يتحط في أي درج؟" : "Which drawer does it go in?"}
-          picked={pickedLine.drawerId}
-          options={snap.drawers.map((d) => ({ id: d.id, tag: d.code, label: drawerName(d, a), sub: a ? d.roomAr || d.roomEn : d.roomEn || d.roomAr }))}
-          onPick={(id) => {
-            setLine(pickedLine.key, { drawerId: id });
-            setDrawerFor("");
-          }}
-          onClose={() => setDrawerFor("")}
-        />
-      ) : null}
     </>
+  );
+}
+
+/** The Delivery tab's sheets, drawn by the page above everything: add a line, or choose a line's drawer. */
+export function DeliverySheets({ ctx, sheet, draft, setDraft, onClose }: { ctx: StockCtx; sheet: DeliverySheet; draft: DeliveryDraft; setDraft: (d: DeliveryDraft) => void; onClose: () => void }) {
+  const { snap, a } = ctx;
+  if (!sheet) return null;
+  if (sheet.kind === "add") {
+    return (
+      <AddLineSheet
+        ctx={ctx}
+        onClose={onClose}
+        onAdd={(line) => {
+          setDraft({ ...draft, lines: [...draft.lines, line] });
+          onClose();
+        }}
+      />
+    );
+  }
+  const line = draft.lines.find((l) => l.key === sheet.key);
+  if (!line) return null;
+  return (
+    <PickSheet
+      a={a}
+      title={a ? "يتحط في أي درج؟" : "Which drawer does it go in?"}
+      picked={line.drawerId}
+      options={snap.drawers.map((d) => ({ id: d.id, tag: d.code, label: drawerName(d, a), sub: a ? d.roomAr || d.roomEn : d.roomEn || d.roomAr }))}
+      onPick={(id) => {
+        setDraft({ ...draft, lines: draft.lines.map((l) => (l.key === line.key ? { ...l, drawerId: id } : l)) });
+        onClose();
+      }}
+      onClose={onClose}
+    />
   );
 }
 
@@ -270,6 +281,7 @@ function AddLineSheet({ ctx, onClose, onAdd }: { ctx: StockCtx; onClose: () => v
   const [itemId, setItemId] = useState("");
   const [fresh, setFresh] = useState(false);
   const [f, setF] = useState({ brand: "", product: "", spec: "", barcode: "" });
+  const insets = useSafeAreaInsets();
   const close = a ? "اقفل" : "Close";
 
   if (!itemId) {
@@ -295,7 +307,7 @@ function AddLineSheet({ ctx, onClose, onAdd }: { ctx: StockCtx; onClose: () => v
   return (
     <Sheet onClose={onClose} label={close}>
       <SheetHead title={itemName(item, a)} sub={a ? "أي ماركة وصلت؟" : "Which brand came?"} onClose={onClose} closeLabel={close} />
-      <View style={{ padding: 16, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 + insets.bottom }} keyboardShouldPersistTaps="handled">
         {!fresh ? (
           <>
             <View style={{ borderRadius: 16, backgroundColor: "#FFFFFF", overflow: "hidden" }}>
@@ -340,7 +352,7 @@ function AddLineSheet({ ctx, onClose, onAdd }: { ctx: StockCtx; onClose: () => v
             </View>
           </>
         )}
-      </View>
+      </ScrollView>
     </Sheet>
   );
 }

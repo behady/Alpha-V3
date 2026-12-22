@@ -100,6 +100,8 @@ assert.equal((stock.editPatches(snap.items[0], snap.variants[0], { ...stock.edit
 // --- adding ------------------------------------------------------------------------------------
 assert.ok(stock.catalogHits("بوند").length > 0);
 assert.ok(stock.catalogHits("").length <= 24);
+// A word that is in an item's own name lists that item before the rest of its group.
+assert.match(stock.catalogHits("bond")[0].en, /bond/i);
 // Already in the cupboard and in this drawer: nothing to do. In the cupboard but not here: a new row
 // of its brandless placeholder. Not in the cupboard: a new item.
 assert.deepEqual(stock.addFromCatalog(snap, "d1", "comp"), { kind: "already" });

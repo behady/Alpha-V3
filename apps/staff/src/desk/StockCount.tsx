@@ -12,6 +12,7 @@ import { Image, View } from "react-native";
 
 import { useCountDraft } from "~/data/useStock";
 import { drawerLines, drawerName, stockErrorText, typed, walkChanges } from "~/logic/desk/stock";
+import { dayShort } from "~/logic/format";
 import { say } from "~/ui/Toast";
 import { Txt } from "~/ui/Txt";
 
@@ -77,7 +78,7 @@ export function CountWalk({ ctx, onCupboard }: { ctx: StockCtx; onCupboard: () =
             {a ? "العدّ · مراجعة" : "Count · review"}
           </Txt>
           <Txt m size={20} weight="700">
-            {`${changes.length} ${a ? "سطر اتغير" : changes.length === 1 ? "line changed" : "lines changed"}${last ? ` ${a ? "من" : "since"} ${last.date}` : ""}`}
+            {`${changes.length} ${a ? "سطر اتغير" : changes.length === 1 ? "line changed" : "lines changed"}${last ? ` ${a ? "من" : "since"} ${dayShort(last.date, lang)}` : ""}`}
           </Txt>
           <Txt size={14} lh={1.45} color="#475569">
             {a ? "الباقي اتأكد إنه زي ما هو. «المستخدم» محسوب مش مكتوب." : "Everything else is confirmed as unchanged. “Used” is worked out, not typed."}
@@ -96,6 +97,11 @@ export function CountWalk({ ctx, onCupboard }: { ctx: StockCtx; onCupboard: () =
                     {row?.title || ""}
                   </Txt>
                 </View>
+                {row?.sub ? (
+                  <Txt size={13} color="#475569" numberOfLines={1}>
+                    {row.sub}
+                  </Txt>
+                ) : null}
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Txt size={13} color="#64748B">{`${a ? "آخر" : "Last"} ${c.before}${c.delivered ? ` · ${a ? "اتورّد" : "delivered"} ${c.delivered}` : ""}`}</Txt>
                   <View style={{ paddingHorizontal: 8, height: 24, borderRadius: 8, backgroundColor: "#FACC15", justifyContent: "center" }}>
@@ -176,7 +182,7 @@ export function CountWalk({ ctx, onCupboard }: { ctx: StockCtx; onCupboard: () =
               {r.low ? <LowTag kind={r.low} a={a} /> : null}
             </View>
             <View style={{ alignItems: "center", gap: 2 }}>
-              <Stepper value={cur} onChange={(n) => kept.set({ values: typed(values, r.id, r.qty, n), step: i })} changed={changed} label={r.title} />
+              <Stepper value={cur} onChange={(n) => kept.set({ values: typed(values, r.id, r.qty, n), step: i })} changed={changed} label={`${r.title} ${r.sub}`.trim()} />
               <Txt size={12} color="#64748B">
                 {changed ? `${a ? "كان" : "was"} ${r.qty} · ${r.unit}` : r.unit}
               </Txt>

@@ -248,7 +248,11 @@ export function editPatches(item: StockItem | undefined, v: StockVariant | undef
 
 /** The built-in catalogue, searched in either language (and by the slang the website knows). */
 export function catalogHits(q: string, limit = 24): CatalogItem[] {
-  return CATALOG.filter((c) => matches([c.en, c.ar, c.syn || "", CATALOG_GROUPS[c.group as CatalogGroup].en, CATALOG_GROUPS[c.group as CatalogGroup].ar], q)).slice(0, limit);
+  // The item's own name first, then the rest of a group whose name matched ("bond" is also "Fillings & bonding").
+  const byName = CATALOG.filter((c) => matches([c.en, c.ar, c.syn || ""], q));
+  const named = new Set(byName.map((c) => c.key));
+  const byGroup = CATALOG.filter((c) => !named.has(c.key) && matches([CATALOG_GROUPS[c.group as CatalogGroup].en, CATALOG_GROUPS[c.group as CatalogGroup].ar], q));
+  return [...byName, ...byGroup].slice(0, limit);
 }
 
 /** A catalogue item, put in a drawer: a new item, a new row of one the clinic already has, or nothing. */

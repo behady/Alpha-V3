@@ -64,7 +64,8 @@ export function Stepper({ value, onChange, min = 0, changed = false, label }: { 
 
 /** One line of text. `ltr` is for what is printed on a box (a brand, a barcode, a price): it stays left to right in Arabic too. */
 export function TextBox({ label, value, onChange, placeholder, keyboard, ltr, a, max = 80 }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; keyboard?: "number-pad" | "decimal-pad"; ltr?: boolean; a: boolean; max?: number }) {
-  const right = a && !ltr;
+  // An Arabic name typed in the English app still reads from the right.
+  const right = !ltr && (a || /[\u0600-\u06FF]/.test(value));
   return (
     <View style={{ gap: 6 }}>
       <Label>{label}</Label>

@@ -25,7 +25,7 @@ import { Txt } from "~/ui/Txt";
 import type { StockSnapshot } from "@/lib/stock/types";
 
 import { CountWalk } from "./StockCount";
-import { Delivery } from "./StockDelivery";
+import { Delivery, DeliverySheets, type DeliverySheet } from "./StockDelivery";
 import { DrawerSheet } from "./StockDrawer";
 import { CodeBadge, LowTag, Notice, Pill, SearchBox, Thumb } from "./StockParts";
 
@@ -48,6 +48,7 @@ export function Stock() {
   const [lowOnly, setLowOnly] = useState(false);
   const [openId, setOpenId] = useState("");
   const [delivery, setDelivery] = useState<DeliveryDraft>({ supplier: null, date: "", invoiceUrl: null, lines: [] });
+  const [deliverySheet, setDeliverySheet] = useState<DeliverySheet>(null);
 
   const { refreshIfStale } = store;
   useFocusEffect(
@@ -117,12 +118,14 @@ export function Stock() {
             ) : tab === "count" ? (
               <CountWalk ctx={ctx} onCupboard={() => setTab("cupboard")} />
             ) : (
-              <Delivery ctx={ctx} draft={delivery} setDraft={setDelivery} onCupboard={() => setTab("cupboard")} />
+              <Delivery ctx={ctx} draft={delivery} setDraft={setDelivery} openSheet={setDeliverySheet} onCupboard={() => setTab("cupboard")} />
             )}
           </>
         )}
       </ScrollView>
+      {/* Sheets are drawn here, outside the scrolling list: inside it they would sit on the list, not on the screen. */}
       {ctx && openId && ctx.maps.drawers.has(openId) ? <DrawerSheet ctx={ctx} drawerId={openId} onClose={() => setOpenId("")} /> : null}
+      {ctx && tab === "delivery" ? <DeliverySheets ctx={ctx} sheet={deliverySheet} draft={delivery} setDraft={setDelivery} onClose={() => setDeliverySheet(null)} /> : null}
     </View>
   );
 }
