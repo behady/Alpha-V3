@@ -12,6 +12,8 @@ import type { ReactNode } from "react";
 import type { Schedule } from "@/lib/hrClient";
 import { FAR_FROM_CLINIC_M } from "@/lib/attendanceSheet";
 import type { EarningSettled } from "@/lib/staffSettlement";
+import type { PunchRecord } from "@/lib/automation/briefing/data";
+import { shiftOvertimeMinutes } from "@/lib/automation/briefing/hr";
 
 export type ProfileTab = "summary" | "attendance" | "money" | "settings";
 export const PROFILE_TABS: readonly ProfileTab[] = ["summary", "attendance", "money", "settings"];
@@ -91,6 +93,13 @@ export const DAYS_AR = ["الأحد", "الاتنين", "التلات", "الأ�
 /** The clinic's clock. The payroll engine splits regular from extra time on it, so this page does too. */
 export const CLINIC_TZ = "Africa/Cairo";
 
+/** Shifts waiting on a decision: ran past the roster and nobody has said pay / don't pay. */
+export function pendingExtraShifts(punches: readonly PunchRecord[], schedule: Schedule): number {
+  return punches.filter(
+    (p) => p.status === "completed" && p.overtimeStatus !== "approved" && p.overtimeStatus !== "rejected" && shiftOvertimeMinutes(p, schedule, CLINIC_TZ) > 0,
+  ).length;
+}
+
 /** A punch further than this from the clinic is shown in red (one number with the clock-in sheet). */
 export const FAR_M = FAR_FROM_CLINIC_M;
 
@@ -161,6 +170,22 @@ export function inputValue(d: Date | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** "1:00 PM" / "1:00 م" from a roster's "13:00". */
+export function clockText(hhmm: string, isAr: boolean): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (!Number.isFinite(h)) return hhmm;
+  return `${h % 12 || 12}:${String(m || 0).padStart(2, "0")} ${h < 12 ? (isAr ? "ص" : "AM") : isAr ? "م" : "PM"}`;
+}
+
+/** Hours for a narrow cell: "8س", "35د", "8س 5د". */
+export function hoursShort(minutes: number, isAr: boolean): string {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  const parts = [h ? `${h}${isAr ? "س" : "h"}` : "", m || !h ? `${m}${isAr ? "د" : "m"}` : ""];
+  return parts.filter(Boolean).join(" ");
+}
+
 /* --- building blocks ------------------------------------------------------------------------- */
 
 /**
@@ -170,28 +195,28 @@ export function inputValue(d: Date | null): string {
  */
 export function Section({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="px-5 py-6 sm:px-8 sm:py-8">
+    <section className="px-3.5 py-3.5 md:px-8 md:py-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="text-[20px] font-extrabold leading-tight tracking-tight text-ink">{title}</h3>
+        <h3 className="text-[15px] font-bold leading-tight text-ink md:text-[20px] md:font-extrabold md:tracking-tight">{title}</h3>
         {action}
       </div>
-      {note && <p className="mt-1.5 max-w-3xl text-[14px] font-medium leading-relaxed text-ink-muted">{note}</p>}
-      <div className="mt-5">{children}</div>
+      {note && <p className="mt-1.5 max-w-3xl text-[12.5px] font-medium leading-relaxed text-ink-body md:text-[14px] md:text-ink-muted">{note}</p>}
+      <div className="mt-3 md:mt-5">{children}</div>
     </section>
   );
 }
 
 /** One quiet line. An empty state used to be a full-height dashed box, so an empty tab looked like three broken sections. */
 export function Empty({ text }: { text: string }) {
-  return <p className="text-[15px] font-semibold text-ink-muted">{text}</p>;
+  return <p className="text-[13px] font-medium text-ink-muted md:text-[15px] md:font-semibold">{text}</p>;
 }
 
 /** A figure on a white card: 30px number, 14px label in everyday words. */
 export function Stat({ value, label }: { value: string; label: string }) {
   return (
     <div className="min-w-0">
-      <p className="font-figure text-[30px] font-extrabold leading-none text-ink">{value}</p>
-      <p className="mt-2 text-[14px] font-semibold leading-tight text-ink-muted">{label}</p>
+      <p className="font-figure text-[16px] font-bold leading-tight text-ink md:text-[30px] md:font-extrabold md:leading-none">{value}</p>
+      <p className="mt-0.5 text-[12px] md:mt-2 md:text-[14px] font-semibold leading-tight text-ink-muted">{label}</p>
     </div>
   );
 }
@@ -213,10 +238,10 @@ export function PaidCell({ settled, isAr }: { settled: EarningSettled | null; is
   );
 }
 
-export const fieldLabel = "mb-2 block text-[14px] font-bold text-ink-body";
+export const fieldLabel = "mb-1 block text-[12.5px] font-semibold text-ink-body md:mb-2 md:text-[14px] md:font-bold";
 export const fieldInput =
-  "w-full rounded-xl border border-line bg-surface px-4 py-3 text-[16px] font-bold text-ink outline-none focus:border-accent";
+  "min-h-[42px] w-full min-w-0 rounded-xl border border-line-strong bg-surface px-3 py-1.5 text-[16px] font-semibold text-ink outline-none focus:border-accent md:min-h-0 md:border-line md:px-4 md:py-3 md:font-bold";
 export const btnGhost =
-  "inline-flex items-center gap-2 rounded-xl border border-line px-4 py-2.5 text-[14px] font-bold text-ink-body transition-colors hover:text-ink";
-export const btnDark = "inline-flex items-center gap-2 rounded-xl bg-ink-slab px-4 py-2.5 text-[14px] font-bold text-white";
+  "inline-flex min-h-[38px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-line-strong px-3 text-[13px] font-semibold text-ink-body transition-colors hover:text-ink md:min-h-0 md:border-line md:px-4 md:py-2.5 md:text-[14px] md:font-bold";
+export const btnDark = "inline-flex min-h-[38px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-ink-slab px-3 text-[13px] font-semibold text-white md:min-h-0 md:px-4 md:py-2.5 md:text-[14px] md:font-bold";
 export const tableHead = "border-b border-line text-[13px] font-bold text-ink-muted";

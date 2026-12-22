@@ -24,6 +24,7 @@ import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { rowInScope } from "@/lib/branchAccess";
 import BranchSelector from "@/components/shared/BranchSelector";
+import PeriodPicker from "@/components/shared/PeriodPicker";
 import BranchTabs from "@/components/finance/BranchTabs";
 import InsurerTab from "@/components/finance/InsurerTab";
 import DailySheetTab from "@/components/finance/DailySheetTab";
@@ -267,6 +268,22 @@ export default function FinancePage() {
     } else {
       setCustomStartDate(customStartDate || today);
       setCustomEndDate(customEndDate || today);
+    }
+  };
+
+  /** What the phone header's period button picked, put into the same Daily / Monthly / Range state. */
+  const pickPeriod = (range: { start: string; end: string }, key: string) => {
+    if (key === "month" || key === "lastMonth" || /^\d{4}-\d{2}$/.test(key)) {
+      setTimeView("monthly");
+      setDateRange(range.start.slice(0, 7));
+    } else if (range.start === range.end) {
+      setTimeView("daily");
+      setDateRange(range.start);
+    } else {
+      setTimeView("range");
+      setDateRange(range.end);
+      setCustomStartDate(range.start);
+      setCustomEndDate(range.end);
     }
   };
 
@@ -1213,40 +1230,33 @@ export default function FinancePage() {
         : `${new Date(customStartDate || dateRange).toLocaleDateString(language === "ar" ? "ar-EG" : "en-GB")} → ${new Date(customEndDate || customStartDate || dateRange).toLocaleDateString(language === "ar" ? "ar-EG" : "en-GB")}`;
 
   /**
-   * Daily / Monthly / Range and the date for it. Drawn twice from one source: in the toolbar on a
-   * desktop, as it always was, and at the top of the page on a phone — where the toolbar comes
-   * after six cards and the period you are reading was the last thing you could change. The phone
-   * form spreads the three buttons across the row (at a fixed width "Range" spilled out of its
-   * box) and stretches the date inputs to fit.
+   * Daily / Monthly / Range and the date for it, in the desktop toolbar. A phone picks its period
+   * from the button in the header (PeriodPicker), which sets this same state through `pickPeriod`.
    */
-  const renderPeriodControls = (phone: boolean) => {
+  const renderPeriodControls = () => {
     const seg = (active: boolean) =>
-      `flex items-center text-xs font-bold uppercase tracking-wide rounded-lg transition-all ${
-        phone ? "flex-1 min-w-0 justify-center gap-1.5 px-2 min-h-10" : "gap-2 px-4 py-2"
-      } ${active ? "bg-surface shadow text-accent border border-slate-200/50" : "text-ink-muted"}`;
-    const dateInput = `bg-surface-subtle border border-line rounded-xl text-sm font-bold text-slate-800 outline-none cursor-pointer focus:border-accent-soft focus:ring-2 focus:ring-accent-soft/20 transition-all ${
-      phone ? "w-full min-w-0 px-3 min-h-11" : "px-4 py-2.5 min-w-[160px]"
-    }`;
+      `flex items-center text-xs font-bold uppercase tracking-wide rounded-lg transition-all gap-2 px-4 py-2 ${active ? "bg-surface shadow text-accent border border-slate-200/50" : "text-ink-muted"}`;
+    const dateInput = "bg-surface-subtle border border-line rounded-xl text-sm font-bold text-slate-800 outline-none cursor-pointer focus:border-accent-soft focus:ring-2 focus:ring-accent-soft/20 transition-all px-4 py-2.5 min-w-[160px]";
     return (
       <>
-        <div className={`flex bg-surface-muted p-1 rounded-xl border border-slate-200/60 ${phone ? "w-full" : "shrink-0"}`}>
+        <div className={`flex bg-surface-muted p-1 rounded-xl border border-slate-200/60 shrink-0`}>
           <button type="button" onClick={() => handleTimeViewChange("daily")} className={seg(timeView === "daily")}>
             <CalendarDays size={16} className="shrink-0" />
-            <span className={phone ? "truncate" : undefined}>{language === "ar" ? "يومي" : "Daily"}</span>
+            <span>{language === "ar" ? "يومي" : "Daily"}</span>
           </button>
           <button type="button" onClick={() => handleTimeViewChange("monthly")} className={seg(timeView === "monthly")}>
             <CalendarClock size={16} className="shrink-0" />
-            <span className={phone ? "truncate" : undefined}>{language === "ar" ? "شهري" : "Monthly"}</span>
+            <span>{language === "ar" ? "شهري" : "Monthly"}</span>
           </button>
           <button type="button" onClick={() => handleTimeViewChange("range")} className={seg(timeView === "range")}>
             <CalendarDays size={16} className="shrink-0" />
-            <span className={phone ? "truncate" : undefined}>{language === "ar" ? "نطاق" : "Range"}</span>
+            <span>{language === "ar" ? "نطاق" : "Range"}</span>
           </button>
         </div>
         {timeView === "range" ? (
-          <div className={phone ? "grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2" : "flex flex-wrap items-center gap-2"}>
+          <div className="flex flex-wrap items-center gap-2">
             <input type="date" value={customStartDate} onChange={(e) => setCustomStartDate(e.target.value)} className={dateInput} />
-            <span className="text-slate-400 font-bold text-xs">{phone && isRTL ? "←" : "→"}</span>
+            <span className="text-slate-400 font-bold text-xs">→</span>
             <input type="date" value={customEndDate} onChange={(e) => setCustomEndDate(e.target.value)} className={dateInput} />
           </div>
         ) : (
@@ -1272,11 +1282,14 @@ export default function FinancePage() {
               bar for every page, and the bell here was decorative anyway: a red dot that was
               always on and a button that did nothing. */}
           <PageHeader title={t("finance")} subtitle={periodLabel}>
+            {/* Phones: the period serves every tab, so it is the header's one button. Not on the Ortho tab: its figures
+                are always this calendar month, so a picker would do nothing. */}
+            {!orthoTab && <PeriodPicker value={periodBounds} onChange={pickPeriod} custom />}
             {/* Who still owes, treatment by treatment, with call / file / pay / notes. */}
             <button
               type="button"
               onClick={() => router.push("/finance/dues-followup")}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-line bg-surface text-sm font-bold text-ink-body hover:bg-surface-muted transition-colors"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-line bg-surface text-sm font-bold text-ink-body hover:bg-surface-muted transition-colors max-lg:hidden"
             >
               <Users size={16} />
               {language === "ar" ? "متابعة المديونيات" : "Follow-up dues"}
@@ -1285,7 +1298,13 @@ export default function FinancePage() {
                 The owner gets a tab per branch; everyone else keeps the fixed pill of the branch they work in. */}
             {/* An insurance company's tab is always every branch (owner, 2026-12-21), so no branch choice is offered there. */}
             {activeInsurer ? null : canChooseAll ? (
-              <BranchTabs branches={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} />
+              <>
+                <div className="max-lg:hidden">
+                  <BranchTabs branches={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} />
+                </div>
+                {/* A tab per branch does not fit a phone's one line: there it is the usual picker. */}
+                <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll compact className="lg:hidden" />
+              </>
             ) : (
               <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
             )}
@@ -1328,9 +1347,16 @@ export default function FinancePage() {
             )}
           </div>
 
-          {/* Phones: the period first (it serves every tab), so the figures below can be read for the day you want.
-              Not on the Ortho tab: its figures are always this calendar month, so a picker would do nothing. */}
-          {!orthoTab && <div className="lg:hidden flex flex-col gap-2 shrink-0">{renderPeriodControls(true)}</div>}
+          {/* Phones: the way to the dues list, a button in the header on a desktop. */}
+          <button
+            type="button"
+            onClick={() => router.push("/finance/dues-followup")}
+            className="flex min-h-11 w-full shrink-0 items-center gap-2 rounded-2xl border border-line bg-surface px-4 text-[13.5px] font-bold text-ink-body lg:hidden"
+          >
+            <Users size={16} className="shrink-0" />
+            {language === "ar" ? "متابعة المديونيات" : "Follow-up dues"}
+            <ChevronRight size={16} className="ms-auto shrink-0 rtl:rotate-180" />
+          </button>
 
           {!otherTab && (<>
 
@@ -1536,7 +1562,7 @@ export default function FinancePage() {
             <div className="flex flex-wrap items-center gap-2 lg:gap-3">
               {/* `contents`, so on a desktop the controls are this row's own flex items exactly as
                   before; below lg they are drawn at the top of the page instead. */}
-              <div className="hidden lg:contents">{renderPeriodControls(false)}</div>
+              <div className="hidden lg:contents">{renderPeriodControls()}</div>
               <div className="hidden lg:block flex-1 min-w-[80px]" />
               {!otherTab && (<>
               <Protect permission="finance.add">

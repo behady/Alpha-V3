@@ -271,6 +271,7 @@ export default function DiagnosisPage() {
           eyebrow={language === "ar" ? "التشخيصات السنية" : "Dental Diagnoses"}
           title={patient.name}
           subtitle={patient.phone ? <bdi dir="ltr">{patient.phone}</bdi> : ""}
+          phoneSubtitle
           backHref={`/patients/${encodeURIComponent(id)}`}
         />
         <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/70 sticky top-0 z-40">

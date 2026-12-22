@@ -191,9 +191,10 @@ export default function DuesFollowupPage() {
       <div className="min-h-full pb-24 lg:pb-10 text-slate-800" dir={isRTL ? "rtl" : "ltr"}>
         <div className="max-w-[1100px] mx-auto p-4 md:p-6 space-y-4">
           <PageHeader eyebrow={txt.eyebrow} title={txt.title} subtitle={txt.subtitle} backHref="/finance">
-            <button type="button" onClick={() => void load()} disabled={loading} className={`${btn} bg-surface border-line text-ink-body hover:bg-surface-muted disabled:opacity-50`}>
+            {/* On a phone the icon alone: the title needs the room. */}
+            <button type="button" onClick={() => void load()} disabled={loading} aria-label={txt.refresh} className={`${btn} bg-surface border-line text-ink-body hover:bg-surface-muted disabled:opacity-50 max-lg:size-9 max-lg:min-h-0 max-lg:shrink-0 max-lg:rounded-full max-lg:px-0`}>
               {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCcw size={16} />}
-              {txt.refresh}
+              <span className="max-lg:hidden">{txt.refresh}</span>
             </button>
           </PageHeader>
 

@@ -18,13 +18,21 @@ import { useLanguage } from "@/context/LanguageContext";
  *     <button onClick={() => setOpen(true)}>New patient</button>
  *   </PageHeader>
  *
+ * On a phone (below lg) the whole strip is ONE line, title then controls (owner, 2026-12-22: "the
+ * header is too thick"). So the eyebrow and an explaining subtitle are not drawn there, and a page
+ * brings at most a period button (PeriodPicker), the branch picker and one action; anything more
+ * belongs in the page's body. `phoneTitle` is a shorter title for that line, `phoneSubtitle` keeps
+ * a subtitle that is a fact rather than an explanation (a patient's age).
+ *
  * `compact` collapses the strip to a single slim line. Use it on pages locked to the viewport
  * height — the calendar and the reception desk — where every pixel the header takes is a row of
  * appointments the receptionist cannot see.
  */
 export default function PageHeader({
   title,
+  phoneTitle,
   subtitle,
+  phoneSubtitle = false,
   eyebrow,
   backHref,
   compact = false,
@@ -34,7 +42,11 @@ export default function PageHeader({
   /** Optional: a page may put only actions in the band (the phone home does). With no title,
       eyebrow or back link the title block is not drawn at all, so it leaves no gap. */
   title?: React.ReactNode;
+  /** A shorter title for the phone's single line. Defaults to `title`. */
+  phoneTitle?: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** Keep the subtitle on a phone, small, beside the title. */
+  phoneSubtitle?: boolean;
   /** Small line above the title — a breadcrumb, a date, a clinic name. */
   eyebrow?: React.ReactNode;
   /** Renders a back arrow before the title. For detail pages under a list. */
@@ -63,15 +75,17 @@ export default function PageHeader({
 
   const Back = isRTL ? ArrowRight : ArrowLeft;
   const hasTitleBlock = !!(title || eyebrow || backHref);
+  /* A one-word title keeps its full width on a phone and the branch picker's name gives way;
+     only a longer one (a patient's name) is cut short to make room. */
+  const phoneText = phoneTitle ?? title;
+  const shortTitle = typeof phoneText === "string" && phoneText.length <= 12;
 
   return createPortal(
     <div
-      className={`flex w-full flex-wrap items-center justify-between gap-4 lg:flex-nowrap ${compact ? "flex-row" : "flex-col items-start gap-3 sm:flex-row sm:items-center"}`}
+      className="flex min-h-9 w-full items-center justify-between gap-2 lg:min-h-0 lg:gap-4"
     >
-      {/* max-w-full: in the phone's column layout `items-start` sizes this to its content, so a
-          long title or subtitle pushed the whole page sideways instead of truncating. */}
       {hasTitleBlock && (
-      <div className="flex min-w-0 max-w-full items-center gap-3">
+      <div className={`flex min-w-0 max-w-full items-center gap-2 lg:gap-3 ${shortTitle ? "max-lg:shrink-0" : ""}`}>
         {backHref && (
           <Link
             href={backHref}
@@ -80,34 +94,38 @@ export default function PageHeader({
             <Back size={17} />
           </Link>
         )}
-        <div className="min-w-0">
+        <div className={`min-w-0 ${phoneSubtitle ? "max-lg:flex max-lg:items-baseline max-lg:gap-2" : ""}`}>
           {eyebrow && (
-            <p className="truncate text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">{eyebrow}</p>
+            <p className="hidden truncate lg:block text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">{eyebrow}</p>
           )}
           <h1
             className={`truncate font-semibold tracking-tight text-white ${
-              compact ? "text-lg lg:text-xl" : "text-xl lg:text-[1.7rem] lg:leading-tight"
+              compact ? "text-[19px] lg:text-xl" : "text-[19px] lg:text-[1.7rem] lg:leading-tight"
             }`}
           >
-            {title}
+            {phoneTitle ? (
+              <>
+                <span className="lg:hidden">{phoneTitle}</span>
+                <span className="hidden lg:inline">{title}</span>
+              </>
+            ) : (
+              title
+            )}
           </h1>
           {subtitle && !compact && (
-            // Phones get two lines before the cut, so a long subtitle is read rather than guessed at.
-            <p className="mt-0.5 max-lg:line-clamp-2 lg:truncate text-[13px] font-medium text-white/55">{subtitle}</p>
+            <p className={`${phoneSubtitle ? "shrink-0 whitespace-nowrap text-[12px]" : "hidden"} font-medium text-white/55 lg:mt-0.5 lg:block lg:truncate lg:text-[13px]`}>{subtitle}</p>
           )}
         </div>
       </div>
       )}
 
-      {/* Below lg the actions may not fit beside the title, or even in one line: Reports carries a
-          branch picker, a range, two dates and Refresh. A row that cannot shrink made the whole
-          document wider than the phone — and in Arabic the overflow went off the left edge, where
-          nothing can scroll to it. So below lg the strip wraps (the actions drop under the title)
-          and the actions wrap among themselves, never wider than the band. Not overflow-x-auto
-          here: a branch picker's dropdown inside a scroll box would be clipped. From lg up this is
-          the old single non-shrinking row. */}
+      {/* Below lg the controls share the title's line. They give way four times as fast as the
+          title does, and inside them only the branch picker shrinks (its name truncates), so the
+          row is never wider than the phone: in Arabic an overflow goes off the left edge, where
+          nothing can scroll to it. Not overflow-x-auto here: a branch picker's dropdown inside a
+          scroll box would be clipped. */}
       {children && (
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
+        <div className={`flex min-w-0 max-w-full shrink-[4] items-center justify-end gap-1.5 lg:shrink-0 lg:gap-2 ${hasTitleBlock ? "" : "ms-auto lg:ms-0"}`}>
           {children}
         </div>
       )}
@@ -121,7 +139,7 @@ export default function PageHeader({
  * invisible there. These two give a consistent pair without every page inventing its own.
  */
 export const headerButtonPrimary =
-  "inline-flex items-center gap-2 rounded-full bg-[#FACC15] px-4 py-2 text-sm font-bold text-ink shadow-sm transition-all hover:brightness-105 active:scale-[0.98] disabled:opacity-50";
+  "inline-flex items-center gap-2 rounded-full bg-[#FACC15] px-4 py-2 text-sm font-bold text-ink shadow-sm transition-all max-lg:h-9 max-lg:shrink-0 max-lg:whitespace-nowrap max-lg:px-3.5 max-lg:py-0 max-lg:text-[13px] hover:brightness-105 active:scale-[0.98] disabled:opacity-50";
 
 export const headerButtonGhost =
-  "inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-bold text-white/85 transition-colors hover:bg-white/15 hover:text-white disabled:opacity-50";
+  "inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-bold text-white/85 transition-colors max-lg:h-9 max-lg:shrink-0 max-lg:whitespace-nowrap max-lg:px-3 max-lg:py-0 max-lg:text-[13px] hover:bg-white/15 hover:text-white disabled:opacity-50";

@@ -140,7 +140,7 @@ export default function PatientsPage() {
           {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic. */}
           <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
           <Protect permission="patients.add">
-            <button onClick={() => setIsModalOpen(true)} data-tour="patients-add" className={headerButtonPrimary}>
+            <button onClick={() => setIsModalOpen(true)} data-tour="patients-add" aria-label={t.addBtn} className={headerButtonPrimary}>
               <Plus size={16} strokeWidth={3} />
               <span className="hidden sm:inline">{t.addBtn}</span>
             </button>

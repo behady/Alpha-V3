@@ -26,7 +26,7 @@
  */
 
 import { signalLater } from "@/lib/historySignalLater";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Users } from "lucide-react";
@@ -54,16 +54,17 @@ import { insuranceWorkByStaff, NO_INSURANCE_WORK, type StaffInsuranceWork } from
 import { monthsBetween } from "@/lib/insurance/billingMonth";
 import { CLAIMS_COLLECTION, parseClaim, type InsuranceClaim } from "@/lib/insurance/claims";
 import { useWording } from "@/components/insurance/useWording";
-import { presetOf, rangeFor, rangeText, getFirstDay, getToday, type DateRange, type RangePreset } from "@/lib/reportHelpers";
+import { presetOf, PRESET_WORDS, rangeFor, rangeText, getFirstDay, getToday, type DateRange, type RangePreset } from "@/lib/reportHelpers";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { rowInScope } from "@/lib/branchAccess";
 import { useBranchForMoney } from "@/lib/useBranchForMoney";
 import BranchSelector from "@/components/shared/BranchSelector";
+import PeriodPicker from "@/components/shared/PeriodPicker";
 import { settingsText } from "@/config/settingsText";
 import TeamList, { type RailPerson } from "./TeamList";
-import StaffProfile, { type PayDraft, type ProfileStaff, type RateRow, type SettlementView } from "./StaffProfile";
-import { parseTab, type ProfileTab } from "./profileKit";
+import StaffProfile, { type LeaveGuard, type PayDraft, type ProfileStaff, type RateRow, type SettlementView } from "./StaffProfile";
+import { parseTab, pendingExtraShifts, type ProfileTab } from "./profileKit";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { PRIVATE_PAYER_ID } from "@/lib/payers";
 import { STANDARD_LIST_ID } from "@/lib/priceLists";
@@ -124,6 +125,9 @@ function TeamPage() {
   const [history, setHistory] = useState<{ staffId: string; ledger: Record<string, unknown>[]; claims: InsuranceClaim[]; settlements: StaffSettlement[]; loaded: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** Set by the phone's pay form while it holds unsaved changes: it asks before the person leaves. */
+  const leaveGuardRef: LeaveGuard = useRef(null);
+  const guarded = (go: () => void) => (leaveGuardRef.current ? leaveGuardRef.current(go) : go());
 
   const selectedId = params.get("staff");
   // The open tab sits in the URL next to the person, so a refresh or a shared link lands on it.
@@ -260,6 +264,8 @@ function TeamPage() {
       staffDocs
         .map((d) => {
           const row = hrRows.get(d.id);
+          const raw = d as Record<string, unknown>;
+          const own = punches.filter((p) => p.userId === (String(raw.uid ?? "") || d.id) || p.staffId === d.id);
           return {
             id: d.id,
             name: String(d.name ?? "") || (isAr ? "بدون اسم" : "Unnamed"),
@@ -270,10 +276,11 @@ function TeamPage() {
             needsAttention: Boolean(
               row && (row.absentDays > 0 || row.openShifts > 0 || row.overtimePendingMinutes > 0),
             ),
+            todo: pendingExtraShifts(own, expectedScheduleFor(raw.attendanceSchedule).schedule) + (row?.openShifts ?? 0),
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name, isAr ? "ar" : "en")),
-    [staffDocs, hrRows, isAr],
+    [staffDocs, hrRows, punches, isAr],
   );
 
   // Seed the selection once the team arrives, without adding a history entry for it.
@@ -577,8 +584,8 @@ function TeamPage() {
   /* --- writes ------------------------------------------------------------------------------- */
 
   const savePay = useCallback(
-    async (draft: PayDraft) => {
-      if (!selectedDoc) return;
+    async (draft: PayDraft): Promise<boolean> => {
+      if (!selectedDoc) return false;
       setSaving(true);
       try {
         await updateDoc(getClinicDoc("staff", selectedDoc.id), {
@@ -600,11 +607,13 @@ function TeamPage() {
           `Updated shift, pay and speciality for ${String(selectedDoc.name ?? selectedDoc.id)}`,
         );
         showToast(isAr ? "اتحفظ" : "Saved", "success");
+        return true;
       } catch (err) {
         // The code names which of the three it was: a rules refusal (wrong role, or a suspended
         // clinic, whose writes the rules freeze on purpose), a missing row, or something else.
         const e = err as { code?: string; message?: string };
         showToast(`${isAr ? "مقدرناش نحفظ" : "Could not save"}: ${e?.code || e?.message || "unknown"}`, "error");
+        return false;
       } finally {
         setSaving(false);
       }
@@ -809,12 +818,7 @@ function TeamPage() {
 
   /* --- render ------------------------------------------------------------------------------- */
 
-  const presets: { id: Exclude<RangePreset, "custom">; en: string; ar: string }[] = [
-    { id: "today", en: "Today", ar: "النهارده" },
-    { id: "week", en: "This week", ar: "الأسبوع ده" },
-    { id: "month", en: "This month", ar: "الشهر ده" },
-    { id: "lastMonth", en: "Last month", ar: "الشهر اللي فات" },
-  ];
+  const presets: Exclude<RangePreset, "custom">[] = ["today", "week", "month", "lastMonth"];
 
   if (!canAdmin) {
     return (
@@ -839,29 +843,29 @@ function TeamPage() {
         title={isAr ? "الفريق" : "Team"}
         subtitle={rangeText(range, isAr)}
       >
+        {/* Phones: one button for the period, any month included. The pills below are desktop's. */}
+        <PeriodPicker value={range} onChange={setRange} presets={presets} />
         {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic. */}
         <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
-        {/* On a phone the four periods do not fit beside the branch picker: they get their own
-            row that swipes sideways, each pill on one line. From lg up the row is plain again. */}
-        <div className="no-scrollbar flex min-w-0 max-w-full items-center gap-2 overflow-x-auto lg:overflow-visible">
+        <div className="hidden items-center gap-2 lg:flex">
           {presets.map((p) => (
             <button
-              key={p.id}
+              key={p}
               type="button"
-              onClick={() => setRange(rangeFor(p.id))}
+              onClick={() => setRange(rangeFor(p))}
               className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2.5 text-[15px] font-bold transition-colors ${
-                preset === p.id
+                preset === p
                   ? "bg-[#FACC15] text-ink"
                   : "border border-white/15 bg-white/5 text-white/70 hover:bg-white/15"
               }`}
             >
-              {isAr ? p.ar : p.en}
+              {PRESET_WORDS[p][isAr ? "ar" : "en"]}
             </button>
           ))}
         </div>
       </PageHeader>
 
-      <div className="mx-auto max-w-[1440px] px-4 pt-5 md:px-6 xl:px-10 xl:pt-7">
+      <div className="mx-auto max-w-[1440px] px-4 pt-2 md:px-6 md:pt-5 xl:px-10 xl:pt-7">
         {loading ? (
           <div className="flex items-center justify-center gap-2.5 rounded-3xl border border-line bg-surface px-6 py-16 text-ink-muted">
             <Loader2 size={18} className="animate-spin" />
@@ -883,17 +887,21 @@ function TeamPage() {
           </div>
         ) : (
           /* The list beside the profile on a wide screen, above it on a phone. */
-          <div className="grid gap-5 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-8">
+          <div className="grid gap-2.5 md:gap-5 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-8">
             <TeamList
               people={people}
               selectedId={selectedId}
-              onSelect={(id) => router.replace(hrefFor(id, tab), { scroll: false })}
+              onSelect={(id) => id !== selectedId && guarded(() => router.replace(hrefFor(id, tab), { scroll: false }))}
               isAr={isAr}
               onAddPerson={canEdit ? () => setAddingPerson(true) : undefined}
             />
             {profileStaff && (
               <div data-tour="team-profile" className="min-w-0">
+                {/* Keyed by person: a half-typed form must close with the profile it was typed on, not
+                    stay open over the next one and save there. */}
                 <StaffProfile
+                  key={profileStaff.id}
+                  leaveGuardRef={leaveGuardRef}
                   staff={profileStaff}
                   row={hrRows.get(profileStaff.id) ?? null}
                   schedule={selectedSchedule.schedule}
@@ -909,7 +917,7 @@ function TeamPage() {
                   isAr={isAr}
                   saving={saving}
                   tab={tab}
-                  onTab={(t) => router.replace(hrefFor(profileStaff.id, t), { scroll: false })}
+                  onTab={(t) => t !== tab && guarded(() => router.replace(hrefFor(profileStaff.id, t), { scroll: false }))}
                   onSavePay={savePay}
                   onEditLog={editLog}
                   onDeleteLog={removeLog}
@@ -926,6 +934,7 @@ function TeamPage() {
                   onSaveBranchIds={saveBranchIds}
                   onSetPaidDaily={savePaidDaily}
                   attendanceSheet={selectedSheet ?? sheetFor(selectedDoc as StaffDoc).sheet}
+                  period={range}
                   onExportAttendance={exportAttendance}
                   orthoPay={orthoPaySetting}
                 />

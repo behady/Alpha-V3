@@ -1,9 +1,10 @@
 "use client";
 
-import { UserPlus } from "lucide-react";
+import { Plus, UserPlus } from "lucide-react";
 import { useRef } from "react";
 import { formatStaffRoleLabel } from "@/lib/staffRoles";
 import { useRailActiveInView } from "@/lib/useRailActiveInView";
+import { useIsPhone } from "@/lib/useIsPhone";
 
 export type RailPerson = {
   id: string;
@@ -15,6 +16,8 @@ export type RailPerson = {
   onFloor: boolean;
   /** Anything worth a second look this period: a missed day, an open shift, unapproved overtime. */
   needsAttention: boolean;
+  /** How many things wait for the owner's answer: extra time to approve, clock-outs to fill in. */
+  todo: number;
 };
 
 /**
@@ -80,6 +83,7 @@ export default function TeamList({
   // could be off the edge. (A no-op on desktop, where the list is a column that does not scroll.)
   const railRef = useRef<HTMLDivElement>(null);
   useRailActiveInView(railRef, `${selectedId}|${people.length}`);
+  const phone = useIsPhone();
 
   if (people.length === 0) return null;
   const anyOnFloor = people.some((p) => p.onFloor);
@@ -90,6 +94,55 @@ export default function TeamList({
     { key: "dentists", label: isAr ? "الأطباء" : "Dentists", items: dentists },
     { key: "others", label: isAr ? "باقي الفريق" : "The rest of the team", items: others },
   ].filter((g) => g.items.length > 0);
+
+  /* A phone's strip: name and role only (no initials, owner 2026-12-22), the number waiting for an
+     answer on the corner, a green dot for whoever is at work, and "new member" as the last card. */
+  if (phone) {
+    return (
+      <nav aria-label={isAr ? "الفريق" : "Team"} data-tour="team-rail" className="min-w-0">
+        <div ref={railRef} role="tablist" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 pt-2">
+          {groups.flatMap((g) => g.items).map((p) => {
+            const active = p.id === selectedId;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelect(p.id)}
+                className={`relative flex min-h-[46px] shrink-0 items-center gap-2 rounded-[14px] border px-3.5 py-1 text-start ${active ? "border-ink-slab bg-ink-slab text-white" : "border-line bg-surface text-ink"}`}
+              >
+                {p.todo > 0 && (
+                  <span
+                    aria-label={isAr ? `${p.todo} محتاج مراجعة` : `${p.todo} to review`}
+                    className="absolute -top-1.5 -end-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 font-figure text-[11px] font-extrabold text-ink ring-2 ring-surface-page"
+                  >
+                    {p.todo}
+                  </span>
+                )}
+                <span>
+                  <span className="block whitespace-nowrap text-[13.5px] font-semibold leading-tight">{shortName(p.name)}</span>
+                  <span className={`mt-0.5 block whitespace-nowrap text-[12px] font-medium leading-tight ${active ? "text-white/65" : "text-ink-muted"}`}>{formatStaffRoleLabel(p, isAr)}</span>
+                </span>
+                {p.onFloor && <span role="img" aria-label={isAr ? "في العيادة دلوقتي" : "At work right now"} className="size-2 shrink-0 rounded-full bg-[#16A35F]" />}
+              </button>
+            );
+          })}
+          {onAddPerson && (
+            <button
+              type="button"
+              onClick={onAddPerson}
+              data-tour="team-add-person"
+              className="flex min-h-[46px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[14px] border border-dashed border-ink-faint px-3.5 text-[13.5px] font-semibold text-ink-body"
+            >
+              <Plus size={17} aria-hidden />
+              {isAr ? "عضو جديد" : "New member"}
+            </button>
+          )}
+        </div>
+      </nav>
+    );
+  }
 
   return (
     <nav aria-label={isAr ? "الفريق" : "Team"} data-tour="team-rail" className="min-w-0 lg:sticky lg:top-5 lg:self-start">

@@ -11,12 +11,15 @@ import {
   btnDark, btnGhost, dayOf, Empty, fieldInput, fieldLabel, money, PaidCell, PAY_METHODS, Section, tableHead, todayYmd,
   type SettlementForm, type SettlementView,
 } from "./profileKit";
+import PhoneEmpty from "./PhoneEmpty";
 
 /**
  * Everything money about one person: what their work earned (dentists), line by line, and what has
  * been paid to them or held back.
  */
 export default function MoneyTab({
+  phone,
+  period,
   first,
   dentist,
   commission,
@@ -30,6 +33,9 @@ export default function MoneyTab({
   onSaveSettlement,
   onDeleteSettlement,
 }: {
+  /** Drawn on a phone: the two buttons get a line of their own and the payouts follow the period. */
+  phone: boolean;
+  period: { start: string; end: string };
   first: string;
   dentist: boolean;
   commission: StaffCommission;
@@ -132,30 +138,40 @@ export default function MoneyTab({
   /** One label-over-value cell of a phone card. */
   const cardFigure = (label: string, value: ReactNode) => (
     <div className="min-w-0">
-      <dt className="text-[12px] font-bold text-ink-muted">{label}</dt>
-      <dd className="mt-0.5 text-[15px]">{value}</dd>
+      <dt className="text-[12px] font-medium text-ink-muted">{label}</dt>
+      <dd className="mt-0.5 flex min-h-9 items-center text-[13.5px]">{value}</dd>
     </div>
   );
+
+  const newForm = (kind: SettlementForm["kind"]) => setSettleForm({ id: null, kind, amount: "", date: todayYmd(), note: "", method: "Cash" });
+  /** A phone lists what is dated inside the period on screen; the desktop table lists everything. */
+  const inPeriod = settlement?.items.filter((s) => s.date >= period.start && s.date <= period.end) ?? [];
+  const elsewhere = (settlement?.items.length ?? 0) - inPeriod.length;
+  const footnote = isAr
+    ? "الدفعة بتتسجل كمان في المالية كمصروف مرتبات. الخصم بيقلّل المستحق بس."
+    : "A payout is also written on the Finance page as a Salary expense. A deduction only lowers what is owed.";
 
   return (
     <>
       {/* --- what was paid to them, and what was held back: first, because it is the thing that changes hands --- */}
       <Section
-        title={isAr ? `اللي اتدفع لـ ${first}` : `Paid to ${first}`}
+        title={phone ? (isAr ? "المدفوعات والخصومات" : "Payouts and deductions") : isAr ? `اللي اتدفع لـ ${first}` : `Paid to ${first}`}
         action={
-          canEdit && !settleForm ? (
+          canEdit && !settleForm && !phone ? (
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={btnDark} onClick={() => setSettleForm({ id: null, kind: "payout", amount: "", date: todayYmd(), note: "", method: "Cash" })}>
+              <button type="button" className={btnDark} onClick={() => newForm("payout")}>
                 <Banknote size={16} /> {isAr ? "سجّل دفعة" : "Record a payout"}
               </button>
-              <button type="button" className={btnGhost} onClick={() => setSettleForm({ id: null, kind: "deduction", amount: "", date: todayYmd(), note: "", method: "Cash" })}>
+              <button type="button" className={btnGhost} onClick={() => newForm("deduction")}>
                 <MinusCircle size={16} /> {isAr ? "سجّل خصم" : "Record a deduction"}
               </button>
             </div>
           ) : undefined
         }
         note={
-          dentist
+          phone
+            ? undefined
+            : dentist
             ? isAr
               ? "كل دفعة بتتحسب على أقدم شغل لسه ماتدفعش. الدفعة بتتسجل كمان في المالية كمصروف مرتبات؛ الخصم بيقلّل المستحق بس."
               : "Every payout is applied to the oldest unpaid work first. A payout is also written on the Finance page as a Salary expense; a deduction only lowers what is owed."
@@ -164,9 +180,22 @@ export default function MoneyTab({
               : "Record what was paid, with or without a salary set. A payout is also written on the Finance page as a Salary expense; a deduction only lowers what is owed."
         }
       >
+        {phone && canEdit && !settleForm && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className={`${btnDark} min-h-[42px]`} onClick={() => newForm("payout")}>
+                <Banknote size={17} className="text-accent" /> {isAr ? "سجّل دفعة" : "Record a payout"}
+              </button>
+              <button type="button" className={`${btnGhost} min-h-[42px]`} onClick={() => newForm("deduction")}>
+                <MinusCircle size={17} className="text-danger" /> {isAr ? "سجّل خصم" : "Record a deduction"}
+              </button>
+            </div>
+            <p className="mb-2 mt-2.5 rounded-xl bg-surface-subtle px-3 py-2 text-[12.5px] font-medium leading-relaxed text-ink-body">{footnote}</p>
+          </>
+        )}
         {settleForm && (
           <form
-            className="mb-5 rounded-2xl bg-surface-subtle p-4 sm:p-5"
+            className="mb-3 rounded-2xl bg-surface-subtle p-3 sm:p-5 md:mb-5"
             onSubmit={async (ev) => {
               ev.preventDefault();
               const amount = Number(settleForm.amount);
@@ -180,7 +209,7 @@ export default function MoneyTab({
               }
             }}
           >
-            <p className="mb-4 text-[16px] font-extrabold text-ink">
+            <p className="mb-3 text-[14px] font-bold text-ink md:mb-4 md:text-[16px] md:font-extrabold">
               {settleForm.id
                 ? isAr ? "تعديل" : "Edit"
                 : settleForm.kind === "payout"
@@ -188,7 +217,7 @@ export default function MoneyTab({
                   : isAr ? "خصم جديد" : "New deduction"}
               {settleForm.id ? ` · ${settleForm.kind === "payout" ? (isAr ? "دفعة" : "payout") : isAr ? "خصم" : "deduction"}` : ""}
             </p>
-            <div className={`grid grid-cols-1 gap-4 ${settleForm.kind === "payout" ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
+            <div className={`grid grid-cols-1 gap-3 sm:gap-4 ${settleForm.kind === "payout" ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
               <label className="block">
                 <span className={fieldLabel}>{isAr ? "المبلغ" : "Amount"}</span>
                 <input
@@ -227,7 +256,7 @@ export default function MoneyTab({
                 />
               </label>
             </div>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4 grid grid-cols-2 gap-2 md:flex md:flex-wrap">
               <button type="submit" disabled={settleSaving} className={`${btnDark} disabled:opacity-50`}>
                 {settleSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} {isAr ? "حفظ" : "Save"}
               </button>
@@ -239,27 +268,29 @@ export default function MoneyTab({
         )}
         {!settlement ? (
           <p className="flex items-center gap-2 text-[15px] font-semibold text-ink-muted"><Loader2 size={16} className="animate-spin" /> {isAr ? "بنحمّل…" : "Loading…"}</p>
+        ) : phone && inPeriod.length === 0 ? (
+          <PhoneEmpty icon="receipt" text={isAr ? "مفيش دفعات في الفترة دي" : "No payouts in this period"} />
         ) : settlement.items.length === 0 ? (
           <Empty text={isAr ? `لسه ماتسجلش أي دفعة لـ ${first}.` : `Nothing recorded for ${first} yet.`} />
         ) : (
           <>
           <ul className="divide-y divide-line/60 md:hidden">
-            {settlement.items.map((s) => (
-              <li key={s.id} className="flex items-start gap-3 py-3">
+            {inPeriod.map((s) => (
+              <li key={s.id} className="flex items-start gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-semibold text-ink">
+                  <p className="text-[13.5px] font-semibold text-ink">
                     {settlementLabel(s)}
                     {s.method ? <span className="text-ink-muted"> · {(PAY_METHODS.find((m) => m.id === s.method) ?? { en: s.method, ar: s.method })[isAr ? "ar" : "en"]}</span> : null}
                   </p>
-                  <p className="mt-0.5 text-[13px] font-semibold text-ink-muted">
+                  <p className="mt-0.5 text-[12px] font-medium text-ink-muted">
                     {dayOf(s.date, isAr)} {s.date.slice(0, 4)}
                     {branches.length > 0 && s.branchId ? ` · ${branches.find((b) => b.id === s.branchId)?.name ?? ""}` : ""}
                   </p>
-                  {s.note ? <p className="mt-1 break-words text-[14px] font-medium text-ink-body">{s.note}</p> : null}
+                  {s.note ? <p className="mt-0.5 break-words text-[12.5px] font-medium text-ink-body">{s.note}</p> : null}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
-                  <span className={`font-figure text-[16px] font-extrabold ${s.kind === "deduction" ? "text-danger" : "text-ink"}`}>
-                    <bdi dir="ltr">{s.kind === "deduction" ? "−" : ""}{money(s.amount)}</bdi>
+                  <span className={`font-figure text-[14px] font-bold ${s.kind === "deduction" ? "text-danger" : "text-ok"}`}>
+                    <bdi dir="ltr">{s.kind === "deduction" ? "−" : ""}{money(s.amount)}</bdi> {isAr ? "ج.م" : "EGP"}
                   </span>
                   {canEdit && (
                     <span className={`-me-2 inline-flex gap-1 ${s.auto === "daily" ? "hidden" : ""}`}>
@@ -340,6 +371,11 @@ export default function MoneyTab({
           </div>
           </>
         )}
+        {phone && elsewhere > 0 && (
+          <p className="mt-2 text-[12px] font-medium text-ink-muted">
+            {isAr ? "فيه حركات تانية متسجلة برّه الفترة دي. غيّر الفترة من فوق." : "There are more entries outside this period. Change the period above to see them."}
+          </p>
+        )}
       </Section>
 
       {/*
@@ -352,6 +388,7 @@ export default function MoneyTab({
         <Section
           title={isAr ? "لسه مستحق من قبل الفترة دي" : "Still owed from before this period"}
           note={
+            phone ? undefined :
             isAr
               ? "شغل تاريخه قبل الفترة اللي على الشاشة ولسه ماتدفعش كله. غيّر الفترة من فوق عشان تشوف تفاصيله كاملة."
               : "Work dated before the period on screen that is not fully paid yet. Change the period above to see it in full."
@@ -359,10 +396,10 @@ export default function MoneyTab({
         >
           <ul className="divide-y divide-line/60">
             {settlement.earlier.map((e) => (
-              <li key={e.key} className="flex items-start justify-between gap-3 py-3">
+              <li key={e.key} className="flex items-start justify-between gap-3 py-2.5 md:py-3">
                 <div className="min-w-0">
-                  <p className="break-words text-[15px] font-semibold text-ink">{e.patientName || "—"}</p>
-                  <p className="break-words text-[13px] font-semibold text-ink-body">
+                  <p className="break-words text-[13.5px] font-semibold text-ink md:text-[15px]">{e.patientName || "—"}</p>
+                  <p className="break-words text-[12.5px] md:text-[13px] font-semibold text-ink-body">
                     {e.service || "—"}
                     {e.approvalNumber !== null && (
                       <span className="text-ink-muted"> · {isAr ? "تأمين" : "Insurance"}{e.approvalNumber ? ` #${e.approvalNumber}` : ""}</span>
@@ -370,7 +407,7 @@ export default function MoneyTab({
                   </p>
                   <p className="mt-0.5 text-[13px] font-semibold text-ink-muted">{dayOf(e.date, isAr)} {e.date.slice(0, 4)}</p>
                 </div>
-                <span className="shrink-0 font-figure text-[16px] font-extrabold text-ink">{money(e.remaining)}</span>
+                <span className="shrink-0 font-figure text-[14px] font-bold text-ink md:text-[16px] md:font-extrabold">{money(e.remaining)}</span>
               </li>
             ))}
           </ul>
@@ -400,11 +437,11 @@ export default function MoneyTab({
               }}
             >
               {exporting ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
-              {isAr ? "تنزيل Excel" : "Download Excel"}
+              <span className="max-md:sr-only">{isAr ? "تنزيل" : "Download"}</span> Excel
             </button>
           }
           note={
-            isAr
+            phone ? undefined : isAr
               ? canEdit
                 ? "النسبة اللي اتسجلت وقت ما المريض دفع. لو اتفقت على نسبة مختلفة لحالة واحدة، غيّرها هنا للدفعة دي بس."
                 : "النسبة اللي اتسجلت وقت ما المريض دفع."
@@ -419,25 +456,25 @@ export default function MoneyTab({
             <>
             <ul className="divide-y divide-line/60 md:hidden">
               {commission.entries.map((e) => (
-                <li key={e.id} className="py-3">
+                <li key={e.id} className="py-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="break-words text-[15px] font-semibold text-ink">{e.patientName}</p>
-                      <p className="break-words text-[13px] font-semibold text-ink-body">{e.serviceName}</p>
+                      <p className="break-words text-[13.5px] font-semibold text-ink">{e.patientName}</p>
+                      <p className="break-words text-[12.5px] font-medium text-ink-body">{e.serviceName}</p>
                     </div>
                     <span className="shrink-0 text-[13px] font-semibold text-ink-muted">{dayOf(e.date, isAr)}</span>
                   </div>
-                  <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
-                    {cardFigure(isAr ? "المدفوع" : "Patient paid", <span className="font-figure font-semibold text-ink-body">{money(e.paid)}</span>)}
-                    {cardFigure("%", pctCell(e, "min-h-10 w-20 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-end font-figure text-[15px] font-bold text-ink outline-none focus:border-accent"))}
-                    {cardFigure(isAr ? "نصيبه" : "Their share", <span className="font-figure font-extrabold text-ink">{money(e.amount)}</span>)}
-                    {cardFigure(isAr ? "اتدفع له" : "Paid to them", paidValue(settledOf(e.id)))}
+                  <dl className="mt-1.5 grid grid-cols-[1.1fr_1.2fr_1fr_1fr] gap-x-2">
+                    {cardFigure(isAr ? "المريض دفع" : "Patient paid", <span className="font-figure font-semibold text-ink-body">{money(e.paid)}</span>)}
+                    {cardFigure(isAr ? "النسبة" : "Rate", pctCell(e, "h-9 w-14 rounded-lg border border-line-strong bg-surface px-2 text-center font-figure text-[16px] font-semibold text-ink outline-none focus:border-accent [appearance:textfield]"))}
+                    {cardFigure(isAr ? "النصيب" : "Share", <span className="font-figure font-bold text-ink">{money(e.amount)}</span>)}
+                    {cardFigure(isAr ? "اتدفع منه" : "Paid out", paidValue(settledOf(e.id)))}
                   </dl>
                 </li>
               ))}
               <li className="flex items-center justify-between gap-3 py-3">
-                <span className="text-[15px] font-bold text-ink">{isAr ? "الإجمالي" : "Total"}</span>
-                <span className="font-figure text-[18px] font-extrabold text-ink">{money(commission.total)}</span>
+                <span className="text-[13.5px] font-bold text-ink">{isAr ? "الإجمالي" : "Total"}</span>
+                <span className="font-figure text-[15px] font-bold text-ink">{money(commission.total)}</span>
               </li>
             </ul>
             <div className="hidden overflow-x-auto md:block">
@@ -492,6 +529,7 @@ export default function MoneyTab({
         <Section
           title={isAr ? "شغل التأمين" : "Insurance work"}
           note={
+            phone ? undefined :
             isAr
               ? "الخدمات اللي الطبيب ده عملها على موافقات التأمين. النسبة اتحسبت على المبلغ الموافق عليه، ومنفصلة عن الشغل الخاص."
               : "Services this dentist did on insurance approvals. Their share is worked out on the approved amount and kept apart from private work."
@@ -499,29 +537,29 @@ export default function MoneyTab({
         >
           <ul className="divide-y divide-line/60 md:hidden">
             {insurance.entries.map((e) => (
-              <li key={e.claimId + "-" + e.lineIndex} className="py-3">
+              <li key={e.claimId + "-" + e.lineIndex} className="py-2.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="break-words text-[15px] font-semibold text-ink">{e.patientName}</p>
-                    <p className="break-words text-[13px] font-semibold text-ink-body">{e.service}</p>
+                    <p className="break-words text-[13.5px] font-semibold text-ink">{e.patientName}</p>
+                    <p className="break-words text-[12.5px] font-medium text-ink-body">{e.service}</p>
                     <p className="text-[12px] font-semibold text-ink-muted">
                       {isAr ? "رقم الموافقة" : "Approval no."} <bdi dir="ltr" className="font-figure">{e.approvalNumber}</bdi>
                     </p>
                   </div>
                   <span className="shrink-0 text-[13px] font-semibold text-ink-muted">{dayOf(e.date, isAr)}</span>
                 </div>
-                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
-                  {cardFigure(isAr ? "الموافق عليه" : "Approved", <span className="font-figure font-semibold text-ink-body">{money(e.approved)}</span>)}
-                  {cardFigure("%", <span className="font-figure font-semibold text-ink-body">{e.rate}%</span>)}
-                  {cardFigure(isAr ? "نصيبه" : "Their share", <span className="font-figure font-extrabold text-ink">{money(e.share)}</span>)}
-                  {cardFigure(isAr ? "اتدفع له" : "Paid to them", paidValue(settledOf(`${e.claimId}#${e.lineIndex}`)))}
+                <dl className="mt-1.5 grid grid-cols-[1.1fr_1.2fr_1fr_1fr] gap-x-2">
+                  {cardFigure(isAr ? "الموافقة" : "Approved", <span className="font-figure font-semibold text-ink-body">{money(e.approved)}</span>)}
+                  {cardFigure(isAr ? "النسبة" : "Rate", <span className="font-figure font-semibold text-ink-body">{e.rate}%</span>)}
+                  {cardFigure(isAr ? "النصيب" : "Share", <span className="font-figure font-bold text-ink">{money(e.share)}</span>)}
+                  {cardFigure(isAr ? "اتدفع منه" : "Paid out", paidValue(settledOf(`${e.claimId}#${e.lineIndex}`)))}
                 </dl>
               </li>
             ))}
             <li className="py-3">
               <dl className="grid grid-cols-2 gap-x-4">
-                {cardFigure(isAr ? "إجمالي الموافق عليه" : "Total approved", <span className="font-figure text-[18px] font-extrabold text-ink">{money(insurance.approved)}</span>)}
-                {cardFigure(isAr ? "إجمالي نصيبه" : "Total share", <span className="font-figure text-[18px] font-extrabold text-ink">{money(insurance.total)}</span>)}
+                {cardFigure(isAr ? "إجمالي الموافق عليه" : "Total approved", <span className="font-figure text-[15px] font-bold text-ink">{money(insurance.approved)}</span>)}
+                {cardFigure(isAr ? "إجمالي النصيب" : "Total share", <span className="font-figure text-[15px] font-bold text-ink">{money(insurance.total)}</span>)}
               </dl>
             </li>
           </ul>

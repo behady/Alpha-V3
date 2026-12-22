@@ -159,7 +159,7 @@ export default function TopNav({
     "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-bold transition-colors";
 
   return (
-    <div ref={navRef} className="flex h-16 items-center gap-3 px-4 xl:px-5 2xl:px-7">
+    <div ref={navRef} className="flex h-14 items-center gap-3 px-4 lg:h-16 xl:px-5 2xl:px-7">
       {/* --- BRAND + CLINIC --- */}
       <Link href="/" className="flex shrink-0 items-center gap-2.5">
         {logoUrl ? (

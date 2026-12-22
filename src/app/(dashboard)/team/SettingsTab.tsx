@@ -12,6 +12,8 @@ import { settingsText } from "@/config/settingsText";
 import { askConfirm } from "@/lib/confirmBridge";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 import OrthoPaySection from "./OrthoPaySection";
+import PhonePay from "./PhonePay";
+import type { LeaveGuard } from "./StaffProfile";
 import type { OrthoPay } from "@/lib/ortho/share";
 import { btnGhost, btnDark, DAYS_AR, DAYS_EN, fieldInput, fieldLabel, money, Section, Stat, type PayDraft, type ProfileStaff, type RateRow } from "./profileKit";
 
@@ -26,6 +28,10 @@ export type OrthoPaySetting = {
 
 /** The settings that produce every figure on the other tabs: shifts, pay, the linked phone, access. */
 export default function SettingsTab({
+  phone,
+  leaveGuardRef,
+  focusSalary,
+  onSalaryFocused,
   staff,
   dentist,
   schedule,
@@ -42,6 +48,12 @@ export default function SettingsTab({
   onSetPaidDaily,
   orthoPay,
 }: {
+  /** Drawn on a phone: pay and shifts are edited in place (PhonePay) and the notes are shorter. */
+  phone: boolean;
+  leaveGuardRef: LeaveGuard;
+  /** Put the cursor in the salary box (the hero's "set the salary" button). */
+  focusSalary: boolean;
+  onSalaryFocused: () => void;
   staff: ProfileStaff;
   dentist: boolean;
   schedule: Schedule;
@@ -49,7 +61,7 @@ export default function SettingsTab({
   canEdit: boolean;
   isAr: boolean;
   saving: boolean;
-  onSavePay: (draft: PayDraft) => void;
+  onSavePay: (draft: PayDraft) => Promise<boolean>;
   onUnlinkDevice: () => void;
   /** This dentist's rate per insurance company and per price list. */
   rateRows: RateRow[];
@@ -83,15 +95,18 @@ export default function SettingsTab({
     void onSaveBranchIds(next.length === branches.length ? null : next);
   };
 
+  /** What is stored now, in the shape the form edits. */
+  const saved: PayDraft = {
+    baseSalary: staff.baseSalary,
+    commissionPercentage: staff.commissionPercentage,
+    overtimeMultiplier: staff.overtimeMultiplier || 1.5,
+    speciality: staff.speciality || "",
+    schedule,
+    discountLimitPercent: typeof staff.discountLimitPercent === "number" ? staff.discountLimitPercent : null,
+  };
+
   const openPay = () => {
-    setDraft({
-      baseSalary: staff.baseSalary,
-      commissionPercentage: staff.commissionPercentage,
-      overtimeMultiplier: staff.overtimeMultiplier || 1.5,
-      speciality: staff.speciality || "",
-      schedule: JSON.parse(JSON.stringify(schedule)) as Schedule,
-      discountLimitPercent: typeof staff.discountLimitPercent === "number" ? staff.discountLimitPercent : null,
-    });
+    setDraft({ ...saved, schedule: JSON.parse(JSON.stringify(schedule)) as Schedule });
     setPayOpen(true);
   };
 
@@ -102,6 +117,20 @@ export default function SettingsTab({
 
   return (
     <>
+      {phone && canEdit ? (
+        <PhonePay
+          saved={saved}
+          dentist={dentist}
+          staffIsAdmin={staffIsAdmin}
+          scheduleAssumed={scheduleAssumed}
+          saving={saving}
+          isAr={isAr}
+          onSave={onSavePay}
+          leaveGuardRef={leaveGuardRef}
+          focusSalary={focusSalary}
+          onSalaryFocused={onSalaryFocused}
+        />
+      ) : (
       <Section
         title={isAr ? "الورديات والمرتب" : "Shifts and pay"}
         note={
@@ -162,7 +191,7 @@ export default function SettingsTab({
           </div>
         ) : (
           <form
-            onSubmit={(e) => { e.preventDefault(); onSavePay(draft); setPayOpen(false); }}
+            onSubmit={(e) => { e.preventDefault(); void onSavePay(draft); setPayOpen(false); }}
             className="space-y-6"
           >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -301,26 +330,31 @@ export default function SettingsTab({
           </form>
         )}
       </Section>
+      )}
 
       {/* --- paid daily: the dentist takes their share from each payment (lib/dailyPay.ts) ---- */}
       {dentist && (
         <Section
-          title={isAr ? "بياخد نصيبه إزاي" : "How their share is paid"}
+          title={phone ? (isAr ? "الدفع اليومي" : "Paid daily") : isAr ? "بياخد نصيبه إزاي" : "How their share is paid"}
           note={
-            isAr
+            phone
+              ? isAr ? "لو شغّال، النصيب بيتسجل إنه اتدفع مع كل دفعة من المريض." : "When on, their share is marked paid with every patient payment."
+              : isAr
               ? "لو بياخد نصيبه من كل دفعة وقت ما المريض يدفع، شغّل ده: نصيبه بيتسجل إنه اتدفع على طول، والمالية بتنزّل سطر واحد كل يوم «نصيب اليوم». الشركات والخصومات زي ما هي."
               : "If they take their share from each payment the moment the patient pays, switch this on: their share is marked paid straight away, and Finance shows one \"Day's share\" line a day. Insurance shares and deductions work as before."
           }
         >
-          <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-3 md:flex-wrap md:gap-4">
             <div className="min-w-0">
-              <p className="text-[16px] font-extrabold text-ink">
-                {staff.paidDaily
+              <p className="text-[13.5px] font-semibold text-ink md:text-[16px] md:font-extrabold">
+                {phone
+                  ? staff.paidDaily ? (isAr ? "النصيب بيتدفع يومي" : "Paid daily") : isAr ? "النصيب بيتجمع لحد ما تسجّل دفعة" : "Their share adds up until you record a payout"
+                  : staff.paidDaily
                   ? isAr ? "بياخد نصيبه يومي — من كل دفعة" : "Paid daily — takes their share from each payment"
                   : isAr ? "نصيبه بيتجمع لحد ما تدفعله من هنا" : "Their share adds up until you pay it from here"}
               </p>
               {staff.paidDaily && staff.paidDailyFrom ? (
-                <p className="mt-1 text-[14px] font-semibold text-ink-muted">
+                <p className="mt-0.5 text-[12px] font-medium text-ink-muted md:mt-1 md:text-[14px] md:font-semibold">
                   {isAr ? "من يوم" : "Since"} <bdi className="font-figure" dir="ltr">{staff.paidDailyFrom}</bdi>
                 </p>
               ) : null}
@@ -346,7 +380,7 @@ export default function SettingsTab({
                 }}
                 className={`${staff.paidDaily ? btnDark : btnGhost} disabled:opacity-50`}
               >
-                {staff.paidDaily ? (isAr ? "شغّال — اقفله" : "On — turn off") : isAr ? "شغّل الدفع اليومي" : "Turn on paid daily"}
+                {staff.paidDaily ? (isAr ? "شغّال — اقفله" : "On — turn off") : phone ? (isAr ? "شغّله" : "Turn on") : isAr ? "شغّل الدفع اليومي" : "Turn on paid daily"}
               </button>
             ) : null}
           </div>
@@ -358,17 +392,19 @@ export default function SettingsTab({
         <Section
           title={isAr ? "النسبة لكل شركة وقائمة أسعار" : "Rate per company and price list"}
           note={
-            isAr
+            phone
+              ? isAr ? "سيبها فاضية تمشي بالنسبة العادية. بتتحفظ أول ما تخلص كتابة." : "Leave it blank to use the usual rate. It saves when you finish typing."
+              : isAr
               ? "نسبة الخاص هي نسبته العادية. اكتب نسبة لشركة أو قائمة أسعار لو بياخد عليها غير كده؛ سيبها فاضية تمشي بالنسبة اللي جنبها."
               : "Private is their usual rate. Type a rate for a company or price list where they earn differently; leave it blank to use the rate shown beside it."
           }
         >
           <ul className="divide-y divide-line">
             {rateRows.map((r) => (
-              <li key={`${r.kind}-${r.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+              <li key={`${r.kind}-${r.id}`} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0 md:flex-wrap md:py-3">
                 <div className="min-w-0">
-                  <p className="text-[15px] font-bold text-ink">{r.name}</p>
-                  <p className="text-[13px] font-medium text-ink-muted">
+                  <p className="text-[13.5px] font-semibold text-ink md:text-[15px] md:font-bold">{r.name}</p>
+                  <p className="text-[12px] font-medium text-ink-muted md:text-[13px]">
                     {r.kind === "usual"
                       ? isAr
                         ? "المرضى الخاص · ونفس النسبة لأي حاجة مالهاش نسبة"
@@ -379,10 +415,10 @@ export default function SettingsTab({
                     {r.kind !== "usual" && " · "}
                     {r.kind === "usual" ? null : r.own === null
                       ? isAr
-                        ? `بياخد ${r.fallback}% (${r.fallbackIsCompany ? "نسبة الشركة" : "نسبته العادية"})`
+                        ? `${phone ? "ماشي بـ" : "بياخد"} ${r.fallback}% (${r.fallbackIsCompany ? "نسبة الشركة" : "نسبته العادية"})`
                         : `earns ${r.fallback}% (${r.fallbackIsCompany ? "the company's rate" : "their usual rate"})`
                       : isAr
-                        ? "نسبة خاصة بيه"
+                        ? phone ? "نسبة خاصة" : "نسبة خاصة بيه"
                         : "a rate of their own"}
                   </p>
                 </div>
@@ -439,18 +475,18 @@ export default function SettingsTab({
           {staffIsAdmin ? (
             <p className="text-[15px] font-semibold text-ink">{bt.branchesAll}</p>
           ) : (
-            <ul className="space-y-2">
+            <ul className="grid grid-cols-2 gap-2 md:block md:space-y-2">
               {branches.map((b) => (
                 <li key={b.id}>
-                  <label className={`flex items-center gap-3 rounded-2xl border border-line px-4 py-3 ${canEdit ? "cursor-pointer" : ""}`}>
+                  <label className={`flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 md:gap-3 md:rounded-2xl md:px-4 md:py-3 ${canEdit ? "cursor-pointer" : ""}`}>
                     <input
                       type="checkbox"
                       checked={ticked.has(b.id)}
                       disabled={!canEdit}
                       onChange={() => toggleBranch(b.id)}
-                      className="size-5 cursor-pointer accent-[#111318]"
+                      className="size-5 shrink-0 cursor-pointer accent-[#111318]"
                     />
-                    <span className="text-[16px] font-bold text-ink">{b.name}</span>
+                    <span className="min-w-0 break-words text-[13.5px] font-semibold text-ink md:text-[16px] md:font-bold">{b.name}</span>
                   </label>
                 </li>
               ))}
@@ -463,19 +499,21 @@ export default function SettingsTab({
       <Section
         title={isAr ? "موبايل الحضور" : "Clock-in phone"}
         note={
-          isAr
+          phone
+            ? undefined
+            : isAr
             ? "الحضور بيتسجل من موبايل واحد مربوط بالشخص. لو غيّر موبايله، فك الربط وهيربط الجديد أول ما يسجّل."
             : "Clock-ins come from one phone linked to the person. If they change phones, unlink it and the new one is linked on their next clock-in."
         }
         action={
           canEdit && staff.registeredDeviceId ? (
             <button type="button" onClick={onUnlinkDevice} className={`${btnGhost} hover:text-danger`}>
-              <Smartphone size={16} /> {isAr ? "فك ربط الموبايل" : "Unlink their phone"}
+              <Smartphone size={16} /> {phone ? (isAr ? "فك الربط" : "Unlink") : isAr ? "فك ربط الموبايل" : "Unlink their phone"}
             </button>
           ) : undefined
         }
       >
-        <p className="flex items-center gap-2.5 text-[15px] font-semibold text-ink">
+        <p className="flex items-center gap-2.5 text-[13px] font-medium text-ink md:text-[15px] md:font-semibold">
           <Smartphone size={18} className="shrink-0 text-ink-muted" />
           {staff.registeredDeviceId
             ? isAr ? "فيه موبايل مربوط." : "A phone is linked."
@@ -487,7 +525,7 @@ export default function SettingsTab({
       {canEdit && (
         <Section
           title={isAr ? "الصلاحيات" : "What they can open"}
-          note={isAr ? "الدور والصلاحيات بيتغيّروا من صفحة المستخدمين." : "Role and permissions are changed on the Users page."}
+          note={phone ? undefined : isAr ? "الدور والصلاحيات بيتغيّروا من صفحة المستخدمين." : "Role and permissions are changed on the Users page."}
           action={
             /*
               A LINK, not a second editor. Roles and permissions are changed through a server route

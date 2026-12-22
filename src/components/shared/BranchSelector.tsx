@@ -17,6 +17,9 @@ import { useLanguage } from "@/context/LanguageContext";
 import { ALL_BRANCHES } from "@/lib/useActiveBranch";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 
+/** The menu's least width (min-w-[13rem]), to tell which way it can open. */
+const MENU_WIDTH = 208;
+
 export default function BranchSelector({
   branches,
   allowed,
@@ -40,6 +43,9 @@ export default function BranchSelector({
   const { language, isRTL } = useLanguage();
   const ar = language === "ar";
   const [open, setOpen] = useState(false);
+  // Below lg the picker can sit at either end of its row, so the menu opens toward whichever side
+  // of the screen has room for it.
+  const [flip, setFlip] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,12 +69,12 @@ export default function BranchSelector({
   if (choices.length === 1) {
     return (
       <div
-        className={`flex items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm ${
-          compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
+        className={`flex min-w-0 items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm ${
+          compact ? "px-3 py-1.5 text-[11px] max-lg:h-9 max-lg:gap-1.5 max-lg:py-0 max-lg:text-[13px]" : "px-4 py-2 text-xs"
         } ${className}`}
       >
-        <Building2 size={compact ? 12 : 14} className="text-primary-600" />
-        <span className="max-w-[10rem] truncate">{choices[0].name}</span>
+        <Building2 size={compact ? 12 : 14} className="shrink-0 text-primary-600" />
+        <span className="min-w-0 max-w-[10rem] truncate">{choices[0].name}</span>
       </div>
     );
   }
@@ -77,30 +83,36 @@ export default function BranchSelector({
   const label = value === ALL_BRANCHES ? txt.all : selected?.name || txt.branch;
 
   return (
-    <div ref={ref} className={`relative ${className}`}>
+    <div ref={ref} className={`relative min-w-0 ${className}`}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm transition hover:border-line-strong hover:shadow ${
-          compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${txt.branch}: ${label}`}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setFlip(isRTL ? r.right < MENU_WIDTH + 8 : window.innerWidth - r.left < MENU_WIDTH + 8);
+          setOpen((o) => !o);
+        }}
+        className={`flex max-w-full items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm transition hover:border-line-strong hover:shadow ${
+          compact ? "px-3 py-1.5 text-[11px] max-lg:h-9 max-lg:gap-1.5 max-lg:py-0 max-lg:text-[13px]" : "px-4 py-2 text-xs"
         }`}
       >
         {value === ALL_BRANCHES ? (
-          <Layers size={compact ? 12 : 14} className="text-slate-400" />
+          <Layers size={compact ? 12 : 14} className="shrink-0 text-slate-400" />
         ) : (
-          <Building2 size={compact ? 12 : 14} className="text-primary-600" />
+          <Building2 size={compact ? 12 : 14} className="shrink-0 text-primary-600" />
         )}
-        <span className="max-w-[10rem] truncate">{label}</span>
-        <ChevronDown size={compact ? 11 : 13} className={`text-slate-400 transition ${open ? "rotate-180" : ""}`} />
+        <span className="min-w-0 max-w-[10rem] truncate">{label}</span>
+        <ChevronDown size={compact ? 11 : 13} className={`shrink-0 text-slate-400 transition ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
         <div
           className={`absolute z-[120] mt-2 min-w-[13rem] overflow-hidden rounded-2xl border border-line bg-surface py-1 shadow-xl ${
-            // Below lg the picker sits at the start of its row (the band's
-            // actions wrap under the title), so the menu opens toward the
-            // end; anchored at its end it would hang off the screen edge.
-            isRTL ? "right-0 lg:right-auto lg:left-0" : "left-0 lg:left-auto lg:right-0"
+            isRTL
+              ? `${flip ? "left-0" : "right-0"} lg:right-auto lg:left-0`
+              : `${flip ? "right-0" : "left-0"} lg:left-auto lg:right-0`
           }`}
         >
           {allowAll && (

@@ -119,6 +119,48 @@ export function dayText(ymd: string, isAr: boolean): string {
   return `${dd} ${months[mm - 1]}${yy === new Date().getFullYear() ? "" : ` ${yy}`}`;
 }
 
+/** One calendar month as a range. The month we are in stops at today, like the "month" preset. */
+export function monthRange(monthKey: string, todayYmd = getToday()): DateRange {
+  const [y, m] = monthKey.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return { start: `${monthKey}-01`, end: monthKey === todayYmd.slice(0, 7) ? todayYmd : last };
+}
+
+/**
+ * The period a range stands for: a preset, a whole month ("2026-09"), or "custom". A page that
+ * keeps the current month up to its last day (Finance) still reads as "month".
+ */
+export function periodKeyOf(range: DateRange, todayYmd = getToday()): string {
+  const preset = presetOf(range, todayYmd);
+  if (preset !== "custom") return preset;
+  const key = range.start.slice(0, 7);
+  const last = new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  if (range.start !== `${key}-01` || range.end !== last) return "custom";
+  return key === todayYmd.slice(0, 7) ? "month" : key;
+}
+
+export const PRESET_WORDS: Record<Exclude<RangePreset, "custom">, { en: string; ar: string }> = {
+  today: { en: "Today", ar: "النهارده" },
+  week: { en: "This week", ar: "الأسبوع ده" },
+  month: { en: "This month", ar: "الشهر ده" },
+  lastMonth: { en: "Last month", ar: "الشهر اللي فات" },
+  quarter: { en: "This quarter", ar: "الربع ده" },
+  year: { en: "This year", ar: "السنة دي" },
+};
+
+/** The same period in two or three words, short enough for a button beside a page title. */
+export function periodName(range: DateRange, isAr: boolean, todayYmd = getToday()): string {
+  const key = periodKeyOf(range, todayYmd);
+  if (key in PRESET_WORDS) return PRESET_WORDS[key as keyof typeof PRESET_WORDS][isAr ? "ar" : "en"];
+  const months = isAr ? MONTHS_AR : MONTHS_EN;
+  if (key !== "custom") return `${months[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
+  if (range.start === range.end) return dayText(range.start, isAr);
+  const [, m1, d1] = range.start.split("-").map(Number);
+  const [, m2, d2] = range.end.split("-").map(Number);
+  if (range.start.slice(0, 7) === range.end.slice(0, 7)) return `${d1} – ${dayText(range.end, isAr)}`;
+  return `${d1}/${m1} – ${d2}/${m2}`;
+}
+
 /** Which preset a range corresponds to, or "custom" when it matches none. */
 export function presetOf(range: DateRange, todayYmd = getToday()): RangePreset {
   const all: Exclude<RangePreset, "custom">[] = ["today", "week", "month", "lastMonth", "quarter", "year"];

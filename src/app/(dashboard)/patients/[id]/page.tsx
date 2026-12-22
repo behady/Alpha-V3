@@ -1107,6 +1107,7 @@ export default function PatientProfile() {
         eyebrow={language === "ar" ? "المرضى" : "Patients"}
         title={patient.name}
         subtitle={[ageText, genderText].filter(Boolean).join(" · ")}
+        phoneSubtitle
         backHref="/patients"
       />
 

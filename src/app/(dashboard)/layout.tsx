@@ -104,13 +104,13 @@ function PageHeaderStrip({ fallbackTitle, isHome }: { fallbackTitle: string; isH
 
   return (
     <div
-      className={`px-4 lg:px-7 ${compact ? "pb-3 pt-0.5" : "pb-6 pt-1 lg:pb-7"} ${phoneHidden ? "max-lg:hidden" : ""}`}
+      className={`px-4 pb-3 lg:px-7 ${compact ? "lg:pt-0.5" : "lg:pb-7 lg:pt-1"} ${phoneHidden ? "max-lg:hidden" : ""}`}
     >
       {/* The portal target. Kept mounted always, so a page's header has somewhere to land on the
           very first render after a route change. */}
       <div ref={slotRef} />
       {empty && (
-        <h1 className="truncate text-xl font-semibold tracking-tight text-white lg:text-[1.7rem] lg:leading-tight">
+        <h1 className="truncate text-[19px] font-semibold leading-9 tracking-tight text-white lg:text-[1.7rem] lg:leading-tight">
           {fallbackTitle}
         </h1>
       )}
@@ -380,7 +380,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="min-h-screen bg-surface-page">
         {/* Black band skeleton, so the first paint is the shape the app actually has */}
         <div className="bg-ink-slab">
-          <div className="flex h-16 items-center gap-3 px-4 lg:px-7">
+          <div className="flex h-14 items-center gap-3 px-4 lg:h-16 lg:px-7">
             <div className="size-9 shrink-0 animate-pulse rounded-xl bg-white/10" />
             <div className="hidden h-8 w-40 animate-pulse rounded-full bg-white/10 lg:block" />
             <div className="ms-auto flex items-center gap-2">
@@ -388,8 +388,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <div className="size-9 animate-pulse rounded-full bg-white/10" />
             </div>
           </div>
-          <div className="px-4 pb-6 pt-1 lg:px-7 lg:pb-7">
-            <div className="h-8 w-56 animate-pulse rounded-lg bg-white/10" />
+          <div className="px-4 pb-3 lg:px-7 lg:pb-7 lg:pt-1">
+            <div className="h-9 w-40 lg:h-8 lg:w-56 animate-pulse rounded-lg bg-white/10" />
           </div>
         </div>
         <div className="grid grid-cols-1 gap-6 p-4 md:grid-cols-3 lg:p-7">

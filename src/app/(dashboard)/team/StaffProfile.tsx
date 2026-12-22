@@ -1,11 +1,10 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { useRailActiveInView } from "@/lib/useRailActiveInView";
 import { AlertTriangle, ArrowRight, CalendarCheck, Clock, Smartphone, Timer, UserX } from "lucide-react";
 import type { HrStaffRow } from "@/lib/automation/briefing/types";
 import type { PunchRecord } from "@/lib/automation/briefing/data";
-import { shiftOvertimeMinutes } from "@/lib/automation/briefing/hr";
 import { hoursText, type Schedule } from "@/lib/hrClient";
 import { formatStaffRoleLabel, isDentistStaff } from "@/lib/staffRoles";
 import type { ClinicBranch } from "@/lib/clinicLocations";
@@ -14,14 +13,21 @@ import type { StaffInsuranceWork } from "@/lib/staffInsurance";
 import { staffOwedFigure } from "@/lib/staffSettlementView";
 import type { StaffSettlementDraft } from "@/lib/moneyApi";
 import type { AttendanceSheet } from "@/lib/attendanceSheet";
+import { useIsPhone } from "@/lib/useIsPhone";
 import { shortName } from "./TeamList";
+import PhoneHero from "./PhoneHero";
+import PhoneSummary from "./PhoneSummary";
+import PhoneAttendance, { type PhoneFilter } from "./PhoneAttendance";
 import AttendanceTab from "./AttendanceTab";
 import MoneyTab from "./MoneyTab";
 import SettingsTab, { type OrthoPaySetting } from "./SettingsTab";
 import {
-  CLINIC_TZ, daysWords, hoursWords, money, Section, timesWords,
+  daysWords, hoursWords, money, pendingExtraShifts, Section, timesWords,
   type PayDraft, type ProfileStaff, type ProfileTab, type RateRow, type SettlementView,
 } from "./profileKit";
+
+/** Holds, while a form has unsaved changes, the function that asks before moving on. */
+export type LeaveGuard = RefObject<((go: () => void) => void) | null>;
 
 export type { PayDraft, ProfileStaff, ProfileTab, RateRow, SettlementView } from "./profileKit";
 
@@ -40,6 +46,7 @@ export type { PayDraft, ProfileStaff, ProfileTab, RateRow, SettlementView } from
  * rules that must not be undone.
  */
 export default function StaffProfile({
+  leaveGuardRef,
   staff,
   row,
   schedule,
@@ -68,9 +75,11 @@ export default function StaffProfile({
   onSaveBranchIds,
   onSetPaidDaily,
   attendanceSheet,
+  period,
   onExportAttendance,
   orthoPay,
 }: {
+  leaveGuardRef: LeaveGuard;
   staff: ProfileStaff;
   row: HrStaffRow | null;
   schedule: Schedule;
@@ -84,7 +93,7 @@ export default function StaffProfile({
   saving: boolean;
   tab: ProfileTab;
   onTab: (tab: ProfileTab) => void;
-  onSavePay: (draft: PayDraft) => void;
+  onSavePay: (draft: PayDraft) => Promise<boolean>;
   onEditLog: (logId: string, checkIn: string, checkOut: string) => void;
   onDeleteLog: (logId: string) => void;
   onOvertime: (logId: string, decision: "approved" | "rejected") => void;
@@ -110,6 +119,8 @@ export default function StaffProfile({
   onSetPaidDaily: (on: boolean) => Promise<void>;
   /** The clock-in sheet for this person and period (rows, filters, totals, day's pay). */
   attendanceSheet: AttendanceSheet;
+  /** The period on screen: the phone lists only the payouts dated inside it. */
+  period: { start: string; end: string };
   /** Download the clock-in sheet as Excel: this person, or the whole team. */
   onExportAttendance: (team: boolean) => Promise<void>;
   /** Ortho pay on the Settings tab; null when the clinic does not have Ortho instalment plans. */
@@ -118,6 +129,11 @@ export default function StaffProfile({
   // Between sm and lg the tab bar is a sideways strip; keep the open tab (e.g. from `?tab=`) in view.
   const tabBarRef = useRef<HTMLDivElement>(null);
   useRailActiveInView(tabBarRef, `${staff.id}|${tab}`);
+  const phone = useIsPhone();
+  const [phoneFilter, setPhoneFilter] = useState<PhoneFilter>("all");
+  /** The hero's "set the salary" button lands on the salary box itself. */
+  const [salaryFocus, setSalaryFocus] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const dentist = isDentistStaff(staff);
   const first = shortName(staff.name);
   const basePay = row?.estimatedPay ?? 0;
@@ -132,11 +148,7 @@ export default function StaffProfile({
   const minutesWorked = row?.minutesWorked ?? 0;
   const earned = commission.total + insurance.total;
 
-  /** Shifts waiting on a decision: ran past the roster and nobody has said pay / don't pay. */
-  const pendingExtra = punches.filter(
-    (p) => p.status === "completed" && p.overtimeStatus !== "approved" && p.overtimeStatus !== "rejected" && shiftOvertimeMinutes(p, schedule, CLINIC_TZ) > 0,
-  ).length;
-  const attendanceTodo = pendingExtra + (row?.openShifts ?? 0);
+  const attendanceTodo = pendingExtraShifts(punches, schedule) + (row?.openShifts ?? 0);
 
   /* --- the sentence at the top --------------------------------------------------------------- */
   const summary =
@@ -255,6 +267,142 @@ export default function StaffProfile({
     ...(settlement ? [{ v: money(settlement.paidInPeriod), l: isAr ? "اتدفع له" : "Paid out" }] : []),
   ];
 
+  const attendanceTab = phone ? (
+    <PhoneAttendance
+      sheet={attendanceSheet}
+      filter={phoneFilter}
+      onFilter={setPhoneFilter}
+      baseSalary={staff.baseSalary}
+      overtimeMultiplier={staff.overtimeMultiplier}
+      scheduleAssumed={scheduleAssumed}
+      onExport={onExportAttendance}
+      canEdit={canEdit}
+      isAr={isAr}
+      onEditLog={onEditLog}
+      onDeleteLog={onDeleteLog}
+      onOvertime={onOvertime}
+    />
+  ) : (
+    <AttendanceTab
+      sheet={attendanceSheet}
+      baseSalary={staff.baseSalary}
+      overtimeMultiplier={staff.overtimeMultiplier}
+      scheduleAssumed={scheduleAssumed}
+      onExport={onExportAttendance}
+      canEdit={canEdit}
+      isAr={isAr}
+      onEditLog={onEditLog}
+      onDeleteLog={onDeleteLog}
+      onOvertime={onOvertime}
+    />
+  );
+  const moneyTab = (
+    <MoneyTab
+      phone={phone}
+      period={period}
+      first={first}
+      dentist={dentist}
+      commission={commission}
+      insurance={insurance}
+      settlement={settlement}
+      branches={branches}
+      canEdit={canEdit}
+      isAr={isAr}
+      onSetPct={onSetPct}
+      onExportCommission={onExportCommission}
+      onSaveSettlement={onSaveSettlement}
+      onDeleteSettlement={onDeleteSettlement}
+    />
+  );
+  const settingsTab = (
+    <SettingsTab
+      phone={phone}
+      leaveGuardRef={leaveGuardRef}
+      focusSalary={salaryFocus}
+      onSalaryFocused={() => setSalaryFocus(false)}
+      staff={staff}
+      dentist={dentist}
+      schedule={schedule}
+      scheduleAssumed={scheduleAssumed}
+      canEdit={canEdit}
+      isAr={isAr}
+      saving={saving}
+      onSavePay={onSavePay}
+      onUnlinkDevice={onUnlinkDevice}
+      rateRows={rateRows}
+      onSetRate={onSetRate}
+      branches={branches}
+      onSaveBranchIds={onSaveBranchIds}
+      onSetPaidDaily={onSetPaidDaily}
+      orthoPay={orthoPay}
+    />
+  );
+
+  /* --- a phone (owner's design, 2026-12-22): a compact card with the four figures, one line of
+         tabs that sticks, and a summary whose every line opens the days or the setting behind it --- */
+  if (phone) {
+    /** Open a tab from its top: someone who scrolled down a long sheet must not land mid-way. */
+    const openTab = (next: ProfileTab, filter: PhoneFilter = "all") => {
+      setPhoneFilter(filter);
+      onTab(next);
+      const top = cardRef.current?.getBoundingClientRect().top ?? 0;
+      if (top < 0) cardRef.current?.scrollIntoView({ block: "start" });
+    };
+    return (
+      <div className="min-w-0">
+        <PhoneHero
+          staff={staff}
+          dentist={dentist}
+          row={row}
+          scheduleAssumed={scheduleAssumed}
+          owed={total}
+          earned={dentist ? earned : basePay}
+          settlement={settlement}
+          isAr={isAr}
+          onSetSalary={
+            canEdit && !dentist && staff.baseSalary <= 0
+              ? () => {
+                  setSalaryFocus(true);
+                  if (tab !== "settings") onTab("settings");
+                }
+              : undefined
+          }
+        />
+        <div ref={cardRef} className="mt-2.5 rounded-[18px] border border-line bg-surface">
+          <div role="tablist" aria-label={isAr ? "أقسام الملف" : "Profile sections"} className="sticky top-0 z-10 grid grid-cols-4 rounded-t-[18px] border-b border-line bg-surface">
+            {tabs.map((t) => {
+              const active = t.id === tab;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => openTab(t.id)}
+                  className={`relative flex min-h-11 min-w-0 items-center justify-center gap-1 text-[13px] ${active ? "font-bold text-ink" : "font-semibold text-ink-muted"}`}
+                >
+                  {t.label}
+                  {t.id === "attendance" && attendanceTodo > 0 && (
+                    <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 font-figure text-[11px] font-extrabold text-ink">{attendanceTodo}</span>
+                  )}
+                  {active && <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-accent" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="divide-y divide-line">
+            {tab === "summary" && (
+              <PhoneSummary sheet={attendanceSheet} row={row} scheduleAssumed={scheduleAssumed} phoneLinked={Boolean(staff.registeredDeviceId)} isAr={isAr} onOpen={openTab} />
+            )}
+            {tab === "attendance" && attendanceTab}
+            {tab === "money" && moneyTab}
+            {tab === "settings" && settingsTab}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-w-0">
       {/* --- who, and what they are owed ------------------------------------------------------ */}
@@ -365,57 +513,11 @@ export default function StaffProfile({
           </Section>
         )}
 
-        {tab === "attendance" && (
-          <AttendanceTab
-            sheet={attendanceSheet}
-            baseSalary={staff.baseSalary}
-            overtimeMultiplier={staff.overtimeMultiplier}
-            scheduleAssumed={scheduleAssumed}
-            onExport={onExportAttendance}
-            canEdit={canEdit}
-            isAr={isAr}
-            onEditLog={onEditLog}
-            onDeleteLog={onDeleteLog}
-            onOvertime={onOvertime}
-          />
-        )}
+        {tab === "attendance" && attendanceTab}
 
-        {tab === "money" && (
-          <MoneyTab
-            first={first}
-            dentist={dentist}
-            commission={commission}
-            insurance={insurance}
-            settlement={settlement}
-            branches={branches}
-            canEdit={canEdit}
-            isAr={isAr}
-            onSetPct={onSetPct}
-            onExportCommission={onExportCommission}
-            onSaveSettlement={onSaveSettlement}
-            onDeleteSettlement={onDeleteSettlement}
-          />
-        )}
+        {tab === "money" && moneyTab}
 
-        {tab === "settings" && (
-          <SettingsTab
-            staff={staff}
-            dentist={dentist}
-            schedule={schedule}
-            scheduleAssumed={scheduleAssumed}
-            canEdit={canEdit}
-            isAr={isAr}
-            saving={saving}
-            onSavePay={onSavePay}
-            onUnlinkDevice={onUnlinkDevice}
-            rateRows={rateRows}
-            onSetRate={onSetRate}
-            branches={branches}
-            onSaveBranchIds={onSaveBranchIds}
-            onSetPaidDaily={onSetPaidDaily}
-            orthoPay={orthoPay}
-          />
-        )}
+        {tab === "settings" && settingsTab}
       </div>
     </div>
   );

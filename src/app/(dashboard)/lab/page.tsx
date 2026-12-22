@@ -432,6 +432,7 @@ function LabTrackingPage() {
         <div className="w-full max-w-[1920px] mx-auto px-4 md:px-6 xl:px-10 2xl:px-12 pt-5 xl:pt-7 pb-8 space-y-6 xl:space-y-8 flex-1 flex flex-col min-h-0 animate-in fade-in">
           <PageHeader
             title={isAr ? "متابعة المعمل" : "Lab Tracking"}
+            phoneTitle={isAr ? "المعمل" : "Lab"}
             subtitle={
               isAr
                 ? "كل حالة خرجت للمعمل: فين دلوقتي، ومتى المفروض ترجع"
@@ -439,8 +440,9 @@ function LabTrackingPage() {
             }
           >
             {/* Two questions, not one screen: "where is the crown" and "what do we owe them" are
-                asked by different people on different days. */}
-            <div className="flex rounded-full border border-white/15 bg-white/5 p-1">
+                asked by different people on different days. On a phone the switch is the first
+                thing under the header, which keeps the header to one line. */}
+            <div className="flex rounded-full border border-white/15 bg-white/5 p-1 max-lg:hidden">
               {([
                 ["cases", isAr ? "الحالات" : "Cases"],
                 ["money", isAr ? "الحسابات" : "Money"],
@@ -448,7 +450,7 @@ function LabTrackingPage() {
                 <button
                   key={id}
                   onClick={() => setView(id)}
-                  className={`rounded-full px-4 py-1.5 max-lg:py-3 text-xs font-black uppercase tracking-wide transition-colors ${
+                  className={`rounded-full px-4 py-1.5 text-xs font-black uppercase tracking-wide transition-colors ${
                     view === id ? "bg-white text-ink shadow-sm" : "text-white/60 hover:text-white"
                   }`}
                 >
@@ -463,10 +465,29 @@ function LabTrackingPage() {
             )}
             {view === "cases" && (
               <button onClick={openNew} data-tour="lab-new-order" className={headerButtonPrimary}>
-                <Plus size={16} /> {isAr ? "أمر معمل جديد" : "New lab order"}
+                <Plus size={16} />
+                <span className="lg:hidden">{isAr ? "أمر جديد" : "New order"}</span>
+                <span className="max-lg:hidden">{isAr ? "أمر معمل جديد" : "New lab order"}</span>
               </button>
             )}
           </PageHeader>
+
+          <div className="flex shrink-0 rounded-full border border-line bg-surface p-1 lg:hidden">
+            {([
+              ["cases", isAr ? "الحالات" : "Cases"],
+              ["money", isAr ? "الحسابات" : "Money"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+                className={`min-h-10 flex-1 rounded-full text-[13px] font-bold transition-colors ${view === id ? "bg-ink-slab text-white" : "text-ink-muted"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
           {view === "money" && (
             <LabAccountsPanel

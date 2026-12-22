@@ -117,6 +117,7 @@ export default function WelcomePage() {
           cannot live in a header — how far in you are, and how long is left. */}
       <PageHeader
         eyebrow={isAr ? "البداية" : "Getting started"}
+        phoneTitle={isAr ? "البداية" : "Getting started"}
         title={firstName
                 ? isAr
                   ? `أهلاً يا ${firstName} — يلا نظبط ${clinic?.name || "العيادة"}`

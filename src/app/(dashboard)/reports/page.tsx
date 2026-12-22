@@ -17,6 +17,7 @@ import { useActiveBranch } from "@/lib/useActiveBranch";
 import { rowInScope } from "@/lib/branchAccess";
 import { setExportBranchLabel } from "@/components/reports/reportExcelUtils";
 import BranchSelector from "@/components/shared/BranchSelector";
+import PeriodPicker from "@/components/shared/PeriodPicker";
 import { getClinicCollection } from "@/lib/db-utils";
 import FeatureGate, { FeatureLocked } from "@/components/FeatureGate";
 import { isUnlocked } from "@/lib/featureCatalog";
@@ -297,11 +298,14 @@ function ReportsPage() {
               report you cannot re-scope is a screenshot. */}
           <PageHeader
             title={isAr ? "مركز التقارير" : "Reports Center"}
+            phoneTitle={isAr ? "التقارير" : "Reports"}
             subtitle={isAr ? "أرقام العيادة، وتقدر تطبعها" : "Your clinic's numbers, ready to print"}
           >
+            {/* A phone gets one period button; the select and the two dates below are desktop's. */}
+            <PeriodPicker value={range} onChange={setRange} presets={["today", "week", "month", "lastMonth", "quarter", "year"]} custom tourOpens="reports-date-start" />
             {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic. */}
             <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
-            <CalendarDays size={15} className="hidden text-white/40 sm:block" />
+            <CalendarDays size={15} className="hidden text-white/40 lg:block" />
             {/* One control for the question everybody actually asks, in front of the two pickers
                 for the one they occasionally do. Setting both ends at once is also a single
                 refetch rather than two. */}
@@ -311,17 +315,14 @@ function ReportsPage() {
                 const next = e.target.value as RangePreset;
                 if (next !== "custom") setRange(rangeFor(next));
               }}
-              className="max-w-full cursor-pointer max-sm:min-w-0 max-sm:flex-1 max-sm:basis-24 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
+              className="max-w-full cursor-pointer max-lg:hidden rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
             >
               {preset === "custom" && <option value="custom">{isAr ? "مدة مخصصة" : "Custom range"}</option>}
               {presets.map((p) => (
                 <option key={p.id} value={p.id}>{isAr ? p.ar : p.en}</option>
               ))}
             </select>
-            {/* The two ends travel together: when the header wraps on a phone the range drops to
-                its own line whole, instead of leaving "→" stranded at the end of one line and the
-                end date alone on the next. min-w-0 lets the pair squeeze rather than overflow. */}
-            <span className="flex min-w-0 max-w-full items-center gap-2 max-sm:order-last">
+            <span className="hidden min-w-0 max-w-full items-center gap-2 lg:flex">
               <input
                 type="date"
                 value={startDate} data-tour="reports-date-start"
@@ -336,9 +337,9 @@ function ReportsPage() {
                 className="min-w-0 cursor-pointer rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
               />
             </span>
-            <button type="button" onClick={refresh} disabled={loading} aria-label={isAr ? "تحديث" : "Refresh"} className={`${headerButtonPrimary} whitespace-nowrap`}>
+            <button type="button" onClick={refresh} disabled={loading} aria-label={isAr ? "تحديث" : "Refresh"} className={`${headerButtonPrimary} whitespace-nowrap max-lg:hidden`}>
               {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-              <span className="max-sm:hidden">{isAr ? "تحديث" : "Refresh"}</span>
+              {isAr ? "تحديث" : "Refresh"}
             </button>
           </PageHeader>
 
@@ -436,6 +437,10 @@ function ReportsPage() {
                     : report.twelveMonths
                       ? isAr ? `آخر 12 شهر لحد ${monthLongLabel(monthKeyOf(range.end), true)}` : `12 months to ${monthLongLabel(monthKeyOf(range.end), false)}`
                       : rangeLabel}
+                  {/* A phone's header has no room for Refresh, so it sits beside the dates it reloads. */}
+                  <button type="button" onClick={refresh} disabled={loading} aria-label={isAr ? "تحديث" : "Refresh"} className="-my-1.5 -me-3 grid size-9 place-items-center lg:hidden">
+                    <RefreshCw size={14} />
+                  </button>
                 </span>
               </div>
 
