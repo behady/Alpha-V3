@@ -57,6 +57,8 @@ jobs:
         run: npm run --silent test:xray
       - name: AI receipt scan (cleanup, categories, own-folder files)
         run: npm run --silent test:receipt-scan
+      - name: AI orthodontics (ceph geometry, reports, review, lessons)
+        run: npm run --silent test:ortho
       - name: Ledger arithmetic
         run: npm run --silent test:ledger
       - name: Assistant ready answers (read policy, limits, money, debts, digest)

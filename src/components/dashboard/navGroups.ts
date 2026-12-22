@@ -32,7 +32,7 @@ export const SECTION_GROUPS = [
     // `store` sits next to `inventory` because that is where someone stands when they notice
     // they have run out of something.
     // `calls` (call reminders) beside WhatsApp: both are "who do we owe a reply or a ring".
-    keys: ["chats", "calls", "appointments", "inventory", "store", "attendance"],
+    keys: ["chats", "calls", "appointments", "inventory", "store", "ortho", "attendance"],
   },
 ];
 
