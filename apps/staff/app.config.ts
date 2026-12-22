@@ -54,7 +54,8 @@ const config: ExpoConfig = {
     ["expo-location", { locationWhenInUsePermission: "Alpha Dental checks you are at the clinic when you clock in or out.", isAndroidBackgroundLocationEnabled: false, isIosBackgroundLocationEnabled: false }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
-  extra: { variant },
+  // A Google Play build must not offer updates from our website (src/data/useUpdate.ts).
+  extra: { variant, play: process.env.PLAY_BUILD === "true" },
 };
 
 export default config;

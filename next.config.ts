@@ -35,6 +35,8 @@ const nextConfig: NextConfig = {
       // The website's "Start your free trial" button points at /join. Only invite links (/join/<code>)
       // ever had a page, so the bare address was a 404; it now opens the sign-up form.
       { source: "/join", destination: "/login?signup=1", permanent: false },
+      // The short address clinics are told for the phone apps; the page itself is on the website.
+      { source: "/download", destination: "https://home.alphadental.app/download", permanent: false },
     ];
   },
 };

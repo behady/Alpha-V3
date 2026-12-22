@@ -18,6 +18,7 @@ import { MotionGate } from "~/ui/Motion";
 import { NudgeCard } from "~/ui/NudgeCard";
 import { PushHost } from "~/ui/PushHost";
 import { ToastHost } from "~/ui/Toast";
+import { UpdateBar } from "~/ui/UpdateBar";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -42,6 +43,7 @@ function Door() {
     <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>
       {screen}
       {session.phase === "in" ? <NudgeCard /> : null}
+      <UpdateBar />
       <PushHost />
       <ToastHost />
     </View>

@@ -32,6 +32,10 @@ on:
         description: "Build the Google Play file (.aab, every phone type) instead of the APK"
         type: boolean
         default: false
+      publish:
+        description: "Put the finished APK on the website's download page (replaces the file people get)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,11 +46,12 @@ concurrency:
 
 jobs:
   apk:
-    name: Signed APK (arm64)
+    name: Signed APK
     env:
       APP_VARIANT: desk
       # Google Play refuses a file whose version number is not higher than the last one.
       ANDROID_VERSION_CODE: ${{ github.run_number }}
+      PLAY_BUILD: ${{ inputs.play }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -85,7 +90,7 @@ jobs:
       - name: Build
         if: ${{ !inputs.play }}
         working-directory: apps/staff/android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
 
       - name: Build the Google Play file
         if: ${{ inputs.play }}
@@ -168,3 +173,27 @@ jobs:
           path: ${{ runner.temp }}/alpha-desk.aab
           if-no-files-found: error
           retention-days: 1
+
+  # The website's download button (home.alphadental.app/get/alpha-desk.apk) leads to this file, so
+  # publishing changes what every clinic downloads from then on. After it, set the new build number in
+  # the website's content/apps.mjs: that is what tells the phones a new version is out.
+  publish:
+    name: Put it on the download page
+    needs: apk
+    if: ${{ inputs.publish && !inputs.play && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desk-apk
+      - run: |
+          set -eu
+          gh release view phone-apps >/dev/null 2>&1 || gh release create phone-apps --title "Phone apps" \
+            --notes "The Android files behind the website's download page. Replaced by each release."
+          gh release upload phone-apps alpha-desk.apk --clobber
+          echo "Build desk ${{ github.run_number }}, $(stat -c %s alpha-desk.apk) bytes" >> "$GITHUB_STEP_SUMMARY"
