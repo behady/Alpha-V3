@@ -1,7 +1,9 @@
 /**
  * "A new version is ready" — a small card above the bottom bar with Update and Later. It never
- * blocks the work: it steps aside while a sheet is open, and Later puts it away for a day.
+ * blocks the work: only the main pages (the ones with the bottom bar) show it, so it can sit on no
+ * page's own button; it steps aside while a sheet is open, and Later puts it away for a day.
  */
+import { useSegments } from "expo-router";
 import { Linking, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -17,10 +19,12 @@ import { Txt } from "./Txt";
 
 export function UpdateBar() {
   const { code, later } = useUpdate();
-  const { lang } = useSession();
+  const { session, lang } = useSession();
+  const page = useSegments()[0] as string | undefined;
   const sheet = useSheetOpen();
   const insets = useSafeAreaInsets();
-  if (!code || sheet) return null;
+  const main = session.phase === "in" && (page === "(tabs)" || page === "(pages)");
+  if (!code || sheet || !main) return null;
   const a = lang === "ar";
   const open = () =>
     Linking.openURL(downloadPage(APP, lang)).catch(() => say(a ? "مقدرناش نفتح صفحة التحميل" : "Could not open the download page"));
