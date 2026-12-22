@@ -242,13 +242,13 @@ export default function TreatmentStatusReport({ data, allPatients, range, today,
 
       {/* --- who and whom, and how to look at it ----------------------------------------------- */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="relative">
+        <span className="relative max-sm:w-full">
           <Search size={13} className="pointer-events-none absolute top-1/2 start-2.5 -translate-y-1/2 text-ink-faint" />
           <input
             value={filters.search}
             onChange={(e) => set({ search: e.target.value })}
             placeholder={isAr ? "اسم المريض أو رقمه" : "Patient name or phone"}
-            className="w-44 rounded-xl border border-line bg-surface py-2 pe-2.5 ps-8 text-[12.5px] font-bold text-ink outline-none transition focus:border-accent"
+            className="w-44 max-sm:w-full rounded-xl border border-line bg-surface py-2 pe-2.5 ps-8 text-[12.5px] font-bold text-ink outline-none transition focus:border-accent"
           />
         </span>
 

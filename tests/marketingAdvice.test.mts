@@ -490,7 +490,7 @@ ok(/isCronAuthorized\(request\)/.test(adviceRoute) && /requireSuperAdmin\(reques
 ok(/export const maxDuration = 300;/.test(adviceRoute) && /export const maxDuration = 300;/.test(rebuildRoute), "both marketing crons may run 300 s (Ruling 54)");
 ok(!/writeAdvice/.test(rebuildRoute), "the rebuild cron no longer writes advice");
 const crons = (JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as { crons: Array<{ path: string; schedule: string }> }).crons;
-eq(crons.find((c) => c.path === "/api/automation/marketing-analysis")?.schedule, "10 0 * * *", "the rebuild at 00:10 UTC");
-eq(crons.find((c) => c.path === "/api/automation/marketing-advice")?.schedule, "40 0 * * *", "the advice job 30 minutes after it, every night: the retries need the other six");
+eq(crons.find((c) => c.path === "/api/automation/marketing-analysis")?.schedule, "10 0 * * *", "the ad list at 00:10 UTC");
+eq(crons.find((c) => c.path === "/api/automation/marketing-advice"), undefined, "the paid report is not scheduled: its page was removed (owner, 2026-12-22)");
 
 console.log(`marketingAdvice: ${checks} checks passed`);

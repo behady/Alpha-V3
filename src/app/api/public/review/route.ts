@@ -1,5 +1,6 @@
 import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
+import { publicFloodCheck } from "@/lib/publicRateLimit";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { getClinicProfileAdmin } from "@/lib/clinicProfileServer";
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
   }
 
   try {
+    const flooded = await publicFloodCheck(request, "review", clinicId);
+    if (flooded) return flooded;
+
     const ref = adminClinicDoc(clinicId, "review_requests", requestId);
     const snap = await ref.get();
     if (!snap.exists) return bad("This link is not valid.", 404);

@@ -6,6 +6,7 @@ import { DataTable, HeatGrid, Note, Num, SectionTitle, fmtPct } from "@/componen
 import type { ReportProps } from "@/components/reports/types";
 import { appointmentStats, type OutcomeCounts } from "@/lib/reports/opsStats";
 import { WEEKDAYS_AR, WEEKDAYS_EN } from "@/lib/reports/periods";
+import { countText, pctText } from "@/lib/reports/wording";
 
 const EMPTY: never[] = [];
 
@@ -37,10 +38,10 @@ export default function AppointmentsReport({ isAr, data, today }: ReportProps) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.overall.total)} label={isAr ? "مواعيد" : "Bookings"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.overall.seen)} label={isAr ? "حضروا" : "Seen"} /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={fmtPct(s.overall.noShowPct, 0)} label={`${isAr ? "نسبة الغياب" : "No-show rate"} · ${s.overall.noShow}`} tone={s.overall.noShowPct !== null && s.overall.noShowPct >= 20 ? "bad" : "ink"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={fmtPct(s.overall.noShowPct, 0)} sub={countText(s.overall.noShow, "visit", isAr)} label={isAr ? "نسبة الغياب" : "No-show rate"} tone={s.overall.noShowPct !== null && s.overall.noShowPct >= 20 ? "bad" : "ink"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.overall.cancelled)} label={isAr ? "ملغي" : "Cancelled"} tone="muted" /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={s.minutesPerDay === null ? "—" : `${(s.minutesPerDay / 60).toFixed(1)}h`} label={isAr ? `كراسي محجوزة / يوم (${s.workingDays} يوم)` : `Chair hours booked / day (${s.workingDays} days)`} tone="muted" /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={s.waitMinutes === null ? "—" : `${Math.round(s.waitMinutes)}m`} label={isAr ? `انتظار قبل الكرسي (${s.waitSample})` : `Wait before the chair (${s.waitSample})`} tone={s.waitMinutes !== null && s.waitMinutes > 20 ? "bad" : "muted"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={s.minutesPerDay === null ? "—" : `${(s.minutesPerDay / 60).toFixed(1)} ${isAr ? "ساعة" : "h"}`} label={isAr ? `شغل محجوز في اليوم · ${countText(s.workingDays, "day", true)}` : `Chair hours booked / day (${s.workingDays} days)`} tone="muted" /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={s.waitMinutes === null ? "—" : `${Math.round(s.waitMinutes)} ${isAr ? "دقيقة" : "min"}`} label={isAr ? `انتظار قبل الكرسي · ${countText(s.waitSample, "visit", true)}` : `Wait before the chair (${s.waitSample})`} tone={s.waitMinutes !== null && s.waitMinutes > 20 ? "bad" : "muted"} /></div>
       </div>
 
       {s.unclosed > 0 && (
@@ -58,7 +59,7 @@ export default function AppointmentsReport({ isAr, data, today }: ReportProps) {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section>
           <SectionTitle>{isAr ? "حسب اليوم" : "By weekday"}</SectionTitle>
-          <DataTable isAr={isAr} rows={s.byWeekday} rowKey={(r) => String(r.weekday)} dense exportName="Appointments_By_Weekday" columns={[{ key: "weekday", label: isAr ? "اليوم" : "Day", render: (r) => <span className="text-[13px] font-bold text-ink">{days[r.weekday]}</span>, exportValue: (r) => days[r.weekday] }, ...outcomeCols<(typeof s.byWeekday)[number]>()]} />
+          <DataTable isAr={isAr} rows={s.overall.total === 0 ? [] : s.byWeekday} rowKey={(r) => String(r.weekday)} dense exportName="Appointments_By_Weekday" columns={[{ key: "weekday", label: isAr ? "اليوم" : "Day", render: (r) => <span className="text-[13px] font-bold text-ink">{days[r.weekday]}</span>, exportValue: (r) => days[r.weekday] }, ...outcomeCols<(typeof s.byWeekday)[number]>()]} />
         </section>
         <section>
           <SectionTitle>{isAr ? "حسب المصدر" : "By source"}</SectionTitle>
@@ -73,7 +74,7 @@ export default function AppointmentsReport({ isAr, data, today }: ReportProps) {
       </section>
 
       <ChartFrame title={isAr ? "الغياب حسب اليوم" : "No-shows by weekday"} note={s.leadDays !== null ? (isAr ? `المرضى بيحجزوا قبل الموعد بـ ${s.leadDays} يوم في المتوسط.` : `Patients book ${s.leadDays} days ahead on average.`) : undefined}>
-        <Bars rows={s.byWeekday.map((r) => ({ label: days[r.weekday], value: r.noShow, text: `${r.noShow} · ${fmtPct(r.noShowPct, 0)}`, color: r.noShow === Math.max(...s.byWeekday.map((x) => x.noShow)) && r.noShow > 0 ? MARK : INK }))} />
+        <Bars rows={s.byWeekday.map((r) => ({ label: days[r.weekday], value: r.noShow, text: countText(r.noShow, "visit", isAr), sub: r.noShowPct === null ? undefined : `${pctText(r.noShowPct)} ${isAr ? "من مواعيد اليوم ده" : "of that day\'s bookings"}`, color: r.noShow === Math.max(...s.byWeekday.map((x) => x.noShow)) && r.noShow > 0 ? MARK : INK }))} />
       </ChartFrame>
       <Note>
         {isAr

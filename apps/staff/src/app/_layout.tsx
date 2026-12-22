@@ -1,9 +1,6 @@
+import { Cairo_400Regular, Cairo_600SemiBold, Cairo_700Bold } from "@expo-google-fonts/cairo";
+import { Caveat_500Medium, Caveat_700Bold } from "@expo-google-fonts/caveat";
 import { IBMPlexSans_400Regular, IBMPlexSans_600SemiBold, IBMPlexSans_700Bold } from "@expo-google-fonts/ibm-plex-sans";
-import {
-  IBMPlexSansArabic_400Regular,
-  IBMPlexSansArabic_600SemiBold,
-  IBMPlexSansArabic_700Bold,
-} from "@expo-google-fonts/ibm-plex-sans-arabic";
 import { Montserrat_600SemiBold, Montserrat_700Bold } from "@expo-google-fonts/montserrat";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
@@ -17,6 +14,11 @@ import { Gate } from "~/screens/Gate";
 import { PickClinic } from "~/screens/PickClinic";
 import { SignIn } from "~/screens/SignIn";
 import { colors } from "~/theme";
+import { MotionGate } from "~/ui/Motion";
+import { NudgeCard } from "~/ui/NudgeCard";
+import { PushHost } from "~/ui/PushHost";
+import { ToastHost } from "~/ui/Toast";
+import { UpdateBar } from "~/ui/UpdateBar";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -37,7 +39,15 @@ function Door() {
   } else {
     screen = <SignIn checking={session.phase === "loading"} />;
   }
-  return <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>{screen}</View>;
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.page, direction: lang === "ar" ? "rtl" : "ltr" }}>
+      {screen}
+      {session.phase === "in" ? <NudgeCard /> : null}
+      <UpdateBar />
+      <PushHost />
+      <ToastHost />
+    </View>
+  );
 }
 
 export default function RootLayout() {
@@ -47,9 +57,11 @@ export default function RootLayout() {
     IBMPlexSans_400Regular,
     IBMPlexSans_600SemiBold,
     IBMPlexSans_700Bold,
-    IBMPlexSansArabic_400Regular,
-    IBMPlexSansArabic_600SemiBold,
-    IBMPlexSansArabic_700Bold,
+    Cairo_400Regular,
+    Cairo_600SemiBold,
+    Cairo_700Bold,
+    Caveat_500Medium,
+    Caveat_700Bold,
   });
 
   // A font that fails to load must not leave the dentist on the splash forever: the system font is
@@ -62,8 +74,10 @@ export default function RootLayout() {
 
   return (
     <SessionProvider>
-      <StatusBar style="dark" />
-      <Door />
+      <MotionGate>
+        <StatusBar style="dark" />
+        <Door />
+      </MotionGate>
     </SessionProvider>
   );
 }

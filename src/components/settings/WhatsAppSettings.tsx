@@ -3,7 +3,8 @@
 import Link from "next/link";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessageCircle, Save, Loader2, Send, Plug, CheckCircle2, AlertCircle, Lock, QrCode, Unplug, RefreshCw, MessageSquareText } from "lucide-react";
+import { MessageCircle, Save, Loader2, Send, Plug, CheckCircle2, AlertCircle, Lock, QrCode, Unplug, RefreshCw, MessageSquareText, KeyRound } from "lucide-react";
+import LinkByCode from "@/components/whatsapp/LinkByCode";
 import { deleteField, doc, onSnapshot, setDoc, type DocumentReference } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import BotPlayground from "./BotPlayground";
@@ -22,6 +23,8 @@ import AutoReplySteps, { type AutoReplyStepRow } from "@/components/whatsapp/Aut
 import BotBriefEditor from "@/components/whatsapp/BotBriefEditor";
 import InterviewDialog from "@/components/whatsapp/InterviewDialog";
 import ProSetup from "@/components/whatsapp/ProSetup";
+import BotRulesPage, { useBotRulesStatus } from "@/components/whatsapp/rules/BotRulesPage";
+import SwitchWizard from "@/components/whatsapp/rules/SwitchWizard";
 import { briefFilled, cleanBrief, factsFilled, stepsForMode, type AutoReplyStep } from "@/lib/bot/brief";
 import { chosenAnswerMode } from "@/lib/setupWizard";
 import AutoReplySwitch from "@/components/ai/AutoReplySwitch";
@@ -264,7 +267,7 @@ function settingsForWrite(next: WhatsAppSettingsDocument): Record<string, unknow
 const TYPING_SAVE_MS = 1200;
 
 /** The jobs this page does, in the order someone new to it needs them. */
-const WHATSAPP_TABS = ["connection", "autoreply", "messages", "wording", "alerts"] as const;
+const WHATSAPP_TABS = ["connection", "autoreply", "messages", "wording"] as const;
 type WhatsAppTab = (typeof WHATSAPP_TABS)[number];
 
 /**
@@ -279,7 +282,9 @@ type WhatsAppTab = (typeof WHATSAPP_TABS)[number];
 export type WhatsAppSection = "all" | "channel" | "bot";
 const SECTION_TABS: Record<WhatsAppSection, readonly WhatsAppTab[]> = {
   all: WHATSAPP_TABS,
-  channel: ["connection", "messages", "wording", "alerts"],
+  // The owner's number sits at the foot of Connection: an "Owner alerts" tab holding one box and
+  // a link to Settings → Alerts & Reports was a tab for nothing (owner, 19/12/2026).
+  channel: ["connection", "messages", "wording"],
   bot: ["autoreply"],
 };
 
@@ -290,6 +295,8 @@ type GatewayView = {
   state?: string;
   phone?: string | null;
   qr?: string | null;
+  /** 8-letter link code while one waits to be typed on the phone (link by code instead of QR). */
+  pairingCode?: string | null;
   lastError?: string | null;
   /** Clinic hours and the queue, as the gateway reports them (whatsapp-gateway/src/policy.js). */
   sending?: { windowOpen: boolean; window: string; nextOpenAt: number | null; queued: number; waiting: number; dailyCap: number; sentToday: number } | null;
@@ -307,6 +314,7 @@ function readGateway(data: Record<string, unknown>): GatewayView {
     state: typeof data.state === "string" ? data.state : undefined,
     phone: typeof data.phone === "string" ? data.phone : null,
     qr: typeof data.qr === "string" ? data.qr : null,
+    pairingCode: typeof data.pairingCode === "string" ? data.pairingCode : null,
     lastError: typeof data.lastError === "string" ? data.lastError : null,
     sending: s
       ? {
@@ -326,7 +334,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
   const { language, isRTL } = useLanguage();
   const { user } = useAuth();
   const { showToast } = useUI();
-  const { clinic, clinicId } = useClinic();
+  const { clinic, clinicId, isAdmin } = useClinic();
+  // A clinic switched to the Bot rules page answers from it; the brief and Teach-Pro steps step aside.
+  const rulesStatus = useBotRulesStatus(clinicId);
+  const rulesLive = rulesStatus.status?.live === true;
 
   // The same check the server makes before using the gateway, so this screen cannot promise
   // something the API will then refuse.
@@ -415,6 +426,8 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
   // credentials point at it. Neither is assumed: with no gateway the card is the old form.
   const [gateway, setGateway] = useState<GatewayView | null>(null);
   const [gatewayBusy, setGatewayBusy] = useState(false);
+  // Link with a code instead of the QR — for an owner doing this on the clinic phone itself.
+  const [gwByCode, setGwByCode] = useState(false);
 
   // Official Meta Cloud API connection — the drop-proof channel. Mirrors the Wapilot block:
   // status is loaded (never the token), an empty token on save keeps the stored one.
@@ -516,12 +529,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       tab_autoreply: language === "ar" ? "الرد الآلي" : "Auto-reply",
       tab_messages: language === "ar" ? "الرسائل التلقائية" : "Automations",
       tab_wording: language === "ar" ? "الصياغة" : "Wording",
-      tab_alerts: language === "ar" ? "تنبيهات المالك" : "Owner alerts",
       tabHint_connection: language === "ar" ? "ربط رقم الواتساب بالنظام واختبار الإرسال." : "Link the clinic's WhatsApp number and test sending.",
       tabHint_autoreply: language === "ar" ? "اختار مين يرد على المرضى، وبعدين امشي على خطوات الوضع ده بالترتيب." : "Choose who answers patients, then work through that mode's steps in order.",
       tabHint_messages: language === "ar" ? "الرسايل اللي العيادة بتبعتها لوحدها: تأكيدات، تذكيرات، متابعة بعد الزيارة، واسترجاع الغايبين." : "Messages the clinic sends by itself: confirmations, reminders, after-visit follow-ups, winning back the absent.",
       tabHint_wording: language === "ar" ? "نص كل رسالة تلقائية، بالعربي أو بلغتين." : "The text of each automatic message, Arabic or bilingual.",
-      tabHint_alerts: language === "ar" ? "إيه اللي يوصلك انت على واتساب لما حاجة تحصل في النظام." : "What reaches you on WhatsApp when something happens in the system.",
       autoReplyOffNote:
         language === "ar"
           ? "محدش بيرد تلقائي على المرضى دلوقتي — الفريق بيرد بنفسه. تقدر تختار وتظبط وتجرّب في محادثة الاختبار براحتك."
@@ -974,6 +985,8 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       gwStep1: language === "ar" ? "افتح واتساب على موبايل العيادة" : "Open WhatsApp on the clinic's phone",
       gwStep2: language === "ar" ? "الإعدادات ← الأجهزة المرتبطة ← ربط جهاز" : "Settings → Linked devices → Link a device",
       gwStep3: language === "ar" ? "امسح الكود ده. بيتجدد لوحده لو اتأخرت." : "Scan this code. It refreshes on its own if it expires.",
+      gwUseCode: language === "ar" ? "فاتح من نفس الموبايل؟ اربط برقم الموبايل بدل QR" : "On the same phone? Link with the phone number instead",
+      gwUseQr: language === "ar" ? "ارجع لكود QR" : "Back to the QR code",
       gwConfirmDisconnect:
         language === "ar"
           ? "فصل واتساب العيادة؟ رسائل المرضى الأوتوماتيكية هتقف لحد ما توصّل تاني."
@@ -1592,6 +1605,11 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
     <div className="space-y-3">
       {interviewButton}
       <p className="text-xs text-ink-body leading-relaxed">{txt.factsHint}</p>
+      {rulesLive && (
+        <p className="text-xs font-bold text-warn bg-warn-tint border border-warn/25 rounded-xl px-3 py-2.5 leading-relaxed">
+          {language === "ar" ? "العروض وتاريخ نهايتها بقت في خطوة «قواعد البوت» بس — عدّلها من هناك." : "Offers and their end dates now live only in the \"Bot rules\" step — edit them there."}
+        </p>
+      )}
       <div className="grid gap-3">
         {(
           [
@@ -1611,7 +1629,11 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
             { key: "parking" as const, label: txt.factParking, ph: txt.factParkingPh },
             { key: "mapsUrl" as const, label: txt.factMaps, ph: txt.factMapsPh },
           ]
-        ).map(({ key, label, ph }) => (
+        )
+          // A switched clinic's bot reads its offers from the Bot rules page only. This box kept
+          // showing (and saving) after the switch, so the owner edited an offer the bot ignored.
+          .filter(({ key }) => !(rulesLive && (key === "offers" || key === "offersUntil")))
+          .map(({ key, label, ph }) => (
           <label key={key} className="block space-y-1">
             <span className="text-xs font-bold text-ink">{label}</span>
             {key === "offersUntil" ? (
@@ -1934,7 +1956,9 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
   const stepView: Record<AutoReplyStep, Omit<AutoReplyStepRow, "id" | "optional">> = {
     clinic: { title: txt.stepClinic, badge: txt.stepFilled(factsCount.filled, factsCount.total), content: clinicStep },
     replies: { title: txt.stepReplies, badge: txt.stepReplyCount(replyCount), content: repliesStep },
-    brief: { title: txt.stepBrief, badge: txt.stepFilled(briefCount.filled, briefCount.total), content: briefStep },
+    brief: rulesLive && rulesStatus.status
+      ? { title: language === "ar" ? "قواعد البوت" : "Bot rules", content: <BotRulesPage status={rulesStatus.status} reload={rulesStatus.reload} /> }
+      : { title: txt.stepBrief, badge: txt.stepFilled(briefCount.filled, briefCount.total), content: briefStep },
     behaviour: { title: txt.stepBehaviour, content: behaviourStep },
     test: { title: txt.stepTest, content: <BotPlayground proUnlocked={proInPlan} /> },
   };
@@ -2007,6 +2031,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
 
       {tab === "connection" && (
         <div className="space-y-6">
+        {/* On the official Meta line every send goes through Meta (lib/whatsappDelivery), so the
+            QR / Wapilot card did nothing there but invite a second setup. It comes back if Meta
+            is ever disconnected. */}
+        {!metaStatus?.configured && (
         <section className="rounded-2xl xl:rounded-3xl bg-surface border border-line shadow-sm ring-1 ring-line p-5 xl:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2 text-ink-body">
@@ -2076,7 +2104,15 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
                     {txt.gwDisconnect}
                   </button>
                 </div>
+              ) : gwByCode && ["qr", "starting", "closed", "connecting"].includes(gateway.state ?? "") ? (
+                <div className="space-y-3">
+                  <LinkByCode clinicId={clinicId} pairingCode={gateway.pairingCode} ar={language === "ar"} onData={(d) => setGateway(readGateway(d))} />
+                  <button type="button" onClick={() => setGwByCode(false)} className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-ink">
+                    <QrCode size={12} /> {txt.gwUseQr}
+                  </button>
+                </div>
               ) : gateway.state === "qr" && gateway.qr ? (
+                <div className="space-y-3">
                 <div className="flex flex-col md:flex-row items-center gap-5">
                   {/* A data URL that changes every few seconds; next/image has nothing to optimise here. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2086,6 +2122,10 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
                     <li>{txt.gwStep2}</li>
                     <li>{txt.gwStep3}</li>
                   </ol>
+                </div>
+                <button type="button" onClick={() => setGwByCode(true)} className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-ink">
+                  <KeyRound size={12} /> {txt.gwUseCode}
+                </button>
                 </div>
               ) : gateway.state === "restricted" ? (
                 <div className="space-y-3">
@@ -2240,6 +2280,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
           </>
           )}
         </section>
+        )}
 
         {/* Official Meta Cloud API. Above the two-column grid, beside Wapilot's card: they are the
             same decision — how this clinic's messages leave — and reading one without seeing the
@@ -2448,6 +2489,31 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
               {txt.testSend}
             </button>
           </div>
+        </section>
+        {/* Owner alerts */}
+        <section className="rounded-2xl xl:rounded-3xl bg-surface border border-line shadow-sm ring-1 ring-line p-5 xl:p-6 flex flex-col gap-5">
+          <h3 className="text-sm font-black uppercase tracking-wider text-ink">{txt.ownerCard}</h3>
+
+          <label className="block">
+            <span className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">{txt.ownerNumber}</span>
+            <input
+              type="tel"
+              value={state.ownerNumber}
+              onChange={(e) => setState((s) => ({ ...s, ownerNumber: e.target.value }))}
+              placeholder="+2010..."
+              className="mt-1.5 w-full py-3 px-4 bg-surface-subtle border border-line rounded-xl text-sm font-semibold text-ink outline-none focus:bg-surface focus:border-accent focus:ring-2 focus:ring-accent/15"
+            />
+            <p className="text-xs text-ink-muted mt-1">{txt.ownerHint}</p>
+          </label>
+
+          <p className="text-xs text-ink-muted leading-relaxed">
+            {language === "ar"
+              ? "تنبيهات المالك والفريق (حجز، تعديل، حذف، دفعات) والتقارير اليومية اتنقلت إلى الإعدادات ← التنبيهات والتقارير، وهناك لكل تنبيه مفتاح واتساب جنب الجرس والموبايل."
+              : "Owner and team alerts (bookings, changes, deletions, payments) and the daily reports now live in Settings → Alerts & Reports, where every alert has a WhatsApp switch beside its bell and phone switches."}{" "}
+            <Link href="/settings/alerts" className="font-bold text-ink underline underline-offset-2">
+              {language === "ar" ? "افتح التنبيهات والتقارير" : "Open Alerts & Reports"}
+            </Link>
+          </p>
         </section>
         </div>
       )}
@@ -2836,7 +2902,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       </div>
       )}
 
-      {(tab === "autoreply" || tab === "alerts") && (
+      {tab === "autoreply" && (
         <div className="space-y-6">
       <div hidden={tab !== "autoreply"} className="flex flex-col gap-8">
         {/* Answering inbound messages. Sits under the opt-out card because it shares the same
@@ -2944,13 +3010,13 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
                   );
                 })}
               </div>
-              <button
+              {!rulesLive && <button
                 type="button"
                 onClick={() => setProSetupOpen(true)}
                 className="inline-flex items-center gap-2 rounded-xl border border-line-strong px-4 py-2.5 text-xs font-bold text-ink-body hover:border-ink hover:text-ink"
               >
                 {language === "ar" ? "علّم Pro عيادتك" : "Teach Pro your clinic"}
-              </button>
+              </button>}
               <ProSetup open={proSetupOpen} onClose={() => setProSetupOpen(false)} clinicId={clinicId ?? ""} />
             </div>
           )}
@@ -2961,6 +3027,9 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
               <p className="text-xs font-bold text-warn bg-warn-tint border border-warn/25 rounded-lg px-3 py-2 leading-relaxed">
                 {txt.botNeedsGateway}
               </p>
+            )}
+            {aiMode && isAdmin && clinicId && rulesStatus.status && !rulesLive && (
+              <SwitchWizard clinicId={clinicId} onSwitched={() => void rulesStatus.reload()} />
             )}
             <AutoReplySteps steps={autoReplySteps} open={openAutoReplyStep} onOpen={setOpenStep} />
           </div>
@@ -2981,31 +3050,6 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
           />
         </div>
       </div>
-        {/* Owner alerts */}
-        <section hidden={tab !== "alerts"} className="rounded-2xl xl:rounded-3xl bg-surface border border-line shadow-sm ring-1 ring-line p-5 xl:p-6 flex flex-col gap-5">
-          <h3 className="text-sm font-black uppercase tracking-wider text-ink">{txt.ownerCard}</h3>
-
-          <label className="block">
-            <span className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">{txt.ownerNumber}</span>
-            <input
-              type="tel"
-              value={state.ownerNumber}
-              onChange={(e) => setState((s) => ({ ...s, ownerNumber: e.target.value }))}
-              placeholder="+2010..."
-              className="mt-1.5 w-full py-3 px-4 bg-surface-subtle border border-line rounded-xl text-sm font-semibold text-ink outline-none focus:bg-surface focus:border-accent focus:ring-2 focus:ring-accent/15"
-            />
-            <p className="text-xs text-ink-muted mt-1">{txt.ownerHint}</p>
-          </label>
-
-          <p className="text-xs text-ink-muted leading-relaxed">
-            {language === "ar"
-              ? "تنبيهات المالك والفريق (حجز، تعديل، حذف، دفعات) والتقارير اليومية اتنقلت إلى الإعدادات ← التنبيهات والتقارير، وهناك لكل تنبيه مفتاح واتساب جنب الجرس والموبايل."
-              : "Owner and team alerts (bookings, changes, deletions, payments) and the daily reports now live in Settings → Alerts & Reports, where every alert has a WhatsApp switch beside its bell and phone switches."}{" "}
-            <Link href="/settings/alerts" className="font-bold text-ink underline underline-offset-2">
-              {language === "ar" ? "افتح التنبيهات والتقارير" : "Open Alerts & Reports"}
-            </Link>
-          </p>
-        </section>
         </div>
       )}
 

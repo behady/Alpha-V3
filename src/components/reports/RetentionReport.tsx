@@ -7,6 +7,7 @@ import type { ReportProps } from "@/components/reports/types";
 import { retention, type PatientDoc } from "@/lib/reports/patientStats";
 import { trailingMonths } from "@/lib/reports/periods";
 import { rangeText } from "@/lib/reportHelpers";
+import { countText } from "@/lib/reports/wording";
 
 /**
  * Who comes back.
@@ -23,7 +24,7 @@ export default function RetentionReport({ allPatients, range, isAr, data, today 
     () => retention(data.ledgerAll || [], data.appointmentsWide || [], allPatients as PatientDoc[], earlier, later, today),
     [data.ledgerAll, data.appointmentsWide, allPatients, earlier, later, today],
   );
-  const bucketLabel = (l: string) => (isAr ? { "0-3": "آخر ٣ شهور", "3-6": "٣–٦ شهور", "6-12": "٦–١٢ شهر", "12-24": "سنة–سنتين", "24+": "أكتر من سنتين" }[l] || l : `${l} months`);
+  const bucketLabel = (l: string) => (isAr ? { "0-3": "آخر 3 شهور", "3-6": "من 3 لـ 6 شهور", "6-12": "من 6 شهور لسنة", "12-24": "من سنة لسنتين", "24+": "أكتر من سنتين" }[l] || l : `${l} months`);
 
   return (
     <div className="space-y-8">
@@ -44,11 +45,11 @@ export default function RetentionReport({ allPatients, range, isAr, data, today 
         <ChartFrame title={isAr ? "المرضى الجداد اللي رجعوا" : "New patients who returned"} note={isAr ? `من ${r.newReturned.opened} ملف اتفتح في الفترة الأولى، ${r.newReturned.returned} رجعوا.` : `Of ${r.newReturned.opened} files opened in the earlier window, ${r.newReturned.returned} came back.`}>
           <div className="py-2"><Figure value={fmtPct(r.newReturned.pct, 0)} label={isAr ? "رجعوا بعد أول زيارة" : "returned after a first visit"} /></div>
         </ChartFrame>
-        <ChartFrame title={isAr ? "المدة بين الزيارات" : "Time between visits"} note={isAr ? "الوسيط، بالشهور، لكل المرضى اللي زاروا مرتين أو أكتر." : "Median months between consecutive visits, over patients seen twice or more."}>
+        <ChartFrame title={isAr ? "المدة بين الزيارات" : "Time between visits"} note={isAr ? "المدة المعتادة للمرضى اللي زاروا مرتين أو أكتر." : "The usual gap, over patients seen twice or more."}>
           <div className="py-2"><Figure value={r.medianGapMonths === null ? "—" : `${r.medianGapMonths}`} label={isAr ? "شهر" : "months"} /></div>
         </ChartFrame>
         <ChartFrame title={isAr ? "آخر زيارة كانت من" : "Last seen"} note={isAr ? "كل المرضى اللي ليهم زيارة." : "Everyone with a recorded visit."}>
-          <Bars rows={r.lastSeen.map((b, i) => ({ label: bucketLabel(b.label), value: b.count, text: String(b.count), color: i === 0 ? MARK : INK, warn: b.label === "24+" && b.count > 0 }))} />
+          <Bars rows={r.lastSeen.map((b, i) => ({ label: bucketLabel(b.label), value: b.count, text: countText(b.count, "patient", isAr), color: i === 0 ? MARK : INK, warn: b.label === "24+" && b.count > 0 }))} />
         </ChartFrame>
       </div>
 

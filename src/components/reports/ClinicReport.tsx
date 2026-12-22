@@ -14,10 +14,11 @@ import { ledgerCashValue } from "@/lib/reportHelpers";
 import { currencyUnit } from "@/lib/currencyUnit";
 import { useUI } from "@/context/UIContext";
 import { attributeService, buildProcedureIndex, type AttributableRow } from "@/lib/serviceAttribution";
-import { ANIM, Bars, ChartFrame, Figure, GRID, INK, MARK, ReportEmpty, ReportTip, TICK } from "@/components/reports/chartKit";
+import { Bars, ChartFrame, Figure, GRID, INK, MARK, ReportEmpty, ReportTip, TICK, TICK_NUM } from "@/components/reports/chartKit";
 import { bucketKey, bucketsFor, type BucketKind, type Period } from "@/lib/dentistReport";
 import PatientDrilldown from "@/components/reports/PatientDrilldown";
 import { partitionRows, rollupPatients, type ReportPatient } from "@/lib/reportPatients";
+import { countText } from "@/lib/reports/wording";
 
 interface Props {
   procedures: Record<string, unknown>[];
@@ -171,12 +172,19 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
    * SATURDAY, the Egyptian working week, and a chart that skipped its empty days would draw a
    * closed Friday as if it never happened — which is a line that lies about the shape of the week.
    */
+  // What one point on the money chart covers. The chart's title and "best" line say it too: over a
+  // long range each point is a week, and "best day" was naming a week's money.
+  const bucket: BucketKind = useMemo(() => {
+    const days = Math.round((Date.parse(`${endDate}T00:00:00`) - Date.parse(`${startDate}T00:00:00`)) / 86400000) + 1;
+    // Past roughly two months a per-day axis is a comb nobody can read.
+    return days <= 62 ? "day" : days <= 400 ? "week" : "month";
+  }, [startDate, endDate]);
+  const bucketWords = {
+    day: isAr ? { title: "الفلوس يوم بيوم", best: "أعلى يوم" } : { title: "Money, day by day", best: "Best day" },
+    week: isAr ? { title: "الفلوس أسبوع بأسبوع", best: "أعلى أسبوع" } : { title: "Money, week by week", best: "Best week" },
+    month: isAr ? { title: "الفلوس شهر بشهر", best: "أعلى شهر" } : { title: "Money, month by month", best: "Best month" },
+  }[bucket];
   const cashByDay = useMemo(() => {
-    const bucket: BucketKind = ((): BucketKind => {
-      const days = Math.round((Date.parse(`${endDate}T00:00:00`) - Date.parse(`${startDate}T00:00:00`)) / 86400000) + 1;
-      // Past roughly two months a per-day axis is a comb nobody can read.
-      return days <= 62 ? "day" : days <= 400 ? "week" : "month";
-    })();
     const period: Period = { start: startDate, end: endDate, bucket, kind: "month" };
     const buckets = bucketsFor(period, isAr);
     const totals = new Map<string, number>();
@@ -187,7 +195,7 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
       totals.set(key, (totals.get(key) || 0) + ledgerCashValue(pay));
     }
     return buckets.map((b) => ({ label: b.label, value: Math.round(totals.get(b.key) || 0) }));
-  }, [payments, startDate, endDate, isAr]);
+  }, [payments, startDate, endDate, bucket, isAr]);
 
   const cashPeak = Math.max(0, ...cashByDay.map((d) => d.value));
   const totalProcs = serviceStats.reduce((s, r) => s + r.count, 0);
@@ -199,7 +207,7 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
 
   const patientPieData = [
     { name: isAr ? "مرضى جدد" : "New Patients", value: newPatientIds.size, income: newPatientIncome },
-    { name: isAr ? "مرضى حاليون" : "Returning Patients", value: returningPatientIds.size, income: returningPatientIncome },
+    { name: isAr ? "مرضى قدام" : "Returning Patients", value: returningPatientIds.size, income: returningPatientIncome },
   ];
 
   const handleExcelExport = () => {
@@ -362,7 +370,7 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
           // "-39,286" would otherwise be laid out right-to-left with its minus sign at the far end.
           { l: isAr ? "إجمالي الدخل" : "Total Income", v: `⁦${totalIncome.toLocaleString()}⁩ ${cur}` },
           { l: isAr ? "نِسَب الأطباء المستحقة" : "Commissions owed", v: `⁦${totalCommissions.toLocaleString()}⁩ ${cur}`, tone: "muted" as const },
-          { l: isAr ? "المصروفات" : "Expenses", v: `⁦(${totalExpenses.toLocaleString()})⁩ ${cur}`, tone: "muted" as const },
+          { l: isAr ? "المصروفات" : "Expenses", v: `⁦${totalExpenses.toLocaleString()}⁩ ${cur}`, tone: "muted" as const },
           // The one figure that earns a colour, and only when it is actually negative.
           { l: isAr ? "صافي الربح" : "Net Profit", v: `⁦${netProfit.toLocaleString()}⁩ ${cur}`, tone: netProfit >= 0 ? ("ink" as const) : ("bad" as const) },
         ].map((k) => (
@@ -372,52 +380,12 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
         ))}
       </div>
 
-      {/* New vs Returning patients — each tile with its people underneath, closed until asked. */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {[
-          {
-            label: isAr ? "مرضى جدد" : "New Patients",
-            count: newPatientIds.size,
-            income: newPatientIncome,
-            color: "bg-violet-600",
-            rows: newPatientRows,
-            note: isAr ? `ملفهم اتفتح خلال ${rangeLabel}` : `Their file was opened in ${rangeLabel}`,
-            file: "New_Patients",
-          },
-          {
-            label: isAr ? "مرضى حاليون" : "Returning Patients",
-            count: returningPatientIds.size,
-            income: returningPatientIncome,
-            color: "bg-blue-600",
-            rows: returningPatientRows,
-            note: isAr ? `مرضى قدام رجعوا خلال ${rangeLabel}` : `Existing patients seen in ${rangeLabel}`,
-            file: "Returning_Patients",
-          },
-        ].map((p) => (
-          <div key={p.label} className="space-y-2">
-            <div className="bg-surface border border-line shadow-sm rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <span className={`w-3 h-3 rounded-full ${p.color}`} />
-                <p className="text-xs font-black text-ink-body uppercase tracking-wide">{p.label}</p>
-              </div>
-              <p className="text-3xl font-black tabular-nums text-ink">{p.count}</p>
-              <p className="text-sm font-semibold text-ink-muted mt-1">
-                {p.income.toLocaleString()} {cur} {isAr ? "مدفوع" : "paid"}
-              </p>
-            </div>
-            <PatientDrilldown rows={p.rows} isAr={isAr} title={p.label} note={p.note} exportName={p.file} />
-          </div>
-        ))}
-      </div>
-
       {/* --- the money over time -------------------------------------------------------- */}
       <ChartFrame
-        title={isAr ? "الفلوس يوم بيوم" : "Money, day by day"}
+        title={bucketWords.title}
         note={
           cashPeak > 0
-            ? isAr
-              ? `أعلى يوم ${cashPeak.toLocaleString()} ج.م.`
-              : `Best in the period: ${cashPeak.toLocaleString()} EGP.`
+            ? `${bucketWords.best}: ${cashPeak.toLocaleString()} ${cur}`
             : undefined
         }
       >
@@ -425,7 +393,7 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
           <ReportEmpty reason="money" isAr={isAr} />
         ) : (
           <ResponsiveContainer width="100%" height={230}>
-            <AreaChart data={cashByDay} margin={{ top: 6, right: 6, bottom: 0, left: -18 }}>
+            <AreaChart data={cashByDay} margin={{ top: 6, right: isAr ? -12 : 6, bottom: 0, left: isAr ? 20 : -12 }}>
               <defs>
                 <linearGradient id="cashFill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={INK} stopOpacity={0.14} />
@@ -435,9 +403,9 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
               {/* Horizontal rules only: the vertical ones divide days, and the days are already
                   divided by being days. */}
               <CartesianGrid stroke={GRID} strokeDasharray="0" vertical={false} />
-              <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={false} interval="preserveStartEnd" reversed={isAr} />
+              <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={28} reversed={isAr} />
               <YAxis
-                tick={TICK}
+                tick={TICK_NUM}
                 tickLine={false}
                 axisLine={false}
                 width={54}
@@ -450,7 +418,7 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
                   <ReportTip
                     {...props}
                     isAr={isAr}
-                    labelPrefix={isAr ? "يوم" : ""}
+                    labelPrefix={isAr && bucket !== "month" ? (bucket === "week" ? "أسبوع" : "يوم") : ""}
                     fmt={(n) => `${n.toLocaleString()} ${isAr ? "ج.م" : "EGP"}`}
                   />
                 )}
@@ -462,7 +430,7 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
                 stroke={INK}
                 strokeWidth={2}
                 fill="url(#cashFill)"
-                animationDuration={ANIM}
+                isAnimationActive={false}
                 dot={false}
                 activeDot={{ r: 4, fill: MARK, stroke: INK, strokeWidth: 2 }}
               />
@@ -480,19 +448,26 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
         */}
         <div className="xl:col-span-4" ref={chartRef}>
           <ChartFrame
-            title={isAr ? "مرضى جدد وحاليين" : "New and returning patients"}
+            title={isAr ? "مرضى جدد وقدام" : "New and returning patients"}
             note={isAr ? "العدد، وفلوسهم." : "How many, and what they were worth."}
           >
             <Bars
               rows={patientPieData.map((d, i) => ({
                 label: d.name,
                 value: d.value,
-                text: `${d.value} · ${d.income.toLocaleString()} ${isAr ? "ج.م" : "EGP"}`,
+                text: countText(d.value, "patient", isAr),
+                sub: `${isAr ? "دفعوا" : "Paid"} ${d.income.toLocaleString()} ${isAr ? "ج.م" : "EGP"}`,
                 // The mark on new patients: on this screen they are the thing being watched.
                 color: i === 0 ? MARK : INK,
               }))}
             />
           </ChartFrame>
+          {/* The people behind the two bars, closed until asked. They used to hang under two tiles
+              that said the same two numbers a second time. */}
+          <div className="mt-2 space-y-2">
+            <PatientDrilldown rows={newPatientRows} isAr={isAr} title={isAr ? "مرضى جدد" : "New patients"} note={isAr ? `ملفهم اتفتح خلال ${rangeLabel}` : `Their file was opened in ${rangeLabel}`} exportName="New_Patients" />
+            <PatientDrilldown rows={returningPatientRows} isAr={isAr} title={isAr ? "مرضى قدام" : "Returning patients"} note={isAr ? `ليهم ملف من قبل كده ورجعوا خلال ${rangeLabel}` : `Existing patients seen in ${rangeLabel}`} exportName="Returning_Patients" />
+          </div>
         </div>
 
         {/* Top procedures bar */}
@@ -544,11 +519,11 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-surface-subtle border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-ink-muted">
-                <th className="text-start py-3 px-4">{isAr ? "الإجراء" : "Procedure"}</th>
-                <th className="text-center py-3 px-4">{isAr ? "العدد" : "Count"}</th>
-                <th className="text-end py-3 px-4">{isAr ? "الدخل" : "Income (EGP)"}</th>
-                <th className="text-end py-3 px-4">%</th>
+              <tr className="bg-surface-subtle border-b border-slate-100 text-[11px] font-bold text-ink-muted">
+                <th className="text-start py-3 px-2.5 sm:px-4">{isAr ? "الإجراء" : "Procedure"}</th>
+                <th className="text-center py-3 px-2.5 sm:px-4">{isAr ? "العدد" : "Count"}</th>
+                <th className="text-end py-3 px-2.5 sm:px-4">{isAr ? "الدخل" : "Income (EGP)"}</th>
+                <th className="text-end py-3 px-2.5 sm:px-4">%</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
@@ -562,17 +537,17 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
                       aria-expanded={isOpen}
                       className={`cursor-pointer transition-colors ${isOpen ? "bg-surface-subtle" : "hover:bg-surface-subtle"}`}
                     >
-                      <td className="py-3 px-4 font-semibold text-slate-800 text-xs">
+                      <td className="py-3 px-2.5 sm:px-4 font-semibold text-slate-800 text-xs">
                         <span className="flex items-center gap-1.5">
                           {isOpen ? <ChevronDown size={13} className="shrink-0 text-ink-faint" /> : <ChevronRight size={13} className="shrink-0 text-ink-faint rtl:rotate-180" />}
                           {s.name}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-center">
-                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-black">{s.count}</span>
+                      <td className="py-3 px-2.5 sm:px-4 text-center">
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-surface-muted text-ink-body text-[11px] font-black">{s.count}</span>
                       </td>
-                      <td className="py-3 px-4 text-end font-bold text-emerald-600 tabular-nums text-xs">{s.income.toLocaleString()}</td>
-                      <td className="py-3 px-4 text-end text-xs text-slate-400 font-semibold tabular-nums">
+                      <td className="py-3 px-2.5 sm:px-4 text-end font-bold text-ink tabular-nums text-xs">{s.income.toLocaleString()}</td>
+                      <td className="py-3 px-2.5 sm:px-4 text-end text-xs text-ink-muted font-semibold tabular-nums">
                         {totalIncome > 0 ? `${((s.income / totalIncome) * 100).toFixed(1)}%` : "—"}
                       </td>
                     </tr>
@@ -594,10 +569,10 @@ export default function ClinicReport({ procedures, payments, allPatients, startD
             </tbody>
             <tfoot>
               <tr className="bg-ink-strong text-white text-xs font-black">
-                <td className="py-3 px-4">{isAr ? "الإجمالي" : "TOTAL"}</td>
-                <td className="py-3 px-4 text-center">{totalProcs}</td>
-                <td className="py-3 px-4 text-end tabular-nums">{totalIncome.toLocaleString()}</td>
-                <td className="py-3 px-4 text-end">100%</td>
+                <td className="py-3 px-2.5 sm:px-4">{isAr ? "الإجمالي" : "TOTAL"}</td>
+                <td className="py-3 px-2.5 sm:px-4 text-center">{totalProcs}</td>
+                <td className="py-3 px-2.5 sm:px-4 text-end tabular-nums">{totalIncome.toLocaleString()}</td>
+                <td className="py-3 px-2.5 sm:px-4 text-end">100%</td>
               </tr>
             </tfoot>
           </table>

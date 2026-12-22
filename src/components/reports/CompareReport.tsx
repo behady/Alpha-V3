@@ -5,7 +5,7 @@ import { Bars, ChartFrame, INK, MARK } from "@/components/reports/chartKit";
 import { DataTable, DeltaCell, DeltaFigure, FigureRow, Note, Num, SectionTitle, fmt } from "@/components/reports/reportKit";
 import type { ReportProps } from "@/components/reports/types";
 import { rangeText } from "@/lib/reportHelpers";
-import { compareServices, delta, dentistTrend, summarizeLedger, type ServiceCompare } from "@/lib/reports/ledgerStats";
+import { compareServices, delta, incomeByDentist, summarizeLedger, type ServiceCompare } from "@/lib/reports/ledgerStats";
 import { lastYearRange, previousRange } from "@/lib/reports/periods";
 import { rollupPatients } from "@/lib/reportPatients";
 import { toYmd } from "@/lib/reports/patientStats";
@@ -45,13 +45,14 @@ export default function CompareReport(props: ReportProps & { mode: "previous" | 
   }, [allPatients, range, otherRange]);
 
   const dentists = useMemo(() => {
-    const cur = new Map(dentistTrend(ledger, ["x"]).map((d) => [d.doctor, d.total]));
-    const prev = new Map(dentistTrend(otherRows, ["x"]).map((d) => [d.doctor, d.total]));
+    const cur = incomeByDentist(ledger, isAr ? "بدون طبيب" : "No dentist");
+    const prev = incomeByDentist(otherRows, isAr ? "بدون طبيب" : "No dentist");
     const names = new Set([...cur.keys(), ...prev.keys()]);
     return [...names]
       .map((doctor) => ({ doctor, now: cur.get(doctor) || 0, then: prev.get(doctor) || 0, d: delta(prev.get(doctor) || 0, cur.get(doctor) || 0) }))
+      .filter((d) => d.now !== 0 || d.then !== 0)
       .sort((a, b) => b.now - a.now);
-  }, [ledger, otherRows]);
+  }, [ledger, otherRows, isAr]);
 
   // Patients seen in the period but not in the other one, and the reverse — the churn, by name.
   const movement = useMemo(() => {
@@ -112,9 +113,9 @@ export default function CompareReport(props: ReportProps & { mode: "previous" | 
           ) : (
             <div className="flex flex-col gap-2.5">
               {dentists.slice(0, 8).map((d, i) => (
-                <div key={d.doctor} className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-ink">{d.doctor}</span>
-                  <span className="font-figure text-xs text-ink-muted">{fmt(d.then)} →</span>
+                <div key={d.doctor} className="flex items-center justify-between gap-3 max-sm:flex-wrap max-sm:gap-y-0">
+                  <span className="min-w-0 flex-1 break-words max-sm:basis-full text-[13px] font-bold text-ink">{d.doctor}</span>
+                  <span className="font-figure text-xs text-ink-muted">{isAr ? "كان" : "was"} {fmt(d.then)}</span>
                   <span className={`w-20 text-end font-figure text-[13px] font-bold ${i === 0 ? "text-ink" : "text-ink-body"}`}>{fmt(d.now)}</span>
                   <span className="w-16 text-end">
                     <DeltaCell d={d.d} isAr={isAr} />
@@ -137,10 +138,10 @@ export default function CompareReport(props: ReportProps & { mode: "previous" | 
             { key: "name", label: isAr ? "الخدمة" : "Service", render: (s) => <span className="text-[13px] font-bold text-ink">{s.name}</span> },
             { key: "prevCount", label: isAr ? "العدد قبل" : "Count before", align: "end", render: (s) => <Num v={s.prevCount} muted /> },
             { key: "count", label: isAr ? "العدد" : "Count", align: "end", render: (s) => <Num v={s.count} bold /> },
-            { key: "countDelta", label: "", align: "end", render: (s) => <DeltaCell d={s.countDelta} isAr={isAr} />, exportValue: (s) => s.countDelta.pct ?? "" },
+            { key: "countDelta", label: isAr ? "تغيّر العدد" : "Count change", align: "end", render: (s) => <DeltaCell d={s.countDelta} isAr={isAr} />, exportValue: (s) => s.countDelta.pct ?? "" },
             { key: "prevIncome", label: isAr ? "الدخل قبل" : "Income before", align: "end", render: (s) => <Num v={s.prevIncome} muted />, total: <Num v={then.income} muted /> },
             { key: "income", label: isAr ? "الدخل" : "Income", align: "end", render: (s) => <Num v={s.income} bold />, total: <Num v={now.income} bold /> },
-            { key: "incomeDelta", label: isAr ? "التغيّر" : "Change", align: "end", render: (s) => <DeltaCell d={s.incomeDelta} isAr={isAr} />, exportValue: (s) => s.incomeDelta.pct ?? "", total: <DeltaCell d={delta(then.income, now.income)} isAr={isAr} /> },
+            { key: "incomeDelta", label: isAr ? "تغيّر الدخل" : "Income change", align: "end", render: (s) => <DeltaCell d={s.incomeDelta} isAr={isAr} />, exportValue: (s) => s.incomeDelta.pct ?? "", total: <DeltaCell d={delta(then.income, now.income)} isAr={isAr} /> },
           ]}
         />
         <Note>{isAr ? "مرتّبة حسب حجم التغيّر في الدخل، الأكبر أولاً — سواء لفوق أو لتحت." : "Sorted by the size of the change in income, largest first, whichever way it went."}</Note>

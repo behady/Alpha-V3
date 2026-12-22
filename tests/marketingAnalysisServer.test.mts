@@ -271,7 +271,7 @@ ok(JSON.stringify(month).length > 0, "the summary serialises");
 // clinicHasFeature reads the clinic doc, so the route's call is pinned by its source; the rule it
 // applies (isUnlocked: the clinic's own switch, else its plan's default) is checked on its own.
 const cron = readFileSync(join(process.cwd(), "src/app/api/automation/marketing-analysis/route.ts"), "utf8");
-ok(cron.includes('clinicHasFeature(clinicId, "marketingText")'), "the cron asks clinicHasFeature, like the page and the API");
+ok(!cron.includes("rebuildClinic"), "the nightly rebuild stopped with the Marketing page (owner, 2026-12-22)");
 ok(!/features\??\.marketingText/.test(cron), "the cron does not read the raw switch");
 const clinicOf = (tier: Clinic["subscriptionTier"], features?: Partial<Clinic["features"]>): Clinic =>
   ({ id: "c", name: "c", ownerId: "o", subscriptionTier: tier, expiresAt: null, status: "Active", createdAt: null, features }) as Clinic;

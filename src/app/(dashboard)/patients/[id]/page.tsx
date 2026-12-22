@@ -32,7 +32,7 @@ import { generalDoctorLabel } from "@/lib/generalDentist";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useChairMode } from "@/lib/useChairMode";
-import { permissionsInClinic } from "@/lib/permissions";
+import { moneyReadBlocked, permissionsInClinic } from "@/lib/permissions";
 import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { logActivity } from "@/lib/logger";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
@@ -206,7 +206,9 @@ export default function PatientProfile() {
    * Chair mode already means this clinic's role is Dentist, so only THIS clinic's list is read: the
    * user doc's top-level role/permissions belong to whichever clinic was edited last.
    */
-  const moneyOk = !chair || listHoldsPermission(permissionsInClinic(user, clinicId), "finance.see");
+  const moneyOk =
+    (!chair || listHoldsPermission(permissionsInClinic(user, clinicId), "finance.see")) &&
+    !moneyReadBlocked(isAdmin, permissionsInClinic(user, clinicId));
   // Sold as an add-on; the route refuses the send too, this only keeps a dead button off the screen.
   const canSendPdf = isUnlocked(clinic, "clinicalPdfs");
   
@@ -1053,6 +1055,8 @@ export default function PatientProfile() {
   if (error) return <div className="p-10 text-center text-ink-muted font-bold">{error}</div>;
 
   const displayAge = patient.dateOfBirth ? calculateAge(patient.dateOfBirth) : (patient.age || "N/A");
+  // No age on file shows nothing, not "N/A سنة".
+  const ageText = displayAge === "N/A" || displayAge === "" ? "" : `${displayAge} ${t('yearSymbol') || 'Y'}`;
   // The stored value is English (Male / Female); the screen shows it in the reader's language.
   const genderText = patient?.gender === "Male" ? t('male') : patient?.gender === "Female" ? t('female') : patient?.gender || "";
   const hasAlerts = patient.allergies || (patient.medicalHistory && patient.medicalHistory !== "None (Healthy)");
@@ -1103,7 +1107,7 @@ export default function PatientProfile() {
       <PageHeader
         eyebrow={language === "ar" ? "المرضى" : "Patients"}
         title={patient.name}
-        subtitle={`${displayAge} ${t('yearSymbol') || 'Y'} · ${genderText}`}
+        subtitle={[ageText, genderText].filter(Boolean).join(" · ")}
         backHref="/patients"
       />
 
@@ -1140,7 +1144,7 @@ export default function PatientProfile() {
               <div className="min-w-0 max-md:hidden">
                 <h1 className="truncate text-xl font-black text-ink">{patient.name}</h1>
                 <p className="text-[13px] font-semibold text-ink-muted">
-                  {displayAge} {t('yearSymbol') || 'Y'}{genderText ? ` · ${genderText}` : ""}
+                  {[ageText, genderText].filter(Boolean).join(" · ")}
                   <FromAdChip attribution={patient.adAttribution} language={language} />
                 </p>
               </div>

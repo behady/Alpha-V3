@@ -105,8 +105,8 @@ export default function CaseSheetReport({ procedures, payments, rangeLabel, isAr
     "rounded-xl border border-line bg-surface px-2.5 py-2 text-[12.5px] font-bold text-ink-body outline-none transition focus:border-accent";
   /*
     A select is as wide as its longest option, and "All services" carried a 600px treatment name:
-    on a phone the filter ran off the screen and dragged the page sideways. Full width (one per
-    row) below sm, natural width above.
+    on a phone the filter ran off the screen and dragged the page sideways. Two to a row below sm,
+    each no wider than its half; natural width above.
   */
   const filterClass = `${selectClass} w-full min-w-0 max-w-full max-sm:min-h-10 sm:w-auto`;
   /** On-screen only: the stored default payer name is English. */
@@ -115,8 +115,8 @@ export default function CaseSheetReport({ procedures, payments, rangeLabel, isAr
   return (
     <div className="space-y-4">
       {/* --- the filters, one per column that has something to choose from ------------------ */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="relative w-full sm:w-auto">
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+        <span className="relative max-sm:col-span-2 sm:w-auto">
           <Search size={13} className="pointer-events-none absolute top-1/2 start-2.5 -translate-y-1/2 text-ink-faint" />
           <input
             value={filters.patient}

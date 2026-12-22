@@ -5,6 +5,7 @@ import { Bars, ChartFrame, Figure, INK, MARK } from "@/components/reports/chartK
 import { DataTable, Note, Num, SectionTitle, fmt } from "@/components/reports/reportKit";
 import type { ReportProps } from "@/components/reports/types";
 import { demographics, type PatientDoc } from "@/lib/reports/patientStats";
+import { countText } from "@/lib/reports/wording";
 
 /**
  * Who the patients are: age and gender, and what each group comes in for.
@@ -16,10 +17,11 @@ import { demographics, type PatientDoc } from "@/lib/reports/patientStats";
 export default function DemographicsReport({ allPatients, ledger, range, isAr, today }: ReportProps) {
   const d = useMemo(() => demographics(allPatients as PatientDoc[], ledger, range, today), [allPatients, ledger, range, today]);
   const egp = isAr ? "ج.م" : "EGP";
-  const bandLabel = (b: string) => (b === "?" ? (isAr ? "غير معروف" : "Unknown") : b === "60+" ? (isAr ? "٦٠+" : "60+") : b);
-  const genderLabel = (g: string) => (isAr ? { Male: "ذكور", Female: "إناث", "?": "غير محدد" }[g] || g : g === "?" ? "Unknown" : g);
+  const bandLabel = (b: string) => (b === "?" ? (isAr ? "غير معروف" : "Unknown") : b === "60+" ? (isAr ? "60 وأكبر" : "60+") : b);
+  const genderLabel = (g: string) => (isAr ? { Male: "ذكور", Female: "إناث", "?": "النوع مش متسجّل" }[g] || g : g === "?" ? "Unknown" : g);
   const known = d.bands.filter((b) => b.band !== "?");
   const biggest = known.reduce((a, b) => (b.count > a.count ? b : a), known[0]);
+  const mostOfOne = Math.max(0, ...d.gender.filter((g) => g.gender !== "?").map((g) => g.count));
   const unknownPct = d.total ? Math.round(((d.total - d.known) / d.total) * 100) : 0;
 
   return (
@@ -27,21 +29,21 @@ export default function DemographicsReport({ allPatients, ledger, range, isAr, t
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(d.total)} label={isAr ? "إجمالي المرضى" : "Patients on file"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={d.averageAge === null ? "—" : String(d.averageAge)} label={isAr ? "متوسط العمر" : "Average age"} tone="muted" /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={biggest ? bandLabel(biggest.band) : "—"} label={isAr ? "أكبر شريحة عمرية" : "Largest age band"} /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${unknownPct}%`} label={isAr ? "من غير تاريخ ميلاد" : "without a birthday"} tone={unknownPct > 40 ? "bad" : "muted"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={biggest ? bandLabel(biggest.band) : "—"} label={isAr ? "أكتر سن عندك" : "Largest age band"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${unknownPct}%`} label={isAr ? "من الملفات من غير تاريخ ميلاد" : "of files have no birthday"} tone={unknownPct > 40 ? "bad" : "muted"} /></div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <ChartFrame title={isAr ? "حسب العمر" : "By age"} note={isAr ? `${d.newInPeriod} ملف جديد في الفترة دي.` : `${d.newInPeriod} new files in this period.`}>
-          <Bars rows={d.bands.map((b) => ({ label: bandLabel(b.band), value: b.count, text: `${b.count}${b.newCount ? ` · +${b.newCount}` : ""}`, color: biggest && b.band === biggest.band ? MARK : b.band === "?" ? "#CBD5E1" : INK }))} />
+          <Bars rows={[...known, ...d.bands.filter((b) => b.band === "?")].map((b) => ({ label: b.band === "?" ? (isAr ? "من غير تاريخ ميلاد" : "No birthday on file") : bandLabel(b.band), value: b.count, text: countText(b.count, "patient", isAr), sub: b.newCount ? (isAr ? `منهم ${fmt(b.newCount)} جديد في الفترة` : `${fmt(b.newCount)} new in this period`) : undefined, color: biggest && b.band === biggest.band ? MARK : INK, quiet: b.band === "?" }))} />
         </ChartFrame>
-        <ChartFrame title={isAr ? "حسب النوع" : "By gender"} note={isAr ? "العدد، وفلوسهم في الفترة." : "How many, and what they paid in the period."}>
-          <Bars rows={d.gender.map((g, i) => ({ label: genderLabel(g.gender), value: g.count, text: `${g.count} · ${fmt(g.paid)} ${egp}`, color: i === 0 ? MARK : g.gender === "?" ? "#CBD5E1" : INK }))} />
+        <ChartFrame title={isAr ? "حسب النوع" : "By gender"} note={isAr ? "عددهم، ودفعوا كام في الفترة." : "How many, and what they paid in the period."}>
+          <Bars rows={[...d.gender.filter((g) => g.gender !== "?"), ...d.gender.filter((g) => g.gender === "?")].map((g) => ({ label: genderLabel(g.gender), value: g.count, text: countText(g.count, "patient", isAr), sub: isAr ? `دفعوا ${fmt(g.paid)} ${egp} في الفترة` : `Paid ${fmt(g.paid)} ${egp} in this period`, color: g.count === mostOfOne ? MARK : INK, quiet: g.gender === "?" }))} />
         </ChartFrame>
       </div>
 
       <section>
-        <SectionTitle>{isAr ? "كل شريحة، وبتيجي ليه" : "Each band, and what it comes in for"}</SectionTitle>
+        <SectionTitle>{isAr ? "كل سن، وبييجي ليه" : "Each band, and what it comes in for"}</SectionTitle>
         <DataTable
           isAr={isAr}
           rows={d.bands}

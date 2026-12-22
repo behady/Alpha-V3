@@ -122,7 +122,14 @@ type Draft = {
   added: AddedRow[];
 };
 
-export default function PayersSettings({ canEdit }: { canEdit: boolean }) {
+export default function PayersSettings({
+  canEdit,
+  onEditingChange,
+}: {
+  canEdit: boolean;
+  /** Told when the add/edit wizard opens and closes, so a host (the setup step) can hide its own Next. */
+  onEditingChange?: (editing: boolean) => void;
+}) {
   const { language, isRTL } = useLanguage();
   const { showToast } = useUI();
   const { clinicId } = useClinic();
@@ -137,6 +144,10 @@ export default function PayersSettings({ canEdit }: { canEdit: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const editing = draft !== null;
+  useEffect(() => {
+    onEditingChange?.(editing);
+  }, [editing, onEditingChange]);
   const [step, setStep] = useState(1);
 
   /**
@@ -632,14 +643,19 @@ export default function PayersSettings({ canEdit }: { canEdit: boolean }) {
                 never appear for it. */}
             <div>
               <label className="mb-1 block text-xs font-bold text-ink-muted">
-                {isAr ? "صيغة المستند" : "Document format"}
+                {isAr ? "شكل ورقة الموافقة (اختياري)" : "Approval paper type (optional)"}
               </label>
+              <p className="mb-1.5 text-[11.5px] font-medium leading-relaxed text-ink-faint">
+                {isAr
+                  ? "لو الشركة من دول، السيستم بيقرا ورقة الموافقة لوحده. لو مش منهم سيبها فاضية."
+                  : "If the insurer is one of these, the system reads its approval paper for you. Otherwise leave it empty."}
+              </p>
               <select
                 value={draft.format}
                 onChange={(e) => setDraft({ ...draft, format: e.target.value as InsurerFormat | "" })}
                 className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-[15px] font-bold text-ink outline-none transition focus:border-accent"
               >
-                <option value="">—</option>
+                <option value="">{isAr ? "مش منهم / مش عارف" : "None of these / not sure"}</option>
                 {INSURER_FORMATS.map((f) => (
                   <option key={f.id} value={f.id}>
                     {isAr ? f.ar : f.en}
@@ -649,8 +665,13 @@ export default function PayersSettings({ canEdit }: { canEdit: boolean }) {
             </div>
             <div>
               <label className="mb-1 block text-xs font-bold text-ink-muted">
-                {isAr ? "كود مقدم الخدمة" : "Provider code"}
+                {isAr ? "رقم العيادة عند الشركة (اختياري)" : "Your clinic's number with the insurer (optional)"}
               </label>
+              <p className="mb-1.5 text-[11.5px] font-medium leading-relaxed text-ink-faint">
+                {isAr
+                  ? "الرقم اللي الشركة مديهولك. بيتكتب على المطالبات، وتلاقيه على ورقة الموافقة."
+                  : "The number the insurer gave you. It goes on claims; you'll find it on the approval paper."}
+              </p>
               <input
                 value={draft.providerCode}
                 onChange={(e) => setDraft({ ...draft, providerCode: e.target.value })}
@@ -674,10 +695,12 @@ export default function PayersSettings({ canEdit }: { canEdit: boolean }) {
                   {isAr ? "مفيش علاجات بأسعار لسه. ضيف أول علاج تحت." : "No treatments priced yet. Add the first one below."}
                 </p>
               ) : (
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr className="border-b border-line bg-surface-subtle">
-                      <th className="px-3 py-3 text-start text-[10.5px] font-black uppercase tracking-wider text-ink-muted">
+                /* On a phone the three columns left the name a few letters wide, so there each row
+                   becomes a grid: the name on its own full line, the two prices under it. */
+                <table className="w-full border-collapse max-sm:block">
+                  <thead className="max-sm:block">
+                    <tr className="border-b border-line bg-surface-subtle max-sm:grid max-sm:grid-cols-2">
+                      <th className="px-3 py-3 text-start text-[10.5px] max-sm:hidden font-black uppercase tracking-wider text-ink-muted">
                         {isAr ? "العلاج" : "Treatment"}
                       </th>
                       <th className="px-3 py-3 text-end text-[10.5px] font-black uppercase tracking-wider text-ink-muted">
@@ -688,11 +711,11 @@ export default function PayersSettings({ canEdit }: { canEdit: boolean }) {
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="max-sm:block">
                     {services.map((s) => {
                       return (
-                        <tr key={s.id} className="border-b border-line last:border-b-0">
-                          <td className="px-2 py-1.5">
+                        <tr key={s.id} className="border-b border-line last:border-b-0 max-sm:grid max-sm:grid-cols-2">
+                          <td className="px-2 py-1.5 max-sm:col-span-2">
                             <input
                               type="text"
                               value={draft.renamed[s.id] ?? s.name}
@@ -710,8 +733,8 @@ export default function PayersSettings({ canEdit }: { canEdit: boolean }) {
                     })}
                     {draft.added.map((row) => {
                       return (
-                        <tr key={row.id} className="border-b border-line last:border-b-0">
-                          <td className="px-2 py-1.5">
+                        <tr key={row.id} className="border-b border-line last:border-b-0 max-sm:grid max-sm:grid-cols-2">
+                          <td className="px-2 py-1.5 max-sm:col-span-2">
                             <span className="flex items-center gap-1">
                               <input
                                 type="text"

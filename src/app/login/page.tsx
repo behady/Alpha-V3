@@ -3,7 +3,7 @@
 import { SIGNED_IN_MARK } from "@/lib/historySignal";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Lock, ArrowRight, Loader2, ShieldCheck, KeyRound, AlertCircle, CheckCircle2, Building2, User, Eye, EyeOff } from "lucide-react";
+import { Mail, Lock, ArrowRight, Loader2, ShieldCheck, KeyRound, AlertCircle, CheckCircle2, Building2, User, Eye, EyeOff, Phone } from "lucide-react";
 import {
   signInWithPopup,
   GoogleAuthProvider,
@@ -19,8 +19,9 @@ import {
 import { deleteApp, initializeApp } from "firebase/app";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import firebaseApp, { auth, db } from "@/lib/firebase";
+import { isPhoneLogin, toLoginEmail } from "@/lib/loginId";
 import { useLanguage } from "@/context/LanguageContext";
-import { currentSignupKey, finishSignupAttempt } from "@/lib/onboardingSignup";
+import { currentSignupKey, finishSignupAttempt, ownerPhoneFrom } from "@/lib/onboardingSignup";
 import { SETUP_ROUTE } from "@/lib/setupWizard";
 import { inviteLinkPath, isValidInviteCode, normalizeInviteCode } from "@/lib/inviteLinks";
 import LanguageToggle from "@/components/common/LanguageToggle";
@@ -69,6 +70,11 @@ export default function LoginPage() {
    */
   const [signupKind, setSignupKind] = useState<"owner" | "staff">("owner");
   const [clinicName, setClinicName] = useState("");
+  // Does the owner treat patients? Yes by default: without a dentist on the team the booking
+  // pop-up has no doctor to pick.
+  const [ownerTreats, setOwnerTreats] = useState(true);
+  /** The owner's mobile, so a trial can be followed up on WhatsApp. */
+  const [ownerPhone, setOwnerPhone] = useState("");
   // The wait between "account created" and "clinic created", so the button can say so.
   const [creatingClinic, setCreatingClinic] = useState(false);
 
@@ -80,9 +86,15 @@ export default function LoginPage() {
    */
   const [invite, setInvite] = useState<{ code: string; clinicName: string; role: string } | null>(null);
   useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get("invite");
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("invite");
     const code = normalizeInviteCode(raw);
-    if (!raw || !isValidInviteCode(code)) return;
+    if (!raw || !isValidInviteCode(code)) {
+      // From the website's "Start your free trial" button (/join sends people here with ?signup=1):
+      // open straight on "create account, opening a new clinic" instead of the sign-in form.
+      if (params.get("signup") === "1") setMode("signup");
+      return;
+    }
     setMode("signup");
     setSignupKind("staff");
     setInvite({ code, clinicName: "", role: "" });
@@ -121,6 +133,12 @@ export default function LoginPage() {
       ? "هتعمل الحساب، وبعدها هتدخل معرّف العيادة اللي هيدهولك مديرك."
       : "You'll create your account, then enter the Clinic ID your admin gives you.",
     clinicName: language === 'ar' ? "اسم العيادة" : "Clinic name",
+    treatsLabel: language === 'ar' ? "بتكشف على المرضى بنفسك؟" : "Do you treat patients yourself?",
+    treatsYes: language === 'ar' ? "أيوه، أنا الدكتور" : "Yes, I'm a dentist",
+    treatsNo: language === 'ar' ? "لأ، بدير العيادة بس" : "No, I only run it",
+    ownerPhone: language === 'ar' ? "رقم موبايلك (واتساب)" : "Your mobile (WhatsApp)",
+    ownerPhoneBad: language === 'ar' ? "اكتب رقم موبايل صح، زي 01001234567." : "Type a real mobile number, like 01001234567.",
+    ownerPhoneHint: language === 'ar' ? "عشان نقدر نساعدك لو احتجت حاجة في التجربة." : "So we can help if you need anything during the trial.",
     clinicNameHint: language === 'ar' ? "زي ما هيظهر على الروشتة والفاتورة. تقدر تغيّره بعدين." : "As it should appear on prescriptions and invoices. You can change it later.",
     creatingClinic: language === 'ar' ? "بنجهّز عيادتك…" : "Setting up your clinic…",
     clinicCreateFailed: language === 'ar'
@@ -130,6 +148,11 @@ export default function LoginPage() {
     resetSub: language === 'ar' ? "سنرسل لك رابطاً لإنشاء كلمة مرور جديدة" : "We'll send you a link to create a new password",
     name: language === 'ar' ? "اسمك" : "Your name",
     email: language === 'ar' ? "البريد الإلكتروني" : "Email Address",
+    // Sign in, change and reset take a mobile number too: staff with no email log in by number (lib/loginId).
+    loginId: language === 'ar' ? "الإيميل أو رقم الموبايل" : "Email or mobile number",
+    phoneReset: language === 'ar'
+      ? "الحسابات اللي برقم الموبايل مالهاش إيميل نبعت عليه. اطلب من مدير العيادة يغيّر الباسورد من الإعدادات ← الموظفون."
+      : "Mobile-number logins have no inbox to send to. Ask your clinic admin to reset the password in Settings → Staff & logins.",
     password: language === 'ar' ? "كلمة المرور" : "Password",
     passwordHint: language === 'ar' ? "٦ أحرف على الأقل." : "At least 6 characters.",
     loginBtn: language === 'ar' ? "تسجيل الدخول" : "Sign In",
@@ -296,7 +319,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const cred = await signInWithEmailAndPassword(auth, toLoginEmail(email), password);
       if (!(await applyClinicSelection(cred.user.uid))) return;
       markSignedIn();
       afterAuth();
@@ -310,6 +333,10 @@ export default function LoginPage() {
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) return;
+    if (signupKind === "owner" && !ownerPhoneFrom(ownerPhone)) {
+      setErrorMsg(txt.ownerPhoneBad);
+      return;
+    }
     setErrorMsg("");
     setLoading(true);
 
@@ -345,7 +372,7 @@ export default function LoginPage() {
           const res = await fetch("/api/onboarding/create-clinic", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-            body: JSON.stringify({ clinicName: clinicName.trim(), signupKey: currentSignupKey() }),
+            body: JSON.stringify({ clinicName: clinicName.trim(), signupKey: currentSignupKey(), ownerTreats, ownerPhone: ownerPhone.trim() }),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data?.ok) throw new Error(data?.error || "create-clinic failed");
@@ -378,6 +405,11 @@ export default function LoginPage() {
     setSuccessMsg("");
     setLoading(true);
 
+    if (isPhoneLogin(toLoginEmail(email))) {
+      setErrorMsg(txt.phoneReset);
+      setLoading(false);
+      return;
+    }
     try {
       await sendPasswordResetEmail(auth, email);
       setSuccessMsg(txt.successReset);
@@ -407,7 +439,7 @@ export default function LoginPage() {
     const scratch = initializeApp(firebaseApp.options, `password-change-${Date.now()}`);
     try {
       const scratchAuth = initializeAuth(scratch, { persistence: inMemoryPersistence });
-      const { user } = await signInWithEmailAndPassword(scratchAuth, email.trim(), password);
+      const { user } = await signInWithEmailAndPassword(scratchAuth, toLoginEmail(email), password);
       await updatePassword(user, newPassword);
       setPassword("");
       setNewPassword("");
@@ -480,10 +512,11 @@ export default function LoginPage() {
             <div className="relative">
               <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
               <input
-                type="email"
+                type="text"
+                inputMode="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={txt.email}
+                placeholder={txt.loginId}
                 autoComplete="username"
                 className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
                 required
@@ -528,10 +561,12 @@ export default function LoginPage() {
               <div className="relative">
                 <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={txt.email}
+                  placeholder={txt.loginId}
                   className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
                   required
                 />
@@ -584,6 +619,38 @@ export default function LoginPage() {
                   />
                 </div>
                 <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.clinicNameHint}</p>
+                <div className="relative mt-4">
+                  <Phone size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    dir="ltr"
+                    value={ownerPhone}
+                    onChange={(e) => setOwnerPhone(e.target.value)}
+                    placeholder={txt.ownerPhone}
+                    autoComplete="tel"
+                    className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4 text-right' : 'pl-12 pr-4'}`}
+                    required
+                  />
+                </div>
+                <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.ownerPhoneHint}</p>
+                <p className={`text-sm font-bold text-slate-700 mt-4 mb-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.treatsLabel}</p>
+                <div className="grid grid-cols-2 gap-2 p-1 bg-surface-subtle rounded-2xl border-2 border-slate-100" role="radiogroup" aria-label={txt.treatsLabel}>
+                  {([true, false] as const).map((yes) => (
+                    <button
+                      key={String(yes)}
+                      type="button"
+                      role="radio"
+                      aria-checked={ownerTreats === yes}
+                      onClick={() => setOwnerTreats(yes)}
+                      className={`py-3 px-3 rounded-xl text-sm font-black transition-colors ${
+                        ownerTreats === yes ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {yes ? txt.treatsYes : txt.treatsNo}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -612,19 +679,18 @@ export default function LoginPage() {
               />
             </div>
             <div>
-              <div className="relative">
-                <Lock size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={txt.password}
-                  autoComplete="new-password"
-                  minLength={6}
-                  className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                  required
-                />
-              </div>
+              {/* With the eye, like sign-in: a new password typed blind is the one most often mistyped. */}
+              <PasswordInput
+                value={password}
+                onChange={setPassword}
+                placeholder={txt.password}
+                autoComplete="new-password"
+                minLength={6}
+                isRTL={isRTL}
+                className={fieldClass}
+                showLabel={txt.showPassword}
+                hideLabel={txt.hidePassword}
+              />
               <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>
                 {txt.passwordHint}
               </p>
@@ -680,10 +746,12 @@ export default function LoginPage() {
               <div className="relative">
                 <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={txt.email}
+                  placeholder={txt.loginId}
                   className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
                   required
                 />

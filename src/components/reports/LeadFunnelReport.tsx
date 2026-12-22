@@ -1,5 +1,6 @@
 "use client";
 
+import { ltr } from "@/lib/reports/wording";
 import { signalLater } from "@/lib/historySignalLater";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -52,15 +53,16 @@ function isStale(l: LeadRow, nowSeconds: number): boolean {
 }
 
 /** "1h 40m" / "3d" — a duration a receptionist reads without doing arithmetic. */
-function humanMinutes(mins: number | null): string {
+function humanMinutes(mins: number | null, isAr: boolean): string {
   if (mins === null) return "—";
-  if (mins < 60) return `${Math.round(mins)}m`;
+  if (mins < 60) return `${Math.round(mins)} ${isAr ? "دقيقة" : "min"}`;
   if (mins < 60 * 24) {
     const h = Math.floor(mins / 60);
     const m = Math.round(mins % 60);
+    if (isAr) return m ? `${h} ساعة و${m} دقيقة` : `${h} ساعة`;
     return m ? `${h}h ${m}m` : `${h}h`;
   }
-  return `${(mins / (60 * 24)).toFixed(1)}d`;
+  return `${(mins / (60 * 24)).toFixed(1)} ${isAr ? "يوم" : "days"}`;
 }
 
 interface CampaignStat {
@@ -540,7 +542,7 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
           ${kpi(headers.leadsIn, String(totals.total), "#0f172a")}
           ${kpi(headers.won, String(totals.won), "#059669")}
           ${kpi(headers.conversion, `${totalConversion}%`, "#8b5cf6")}
-          ${kpi(headers.revenue, `${totals.revenue.toLocaleString()} EGP`, "#2563eb")}
+          ${kpi(headers.revenue, `${totals.revenue.toLocaleString()} ${isAr ? "ج.م" : "EGP"}`, "#2563eb")}
         </div>
       `;
 
@@ -581,7 +583,7 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
           {isAr ? "لا يوجد عملاء محتملين في هذه الفترة" : "No leads recorded in this period"}
         </p>
         <p className="text-xs font-semibold mt-1">
-          {isAr ? "سجّل العملاء من صفحة العملاء المحتملين" : "Add them from the Leads page as people ask"}
+          {isAr ? "أول ما حد يسأل عن العيادة ويتسجّل، هيظهر هنا." : "Anyone recorded asking about the clinic shows up here."}
         </p>
       </div>
     );
@@ -593,25 +595,25 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {[
           { l: headers.leadsIn, v: totals.total.toString(), c: "text-ink", note: "" },
-          { l: headers.won, v: totals.won.toString(), c: "text-emerald-600", note: "" },
-          { l: headers.conversion, v: `${totalConversion}%`, c: "text-violet-600", note: "" },
+          { l: headers.won, v: totals.won.toString(), c: "text-ink", note: "" },
+          { l: headers.conversion, v: `${totalConversion}%`, c: "text-ink", note: "" },
           {
             l: isAr ? "متوسط زمن أول رد" : "Avg. time to reply",
-            v: humanMinutes(avgMinutesToContact),
-            c: avgMinutesToContact !== null && avgMinutesToContact <= 60 ? "text-emerald-600" : "text-amber-600",
+            v: humanMinutes(avgMinutesToContact, isAr),
+            c: avgMinutesToContact !== null && avgMinutesToContact <= 60 ? "text-ink" : "text-amber-600",
             note: isAr ? "من وصول العميل لأول تحرك" : "from arrival to first move",
           },
           {
             l: headers.revenue,
-            v: `${totals.revenue.toLocaleString()} EGP`,
-            c: "text-blue-600",
+            v: `${totals.revenue.toLocaleString()} ${isAr ? "ج.م" : "EGP"}`,
+            c: "text-ink",
             note: totals.returningRevenue > 0
-              ? (isAr ? `+${totals.returningRevenue.toLocaleString()} من مرضى قدامى` : `+${totals.returningRevenue.toLocaleString()} from returning patients`)
+              ? (isAr ? `${ltr(`+${totals.returningRevenue.toLocaleString()}`)} من مرضى قدام` : `+${totals.returningRevenue.toLocaleString()} from returning patients`)
               : "",
           },
         ].map((k) => (
           <div key={k.l} className="bg-surface border border-line shadow-sm rounded-2xl p-4">
-            <p className="text-[10px] font-black text-ink-muted uppercase tracking-wider">{k.l}</p>
+            <p className="text-[11.5px] font-semibold text-ink-muted">{k.l}</p>
             <p className={`text-xl font-black tabular-nums mt-1 ${k.c}`}>{k.v}</p>
             {k.note && <p className="text-[10px] font-bold text-slate-400 mt-0.5">{k.note}</p>}
           </div>
@@ -643,15 +645,15 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[640px]">
+          <table className="w-full text-xs sm:min-w-[640px]">
             <thead>
-              <tr className="bg-surface-subtle text-[9px] font-black text-ink-muted uppercase">
+              <tr className="bg-surface-subtle text-[11px] font-bold text-ink-muted">
                 <th className="text-start py-2.5 px-4">{headers.source}</th>
-                <th className="text-center py-2.5 px-3">{headers.leadsIn}</th>
-                <th className="text-center py-2.5 px-3">{headers.open}</th>
-                <th className="text-center py-2.5 px-3">{headers.lost}</th>
-                <th className="text-center py-2.5 px-3">{headers.won}</th>
-                <th className="text-center py-2.5 px-3">{headers.conversion}</th>
+                <th className="text-center py-2.5 px-1.5 sm:px-3">{headers.leadsIn}</th>
+                <th className="max-sm:hidden text-center py-2.5 px-1.5 sm:px-3">{headers.open}</th>
+                <th className="max-sm:hidden text-center py-2.5 px-1.5 sm:px-3">{headers.lost}</th>
+                <th className="text-center py-2.5 px-1.5 sm:px-3">{headers.won}</th>
+                <th className="max-sm:hidden text-center py-2.5 px-1.5 sm:px-3">{headers.conversion}</th>
                 <th className="text-end py-2.5 px-4">{headers.revenue}</th>
               </tr>
             </thead>
@@ -671,7 +673,7 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
                         <SourceIcon source={s.name} size={18} />
                         <span className="font-bold text-slate-800">{s.name}</span>
                         {s.campaigns.length > 0 && (
-                          <span className="flex items-center gap-0.5 text-[10px] font-black text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded-full">
+                          <span className="max-sm:hidden flex items-center gap-0.5 whitespace-nowrap text-[10px] font-black text-ink-body bg-surface-muted px-1.5 py-0.5 rounded-full">
                             {s.campaigns.length} {isAr ? "حملة" : s.campaigns.length === 1 ? "campaign" : "campaigns"}
                           </span>
                         )}
@@ -683,48 +685,48 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
                         />
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-center font-black text-slate-800 tabular-nums">{s.total}</td>
-                    <td className="py-3 px-3 text-center font-bold text-sky-600 tabular-nums">
+                    <td className="py-3 px-1.5 sm:px-3 text-center font-black text-slate-800 tabular-nums">{s.total}</td>
+                    <td className="max-sm:hidden py-3 px-1.5 sm:px-3 text-center font-bold text-ink-body tabular-nums">
                       {s.open}
                       {s.stale > 0 && (
-                        <span className="block text-[10px] font-black text-slate-400">
+                        <span className="block text-[10px] font-black text-ink-muted">
                           {s.stale} {isAr ? "ساكن" : "stale"}
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-center font-bold text-danger tabular-nums">{s.lost}</td>
-                    <td className="py-3 px-3 text-center font-black text-emerald-600 tabular-nums">{s.won}</td>
-                    <td className="py-3 px-3 text-center font-black text-violet-600 tabular-nums">{s.conversion}%</td>
-                    <td className="py-3 px-4 text-end font-black text-blue-600 tabular-nums">
+                    <td className="max-sm:hidden py-3 px-1.5 sm:px-3 text-center font-bold text-danger tabular-nums">{s.lost}</td>
+                    <td className="py-3 px-1.5 sm:px-3 text-center font-black text-ink tabular-nums">{s.won}</td>
+                    <td className="max-sm:hidden py-3 px-1.5 sm:px-3 text-center font-black text-ink tabular-nums">{s.conversion}%</td>
+                    <td className="py-3 px-4 text-end font-black text-ink tabular-nums">
                       {s.revenue.toLocaleString()}
                       {s.returningRevenue > 0 && (
-                        <span className="block text-[10px] font-black text-slate-400">
-                          +{s.returningRevenue.toLocaleString()} {isAr ? "عائد" : "returning"}
+                        <span className="block text-[10px] font-black text-ink-muted">
+                          <bdi dir="ltr">+{s.returningRevenue.toLocaleString()}</bdi> {isAr ? "عائد" : "returning"}
                         </span>
                       )}
                     </td>
                   </tr>
                   {expanded === s.name &&
                     s.campaigns.map((c) => (
-                      <tr key={`${s.name}::${c.name}`} className="bg-indigo-50/30">
+                      <tr key={`${s.name}::${c.name}`} className="bg-surface-subtle">
                         <td className="py-2 px-4">
                           <span className="flex items-center gap-1.5 ps-6 text-xs font-bold text-ink-body">
-                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-300 shrink-0" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-ink-faint shrink-0" />
                             {c.name}
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-center text-xs font-bold text-slate-700 tabular-nums">{c.total}</td>
-                        <td className="py-2 px-3 text-center text-xs font-bold text-sky-600 tabular-nums">{c.open}</td>
-                        <td className="py-2 px-3 text-center text-xs font-bold text-danger tabular-nums">{c.lost}</td>
-                        <td className="py-2 px-3 text-center text-xs font-bold text-emerald-600 tabular-nums">{c.won}</td>
-                        <td className="py-2 px-3 text-center text-xs font-bold text-violet-600 tabular-nums">{c.conversion}%</td>
-                        <td className="py-2 px-4 text-end text-xs font-bold text-blue-600 tabular-nums">{c.revenue.toLocaleString()}</td>
+                        <td className="py-2 px-1.5 sm:px-3 text-center text-xs font-bold text-slate-700 tabular-nums">{c.total}</td>
+                        <td className="max-sm:hidden py-2 px-1.5 sm:px-3 text-center text-xs font-bold text-ink-body tabular-nums">{c.open}</td>
+                        <td className="max-sm:hidden py-2 px-1.5 sm:px-3 text-center text-xs font-bold text-danger tabular-nums">{c.lost}</td>
+                        <td className="py-2 px-1.5 sm:px-3 text-center text-xs font-bold text-ink tabular-nums">{c.won}</td>
+                        <td className="max-sm:hidden py-2 px-1.5 sm:px-3 text-center text-xs font-bold text-ink tabular-nums">{c.conversion}%</td>
+                        <td className="py-2 px-4 text-end text-xs font-bold text-ink tabular-nums">{c.revenue.toLocaleString()}</td>
                       </tr>
                     ))}
                   {expanded === s.name && (
                     <tr className="bg-surface-subtle/60">
                       <td colSpan={7} className="p-0">
-                        <p className="px-4 pt-3 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                        <p className="px-4 pt-3 text-[10px] font-black uppercase tracking-wider text-ink-muted">
                           {isAr ? `العملاء من ${s.name} (${s.total})` : `Leads from ${s.name} (${s.total})`}
                         </p>
                         <LeadList
@@ -742,23 +744,23 @@ export default function LeadFunnelReport({ leads, payments, rangeLabel, isAr }: 
             <tfoot>
               <tr className="bg-surface-subtle font-black text-slate-800">
                 <td className="py-3 px-4">{isAr ? "الإجمالي" : "TOTAL"}</td>
-                <td className="py-3 px-3 text-center tabular-nums">{totals.total}</td>
-                <td className="py-3 px-3 text-center tabular-nums text-sky-600">
+                <td className="py-3 px-1.5 sm:px-3 text-center tabular-nums">{totals.total}</td>
+                <td className="max-sm:hidden py-3 px-1.5 sm:px-3 text-center tabular-nums text-ink-body">
                   {totals.open}
                   {totals.stale > 0 && (
-                    <span className="block text-[10px] font-black text-slate-400">
+                    <span className="block text-[10px] font-black text-ink-muted">
                       {totals.stale} {isAr ? "ساكن" : "stale"}
                     </span>
                   )}
                 </td>
-                <td className="py-3 px-3 text-center tabular-nums text-danger">{totals.lost}</td>
-                <td className="py-3 px-3 text-center tabular-nums text-emerald-600">{totals.won}</td>
-                <td className="py-3 px-3 text-center tabular-nums text-violet-600">{totalConversion}%</td>
-                <td className="py-3 px-4 text-end tabular-nums text-blue-600">
+                <td className="max-sm:hidden py-3 px-1.5 sm:px-3 text-center tabular-nums text-danger">{totals.lost}</td>
+                <td className="py-3 px-1.5 sm:px-3 text-center tabular-nums text-ink">{totals.won}</td>
+                <td className="max-sm:hidden py-3 px-1.5 sm:px-3 text-center tabular-nums text-ink">{totalConversion}%</td>
+                <td className="py-3 px-4 text-end tabular-nums text-ink">
                   {totals.revenue.toLocaleString()}
                   {totals.returningRevenue > 0 && (
-                    <span className="block text-[10px] font-black text-slate-400">
-                      +{totals.returningRevenue.toLocaleString()} {isAr ? "عائد" : "returning"}
+                    <span className="block text-[10px] font-black text-ink-muted">
+                      <bdi dir="ltr">+{totals.returningRevenue.toLocaleString()}</bdi> {isAr ? "عائد" : "returning"}
                     </span>
                   )}
                 </td>

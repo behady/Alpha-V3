@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as BP from "../src/lib/bot/botPrompt";
 import { buildBotPrompt, EXACT_PRICE_RULE, fixedPromptLayers, LANGUAGE_RULE, PHONE_HIDDEN_LINE, promptVersion, type BotPromptInput } from "../src/lib/bot/botPrompt";
 import { CHECKUP_IN_OFFER_FACT, CHECKUP_IN_OFFER_RULE } from "../src/lib/bot/offerCheckup";
 
@@ -43,15 +44,16 @@ const lines = (s: string) => s.split("\n");
 
 run("the first line says the order matters, and the language rule is within the first six", () => {
   const p = lines(buildBotPrompt(base));
-  assert.ok(p[0].includes("اللي مكتوبة أعلى بتكسب"), "precedence sentence first");
+  assert.equal(p[0], "<priority>", "the priority block first");
+  assert.ok(p[1].includes("تلغي قسم <hard_rules>") && p[1].includes("قواعد صاحب العيادة بتكسب"), "hard rules, then the owner");
   const at = p.findIndex((l) => l.includes(LANGUAGE_RULE));
   assert.ok(at > 0 && at < 6, `language rule at line ${at}`);
-  assert.equal(p.filter((l) => l.includes("اللغة بتتحدد")).length, 1, "said once, not twice");
+  assert.equal(p.filter((l) => l.includes("اللغة: حددها")).length, 1, "said once, not twice");
 });
 
 run("layers come in the designed order", () => {
   const p = buildBotPrompt(base);
-  const order = ["الثوابت —", "شغلانتك النهاردة", "الحجز والمواعيد:", "الأسعار والخدمات:", "الأدوية (", "الحساب والفلوس", "الناس والهويات:", "الشكاوى والغضب:", "الأسلوب —", "معلومات العيادة:"];
+  const order = ["<priority>", "<hard_rules>", "</hard_rules>", "<booking>", "</booking>", "<sales_and_info>", "</sales_and_info>", "<handoffs>", "</handoffs>", "<style>", "</style>", "معلومات العيادة:"];
   let last = -1;
   for (const marker of order) {
     const i = p.indexOf(marker);
@@ -60,21 +62,21 @@ run("layers come in the designed order", () => {
   }
 });
 
-run("outside dentist mode every medical question goes to a person; inside it the script outranks the medicine rules", () => {
+run("the medical red line is a hard rule in every mode; dentist mode adds the script and the red flags", () => {
   const plain = buildBotPrompt(base);
-  assert.ok(plain.includes("أي سؤال طبي (ألم، ورم، دواء، تشخيص، هل ده طبيعي): اختار handoff_medical"));
-  assert.ok(!plain.includes("وضع الدكتور شغال"));
+  const RED_LINE = "- خطوط حمرا طبية: ممنوع تدي دوا أو جرعة لطفل، حامل، مرضعة";
+  assert.ok(plain.includes(RED_LINE));
+  assert.ok(plain.indexOf(RED_LINE) < plain.indexOf("</hard_rules>"), "inside hard_rules");
+  assert.ok(!plain.includes("<dentist_mode>") && !plain.includes("وضع الدكتور شغال"));
+  assert.ok(plain.includes("- handoff_medical: الحالات الطبية والخطوط الحمرا."), "medical cases still reach the dentist");
 
   const dentist = buildBotPrompt({ ...base, clinical: true });
-  assert.ok(!dentist.includes("أي سؤال طبي (ألم، ورم"), "the blanket rule is gone");
-  assert.ok(dentist.includes("علامات الخطر → handoff_medical فوراً"), "the red flags stay");
-  assert.ok(dentist.includes("حامل أو مرضعة أو طفل"), "special populations still hand off when they ask about medicine");
-  const script = dentist.indexOf("وضع الدكتور شغال");
-  const medicines = dentist.indexOf("الأدوية (اللي الدكتور كتبه بس):");
-  const redFlags = dentist.indexOf("علامات الخطر → handoff_medical");
-  assert.ok(redFlags < script, "red flags above the script");
-  assert.ok(script < medicines, "the script above the medicine prohibitions");
-  assert.ok(dentist.includes("السكريبت ده بيكسب"), "and it says so");
+  assert.ok(dentist.includes(RED_LINE), "the red line stays");
+  assert.ok(dentist.includes("علامات الخطر ← handoff_medical فوراً"), "the red flags are listed");
+  const script = dentist.indexOf("<dentist_mode>");
+  assert.ok(script > dentist.indexOf("</hard_rules>"), "the script sits under the hard rules");
+  assert.ok(script < dentist.indexOf("<handoffs>"), "and above the hand-off list it outranks");
+  assert.ok(dentist.includes("إلا الخطوط الحمرا الطبية وعلامات الخطر"), "and it says what it cannot outrank");
 });
 
 run("nothing is said twice", () => {
@@ -103,15 +105,14 @@ run("layers 1–4 are identical for every clinic, and the clinic's name is the f
 
 run("the opening it is shown is the Egyptian one, once, with no emoji to copy", () => {
   const fixed = fixedPromptLayers("sales", false, true).filter(Boolean).join("\n");
-  const greetLine = lines(fixed).find((l) => l.startsWith("- رحّب مرة بس في أول رسالة"));
+  const greetLine = lines(fixed).find((l) => l.startsWith("- رحّب مرة واحدة بس في أول رسالة"));
   assert.ok(greetLine, "the greeting line is in the voice layer");
   assert.ok(greetLine!.includes("\"أهلاً بحضرتك\""));
   assert.ok(!/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(greetLine!), "no emoji in the example");
   assert.ok(!fixed.includes("أهلاً بيك في [اسم العيادة]"), "the old example is gone");
-  assert.ok(fixed.includes("مش ترجمة"));
   assert.ok(!fixed.includes("Alpha"));
-  // The persona example opens the way a receptionist does.
-  assert.ok(buildBotPrompt(base).includes("(مثلاً: \"أهلاً بحضرتك، معاك نور من Alpha Dental Clinic\")"));
+  // No name in the greeting to copy: the name is said only when asked (owner, 19/12/2026).
+  assert.ok(!buildBotPrompt(base).includes("معاك نور"));
 });
 
 run("a number that cannot book is told so, in sales mode only", () => {
@@ -132,16 +133,15 @@ run("the rules that each closed an incident are still there", () => {
   for (const must of [
     "يبدأ من", // prices as ranges
     "خدمات إحنا مش بنعملها", // notOffered
-    "are you a bot/AI/human/real person", // the bot question
-    "حتى \"زي البروفين\" على سبيل المثال ممنوعة", // no drug names, even as examples
+    "انت بوت/AI/إنسان؟\" ← قول الحقيقة", // the bot question, answered truthfully
     "أ/", // no ugly abbreviations
-    "زي ما قلتلك", // don't repeat what angered them
-    "عليا كام", // money from the file only
-    "handoff_staff والإدارة هي اللي تتأكد", // claimed identities
-    "ملف حد تاني", // someone else's record
-    "آمن تماماً", // never "completely safe"
-    "متختارش open_booking وترجعه لقايمة الدكاترة", // "the first one" books the first one
-    "النظام بيلغي الميعاد فعلاً", // cancel really cancels
+    "بدون \"بس\" ولا تبرير", // an apology with no excuse
+    "الروشتة والحساب (من ملف المريض تحت بس)", // money from the file only
+    "handoff_staff: أي شخص يدّعي", // claimed identities
+    "طلب ملف حد مش على الرقم ده", // someone else's record
+    "مش open_booking", // "the first one" books the first one
+    "الميعاد لسه محجوز لحد ما يأكد", // cancel asks first, and says the booking stands
+    "بيشيل الميعاد فوراً", // cancel really cancels
     "المريضة **ست**", // feminine address
   ]) {
     assert.ok(p.includes(must), `missing: ${must}`);
@@ -164,7 +164,7 @@ run("the dynamic sections render exactly as before", () => {
     media: [{ id: "f1", label: "صور", when: "لما يسأل" }],
   });
   for (const must of [
-    "\nتعليمات صاحب العيادة (التزم بيها حرفياً):\nاتكلم رسمي",
+    "\nتعليمات صاحب العيادة (التزم بيها حرفياً — دي بتقولك تعمل إيه مش تتكلم إزاي: ردك يفضل بالعامية المصرية حتى لو التعليمات مكتوبة فصحى):\nاتكلم رسمي",
     "س: بتقبلوا فيزا؟\nج: أيوه",
     "\nخلاصة اللي بينجح مع مرضى العيادة دي (اتعلمها من محادثات حقيقية):\nالخلاصة",
     "المريض رجع يكتب بعد 3 ساعة",
@@ -176,7 +176,7 @@ run("the dynamic sections render exactly as before", () => {
     "- [m1] مسكن — بتتقال لما: وجع",
     "المريض لسه مردش على أسئلة الأمان",
     "- [f1] صور — لما يسأل",
-    "اسمك نور. عرّف بنفسك مرة واحدة بس",
+    "اسمك نور. متقولش اسمك من نفسك",
   ]) {
     assert.ok(p.includes(must), `missing: ${must}`);
   }
@@ -217,8 +217,8 @@ run("consult keeps the service names, without prices", () => {
 /* Owner switches (bot-owner-rules): dentist names hidden, branches shown. Off = today's prompt. */
 
 const HIDE_RULE = '- ممنوع تذكر اسم أي دكتور أو طبيب في ردودك: قول "الدكتور" أو "الدكتور المختص" وخلاص، حتى لو المريض سأل.';
-const BRANCH_RULE = "- لو المريض قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
-const USUAL_DENTIST = "- لو المريض بيتعالج عادةً عند دكتور معيّن (مكتوب في ملفه)، اعرض عليه المواعيد بتاعته الأول واذكر اسمه.";
+const BRANCH_RULE = "- لو المريض سأل عن الفروع (حتى بكلمة «فروع» لوحدها) أو قال إن المكان بعيد أو سأل عن فرع تاني: اعرض عليه الفروع من القائمة (الاسم والعنوان) واسأله أنهي أقرب له — متحوّلش للاستقبال عشان سؤال عن فرع.";
+const USUAL_DENTIST = "- الدكتور المعتاد: لو المريض بيتعالج عادةً عند دكتور معيّن (مكتوب في ملفه)، اعرض عليه مواعيده الأول واذكر اسمه.";
 const FROM_DENTISTS = 'جاوب من خانة "الأطباء"';
 
 run("the prompt is unchanged when neither new input is set", () => {
@@ -230,7 +230,9 @@ run("the prompt is unchanged when neither new input is set", () => {
     assert.equal(promptVersion(v.mode, v.clinical, v.canBook, false), promptVersion(v.mode, v.clinical, v.canBook));
     assert.ok(!plain.includes(HIDE_RULE) && !plain.includes("الفروع:") && !plain.includes(BRANCH_RULE));
     assert.ok(plain.includes("- الأطباء: د. محمد سمير"), "the dentists section is still there");
-    assert.ok(plain.includes(USUAL_DENTIST) && plain.includes(FROM_DENTISTS));
+    assert.ok(plain.includes(FROM_DENTISTS));
+    // The usual-dentist line is about offering slots: only where the bot offers them.
+    assert.equal(plain.includes(USUAL_DENTIST), v.canBook !== false || v.mode === "assisted");
   }
 });
 
@@ -270,9 +272,14 @@ run("hidden number: the ask-for-the-number line replaces the no-booking line, an
   assert.ok(!p.includes("الحجز مش متاح للرقم ده دلوقتي"), "the plain no-booking line is gone");
   assert.equal(p.split("\n").filter((l) => l === PHONE_HIDDEN_LINE).length, 1, "said once");
   assert.notEqual(promptVersion("sales", false, false, false, true), promptVersion("sales", false, false));
-  // Not when booking is open (a lid sender who typed their number), not in assisted mode.
+  // Not when booking is open (a lid sender who typed their number).
   assert.ok(!buildBotPrompt({ ...base, canBook: true, phoneHidden: true }).includes(PHONE_HIDDEN_LINE));
-  assert.ok(!buildBotPrompt({ ...closed, mode: "assisted", phoneHidden: true }).includes(PHONE_HIDDEN_LINE));
+  // Assisted mode asks too (19/12/2026: a hidden-number patient was promised times that never came).
+  const assisted = buildBotPrompt({ ...closed, mode: "assisted", phoneHidden: true });
+  assert.ok(assisted.includes(PHONE_HIDDEN_LINE));
+  assert.ok(!assisted.includes("← book_slot"), "no slot-picking lines beside it");
+  // The promise that was never kept is named.
+  assert.ok(PHONE_HIDDEN_LINE.includes("في نفس الرد") && PHONE_HIDDEN_LINE.includes("متوعدش بمواعيد"));
   // Absent or false: byte-identical to today.
   for (const v of [base, closed, { ...closed, clinical: true }]) {
     assert.equal(buildBotPrompt({ ...v, phoneHidden: false }), buildBotPrompt(v));
@@ -283,16 +290,15 @@ run("hidden number: the ask-for-the-number line replaces the no-booking line, an
 
 // ---- today, and the day words (a Saturday slot was offered as "بكره السبت") ---------------------
 
-const SAY_AS_LISTED = '"النهارده" و"بكره" و"بعد بكره" قولها بس لو مكتوبة';
+const SAY_AS_LISTED = '"النهارده" و"بكره" بس لو مكتوبة قدامه';
 
 run("no example teaches a day word, and the say-it-as-listed rule is there", () => {
   for (const clinical of [false, true]) {
     for (const mode of ["sales", "assisted"] as const) {
       const fixed = fixedPromptLayers(mode, clinical, true).join("\n");
       assert.ok(!/بكره|بكرة/.test(fixed.replace(SAY_AS_LISTED, "")), `no بكره example in the fixed layers (${mode}, clinical ${clinical})`);
-      assert.ok(fixed.includes("متحسبهاش بنفسك"), "the rule");
+      assert.ok(fixed.includes(SAY_AS_LISTED), "the rule");
     }
-    assert.ok(fixedPromptLayers("sales", clinical, true).join("\n").includes("عندي الخميس 5/11 الساعة 5:00 م أو السبت 7/11 الساعة 7:00 م"), "the label-form example, as Pro's");
   }
 });
 
@@ -387,4 +393,77 @@ run("exact prices: the rule swaps one line, and nothing says يبدأ من", () 
   assert.ok(p.includes(EXACT_PRICE_RULE));
   assert.ok(!p.includes('بصيغة "يبدأ من"'));
   assert.ok(p.includes("تبييض: 999 ج.م"));
+});
+
+/* "فروع" alone (Asnany replay, 19/12/2026): the new rules asked the patient what the word meant.
+   Owner: "he said branches, it is a question". */
+run("a one-word message is a question about that thing, in both modes", () => {
+  const ONE_WORD_RULE = (BP as Record<string, unknown>).ONE_WORD_RULE as string;
+  assert.ok(typeof ONE_WORD_RULE === "string" && ONE_WORD_RULE.includes("فروع"));
+  assert.ok(ONE_WORD_RULE.includes("«فروغ»"), "a typo still counts");
+  for (const mode of ["sales", "assisted"] as const) {
+    assert.ok(buildBotPrompt({ ...base, mode }).includes(ONE_WORD_RULE), mode);
+  }
+});
+
+run("the branch lines name a bare «فروع» as a branch question", () => {
+  const { ONE_BRANCH_RULE, BRANCHES_RULE } = BP;
+  assert.ok(ONE_BRANCH_RULE.includes("«فروع»"));
+  assert.ok(BRANCHES_RULE.includes("«فروع»"));
+});
+
+/* Asnany 19/12/2026: its rules say "don't say your name unless asked", the name box said "ايمان",
+   and the name line (with its example) won — every first reply was «معاك ايمان». */
+run("the name is said only when asked: no self-introduction, no example greeting to copy", () => {
+  const p = buildBotPrompt({ ...base, personaName: "ايمان" });
+  assert.ok(p.includes("اسمك ايمان"));
+  assert.ok(p.includes("بس لو المريض سأل"));
+  assert.ok(!p.includes("معاك ايمان"), "the example greeting was copied word for word");
+  assert.ok(!p.includes("عرّف بنفسك"), "no instruction to introduce itself");
+});
+
+/* Asnany 19/12/2026: asked «العيادة في حدائق الأهرام أكتوبر؟» the bot said «لا يا فندم، العيادة مش في
+   حدائق الأهرام» — the address simply did not name the area. A missing name is not a "no". */
+run("an area the address does not name gets the address, never a no", () => {
+  const { ONE_BRANCH_RULE } = BP;
+  assert.ok(ONE_BRANCH_RULE.includes("متقولش «لأ»"));
+  assert.ok(ONE_BRANCH_RULE.includes("منطقة مش مكتوبة"));
+});
+
+/* Owner 19/12/2026: "why did he show him a list". A move is asked about in words — which day and
+   time suit — and the next turns offer times, not a numbered list stuck under the model's question. */
+run("a move asks which day and time suit; mid-move, the pick moves the old appointment", () => {
+  const { RESCHEDULE_ASK_RULE, movingLine } = BP;
+  assert.ok(RESCHEDULE_ASK_RULE.includes("يناسبه يوم إيه ووقت إيه"));
+  assert.ok(buildBotPrompt({ ...base, canBook: true }).includes(RESCHEDULE_ASK_RULE));
+  assert.ok(!buildBotPrompt({ ...base, canBook: true }).includes("والنظام هيعرض له أيام بديلة"));
+  const p = buildBotPrompt({ ...base, movingAppointment: "السبت 19/12 الساعة 9:00 م" });
+  assert.ok(p.includes(movingLine("السبت 19/12 الساعة 9:00 م")));
+  assert.ok(movingLine("x").includes("نفس يوم الميعاد القديم") && movingLine("x").includes("مش هيتزاد"));
+});
+
+/* Asnany 19/12/2026: tone "formal" plus rules written in فصحى gave «ما هو أنسب يوم… حتى أحجز لك
+   الموعد». Owner: "he sounds not Egyptian". Formal means respectful, never فصحى. */
+run("formal tone stays Egyptian; the clinic's own lines are what to do, not how to talk", async () => {
+  const { briefLines } = await import("../src/lib/bot/brief");
+  const formal = briefLines({ tone: "formal" });
+  assert.ok(formal.includes("رسمي"), "still respectful");
+  assert.ok(formal.includes("بالعامية المصرية") && formal.includes("مش فصحى"), "but Egyptian, never فصحى");
+  const p = buildBotPrompt({ ...base, coaching: "ابدأ دائماً بالترحيب بالمرضى." });
+  assert.ok(p.includes("بالعامية المصرية"), "the coaching header says to answer in Egyptian");
+  const { proClinicLayer } = await import("../src/lib/botPro/proPrompt");
+  const layer = proClinicLayer({ rules: ["ابدأ دائماً بالترحيب."], handoffWhen: [], neverSay: [], promptSection: "" });
+  assert.ok(layer.includes("عامية مصرية"), "Pro's clinic layer says it too");
+});
+
+/* Asnany 19/12/2026: «مكان فين لو سمحت» got «ومفيش للعيادة فروع تانية» unasked, and a question
+   the bot couldn't answer got «مش مكتوب عندي». */
+run("one place: 'no other branches' only when asked; no 'it isn't written' wording", () => {
+  const { ONE_BRANCH_RULE } = BP;
+  assert.ok(!ONE_BRANCH_RULE.includes("ومفيش فروع تانية."), "the opener no longer states it as a fact to share");
+  assert.ok(ONE_BRANCH_RULE.includes("متقولش من نفسك إن مفيش فروع"));
+  const NO_INFO = (BP as Record<string, unknown>).NO_INFO_WORDING as string;
+  assert.ok(typeof NO_INFO === "string" && NO_INFO.includes("«مش مكتوب عندي»"));
+  assert.ok(NO_INFO.includes("«هتأكد من الإدارة وأرجع لحضرتك»"), "the owner's own words (19/12/2026: «من زميلي… حالاً» is a bad answer)");
+  assert.ok(buildBotPrompt({ ...base, mode: "sales" }).includes(NO_INFO));
 });

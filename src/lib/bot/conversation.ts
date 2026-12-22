@@ -2,6 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { phoneMatchKey } from "@/lib/patientPhone";
 import { waUserIdKey } from "@/lib/waUserId";
+import { socialKey } from "@/lib/socialAddress";
 import type { BotState } from "./engine";
 import { readStoredAd, type AdReferral } from "./adReferral";
 import { mergeClicks, type AdClick } from "@/lib/metaConversions";
@@ -123,6 +124,14 @@ export interface BotConversation {
   medicineScreenedAtMs?: number;
   /** The day the pending times belong to. */
   pendingDate?: string;
+  /** The branches the patient was asked to choose from, by id, in the order they read them. */
+  pendingBranches?: string[];
+  /**
+   * The branch this sitting's booking is for (clinics with two or more branches). Unlike the
+   * options above it is not cleared by a turn that does not repeat it: written as it stands on
+   * this object, and forgotten only when the conversation expires.
+   */
+  pendingBranch?: string;
   /** The dentist list last offered; the final entry "" means "any chair". */
   pendingDoctors?: string[];
   /** The dentist the patient chose for this booking; "" or absent means any. */
@@ -252,6 +261,9 @@ export function conversationKey(address: string): string {
   // The official channel's hidden sender (Meta's user id): its own prefix, for the same reason.
   const userKey = waUserIdKey(raw);
   if (userKey) return userKey;
+  // Facebook Messenger and Instagram (lib/socialAddress): never a phone, so never reduced like one.
+  const social = socialKey(raw);
+  if (social) return social;
   return phoneMatchKey(raw) || raw.replace(/\D/g, "") || "unknown";
 }
 
@@ -379,6 +391,8 @@ export async function loadConversation(
     // Survives expiry: what somebody said about their own allergies does not lapse in an hour.
     medicineScreenedAtMs: Number(d.medicineScreenedAtMs) || undefined,
     pendingDate: !expired && typeof d.pendingDate === "string" ? d.pendingDate : undefined,
+    pendingBranches: !expired && Array.isArray(d.pendingBranches) ? d.pendingBranches.map(String) : undefined,
+    pendingBranch: !expired && typeof d.pendingBranch === "string" && d.pendingBranch ? d.pendingBranch : undefined,
     pendingDoctors: !expired && Array.isArray(d.pendingDoctors) ? d.pendingDoctors.map(String) : undefined,
     pendingDoctor: !expired && typeof d.pendingDoctor === "string" ? d.pendingDoctor : undefined,
     pendingTreatment: !expired && typeof d.pendingTreatment === "string" ? d.pendingTreatment : undefined,
@@ -447,7 +461,7 @@ export async function saveConversation(
     patientId?: string;
     patientName?: string;
     /** Booking options offered this turn. Absent = clear them — stale lists must not linger. */
-    pending?: { days?: string[]; times?: string[]; slots?: string[]; date?: string; doctors?: string[]; doctor?: string; treatment?: string; forRelative?: boolean; dayWord?: string; reschedule?: string; medicine?: string };
+    pending?: { branches?: string[]; days?: string[]; times?: string[]; slots?: string[]; date?: string; doctors?: string[]; doctor?: string; treatment?: string; forRelative?: boolean; dayWord?: string; reschedule?: string; medicine?: string };
     /** The patient has answered the medicine safety questions and nothing in them was a flag. */
     medicineScreened?: boolean;
     /**
@@ -476,6 +490,8 @@ export async function saveConversation(
       c.repliesInWindow === 0 ? (next.replied ? 1 : 0) : FieldValue.increment(next.replied ? 1 : 0),
     // Overwritten every turn, cleared when not re-offered: an old list surviving into a new
     // context is how a stray digit books the wrong day.
+    pendingBranches: next.pending?.branches ?? null,
+    pendingBranch: c.pendingBranch ?? null,
     pendingDays: next.pending?.days ?? null,
     pendingTimes: next.pending?.times ?? null,
     pendingSlots: next.pending?.slots ?? null,

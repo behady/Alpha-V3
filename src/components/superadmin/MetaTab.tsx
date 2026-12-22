@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Facebook, Link2, Loader2, Plug, PlugZap, RefreshCw, Unplug } from "lucide-react";
+import { Check, Facebook, KeyRound, Link2, Loader2, Plug, PlugZap, RefreshCw, Unplug, X } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { useSuperAdminText } from "@/components/superadmin/i18n";
 
@@ -255,6 +255,131 @@ function AdAccountsCard() {
   );
 }
 
+interface KeyStatus {
+  stored: boolean;
+  updatedAt: number | null;
+  valid?: boolean;
+  keyError?: string | null;
+  permissions?: { name: string; ok: boolean }[];
+}
+
+/**
+ * The platform's Meta key (system-user token): paste a new one here instead of running a
+ * script. The key never comes back to the browser; only which permissions it carries.
+ */
+function MetaKeyCard() {
+  const { isAr } = useSuperAdminText();
+  const tr = (en: string, ar: string) => (isAr ? ar : en);
+  const [status, setStatus] = useState<KeyStatus | null>(null);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const call = useCallback(async (init?: RequestInit) => {
+    const token = await auth.currentUser?.getIdToken();
+    const res = await fetch("/api/admin/meta-system-token", {
+      ...init,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
+    });
+    return res.json();
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const body = await call();
+      if (body.ok) setStatus(body);
+      else setError(body.error || "Failed to load");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load");
+    }
+  }, [call]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const body = await call({ method: "POST", body: JSON.stringify({ token: value.trim() }) });
+      if (body.permissions) setStatus({ stored: status?.stored ?? false, updatedAt: status?.updatedAt ?? null, ...body });
+      if (!body.ok) throw new Error(body.error || "Failed");
+      setValue("");
+      setNotice(tr("Saved. Now turn on Facebook messages in the clinic's Chats → Settings.", "اتحفظ. شغّل رسايل فيسبوك من المحادثات ← الإعدادات في العيادة."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="bg-surface p-5 rounded-2xl border border-slate-200/60 shadow-sm" dir={isAr ? "rtl" : "ltr"}>
+      <div className="flex items-center gap-2 mb-1">
+        <KeyRound size={16} className="text-indigo-500" />
+        <h4 className="font-bold text-ink">{tr("Meta key", "مفتاح ميتا")}</h4>
+      </div>
+      <p className="text-xs text-ink-muted mb-4">
+        {tr(
+          "Business settings → System users → Ahmed Tarek → Generate token. Paste it here; it is checked with Meta before it is saved.",
+          "إعدادات البيزنس ← System users ← Ahmed Tarek ← Generate token. الصقه هنا، وبيتراجع مع ميتا قبل ما يتحفظ."
+        )}
+      </p>
+
+      <div className="flex flex-col md:flex-row gap-3">
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={tr("Paste the new key…", "الصق المفتاح الجديد…")}
+          className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 bg-surface-muted text-sm font-mono"
+        />
+        <button
+          onClick={() => void save()}
+          disabled={busy || value.trim().length < 50}
+          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-black disabled:opacity-40"
+        >
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />} {tr("Check & save", "راجع واحفظ")}
+        </button>
+      </div>
+
+      {error && <p className="mt-3 text-sm font-bold text-red-600">{error}</p>}
+      {notice && <p className="mt-3 text-sm font-bold text-emerald-700">{notice}</p>}
+
+      {status && (
+        <div className="mt-4">
+          <p className="text-xs font-bold text-ink-muted mb-2">
+            {!status.stored
+              ? tr("No key saved yet.", "لسه مفيش مفتاح محفوظ.")
+              : status.valid === false
+                ? tr(`The saved key stopped working: ${status.keyError || ""}`, `المفتاح المحفوظ وقف: ${status.keyError || ""}`)
+                : tr("Saved key can:", "المفتاح المحفوظ يقدر:")}
+          </p>
+          {status.permissions && (
+            <div className="flex flex-wrap gap-2">
+              {status.permissions.map((p) => (
+                <span
+                  key={p.name}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold ${
+                    p.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"
+                  }`}
+                >
+                  {p.ok ? <Check size={12} /> : <X size={12} />} {p.name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MetaTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -453,6 +578,8 @@ export function MetaTab() {
           </div>
         )}
       </div>
+
+      <MetaKeyCard />
 
       <AdAccountsCard />
     </div>

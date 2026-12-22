@@ -20,6 +20,8 @@ export default function WhatsAppSettingsTab({ sectionId }: { sectionId: "whatsap
       <PageHeader title={isAr ? "واتساب" : "WhatsApp"} subtitle={isAr ? section.hintAr : section.hintEn} />
       <div className="max-w-5xl">
         <SettingsSectionView section={section} />
+        {/* The Facebook & Instagram switch (SocialMessagingCard) is hidden until Meta approves the app:
+            replies there are blocked, so the owner asked not to show it (2026-12-21). Put it back here after approval. */}
       </div>
     </div>
   );

@@ -55,8 +55,9 @@ export function isWholeMonths(range: DateRange): boolean {
  * The period immediately before, the same length.
  *
  * Whole calendar months step back by month — "this month" against "last month" compares 30 days
- * with 31 and everybody expects that. Anything else steps back by the exact number of days, so a
- * custom fortnight is compared with the fortnight before it.
+ * with 31 and everybody expects that. A month, quarter or year still running steps back the same
+ * way: 1–22 December is read against 1–22 November, not against 9–30 November. Anything else steps
+ * back by the exact number of days, so a custom fortnight is compared with the fortnight before it.
  */
 export function previousRange(range: DateRange): DateRange {
   if (isWholeMonths(range)) {
@@ -64,6 +65,14 @@ export function previousRange(range: DateRange): DateRange {
     const end = shiftMonth(monthKeyOf(range.start), -1);
     const start = shiftMonth(end, -(months - 1));
     return { start: monthStart(start), end: monthEnd(end) };
+  }
+  if (range.start === monthStart(monthKeyOf(range.start)) && range.end > range.start) {
+    const last = monthKeyOf(range.end);
+    const months = monthsBetween(monthKeyOf(range.start), last).length;
+    const endMonth = shiftMonth(last, -months);
+    // 1–31 March against February stops at the 28th.
+    const sameDay = `${endMonth}-${range.end.slice(8)}`;
+    return { start: monthStart(shiftMonth(monthKeyOf(range.start), -months)), end: sameDay > monthEnd(endMonth) ? monthEnd(endMonth) : sameDay };
   }
   const span = daysIn(range);
   const end = addDays(range.start, -1);
@@ -127,6 +136,11 @@ export function monthLongLabel(key: MonthKey, isAr: boolean): string {
   return `${(isAr ? MONTHS_AR : MONTHS_EN)[m - 1] || key} ${y}`;
 }
 
+/** A month's name under a bar or over a column: the full year when the months cross one ("ديسمبر 2026", never "ديسمبر 26", which reads as a day). */
+export function monthTitle(key: MonthKey, isAr: boolean, withYear = false): string {
+  return withYear ? monthLongLabel(key, isAr) : monthLabel(key, isAr);
+}
+
 /**
  * Day of the week with SATURDAY as 0, the Egyptian working week. Sunday is 1 and Friday, the
  * usual day off, is 6 — so a heatmap reads left to right the way the clinic's week runs.
@@ -136,6 +150,8 @@ export function clinicWeekday(ymd: string): number {
 }
 
 export const WEEKDAYS_EN = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
+/** For a phone, where seven columns share the width. */
+export const WEEKDAYS_AR_SHORT = ["سبت", "أحد", "اتنين", "تلات", "أربع", "خميس", "جمعة"];
 export const WEEKDAYS_AR = ["السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة"];
 
 /** Whole days between two dates; negative when `b` is before `a`. */

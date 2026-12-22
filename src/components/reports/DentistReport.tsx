@@ -12,6 +12,7 @@ import Protect from "@/components/Protect";
 import { Bars, INK, MARK } from "@/components/reports/chartKit";
 import PatientDrilldown from "@/components/reports/PatientDrilldown";
 import { doctorLabel, partitionRows, rollupPatients, type ReportPatient } from "@/lib/reportPatients";
+import { countText } from "@/lib/reports/wording";
 
 interface ProcStat { name: string; count: number; income: number; }
 
@@ -116,6 +117,8 @@ export default function DentistReport({ procedures, payments, allPatients, range
   }, [procedures, payments]);
 
   const activeDentist = stats.find((s) => s.name === selectedDentist) || stats[0];
+  // The list itself runs by how often; the money card needs its own order, biggest first.
+  const byIncome = [...(activeDentist?.procedures || [])].filter((p) => p.income !== 0).sort((a, b) => b.income - a.income);
   const dentistNames = stats.map((s) => s.name);
 
   const activePatients = useMemo(() => {
@@ -369,24 +372,24 @@ export default function DentistReport({ procedures, payments, allPatients, range
             key={s.name}
             type="button"
             onClick={() => setSelectedDentist(s.name)}
-            className={`text-start p-4 rounded-2xl border transition-all ${
+            className={`text-start p-4 rounded-2xl border ${
               activeDentist?.name === s.name
-                ? "bg-ink-strong border-ink-strong text-white shadow-xl"
-                : "bg-white border-slate-200 hover:border-slate-300 shadow-sm"
+                ? "bg-ink-slab border-ink-slab text-white"
+                : "bg-surface border-line hover:border-ink-faint"
             }`}
           >
             <div className="flex items-center gap-2 mb-3">
-              <p dir="auto" className={`text-xs font-black uppercase tracking-wide ${activeDentist?.name === s.name ? "text-slate-300" : "text-slate-500"}`}>
+              <p dir="auto" className={`text-[13px] font-black ${activeDentist?.name === s.name ? "text-white/70" : "text-ink-muted"}`}>
                 {docName(s.name)}
               </p>
             </div>
-            <p className={`text-xl font-black tabular-nums ${activeDentist?.name === s.name ? "text-white" : "text-emerald-600"}`}>
+            <p className={`text-xl font-black tabular-nums ${activeDentist?.name === s.name ? "text-white" : "text-ink"}`}>
               {s.totalIncome.toLocaleString()} <span className="text-xs font-bold">{cur}</span>
             </p>
-            <div className={`flex justify-between mt-2 text-xs font-semibold ${activeDentist?.name === s.name ? "text-slate-400" : "text-slate-500"}`}>
-              <span>{s.procedures.reduce((a, p) => a + p.count, 0)} {isAr ? "إجراء" : "procedures"}</span>
-              <span className={activeDentist?.name === s.name ? "text-amber-300" : "text-amber-600"}>
-                {isAr ? "العمولة:" : "Comm:"} {s.commission.toLocaleString()}
+            <div className={`flex justify-between mt-2 text-xs font-semibold ${activeDentist?.name === s.name ? "text-white/70" : "text-ink-muted"}`}>
+              <span>{countText(s.procedures.reduce((a, p) => a + p.count, 0), "treatment", isAr)}</span>
+              <span>
+                {isAr ? "نسبته:" : "Commission:"} {s.commission.toLocaleString()}
               </span>
             </div>
           </button>
@@ -399,26 +402,21 @@ export default function DentistReport({ procedures, payments, allPatients, range
           {/* Pie Chart */}
           <div className="xl:col-span-5 bg-surface rounded-2xl border border-line p-5 shadow-sm">
             <h3 dir="auto" className="text-sm font-black text-ink mb-1">{docName(activeDentist.name)}</h3>
-            {/* Export hint. The button is in the Procedure Detail card — beside this one on a wide
-                screen, below it on a phone — so the hint names the card instead of "above". */}
-            <div className="flex items-center gap-2 text-[11px] text-slate-400 font-medium pt-2">
-              <FileSpreadsheet size={14} className="shrink-0" />
-              <span>{isAr ? "زرار Excel في «الإجراءات بالتفصيل» بيصدّر ملخص أداء الأطباء كجدول بيانات." : "The Excel button on Procedure Detail exports a summary of dentist performance as a spreadsheet."}</span>
-            </div>
             {/*
               Was a donut of how MANY treatments each dentist did, which answers the less
               interesting half of the question: twelve consultations and one implant are not
               comparable quantities. The money is what the rest of this tab is about.
             */}
-            <p className="text-xs text-slate-400 font-medium mb-4">
-              {isAr ? "شغله حسب الدخل" : "Their work, by income"}
+            <p className="text-xs text-ink-muted font-semibold mb-4">
+              {isAr ? "العلاجات حسب الفلوس اللي جابتها" : "Treatments, by the money they brought"}
             </p>
             <div ref={chartRef}>
               <Bars
-                rows={activeDentist.procedures.slice(0, 8).map((p, i) => ({
+                rows={byIncome.slice(0, 8).map((p, i) => ({
                   label: svcName(p.name),
                   value: p.income,
-                  text: `${p.count} × · ${p.income.toLocaleString()} ${cur}`,
+                  text: `${p.income.toLocaleString()} ${cur}`,
+                  sub: countText(p.count, "time", isAr),
                   color: i === 0 ? MARK : INK,
                 }))}
               />
@@ -426,12 +424,12 @@ export default function DentistReport({ procedures, payments, allPatients, range
             {/* KPI row */}
             <div className="grid grid-cols-3 gap-2 mt-4 border-t border-slate-100 pt-4">
               {[
-                { l: isAr ? "الدخل" : "Income", v: `${activeDentist.totalIncome.toLocaleString()}`, c: "text-emerald-600" },
-                { l: isAr ? "العمولة" : "Comm.", v: `${activeDentist.commission.toLocaleString()}`, c: "text-amber-600" },
+                { l: isAr ? "الدخل" : "Income", v: `${activeDentist.totalIncome.toLocaleString()}`, c: "text-ink" },
+                { l: isAr ? "نسبته" : "Comm.", v: `${activeDentist.commission.toLocaleString()}`, c: "text-ink" },
                 { l: isAr ? "الصافي" : "Net", v: `${activeDentist.netToClinic.toLocaleString()}`, c: "text-ink" },
               ].map((k) => (
                 <div key={k.l} className="text-center">
-                  <p className="text-[9px] font-black text-slate-400 uppercase">{k.l}</p>
+                  <p className="text-[11px] font-bold text-ink-muted">{k.l}</p>
                   <p className={`text-sm font-black tabular-nums ${k.c}`}>{k.v}</p>
                 </div>
               ))}
@@ -445,7 +443,7 @@ export default function DentistReport({ procedures, payments, allPatients, range
                 Arabic). Unchanged on a wide screen. */}
             <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
               <h3 className="text-sm font-black text-ink">
-                {isAr ? "الإجراءات بالتفصيل" : "Procedure Detail"}
+                {isAr ? "عمل كل علاج كام مرة" : "How often each treatment"}
               </h3>
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <select
@@ -460,7 +458,7 @@ export default function DentistReport({ procedures, payments, allPatients, range
                     <button
                       onClick={handleDentistPdfExport}
                       disabled={exporting}
-                      className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
+                      className="px-4 py-2 border border-line bg-surface text-ink text-sm font-bold rounded-xl hover:bg-surface-muted transition-colors flex items-center gap-2 disabled:opacity-50"
                     >
                       <Download size={16} />
                       {exporting ? (isAr ? "جاري التصدير..." : "Exporting...") : (isAr ? "تصدير تفاصيل الطبيب" : "Export Details")}
@@ -500,7 +498,7 @@ export default function DentistReport({ procedures, payments, allPatients, range
               rows={activeDentist.procedures.slice(0, 10).map((p, i) => ({
                 label: svcName(p.name),
                 value: p.count,
-                text: isAr ? `${p.count} مرة` : `${p.count}×`,
+                text: countText(p.count, "time", isAr),
                 color: i === 0 ? MARK : INK,
               }))}
             />

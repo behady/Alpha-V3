@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { joinBubbles, MAX_BUBBLES, priceBeforeQuestions, splitBubbles } from "../src/lib/bot/bubbles";
 import { asksPrice } from "../src/lib/bot/quickAnswers";
+import { fixedPromptLayers } from "../src/lib/bot/botPrompt";
+import { proRulebook } from "../src/lib/botPro/proPrompt";
 
 function test(name: string, fn: () => void) {
   fn();
@@ -102,8 +104,7 @@ test("respond.ts reorders the model's answer only when a price was asked", () =>
 });
 
 test("both brains are told how to mark a break", () => {
-  for (const f of ["src/lib/bot/botPrompt.ts", "src/lib/botPro/proPrompt.ts"]) {
-    const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-    assert.ok(src.includes("حط سطر فيه --- لوحده بين كل رسالة والتانية"), `${f} has the rule`);
-  }
+  const rule = "افصل بسطر فيه --- لوحده";
+  assert.ok(fixedPromptLayers("sales", false, true).join("\n").includes(rule), "standard brain");
+  assert.ok(proRulebook({ clinical: false, canBook: true }).includes(rule), "Pro brain");
 });

@@ -23,7 +23,6 @@
 
 const crypto = require("node:crypto");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
-const { sendClinicPush } = require("./clinicPush");
 const { sendLeadWelcome } = require("./leadWelcome");
 
 const GRAPH_VERSION = "v23.0";
@@ -510,24 +509,8 @@ async function processLeadEvent(db, event, todayStr) {
     }
   }
 
-  // Speed to contact decides whether an ad lead converts, so announce it now. Never awaited
-  // in a way that could fail the delivery above.
-  if (leadResult === "created" || leadResult === "stub") {
-    const who = graphLead ? parsedName || "New lead" : "Facebook lead (details pending)";
-    // Staff see the campaign when no service was recognised — internally that name is useful.
-    const topic = parsedInterest || graphLead?.campaign_name || "";
-    const detail = topic ? `${who} — ${topic}` : who;
-    await sendClinicPush(
-      db,
-      clinicId,
-      {
-        title: "New lead | عميل محتمل جديد 📣",
-        body: `${detail}\nFacebook · ${pageName || pageId}`,
-      },
-      // The inbox is reception's and the owner's; tapping opens it directly.
-      { event: "newLead", channel: "alpha_leads", data: { screen: "leads" } }
-    ).catch(() => {});
-  }
+  // No alert to staff: switched off on 2026-12-22 (owner), after the Leads page was removed. The lead
+  // is still saved, and still greeted on WhatsApp when the clinic turned that on.
 
   return {
     status: graphLead ? "delivered" : "pending",
@@ -555,6 +538,39 @@ async function recordEvent(db, event, outcome) {
   const snap = await ref.get();
   if (snap.exists) delete patch.firstSeenAt; // keep the original sighting
   await ref.set(patch, { merge: true });
+}
+
+/** Where Messenger messages are answered (the web app's social webhook). */
+const SOCIAL_WEBHOOK_URL =
+  process.env.SOCIAL_WEBHOOK_URL ||
+  `${(process.env.APP_BASE_URL || "https://alphadental.app").replace(/\/$/, "")}/api/webhooks/meta-social`;
+
+/** Does this Page delivery carry chat messages (not lead forms)? */
+function hasMessaging(body) {
+  const entries = Array.isArray(body && body.entry) ? body.entry : [];
+  return entries.some((e) => Array.isArray(e && e.messaging) && e.messaging.length > 0);
+}
+
+/**
+ * Hand the delivery to the web app as Meta sent it. Never throws and never holds the lead
+ * webhook for long: a slow or failed hand-off is logged and the lead events still run.
+ */
+async function forwardMessaging(rawBody, signature) {
+  try {
+    const res = await fetch(SOCIAL_WEBHOOK_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(signature ? { "X-Hub-Signature-256": String(signature) } : {}),
+        "X-Forwarded-By": "metaLeadsWebhook",
+      },
+      body: rawBody || Buffer.from(""),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) console.warn(`metaLeadsWebhook: messaging hand-off answered ${res.status}`);
+  } catch (e) {
+    console.warn("metaLeadsWebhook: messaging hand-off failed:", e instanceof Error ? e.message : e);
+  }
 }
 
 /**
@@ -591,6 +607,14 @@ async function handleMetaWebhook(req, res, db, todayStr) {
 
   const body = req.body || {};
   const results = [];
+
+  // Facebook Messenger messages come through this same door: Meta gives an app ONE address per
+  // kind of webhook, and the Page kind is already pointed here for lead forms. The messages are
+  // answered by the web app, so they are passed on to it untouched — the same bytes and the same
+  // signature, which the web app checks again. Lead events below are not affected by any of it.
+  if (hasMessaging(body)) {
+    await forwardMessaging(req.rawBody, req.headers["x-hub-signature-256"]);
+  }
 
   for (const entry of Array.isArray(body.entry) ? body.entry : []) {
     for (const change of Array.isArray(entry.changes) ? entry.changes : []) {
@@ -682,4 +706,5 @@ module.exports = {
   matchesKeyword,
   normalizeMetaPhone,
   verifyMetaSignature,
+  hasMessaging,
 };

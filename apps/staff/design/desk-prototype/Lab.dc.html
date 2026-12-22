@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk app — Lab</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'IBM Plex Sans',system-ui,sans-serif}.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;transition:transform .15s ease,background .25s ease,color .25s ease,border-color .25s ease}button:active{transform:scale(.97)}button:disabled{cursor:default;opacity:.45}
+input,textarea{font:inherit}
+.hs{scrollbar-width:none}.hs::-webkit-scrollbar{display:none}.sh>*{flex-shrink:0}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}.rise{animation:rise .35s ease-out both}
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:none}}.sheetIn{animation:sheetIn .36s cubic-bezier(.2,.8,.2,1) both}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}.fadeIn{animation:fadeIn .25s ease-out both}
+@keyframes glowG{0%{box-shadow:0 0 0 0 rgba(22,163,74,.5)}100%{box-shadow:0 0 0 16px rgba(22,163,74,0)}}.glowG{animation:glowG .9s ease-out 2}
+@keyframes popIn{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.12);opacity:1}100%{transform:none}}.popIn{animation:popIn .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes flash{0%{opacity:.95}100%{opacity:0}}.flash{animation:flash .5s ease-out both}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(220,38,38,.4)}100%{box-shadow:0 0 0 8px rgba(220,38,38,0)}}.ringR{animation:ring 1.6s ease-out infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;height:{{H}}px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A">
+
+<div style="position:absolute;left:0;right:0;top:0;bottom:0;overflow-y:auto">
+<div style="position:sticky;top:0;z-index:5;background:rgba(245,246,248,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 16px 12px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">Lab cases</span><span style="font-size:13px;color:#64748B">{{subLine}}</span></div>
+<div class="hs sh" style="display:flex;gap:6px;overflow-x:auto;margin:0 -16px;padding:0 16px">
+<sc-for list="{{chips}}" as="ch" hint-placeholder-count="4"><button onClick="{{ch.pick}}" aria-pressed="{{ch.on}}" style="height:44px;padding:0 12px;border-radius:22px;border:{{ch.border}};background:{{ch.bg}};color:{{ch.ink}};font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px">{{ch.label}}<sc-if value="{{ch.hasCount}}" hint-placeholder-val="{{ true }}"><span style="min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:11px;background:{{ch.cBg}};color:{{ch.cInk}};font-size:12px;display:grid;place-items:center">{{ch.count}}</span></sc-if></button></sc-for>
+</div>
+</div>
+
+<div style="padding:4px 16px 104px;display:flex;flex-direction:column;gap:12px">
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><div class="rise" style="padding:40px 16px;text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center"><span style="width:52px;height:52px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:grid;place-items:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span><span style="font-size:16px;font-weight:600">{{emptyText}}</span></div></sc-if>
+
+<sc-for list="{{cards}}" as="k" hint-placeholder-count="4">
+<div class="{{k.cls}}" style="background:#FFFFFF;border-radius:20px;padding:14px 16px;box-shadow:0 8px 24px rgba(17,19,24,.06);display:flex;flex-direction:column;gap:12px;opacity:{{k.fade}}">
+<button onClick="{{k.open}}" aria-label="{{k.aria}}" style="margin:-14px -16px 0;padding:14px 16px 0;border:none;border-radius:20px;background:transparent;color:#0F172A;text-align:left;display:flex;flex-direction:column;gap:4px">
+<span style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{k.name}}</span><span style="flex:none;height:26px;padding:0 10px;border-radius:13px;background:{{k.pillBg}};color:{{k.pillInk}};font-size:12px;font-weight:600;display:flex;align-items:center">{{k.pill}}</span></span>
+<span style="font-size:15px;font-weight:600;color:#334155">{{k.work}}</span>
+<span style="font-size:13px;color:#475569">{{k.labDr}}</span>
+<span style="font-size:13px;color:#64748B">{{k.dates}}</span>
+</button>
+<div style="position:relative;padding-top:2px">
+<div style="position:absolute;left:12.5%;right:12.5%;top:9px;height:3px;border-radius:2px;background:#E7EAF0"></div>
+<div style="position:absolute;left:12.5%;top:9px;height:3px;border-radius:2px;background:{{k.fillC}};width:{{k.fillW}};transition:width .7s cubic-bezier(.2,.8,.2,1),background .3s"></div>
+<div style="position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))">
+<sc-for list="{{k.steps}}" as="st" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="{{st.cls}}" style="width:16px;height:16px;box-sizing:border-box;border-radius:50%;background:{{st.bg}};border:{{st.border}};box-shadow:{{st.halo}};transition:background .3s,border-color .3s"></span><span style="font-size:11px;font-weight:{{st.fw}};color:{{st.ink}};text-align:center;line-height:1.2">{{st.label}}</span></div></sc-for>
+</div>
+</div>
+<sc-if value="{{k.hasFit}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;background:#DBEAFE;color:#1E40AF;font-size:13px;font-weight:600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M9 3v4M15 3v4"></path></svg>{{k.fit}}</div></sc-if>
+<sc-if value="{{k.hasActs}}" hint-placeholder-val="{{ true }}"><div style="display:flex;gap:8px">
+<button onClick="{{k.pFn}}" disabled="{{k.busy}}" style="flex:1;height:44px;border-radius:12px;border:none;background:#111318;color:#FFFFFF;font-size:14px;font-weight:600">{{k.pText}}</button>
+<sc-if value="{{k.hasS}}" hint-placeholder-val="{{ false }}"><button onClick="{{k.sFn}}" style="height:44px;padding:0 14px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">{{k.sText}}</button></sc-if>
+<sc-if value="{{k.hasLab}}" hint-placeholder-val="{{ true }}"><button onClick="{{k.call}}" aria-label="{{k.callAria}}" style="width:44px;height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"></path></svg></button>
+<button onClick="{{k.wa}}" aria-label="{{k.waAria}}" style="width:44px;height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#16A34A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.4-4.2A8 8 0 1112 20a8 8 0 01-3.8-1L4 20z"></path></svg></button></sc-if>
+</div></sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+
+<button onClick="{{openSend}}" style="position:absolute;right:16px;bottom:16px;z-index:6;height:56px;padding:0 20px;border-radius:28px;border:none;background:#FACC15;color:#1A1206;font-size:16px;font-weight:600;box-shadow:0 8px 20px rgba(17,19,24,.18);display:flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Send a case</button>
+
+<sc-if value="{{hasSheet}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:flex-end">
+<button onClick="{{closeSheet}}" aria-label="Close" class="fadeIn" style="position:absolute;inset:0;border:none;background:rgba(15,23,42,.42)"></button>
+
+<sc-if value="{{isDetail}}" hint-placeholder-val="{{ false }}"><div class="sheetIn" role="dialog" aria-label="{{dName}}" style="position:relative;max-height:88%;overflow-y:auto;background:#FFFFFF;border-radius:26px 26px 0 0;padding:10px 16px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1;flex:none"></div>
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:18px;font-weight:700">{{dName}}</span><span style="font-size:14px;color:#475569">{{dWork}} · {{dNo}}</span></div><span style="flex:none;height:26px;padding:0 10px;border-radius:13px;background:{{dPillBg}};color:{{dPillInk}};font-size:12px;font-weight:600;display:flex;align-items:center">{{dPill}}</span></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<sc-for list="{{dRows}}" as="ir" hint-placeholder-count="6"><div style="padding:10px 12px;border-radius:14px;background:#F5F6F8;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:#64748B">{{ir.k}}</span><span style="font-size:14px;font-weight:600">{{ir.v}}</span></div></sc-for>
+</div>
+<div style="padding:12px 14px;border-radius:14px;background:#FEF3C7;color:#78350F;font-size:14px;line-height:1.45"><span style="font-weight:600">Note from the dentist · </span>{{dNotes}}</div>
+<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:14px;border:1px solid #E7EAF0"><span style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:16px;font-weight:700">{{dFee}}</span><span style="font-size:12px;color:#64748B;display:flex;align-items:center;gap:4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 018 0v3"></path></svg>Only reception sees this</span></span><span style="font-size:13px;color:#475569">{{dFeeSub}}</span></div>
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Photo of the paper slip</span>
+<div style="height:150px;border-radius:16px;background:linear-gradient(135deg,#3F4652,#22262E);display:grid;place-items:center;overflow:hidden">
+<div style="width:200px;height:122px;background:#FBFAF6;border-radius:4px;transform:rotate(-4deg);box-shadow:0 10px 24px rgba(0,0,0,.35);padding:10px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px">
+<span style="font-size:10px;font-weight:700;letter-spacing:.06em;color:#1E3A8A">{{dLabCaps}}</span>
+<span style="font-size:10px;color:#334155;font-style:italic">{{dSlipLine}}</span>
+<span style="height:2px;width:86%;background:#CBD5E1"></span><span style="height:2px;width:70%;background:#CBD5E1"></span><span style="height:2px;width:78%;background:#CBD5E1"></span>
+<span style="align-self:flex-end;font-size:10px;font-style:italic;color:#1E3A8A">{{dSlipSign}}</span>
+</div></div></div>
+<div style="display:flex;flex-direction:column;gap:0"><span style="font-size:13px;font-weight:600;color:#64748B;padding-bottom:8px">What happened</span>
+<sc-for list="{{dHist}}" as="hi" hint-placeholder-count="3"><div style="display:flex;gap:12px"><div style="display:flex;flex-direction:column;align-items:center;width:12px"><span style="width:10px;height:10px;border-radius:50%;background:{{hi.dot}};margin-top:5px;flex:none"></span><span style="flex:1;width:2px;background:{{hi.line}}"></span></div><div style="padding-bottom:12px;display:flex;flex-direction:column;gap:1px"><span style="font-size:14px;font-weight:600">{{hi.t}}</span><span style="font-size:12px;color:#64748B">{{hi.sub}}</span></div></div></sc-for>
+</div>
+<div style="display:flex;gap:8px">
+<button onClick="{{closeSheet}}" style="height:52px;padding:0 20px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:16px;font-weight:600;color:#0F172A">Close</button>
+<sc-if value="{{dHasAct}}" hint-placeholder-val="{{ true }}"><button onClick="{{dAct}}" style="flex:1;height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">{{dActText}}</button></sc-if>
+</div>
+</div></sc-if>
+
+<sc-if value="{{isAsk}}" hint-placeholder-val="{{ false }}"><div class="sheetIn" role="dialog" aria-label="Book the fitting?" style="position:relative;background:#FFFFFF;border-radius:26px 26px 0 0;padding:10px 16px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1"></div>
+<div style="display:flex;gap:12px;align-items:center"><span class="popIn" style="width:48px;height:48px;flex:none;border-radius:50%;background:#DCFCE7;color:#16A34A;display:grid;place-items:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:18px;font-weight:700">Book the fitting?</span><span style="font-size:14px;color:#475569">{{askLine}}</span></div></div>
+<div style="padding:12px 14px;border-radius:14px;background:#F5F6F8;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">{{askReason}}</span><span style="font-size:13px;color:#64748B">{{askSub}}</span></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><button onClick="{{closeSheet}}" style="height:52px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:16px;font-weight:600;color:#0F172A">Later</button><button onClick="{{askBook}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">Book it</button></div>
+</div></sc-if>
+
+<sc-if value="{{isWa}}" hint-placeholder-val="{{ false }}"><div class="sheetIn" role="dialog" aria-label="WhatsApp the lab" style="position:relative;background:#FFFFFF;border-radius:26px 26px 0 0;padding:10px 16px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1"></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:18px;font-weight:700">WhatsApp {{waLab}}</span><span style="font-size:13px;color:#64748B">{{waPhone}} · you can change the message</span></div>
+<textarea value="{{waText}}" onInput="{{waType}}" aria-label="Message" rows="5" style="box-sizing:border-box;width:100%;padding:12px 14px;border-radius:16px;border:1px solid #E2E8F0;background:#F0FDF4;font-size:16px;line-height:1.5;color:#0F172A;resize:none;outline:none"></textarea>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><button onClick="{{closeSheet}}" style="height:52px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:16px;font-weight:600;color:#0F172A">Cancel</button><button onClick="{{waSend}}" style="height:52px;border-radius:16px;border:none;background:#16A34A;color:#FFFFFF;font-size:16px;font-weight:600">Send</button></div>
+</div></sc-if>
+
+<sc-if value="{{isSend}}" hint-placeholder-val="{{ false }}"><div class="sheetIn" role="dialog" aria-label="Send a case to the lab" style="position:relative;max-height:92%;display:flex;flex-direction:column;background:#FFFFFF;border-radius:26px 26px 0 0">
+<div style="padding:10px 16px 8px;display:flex;flex-direction:column;gap:10px;flex:none"><div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1"></div><span class="m" style="font-size:18px;font-weight:700">Send a case to the lab</span></div>
+<div style="flex:1;overflow-y:auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:16px">
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Patient</span>
+<sc-if value="{{hasPat}}" hint-placeholder-val="{{ false }}"><div class="rise" style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px 10px 14px;border-radius:14px;background:#F5F6F8"><span style="display:flex;flex-direction:column"><span style="font-size:15px;font-weight:600">{{patName}}</span><span style="font-size:12px;color:#64748B">{{patSub}}</span></span><button onClick="{{patClear}}" style="height:40px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:13px;font-weight:600;color:#0F172A">Change</button></div></sc-if>
+<sc-if value="{{noPat}}" hint-placeholder-val="{{ true }}"><input onInput="{{patType}}" value="{{q}}" placeholder="Type a name or phone" aria-label="Find the patient" style="box-sizing:border-box;width:100%;height:48px;padding:0 14px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:16px;color:#0F172A;outline:none">
+<sc-for list="{{matches}}" as="pr" hint-placeholder-count="2"><button onClick="{{pr.pick}}" style="min-height:48px;padding:6px 14px;border-radius:14px;border:none;background:#F5F6F8;text-align:left;display:flex;justify-content:space-between;align-items:center;color:#0F172A"><span style="font-size:15px;font-weight:600">{{pr.name}}</span><span style="font-size:12px;color:#64748B">{{pr.phone}}</span></button></sc-for></sc-if>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Work</span>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{works}}" as="wk" hint-placeholder-count="6"><button onClick="{{wk.pick}}" aria-pressed="{{wk.on}}" style="height:44px;padding:0 14px;border-radius:22px;border:{{wk.border}};background:{{wk.bg}};color:{{wk.ink}};font-size:14px;font-weight:600">{{wk.label}}</button></sc-for></div></div>
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Teeth</span>
+<input onInput="{{teethType}}" value="{{teeth}}" placeholder="e.g. UR6" aria-label="Teeth" style="box-sizing:border-box;width:100%;height:48px;padding:0 14px;border-radius:14px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:16px;color:#0F172A;outline:none"></div>
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Lab</span>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><sc-for list="{{labs}}" as="lb" hint-placeholder-count="2"><button onClick="{{lb.pick}}" aria-pressed="{{lb.on}}" style="height:48px;border-radius:14px;border:{{lb.border}};background:{{lb.bg}};color:{{lb.ink}};font-size:14px;font-weight:600">{{lb.label}}</button></sc-for></div></div>
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Dentist</span>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{dentists}}" as="dn" hint-placeholder-count="3"><button onClick="{{dn.pick}}" aria-pressed="{{dn.on}}" style="height:44px;border-radius:22px;border:{{dn.border}};background:{{dn.bg}};color:{{dn.ink}};font-size:14px;font-weight:600">{{dn.label}}</button></sc-for></div></div>
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B;display:flex;justify-content:space-between"><span>Back from the lab by</span><span style="color:#0F172A">{{dueLabel}}</span></span>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><sc-for list="{{dues}}" as="du" hint-placeholder-count="4"><button onClick="{{du.pick}}" aria-pressed="{{du.on}}" style="height:44px;border-radius:22px;border:{{du.border}};background:{{du.bg}};color:{{du.ink}};font-size:14px;font-weight:600">{{du.label}}</button></sc-for></div>
+<sc-if value="{{picking}}" hint-placeholder-val="{{ false }}"><div class="hs sh rise" style="display:flex;gap:6px;overflow-x:auto"><sc-for list="{{days}}" as="dy" hint-placeholder-count="7"><button onClick="{{dy.pick}}" style="width:52px;height:58px;border-radius:14px;border:{{dy.border}};background:{{dy.bg}};color:{{dy.ink}};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-size:11px;font-weight:600;opacity:.75">{{dy.wd}}</span><span class="m" style="font-size:16px;font-weight:700">{{dy.n}}</span></button></sc-for></div></sc-if>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Shade</span>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{shades}}" as="sd" hint-placeholder-count="6"><button onClick="{{sd.pick}}" aria-pressed="{{sd.on}}" style="height:44px;min-width:52px;padding:0 12px;border-radius:22px;border:{{sd.border}};background:{{sd.bg}};color:{{sd.ink}};font-size:14px;font-weight:600">{{sd.label}}</button></sc-for></div></div>
+
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B">Photo of the paper slip</span>
+<sc-if value="{{hasSlip}}" hint-placeholder-val="{{ false }}"><div class="rise" style="display:flex;align-items:center;gap:12px;padding:8px;border-radius:14px;background:#F0FDF4"><span style="width:56px;height:44px;border-radius:8px;background:linear-gradient(135deg,#3F4652,#22262E);display:grid;place-items:center"><span style="width:34px;height:24px;background:#FBFAF6;border-radius:2px;transform:rotate(-5deg)"></span></span><span style="flex:1;font-size:14px;font-weight:600;color:#166534">Slip photo added</span><button onClick="{{openCam}}" style="height:40px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:13px;font-weight:600;color:#0F172A">Retake</button></div></sc-if>
+<sc-if value="{{noSlip}}" hint-placeholder-val="{{ true }}"><button onClick="{{openCam}}" style="height:52px;border-radius:14px;border:1.5px dashed #CBD5E1;background:#FFFFFF;color:#0F172A;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Take a photo of the slip</button></sc-if>
+</div>
+</div>
+<div style="flex:none;padding:10px 16px 20px;border-top:1px solid #E7EAF0;display:flex;flex-direction:column;gap:6px">
+<sc-if value="{{hasMissing}}" hint-placeholder-val="{{ true }}"><span style="font-size:12px;color:#64748B;text-align:center">{{missing}}</span></sc-if>
+<button onClick="{{sendCase}}" disabled="{{sendDis}}" style="height:52px;border-radius:16px;border:none;background:#111318;color:#FFFFFF;font-size:16px;font-weight:600">{{sendText}}</button>
+</div>
+</div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{camOpen}}" hint-placeholder-val="{{ false }}"><div class="fadeIn" style="position:absolute;inset:0;z-index:50;background:#0B0D12;color:#FFFFFF;display:flex;flex-direction:column">
+<div style="display:flex;justify-content:space-between;align-items:center;padding:20px 16px 0"><span style="font-size:15px;font-weight:600">Photo of the lab slip</span><button onClick="{{camClose}}" aria-label="Close camera" style="width:44px;height:44px;border-radius:50%;border:none;background:rgba(255,255,255,.12);color:#FFFFFF;display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<div style="flex:1;display:grid;place-items:center"><div style="position:relative;width:300px;height:210px;border-radius:12px;background:linear-gradient(135deg,#2B3039,#1A1D23);display:grid;place-items:center">
+<div style="width:210px;height:140px;background:#E9E6DC;border-radius:4px;transform:rotate(-3deg);opacity:.9;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px"><span style="height:6px;width:60%;background:#94A3B8"></span><span style="height:3px;width:90%;background:#B8BFC9"></span><span style="height:3px;width:76%;background:#B8BFC9"></span><span style="height:3px;width:84%;background:#B8BFC9"></span></div>
+<span style="position:absolute;left:-2px;top:-2px;width:28px;height:28px;border-left:3px solid #FFFFFF;border-top:3px solid #FFFFFF;border-radius:10px 0 0 0"></span><span style="position:absolute;right:-2px;top:-2px;width:28px;height:28px;border-right:3px solid #FFFFFF;border-top:3px solid #FFFFFF;border-radius:0 10px 0 0"></span><span style="position:absolute;left:-2px;bottom:-2px;width:28px;height:28px;border-left:3px solid #FFFFFF;border-bottom:3px solid #FFFFFF;border-radius:0 0 0 10px"></span><span style="position:absolute;right:-2px;bottom:-2px;width:28px;height:28px;border-right:3px solid #FFFFFF;border-bottom:3px solid #FFFFFF;border-radius:0 0 10px 0"></span>
+</div></div>
+<span style="text-align:center;font-size:14px;color:rgba(255,255,255,.75)">Fit the paper inside the frame</span>
+<div style="display:grid;place-items:center;padding:20px 0 36px"><button onClick="{{snap}}" aria-label="Take the photo" style="width:76px;height:76px;border-radius:50%;border:4px solid #FFFFFF;background:transparent;display:grid;place-items:center;padding:0"><span style="width:60px;height:60px;border-radius:50%;background:#FFFFFF"></span></button></div>
+<sc-if value="{{flashOn}}" hint-placeholder-val="{{ false }}"><div class="flash" style="position:absolute;inset:0;background:#FFFFFF;pointer-events:none"></div></sc-if>
+</div></sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="rise" role="status" style="position:absolute;left:16px;right:16px;bottom:16px;z-index:60;display:flex;justify-content:center;pointer-events:none"><span style="padding:12px 16px;border-radius:16px;background:#111318;color:#FFFFFF;font-size:14px;line-height:1.4;text-align:center;box-shadow:0 14px 36px rgba(15,23,42,.3)">{{toast}}</span></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"height":{"editor":null},"onBook":{"editor":null},"$preview":{"width":390,"height":768}}'>
+const TODAY = 9;
+const WD = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const DRN = { ali: 'Dr Ali', sara: 'Dr Sara', ehab: 'Dr Ehab' };
+const LABS = { 'Cairo Dental Lab': '0102 448 9310', 'Smile Lab': '0111 902 6634' };
+const STEPS = ['Sent to lab', 'At the lab', 'Back at clinic', 'Fitted'];
+const PEOPLE = [
+  { pid: 'p1', name: 'Ahmed Gamal', phone: '0100 234 5678' }, { pid: 'p2', name: 'Mona Adel', phone: '0111 555 0192' },
+  { pid: 'p3', name: 'Omar Nabil', phone: '0122 908 4410' }, { pid: 'p4', name: 'Karim Adel', phone: '0106 771 2290' },
+  { pid: 'p5', name: 'Youssef Ali', phone: '0128 300 4417' }, { pid: 'p6', name: 'Hana Mostafa', phone: '0155 120 7781' },
+  { pid: 'p7', name: 'Nour Hassan', phone: '0114 620 3381' }, { pid: null, name: 'Mariam Fouad', phone: '0109 412 7730' },
+  { pid: null, name: 'Laila Kamal', phone: '0127 661 0384' }, { pid: null, name: 'Samir Fouad', phone: '0100 873 2219' },
+  { pid: null, name: 'Tarek Mansour', phone: '0112 340 9981' }, { pid: null, name: 'Rania Saad', phone: '0120 557 1146' }
+];
+const WORKS = ['Zirconia crown', 'PFM crown', 'Bridge', 'Denture', 'Night guard', 'Aligners'];
+const SHADES = ['A1', 'A2', 'A3', 'B1', 'B2', 'Not needed'];
+function day(d) { if (d <= 0) return WD[((d - 6) % 7 + 7) % 7] + ' ' + (30 + d) + ' Nov'; if (d > 31) return WD[((d - 6) % 7 + 7) % 7] + ' ' + (d - 31) + ' Jan'; return WD[((d - 6) % 7 + 7) % 7] + ' ' + d + ' Dec'; }
+function rel(d) { return d === TODAY ? 'today' : d === TODAY + 1 ? 'tomorrow' : d === TODAY - 1 ? 'yesterday' : day(d); }
+function money(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function workLine(c) { const t = c.teeth; if (!t || t === '—') return c.work; return /arch|lower/.test(t) ? c.work + ' · ' + t : c.work + ' ' + t; }
+function fitReason(w) { const x = w.toLowerCase(); if (/denture/.test(x)) return 'Denture fit'; if (/guard/.test(x)) return 'Night guard fit'; if (/aligner/.test(x)) return 'Aligners hand-over'; if (/veneer/.test(x)) return 'Veneer fit and cement'; return 'Crown fit and cement'; }
+const H0 = (when, who) => ({ t: 'Sent to lab', when, who });
+const CASES = [
+  { id: 'c1', no: 'LB-1048', name: 'Karim Adel', pid: 'p4', work: 'Zirconia crown', teeth: 'UR6', lab: 'Cairo Dental Lab', dr: 'sara', sent: 1, due: 8, backOn: 8, step: 2, shade: 'A2', fee: 1200, notes: 'Match UR5. Patient asked for a slightly lighter shade.', fit: 'Fit today · 10:30 AM · Dr Sara',
+    hist: [H0('Mon 1 Dec · 4:10 PM', 'Hoda'), { t: 'At the lab', when: 'Tue 2 Dec · 11:00 AM', who: 'Lab courier picked it up' }, { t: 'Back at clinic', when: 'Mon 8 Dec · 1:20 PM', who: 'Hoda' }] },
+  { id: 'c2', no: 'LB-1046', name: 'Ahmed Gamal', pid: 'p1', work: 'PFM crowns', teeth: 'UR6 + UR7', lab: 'Smile Lab', dr: 'ali', sent: 2, due: 7, step: 1, shade: 'A3', fee: 1600, notes: 'Two single crowns, not joined. GASCO patient.',
+    hist: [H0('Tue 2 Dec · 6:40 PM', 'Hoda'), { t: 'At the lab', when: 'Wed 3 Dec · 10:15 AM', who: 'Lab courier picked it up' }] },
+  { id: 'c3', no: 'LB-1045', name: 'Mariam Fouad', pid: null, work: 'Upper denture try-in', teeth: 'Upper arch', lab: 'Cairo Dental Lab', dr: 'sara', sent: 1, due: 6, step: 1, shade: 'A2', fee: 2800, notes: 'Wax try-in first. Patient wears a partial now.',
+    hist: [H0('Mon 1 Dec · 12:30 PM', 'Hoda'), { t: 'At the lab', when: 'Mon 1 Dec · 5:00 PM', who: 'Lab courier picked it up' }] },
+  { id: 'c4', no: 'LB-1049', name: 'Mona Adel', pid: 'p2', work: 'Night guard', teeth: 'Upper arch', lab: 'Smile Lab', dr: 'ehab', sent: 4, due: 11, step: 1, shade: 'Not needed', fee: 450, notes: 'Hard guard, 2 mm.',
+    hist: [H0('Thu 4 Dec · 3:00 PM', 'Hoda'), { t: 'At the lab', when: 'Fri 5 Dec · 12:00 PM', who: 'Lab courier picked it up' }] },
+  { id: 'c5', no: 'LB-1050', name: 'Tarek Mansour', pid: null, work: 'Zirconia bridge', teeth: 'LR4 to LR6', lab: 'Cairo Dental Lab', dr: 'ali', sent: 5, due: 12, step: 1, shade: 'A3', fee: 2700, notes: 'Three-unit bridge. Send the bite record with it.',
+    hist: [H0('Fri 5 Dec · 7:20 PM', 'Mai'), { t: 'At the lab', when: 'Sat 6 Dec · 11:40 AM', who: 'Lab courier picked it up' }] },
+  { id: 'c6', no: 'LB-1047', name: 'Laila Kamal', pid: null, work: 'Clear aligners 1 to 6', teeth: 'Upper + lower', lab: 'Smile Lab', dr: 'ehab', sent: 3, due: 16, step: 1, shade: 'Not needed', fee: 9500, notes: 'First six steps. Attachments template too.',
+    hist: [H0('Wed 3 Dec · 2:00 PM', 'Hoda'), { t: 'At the lab', when: 'Wed 3 Dec · 6:30 PM', who: 'Scan sent online' }] },
+  { id: 'c7', no: 'LB-1051', name: 'Samir Fouad', pid: null, work: 'Zirconia crown', teeth: 'LL6', lab: 'Cairo Dental Lab', dr: 'ali', sent: 9, due: 16, step: 0, shade: 'A2', fee: 1200, notes: 'After root canal. Courier comes at 5 PM.',
+    hist: [H0('Today · 10:05 AM', 'Hoda')] },
+  { id: 'c8', no: 'LB-1041', name: 'Rania Saad', pid: null, work: 'E.max veneer', teeth: 'UL1', lab: 'Smile Lab', dr: 'sara', sent: -2, due: 4, backOn: 4, fitOn: 5, step: 3, shade: 'B1', fee: 1500, notes: 'Thin veneer, match UR1.',
+    hist: [H0('Fri 28 Nov · 1:00 PM', 'Hoda'), { t: 'At the lab', when: 'Sat 29 Nov · 12:00 PM', who: 'Lab courier picked it up' }, { t: 'Back at clinic', when: 'Thu 4 Dec · 4:30 PM', who: 'Hoda' }, { t: 'Fitted', when: 'Fri 5 Dec · 7:15 PM', who: 'Dr Sara' }] }
+];
+const blank = () => ({ pat: null, q: '', work: null, teeth: '', lab: null, dr: null, due: null, dueKind: null, picking: false, shade: null, slip: false });
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { cases: CASES.map(c => Object.assign({}, c, { hist: c.hist.slice() })), chip: 'all', sheet: null, sid: null, wa: '', form: blank(), cam: false, flashOn: false, busy: null, glow: null, toast: '', tn: 0, n: 1052 };
+  }
+  componentWillUnmount() { (this.tm || []).forEach(clearTimeout); }
+  later(fn, ms) { (this.tm = this.tm || []).push(setTimeout(fn, ms)); }
+  say(t) { const n = this.state.tn + 1; this.setState({ toast: t, tn: n }); this.later(() => { if (this.state.tn === n) this.setState({ toast: '' }); }, 4000); }
+  upd(id, fn) { this.setState({ cases: this.state.cases.map(c => c.id === id ? fn(Object.assign({}, c, { hist: c.hist.slice() })) : c) }); }
+  get(id) { return this.state.cases.find(c => c.id === id); }
+  late(c) { return c.step < 2 && c.due < TODAY ? TODAY - c.due : 0; }
+  book(c) {
+    const bk = { mode: 'new', pid: c.pid || undefined, name: c.name, tab: 'app', dr: c.dr, reason: fitReason(c.work) };
+    if (!bk.pid) delete bk.pid;
+    this.upd(c.id, x => Object.assign(x, { asked: true }));
+    this.setState({ sheet: null, sid: null });
+    if (this.props.onBook) this.props.onBook(bk); else this.say('Opens the booking pop-up');
+  }
+  markBack(c) {
+    if (this.state.busy) return;
+    this.setState({ busy: c.id, sheet: null, glow: c.id });
+    this.later(() => this.upd(c.id, x => { x.step = 2; x.backOn = TODAY; x.hist.push({ t: 'Back at clinic', when: 'Today · 11:02 AM', who: 'Hoda' }); return x; }), 450);
+    this.later(() => this.setState({ busy: null, glow: null, sheet: 'ask', sid: c.id }), 1500);
+  }
+  markFitted(c) {
+    this.upd(c.id, x => { x.step = 3; x.fitOn = TODAY; x.fit = null; x.hist.push({ t: 'Fitted', when: 'Today · 11:05 AM', who: 'Hoda for ' + DRN[x.dr] }); return x; });
+    this.setState({ sheet: null, sid: null, glow: c.id });
+    this.later(() => this.setState({ glow: null }), 1800);
+    this.say('Fitted · ' + c.name + ' · case closed');
+  }
+  acts(c) {
+    if (c.step === 3) return { hasActs: false, pText: '', pFn: null, hasS: false, sText: '', sFn: null, hasLab: false };
+    if (c.step === 2) {
+      if (c.fit) return { hasActs: true, pText: 'Mark fitted', pFn: () => this.markFitted(c), hasS: false, sText: '', sFn: null, hasLab: false };
+      return { hasActs: true, pText: c.asked ? 'Book the fitting again' : 'Book the fitting', pFn: () => this.book(c), hasS: true, sText: 'Fitted', sFn: () => this.markFitted(c), hasLab: false };
+    }
+    return { hasActs: true, pText: 'Mark back at clinic', pFn: () => this.markBack(c), hasS: false, sText: '', sFn: null, hasLab: true };
+  }
+  pill(c) {
+    const l = this.late(c);
+    if (c.step === 3) return ['Fitted', '#F1F5F9', '#475569'];
+    if (c.step === 2) return [c.fit ? 'Back · fit today' : 'Back at clinic', '#DCFCE7', '#166534'];
+    if (l) return ['Late ' + l + (l === 1 ? ' day' : ' days'), '#FEE2E2', '#B91C1C'];
+    if (c.due - TODAY <= 2) return ['Due ' + (c.due === TODAY ? 'today' : c.due === TODAY + 1 ? 'tomorrow' : WD[((c.due - 6) % 7 + 7) % 7]), '#FEF3C7', '#92400E'];
+    if (c.step === 0) return ['Waiting for courier', '#DBEAFE', '#1E40AF'];
+    return ['At the lab', '#DBEAFE', '#1E40AF'];
+  }
+  renderVals() {
+    const s = this.state, H = this.props.height || 768, f = s.form;
+    const all = s.cases;
+    const isLate = c => this.late(c) > 0, isWeek = c => c.step < 2 && c.due >= TODAY && c.due <= TODAY + 6, isBack = c => c.step === 2;
+    const groups = { all: c => true, late: isLate, week: isWeek, back: isBack };
+    const rank = c => c.step === 2 ? 0 : isLate(c) ? 1 : c.step === 3 ? 4 : 2;
+    const shown = all.filter(groups[s.chip]).slice().sort((a, b) => rank(a) - rank(b) || a.due - b.due);
+    const chipDefs = [['all', 'All', all.filter(c => c.step < 3).length], ['late', 'Late', all.filter(isLate).length], ['week', 'This week', all.filter(isWeek).length], ['back', 'Back', all.filter(isBack).length]];
+    const chips = chipDefs.map(([id, label, count]) => { const on = s.chip === id, red = id === 'late' && count > 0; return { label, count, hasCount: id !== 'all', on, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '1px solid #111318' : '1px solid #E2E8F0', cBg: red ? '#DC2626' : on ? 'rgba(255,255,255,.18)' : '#EEF2F6', cInk: red ? '#FFFFFF' : on ? '#FFFFFF' : '#475569', pick: () => this.setState({ chip: id }) }; });
+    const cards = shown.map(c => {
+      const [pill, pillBg, pillInk] = this.pill(c), a = this.acts(c), green = c.step >= 2, fillC = green ? '#16A34A' : '#2563EB';
+      const steps = STEPS.map((label, i) => { const done = i < c.step, cur = i === c.step; return { label, cls: cur && s.glow === c.id ? 'popIn' : '', bg: done || cur ? fillC : '#FFFFFF', border: done || cur ? '2px solid ' + fillC : '2px solid #CBD5E1', halo: cur && c.step < 3 ? '0 0 0 4px ' + (green ? '#DCFCE7' : '#DBEAFE') : 'none', fw: cur ? 600 : 400, ink: cur ? '#0F172A' : done ? '#475569' : '#94A3B8' }; });
+      return Object.assign({
+        id: c.id, name: c.name, work: workLine(c), labDr: c.lab + ' · ' + DRN[c.dr],
+        dates: 'Sent ' + rel(c.sent) + ' · ' + (c.step === 3 ? 'fitted ' + rel(c.fitOn) : c.step === 2 ? 'back ' + rel(c.backOn) : 'due ' + rel(c.due)),
+        pill, pillBg, pillInk, fillC, fillW: (c.step / 3 * 75) + '%', steps, fade: c.step === 3 ? 0.72 : 1,
+        cls: s.glow === c.id ? 'glowG' : 'rise', busy: s.busy === c.id, hasFit: !!c.fit && c.step === 2, fit: c.fit || '',
+        aria: 'Open case ' + c.no + ' for ' + c.name,
+        open: () => this.setState({ sheet: 'detail', sid: c.id }),
+        call: () => this.say('Calling ' + c.lab + ' · ' + LABS[c.lab]), callAria: 'Call ' + c.lab,
+        wa: () => this.setState({ sheet: 'wa', sid: c.id, wa: 'Hello ' + c.lab + ', is case ' + c.no + ' ready? ' + c.name + ' · ' + workLine(c) + '. It ' + (c.due < TODAY ? 'was' : 'is') + ' due ' + day(c.due) + '. Thank you · Hoda, Alpha Dental Clinic' }), waAria: 'WhatsApp ' + c.lab
+      }, a);
+    });
+    const lateN = all.filter(isLate).length, backN = all.filter(isBack).length, openN = all.filter(c => c.step < 3).length;
+    const emptyText = { all: 'No lab cases yet', late: 'Nothing is late', week: 'Nothing due this week', back: 'Nothing back yet' }[s.chip];
+    // detail
+    const d = s.sid ? this.get(s.sid) : null;
+    let dv = { dName: '', dWork: '', dNo: '', dPill: '', dPillBg: '', dPillInk: '', dRows: [], dNotes: '', dFee: '', dFeeSub: '', dLabCaps: '', dSlipLine: '', dSlipSign: '', dHist: [], dHasAct: false, dAct: null, dActText: '' };
+    if (d) {
+      const [p, pb, pi] = this.pill(d), a = this.acts(d);
+      dv = { dName: d.name, dWork: d.work, dNo: d.no, dPill: p, dPillBg: pb, dPillInk: pi,
+        dRows: [{ k: 'Teeth', v: d.teeth }, { k: 'Shade', v: d.shade }, { k: 'Lab', v: d.lab }, { k: 'Dentist', v: DRN[d.dr] }, { k: 'Sent', v: day(d.sent) }, { k: 'Due back', v: day(d.due) }],
+        dNotes: d.notes, dFee: 'Lab fee ' + money(d.fee) + ' EGP', dFeeSub: 'Paid with the lab bill', dLabCaps: d.lab.toUpperCase(), dSlipLine: d.name + ' · ' + workLine(d) + ' · ' + d.shade, dSlipSign: DRN[d.dr],
+        dHist: d.hist.map((h, i) => ({ t: h.t, sub: h.when + ' · ' + h.who, dot: i === d.hist.length - 1 ? '#111318' : '#94A3B8', line: i === d.hist.length - 1 ? 'transparent' : '#E7EAF0' })),
+        dHasAct: a.hasActs, dAct: a.pFn, dActText: a.pText };
+    }
+    // send form
+    const q = f.q.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+    const matches = q ? PEOPLE.filter(p => p.name.toLowerCase().includes(q) || (qd.length >= 3 && p.phone.replace(/\D/g, '').includes(qd))).slice(0, 4).map(p => ({ name: p.name, phone: p.phone, pick: () => this.setState({ form: Object.assign({}, this.state.form, { pat: p, q: '' }) }) })) : [];
+    const setF = o => this.setState({ form: Object.assign({}, this.state.form, o) });
+    const chip = (on) => ({ on, bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '1px solid #111318' : '1px solid #E2E8F0' });
+    const dues = [['+5 days', 5], ['+7', 7], ['+10', 10], ['Pick', 0]].map(([label, n]) => Object.assign(chip(n ? f.dueKind === n : f.dueKind === 'pick'), { label, pick: () => n ? setF({ due: TODAY + n, dueKind: n, picking: false }) : setF({ picking: true, dueKind: 'pick', due: null }) }));
+    const days = []; for (let i = 1; i <= 14; i++) { const n = TODAY + i, on = f.due === n && f.dueKind === 'pick'; days.push({ wd: WD[((n - 6) % 7 + 7) % 7], n: n > 31 ? n - 31 : n, bg: on ? '#111318' : '#F5F6F8', ink: on ? '#FFFFFF' : WD[((n - 6) % 7 + 7) % 7] === 'Fri' ? '#94A3B8' : '#0F172A', border: on ? '1px solid #111318' : '1px solid transparent', pick: () => setF({ due: n, dueKind: 'pick', picking: false }) }); }
+    const need = []; if (!f.pat) need.push('patient'); if (!f.work) need.push('work'); if (!f.lab) need.push('lab'); if (!f.dr) need.push('dentist'); if (!f.due) need.push('date');
+    return {
+      H, subLine: openN + ' open cases · ' + lateN + ' late · ' + backN + ' back at clinic', chips, cards, empty: cards.length === 0, emptyText,
+      openSend: () => this.setState({ sheet: 'send', sid: null, form: blank() }),
+      hasSheet: !!s.sheet, closeSheet: () => this.setState({ sheet: null, sid: null }),
+      isDetail: s.sheet === 'detail' && !!d, isAsk: s.sheet === 'ask' && !!d, isWa: s.sheet === 'wa' && !!d, isSend: s.sheet === 'send',
+      ...dv,
+      askLine: d ? d.name.split(' ')[0] + '’s ' + d.work.toLowerCase() + ' is back at the clinic.' : '', askReason: d ? fitReason(d.work) + (d.teeth && !/arch|lower/.test(d.teeth) ? ' · ' + d.teeth : '') : '', askSub: d ? 'With ' + DRN[d.dr] + ' · opens the booking pop-up' : '',
+      askBook: () => d && this.book(d),
+      waLab: d ? d.lab : '', waPhone: d ? LABS[d.lab] : '', waText: s.wa, waType: e => this.setState({ wa: e.target.value }),
+      waSend: () => { const lab = d ? d.lab : ''; if (d) this.upd(d.id, x => { x.hist.push({ t: 'Asked the lab on WhatsApp', when: 'Today · 11:00 AM', who: 'Hoda' }); return x; }); this.setState({ sheet: null, sid: null }); this.say('WhatsApp sent to ' + lab); },
+      hasPat: !!f.pat, noPat: !f.pat, patName: f.pat ? f.pat.name : '', patSub: f.pat ? f.pat.phone : '', patClear: () => setF({ pat: null }),
+      q: f.q, patType: e => setF({ q: e.target.value }), matches,
+      works: WORKS.map(w => Object.assign(chip(f.work === w), { label: w, pick: () => setF({ work: w }) })),
+      teeth: f.teeth, teethType: e => setF({ teeth: e.target.value }),
+      labs: Object.keys(LABS).map(l => Object.assign(chip(f.lab === l), { label: l, pick: () => setF({ lab: l }) })),
+      dentists: Object.keys(DRN).map(k => Object.assign(chip(f.dr === k), { label: DRN[k], pick: () => setF({ dr: k }) })),
+      dues, picking: f.picking, days, dueLabel: f.due ? day(f.due) : '',
+      shades: SHADES.map(x => Object.assign(chip(f.shade === x), { label: x, pick: () => setF({ shade: x }) })),
+      hasSlip: f.slip, noSlip: !f.slip, openCam: () => this.setState({ cam: true }),
+      hasMissing: need.length > 0, missing: need.length ? 'Still needed: ' + need.join(', ') : '', sendDis: need.length > 0,
+      sendText: f.lab ? 'Send to ' + f.lab : 'Send to the lab',
+      sendCase: () => {
+        if (need.length) return;
+        const id = 'n' + s.n, c = { id, no: 'LB-' + s.n, name: f.pat.name, pid: f.pat.pid, work: f.work, teeth: f.teeth.trim() || '—', lab: f.lab, dr: f.dr, sent: TODAY, due: f.due, step: 0, shade: f.shade || 'Not needed', fee: { 'Zirconia crown': 1200, 'PFM crown': 800, Bridge: 2700, Denture: 2800, 'Night guard': 450, Aligners: 9500 }[f.work], notes: f.slip ? 'See the slip photo.' : 'No notes.',
+          hist: [H0('Today · 11:10 AM', 'Hoda')] };
+        this.setState({ cases: [c].concat(s.cases), n: s.n + 1, sheet: null, chip: 'all', form: blank(), glow: id });
+        this.later(() => this.setState({ glow: null }), 1800);
+        this.say('Case sent to ' + f.lab + ' · due back ' + day(f.due));
+      },
+      camOpen: s.cam, flashOn: s.flashOn, camClose: () => this.setState({ cam: false }),
+      snap: () => { this.setState({ flashOn: true }); this.later(() => { this.setState({ cam: false, flashOn: false, form: Object.assign({}, this.state.form, { slip: true }) }); this.say('Slip photo added'); }, 500); },
+      hasToast: !!s.toast, toast: s.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -64,6 +64,28 @@ export function parseMetaReferral(raw: unknown): AdReferral | null {
 }
 
 /**
+ * The Messenger / Instagram shape: `referral` on a message, a postback, or a bare referral event,
+ * `{ source: "ADS", ad_id, ads_context_data: { ad_title, photo_url, video_url } }`. Only ads count;
+ * m.me links (SHORTLINK) and other sources are not an ad click.
+ */
+export function parseMessengerReferral(raw: unknown): AdReferral | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const adId = str(r.ad_id, 64);
+  if (String(r.source || "").toUpperCase() !== "ADS" || !adId) return null;
+  const ctx = r.ads_context_data && typeof r.ads_context_data === "object" ? (r.ads_context_data as Record<string, unknown>) : {};
+  const photo = str(ctx.photo_url, 500);
+  const video = str(ctx.video_url, 500);
+  return tidy({
+    sourceId: adId,
+    sourceType: "ad",
+    headline: str(ctx.ad_title, 160),
+    thumbnailUrl: photo,
+    mediaType: video ? "video" : photo ? "image" : undefined,
+  });
+}
+
+/**
  * The WhatsApp Web shape the gateway sees: `contextInfo.externalAdReply` on the first message.
  *
  * Baileys serialises `mediaType` as an enum name or a number; both are mapped to the same two

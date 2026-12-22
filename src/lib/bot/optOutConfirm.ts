@@ -11,7 +11,7 @@ import { recordThreadMessage } from "./thread";
  *
  * Never throws: it runs inside webhooks that must answer 200 whatever happens.
  */
-export async function confirmOptOut(clinicId: string, to: string, theirText: string, channel: "meta" | "wapilot"): Promise<void> {
+export async function confirmOptOut(clinicId: string, to: string, theirText: string, channel: "meta" | "wapilot" | "facebook" | "instagram"): Promise<void> {
   const latin = /[A-Za-z]/.test(theirText) && !/[؀-ۿ]/.test(theirText);
   const text = latin ? "Done — you won't receive messages from us again." : "تمام، وقفنا الرسايل ومش هنبعتلك تاني 🙏";
   try {

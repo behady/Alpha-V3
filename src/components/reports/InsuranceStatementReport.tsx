@@ -31,6 +31,8 @@ import { buildInsuranceStatement, caseLabel, type StatementRowLite } from "@/lib
 import { companyStatement, type SheetCharge } from "@/lib/insurance/companySheet";
 import { useCompanyCharges, useCompanySheet } from "@/components/insurance/useCompanySheet";
 import { tr } from "@/components/insurance/text";
+import { monthLongLabel } from "@/lib/reports/periods";
+import { countText } from "@/lib/reports/wording";
 import { useStatementHeader } from "@/lib/insuranceStatementHeader";
 
 const TEXT = {
@@ -191,9 +193,9 @@ export default function InsuranceStatementReport({ procedures, allPatients, rang
         <div>
           <span className="mb-1 block text-[10.5px] font-black uppercase tracking-wider text-ink-muted">{t("header")}</span>
           <div className="grid gap-2">
-            <textarea value={header.line1} onChange={(e) => editHeader("line1", e.target.value)} placeholder={t("line1")} rows={2} className={inputClass} />
-            <input value={header.line2} onChange={(e) => editHeader("line2", e.target.value)} placeholder={t("line2")} className={inputClass} />
-            <input value={header.line3} onChange={(e) => editHeader("line3", e.target.value)} placeholder={t("line3")} className={inputClass} />
+            <textarea value={header.line1} dir="auto" onChange={(e) => editHeader("line1", e.target.value)} placeholder={t("line1")} rows={2} className={inputClass} />
+            <input value={header.line2} dir="auto" onChange={(e) => editHeader("line2", e.target.value)} placeholder={t("line2")} className={inputClass} />
+            <input value={header.line3} dir="ltr" onChange={(e) => editHeader("line3", e.target.value)} placeholder={t("line3")} className={`${inputClass} ${isAr ? "text-right" : ""}`} />
           </div>
           <Note>{t("headerHint")}</Note>
         </div>
@@ -226,7 +228,7 @@ export default function InsuranceStatementReport({ procedures, allPatients, rang
             </button>
           }
         >
-          {t("preview")} · {statement.payerName} · {month} · {statement.cases.length} {t("cases")}
+          {t("preview")} · {statement.payerName} · {monthLongLabel(month, isAr)} · {countText(statement.cases.length, "treatment", isAr)}
         </SectionTitle>
         {error && <Note>{error}</Note>}
 

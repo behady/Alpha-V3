@@ -42,13 +42,15 @@ import {
  */
 
 type ClinicProfile = {
+  /** Sent by the server; absent from an older server, when the link already is the id. */
+  clinicId?: string;
   clinicName: string;
   logoUrl: string;
   enableDoctorSelection: boolean;
   defaultDurationMinutes: number;
   reasons: string[];
   doctors: string[];
-  branches: { id: string; name: string; address: string }[];
+  branches: { id: string; name: string; address: string; offDays?: string[] }[];
   offDays: string[];
   scheduleConfigured: boolean;
 };
@@ -336,7 +338,8 @@ function ClinicMark({ name, logoUrl }: { name: string; logoUrl: string }) {
 
 export default function OnlineBookingPage() {
   const params = useParams();
-  const clinicId = (Array.isArray(params.clinicId) ? params.clinicId[0] : params.clinicId) as string;
+  // The link's last part: the clinic id, or the readable name a clinic chose (lib/bookingLink).
+  const linkId = (Array.isArray(params.clinicId) ? params.clinicId[0] : params.clinicId) as string;
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -345,6 +348,8 @@ export default function OnlineBookingPage() {
   const [formError, setFormError] = useState("");
 
   const [clinic, setClinic] = useState<ClinicProfile | null>(null);
+  /** The real clinic id, as the server resolved the link; slots and the booking use this. */
+  const clinicId = clinic?.clinicId || linkId;
 
   // ?src=meta / ?src=google … — which channel this visitor came through. Read once from the URL
   // (not useSearchParams, which would force a Suspense boundary) and passed along with the
@@ -369,12 +374,12 @@ export default function OnlineBookingPage() {
   const [loadingSlots, setLoadingSlots] = useState(false);
 
   useEffect(() => {
-    if (!clinicId) return;
+    if (!linkId) return;
     let cancelled = false;
 
     (async () => {
       try {
-        const res = await fetch(`/api/public/clinic?clinicId=${encodeURIComponent(clinicId)}`);
+        const res = await fetch(`/api/public/clinic?clinicId=${encodeURIComponent(linkId)}`);
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok || !data.ok) {
@@ -399,7 +404,7 @@ export default function OnlineBookingPage() {
     return () => {
       cancelled = true;
     };
-  }, [clinicId]);
+  }, [linkId]);
 
   const loadSlots = useCallback(
     async (dateStr: string, doctorName: string, branchId: string) => {
@@ -584,7 +589,7 @@ export default function OnlineBookingPage() {
                           </span>
                           {b.address && (
                             <span
-                              className={`block text-xs mt-1 font-medium ${selectedBranchId === b.id ? "text-white/80" : "text-ink-faint"}`}
+                              className={`block text-xs mt-1 font-medium ${selectedBranchId === b.id ? "text-ink-on-accent" : "text-ink-faint"}`}
                             >
                               {b.address}
                             </span>
@@ -622,7 +627,7 @@ export default function OnlineBookingPage() {
                     <MonthCalendar
                       value={selectedDate}
                       onChange={setSelectedDate}
-                      offDays={clinic.offDays || []}
+                      offDays={selectedBranch?.offDays ?? clinic.offDays ?? []}
                       minKey={todayKey}
                       maxKey={maxKey}
                       disabled={!branchChosen}

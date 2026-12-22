@@ -26,15 +26,14 @@ rules_version = '2';
 // deploying that version would have swapped "everything is allowed" for "nothing is allowed". The
 // upload would still fail, just for the opposite reason.
 //
-// What the clinic rule below can therefore check is that you are signed in. It cannot check WHICH
-// clinic you belong to. Stated plainly, that costs: a signed-in user who knows another clinic's id
-// could read a file at a path they already know, or write a file into that clinic's folder. Two
-// things bound it — clinic ids are Firestore auto-ids (`SmtW6r6jKaFhfRWYcxsG`), so they are not
-// guessable, and `list` is granted nowhere below, so the bucket cannot be enumerated to find one.
+// So the answer travels inside the sign-in token instead. functions/clinicClaims.js stamps each
+// login with `clinics`, the ids in users/{uid}.clinicRoles, and with `sa` for platform support; the
+// clinic rule below compares the folder with that list. A token lives up to an hour, so somebody
+// removed from a clinic keeps file access for at most that long, and the web app fetches a new
+// token at once when a person joins one (src/lib/clinicClaims.ts).
 //
-// Closing that properly needs the uploader's clinics inside the auth token (custom claims, kept in
-// step with users/{uid}.clinicRoles) or uploads moved behind a server-issued signed URL. Both are
-// real work; neither belongs in the change that stops the bucket being world-writable.
+// DO NOT deploy this file to a project whose logins have not been stamped
+// (scripts/backfill-clinic-claims.mts --write): every upload would be refused.
 //
 // --- two things that make these rules shorter than they look -------------------------------------
 //
@@ -55,6 +54,13 @@ service firebase.storage {
       return request.auth != null;
     }
 
+    // `get` with a default: a token stamped with nothing must be refused, not raise an error.
+    function inClinic(clinicId) {
+      return isAuth()
+        && (clinicId in request.auth.token.get('clinics', [])
+            || request.auth.token.get('sa', false) == true);
+    }
+
     // 20 MB. Large enough for a full-resolution intraoral photograph, small enough that a mistake
     // or a malicious upload cannot quietly fill the bucket.
     function sizeOk() {
@@ -72,8 +78,7 @@ service firebase.storage {
     //
     // One rule covers patient avatars, patient media, tooth photographs, the logo and the booking
     // hero, because src/lib/storagePaths.ts puts all of them under the clinic. The clinic segment
-    // no longer changes the decision (see above), but it stays named so the day custom claims or
-    // signed URLs land, the check has somewhere to go.
+    // is what the caller's own clinic list is compared with.
     //
     // `get` rather than `read`: in rules_version 2, `read` is `get` + `list`, and granting list
     // would let any signed-in user enumerate a clinic's patient photographs. Only `get` is needed.
@@ -84,8 +89,8 @@ service firebase.storage {
     //
     // No content-type check: this folder legitimately holds uploaded documents, not just images.
     match /clinics/{clinicId}/{allPaths=**} {
-      allow get: if isAuth();
-      allow create, update: if isAuth() && sizeOk();
+      allow get: if inClinic(clinicId);
+      allow create, update: if inClinic(clinicId) && sizeOk();
     }
 
     // --- a person's own profile picture -----------------------------------------------------

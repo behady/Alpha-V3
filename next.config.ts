@@ -13,8 +13,23 @@ const nextConfig: NextConfig = {
 
 
   /**
-   * The three screens that became tabs of /ai — the brief, the WhatsApp send queue and patient
-   * no-shows. Old links land on the right tab instead of a 404.
+   * Browser safety headers. The app may only be framed by itself, so no other website can lay an
+   * invisible copy of it under its own buttons. The public pages (booking, review, referral) are
+   * left out: a clinic may show its booking form inside its own website.
+   */
+  async headers() {
+    const base = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+    ];
+    return [
+      { source: "/:path*", headers: base },
+      { source: "/((?!book|review|refer).*)", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
+    ];
+  },
+
+  /**
+   * Old addresses that moved or were removed.
    *
    * Done here rather than with a `redirect()` in a page: those routes prerender to static HTML, so
    * the redirect only fires once the client router has hydrated — the visitor watches the dashboard
@@ -25,13 +40,27 @@ const nextConfig: NextConfig = {
    */
   async redirects() {
     return [
-      { source: "/messages", destination: "/ai?tab=messages", permanent: false },
-      { source: "/ai/briefing", destination: "/ai?tab=brief", permanent: false },
-      { source: "/ai/attendance", destination: "/ai?tab=noshows", permanent: false },
+      // Removed 2026-12-22 (owner): the AI page, the Leads page and the Marketing page. Nobody had
+      // opened them in a month. Old links, bookmarks and alerts land somewhere real instead of a 404:
+      // a lead is a chat on the WhatsApp page, the rest go to the dashboard. (/api/ai/* is untouched:
+      // these sources match page addresses only.)
+      { source: "/ai", destination: "/", permanent: false },
+      { source: "/ai/:path*", destination: "/", permanent: false },
+      { source: "/messages", destination: "/", permanent: false },
+      { source: "/marketing", destination: "/", permanent: false },
+      { source: "/leads", destination: "/chats", permanent: false },
+      { source: "/chats/leads", destination: "/chats", permanent: false },
+      // Message all patients, removed the same day.
+      { source: "/chats/broadcast", destination: "/chats", permanent: false },
       // The team page left the time clock. The query (?staff=) is carried across by Next.
       { source: "/attendance/team", destination: "/team", permanent: false },
       // The WhatsApp page's AI tab joined the Bot tab as one "Auto-reply" tab; old links open on its AI step.
       { source: "/chats/ai", destination: "/chats/bot?step=ai", permanent: false },
+      // The website's "Start your free trial" button points at /join. Only invite links (/join/<code>)
+      // ever had a page, so the bare address was a 404; it now opens the sign-up form.
+      { source: "/join", destination: "/login?signup=1", permanent: false },
+      // The short address clinics are told for the phone apps; the page itself is on the website.
+      { source: "/download", destination: "https://home.alphadental.app/download", permanent: false },
     ];
   },
 };

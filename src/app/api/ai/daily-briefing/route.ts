@@ -7,6 +7,8 @@ import { buildBriefing, resolveBriefingAccess } from "@/lib/automation/briefing/
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { allowedFor } from "@/lib/server/branchAccess";
 import { isFullAccessRole } from "@/lib/permissions";
+import { homeReads } from "@/lib/server/sharedReads";
+import type { Briefing, BriefingPeriod } from "@/lib/automation/briefing/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,9 +23,14 @@ export const maxDuration = 60;
  * lacks them, so the figures never travel to a browser that should not have them. The response
  * says which sections were withheld, so the screen can be honest about the gap.
  *
- * Computed fresh per request rather than cached. A brief is read once a morning, and a stale one
- * — showing yesterday's takings or a colleague who has since clocked out — is worse than a slow
- * one.
+ * The window itself (today's appointments, money and punches) is read live on every request, so a
+ * brief never shows yesterday's takings or a colleague who has since clocked out. The whole-clinic
+ * lists behind it (patients, balances, leads, stock, the diary around the window) are shared for up
+ * to five minutes, because loading them per brief was most of the database bill. `fresh=1`, the
+ * Refresh button, reads those live too.
+ *
+ * `periods=day,month` answers several briefs from one load, as `briefings`; `period=` still answers
+ * one, as `briefing`.
  *
  * The date comes from the clinic's timezone, not the server's. A brief that flips to "tomorrow"
  * at midnight UTC would be wrong for most of the working day in Cairo.
@@ -37,8 +44,9 @@ export async function GET(request: Request) {
 
   try {
     const clinicId = await resolveUserClinicId(authz.uid, requestedClinicId);
-    const requested = url.searchParams.get("period");
-    const period = requested === "week" || requested === "month" ? requested : "day";
+    const known = (p: string | null): BriefingPeriod => (p === "week" || p === "month" ? p : "day");
+    const several = url.searchParams.get("periods");
+    const periods = [...new Set(several ? several.split(",").map((p) => known(p.trim())) : [known(url.searchParams.get("period"))])];
     const endDate = url.searchParams.get("date")?.trim() || ymdInTimeZone(clinicTimeZone());
 
     // Optional `branchId`: the brief of one branch. An id the clinic does not have is ignored (the
@@ -58,15 +66,23 @@ export async function GET(request: Request) {
       }
     }
 
-    const briefing = await buildBriefing({
-      clinicId,
-      period,
-      endDate,
-      access: resolveBriefingAccess(authz.role, authz.permissions),
-      ...(branchId ? { branchId } : {}),
-    });
-
-    return NextResponse.json({ ok: true, briefing });
+    const share = homeReads.reader({ fresh: url.searchParams.get("fresh") === "1" });
+    const built = await Promise.all(
+      periods.map((period) =>
+        buildBriefing({
+          clinicId,
+          period,
+          endDate,
+          access: resolveBriefingAccess(authz.role, authz.permissions),
+          ...(branchId ? { branchId } : {}),
+          share,
+        })
+      )
+    );
+    if (!several) return NextResponse.json({ ok: true, briefing: built[0] });
+    const briefings: Partial<Record<BriefingPeriod, Briefing>> = {};
+    periods.forEach((period, i) => (briefings[period] = built[i]));
+    return NextResponse.json({ ok: true, briefings });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Could not build the briefing";
     reportServerError("[Briefing] failed", e);

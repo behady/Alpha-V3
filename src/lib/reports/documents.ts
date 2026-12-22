@@ -17,7 +17,7 @@ import { dayText, ledgerCashValue, rangeText } from "@/lib/reportHelpers";
 import { categoryLabel } from "@/lib/expenseCategories";
 import { reportMeta, type DatasetKey } from "@/lib/reports/catalog";
 import {
-  compareServices, delta, dentistTrend, discountLines, expenseLines, expensesByCategory, groupTotals, heatmap, hourOfTimestamp,
+  compareServices, delta, dentistTrend, incomeByDentist, discountLines, expenseLines, expensesByCategory, groupTotals, heatmap, hourOfTimestamp,
   paymentMethods, pnlByMonth, summarizeLedger, totalsByMonth, totalsByService, EXPENSE_CATEGORIES, type Delta,
 } from "@/lib/reports/ledgerStats";
 import { lastYearRange, monthLabel, monthLongLabel, monthKeyOf, previousRange, trailingMonths, WEEKDAYS_AR, WEEKDAYS_EN } from "@/lib/reports/periods";
@@ -252,7 +252,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       add(isAr ? "نِسَب الأطباء" : "Commissions", then.commissions, now.commissions, "none");
       add(isAr ? "الخصومات" : "Discounts", then.discounts, now.discounts, "down");
       note(isAr ? `المقارنة: ${rangeLabel} مقابل ${rangeText(otherRange, true)}. السهم عن ${against}.` : `${rangeLabel}, against ${rangeText(otherRange, false)}. Arrows are vs ${against}.`);
-      const dents = (() => { const cur = new Map(dentistTrend(ledger, ["x"]).map((x) => [x.doctor, x.total])); const prev = new Map(dentistTrend(other, ["x"]).map((x) => [x.doctor, x.total])); return [...new Set([...cur.keys(), ...prev.keys()])].map((doctor) => ({ doctor, now: cur.get(doctor) || 0, then: prev.get(doctor) || 0 })).sort((a, b) => b.now - a.now); })();
+      const dents = (() => { const cur = incomeByDentist(ledger, unassigned); const prev = incomeByDentist(other, unassigned); return [...new Set([...cur.keys(), ...prev.keys()])].map((doctor) => ({ doctor, now: cur.get(doctor) || 0, then: prev.get(doctor) || 0 })).sort((a, b) => b.now - a.now); })();
       sections.push({ type: "table", title: isAr ? "الأطباء" : "By dentist", columns: [{ key: "doctor", label: isAr ? "الدكتور" : "Dentist" }, { key: "then", label: isAr ? "قبل" : "Before", align: "end", kind: "money" }, { key: "now", label: isAr ? "دلوقتي" : "Now", align: "end", kind: "money" }, { key: "d", label: isAr ? "التغيّر" : "Change", align: "end", kind: "delta" }],
         rows: dents.map((x) => ({ doctor: x.doctor, then: x.then, now: x.now, d: delta(x.then, x.now).pct, _bad: x.now < x.then })) });
       const services = compareServices(ledger, other);
@@ -277,7 +277,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       const worst = withData.length > 1 ? withData.reduce((x, y) => (y.income < x.income ? y : x)) : null;
       const income = per.reduce((s, m) => s + m.income, 0), net = per.reduce((s, m) => s + m.net, 0);
       const newBy = months.map((m) => input.allPatients.filter((p) => monthKeyOf(toYmd(p.createdAt)) === m).length);
-      figure(isAr ? "دخل ١٢ شهر" : "Income, 12 months", money(income));
+      figure(isAr ? "دخل 12 شهر" : "Income, 12 months", money(income));
       figure(isAr ? "الصافي" : "Net", money(net), net < 0 ? "bad" : "ink");
       figure(isAr ? "متوسط الشهر" : "Average month", money(withData.length ? income / withData.length : 0), "muted");
       figure(isAr ? "ملفات جديدة" : "New patients", fmt(newBy.reduce((s, v) => s + v, 0)));
@@ -332,7 +332,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       ] });
       const withYear = months[0].slice(0, 4) !== months[11].slice(0, 4);
       sections.push({ type: "months", title: isAr ? "هامش الربح شهر بشهر" : "Net margin, month by month", unit: "pct", points: trend.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.marginPct ?? 0 })) });
-      sections.push({ type: "table", title: isAr ? "١٢ شهر" : "Twelve months", columns: [{ key: "month", label: isAr ? "الشهر" : "Month" }, { key: "income", label: isAr ? "الدخل" : "Income", align: "end", kind: "money" }, { key: "labFees", label: isAr ? "المعمل" : "Lab", align: "end", kind: "money" }, { key: "commissions", label: isAr ? "النِسَب" : "Commissions", align: "end", kind: "money" }, { key: "expenses", label: isAr ? "المصروفات" : "Expenses", align: "end", kind: "money" }, { key: "net", label: isAr ? "الصافي" : "Net", align: "end", kind: "money" }, { key: "margin", label: isAr ? "الهامش" : "Margin", align: "end", kind: "pct" }],
+      sections.push({ type: "table", title: isAr ? "12 شهر" : "Twelve months", columns: [{ key: "month", label: isAr ? "الشهر" : "Month" }, { key: "income", label: isAr ? "الدخل" : "Income", align: "end", kind: "money" }, { key: "labFees", label: isAr ? "المعمل" : "Lab", align: "end", kind: "money" }, { key: "commissions", label: isAr ? "النِسَب" : "Commissions", align: "end", kind: "money" }, { key: "expenses", label: isAr ? "المصروفات" : "Expenses", align: "end", kind: "money" }, { key: "net", label: isAr ? "الصافي" : "Net", align: "end", kind: "money" }, { key: "margin", label: isAr ? "الهامش" : "Margin", align: "end", kind: "pct" }],
         rows: trend.map((m) => ({ month: monthLongLabel(m.month, isAr), income: m.income, labFees: m.labFees, commissions: m.commissions, expenses: m.expenses, net: m.net, margin: m.marginPct, _bad: m.net < 0 })) });
       note(isAr ? "الدخل = الفلوس اللي دخلت فعلاً. النِسَب من الدفعات، المعمل من العلاجات، المصروفات من صفحة المالية." : "Income is cash actually received. Commissions come off payments, lab fees off treatments, expenses off the Finance page.");
       break;
@@ -349,7 +349,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       figure(isAr ? "إجمالي الدخل" : "Total income", money(t.income));
       figure(isAr ? "نِسَب الأطباء المستحقة" : "Dentists' commissions owed", `${fmt(t.commissions)} ${egp}`, "muted");
       figure(isAr ? "صافي الدخل بعد المعمل" : "Net income after lab", money(t.income - t.labFees));
-      sections.push({ type: "bars", title: isAr ? "الدخل حسب الخدمة" : "Income by service", note: isAr ? "أعلى ٨ خدمات." : "The eight biggest earners.", rows: stats.slice(0, 8).map((s, i) => ({ label: s.name, value: s.income, text: money(s.income), mark: i === 0, drill: `service:${s.key}` })) });
+      sections.push({ type: "bars", title: isAr ? "الدخل حسب الخدمة" : "Income by service", note: isAr ? "أعلى 8 خدمات." : "The eight biggest earners.", rows: stats.slice(0, 8).map((s, i) => ({ label: s.name, value: s.income, text: money(s.income), mark: i === 0, drill: `service:${s.key}` })) });
       sections.push({ type: "table", title: isAr ? "تفاصيل الخدمات" : "Service breakdown", note: isAr ? "اضغط سطر لعرض مرضاه." : "Tap a line for its patients.",
         columns: [{ key: "name", label: isAr ? "الخدمة" : "Service" }, { key: "count", label: isAr ? "العدد" : "Count", align: "end", kind: "int" }, { key: "income", label: isAr ? "الدخل" : "Income", align: "end", kind: "money" }, { key: "commission", label: isAr ? "العمولة" : "Comm.", align: "end", kind: "money" }, { key: "net", label: isAr ? "الصافي" : "Net", align: "end", kind: "money" }],
         rows: stats.map((s) => ({ _drill: `service:${s.key}`, name: s.name, count: s.count, income: s.income, commission: s.commission, net: s.income - s.commission - s.labFee })),
@@ -378,8 +378,8 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       const trend = dentistTrend(d("ledgerMonths12"), months, unassigned);
       const withYear = months[0].slice(0, 4) !== months[11].slice(0, 4);
       trend.slice(0, 3).forEach((t) => figure(`Dr. ${t.doctor}`, money(t.total)));
-      trend.forEach((t) => sections.push({ type: "months", title: `Dr. ${t.doctor} · ${money(t.total)}`, unit: "money", points: t.byMonth.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.income })), note: isAr ? `${t.cases} حالة في ١٢ شهر` : `${t.cases} cases over twelve months` }));
-      if (!trend.length) note(isAr ? "مفيش شغل متسجل باسم دكتور في آخر ١٢ شهر." : "No work attributed to a dentist in the last twelve months.");
+      trend.forEach((t) => sections.push({ type: "months", title: `Dr. ${t.doctor} · ${money(t.total)}`, unit: "money", points: t.byMonth.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.income })), note: isAr ? `${t.cases} حالة في 12 شهر` : `${t.cases} cases over twelve months` }));
+      if (!trend.length) note(isAr ? "مفيش شغل متسجل باسم دكتور في آخر 12 شهر." : "No work attributed to a dentist in the last twelve months.");
       break;
     }
     case "payers": {
@@ -401,10 +401,10 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
     }
     case "receivables": {
       const r = receivables(d("ledgerAll"), input.allPatients as (ReportPatient & { whatsappOptOut?: unknown })[], input.today);
-      const label = (b: AgeBucket) => (isAr ? { "0-30": "٠–٣٠ يوم", "31-60": "٣١–٦٠ يوم", "61-90": "٦١–٩٠ يوم", "90+": "أكتر من ٩٠ يوم" }[b] : `${b} days`);
+      const label = (b: AgeBucket) => (isAr ? { "0-30": "0–30 يوم", "31-60": "31–60 يوم", "61-90": "61–90 يوم", "90+": "أكتر من 90 يوم" }[b] : `${b} days`);
       figure(isAr ? "إجمالي المستحق" : "Outstanding", money(r.totals.balance), r.totals.balance > 0 ? "bad" : "ink");
       figure(isAr ? "مريض عليهم فلوس" : "Patients owing", fmt(r.totals.patients));
-      figure(isAr ? "أكتر من ٩٠ يوم" : "Over 90 days", money(r.aging[3].total), r.aging[3].total > 0 ? "bad" : "muted");
+      figure(isAr ? "أكتر من 90 يوم" : "Over 90 days", money(r.aging[3].total), r.aging[3].total > 0 ? "bad" : "muted");
       figure(isAr ? "رصيد دائن" : "Credit balances", money(r.totals.credits), "muted");
       sections.push({ type: "bars", title: isAr ? "حسب العمر" : "By age", rows: r.aging.map((a) => ({ label: `${label(a.bucket)} · ${a.count}`, value: a.total, text: money(a.total), warn: a.bucket === "90+" && a.total > 0 })) });
       sections.push({ type: "table", title: isAr ? "حسب جهة الدفع" : "By payer", columns: [{ key: "payer", label: isAr ? "الجهة" : "Payer" }, { key: "charged", label: isAr ? "المطلوب" : "Charged", align: "end", kind: "money" }, { key: "collected", label: isAr ? "المحصّل" : "Collected", align: "end", kind: "money" }, { key: "balance", label: isAr ? "الباقي" : "Owed", align: "end", kind: "money" }], rows: r.byPayer.filter((p) => p.charged > 0).map((p) => ({ payer: p.payerName, charged: p.charged, collected: p.collected, balance: p.balance, _bad: p.balance > 0 })) });
@@ -478,7 +478,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       sections.push({ type: "table", title: isAr ? "كل تصنيف، شهر بشهر" : "Every category, month by month", note: isAr ? "المتوسط على الشهور اللي فيها حركة بس." : "The average is over months that had any activity.",
         columns: cols, rows: mx.categories.map((c) => ({ category: c.category, ...monthRow(c.byMonth), total: c.total, average: c.average, _bad: c.before > 0 && (c.delta.pct || 0) >= 25 })),
         total: { category: isAr ? "الإجمالي" : "Total", ...monthRow(mx.totals), total: mx.total, average: mx.average } });
-      sections.push({ type: "months", title: isAr ? "المصروفات من الدخل" : "Expenses as a share of income", note: isAr ? "فوق ١٠٠٪ يعني الشهر صرف أكتر ما دخّل." : "Above 100% means the month spent more than it took in.", unit: "pct", points: mx.incomeShare.map((v, i) => ({ label: monthLabel(months[i], isAr, withYear), value: v ?? 0 })) });
+      sections.push({ type: "months", title: isAr ? "المصروفات من الدخل" : "Expenses as a share of income", note: isAr ? "فوق 100% يعني الشهر صرف أكتر ما دخّل." : "Above 100% means the month spent more than it took in.", unit: "pct", points: mx.incomeShare.map((v, i) => ({ label: monthLabel(months[i], isAr, withYear), value: v ?? 0 })) });
       const cmpTable = (title: string, rows: typeof vsPrev, then: number, against: string) =>
         sections.push({ type: "table", title, note: isAr ? `مقابل ${against}، مرتّبة حسب حجم التغيّر.` : `Against ${against}, sorted by the size of the change.`,
           columns: [{ key: "category", label: isAr ? "التصنيف" : "Category" }, { key: "then", label: isAr ? "قبل" : "Before", align: "end", kind: "money" }, { key: "now", label: isAr ? "دلوقتي" : "Now", align: "end", kind: "money" }, { key: "d", label: isAr ? "التغيّر" : "Change", align: "end", kind: "delta" }, { key: "share", label: isAr ? "الحصة" : "Share", align: "end", kind: "pct" }],
@@ -492,19 +492,19 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       const { months } = trailingMonths(range.end, 12);
       const cf = cashflow(d("ledgerMonths12"), months);
       const withYear = months[0].slice(0, 4) !== months[11].slice(0, 4);
-      figure(isAr ? "دخل" : "Money in", money(cf.inflow));
-      figure(isAr ? "خرج" : "Money out", `(${fmt(cf.outflow)}) ${egp}`, "muted");
+      figure(isAr ? "الداخل" : "Money in", money(cf.inflow));
+      figure(isAr ? "الخارج" : "Money out", money(cf.outflow), "muted");
       figure(isAr ? "الصافي" : "Net", money(cf.net), cf.net < 0 ? "bad" : "ink");
       figure(isAr ? "متوسط الصافي في الشهر" : "Average net per month", money(cf.averageNet), cf.averageNet < 0 ? "bad" : "muted");
       figure(isAr ? "شهور بالسالب" : "Months in the red", fmt(cf.monthsInRed), cf.monthsInRed > 0 ? "bad" : "muted");
       figure(isAr ? "أحسن شهر" : "Best month", cf.best ? `${monthLabel(cf.best.month, isAr, true)} · ${money(cf.best.net)}` : "—", "muted");
       sections.push({ type: "months", title: isAr ? "الداخل" : "Money in", unit: "money", points: cf.months.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.inflow })) });
-      sections.push({ type: "months", title: isAr ? "الخارج" : "Money out", note: isAr ? "مصروفات + معمل + نِسَب." : "Expenses + lab + commissions.", unit: "money", points: cf.months.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.outflow })) });
+      sections.push({ type: "months", title: isAr ? "الخارج" : "Money out", note: isAr ? "المصروفات + مصاريف المعمل." : "Expenses + lab fees.", unit: "money", points: cf.months.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.outflow })) });
       sections.push({ type: "table", title: isAr ? "شهر بشهر" : "Month by month",
         columns: [{ key: "month", label: isAr ? "الشهر" : "Month" }, { key: "inflow", label: isAr ? "داخل" : "In", align: "end", kind: "money" }, { key: "expenses", label: isAr ? "مصروفات" : "Expenses", align: "end", kind: "money" }, { key: "lab", label: isAr ? "المعمل" : "Lab", align: "end", kind: "money" }, { key: "commissions", label: isAr ? "النِسَب" : "Commissions", align: "end", kind: "money" }, { key: "outflow", label: isAr ? "خارج" : "Out", align: "end", kind: "money" }, { key: "net", label: isAr ? "الصافي" : "Net", align: "end", kind: "money" }, { key: "running", label: isAr ? "التراكمي" : "Running", align: "end", kind: "money" }],
         rows: cf.months.map((m) => ({ month: monthLongLabel(m.month, isAr), inflow: m.inflow, expenses: m.expenses, lab: m.lab, commissions: m.commissions, outflow: m.outflow, net: m.net, running: m.running, _bad: m.net < 0 })),
         total: { month: isAr ? "الإجمالي" : "Total", inflow: cf.inflow, expenses: cf.months.reduce((s, m) => s + m.expenses, 0), lab: cf.months.reduce((s, m) => s + m.lab, 0), commissions: cf.months.reduce((s, m) => s + m.commissions, 0), outflow: cf.outflow, net: cf.net } });
-      note(isAr ? "الداخل = الفلوس اللي اتقبضت. الخارج = المصروفات + مصاريف المعمل + نِسَب الأطباء، بشهر العلاج أو الدفعة مش بشهر ما اتدفعوا. الرصيد التراكمي بيبدأ من أول شهر في الشاشة." : "In is cash received. Out is expenses + lab fees + dentist commissions, counted in the month of the treatment or payment, not the month they were paid out. The running total starts at the first month on screen.");
+      note(isAr ? "الداخل = الفلوس اللي اتقبضت. الخارج = المصروفات + مصاريف المعمل. نِسَب الأطباء للعلم، وبتتحسب في الخارج لما تتسجل كمصروف وقت الدفع. الرصيد التراكمي بيبدأ من أول شهر في الشاشة." : "In is cash received. Out is expenses + lab fees. Commissions are shown for reference and count as money out when they are paid and entered as an expense. The running total starts at the first month on screen.");
       break;
     }
     case "discounts": {
@@ -622,7 +622,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       figure(isAr ? "رجعوا بعد أول زيارة" : "Returned after first visit", pct(r.newReturned.pct), "muted");
       figure(isAr ? "شهور بين الزيارات" : "Months between visits", r.medianGapMonths === null ? "—" : String(r.medianGapMonths), "muted");
       note(isAr ? `الفترة الأولى ${rangeText(earlier, true)}، التانية ${rangeText(later, true)}.` : `Earlier window ${rangeText(earlier, false)}; later window ${rangeText(later, false)}.`);
-      const bl = (l: string) => (isAr ? ({ "0-3": "آخر ٣ شهور", "3-6": "٣–٦ شهور", "6-12": "٦–١٢ شهر", "12-24": "سنة–سنتين", "24+": "أكتر من سنتين" } as Record<string, string>)[l] || l : `${l} months`);
+      const bl = (l: string) => (isAr ? ({ "0-3": "آخر 3 شهور", "3-6": "3–6 شهور", "6-12": "6–12 شهر", "12-24": "سنة–سنتين", "24+": "أكتر من سنتين" } as Record<string, string>)[l] || l : `${l} months`);
       sections.push({ type: "bars", title: isAr ? "آخر زيارة كانت من" : "Last seen", rows: r.lastSeen.map((b, i) => ({ label: bl(b.label), value: b.count, text: String(b.count), mark: i === 0, warn: b.label === "24+" && b.count > 0 })) });
       sections.push({ type: "table", title: isAr ? `مرجعوش (${r.lostPatients.length})` : `Did not come back (${r.lostPatients.length})`, columns: [{ key: "name", label: isAr ? "المريض" : "Patient" }], rows: r.lostPatients.map((n) => ({ name: n })), note: isAr ? "كانوا في الفترة الأولى ومجوش في التانية. أول قائمة للاتصال." : "Active in the earlier window, absent in the later one. The first list to call." });
       break;
@@ -636,7 +636,7 @@ export function buildReportDoc(id: string, input: ReportInputs): ReportDoc {
       figure(isAr ? "ماتبعتلهمش تذكير" : "Never messaged", fmt(r.lines.filter((l) => !l.recallSentAt).length), "muted");
       figure(isAr ? "شهر فترة الاستدعاء" : "month recall interval", String(interval), "muted");
       if (!settings.configured) note(isAr ? `مفيش فترة استدعاء مضبوطة، فالتقرير بيفترض ${interval} شهور.` : `No recall interval is set, so this report assumes ${interval} months.`);
-      const bl = (b: string) => (isAr ? ({ due: "مستحق (أقل من شهر)", "1-3m": "متأخر ١–٣ شهور", "3-6m": "متأخر ٣–٦ شهور", "6m+": "متأخر أكتر من ٦ شهور" } as Record<string, string>)[b] : ({ due: "Due (under a month)", "1-3m": "1–3 months overdue", "3-6m": "3–6 months overdue", "6m+": "6+ months overdue" } as Record<string, string>)[b]);
+      const bl = (b: string) => (isAr ? ({ due: "مستحق (أقل من شهر)", "1-3m": "متأخر 1–3 شهور", "3-6m": "متأخر 3–6 شهور", "6m+": "متأخر أكتر من 6 شهور" } as Record<string, string>)[b] : ({ due: "Due (under a month)", "1-3m": "1–3 months overdue", "3-6m": "3–6 months overdue", "6m+": "6+ months overdue" } as Record<string, string>)[b]);
       sections.push({ type: "bars", title: isAr ? "حسب التأخير" : "By how overdue", rows: r.buckets.map((b, i) => ({ label: bl(b.bucket), value: b.count, text: String(b.count), mark: i === 0, warn: b.bucket === "6m+" && b.count > 0 })) });
       sections.push({ type: "table", title: isAr ? `قائمة الاستدعاء (${r.lines.length})` : `The recall list (${r.lines.length})`, columns: [{ key: "name", label: isAr ? "المريض" : "Patient" }, { key: "phone", label: isAr ? "الهاتف" : "Phone" }, { key: "last", label: isAr ? "آخر زيارة" : "Last visit", kind: "date" }, { key: "overdue", label: isAr ? "متأخر (يوم)" : "Overdue (days)", align: "end", kind: "int" }, { key: "sent", label: isAr ? "آخر تذكير" : "Last recall", kind: "date" }],
         rows: r.lines.map((l) => ({ _patientId: l.patientId, name: l.name + (l.whatsappOptOut ? (isAr ? " · اتصل" : " · call only") : ""), phone: l.phone, last: l.lastVisit, overdue: l.overdueDays, sent: l.recallSentAt || null, _bad: l.overdueDays > 180 })) });

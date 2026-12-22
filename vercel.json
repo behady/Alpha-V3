@@ -45,6 +45,14 @@
       "schedule": "0 5 * * *"
     },
     {
+      "path": "/api/automation/bot-learn",
+      "schedule": "0 3 * * 6"
+    },
+    {
+      "path": "/api/automation/whatsapp-report",
+      "schedule": "0 4-9 * * *"
+    },
+    {
       "path": "/api/automation/daily-pay-check",
       "schedule": "40 23 * * *"
     },
@@ -65,10 +73,6 @@
       "schedule": "*/5 * * * *"
     },
     {
-      "path": "/api/automation/broadcasts",
-      "schedule": "*/10 * * * *"
-    },
-    {
       "path": "/api/automation/meta-conversions",
       "schedule": "*/10 * * * *"
     },
@@ -83,10 +87,6 @@
     {
       "path": "/api/automation/marketing-analysis",
       "schedule": "10 0 * * *"
-    },
-    {
-      "path": "/api/automation/marketing-advice",
-      "schedule": "40 0 * * *"
     }
   ]
 }

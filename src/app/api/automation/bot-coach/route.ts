@@ -38,9 +38,11 @@ async function authorize(request: Request) {
 }
 
 async function runForClinic(clinicId: string): Promise<{ threads: number; suggestions: number; skipped?: string }> {
+  const settings = ((await adminClinicDoc(clinicId, "settings", "whatsapp").get()).data() || {}) as Record<string, unknown>;
+  // A clinic on the Bot rules page learns through the weekly learner (bot-learn) instead.
+  if (settings.botRulesLive === true) return { threads: 0, suggestions: 0, skipped: "rules_page" };
   const apiKey = process.env.GEMINI_API_KEY || "";
   if (!apiKey) return { threads: 0, suggestions: 0, skipped: "no_api_key" };
-  const settings = ((await adminClinicDoc(clinicId, "settings", "whatsapp").get()).data() || {}) as Record<string, unknown>;
   if (settings.botMode !== "ai_first" && settings.botAiEnabled !== true) return { threads: 0, suggestions: 0, skipped: "ai_off" };
 
   const since = Date.now() - DAY_MS;

@@ -9,7 +9,7 @@ import { ChartFrame } from "@/components/reports/chartKit";
 import type { ReportProps } from "@/components/reports/types";
 import { pnlByMonth, summarizeLedger, EXPENSE_CATEGORIES, type PnlMonth } from "@/lib/reports/ledgerStats";
 import { categoryLabel } from "@/lib/expenseCategories";
-import { monthLabel, monthLongLabel, trailingMonths } from "@/lib/reports/periods";
+import { monthTitle, monthLongLabel, trailingMonths } from "@/lib/reports/periods";
 import { buildReportHtmlBase, htmlToPdfBlob } from "./reportPdfHtmlUtils";
 import { useUI } from "@/context/UIContext";
 
@@ -99,8 +99,8 @@ export default function PnlReport({ ledger, range, rangeLabel, isAr, data }: Rep
     <div className="space-y-8">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(period.income)} ${egp}`} label={isAr ? "إجمالي الدخل" : "Gross income"} /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`(${fmt(period.labFees)}) ${egp}`} label={isAr ? "مصاريف المعمل" : "Lab fees"} tone="muted" /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`(${fmt(period.expenses)}) ${egp}`} label={isAr ? "المصروفات" : "Expenses"} tone="muted" /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(period.labFees)} ${egp}`} label={isAr ? "مصاريف المعمل" : "Lab fees"} tone="muted" /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(period.expenses)} ${egp}`} label={isAr ? "المصروفات" : "Expenses"} tone="muted" /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(period.net)} ${egp}`} label={`${isAr ? "صافي الربح" : "Net profit"} · ${fmtPct(margin, 1)}`} tone={period.net < 0 ? "bad" : "ink"} /></div>
       </div>
 
@@ -130,14 +130,14 @@ export default function PnlReport({ ledger, range, rangeLabel, isAr, data }: Rep
       </section>
 
       <ChartFrame title={isAr ? "هامش الربح شهر بشهر" : "Net margin, month by month"} note={isAr ? "الصافي كنسبة من الدخل." : "Net as a share of income."}>
-        <MonthBars isAr={isAr} data={trend.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.marginPct ?? 0 }))} fmtValue={(n) => `${n.toFixed(1)}%`} name={isAr ? "الهامش" : "Margin"} height={200} />
+        <MonthBars isAr={isAr} data={trend.map((m) => ({ label: monthTitle(m.month, isAr, withYear), value: m.marginPct ?? 0 }))} fmtValue={(n) => `${n.toFixed(1)}%`} name={isAr ? "الهامش" : "Margin"} height={200} />
       </ChartFrame>
 
       <section>
-        <SectionTitle>{isAr ? "١٢ شهر" : "Twelve months"}</SectionTitle>
+        <SectionTitle>{isAr ? "آخر 12 شهر" : "Last twelve months"}</SectionTitle>
         <DataTable<PnlMonth>
           isAr={isAr}
-          rows={trend}
+          rows={trend.slice(Math.max(0, trend.findIndex((m) => m.income || m.labFees || m.expenses)))}
           rowKey={(m) => m.month}
           exportName="PnL_Monthly"
           dense

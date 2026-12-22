@@ -6,6 +6,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { respondToPatientMessage } from "@/lib/bot/respond";
 import { interceptStaffInbound } from "@/lib/bot/staffLine";
 import { raiseComplaintIfAny } from "@/lib/alerts/complaint";
+import { raiseNewMessageAlert } from "@/lib/alerts/newMessage";
 import { conversationKey, markConversationOptedOut } from "@/lib/bot/conversation";
 import { metaInboundSender } from "@/lib/waUserId";
 import { transcribeWhatsappAudio } from "@/lib/bot/transcribe";
@@ -491,6 +492,7 @@ export async function POST(request: NextRequest) {
       const lineId = msg.welcome ? "" : await rememberInbound(clinicId, msg, receivedAt);
       const whoLabel = msg.phone ? `+${msg.phone}` : msg.username ? `@${msg.username}` : msg.profileName || "WhatsApp";
       if (msg.text) void raiseComplaintIfAny({ clinicId, phone: whoLabel, text: msg.text, chatId: conversationKey(msg.from) });
+      if (lineId) void raiseNewMessageAlert({ clinicId, who: msg.profileName || whoLabel, text: msg.text || "", media: msg.media, chatId: conversationKey(msg.from) });
 
       /*
        * Answering happens after the response, not before it.

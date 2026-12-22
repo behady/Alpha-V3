@@ -81,7 +81,7 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
 });
 
 const anon = testEnv.unauthenticatedContext().storage();
-const alice = testEnv.authenticatedContext(ALICE).storage();
+const alice = testEnv.authenticatedContext(ALICE, { clinics: [CLINIC] }).storage();
 
 console.log("a visitor who is not signed in");
 await denied("cannot upload a clinic logo", () =>
@@ -98,10 +98,20 @@ await allowed("can upload a clinic logo", () =>
 );
 // getDownloadURL(), which the app calls moments after every upload, is a get.
 await allowed("can read a clinic file by path", () => getMetadata(ref(alice, LOGO)));
-// Alice has no membership of this clinic anywhere — there is no Firestore data in this test at all.
-// That the two cases above pass IS the gap documented at the top of storage.rules: the rule cannot
-// tell a member from a stranger who knows the clinic id. When custom claims or signed upload URLs
-// land, these two turn into denials for a non-member and this test has to be rewritten.
+const at = (uid, claims) => testEnv.authenticatedContext(uid, claims).storage();
+const PHOTO = "clinics/" + CLINIC + "/patients/p1/media/seed.png";
+for (const [who, s] of [
+  ["a member of another clinic", at(BOB, { clinics: ["clinicB"] })],
+  ["a sign-up with no clinic", at(BOB, { clinics: [] })],
+  ["a login never stamped", at(BOB)],
+]) {
+  await denied(who + " cannot read a patient photo", () => getMetadata(ref(s, PHOTO)));
+  await denied(who + " cannot upload into the clinic", () =>
+    uploadBytes(ref(s, "clinics/" + CLINIC + "/patients/p1/media/planted.png"), PNG, IMG)
+  );
+}
+await allowed("a person at two clinics reads both", () => getMetadata(ref(at(BOB, { clinics: ["clinicB", CLINIC] }), PHOTO)));
+await allowed("platform support reads a clinic file", () => getMetadata(ref(at(BOB, { clinics: [], sa: true }), PHOTO)));
 await denied("cannot list a clinic folder", () =>
   listAll(ref(alice, "clinics/" + CLINIC + "/patients/p1/media"))
 );

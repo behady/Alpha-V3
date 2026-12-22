@@ -11,6 +11,7 @@ import { rowDate } from "@/lib/reportPatients";
 import { outcomeOf } from "@/lib/reports/opsStats";
 import { toYmd } from "@/lib/reports/patientStats";
 import { parseApptTimeToMinutes } from "@/lib/appointmentTime";
+import { countText, hourLabel } from "@/lib/reports/wording";
 
 const EMPTY: never[] = [];
 
@@ -69,27 +70,27 @@ export default function HeatmapReport({ payments, isAr, data, today }: ReportPro
     for (const [h, v] of perHour) if (v > n) [best, n] = [h, v];
     return best;
   }, [visits]);
-  const hourText = (h: number) => (h < 0 ? "—" : `${h > 12 ? h - 12 : h}${h >= 12 ? " pm" : " am"}`);
+  const hourText = (h: number) => (h < 0 ? "—" : hourLabel(h, isAr));
 
   return (
     <div className="space-y-8">
       <ChartFrame
-        title={isAr ? "المرضى: أنهي يوم وأنهي ساعة" : "Patients: which day, which hour"}
+        title={isAr ? "المرضى بييجوا إمتى" : "Patients: which day, which hour"}
         note={
           visits.length
             ? isAr
-              ? `أكتر يوم ${days[bestVisitDay]}، وأكتر ساعة ${hourText(peakHour)}.`
+              ? `أكتر يوم زحمة ${days[bestVisitDay]}، وأكتر ساعة زحمة ${hourText(peakHour)}.`
               : `Busiest day ${days[bestVisitDay]}; busiest hour ${hourText(peakHour)}.`
             : isAr
               ? "مفيش مواعيد في الفترة دي."
               : "No appointments in this period."
         }
       >
-        <HeatGrid cells={visits} isAr={isAr} unit={isAr ? "موعد" : "visits"} />
+        <HeatGrid cells={visits} isAr={isAr} unit={isAr ? "موعد" : "visits"} numbers />
       </ChartFrame>
 
       <ChartFrame
-        title={isAr ? "الفلوس: أنهي يوم وأنهي ساعة" : "Money: which day, which hour"}
+        title={isAr ? "الفلوس بتدخل إمتى" : "Money: which day, which hour"}
         note={
           cash.length
             ? isAr
@@ -103,7 +104,7 @@ export default function HeatmapReport({ payments, isAr, data, today }: ReportPro
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <ChartFrame title={isAr ? "المواعيد حسب اليوم" : "Visits by weekday"}>
-          <Bars rows={days.map((d, i) => ({ label: d, value: byDay.v[i], text: String(byDay.v[i]), color: i === bestVisitDay && byDay.v[i] > 0 ? MARK : INK }))} />
+          <Bars rows={days.map((d, i) => ({ label: d, value: byDay.v[i], text: countText(byDay.v[i], "visit", isAr), color: i === bestVisitDay && byDay.v[i] > 0 ? MARK : INK }))} />
         </ChartFrame>
         <ChartFrame title={isAr ? "الفلوس حسب اليوم" : "Money by weekday"}>
           <Bars rows={days.map((d, i) => ({ label: d, value: byDay.c[i], text: `${fmt(byDay.c[i])} ${egp}`, color: i === bestCashDay && byDay.c[i] > 0 ? MARK : INK }))} />

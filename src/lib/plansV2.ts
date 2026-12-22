@@ -23,7 +23,7 @@
  * Pure: no React, no Firestore. Never returns `undefined` inside anything meant to be written.
  */
 
-import { isPricingMode, pricingUnitsFor, type PricingMode } from "@/components/clinical-notes/utils";
+import { isPricingMode, pricingUnitsFor, type PricingMode } from "@/lib/pricingMode";
 import { toPalmer } from "@/lib/toothNumbering";
 import { parseVisits, parseWaitDays, serviceVisitDefaults } from "@/lib/serviceVisits";
 
@@ -71,7 +71,17 @@ export type PlanLine = {
    * out of the money, the visits, the chart and the legacy copy.
    */
   cancelled?: true;
+  /**
+   * What the dentist wrote on this treatment (the phone's plan). Written only when there is one, so
+   * a plan with no notes reads and saves exactly as before. It prints beside the visit names, and
+   * opens as the procedure's own note when the treatment is started.
+   */
+  note?: string;
 };
+
+/** The longest note a treatment keeps. */
+export const LINE_NOTE_MAX = 500;
+const lineNote = (v: unknown): string => (typeof v === "string" ? v.trim().slice(0, LINE_NOTE_MAX) : "");
 
 export type PlanOption = {
   id: string;
@@ -180,6 +190,7 @@ export function toPlanLine(raw: unknown, i = 0): PlanLine {
     joinPrev: r.joinPrev === true,
     joinStep: Number.isInteger(joinStep) && joinStep >= 0 ? joinStep : -1,
     ...(r.cancelled === true ? { cancelled: true as const } : {}),
+    ...(lineNote(r.note) ? { note: lineNote(r.note) } : {}),
   };
 }
 
@@ -705,7 +716,7 @@ export function legacyCopy(
       quantity: qty,
       unitPrice: round2(totals.charge(line) / qty),
       estimatedMinutes: Math.max(0, Math.round(line.minutes * Math.max(1, line.visits))),
-      note: line.stepNames.map((n) => n.trim()).filter(Boolean).join(" · "),
+      note: [...line.stepNames.map((n) => n.trim()), lineNote(line.note)].filter(Boolean).join(" · "),
     };
   };
 
@@ -769,6 +780,7 @@ function lineForWrite(l: PlanLine): Record<string, unknown> {
     joinStep: l.joinStep >= 0 ? Math.round(l.joinStep) : -1,
     // Only a cancelled line carries the key: a plan saved before part 8 writes exactly as before.
     ...(l.cancelled === true ? { cancelled: true } : {}),
+    ...(lineNote(l.note) ? { note: lineNote(l.note) } : {}),
   };
 }
 

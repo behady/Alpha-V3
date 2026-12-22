@@ -7,6 +7,7 @@ import type { ReportProps } from "@/components/reports/types";
 import { discountLines, groupTotals, summarizeLedger, type DiscountLine } from "@/lib/reports/ledgerStats";
 import { dayText } from "@/lib/reportHelpers";
 import { discountReasonLabel } from "@/lib/priceLists";
+import { countText } from "@/lib/reports/wording";
 
 /**
  * What was given away, by whom, on what, and why.
@@ -40,13 +41,13 @@ export default function DiscountsReport({ ledger, isAr }: ReportProps) {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartFrame title={isAr ? "حسب الدكتور" : "By dentist"}>
-          <Bars rows={byDoctor.map((g, i) => ({ label: `${g.name} · ${g.count}`, value: g.total, text: `${fmt(g.total)} ${egp}`, color: i === 0 ? MARK : INK }))} />
+          <Bars rows={byDoctor.map((g, i) => ({ label: g.name, value: g.total, text: `${fmt(g.total)} ${egp}`, sub: countText(g.count, "treatment", isAr), color: i === 0 ? MARK : INK }))} />
         </ChartFrame>
         <ChartFrame title={isAr ? "حسب الخدمة" : "By service"}>
-          <Bars rows={byService.slice(0, 8).map((g, i) => ({ label: `${g.name} · ${g.count}`, value: g.total, text: `${fmt(g.total)} ${egp}`, color: i === 0 ? MARK : INK }))} />
+          <Bars rows={byService.slice(0, 8).map((g, i) => ({ label: g.name, value: g.total, text: `${fmt(g.total)} ${egp}`, sub: countText(g.count, "treatment", isAr), color: i === 0 ? MARK : INK }))} />
         </ChartFrame>
         <ChartFrame title={isAr ? "حسب السبب" : "By reason"}>
-          <Bars rows={byReason.slice(0, 8).map((g, i) => ({ label: `${g.name} · ${g.count}`, value: g.total, text: `${fmt(g.total)} ${egp}`, color: i === 0 ? MARK : INK }))} />
+          <Bars rows={byReason.slice(0, 8).map((g, i) => ({ label: g.name, value: g.total, text: `${fmt(g.total)} ${egp}`, sub: countText(g.count, "treatment", isAr), color: i === 0 ? MARK : INK }))} />
         </ChartFrame>
       </div>
 

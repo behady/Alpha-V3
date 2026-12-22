@@ -52,22 +52,24 @@ export type ReportMeta = {
   feature?: FeatureKey;
   /** True when the report runs over the whole history rather than the range on screen. */
   allTime?: boolean;
+  /** True when every figure covers the twelve months up to the range's last month, whatever the range. */
+  twelveMonths?: boolean;
 };
 
 export const REPORT_CATALOG: ReportMeta[] = [
   { id: "clinic", group: "overview", en: "Clinic Overview", ar: "نظرة عامة", hintEn: "The period in one screen.", hintAr: "الفترة في شاشة واحدة.", needs: [] },
   { id: "compare", group: "overview", en: "vs Previous Period", ar: "مقارنة بالفترة السابقة", hintEn: "This period against the one before it.", hintAr: "الفترة دي مقابل اللي قبلها.", needs: ["ledgerPrev"] },
   { id: "lastYear", group: "overview", en: "vs Last Year", ar: "مقارنة بالسنة اللي فاتت", hintEn: "The same dates a year earlier.", hintAr: "نفس التواريخ السنة اللي فاتت.", needs: ["ledgerLastYear"] },
-  { id: "year", group: "overview", en: "Year in Review", ar: "السنة شهر بشهر", hintEn: "The last twelve months, month by month.", hintAr: "آخر ١٢ شهر، شهر بشهر.", needs: ["ledgerMonths12"] },
+  { id: "year", group: "overview", en: "Year in Review", ar: "السنة شهر بشهر", hintEn: "The last twelve months, month by month.", hintAr: "آخر 12 شهر، شهر بشهر.", needs: ["ledgerMonths12"], twelveMonths: true },
   { id: "heatmap", group: "overview", en: "Days & Hours", ar: "الأيام والساعات", hintEn: "When patients and money actually happen.", hintAr: "المرضى والفلوس بييجوا إمتى بالظبط.", needs: ["appointments"] },
 
   { id: "pnl", group: "money", en: "Profit & Loss", ar: "الأرباح والخسائر", hintEn: "Gross to net, the way an accountant lays it out.", hintAr: "من الإجمالي للصافي زي ما المحاسب بيكتبها.", needs: ["ledgerMonths12"] },
   { id: "incomeSources", group: "money", en: "Income Sources", ar: "مصادر الدخل", hintEn: "Where the money came from: treatment, dentist, payer, method, new or returning.", hintAr: "الفلوس جت منين: العلاج والدكتور وجهة الدفع وطريقة الدفع وجديد ولا راجع.", needs: ["ledgerPrev", "ledgerMonths12"] },
   { id: "expenseTrend", group: "money", en: "Expense Comparison", ar: "مقارنة المصروفات", hintEn: "Each category month by month, against last month and last year.", hintAr: "كل تصنيف شهر بشهر، مقابل الشهر اللي فات والسنة اللي فاتت.", needs: ["ledgerMonths12", "ledgerPrev", "ledgerLastYear"] },
-  { id: "cashflow", group: "money", en: "Cash Flow", ar: "التدفق النقدي", hintEn: "In against out, month by month, and the running total.", hintAr: "الداخل مقابل الخارج شهر بشهر، والرصيد التراكمي.", needs: ["ledgerMonths12"] },
+  { id: "cashflow", group: "money", en: "Cash Flow", ar: "التدفق النقدي", hintEn: "In against out, month by month, and the running total.", hintAr: "الداخل مقابل الخارج شهر بشهر، والرصيد التراكمي.", needs: ["ledgerMonths12"], twelveMonths: true },
   { id: "service", group: "money", en: "Service Analysis", ar: "تحليل الخدمات", hintEn: "What each treatment earned.", hintAr: "كل علاج جاب كام.", needs: [] },
   { id: "dentist", group: "money", en: "Dentist Performance", ar: "أداء الأطباء", hintEn: "Income, commission and cases per dentist.", hintAr: "دخل وعمولة وحالات كل دكتور.", needs: [] },
-  { id: "dentistTrend", group: "money", en: "Dentist Trend", ar: "الأطباء شهر بشهر", hintEn: "Each dentist over the last twelve months.", hintAr: "كل دكتور على مدار ١٢ شهر.", needs: ["ledgerMonths12"] },
+  { id: "dentistTrend", group: "money", en: "Dentist Trend", ar: "الأطباء شهر بشهر", hintEn: "Each dentist over the last twelve months.", hintAr: "كل دكتور على مدار 12 شهر.", needs: ["ledgerMonths12"], twelveMonths: true },
   { id: "payers", group: "money", en: "Insurance & Payers", ar: "التأمين وجهات الدفع", hintEn: "Charged against collected, per payer.", hintAr: "المطلوب مقابل المحصّل لكل جهة.", needs: [] },
   // The sheet an insured clinic sends each insurer every month to get paid. Built to the layout the
   // insurer already accepts (docs/samples), so the receptionist stops retyping it.
@@ -91,7 +93,7 @@ export const REPORT_CATALOG: ReportMeta[] = [
   { id: "attendance", group: "operations", en: "Attendance & Payroll", ar: "الحضور والمرتبات", hintEn: "Hours, lateness, overtime and pay.", hintAr: "ساعات وتأخير وإضافي ومرتب.", needs: ["staff", "punches"], feature: "attendance" },
   { id: "inventory", group: "operations", en: "Inventory", ar: "المخزون", hintEn: "Stock value, usage and what to order.", hintAr: "قيمة المخزون والاستهلاك واللي يتطلب.", needs: ["inventory", "inventoryTx"], feature: "inventory" },
 
-  { id: "leads", group: "marketing", en: "Marketing Funnel", ar: "قمع التسويق", hintEn: "Leads in, patients out, per channel.", hintAr: "عملاء داخلين ومرضى طالعين، لكل قناة.", needs: [], feature: "leads" },
+  { id: "leads", group: "marketing", en: "Leads to patients", ar: "من سؤال لمريض", hintEn: "Leads in, patients out, per channel.", hintAr: "عملاء داخلين ومرضى طالعين، لكل قناة.", needs: [], feature: "leads" },
   { id: "whatsapp", group: "marketing", en: "WhatsApp & Assistant", ar: "واتساب والمساعد", hintEn: "What the assistant carried, and how fast people answered.", hintAr: "المساعد شال إيه، والناس ردّت بسرعة قد إيه.", needs: ["conversations", "appointments", "whatsappLogs", "smsOutbox"], feature: "whatsappIntegration" },
   { id: "ads", group: "marketing", en: "Ads → WhatsApp", ar: "إعلانات واتساب", hintEn: "Which ad opened chats, and which chats became patients.", hintAr: "أنهي إعلان فتح محادثات، وأنهي محادثات بقت مرضى.", needs: ["conversations", "appointments"], feature: "whatsappIntegration" },
 ];

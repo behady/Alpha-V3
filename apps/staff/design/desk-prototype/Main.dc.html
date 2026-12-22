@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk app — To-do</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'IBM Plex Sans',system-ui,sans-serif}.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;transition:transform .15s ease,background .3s ease}button:active{transform:scale(.97)}
+.hs{scrollbar-width:none}.hs::-webkit-scrollbar{display:none}.sh>*{flex-shrink:0}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.sc{animation:rise .4s ease-out both}
+@keyframes slideIn{from{opacity:0;transform:translateX(60px) scale(.96)}to{opacity:1;transform:none}}.slideIn{animation:slideIn .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes sip{0%,28%{transform:rotate(0)}44%,62%{transform:rotate(-52deg)}80%,100%{transform:rotate(0)}}
+@keyframes tilt{0%,30%{transform:rotate(0)}44%,62%{transform:rotate(-9deg)}80%,100%{transform:rotate(0)}}
+@keyframes steam{0%{opacity:0;transform:translateY(6px)}35%{opacity:.8}100%{opacity:0;transform:translateY(-14px)}}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes tap{0%,100%{transform:rotate(0)}50%{transform:rotate(-22deg)}}
+@keyframes shake{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}@keyframes blink{0%,100%{opacity:0}40%,60%{opacity:1}}
+@keyframes buzz{0%,70%,100%{transform:none}74%{transform:translateX(-3px) rotate(-1deg)}78%{transform:translateX(3px) rotate(1deg)}82%{transform:translateX(-3px)}86%{transform:translateX(3px)}90%{transform:none}}.buzz{animation:buzz 1.6s ease-in-out infinite}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(220,38,38,.45)}100%{box-shadow:0 0 0 14px rgba(220,38,38,0)}}.ring{animation:ring 1.2s ease-out infinite}
+@keyframes walkOut{0%{transform:none}20%{transform:translateY(-8px)}100%{transform:translateX(280px);opacity:0}}.walkOut{animation:walkOut 1.4s ease-in forwards}
+@keyframes ntDown{from{transform:translateY(-130%)}to{transform:none}}.nt{animation:ntDown .4s cubic-bezier(.2,.8,.2,1) both}
+@keyframes up{from{opacity:0;transform:translateY(48px)}to{opacity:1;transform:none}}.up{animation:up .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes actIn{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}.actIn{animation:actIn .45s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes thumb{0%,100%{transform:none}50%{transform:translateY(-1.5px)}}@keyframes glow{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes peek{0%,62%,100%{transform:rotate(14deg)}70%,82%{transform:rotate(-2deg)}}
+@keyframes likeUp{0%,55%{opacity:0;transform:none}62%{opacity:1;transform:translateY(-4px)}100%{opacity:0;transform:translateY(-26px)}}
+@keyframes read{0%,100%{transform:rotate(0)}45%{transform:rotate(5deg)}}@keyframes flip{0%,62%{transform:scaleX(1)}78%,96%{transform:scaleX(-1)}97%,100%{transform:scaleX(1);opacity:0}}
+@keyframes bob{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+@keyframes note{0%{opacity:0;transform:translate(0,4px)}25%{opacity:1}100%{opacity:0;transform:translate(8px,-18px) rotate(12deg)}}
+@keyframes doze{0%{transform:rotate(4deg)}68%{transform:rotate(30deg)}72%{transform:rotate(-4deg)}82%,100%{transform:rotate(4deg)}}
+@keyframes zz{0%{opacity:0;transform:none}30%{opacity:1}100%{opacity:0;transform:translate(10px,-16px) scale(1.3)}}
+@keyframes chat{0%,100%{transform:rotate(0)}30%{transform:rotate(-5deg)}60%{transform:rotate(4deg)}}@keyframes talk{0%{opacity:1}50%{opacity:0}}
+@keyframes bubble{0%,10%{opacity:0;transform:scale(.6)}20%,85%{opacity:1;transform:none}100%{opacity:0}}@keyframes dot{0%,100%{opacity:.25}40%{opacity:1}}
+@keyframes watch{0%,22%,88%,100%{transform:rotate(58deg)}36%,72%{transform:rotate(0)}}@keyframes look{0%,30%,80%,100%{transform:rotate(0)}40%,70%{transform:rotate(10deg)}}
+@keyframes qpop{0%,48%,90%,100%{opacity:0;transform:scale(.4)}56%{opacity:1;transform:scale(1.25)}64%,82%{opacity:1;transform:none}}
+@keyframes kick{from{transform:rotate(-6deg)}to{transform:rotate(8deg)}}@keyframes huff{0%,100%{transform:none}50%{transform:translateY(1.5px) rotate(-4deg)}}
+@keyframes walkIn{0%{transform:translateX(250px);opacity:0}10%{opacity:1;transform:translate(225px,-4px)}20%{transform:translateX(200px)}30%{transform:translate(175px,-4px)}40%{transform:translateX(150px)}50%{transform:translate(125px,-4px)}60%{transform:translateX(100px)}70%{transform:translate(75px,-4px)}80%{transform:translateX(50px)}90%{transform:translate(25px,-4px)}100%{transform:none}}.walkIn{animation:walkIn 1.6s linear both}
+@keyframes doorSwing{0%,100%{transform:scaleX(1)}25%,70%{transform:scaleX(.15)}}.doorSwing{animation:doorSwing 2s ease-in-out}
+@keyframes sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;height:844px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A">
+<sc-if value="{{isTodo}}" hint-placeholder-val="{{ true }}"><div style="position:absolute;top:0;left:0;right:0;bottom:76px;overflow-y:auto">
+
+<div style="position:sticky;top:0;z-index:5;background:rgba(245,246,248,.86);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 16px 12px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">Tuesday 9 Dec</span><span style="font-size:13px;color:#64748B">Hoda · Reception · Alpha Dental Clinic</span></div>
+<div style="display:flex;gap:8px">
+<button onClick="{{openDemo}}" style="height:44px;padding:0 12px;border-radius:999px;border:none;background:#FFFFFF;box-shadow:0 2px 8px rgba(17,19,24,.08);color:#0F172A;font-size:13px;font-weight:600">Clinic demo</button>
+<button onClick="{{goSearch}}" aria-label="Search patients" style="width:44px;height:44px;border-radius:50%;border:none;background:#FFFFFF;box-shadow:0 2px 8px rgba(17,19,24,.08);color:#0F172A;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg></button>
+</div></div>
+<div style="display:flex;align-items:center;gap:12px"><div style="flex:1;height:4px;border-radius:2px;background:#E2E8F0;overflow:hidden"><div style="height:4px;border-radius:2px;background:#111318;width:{{progress}};transition:width .6s ease"></div></div><span style="font-size:13px;font-weight:600;color:#64748B">{{countLabel}}</span></div>
+</div>
+
+<div style="padding:4px 0 24px;display:flex;flex-direction:column;gap:20px">
+
+<sc-if value="{{hasNow}}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-direction:column;gap:10px">
+<div style="padding:0 16px;display:flex;align-items:center;gap:8px"><span class="m" style="font-size:16px;font-weight:700">Now</span><span style="min-width:22px;height:22px;padding:0 7px;box-sizing:border-box;border-radius:11px;background:#111318;color:#FFFFFF;font-size:12px;font-weight:600;display:grid;place-items:center">{{nowCount}}</span><span style="font-size:13px;color:#64748B">stays until you handle it</span></div>
+<div class="hs sh" style="display:flex;gap:12px;overflow-x:auto;padding:4px 16px 12px">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="3">
+<div class="slideIn" style="width:268px;box-sizing:border-box;padding:14px;border-radius:20px;background:{{c.bg}};border:{{c.border}};box-shadow:0 8px 24px rgba(17,19,24,.06);display:flex;flex-direction:column;gap:12px">
+<div class="{{c.motion}}" style="display:flex;gap:12px;align-items:flex-start">
+<span class="{{c.iconMotion}}" style="width:40px;height:40px;flex:none;border-radius:50%;background:{{c.iconBg}};color:{{c.iconInk}};display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.icon}}"></path></svg></span>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:15px;font-weight:600;line-height:1.3;color:{{c.titleInk}}">{{c.title}}</span><span style="font-size:13px;line-height:1.35;color:#475569">{{c.sub}}</span></div>
+</div>
+<div style="display:flex;gap:8px">
+<button onClick="{{c.pFn}}" style="flex:1;height:44px;border-radius:12px;border:none;background:{{c.pBg}};color:{{c.pInk}};font-size:14px;font-weight:600">{{c.pText}}</button>
+<sc-if value="{{c.hasS}}" hint-placeholder-val="{{ false }}"><button onClick="{{c.sFn}}" style="height:44px;padding:0 14px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">{{c.sText}}</button></sc-if>
+</div>
+</div>
+</sc-for>
+</div>
+</div></sc-if>
+
+<div style="margin:0 16px;background:#FFFFFF;border-radius:24px;padding:16px 16px 12px;box-shadow:0 8px 24px rgba(17,19,24,.06);display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="m" style="font-size:16px;font-weight:700">Waiting room</span><span style="font-size:13px;color:#64748B">{{roomLabel}}</span></div>
+<div style="position:relative;height:150px;border-radius:16px;background:#FBFAF6;overflow:hidden">
+<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2" stroke-linecap="round" style="position:absolute;left:12px;top:10px"><circle cx="20" cy="20" r="14"></circle><line x1="20" y1="20" x2="20" y2="11"></line><g style="transform-origin:20px 20px;animation:spin 12s linear infinite"><line x1="20" y1="20" x2="29" y2="20"></line></g></svg>
+<svg width="44" height="70" viewBox="0 0 44 70" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;right:10px;bottom:40px"><rect x="4" y="2" width="36" height="66" rx="2"></rect><g class="{{doorCls}}" style="transform-origin:4px 35px"><path d="M4 2 L22 10 L22 62 L4 68" fill="#FACC15"></path></g><circle cx="17" cy="38" r="1.6"></circle></svg>
+<svg width="30" height="46" viewBox="0 0 30 46" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:14px;bottom:41px"><g style="transform-origin:15px 32px;animation:sway 5s ease-in-out infinite"><path d="M15 32 C14 22 8 16 3 14 C8 22 11 26 15 32 M15 32 C16 20 21 12 27 10 C22 20 19 25 15 32 M15 32 C15 22 15 12 15 4" fill="#DCFCE7"></path></g><path d="M8 32 h14 l-2 12 h-10 z" fill="#FFFFFF"></path></svg>
+<div style="position:absolute;left:0;right:0;bottom:40px;height:2px;background:#111318;opacity:.12"></div>
+<div style="position:absolute;left:44px;right:58px;bottom:2px;display:flex;justify-content:space-around;align-items:flex-end">
+<sc-for list="{{seats}}" as="s" hint-placeholder-count="3">
+<button onClick="{{s.open}}" aria-label="{{s.aria}}" class="{{s.motion}}" style="width:56px;padding:0;border:none;background:transparent;color:#0F172A;cursor:{{s.cur}};display:flex;flex-direction:column;align-items:center">
+<sc-if value="{{s.kCoffee}}" hint-placeholder-val="{{ true }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path>
+<path d="M172 71 L170 118 L206 120 L208 152 L222 152"></path><path d="M171 84 L160 104 L178 112"></path>
+<g style="transform-origin:172px 72px;animation:tilt 4.8s ease-in-out infinite"><circle cx="172" cy="58" r="12" fill="#FEF9E6"></circle><path d="M176 60 q3 2 6 0"></path></g>
+<g style="transform-origin:172px 84px;animation:sip 4.8s ease-in-out infinite"><path d="M172 84 L190 102 L198 90"></path><rect x="193" y="76" width="12" height="13" rx="2" fill="#FACC15"></rect><path d="M205 80 q5 1 0 6"></path><g stroke-width="2"><path style="animation:steam 2.4s ease-out infinite" d="M196 70 q-4 -5 0 -10 q4 -5 0 -10"></path></g></g>
+</svg></sc-if>
+<sc-if value="{{s.rShake}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path>
+<path d="M174 71 L170 118 L206 120 L208 152"></path><g style="transform-origin:208px 152px;animation:tap .4s ease-in-out infinite"><path d="M208 152 L222 152"></path></g>
+<path d="M171 86 L160 106 L176 114"></path><path d="M173 84 L188 100 L182 80"></path><rect x="177" y="73" width="10" height="8" rx="2" fill="#FACC15"></rect>
+<g style="transform-origin:174px 70px;animation:shake 1.1s ease-in-out infinite"><circle cx="174" cy="58" r="12" fill="#FCEFD6"></circle><path d="M168 54 l5 2 M177 56 l5 -2 M171 63 q3 -2 6 0"></path></g>
+<g style="animation:blink 1.1s ease-in-out infinite"><path d="M152 42 l-9 -6 M148 54 l-11 0 M156 31 l-4 -9"></path></g>
+</svg></sc-if>
+<sc-if value="{{s.kPhone}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path><path d="M172 71 L170 118 L206 120 L208 152 L222 152"></path><path d="M171 84 L182 106 L193 101"></path><path d="M173 84 L188 102 L195 97"></path>
+<g style="transform-origin:193px 96px;animation:thumb 1.6s ease-in-out infinite"><rect x="189" y="88" width="9" height="14" rx="2" fill="#111318"></rect><rect x="191" y="90" width="5" height="9" rx="1" fill="#93C5FD" stroke="none" style="animation:glow 2.2s ease-in-out infinite"></rect></g>
+<g style="transform-origin:172px 72px;animation:peek 6s ease-in-out infinite"><circle cx="173" cy="58" r="12" fill="#FEF9E6"></circle><path d="M177 62 q3 1 5 -1"></path></g>
+<path d="M203 80 c-2 -3 -6 -1 -4 2 l4 4 l4 -4 c2 -3 -2 -5 -4 -2z" fill="#F43F5E" stroke="none" style="animation:likeUp 6s ease-out infinite"></path>
+</svg></sc-if>
+<sc-if value="{{s.kRead}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path><path d="M172 71 L170 118 L206 120 L208 152 L222 152"></path><path d="M171 84 L184 98 L188 86"></path><path d="M173 86 L190 100 L200 84"></path>
+<g style="transform-origin:172px 72px;animation:read 6s ease-in-out infinite"><circle cx="170" cy="58" r="12" fill="#FEF9E6"></circle><path d="M174 56 l3 0"></path></g>
+<path d="M182 50 L198 47 L199 86 L184 89 Z" fill="#FFFFFF"></path><path d="M198 47 L212 50 L212 88 L199 86 Z" fill="#F1F5F9"></path><path d="M186 58 l9 -2 M186 64 l9 -2 M186 70 l9 -2 M186 76 l6 -1 M202 56 l7 1 M202 62 l7 1 M202 68 l7 1" stroke-width="1.4"></path>
+<g style="transform-origin:198.5px 66px;animation:flip 6s ease-in-out infinite"><path d="M198 47 L212 50 L212 88 L199 86 Z" fill="#FEF3C7"></path></g>
+</svg></sc-if>
+<sc-if value="{{s.kMusic}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path><path d="M172 71 L170 118 L206 120 L208 152"></path><g style="transform-origin:208px 152px;animation:tap .5s ease-in-out infinite"><path d="M208 152 L222 152"></path></g>
+<path d="M171 84 L180 106 L198 112"></path>
+<g style="transform-origin:172px 72px;animation:bob .5s ease-in-out infinite alternate"><circle cx="172" cy="58" r="12" fill="#FEF9E6"></circle><path d="M159 58 q0 -18 13 -18 q13 0 13 18"></path><rect x="156" y="53" width="5" height="10" rx="2" fill="#111318"></rect><rect x="183" y="53" width="5" height="10" rx="2" fill="#111318"></rect><path d="M168 64 q4 3 8 0"></path></g>
+<g style="animation:note 2.4s ease-out infinite"><path d="M197 54 v-10 l7 -2 v10" stroke-width="1.8"></path><circle cx="195" cy="54" r="2.4" fill="#111318"></circle><circle cx="202" cy="52" r="2.4" fill="#111318"></circle></g>
+<g style="animation:note 2.4s ease-out 1.2s infinite backwards"><path d="M211 66 v-9" stroke-width="1.8"></path><circle cx="209" cy="66" r="2.4" fill="#111318"></circle></g>
+</svg></sc-if>
+<sc-if value="{{s.kDoze}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path><path d="M172 71 L170 118 L206 120 L208 152 L222 152"></path><path d="M171 84 L178 104 L194 102 L178 95"></path>
+<g style="transform-origin:172px 72px;animation:doze 4.4s ease-in-out infinite"><circle cx="172" cy="58" r="12" fill="#FEF9E6"></circle><path d="M174 57 q3 2 6 0"></path><path d="M175 64 q2 1 4 0"></path></g>
+<g stroke-width="2"><path d="M188 52 h6 l-6 7 h6" style="animation:zz 3s ease-out infinite"></path><path d="M198 42 h8 l-8 9 h8" style="animation:zz 3s ease-out 1s infinite backwards"></path></g>
+</svg></sc-if>
+<sc-if value="{{s.kTalk}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path><path d="M172 71 L170 118 L206 120 L208 152 L222 152"></path><path d="M171 86 L180 106 L196 110"></path><path d="M173 84 L187 90 L183 68"></path><rect x="179" y="55" width="7" height="13" rx="2" fill="#111318"></rect>
+<g style="transform-origin:172px 72px;animation:chat 3s ease-in-out infinite"><circle cx="170" cy="58" r="12" fill="#FEF9E6"></circle><path d="M163 54 l3 0"></path><ellipse cx="169" cy="64" rx="2.4" ry="1.6" fill="#111318" style="animation:talk .4s steps(1) infinite"></ellipse></g>
+<g style="animation:bubble 3s ease-in-out infinite"><rect x="191" y="43" width="32" height="16" rx="7" fill="#FFFFFF" stroke-width="2"></rect><path d="M196 58 l-4 6 l9 -6" fill="#FFFFFF" stroke-width="2"></path><circle cx="200" cy="51" r="1.8" fill="#111318" stroke="none" style="animation:dot 1.2s infinite"></circle><circle cx="207" cy="51" r="1.8" fill="#111318" stroke="none" style="animation:dot 1.2s .2s infinite backwards"></circle><circle cx="214" cy="51" r="1.8" fill="#111318" stroke="none" style="animation:dot 1.2s .4s infinite backwards"></circle></g>
+</svg></sc-if>
+<sc-if value="{{s.rWatch}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path><path d="M174 71 L170 118 L206 120 L208 152"></path><g style="transform-origin:208px 152px;animation:tap .4s ease-in-out infinite"><path d="M208 152 L222 152"></path></g>
+<path d="M171 86 L180 106 L196 110"></path>
+<g style="transform-origin:173px 84px;animation:watch 3.2s ease-in-out infinite"><path d="M173 84 L190 98 L186 80"></path><rect x="182" y="75" width="8" height="6" rx="1.5" fill="#FACC15"></rect></g>
+<g style="transform-origin:174px 70px;animation:look 3.2s ease-in-out infinite"><circle cx="174" cy="58" r="12" fill="#FCEFD6"></circle><path d="M168 54 l5 2 M177 56 l5 -2 M171 64 q3 -2 6 0"></path></g>
+<g style="animation:qpop 3.2s ease-in-out infinite"><path d="M150 47 q0 -6 5 -6 q5 0 5 5 q0 3 -5 5 v3" stroke-width="2.2"></path><circle cx="155" cy="58" r="1.4" fill="#111318"></circle></g>
+</svg></sc-if>
+<sc-if value="{{s.rCross}}" hint-placeholder-val="{{ false }}"><svg class="actIn" width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path><path d="M172 71 L170 118 L206 120 L208 152 L220 152"></path><g style="transform-origin:198px 118px;animation:kick .35s ease-in-out infinite alternate"><path d="M196 116 L214 110 L224 126"></path></g>
+<path d="M171 84 L184 98 L198 94 M173 86 L190 93 L180 102"></path>
+<g style="transform-origin:174px 70px;animation:huff 2s ease-in-out infinite"><circle cx="174" cy="58" r="12" fill="#FDE2E2"></circle><path d="M167 53 l6 3 M176 56 l6 -3 M170 65 l8 0"></path></g>
+<g stroke-width="2"><path style="animation:steam 1.6s ease-out infinite" d="M163 45 q-3 -4 0 -7 q3 -3 0 -7"></path><path style="animation:steam 1.6s ease-out .8s infinite backwards" d="M186 45 q3 -4 0 -7 q-3 -3 0 -7"></path></g>
+</svg></sc-if>
+<sc-if value="{{s.empty}}" hint-placeholder-val="{{ false }}"><svg width="56" height="73" viewBox="140 40 92 120" aria-hidden="true" fill="none" stroke="#111318" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity=".28"><path d="M146 76 L150 122 L214 122 M156 122 L156 156 M208 122 L208 156"></path></svg></sc-if>
+<span style="height:36px;padding-top:4px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;line-height:1.2"><span style="font-size:13px;font-weight:600;color:{{s.nameInk}}">{{s.name}}</span><span style="font-size:12px;font-weight:600;color:{{s.ink}}">{{s.mins}}</span></span>
+</button>
+</sc-for>
+</div>
+</div>
+</div>
+
+<div style="padding:0 16px;display:flex;flex-direction:column;gap:12px">
+<sc-if value="{{hasEarlier}}" hint-placeholder-val="{{ true }}"><button onClick="{{toggleEarlier}}" aria-expanded="{{earlierOpen}}" style="height:44px;border:none;border-radius:14px;background:#EEF2F6;color:#334155;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:space-between;padding:0 14px"><span>{{earlierLabel}}</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="transform:{{earlierTurn}};transition:transform .25s ease"><path d="M6 9l6 6 6-6"></path></svg></button></sc-if>
+<sc-if value="{{earlierOpen}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:6px;padding:0 4px">
+<sc-for list="{{earlier}}" as="e" hint-placeholder-count="2"><div style="display:flex;gap:10px;align-items:center;font-size:14px;color:#475569"><span class="m" style="width:62px;font-size:13px;font-weight:700;color:#64748B">{{e.time}}</span><span style="flex:1;font-weight:600;color:#0F172A">{{e.name}}</span><span>{{e.dr}}</span><span style="color:#166534;font-weight:600">Paid</span></div></sc-for>
+</div></sc-if>
+
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+<sc-if value="{{r.isLabel}}" hint-placeholder-val="{{ false }}"><div style="padding:4px 0 0 64px;font-size:13px;font-weight:600;color:#64748B;letter-spacing:.02em">{{r.label}}</div></sc-if>
+<sc-if value="{{r.isNow}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:8px;padding:2px 0"><span style="width:52px;text-align:right;font-size:13px;font-weight:700;color:#DC2626">Now</span><span style="width:8px;height:8px;border-radius:50%;background:#DC2626"></span><span style="flex:1;height:2px;background:#DC2626;opacity:.35"></span><span class="m" style="font-size:13px;font-weight:700;color:#DC2626">{{r.label}}</span></div></sc-if>
+<sc-if value="{{r.isBook}}" hint-placeholder-val="{{ true }}"><div class="sc" style="display:flex;gap:12px">
+<div style="width:52px;flex:none;display:flex;flex-direction:column;align-items:flex-end;padding-top:14px"><span class="m" style="font-size:15px;font-weight:700">{{r.time}}</span><span style="font-size:12px;color:#64748B">{{r.ampm}}</span></div>
+<div style="flex:1;min-width:0;background:#FFFFFF;border-radius:18px;padding:12px 14px;box-shadow:0 8px 24px rgba(17,19,24,.06);display:flex;flex-direction:column;gap:6px">
+<button onClick="{{r.open}}" aria-label="{{r.aria}}" style="margin:-12px -14px -6px;padding:12px 14px 6px;border:none;border-radius:18px;background:transparent;color:#0F172A;text-align:left;display:flex;flex-direction:column;gap:6px">
+<div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.name}}</span><span style="flex:none;display:flex;align-items:center;gap:4px"><span style="height:24px;padding:0 9px;border-radius:12px;background:{{r.stBg}};color:{{r.stInk}};font-size:12px;font-weight:600;display:flex;align-items:center">{{r.stText}}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></span></div>
+<div style="width:100%;display:flex;align-items:center;gap:6px;font-size:13px;color:#475569"><span style="width:8px;height:8px;border-radius:50%;flex:none;background:{{r.drColor}}"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.dr}} · {{r.tx}}</span></div>
+<sc-if value="{{r.hasTag}}" hint-placeholder-val="{{ false }}"><span style="align-self:flex-start;height:22px;padding:0 8px;border-radius:6px;background:{{r.tagBg}};color:{{r.tagInk}};font-size:12px;font-weight:600;display:flex;align-items:center">{{r.tag}}</span></sc-if>
+</button>
+<sc-if value="{{r.hasP}}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:8px;padding-top:4px">
+<button onClick="{{r.pFn}}" style="flex:1;height:44px;border-radius:12px;border:{{r.pBorder}};background:{{r.pBg}};color:#111318;font-size:14px;font-weight:600">{{r.pText}}</button>
+<sc-if value="{{r.hasS}}" hint-placeholder-val="{{ false }}"><button onClick="{{r.sFn}}" style="height:44px;padding:0 14px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">{{r.sText}}</button></sc-if>
+</div></sc-if>
+</div></div></sc-if>
+<sc-if value="{{r.isTask}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;gap:12px">
+<div style="width:52px;flex:none;display:flex;flex-direction:column;align-items:flex-end;padding-top:14px"><span class="m" style="font-size:15px;font-weight:700">{{r.time}}</span><span style="font-size:12px;color:#64748B">{{r.ampm}}</span></div>
+<div style="flex:1;min-width:0;background:#FFFFFF;border:1px dashed #CBD5E1;border-radius:18px;padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;gap:10px;align-items:flex-start"><span style="width:36px;height:36px;flex:none;border-radius:50%;background:{{r.iconBg}};color:{{r.iconInk}};display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.icon}}"></path></svg></span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:15px;font-weight:600">{{r.name}}</span><span style="font-size:13px;color:#475569;line-height:1.35">{{r.tx}}</span></div></div>
+<sc-if value="{{r.closed}}" hint-placeholder-val="{{ true }}"><button onClick="{{r.pFn}}" style="height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600">{{r.pText}}</button></sc-if>
+<sc-if value="{{r.open}}" hint-placeholder-val="{{ false }}"><div class="sc" style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;color:#64748B">How did the call go?</span><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<button onClick="{{r.o1}}" style="height:44px;border-radius:12px;border:none;background:#F1F5F9;font-size:14px;font-weight:600;color:#0F172A">Booked</button>
+<button onClick="{{r.o2}}" style="height:44px;border-radius:12px;border:none;background:#F1F5F9;font-size:14px;font-weight:600;color:#0F172A">Call later</button>
+<button onClick="{{r.o3}}" style="height:44px;border-radius:12px;border:none;background:#F1F5F9;font-size:14px;font-weight:600;color:#0F172A">No answer</button>
+<button onClick="{{r.o4}}" style="height:44px;border-radius:12px;border:none;background:#F1F5F9;font-size:14px;font-weight:600;color:#0F172A">Done</button>
+</div></div></sc-if>
+</div></div></sc-if>
+</sc-for>
+<span style="padding:8px 0 0 64px;font-size:13px;color:#94A3B8">End of today · 6:30 PM is the last booking</span>
+</div>
+</div>
+</div></sc-if>
+<sc-if value="{{isCal}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Calendar" height="{{bkH}}" wa-auto="{{waAuto}}" on-booked="{{calBooked}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{pgChats}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Chats" height="{{pgH}}" on-book="{{pgBook}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{pgPat}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Patients" height="{{pgH}}" on-book="{{pgBook}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{pgMoney}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Money" height="{{pgH}}" on-book="{{pgBook}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{pgCalls}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Calls" height="{{pgH}}" on-book="{{pgBook}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{pgRecalls}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Recalls" height="{{pgH}}" on-book="{{pgBook}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{pgLab}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Lab" height="{{pgH}}" on-book="{{pgBook}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{pgIns}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px"><dc-import name="Insurance" height="{{pgH}}" on-book="{{pgBook}}" hint-size="390px,768px"></dc-import></div></sc-if>
+<sc-if value="{{isMe}}" hint-placeholder-val="{{ false }}"><div class="sc" style="position:absolute;top:0;left:0;right:0;bottom:76px;overflow-y:auto;padding:24px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<span class="m" style="font-size:20px;font-weight:700">Me</span>
+<div style="background:#FFFFFF;border-radius:20px;padding:14px;display:flex;align-items:center;gap:12px;box-shadow:0 8px 24px rgba(17,19,24,.06)"><span class="m" style="width:48px;height:48px;flex:none;border-radius:50%;background:#111318;color:#FACC15;font-size:18px;font-weight:700;display:grid;place-items:center">H</span><div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:600">Hoda Samir</span><span style="font-size:13px;color:#64748B">Reception · Alpha Dental Clinic · Main branch</span></div></div>
+<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:13px;font-weight:600;color:#64748B;padding:0 4px">SETTINGS IN THIS APP</span>
+<div style="background:#FFFFFF;border-radius:20px;overflow:hidden;box-shadow:0 8px 24px rgba(17,19,24,.06)">
+<sc-for list="{{settings}}" as="g" hint-placeholder-count="3"><button onClick="{{g.tog}}" role="switch" aria-checked="{{g.on}}" style="width:100%;min-height:72px;border:none;border-bottom:1px solid #F1F5F9;background:#FFFFFF;display:flex;align-items:center;gap:12px;padding:12px 16px;text-align:left;color:#0F172A"><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">{{g.t}}</span><span style="font-size:13px;color:#64748B;line-height:1.4">{{g.sub}}</span></span><span style="width:52px;height:32px;flex:none;border-radius:16px;background:{{g.track}};position:relative;transition:background .25s ease"><span style="position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#FFFFFF;box-shadow:0 2px 4px rgba(17,19,24,.25);transform:translateX({{g.x}});transition:transform .25s cubic-bezier(.2,.8,.2,1)"></span></span></button></sc-for>
+</div>
+<span style="font-size:12px;color:#94A3B8;padding:0 4px;line-height:1.45">These are yours. They do not change the website or anyone else’s phone.</span>
+</div>
+</div></sc-if>
+<sc-if value="{{hasBk}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:0;left:0;right:0;bottom:76px;z-index:45"><dc-import name="Booking" bk="{{bk}}" height="{{bkH}}" wa-auto="{{waAuto}}" on-close="{{bkClose}}" on-saved="{{bkSaved}}" on-paid="{{bkPaid}}" hint-size="390px,768px"></dc-import></div></sc-if>
+
+<nav aria-label="Pages" style="position:absolute;left:0;right:0;bottom:0;height:76px;background:#FFFFFF;border-top:1px solid #E7EAF0">
+<div class="hs sh" style="height:76px;display:flex;overflow-x:auto;padding:0 6px">
+<sc-for list="{{pages}}" as="p" hint-placeholder-count="5">
+<button onClick="{{p.go}}" aria-current="{{p.current}}" style="width:74px;border:none;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:{{p.ink}};font-size:12px;font-weight:600"><span style="position:relative;width:52px;height:32px;border-radius:16px;background:{{p.bg}};display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.icon}}"></path></svg><sc-if value="{{p.hasBadge}}" hint-placeholder-val="{{ false }}"><span style="position:absolute;top:-2px;right:2px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#DC2626;color:#FFFFFF;font-size:11px;font-weight:600;display:grid;place-items:center;border:2px solid #FFFFFF">{{p.badge}}</span></sc-if></span>{{p.label}}</button>
+</sc-for>
+</div>
+<div style="position:absolute;right:0;top:0;bottom:0;width:32px;background:linear-gradient(90deg,rgba(255,255,255,0),#FFFFFF);pointer-events:none"></div>
+</nav>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="sc" role="status" style="position:absolute;left:16px;right:16px;bottom:88px;z-index:40;display:flex;justify-content:center"><span style="padding:10px 16px;border-radius:999px;background:#111318;color:#FFFFFF;font-size:14px;line-height:1.35;text-align:center">{{toast}}</span></div></sc-if>
+
+<sc-if value="{{hasBanner}}" hint-placeholder-val="{{ false }}"><div class="nt" role="alert" style="position:absolute;top:10px;left:10px;right:10px;z-index:60;padding:12px;border-radius:20px;background:rgba(255,255,255,.96);box-shadow:0 12px 32px rgba(17,19,24,.18);display:flex;gap:12px;align-items:center">
+<span class="m" style="width:38px;height:38px;flex:none;border-radius:10px;background:#FACC15;color:#1A1206;font-size:18px;font-weight:700;display:grid;place-items:center">A</span>
+<div style="display:flex;flex-direction:column;gap:1px;min-width:0"><span style="font-size:12px;color:#64748B">ALPHA DESK · now</span><span style="font-size:14px;font-weight:600">{{bannerTitle}}</span><span style="font-size:13px;color:#475569">{{bannerBody}}</span></div>
+</div></sc-if>
+
+<sc-if value="{{demoOpen}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;z-index:50;background:rgba(15,23,42,.4);display:flex;flex-direction:column;justify-content:flex-end">
+<button onClick="{{closeDemo}}" aria-label="Close" style="flex:1;border:none;background:transparent"></button>
+<div class="up" style="background:#FFFFFF;border-radius:24px 24px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:8px">
+<div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1"></div>
+<span class="m" style="font-size:17px;font-weight:700;padding:4px 4px 0">Clinic demo</span>
+<span style="font-size:13px;color:#64748B;padding:0 4px 4px">Make things happen in the clinic and watch the To-do react.</span>
+<sc-for list="{{demos}}" as="d" hint-placeholder-count="6"><button onClick="{{d.fn}}" style="min-height:48px;border:none;border-radius:14px;background:#F5F6F8;color:#0F172A;font-size:15px;font-weight:600;text-align:left;padding:0 14px;display:flex;align-items:center;gap:12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="{{d.icon}}"></path></svg><span>{{d.label}}</span></button></sc-for>
+<button onClick="{{toggleSound}}" style="min-height:48px;border:1px solid #E2E8F0;border-radius:14px;background:#FFFFFF;color:#0F172A;font-size:15px;font-weight:600;padding:0 14px;display:flex;align-items:center;justify-content:space-between"><span>Sounds</span><span style="color:#64748B">{{soundLabel}}</span></button>
+</div>
+</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const PID = { 'Ahmed Gamal': 'p1', 'Mona Adel': 'p2', 'Omar Nabil': 'p3', 'Karim Adel': 'p4', 'Youssef Ali': 'p5', 'Hana Mostafa': 'p6', 'Nour Hassan': 'p7' };
+const DR = { sara: { n: 'Dr Sara', c: '#2563EB' }, ehab: { n: 'Dr Ehab', c: '#EA580C' }, ali: { n: 'Dr Ali', c: '#0D9488' } };
+const IC = {
+  room: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+  qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2',
+  wa: 'M4 20l1.3-3.9A8 8 0 1 1 8 19zM9 10c0 3 2 5 5 5l1.5-1.5-2-1-1 1c-1 0-2-1-2-2l1-1-1-2z',
+  wait: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2',
+  chat: 'M4 5h16v11H9l-5 4z',
+  lab: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 14h9',
+  call: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+  start: 'M6 4l14 8-14 8z', done: 'M5 12l5 5L20 7', clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2'
+};
+const PAGES = [
+  ['todo', 'To-do', 'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2'],
+  ['cal', 'Calendar', 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8 3v4M16 3v4M3 10h18'],
+  ['chats', 'Chats', 'M4 5h16v11H9l-5 4z'],
+  ['pat', 'Patients', 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-4-4'],
+  ['money', 'Money', 'M3 7h18v10H3zM12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 10v4M18 10v4'],
+  ['calls', 'Calls', IC.call],
+  ['recalls', 'Recalls', 'M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4M12 8v4l3 2'],
+  ['lab', 'Lab', IC.lab],
+  ['ins', 'Insurance', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4'],
+  ['me', 'Me', 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6'],
+  ['arrange', 'Arrange', 'M4 7h16M4 12h16M4 17h16']
+];
+function hm(t) { const h = Math.floor(t / 60), m = t % 60; return [(((h + 11) % 12) + 1) + ':' + String(m).padStart(2, '0'), h >= 12 ? 'PM' : 'AM']; }
+function first(n) { return n.split(' ')[0]; }
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.mixT = setInterval(() => this.setState(x => ({ mix: (x.mix || 0) + 1 })), 8000);
+    this.state = {
+      now: 662, page: 'todo', waAuto: false, bk: null, demoOpen: false, earlierOpen: false, sound: true, toast: '', banner: null, leaving: null, callOpen: null,
+      reminded: {}, chatN: 2, mix: 0, justIn: null,
+      bookings: [
+        { id: 'b1', t: 540, name: 'Salma Fathy', dr: 'sara', tx: 'Cleaning', st: 'done', paid: true },
+        { id: 'b2', t: 570, name: 'Tarek Mansour', dr: 'ehab', tx: 'Filling · UR5', st: 'done', paid: true },
+        { id: 'b12', t: 570, name: 'Nour Hassan', dr: 'ali', tx: 'Root canal UL6 · Filling UL7', st: 'done', owed: '495', tag: 'MetLife · approval A-88213 · she pays 20%', ins: true },
+        { id: 'b3', t: 600, name: 'Omar Nabil', dr: 'ehab', tx: 'Root canal · UL6', st: 'done', owed: '1,200' },
+        { id: 'b4', t: 630, name: 'Karim Adel', dr: 'sara', tx: 'Crown fit · UR6', st: 'chair', since: 640 },
+        { id: 'b5', t: 645, name: 'Dina Fawzy', dr: 'ehab', tx: 'Filling · LL5', st: 'waiting', at: 644 },
+        { id: 'b6', t: 675, name: 'Mona Adel', dr: 'sara', tx: 'Check-up', st: 'booked', ok: true },
+        { id: 'b7', t: 690, name: 'Youssef Ali', dr: 'ehab', tx: 'Extraction · LR8', st: 'booked', ok: false },
+        { id: 'b8', t: 720, name: 'Hana Mostafa', dr: 'sara', tx: 'Whitening', st: 'booked', ok: true, tag: 'New patient' },
+        { id: 'b9', t: 810, name: 'Ahmed Gamal', dr: 'sara', tx: 'Crowns UR6 UR7', st: 'booked', ok: true, tag: 'GASCO · Plan A · Visit 2' },
+        { id: 'b10', t: 960, name: 'Laila Kamal', dr: 'ehab', tx: 'Braces adjust', st: 'booked', ok: false },
+        { id: 'b11', t: 1110, name: 'Mariam Fouad', dr: 'sara', tx: 'Implant check', st: 'booked', ok: true }
+      ],
+      tasks: [
+        { id: 'c1', t: 705, kind: 'call', name: 'Call Ahmed Samy', tx: 'After-surgery check · asked by Dr Sara' },
+        { id: 'c2', t: 840, kind: 'call', name: 'Call Rania Saad', tx: 'Owes 800 EGP · promised to pay this week' },
+        { id: 'r1', t: 900, kind: 'rem', name: "Tomorrow's reminders", tx: '14 sent · 11 confirmed · 3 not answered yet' }
+      ],
+      cards: [
+        { id: 'chat', kind: 'chat' },
+        { id: 'lab', kind: 'lab' }
+      ]
+    };
+  }
+  componentWillUnmount() { clearTimeout(this.tT); clearTimeout(this.bT); clearTimeout(this.wT); }
+  say(t) { clearTimeout(this.tT); this.setState({ toast: t }); this.tT = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  alert(title, body, kind) { clearTimeout(this.bT); this.setState({ banner: { title, body } }); this.beep(kind); this.bT = setTimeout(() => this.setState({ banner: null }), 3200); }
+  beep(kind) {
+    if (!this.state.sound) return;
+    try {
+      const C = this.ac || (this.ac = new (window.AudioContext || window.webkitAudioContext)());
+      const t = C.currentTime, notes = kind === 'room' ? [880, 660, 880, 660] : [660, 880], vol = kind === 'room' ? .16 : .07;
+      notes.forEach((f, i) => { const o = C.createOscillator(), g = C.createGain(), s = t + i * .16; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(vol, s + .02); g.gain.exponentialRampToValueAtTime(.001, s + .15); o.connect(g); g.connect(C.destination); o.start(s); o.stop(s + .16); });
+    } catch (e) {}
+  }
+  setB(id, patch) { this.setState(s => ({ bookings: s.bookings.map(b => b.id === id ? Object.assign({}, b, patch) : b) })); }
+  arrive(id) { this.setState({ justIn: id }); clearTimeout(this.inT); this.inT = setTimeout(() => this.setState({ justIn: null }), 2100); }
+  dropCard(id) { this.setState(s => ({ cards: s.cards.filter(c => c.id !== id) })); }
+  addCard(c) { this.setState(s => ({ cards: [c].concat(s.cards.filter(x => x.id !== c.id)) })); }
+  find(id) { return this.state.bookings.find(b => b.id === id); }
+  arrived(id, how) {
+    const b = this.find(id); if (!b) return;
+    this.setB(id, { st: 'waiting', at: this.state.now }); this.arrive(id);
+    this.say(first(b.name) + ' is in the waiting room · ' + DR[b.dr].n + ' told');
+  }
+  openB(b, tab) {
+    const st = b.st === 'done' ? 'Finished' : b.st === 'chair' ? 'In chair' : b.st === 'waiting' ? 'Arrived' : b.ok ? 'Confirmed' : 'Booked';
+    const reason = ['Check-up', 'Root canal', 'Filling', 'Crown', 'Cleaning', 'Extraction', 'Whitening', 'Implant', 'Braces'].find(w => String(b.tx).toLowerCase().indexOf(w.toLowerCase()) >= 0) || 'Follow-up';
+    this.setState({ bk: { mode: 'edit', pid: PID[b.name], name: b.name, dr: b.dr, t: b.t, tab, reason, status: st, oy: 40, bid: b.id } });
+  }
+  soon(label) { this.say(label + ' comes in a later round'); }
+  cardView(c) {
+    const s = this.state, base = { id: c.id, bg: '#FFFFFF', border: '1px solid #EEF1F5', motion: '', iconMotion: '', titleInk: '#0F172A', pBg: '#F1F5F9', pInk: '#0F172A', hasS: false };
+    if (c.kind === 'chat') return Object.assign(base, { icon: IC.chat, iconBg: '#E0F2FE', iconInk: '#0369A1', title: s.chatN + ' new chats', sub: '1 from an ad · Asnany campaign', pText: 'Open chats', pFn: () => this.soon('The Chats page') });
+    if (c.kind === 'lab') return Object.assign(base, { icon: IC.lab, iconBg: '#EDE9FE', iconInk: '#6D28D9', title: 'Lab order waiting for you', sub: 'Dr Sara · Karim Adel · Crown UR6', pText: 'Pick the lab', pFn: () => this.soon('The Lab page') });
+    if (c.kind === 'room') return Object.assign(base, { bg: '#FEF2F2', border: '1px solid #FCA5A5', motion: 'buzz', iconMotion: 'ring', icon: IC.room, iconBg: '#DC2626', iconInk: '#FFFFFF', titleInk: '#7F1D1D', title: 'Dr Sara is calling you', sub: 'Room 2 · with Karim Adel', pText: 'On my way', pBg: '#111318', pInk: '#FFFFFF', pFn: () => { this.dropCard(c.id); this.say('Dr Sara sees: Hoda is coming'); } });
+    if (c.kind === 'qr') return Object.assign(base, { icon: IC.qr, iconBg: '#DCFCE7', iconInk: '#166534', title: c.name + ' checked in', sub: 'QR at the door · ' + c.dr + ' told', pText: 'OK', pFn: () => this.dropCard(c.id) });
+    if (c.kind === 'wa') return Object.assign(base, { icon: IC.wa, iconBg: '#DCFCE7', iconInk: '#166534', title: c.name + ': “I’m here”', sub: 'WhatsApp reply · booked ' + c.when, pText: 'Confirm', pBg: '#FACC15', pInk: '#1A1206', pFn: () => { this.dropCard(c.id); this.arrived(c.bid); }, hasS: true, sText: 'Not yet', sFn: () => { this.dropCard(c.id); this.say(first(c.name) + ' stays booked · not arrived'); } });
+    return base;
+  }
+  renderVals() {
+    const s = this.state, now = s.now;
+    const B = s.bookings;
+    const waitCards = B.filter(b => b.st === 'waiting' && now - b.at >= 15 && !s.reminded[b.id] && s.leaving !== b.id).map(b => ({
+      id: 'w' + b.id, bg: '#FFFBEB', border: '1px solid #FDE68A', motion: '', iconMotion: '', titleInk: '#78350F', icon: IC.wait, iconBg: '#FEF3C7', iconInk: '#92400E',
+      title: b.name + ' · waiting ' + (now - b.at) + ' min', sub: DR[b.dr].n + ' · ' + b.tx, pText: 'Remind ' + DR[b.dr].n, pBg: '#F1F5F9', pInk: '#0F172A', hasS: false,
+      pFn: () => { this.setState(x => ({ reminded: Object.assign({}, x.reminded, { [b.id]: true }) })); this.say(DR[b.dr].n + ' got a reminder: ' + first(b.name) + ' is waiting'); }
+    }));
+    const cards = s.cards.filter(c => c.kind === 'room').map(c => this.cardView(c)).concat(waitCards, s.cards.filter(c => c.kind !== 'room').map(c => this.cardView(c)));
+    const waiting = B.filter(b => b.st === 'waiting').sort((a, b) => a.at - b.at);
+    const CALM = ['kCoffee', 'kPhone', 'kRead', 'kMusic', 'kDoze', 'kTalk'], REST = ['rShake', 'rWatch', 'rCross'], ALLV = CALM.concat(REST);
+    const seats = waiting.slice(0, 4).map(b => { const m = now - b.at, r = m >= 15, h = b.id.split('').reduce((a2, ch) => a2 + ch.charCodeAt(0) * 7, 0), list = r ? REST : CALM, act = list[(h + Math.floor((s.mix + h) / 2)) % list.length], fl = {}; ALLV.forEach(k => { fl[k] = k === act; }); return Object.assign(fl, { open: () => this.openB(b, 'app'), aria: 'Open ' + b.name + '’s booking', cur: 'pointer', empty: false, motion: s.leaving === b.id ? 'walkOut' : s.justIn === b.id ? 'walkIn' : '', name: first(b.name), nameInk: '#0F172A', mins: m < 1 ? 'just in' : m + ' min', ink: r ? '#B45309' : '#64748B' }); });
+    while (seats.length < 3) seats.push({ open: () => {}, aria: 'Free seat', cur: 'default', kCoffee: false, kPhone: false, kRead: false, kMusic: false, kDoze: false, kTalk: false, rShake: false, rWatch: false, rCross: false, empty: true, motion: '', name: 'Free', nameInk: '#94A3B8', mins: ' ', ink: '#94A3B8' });
+    const longest = waiting.length ? Math.max.apply(null, waiting.map(b => now - b.at)) : 0;
+    const earlier = B.filter(b => b.st === 'done' && b.paid).map(b => ({ time: hm(b.t).join(' '), name: b.name, dr: DR[b.dr].n }));
+    const bookRow = b => {
+      const [time, ampm] = hm(b.t), d = DR[b.dr];
+      const r = { isBook: true, isLabel: false, isNow: false, isTask: false, time, ampm, name: b.name, dr: d.n, drColor: d.c, tx: b.tx, hasTag: !!b.tag, tag: b.tag || '', tagBg: b.ins ? '#E0F2FE' : '#F1F5F9', tagInk: b.ins ? '#075985' : '#334155', hasP: false, hasS: false, pBorder: '1px solid #E2E8F0', pBg: '#FFFFFF', aria: 'Open ' + b.name + '’s booking', open: () => this.openB(b, 'app') };
+      if (b.st === 'done') Object.assign(r, { stText: 'Finished', stBg: '#DCFCE7', stInk: '#166534', hasP: true, pText: 'Take payment · ' + b.owed + ' EGP', pBg: '#FACC15', pBorder: 'none', pFn: () => this.openB(b, 'pay'), hasS: true, sText: 'Next visit', sFn: () => this.setState({ bk: { mode: 'new', pid: PID[b.name], name: b.name, dr: b.dr, t: null, tab: 'app', oy: 40 } }) });
+      else if (b.st === 'chair') Object.assign(r, { stText: 'In chair · ' + (now - b.since) + ' min', stBg: '#DBEAFE', stInk: '#1E40AF' });
+      else if (b.st === 'waiting') { const m = now - b.at; Object.assign(r, { stText: s.leaving === b.id ? 'Going in…' : 'Waiting · ' + m + ' min', stBg: m >= 15 ? '#FEF3C7' : '#F1F5F9', stInk: m >= 15 ? '#92400E' : '#334155' }); }
+      else {
+        const late = now - b.t;
+        if (late > 0) Object.assign(r, { stText: 'Late ' + late + ' min', stBg: '#FFEDD5', stInk: '#9A3412' });
+        else if (b.ok) Object.assign(r, { stText: 'Confirmed', stBg: '#F0FDF4', stInk: '#166534' });
+        else Object.assign(r, { stText: 'Not confirmed', stBg: '#FFF7ED', stInk: '#9A3412' });
+        if (late > -60) Object.assign(r, { hasP: true, pText: 'Arrived', pFn: () => this.arrived(b.id), hasS: true, sText: 'Call', sFn: () => this.say('Calling ' + first(b.name) + '…') });
+        else if (!b.ok) Object.assign(r, { hasP: true, pText: 'Mark confirmed', pFn: () => { this.setB(b.id, { ok: true }); this.say(first(b.name) + ' confirmed'); }, hasS: true, sText: 'Call', sFn: () => this.say('Calling ' + first(b.name) + '…') });
+      }
+      return r;
+    };
+    const rows = [];
+    const rightNow = B.filter(b => b.st === 'chair' || b.st === 'waiting' || (b.st === 'done' && !b.paid)).sort((a, c) => a.t - c.t);
+    if (rightNow.length) { rows.push({ isLabel: true, label: 'IN THE CLINIC NOW' }); rightNow.forEach(b => rows.push(bookRow(b))); }
+    rows.push({ isNow: true, label: hm(now).join(' ') });
+    const up = B.filter(b => b.st === 'booked').map(b => ({ t: b.t, r: bookRow(b) })).concat(s.tasks.map(k => {
+      const [time, ampm] = hm(k.t), isCall = k.kind === 'call', open = s.callOpen === k.id;
+      const close = msg => { this.setState(x => ({ tasks: x.tasks.filter(y => y.id !== k.id), callOpen: null })); this.say(msg); };
+      return { t: k.t, r: { isTask: true, isBook: false, isLabel: false, isNow: false, time, ampm, name: k.name, tx: k.tx, icon: isCall ? IC.call : IC.bell, iconBg: isCall ? '#E0E7FF' : '#FEF3C7', iconInk: isCall ? '#3730A3' : '#92400E',
+        closed: !open, open, pText: isCall ? 'Call now' : 'See the 3 not answered',
+        pFn: () => isCall ? this.setState({ callOpen: k.id }) : this.soon('The Calls & reminders page'),
+        o1: () => { this.setState({ bk: { mode: 'new', name: k.name.replace('Call ', ''), dr: 'sara', t: null, tab: 'app', oy: 50 } }); close('Call done · booking it now'); }, o2: () => close('Moved to a later day'), o3: () => close('No answer · try 1 of 3 written'), o4: () => close('Call done · note saved') } };
+    })).sort((a, c) => a.t - c.t);
+    up.forEach(x => rows.push(x.r));
+    const doneN = B.filter(b => b.st === 'done').length;
+    const pages = PAGES.map(([id, label, icon]) => {
+      const cur = id === s.page, badge = id === 'chats' ? s.chatN : id === 'calls' ? s.tasks.filter(k => k.kind === 'call').length : id === 'lab' ? 1 : 0;
+      return { label, icon, current: cur ? 'page' : 'false', ink: cur ? '#0F172A' : '#64748B', bg: cur ? '#EEF2F6' : 'transparent', hasBadge: badge > 0, badge,
+        go: () => id !== 'arrange' ? this.setState({ page: id }) : id === 'arrange' ? this.say('Arrange: drag your pages into your own order (Me round)') : this.soon('The ' + label + ' page') };
+    });
+    const D = (label, icon, fn) => ({ label, icon, fn: () => { this.setState({ demoOpen: false }); fn(); } });
+    const demos = [
+      D('A patient walks in · you tap Arrived', IC.qr, () => { const b = B.find(x => x.st === 'booked'); if (!b) return this.say('No one left to arrive'); this.setB(b.id, { st: 'waiting', at: now }); this.arrive(b.id); this.say(first(b.name) + ' is in the waiting room · ' + DR[b.dr].n + ' told'); }),
+      D('Dr Sara calls you to the room', IC.room, () => { this.addCard({ id: 'room', kind: 'room' }); this.alert('Dr Sara is calling you', 'Room 2 · with Karim Adel', 'room'); }),
+      D('A dentist starts the next waiting patient', IC.start, () => { const b = waiting[0]; if (!b) return this.say('No one is waiting'); this.setState({ leaving: b.id }); this.wT = setTimeout(() => { this.setB(b.id, { st: 'chair', since: this.state.now }); this.setState({ leaving: null }); }, 1400); }),
+      D('A dentist finishes a patient', IC.done, () => { const b = B.find(x => x.st === 'chair'); if (!b) return this.say('No one is in the chair'); this.setB(b.id, { st: 'done', owed: '2,400' }); this.alert(b.name + ' finished', 'Take payment · 2,400 EGP'); }),
+      D('A new WhatsApp message comes in', IC.chat, () => { this.setState(x => ({ chatN: x.chatN + 1 })); if (!s.cards.find(c => c.id === 'chat')) this.addCard({ id: 'chat', kind: 'chat' }); this.alert('Hana Mostafa', '“Can I come at 12:30 instead?”'); }),
+      D('10 minutes pass', IC.clock, () => this.setState(x => ({ now: x.now + 10 })))
+    ];
+    return {
+      progress: Math.round(doneN / B.length * 100) + '%', countLabel: doneN + ' of ' + B.length + ' done',
+      hasNow: cards.length > 0, nowCount: cards.length, cards,
+      doorCls: s.justIn ? 'doorSwing' : '', seats, roomLabel: waiting.length ? waiting.length + ' waiting · longest ' + longest + ' min' : 'No one waiting',
+      hasEarlier: earlier.length > 0, earlier, earlierOpen: s.earlierOpen, earlierTurn: s.earlierOpen ? 'rotate(180deg)' : 'none',
+      earlierLabel: 'Earlier today · ' + earlier.length + ' finished and paid', toggleEarlier: () => this.setState({ earlierOpen: !s.earlierOpen }),
+      rows, pages,
+      hasToast: !!s.toast, toast: s.toast,
+      hasBanner: !!s.banner, bannerTitle: s.banner ? s.banner.title : '', bannerBody: s.banner ? s.banner.body : '',
+      demoOpen: s.demoOpen, openDemo: () => this.setState({ demoOpen: true }), closeDemo: () => this.setState({ demoOpen: false }), demos,
+      soundLabel: s.sound ? 'On' : 'Off', toggleSound: () => this.setState({ sound: !s.sound }),
+      goSearch: () => this.soon('Patient search'),
+      bkH: 768, isTodo: s.page === 'todo', isCal: s.page === 'cal', isMe: s.page === 'me', pgH: 768, pgChats: s.page === 'chats', pgPat: s.page === 'pat', pgMoney: s.page === 'money', pgCalls: s.page === 'calls', pgRecalls: s.page === 'recalls', pgLab: s.page === 'lab', pgIns: s.page === 'ins', pgBook: (o) => { const known = ['p1','p2','p3','p4','p5','p6','p7']; const b = Object.assign({ mode: 'new', tab: 'app', dr: 'sara', t: null, oy: 50 }, o || {}); if (b.pid && known.indexOf(b.pid) < 0) delete b.pid; if (b.mode === 'edit' && !b.pid && !b.name) b.mode = 'new'; this.setState({ bk: b }); }, calBooked: () => {}, waAuto: s.waAuto,
+      settings: [
+        { t: 'Send receipts on WhatsApp by itself', sub: s.waAuto ? 'On · every receipt goes to the patient after paying' : 'Off · you tap Send after each payment', on: s.waAuto, tog: () => { this.setState({ waAuto: !s.waAuto }); this.say(s.waAuto ? 'Receipts: you send them yourself' : 'Receipts now go on WhatsApp by themselves'); } },
+        { t: 'Sounds', sub: s.sound ? 'On · a soft ding for new alerts' : 'Off · alerts stay silent', on: s.sound, tog: () => this.setState({ sound: !s.sound }) },
+        { t: 'Show the waiting room drawing', sub: 'On · people in the chairs on To-do', on: true, tog: () => this.soon('Turning the drawing off') }
+      ].map(g => Object.assign(g, { track: g.on ? '#111318' : '#CBD5E1', x: g.on ? '20px' : '0px' })),
+      hasBk: !!s.bk, bk: s.bk, bkClose: () => this.setState({ bk: null }),
+      bkSaved: r => {
+        const old = s.bk || {}, id = old.bid; this.setState({ bk: null });
+        if (r.mode === 'edit' && id) {
+          if (r.status === 'No-show' || r.status === 'Cancelled') { this.setState(x => ({ bookings: x.bookings.filter(b => b.id !== id) })); return this.say(first(r.name) + ' · ' + r.status.toLowerCase() + ' · off today'); }
+          if (r.date !== 9) { this.setState(x => ({ bookings: x.bookings.filter(b => b.id !== id) })); return this.say(first(r.name) + ' moved to ' + r.date + ' Dec'); }
+          const map = { Booked: { st: 'booked', ok: false }, Confirmed: { st: 'booked', ok: true }, Arrived: { st: 'waiting', at: now }, 'In chair': { st: 'chair', since: now }, Finished: { st: 'done', owed: (this.find(id) || {}).owed || '0' } };
+          this.setB(id, Object.assign({ t: r.t, dr: r.dr }, r.status !== old.status ? map[r.status] || {} : {}));
+          return this.say(first(r.name) + ' saved');
+        }
+        this.say(first(r.name) + (r.mode === 'new' ? ' booked · WhatsApp confirmation sent' : ' saved'));
+      },
+      bkPaid: () => { const id = s.bk && s.bk.bid; if (id) this.setB(id, { paid: true }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

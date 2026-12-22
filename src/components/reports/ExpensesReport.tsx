@@ -5,9 +5,10 @@ import { Bars, ChartFrame, Figure, INK, MARK } from "@/components/reports/chartK
 import { DataTable, MonthBars, Note, Num, SectionTitle, fmt, fmtPct } from "@/components/reports/reportKit";
 import type { ReportProps } from "@/components/reports/types";
 import { expenseLines, expensesByCategory, pnlByMonth, summarizeLedger, type ExpenseLine } from "@/lib/reports/ledgerStats";
-import { monthLabel, trailingMonths } from "@/lib/reports/periods";
+import { monthTitle, trailingMonths } from "@/lib/reports/periods";
 import { dayText } from "@/lib/reportHelpers";
 import { categoryLabel } from "@/lib/expenseCategories";
+import { countText, pctText } from "@/lib/reports/wording";
 
 /**
  * Where the clinic's own money goes.
@@ -47,14 +48,14 @@ export default function ExpensesReport({ ledger, range, isAr, data }: ReportProp
             <div className="flex flex-col gap-2.5">
               {cats.map((c, i) => (
                 <button key={c.category} type="button" onClick={() => setCategory(category === c.category ? "" : c.category)} className={`rounded-lg px-1 text-start transition-colors ${category === c.category ? "bg-surface-subtle" : "hover:bg-surface-subtle"}`}>
-                  <Bars rows={[{ label: `${categoryLabel(c.category, isAr)} · ${c.count}`, value: c.total, text: `${fmt(c.total)} ${egp} · ${c.share}%`, color: i === 0 ? MARK : INK }]} max={cats[0].total} />
+                  <Bars rows={[{ label: categoryLabel(c.category, isAr), value: c.total, text: `${fmt(c.total)} ${egp}`, sub: `${countText(c.count, "expense", isAr)} · ${pctText(c.share)}`, color: i === 0 ? MARK : INK }]} max={cats[0].total} />
                 </button>
               ))}
             </div>
           )}
         </ChartFrame>
-        <ChartFrame title={isAr ? "المصروفات شهر بشهر" : "Expenses, month by month"} note={isAr ? "آخر ١٢ شهر." : "The last twelve months."}>
-          <MonthBars isAr={isAr} data={trend.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.expenses }))} name={isAr ? "المصروفات" : "Expenses"} markMax={false} />
+        <ChartFrame title={isAr ? "المصروفات شهر بشهر" : "Expenses, month by month"} note={isAr ? "آخر 12 شهر." : "The last twelve months."}>
+          <MonthBars isAr={isAr} data={trend.map((m) => ({ label: monthTitle(m.month, isAr, withYear), value: m.expenses }))} name={isAr ? "المصروفات" : "Expenses"} markMax={false} />
         </ChartFrame>
       </div>
 

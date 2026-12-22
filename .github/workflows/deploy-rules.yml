@@ -38,6 +38,7 @@ on:
     paths:
       - "firestore.rules"
       - "storage.rules"
+      - "firebase.rules.json"
       - ".github/workflows/deploy-rules.yml"
 
 # Never two rules deploys at once, and never cancel one half-way: an interrupted deploy would
@@ -93,6 +94,8 @@ jobs:
       # Indexes are deliberately NOT deployed. `--only firestore:indexes` can DELETE an index
       # absent from firestore.indexes.json, and an index disappearing under a live query is a
       # page that starts failing minutes later for reasons nobody connects to a rules deploy.
+      # That is why the config here is firebase.rules.json, which names no indexes. See its comment
+      # for why `--only firestore:rules` cannot be used.
       - name: Deploy Firestore rules
         env:
           # The auth step above writes a credentials file and exports this for the CLI to find.
@@ -100,9 +103,18 @@ jobs:
           FIREBASE_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
         run: |
           npx firebase-tools@13 deploy \
-            --only firestore:rules \
+            --only firestore \
+            --config firebase.rules.json \
             --project "$FIREBASE_PROJECT" \
             --non-interactive
+
+      # "Deploy complete!" is not proof: from 2026-12-13 to 12-22 this job was green and released
+      # nothing. So ask Firebase which rules it is enforcing and compare.
+      - name: Firestore rules are really live
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ env.GOOGLE_APPLICATION_CREDENTIALS }}
+          FIREBASE_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: node scripts/check-live-rules.mjs firestore
 
       # Storage second, and still required: a failure here is a real problem to fix, not something
       # to code around. It needs `firebasestorage.defaultBucket.get` on the service account —
@@ -140,6 +152,7 @@ jobs:
             --only storage \
             --project "$FIREBASE_PROJECT" \
             --non-interactive
+          node scripts/check-live-rules.mjs storage
 
       - name: What is live now
         if: ${{ always() }}

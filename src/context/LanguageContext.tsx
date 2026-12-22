@@ -912,21 +912,43 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // A saved choice wins; otherwise the browser's language decides (Arabic for any Arabic
-    // locale). Only a choice made with the switch is ever saved — see lib/startupLanguage.
+    // locale). The browser's language is never saved — see lib/startupLanguage.
     let saved: string | null = null;
     try {
       saved = localStorage.getItem('alpha-lang');
     } catch {
       /* private mode */
     }
+    // A link that names the language (?lang=ar, from the website's trial button) holds for the
+    // rest of this visit, so the screens after the sign-up form don't drop back to the phone's
+    // language once the address loses its ?lang=. Someone with no saved choice yet keeps it for
+    // later visits too; a choice already made with the switch is left as it is.
+    let fromLink: string | null = null;
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('lang')?.trim().toLowerCase();
+      if (fromUrl === 'ar' || fromUrl === 'en') {
+        fromLink = fromUrl;
+        sessionStorage.setItem('alpha-lang-link', fromUrl);
+        if (saved !== 'ar' && saved !== 'en') localStorage.setItem('alpha-lang', fromUrl);
+      } else {
+        fromLink = sessionStorage.getItem('alpha-lang-link');
+      }
+    } catch {
+      /* no URL or storage to read */
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLanguage(pickStartupLanguage(saved, navigator.languages?.length ? navigator.languages : [navigator.language]));
+    setLanguage(pickStartupLanguage(saved, navigator.languages?.length ? navigator.languages : [navigator.language], fromLink));
   }, []);
 
   const toggleLanguage = () => {
     setLanguage(prev => {
       const newLang = prev === 'en' ? 'ar' : 'en';
       localStorage.setItem('alpha-lang', newLang);
+      try {
+        sessionStorage.removeItem('alpha-lang-link');
+      } catch {
+        /* private mode */
+      }
       return newLang;
     });
     void saveLanguageOnUser(language === 'en' ? 'ar' : 'en');

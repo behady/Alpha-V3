@@ -32,7 +32,7 @@ import { reportHtml } from "../src/lib/sara/printTables";
 import { buildSchedule, isUnconfirmed, sameDentist, scheduleDigest, schedulePdfSections } from "../src/lib/sara/schedule";
 import { buildPatientFile, findLookalikes, matchPatients, patientFileDigest, patientFilePdfSections } from "../src/lib/sara/patientFile";
 import { reminderSummary, tallyReminder, type ReminderTally } from "../src/lib/sara/sendReminders";
-import { ARTICLE_GATES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor, howToWithheldFor, INSURER_CHOICE_ID, insurerChoiceLabel, insurerChoiceQuestion, insurerChoiceText, insurerHowToChoices, pickedChoice } from "../src/lib/sara/howTo";
+import { ARTICLE_GATES, RETIRED_ARTICLES, HOWTO_SITE, howToCard, howToIntro, howToMenu, howToText, howToTopicsFor, howToWithheldFor, INSURER_CHOICE_ID, insurerChoiceLabel, insurerChoiceQuestion, insurerChoiceText, insurerHowToChoices, pickedChoice } from "../src/lib/sara/howTo";
 import { HOWTO_ARTICLES } from "../src/lib/sara/howToArticles";
 import { quickQuestions } from "../src/lib/sara/quickQuestions";
 import { TUTORIALS, tutorialsFor } from "../src/lib/tutorials";
@@ -656,7 +656,8 @@ eq(Object.values(ARTICLE_GATES).map((g) => g.tutorialId).filter((id) => id && !T
 eq(new Set(ids(ownerTopics)).size, ownerTopics.length, "no two topics share an id");
 ok(HOWTO_ARTICLES.every((a) => a.steps.en.length > 0 && a.steps.en.length === a.steps.ar.length && a.title.ar && a.ask.ar), "every lesson has its steps and its name in both languages");
 
-ok(HOWTO_ARTICLES.every((a) => ids(ownerTopics).includes(a.key)), "an owner is offered every lesson film");
+ok(HOWTO_ARTICLES.every((a) => RETIRED_ARTICLES.has(a.key) || ids(ownerTopics).includes(a.key)), "an owner is offered every lesson film");
+ok(!ids(ownerTopics).includes("leads") && !ids(ownerTopics).includes("broadcast"), "the Leads and Message-all lessons are not offered: their pages were removed");
 ok(TUTORIALS.every((t) => ownerTopics.some((o) => o.tutorialId === t.id)), "and every guided lesson, on a film's card or on its own");
 ok(["add-patient", "record-payment", "give-discount", "fix-payment", "daily-sheet", "metlife", "booking-popup"].every((id) => ids(deskTopics).includes(id)), "reception is offered the desk's own how-tos");
 eq(ids(deskTopics).filter((id) => ["staff-pay", "user-permissions", "owner-dashboard", "quick-setup", "branches", "price-import", "auto-reply", "broadcast", "stock", "teeth-chart"].includes(id)), [], "and none for a screen reception cannot open");

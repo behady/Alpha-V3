@@ -219,6 +219,10 @@ export function spendRowsFrom(d: DocumentData): SpendRow[] {
       spend: Number(a.spend) || 0,
     };
     if (!row.day || (!row.adId && !row.adName)) continue;
+    // Days stored before Part 1 of media buying have none of these; they stay absent then.
+    if (text(a.adsetId)) row.adsetId = text(a.adsetId);
+    if (text(a.adsetName)) row.adsetName = text(a.adsetName);
+    for (const k of ["impressions", "clicks", "chats"] as const) if (a[k] !== undefined) row[k] = Number(a[k]) || 0;
     rows.push(row);
   }
   return rows;

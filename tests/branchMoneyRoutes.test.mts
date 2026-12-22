@@ -284,6 +284,20 @@ console.log("a branch's briefing is for the people who work there");
   check("desk-1 asking for her own Heliopolis briefing is a 200", own.status === 200 && own.json.ok === true, own.status);
   const owner = await brief(ADMIN, "tag");
   check("admin-1 asking for Tagamoa's briefing is a 200", owner.status === 200 && owner.json.ok === true, owner.status);
+  // The owner's home asks for several at once; the branch gate must hold there too.
+  const several = async (uid: string, branchId: string) => {
+    const res = await briefingRoute.GET(
+      new Request(`http://localhost/api/ai/daily-briefing?clinicId=${CLINIC}&periods=day,month&branchId=${branchId}`, { headers: { authorization: `Bearer ${idToken(uid)}` } }),
+    );
+    return { status: res.status, json: (await res.json()) as Json };
+  };
+  const both = await several(ADMIN, "tag");
+  check("periods=day,month answers exactly those two", both.status === 200 && Object.keys(both.json.briefings || {}).sort().join() === "day,month", both.status);
+  check("the day brief is the same asked alone or together", both.json.briefings?.day?.money?.collected === owner.json.briefing?.money?.collected && !!owner.json.briefing, both.status);
+  const deskBoth = await several(DESK, "hel");
+  check("desk-1 (no finance access) never receives money after an owner's load", deskBoth.status === 200 && !deskBoth.json.briefings.day.money && !deskBoth.json.briefings.month.money, deskBoth.status);
+  const deskOther = await several(DESK, "tag");
+  check("desk-1 asking for several of Tagamoa's briefings is a 403", deskOther.status === 403, deskOther.status);
 }
 
 console.log("staff settlements are paid from a branch");

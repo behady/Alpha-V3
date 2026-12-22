@@ -214,4 +214,15 @@ run("wiring: one place in respond.ts, after the sales close and before the photo
   assert.match(src, /answeredTurn\.push\(/, "and it is collected from the thread");
 });
 
+run("'no other branches' is not branch talk: the pin still comes (Asnany 19/12)", () => {
+  // The one-branch rule tells the model to say there are no other branches; the word فروع in that
+  // sentence dropped the pin while the next bubble promised it "under the message".
+  const reply = `العيادة في العنوان ده - ${addr} وده المكان الوحيد للعيادة، مفيش فروع تانية.`;
+  assert.equal(locationPinLine({ asked: "المكان فين", reply, addressText: addr, mapsUrl: url }), pin);
+  assert.equal(locationPinLine({ asked: "فروغ", reply: "العيادة ليها مكان واحد بس ومفيش فروع تانية. تحب أبعتلك اللوكيشن؟", addressText: addr, mapsUrl: url }), pin);
+  assert.equal(locationPinLine({ asked: "العنوان", reply: "معندناش فروع تانية، إحنا هنا بس", addressText: addr, mapsUrl: url }), pin);
+  // A real other branch still keeps it out.
+  assert.equal(locationPinLine({ asked: "العنوان", reply: "مفيش فروع تانية غير فرع حدائق الأهرام", addressText: addr, mapsUrl: url }), "");
+});
+
 console.log("locationPin: ok");

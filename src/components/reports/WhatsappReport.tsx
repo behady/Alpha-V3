@@ -30,7 +30,7 @@ export default function WhatsappReport({ allPatients, range, isAr, data }: Repor
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={fmtPct(s.botAlonePct, 0)} label={isAr ? "المساعد خلّصها لوحده" : "Handled by the assistant alone"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.bookingsByBot)} label={isAr ? "حجوزات من المساعد" : "Bookings made by the assistant"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.handoffs.total)} label={`${isAr ? "اتحوّلت لشخص" : "Handoffs"}${s.handoffs.open ? ` · ${s.handoffs.open} ${isAr ? "مفتوحة" : "open"}` : ""}`} tone={s.handoffs.open > 0 ? "bad" : "muted"} /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={s.handoffs.medianMinutes === null ? "—" : `${s.handoffs.medianMinutes}m`} label={isAr ? "وسيط رد الموظف" : "Median staff response"} tone={s.handoffs.medianMinutes !== null && s.handoffs.medianMinutes > 60 ? "bad" : "muted"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={s.handoffs.medianMinutes === null ? "—" : `${s.handoffs.medianMinutes} ${isAr ? "دقيقة" : "min"}`} label={isAr ? "الموظف بيرد بعد قد إيه" : "Usual staff response"} tone={s.handoffs.medianMinutes !== null && s.handoffs.medianMinutes > 60 ? "bad" : "muted"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.optOuts.inPeriod)} label={`${isAr ? "طلبوا إيقاف الرسائل" : "Opted out"} · ${s.optOuts.total} ${isAr ? "إجمالي" : "total"}`} tone={s.optOuts.inPeriod > 0 ? "bad" : "muted"} /></div>
       </div>
 

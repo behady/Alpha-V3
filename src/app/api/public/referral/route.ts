@@ -1,5 +1,6 @@
 import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
+import { publicFloodCheck } from "@/lib/publicRateLimit";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { getClinicProfileAdmin } from "@/lib/clinicProfileServer";
@@ -82,6 +83,9 @@ export async function POST(request: Request) {
   if (!phone) return bad("Please write a valid phone number.", 400);
 
   try {
+    const flooded = await publicFloodCheck(request, "referral", clinicId);
+    if (flooded) return flooded;
+
     const referrerSnap = await adminClinicDoc(clinicId, "patients", referrerId).get();
     if (!referrerSnap.exists) return bad("This link is not valid.", 404);
     const referrerName = String(referrerSnap.data()?.name || "").trim();

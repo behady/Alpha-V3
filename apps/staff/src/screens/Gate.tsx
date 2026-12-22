@@ -12,6 +12,7 @@ import { AuthShell } from "~/ui/AuthShell";
 import { Button } from "~/ui/Button";
 import { Txt } from "~/ui/Txt";
 import { colors } from "~/theme";
+import { APP } from "~/variant";
 
 /** A sentence with the person's name in bold, as the prototype writes it. */
 function WithBoldName({ text, name }: { text: string; name: string }) {
@@ -30,11 +31,12 @@ function WithBoldName({ text, name }: { text: string; name: string }) {
 export function Gate({ gate }: { gate: Exclude<GateKind, { kind: "enter" } | { kind: "pick" }> }) {
   const { lang, personName, signOut } = useSession();
   const unlinked = gate.kind === "unlinked";
+  const desk = APP === "desk";
   const body = unlinked
     ? t("gate.unlinked.body", lang, { clinic: gate.clinicName })
     : gate.clinicName
-      ? t("gate.none.body", lang, { name: "\u0000", role: roleLabel(gate.role, lang), clinic: gate.clinicName })
-      : t("gate.none.bodyNoClinic", lang, { name: "\u0000" });
+      ? t(desk ? "gate.desk.body" : "gate.none.body", lang, { name: "\u0000", role: roleLabel(gate.role, lang), clinic: gate.clinicName })
+      : t(desk ? "gate.desk.bodyNoClinic" : "gate.none.bodyNoClinic", lang, { name: "\u0000" });
   return (
     <AuthShell>
       <View style={{ gap: 14 }}>
@@ -45,7 +47,7 @@ export function Gate({ gate }: { gate: Exclude<GateKind, { kind: "enter" } | { k
           </Svg>
         </View>
         <Txt m size={24} weight="700" lh={1.25}>
-          {t(unlinked ? "gate.unlinked.title" : "gate.none.title", lang)}
+          {t(unlinked ? "gate.unlinked.title" : desk ? "gate.desk.title" : "gate.none.title", lang)}
         </Txt>
         <WithBoldName text={body} name={personName} />
         <Button variant="dark" label={t("gate.none.open", lang)} onPress={() => Linking.openURL("https://alphadental.app")} />

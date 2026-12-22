@@ -1272,9 +1272,19 @@ export default function FinancePage() {
               bar for every page, and the bell here was decorative anyway: a red dot that was
               always on and a button that did nothing. */}
           <PageHeader title={t("finance")} subtitle={periodLabel}>
+            {/* Who still owes, treatment by treatment, with call / file / pay / notes. */}
+            <button
+              type="button"
+              onClick={() => router.push("/finance/dues-followup")}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-line bg-surface text-sm font-bold text-ink-body hover:bg-surface-muted transition-colors"
+            >
+              <Users size={16} />
+              {language === "ar" ? "متابعة المديونيات" : "Follow-up dues"}
+            </button>
             {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic.
                 The owner gets a tab per branch; everyone else keeps the fixed pill of the branch they work in. */}
-            {canChooseAll ? (
+            {/* An insurance company's tab is always every branch (owner, 2026-12-21), so no branch choice is offered there. */}
+            {activeInsurer ? null : canChooseAll ? (
               <BranchTabs branches={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} />
             ) : (
               <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
@@ -1631,7 +1641,9 @@ export default function FinancePage() {
               payerId={activeInsurer.id}
               payerName={payerDisplayName(activeInsurer)}
               rows={insurerTabRows}
-              scopeBranchId={scopeBranchId}
+              // Every branch, always: a company's account and month sheet are one for the whole
+              // clinic. Following the branch on screen hid a second branch's patients (2026-12-21).
+              scopeBranchId=""
               isLoading={isLoading}
               collect={collectForInsurer}
               collectClaim={collectClaimForInsurer}

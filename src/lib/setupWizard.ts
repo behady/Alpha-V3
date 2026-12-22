@@ -1,3 +1,5 @@
+import { isValidLoginId } from "@/lib/loginId";
+
 /**
  * The two-minute setup a brand-new clinic is walked through right after it is created.
  *
@@ -172,12 +174,17 @@ export function scheduleDocFrom(input: {
   end: string;
   slotDuration: string;
   offDays: string[];
+  /** Per-day hours / two shifts (lib/dayHours); null when every day keeps the same hours. */
+  days?: Record<string, Array<{ start: string; end: string }>> | null;
 }): Record<string, unknown> {
   return {
     start: input.start,
     end: input.end,
     slotDuration: input.slotDuration,
     offDays: input.offDays.filter((d) => (WEEK_DAYS as readonly string[]).includes(d)),
+    // null, never undefined: Firestore refuses a write carrying undefined, and null is what
+    // switches per-day hours off for a clinic that had them on.
+    days: input.days ?? null,
     configuredAt: new Date().toISOString(),
   };
 }
@@ -205,7 +212,8 @@ export const MIN_STAFF_PASSWORD = 6;
  */
 export function teamMemberProblem(form: { name: string; email: string; password: string }): "name" | "email" | "password" | null {
   if (!form.name.trim()) return "name";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return "email";
+  // An email, or a mobile number for staff who have none (lib/loginId).
+  if (!isValidLoginId(form.email)) return "email";
   if (form.password.length < MIN_STAFF_PASSWORD) return "password";
   return null;
 }
@@ -319,8 +327,10 @@ export function clampAnswerMode(mode: AnswerMode, allowed: WhatsAppAllowance): A
  * shows the clinic's real settings and "Save" changes nothing that was not touched.
  *
  * A clinic that never opened the WhatsApp screens gets the recommended starting point instead:
- * messages on, the scripted bot answering its own patients, bookings reviewed by the desk. Every
- * one of those is the cautious setting of its pair.
+ * messages on, the AI answering (a plan without AI falls back to the scripted bot through
+ * clampAnswerMode), new numbers answered too — most first messages are ad leads, and leaving them
+ * unanswered was the weakest default the 2026-12 sign-up review found — and bookings reviewed by
+ * the desk.
  */
 export function answersFromSettings(raw: Record<string, unknown> | undefined): WhatsAppAnswers {
   const facts = (raw?.botFacts && typeof raw.botFacts === "object" ? raw.botFacts : {}) as Record<string, unknown>;
@@ -330,8 +340,8 @@ export function answersFromSettings(raw: Record<string, unknown> | undefined): W
     autoMessages: fresh ? true : raw.isPatientAutomationEnabled === true,
     recall: raw?.isRecallEnabled === true,
     reviews: raw?.isReviewRequestEnabled === true,
-    answerMode: fresh ? "bot" : answerModeOf(raw),
-    answerStrangers: raw?.botAnswerStrangers === true,
+    answerMode: fresh ? "ai" : answerModeOf(raw),
+    answerStrangers: fresh ? true : raw?.botAnswerStrangers === true,
     autoConfirm: raw?.botAutoConfirmBookings === true,
     personaName: str(raw?.botPersonaName),
     facts: Object.fromEntries(SETUP_FACT_KEYS.map((k) => [k, str(facts[k])])) as Record<SetupFactKey, string>,
@@ -388,6 +398,20 @@ export function whatsappDocFromAnswers(a: WhatsAppAnswers, allowed: WhatsAppAllo
  * A starting answer to "do you take insurance?" from the insurers the clinic just set up. Only
  * offered when the clinic has not written its own; the clinic can reword it.
  */
+/**
+ * A starting answer to "what does a consultation cost?" from the price list the services step
+ * just saved, so the clinic is not asked the same price twice. Empty when there is no
+ * consultation row with a price; the clinic can reword it.
+ */
+export function consultationFactFrom(services: Array<Record<string, unknown>>, language: "en" | "ar"): string {
+  const isConsult = (s: Record<string, unknown>) =>
+    [s.name, s.nameAr].some((n) => typeof n === "string" && /^(كشف|الكشف|consultation)$/i.test(n.trim()));
+  const row = services.find((s) => isConsult(s) && Number(s.price) > 0);
+  if (!row) return "";
+  const price = Number(row.price).toLocaleString("en-US");
+  return language === "ar" ? `الكشف ${price} جنيه.` : `A consultation is ${price} EGP.`;
+}
+
 export function insuranceFactFrom(names: string[], language: "en" | "ar"): string {
   const clean = names.map((n) => n.trim()).filter(Boolean);
   if (clean.length === 0) return "";

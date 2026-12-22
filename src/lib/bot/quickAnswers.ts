@@ -1,4 +1,6 @@
 import { normalizeReplyText } from "@/lib/patientMessaging";
+import { parseDayWord } from "./dayWords";
+import { readTimePreference } from "./slotPreference";
 
 /**
  * What a patient meant, when the buttons were not tapped.
@@ -27,6 +29,8 @@ export type QuickIntent =
   | "reschedule"
   /** Running late — a message with a fifteen-minute shelf life. */
   | "late"
+  /** "I'm on my way" — answered warmly in code and pushed to the desk; never a hand-off. */
+  | "arriving"
   /** A question about an appointment they already have. */
   | "my_appointment"
   /** Wants to book. */
@@ -138,6 +142,24 @@ const LATE = [
   "هتأخر", "هتاخر", "هوصل متأخر", "هوصل متاخر", "متأخر شويه", "متاخر شويه", "هتأخر شويه",
   "هتاخر شويه", "في زحمه هتأخر", "running late", "will be late", "im late",
 ];
+/*
+ * On the way to the clinic. These reached the desk as "the bot could not answer" (bot misses,
+ * Dec 2026). With a day or a time in the message it is a booking ("انا جاى بكره"), and with a
+ * question mark it is a question ("انتو في الطريق ده فين؟") — neither is arriving.
+ */
+const ARRIVING = [
+  "بالطريق", "في الطريق", "فى الطريق", "انا جاي", "انا جايه", "انا جايا", "جاي اهو", "جايه اهو",
+  "ورا معادي علطول", "ورا ميعادي علطول", "قربت اوصل", "قربت", "وصلت تحت", "انا تحت", "on my way", "omw",
+];
+
+export function isArriving(raw: string): boolean {
+  if (/[?؟]/.test(raw)) return false;
+  const text = normalize(raw);
+  if (!text || !has(text, ARRIVING)) return false;
+  if (parseDayWord(raw, "2000-01-01")) return false;
+  return readTimePreference(raw) === null;
+}
+
 const MY_APPOINTMENT = [
   "ميعادي", "معادي", "موعدي", "حجزي", "ميعادي امتى", "الميعاد بتاعي", "المعاد بتاعي",
   "الموعد بتاعي", "الحجز بتاعي", "معايا ميعاد", "معايا حجز", "عندي ميعاد", "عندي حجز",
@@ -411,6 +433,7 @@ export function quickIntent(raw: string): QuickIntent | null {
   if (has(text, EXPENSIVE)) return "expensive";
   if (has(text, CANCEL)) return "cancel";
   if (has(text, LATE)) return "late";
+  if (isArriving(raw)) return "arriving";
   if (has(text, RESCHEDULE)) return "reschedule";
 
   /*

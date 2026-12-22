@@ -9,6 +9,7 @@ import { getApp, getApps, initializeApp } from "firebase/app";
 import * as firebaseAuth from "firebase/auth";
 import { connectAuthEmulator, getAuth, initializeAuth, type Auth, type Persistence } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore, initializeFirestore, type Firestore } from "firebase/firestore";
+import { connectStorageEmulator, getStorage } from "firebase/storage";
 import { Platform } from "react-native";
 
 // Expo replaces each `process.env.EXPO_PUBLIC_*` at build time, so every name is written out in full.
@@ -53,6 +54,8 @@ function makeDb(): Firestore {
 
 export const auth = makeAuth();
 export const db = makeDb();
+/** Pictures: the phone uploads the file itself, under the clinic's folder; the website then files it. */
+export const storage = getStorage(app);
 
 /** Local checks only: `EXPO_PUBLIC_EMULATORS=1` points sign-in and data at the emulators, never at the clinics. */
 export const usingEmulators = process.env.EXPO_PUBLIC_EMULATORS === "1";
@@ -60,4 +63,5 @@ if (usingEmulators && fresh) {
   const host = process.env.EXPO_PUBLIC_EMULATOR_HOST || "127.0.0.1";
   connectAuthEmulator(auth, `http://${host}:9096`, { disableWarnings: true });
   connectFirestoreEmulator(db, host, 8096);
+  connectStorageEmulator(storage, host, 9196);
 }

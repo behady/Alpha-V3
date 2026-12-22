@@ -10,6 +10,7 @@ import {
   CreditCard,
   MessageSquareWarning,
   Package,
+  Share,
   Sunrise,
   UserPlus,
   WifiOff,
@@ -23,6 +24,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { enableFcmPushForUser } from "@/lib/fcmClient";
 import { isNativeApp } from "@/lib/native";
+import { iosPushStep, isAppleMobile, pushFailureText, readPushEnv } from "@/lib/pushSetup";
 import { notifyEvent, type NotifyGroup } from "@/lib/notificationCatalog";
 
 /**
@@ -112,6 +114,13 @@ export default function NotificationBell({ variant = "default" }: { variant?: "d
     return Notification.permission === "granted" ? "on" : "needed";
   });
 
+  /** Why the last tap on "enable" did not work. */
+  const [pushError, setPushError] = useState<string | null>(null);
+  /** An iPhone that cannot ask yet: the site is not on the Home Screen, or iOS is too old. */
+  const [iosStep] = useState(() =>
+    typeof window === "undefined" || isNativeApp() ? null : iosPushStep(readPushEnv()),
+  );
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (isNativeApp()) {
@@ -138,10 +147,14 @@ export default function NotificationBell({ variant = "default" }: { variant?: "d
 
   const enablePush = async () => {
     setPushState("enabling");
-    const r = await enableFcmPushForUser();
+    setPushError(null);
+    const r = await enableFcmPushForUser().catch(() => ({ ok: false, reason: "failed" }));
     if (r.ok) setPushState("on");
     else if (r.reason === "denied") setPushState("blocked");
-    else setPushState("needed");
+    else {
+      setPushState("needed");
+      setPushError(r.reason || "failed");
+    }
   };
 
   useEffect(() => {
@@ -264,6 +277,38 @@ export default function NotificationBell({ variant = "default" }: { variant?: "d
             )}
           </div>
 
+          {iosStep === "add-to-home" && (
+            <div className="border-b border-emerald-100 bg-emerald-50 px-5 py-3 text-xs text-emerald-800">
+              <p className="font-black">
+                {isAr ? "عشان التنبيهات توصلك على الآيفون:" : "To get alerts on your iPhone:"}
+              </p>
+              <ol className="mt-1.5 list-decimal space-y-1 ps-4 font-bold">
+                <li>{isAr ? "افتح alphadental.app في Safari" : "Open alphadental.app in Safari"}</li>
+                <li>
+                  {isAr ? "دوس زرار المشاركة" : "Tap the Share button"}{" "}
+                  <Share size={13} className="inline-block align-text-bottom" aria-hidden />{" "}
+                  {isAr ? "وبعدين «إضافة إلى الشاشة الرئيسية»" : "then Add to Home Screen"}
+                </li>
+                <li>
+                  {isAr
+                    ? "افتح Alpha من الأيقونة الجديدة، ودوس على الجرس وفعّل الإشعارات"
+                    : "Open Alpha from the new icon, tap this bell and enable notifications"}
+                </li>
+              </ol>
+            </div>
+          )}
+          {iosStep === "update-ios" && (
+            <p className="border-b border-line bg-surface-subtle px-5 py-3 text-[11.5px] font-bold text-ink-muted">
+              {isAr
+                ? "الإشعارات محتاجة iOS 16.4 أو أحدث. حدّث الآيفون من الإعدادات > عام > تحديث البرامج."
+                : "Notifications need iOS 16.4 or newer. Update in Settings > General > Software Update."}
+            </p>
+          )}
+          {pushState === "needed" && pushError && (
+            <p role="alert" className="border-b border-line bg-surface-subtle px-5 py-3 text-[11.5px] font-bold text-ink-muted">
+              {pushFailureText(pushError, isAr)}
+            </p>
+          )}
           {pushState === "needed" && (
             <button
               onClick={enablePush}
@@ -279,7 +324,11 @@ export default function NotificationBell({ variant = "default" }: { variant?: "d
           )}
           {pushState === "blocked" && (
             <p className="border-b border-line bg-surface-subtle px-5 py-3 text-[11.5px] font-bold text-ink-muted">
-              {isAr
+              {isAppleMobile(readPushEnv())
+                ? isAr
+                  ? "الإشعارات مقفولة. افتح إعدادات الآيفون > الإشعارات > Alpha Dental واسمح بيها."
+                  : "Notifications are off. Open iPhone Settings > Notifications > Alpha Dental and allow them."
+                : isAr
                 ? "الإشعارات مرفوضة في المتصفح ده. افتح إعدادات الموقع واسمح بالإشعارات."
                 : "Notifications are blocked in this browser. Allow them in the site settings to get alerts here."}
             </p>

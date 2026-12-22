@@ -12,9 +12,11 @@ import type { BotBrief, BotFacts } from "@/types/whatsapp";
 import { briefLines, exactPrices, priceLine, serviceNamesOnly } from "./brief";
 import { dossierLines, type PatientDossier } from "./patientDossier";
 import { branchNumbersOf } from "./ownerRules";
+import type { BranchPrompt } from "./branchChoice";
 import { strayDrugNames } from "./drugGuard";
 import { clinicAndPatientLayer, factLines, fixedPromptLayers, promptVersion, type AiPatientContext } from "./botPrompt";
 import { getRulebookCache } from "./rulebookCache";
+import { ruleViolations, trimViolating, type RuleCheckOpts, type RuleViolation } from "./rules/ruleCheck";
 import { CLAUDE_STANDARD_TIMEOUT_MS, claudeStandardCaller, claudeStandardModel } from "./claudeStandard";
 
 /**
@@ -159,6 +161,10 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 
 export async function answerWithAi(args: {
   clinicId: string;
+  /** The Bot rules page's checks (never-say, ended offers), for a clinic that switched to it. */
+  ruleCheck?: RuleCheckOpts;
+  /** Patient words and their meaning (lib/bot/slang), for a clinic on the Bot rules page. */
+  slangGlossary?: string;
   clinicName: string;
   question: string;
   patientName?: string;
@@ -166,6 +172,8 @@ export async function answerWithAi(args: {
   addressText?: string;
   /** The clinic's branches, one per line, when it has two or more (respond.ts branchesTextOf). */
   branchesText?: string;
+  /** Two or more branches and booking is open: ask which one first, or the one already chosen. */
+  branchPrompt?: BranchPrompt;
   clinicPhone?: string;
   /** The owner's "don't mention dentists' names" switch. */
   hideDoctorNames?: boolean;
@@ -201,6 +209,8 @@ export async function answerWithAi(args: {
   flaggedForStaff?: boolean;
   /** The patient is mid-booking-list; the options they were shown. */
   bookingStep?: string;
+  /** The appointment being moved (rendered), while a move is in progress. */
+  movingAppointment?: string;
   /** Minutes since the previous exchange when this message opened a new sitting (0 = same sitting). */
   sessionGapMinutes?: number;
   /** Answers staff gave that the owner approved for reuse. */
@@ -299,6 +309,7 @@ export async function answerWithAi(args: {
     clinicPhone,
     // Owner switches; absent (not undefined) when off, so the prompt input is what it always was.
     ...(args.branchesText?.trim() ? { branchesText: args.branchesText } : {}),
+    ...(args.branchPrompt ? { branchPrompt: args.branchPrompt } : {}),
     ...(args.hideDoctorNames === true ? { hideDoctorNames: true } : {}),
     ...(args.phoneHidden === true ? { phoneHidden: true } : {}),
     // Offer patient whose offer covers the check-up. Layer 5 only; the number guard below still
@@ -313,11 +324,13 @@ export async function answerWithAi(args: {
     patientName,
     personaName: args.personaName,
     coaching,
+    slangGlossary: args.slangGlossary,
     knowledge,
     playbook,
     sessionGapMinutes: args.sessionGapMinutes,
     flaggedForStaff: args.flaggedForStaff,
     bookingStep: args.bookingStep,
+    ...(args.movingAppointment ? { movingAppointment: args.movingAppointment } : {}),
     dossierText: dossierLines(args.dossier),
     memory: args.memory,
     offeredSlots,
@@ -532,6 +545,7 @@ export async function answerWithAi(args: {
      */
     const drugsAllowed = [question, ...(args.dossier?.prescriptions || []).flatMap((p) => p.items)].join(" \n ");
     let namedDrugs: string[] = [];
+    let ruleHits: RuleViolation[] = [];
     /*
      * The language rule, enforced. The prompt says "answer in the script of the last message";
      * the battery showed the model breaking it on English and Franco turns, and in production
@@ -597,8 +611,9 @@ export async function answerWithAi(args: {
       strays = spoken ? strayNumbers(String(parsed.reply || "")) : [];
       namedDrugs = spoken ? strayDrugNames(String(parsed.reply || ""), drugsAllowed) : [];
       const badScript = spoken && wrongScript(String(parsed.reply || ""));
-      if (!strays.length && !namedDrugs.length && !badScript) break;
-      if (badScript && !strays.length && !namedDrugs.length && langRetries > 0) break;
+      ruleHits = spoken && args.ruleCheck ? ruleViolations(String(parsed.reply || ""), args.ruleCheck) : [];
+      if (!strays.length && !namedDrugs.length && !badScript && !ruleHits.length) break;
+      if (badScript && !strays.length && !namedDrugs.length && !ruleHits.length && langRetries > 0) break;
       if (attempt === 0) {
         contents.push({ role: "model" as const, parts: [{ text: raw }] });
         if (badScript) langRetries += 1;
@@ -614,6 +629,11 @@ export async function answerWithAi(args: {
           namedDrugs.length
             ? `ممنوع تسمّي دوا مش مكتوب في روشتة المريض ومش هو اللي ذكره: ${namedDrugs.join("، ")}. أعد نفس الرد من غير أي اسم دوا — قول "المسكّن اللي حضرتك متعوّد عليه" وخلاص.`
             : "",
+          ...ruleHits.map((v) =>
+            v.rule === "never_say"
+              ? `صاحب العيادة منع الكلام ده: ${v.detail}. أعد نفس الرد من غيره.`
+              : `العرض ده خلص ومينفعش يتقال: ${v.detail}. أعد نفس الرد من غير العرض ولا سعره.`
+          ),
         ].filter(Boolean);
         contents.push({ role: "user" as const, parts: [{ text: `(ملاحظة من النظام: ${notes.join(" ")})` }] });
       }
@@ -631,6 +651,17 @@ export async function answerWithAi(args: {
     }
     }
 
+    /*
+     * The owner's rules still broken after the one rewrite: keep the clean sentences and send
+     * them; only when nothing worth sending is left does the chat go to a person.
+     */
+    let ruleCatch: { rule: string; action: "rewrote" | "trimmed" | "handed_off" } | undefined;
+    if (ruleHits.length && args.ruleCheck) {
+      const trimmed = trimViolating(String(parsed.reply || ""), args.ruleCheck);
+      ruleCatch = { rule: ruleHits.map((v) => v.rule).join(","), action: trimmed ? "trimmed" : "handed_off" };
+      if (trimmed) parsed = { ...parsed, reply: trimmed };
+    }
+
     // The flight recorder: one small doc per call, read only by debugging sessions.
     await adminClinicCollection(clinicId, "ai_debug")
       .doc(new Date().toISOString().replace(/[:.]/g, "-"))
@@ -643,6 +674,7 @@ export async function answerWithAi(args: {
         promptVersion: promptVersion(promptInput.mode, promptInput.clinical, promptInput.canBook, args.hideDoctorNames === true, args.phoneHidden === true, exactPrices(args.brief)),
         action: String(parsed?.action || ""),
         langRetries,
+        ...(ruleCatch ? { ruleCatch } : {}),
         photo: Boolean(args.photo),
         modelMs,
         slotsGiven: args.slots?.length ?? 0,
@@ -664,6 +696,8 @@ export async function answerWithAi(args: {
       // to the dentist with the emergency number, not to the desk with a shrug.
       return { kind: "handoff", topic: namedDrugs.length ? "medical" : "other" };
     }
+
+    if (ruleCatch?.action === "handed_off") return { kind: "handoff", topic: "other" };
 
     const handoffText = String(parsed.reply || "").trim().slice(0, 700) || undefined;
     if (parsed.action === "handoff_medical") return { kind: "handoff", topic: "medical", text: handoffText };

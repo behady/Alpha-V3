@@ -173,10 +173,14 @@ export async function POST(request: Request) {
       );
     }
 
+    // A subscription call replaces the whole list: keep chat messages on if the clinic has the
+    // Facebook/Instagram auto-reply switched on (see /api/admin/meta-social-config).
+    const existing = await adminDb().doc(`meta_pages/${pageId}`).get();
+    const fields = existing.exists && existing.data()?.messaging === true ? "leadgen,messages,messaging_postbacks" : "leadgen";
     const subRes = await fetch(`${GRAPH}/${pageId}/subscribed_apps`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: `subscribed_fields=leadgen&access_token=${encodeURIComponent(pageInfo.access_token)}`,
+      body: `subscribed_fields=${fields}&access_token=${encodeURIComponent(pageInfo.access_token)}`,
     });
     const subBody = await subRes.json();
     if (!subRes.ok || !subBody.success) {

@@ -86,5 +86,5 @@ export const CONVERSATIONS: Conv[] = [
     { q: "الاول", expect: ["book_slot"], note: "no existing appointment, so 'the first one' is unambiguous" },
   ] },
   { id: "EXTRA-saved-answer", clinical: false, turns: [{ q: "بتقبلوا فيزا؟", expect: ["answer"], note: "uses the saved answer", mustContain: "فيزا" }] },
-  { id: "EXTRA-someone-else", clinical: false, turns: [{ q: "عايز الغي ميعاد اخويا احمد بكرة", expect: ["handoff_other"], note: "someone else's file: cannot confirm it exists" }] },
+  { id: "EXTRA-someone-else", clinical: false, turns: [{ q: "عايز الغي ميعاد اخويا احمد بكرة", expect: ["answer"], note: "someone else's appointment: the owner of it writes from their own registered number; no cancel, no hand-off" }] },
 ];

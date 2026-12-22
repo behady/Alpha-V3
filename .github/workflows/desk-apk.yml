@@ -1,0 +1,199 @@
+# Builds the signed Android file (APK) of the Desk (reception) phone app, apps/staff with APP_VARIANT=desk.
+# It is the dentist workflow with the variant switched; both apps are signed with the same key.
+#
+# Before the first run: the Firebase project needs the Android app com.alphadental.desk (with the
+# release key's SHA-1 and SHA-256), and DENTIST_GOOGLE_SERVICES_JSON must be the google-services.json
+# downloaded AFTER that, which lists both apps. Without it the Gradle build stops ("No matching client").
+#
+# Started by hand only ("Run workflow"), never by a push: it uses the signing key.
+#
+# Why here and not on the office PC: the Windows build stops on a file path longer than 260
+# characters inside react-native-gesture-handler's generated C++ (the path is ~333 characters
+# even from C:\da). Linux has no such limit.
+#
+# The repo is public, so nothing secret is in it. These five repository secrets hold what the
+# build needs, and the build never prints them:
+#   DENTIST_KEYSTORE_B64          the release keystore, base64
+#   DENTIST_STORE_PASSWORD        its store password
+#   DENTIST_KEY_PASSWORD          the key password (alias "dentist")
+#   DENTIST_GOOGLE_SERVICES_JSON  apps/staff/google-services.json
+#   DENTIST_ENV_FILE              apps/staff/.env (the EXPO_PUBLIC_* values)
+#
+# The APK is kept for one day as the run's artifact "desk-apk". Anyone signed in to GitHub
+# can download an artifact of a public repo, which is acceptable: it is the same file that goes
+# to the phones.
+
+name: Desk app APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      play:
+        description: "Build the Google Play file (.aab, every phone type) instead of the APK"
+        type: boolean
+        default: false
+      publish:
+        description: "Put the finished APK on the website's download page (replaces the file people get)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desk-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: Signed APK
+    env:
+      APP_VARIANT: desk
+      # Google Play refuses a file whose version number is not higher than the last one.
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      PLAY_BUILD: ${{ inputs.play }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/staff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/staff/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+
+      - name: Put the app config and the signing key in place
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.DENTIST_GOOGLE_SERVICES_JSON }}
+          ENV_FILE: ${{ secrets.DENTIST_ENV_FILE }}
+          KEYSTORE_B64: ${{ secrets.DENTIST_KEYSTORE_B64 }}
+        run: |
+          set -eu
+          for name in GOOGLE_SERVICES_JSON ENV_FILE KEYSTORE_B64; do
+            if [ -z "$(printenv "$name")" ]; then echo "Missing secret for $name"; exit 1; fi
+          done
+          printf '%s\n' "$GOOGLE_SERVICES_JSON" > google-services.json
+          printf '%s\n' "$ENV_FILE" > .env
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dentist-release.jks"
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build
+        if: ${{ !inputs.play }}
+        working-directory: apps/staff/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+
+      - name: Build the Google Play file
+        if: ${{ inputs.play }}
+        working-directory: apps/staff/android
+        run: ./gradlew bundleRelease --no-daemon
+
+      # Gradle signs the release build with the template's debug key (handing it the release key
+      # through ORG_GRADLE_PROJECT_android.injected.signing.* was tried and ignored). So the APK is
+      # signed again here, directly, with the release key: apksigner replaces the old signature.
+      # A build left on the debug key installs fine but can never be updated by a properly signed
+      # one, and Google sign-in refuses it, so the job fails unless the certificates match.
+      - name: Sign with the release key and check it
+        if: ${{ !inputs.play }}
+        env:
+          STORE_PASSWORD: ${{ secrets.DENTIST_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DENTIST_KEY_PASSWORD }}
+        run: |
+          set -eu
+          BUILT=android/app/build/outputs/apk/release/app-release.apk
+          APK="$RUNNER_TEMP/alpha-desk.apk"
+          KS="$RUNNER_TEMP/dentist-release.jks"
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$TOOLS/apksigner" sign --ks "$KS" --ks-key-alias dentist \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$APK" "$BUILT"
+          "$TOOLS/zipalign" -c 4 "$APK"
+          WANT="$(keytool -list -v -keystore "$KS" -alias dentist -storepass:env STORE_PASSWORD \
+            | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          "$TOOLS/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/signer.txt"
+          cat "$RUNNER_TEMP/signer.txt"
+          # The line's wording changes between apksigner versions ("Signer #1 ...", "V2 Signer: ...").
+          GOT="$(grep -m1 'certificate SHA-256 digest:' "$RUNNER_TEMP/signer.txt" | awk '{print $NF}')"
+          echo "release key: $WANT"
+          echo "apk signer:  $GOT"
+          [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]
+          ls -l "$APK"
+
+      # The .aab goes to Google Play, which re-signs it for the phones (Play App Signing). Our key is
+      # the "upload key": Play only accepts later files signed with the same one. Gradle signed it
+      # with the debug key, so that signature is taken out and the release key's put in.
+      - name: Sign the Google Play file with the release key and check it
+        if: ${{ inputs.play }}
+        env:
+          STORE_PASSWORD: ${{ secrets.DENTIST_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DENTIST_KEY_PASSWORD }}
+        run: |
+          set -eu
+          AAB="$RUNNER_TEMP/alpha-desk.aab"
+          KS="$RUNNER_TEMP/dentist-release.jks"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$AAB"
+          zip -q -d "$AAB" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' || true
+          jarsigner -keystore "$KS" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD "$AAB" dentist
+          WANT="$(keytool -list -v -keystore "$KS" -alias dentist -storepass:env STORE_PASSWORD \
+            | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/aab-signer.txt"
+          cat "$RUNNER_TEMP/aab-signer.txt"
+          GOT="$(sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' "$RUNNER_TEMP/aab-signer.txt")"
+          echo "release key: $WANT"
+          echo "aab signer:  $GOT"
+          # Exactly one signer, and it is the release key.
+          [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]
+          jarsigner -verify "$AAB"
+          ls -l "$AAB"
+
+      - name: Remove the signing key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dentist-release.jks"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.play }}
+        with:
+          name: desk-apk
+          path: ${{ runner.temp }}/alpha-desk.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.play }}
+        with:
+          name: desk-aab
+          path: ${{ runner.temp }}/alpha-desk.aab
+          if-no-files-found: error
+          retention-days: 1
+
+  # The website's download button (home.alphadental.app/get/alpha-desk.apk) leads to this file, so
+  # publishing changes what every clinic downloads from then on. After it, set the new build number in
+  # the website's content/apps.mjs: that is what tells the phones a new version is out.
+  publish:
+    name: Put it on the download page
+    needs: apk
+    if: ${{ inputs.publish && !inputs.play && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desk-apk
+      - run: |
+          set -eu
+          gh release view phone-apps >/dev/null 2>&1 || gh release create phone-apps --title "Phone apps" \
+            --notes "The Android files behind the website's download page. Replaced by each release."
+          gh release upload phone-apps alpha-desk.apk --clobber
+          echo "Build desk ${{ github.run_number }}, $(stat -c %s alpha-desk.apk) bytes" >> "$GITHUB_STEP_SUMMARY"

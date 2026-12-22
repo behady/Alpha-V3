@@ -6,6 +6,7 @@ import { DataTable, Note, Num, PatientLink, Phone, SectionTitle } from "@/compon
 import type { ReportProps } from "@/components/reports/types";
 import { recallDue, type PatientDoc, type RecallLine } from "@/lib/reports/patientStats";
 import { dayText } from "@/lib/reportHelpers";
+import { countText } from "@/lib/reports/wording";
 
 /**
  * Who is due back and has not booked.
@@ -24,7 +25,7 @@ export default function RecallReport({ allPatients, isAr, data, today }: ReportP
   );
   const [bucket, setBucket] = useState<RecallLine["bucket"] | "">("");
   const shown = bucket ? r.lines.filter((l) => l.bucket === bucket) : r.lines;
-  const label = (b: RecallLine["bucket"]) => (isAr ? { due: "مستحق (أقل من شهر)", "1-3m": "متأخر ١–٣ شهور", "3-6m": "متأخر ٣–٦ شهور", "6m+": "متأخر أكتر من ٦ شهور" }[b] : { due: "Due (under a month)", "1-3m": "1–3 months overdue", "3-6m": "3–6 months overdue", "6m+": "6+ months overdue" }[b]);
+  const label = (b: RecallLine["bucket"]) => (isAr ? { due: "مستحق (أقل من شهر)", "1-3m": "متأخر من شهر لـ 3 شهور", "3-6m": "متأخر من 3 لـ 6 شهور", "6m+": "متأخر أكتر من 6 شهور" }[b] : { due: "Due (under a month)", "1-3m": "1–3 months overdue", "3-6m": "3–6 months overdue", "6m+": "6+ months overdue" }[b]);
   const neverSent = r.lines.filter((l) => !l.recallSentAt).length;
 
   return (
@@ -44,11 +45,11 @@ export default function RecallReport({ allPatients, isAr, data, today }: ReportP
         </Note>
       )}
 
-      <ChartFrame title={isAr ? "حسب التأخير" : "By how overdue"} note={isAr ? "اضغط شريحة لعرض أصحابها." : "Click a bucket to see who is in it."}>
+      <ChartFrame title={isAr ? "حسب التأخير" : "By how overdue"} note={isAr ? "اضغط على أي سطر تشوف أصحابه." : "Click a bucket to see who is in it."}>
         <div className="flex flex-col gap-2.5">
           {r.buckets.map((b, i) => (
             <button key={b.bucket} type="button" onClick={() => setBucket(bucket === b.bucket ? "" : b.bucket)} className={`rounded-lg px-1 text-start transition-colors ${bucket === b.bucket ? "bg-surface-subtle" : "hover:bg-surface-subtle"}`}>
-              <Bars rows={[{ label: label(b.bucket), value: b.count, text: String(b.count), color: i === 0 ? MARK : INK, warn: b.bucket === "6m+" && b.count > 0 }]} max={Math.max(1, ...r.buckets.map((x) => x.count))} />
+              <Bars rows={[{ label: label(b.bucket), value: b.count, text: countText(b.count, "patient", isAr), color: i === 0 ? MARK : INK, warn: b.bucket === "6m+" && b.count > 0 }]} max={Math.max(1, ...r.buckets.map((x) => x.count))} />
             </button>
           ))}
         </div>

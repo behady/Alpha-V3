@@ -13,6 +13,7 @@ import { logAiCreditUsage, type AiTokenUsage } from "@/lib/aiCreditLog";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { isUnlocked } from "@/lib/featureCatalog";
 import { clinicNow, computeAvailableSlots, isClinicClosedOn, loadPublicClinicProfile, type PublicClinicProfile } from "@/lib/publicBooking";
+import { scheduleForBranch } from "@/lib/clinicSchedule";
 import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
 import type { Clinic } from "@/types/saas";
 import type { answerWithAi, AiThreadLine } from "@/lib/bot/aiReply";
@@ -39,6 +40,10 @@ export type ProArgs = Parameters<typeof answerWithAi>[0] & {
   conversationPatientId?: string;
   /** The conversation's pendingSlots keys from the last turn, so "الأول" can still be booked. */
   previousSlotKeys?: string[];
+  /** The appointment the patient is moving: a pick moves it (no "already booked"), and its own slot counts as free. */
+  movingAppointmentId?: string;
+  /** A clinic switched to the Bot rules page: its rules as the clinic layer, instead of Teach Pro's. */
+  rulesLayer?: ClinicLayer;
   /** The branch the booking would land in; the calendar is searched for it. */
   branchId?: string | null;
   /** The caller's already-loaded clinic profile (schedule, doctors). Loaded here when absent. */
@@ -190,10 +195,10 @@ export async function loadProContext(args: ProArgs): Promise<ProContext> {
     threadOf(clinicId, args.chatId),
     priceList(clinicId),
     args.profile ? Promise.resolve(args.profile) : loadPublicClinicProfile(clinicId, { requireEnabled: false, loadDoctors: true }).catch(() => null),
-    loadClinicLayer(clinicId, args.proLayer === "draft" ? "draft" : "live"),
+    args.rulesLayer && args.proLayer !== "draft" ? Promise.resolve(args.rulesLayer) : loadClinicLayer(clinicId, args.proLayer === "draft" ? "draft" : "live"),
   ]);
-  const schedule = profile?.schedule;
   const branchId = args.branchId ?? null;
+  const schedule = profile ? scheduleForBranch(profile.schedule, branchId) : undefined;
 
   return {
     ...(blocked ? { blocked } : {}),
@@ -213,7 +218,7 @@ export async function loadProContext(args: ProArgs): Promise<ProContext> {
     },
     freeTimes: (dateKey, doctor) =>
       profile
-        ? computeAvailableSlots({ clinicId, dateKey, doctorName: doctor || null, branchId, profile, ignoreAppointmentId: null })
+        ? computeAvailableSlots({ clinicId, dateKey, doctorName: doctor || null, branchId, profile, ignoreAppointmentId: args.movingAppointmentId || null })
         : Promise.resolve([]),
     dayLabel: slotLabel,
     patientFile: async (id) => {

@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk app — Chats</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=Montserrat:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'IBM Plex Sans',system-ui,sans-serif}.m{font-family:Montserrat,system-ui,sans-serif}
+button{font:inherit;cursor:pointer;transition:transform .15s ease,background .25s ease}button:active{transform:scale(.97)}
+input{font:inherit}
+.hs{scrollbar-width:none}.hs::-webkit-scrollbar{display:none}.sh>*{flex-shrink:0}
+@keyframes fromR{from{opacity:.4;transform:translateX(100%)}to{opacity:1;transform:none}}.fromR{animation:fromR .34s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.sc{animation:rise .35s ease-out both}
+@keyframes up{from{opacity:0;transform:translateY(48px)}to{opacity:1;transform:none}}.up{animation:up .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes pop{0%{opacity:0;transform:scale(.8) translateY(8px)}60%{opacity:1;transform:scale(1.04)}100%{transform:none}}.pop{animation:pop .38s cubic-bezier(.2,.8,.2,1) both;transform-origin:100% 100%}
+@keyframes popL{0%{opacity:0;transform:scale(.8) translateY(8px)}60%{opacity:1;transform:scale(1.04)}100%{transform:none}}.popL{animation:popL .38s cubic-bezier(.2,.8,.2,1) both;transform-origin:0 100%}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}.pulse{animation:pulse 1.1s ease-in-out infinite}
+@keyframes dot{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-4px);opacity:1}}.d1{animation:dot 1.2s infinite}.d2{animation:dot 1.2s .15s infinite}.d3{animation:dot 1.2s .3s infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:390px;height:{{H}}px;position:relative;overflow:hidden;background:#F5F6F8;color:#0F172A">
+
+<div style="position:absolute;inset:0;overflow-y:auto">
+<div style="position:sticky;top:0;z-index:4;background:rgba(245,246,248,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:24px 16px 12px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:20px;font-weight:700">Chats</span><span style="font-size:13px;color:#64748B">{{subTitle}}</span></div>
+<label style="height:48px;border-radius:14px;background:#FFFFFF;display:flex;align-items:center;gap:10px;padding:0 12px;box-shadow:0 1px 2px rgba(17,19,24,.04)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input value="{{search}}" onInput="{{onSearch}}" placeholder="Search name or phone" aria-label="Search chats" style="flex:1;min-width:0;height:44px;border:none;background:transparent;font-size:15px;outline:none;color:#0F172A"></label>
+<div class="hs sh" style="display:flex;gap:8px;overflow-x:auto">
+<sc-for list="{{filters}}" as="fc" hint-placeholder-count="4"><button onClick="{{fc.pick}}" aria-pressed="{{fc.on}}" style="height:44px;padding:0 12px;border-radius:22px;border:{{fc.border}};background:{{fc.bg}};color:{{fc.ink}};font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px">{{fc.n}}<span style="font-size:12px;opacity:.7">{{fc.count}}</span></button></sc-for>
+</div>
+</div>
+
+<div style="padding:4px 16px 24px">
+<sc-if value="{{hasRows}}" hint-placeholder-val="{{ true }}"><div style="background:#FFFFFF;border-radius:20px;overflow:hidden">
+<sc-for list="{{list}}" as="r" hint-placeholder-count="8"><button onClick="{{r.open}}" aria-label="{{r.aria}}" style="width:100%;min-height:76px;border:none;background:#FFFFFF;display:flex;align-items:center;gap:12px;padding:10px 14px;text-align:left;color:#0F172A;border-top:{{r.line}}">
+<span style="flex:none;width:48px;height:48px;border-radius:50%;background:{{r.avBg}};color:{{r.avInk}};display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600"><sc-if value="{{r.anon}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4 4-6 8-6s8 2 8 6"></path></svg></sc-if><sc-if value="{{r.named}}" hint-placeholder-val="{{ true }}">{{r.ini}}</sc-if></span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+<span style="display:flex;align-items:center;gap:6px;min-width:0"><span style="font-size:16px;font-weight:{{r.fw}};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.name}}</span><span style="flex:none;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:{{r.tagBg}};color:{{r.tagInk}}">{{r.tag}}</span><sc-if value="{{r.bot}}" hint-placeholder-val="{{ false }}"><span style="flex:none;font-size:11px;font-weight:600;padding:2px 6px;border-radius:999px;background:#F1F5F9;color:#475569;display:flex;align-items:center;gap:3px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4M9 14h.01M15 14h.01"></path></svg>Bot</span></sc-if><span style="margin-left:auto;flex:none;font-size:12px;font-weight:{{r.timeFw}};color:{{r.timeInk}}">{{r.time}}</span></span>
+<span style="display:flex;align-items:center;gap:8px"><span style="flex:1;min-width:0;font-size:14px;color:{{r.prevInk}};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.prev}}</span><sc-if value="{{r.hasUnread}}" hint-placeholder-val="{{ false }}"><span class="m" style="flex:none;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:11px;background:#16A34A;color:#FFFFFF;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">{{r.unread}}</span></sc-if></span>
+</span>
+</button></sc-for>
+</div></sc-if>
+<sc-if value="{{noRows}}" hint-placeholder-val="{{ false }}"><div style="background:#FFFFFF;border-radius:20px;padding:28px 16px;text-align:center;font-size:15px;color:#64748B">No chats match · try another name or number</div></sc-if>
+</div>
+</div>
+
+<sc-if value="{{inChat}}" hint-placeholder-val="{{ false }}"><div class="fromR" style="position:absolute;inset:0;z-index:10;background:#F5F6F8;display:flex;flex-direction:column">
+
+<div style="flex:none;background:#FFFFFF;padding:14px 12px 12px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 0 #E7EAF0">
+<div style="display:flex;align-items:center;gap:8px">
+<button onClick="{{back}}" aria-label="Back to chats" style="flex:none;width:44px;height:44px;border-radius:50%;border:none;background:transparent;display:flex;align-items:center;justify-content:center;color:#0F172A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+<span style="flex:none;width:42px;height:42px;border-radius:50%;background:{{cAvBg}};color:{{cAvInk}};display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600"><sc-if value="{{cAnon}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4 4-6 8-6s8 2 8 6"></path></svg></sc-if><sc-if value="{{cNamed}}" hint-placeholder-val="{{ true }}">{{cIni}}</sc-if></span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><span style="display:flex;align-items:center;gap:6px;min-width:0"><span class="m" style="font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{cName}}</span><span style="flex:none;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:{{cTagBg}};color:{{cTagInk}}">{{cTag}}</span></span><span style="font-size:13px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{cSub}}</span></span>
+<button onClick="{{call}}" aria-label="{{callAria}}" style="flex:none;width:44px;height:44px;border-radius:50%;border:none;background:#F5F6F8;display:flex;align-items:center;justify-content:center;color:#0F172A"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg></button>
+</div>
+<div style="display:flex;align-items:center;gap:8px">
+<sc-if value="{{isLead}}" hint-placeholder-val="{{ false }}"><button onClick="{{bookLead}}" style="height:44px;padding:0 18px;border-radius:22px;border:none;background:#FACC15;color:#1A1206;font-size:15px;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Book</button></sc-if>
+<sc-if value="{{isPatient}}" hint-placeholder-val="{{ true }}"><button onClick="{{openPatient}}" style="height:44px;padding:0 16px;border-radius:22px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"></path><path d="M14 3v5h5M10 13h6M10 17h6"></path></svg>Open patient</button></sc-if>
+<button onClick="{{togBot}}" role="switch" aria-checked="{{botAria}}" aria-label="Bot replies in this chat" style="margin-left:auto;height:44px;padding:0 6px 0 12px;border-radius:22px;border:none;background:{{botPillBg}};color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4M9 14h.01M15 14h.01"></path></svg>{{botLabel}}<span style="width:46px;height:28px;border-radius:14px;background:{{botBg}};position:relative;transition:background .2s"><span style="position:absolute;top:3px;left:{{botX}}px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .2s"></span></span></button>
+</div>
+<span style="font-size:13px;color:#64748B;line-height:1.35">{{botLine}}</span>
+</div>
+
+<div class="hs" style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column-reverse">
+<div style="padding:12px 12px 14px;display:flex;flex-direction:column;gap:6px">
+<sc-if value="{{hasSrc}}" hint-placeholder-val="{{ false }}"><div style="align-self:center;margin:4px 0 6px;padding:8px 14px;border-radius:14px;background:#DBEAFE;color:#1E40AF;font-size:13px;font-weight:600;text-align:center">{{srcText}}</div></sc-if>
+<sc-for list="{{rows}}" as="m" hint-placeholder-count="5">
+<sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div style="align-self:center;margin:8px 0 4px;padding:4px 12px;border-radius:999px;background:#E7EAF0;color:#475569;font-size:12px;font-weight:600">{{m.sepText}}</div></sc-if>
+<sc-if value="{{m.bub}}" hint-placeholder-val="{{ true }}"><div class="{{m.cls}}" style="display:flex;justify-content:{{m.jc}}"><div style="max-width:80%;box-sizing:border-box;background:{{m.bg}};color:{{m.ink}};border-radius:{{m.rad}};padding:{{m.pad}};box-shadow:{{m.sh}};display:flex;flex-direction:column;gap:4px">
+<sc-if value="{{m.isBot}}" hint-placeholder-val="{{ false }}"><span style="display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:#CBD5E1;letter-spacing:.02em"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4M9 14h.01M15 14h.01"></path></svg>Bot</span></sc-if>
+<sc-if value="{{m.isPhoto}}" hint-placeholder-val="{{ false }}"><div style="width:220px;height:136px;border-radius:12px;background:{{m.phBg}};color:{{m.phInk}};box-sizing:border-box;padding:14px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden"><span class="m" style="font-size:17px;font-weight:700">{{m.phTitle}}</span><span style="display:flex;flex-direction:column;gap:2px;font-size:12px;opacity:.9"><span style="font-weight:600">{{m.phSub}}</span><span>{{m.phSub2}}</span></span></div></sc-if>
+<sc-if value="{{m.isVoice}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:10px;min-width:210px"><button onClick="{{m.play}}" aria-label="{{m.playAria}}" style="flex:none;width:40px;height:40px;border-radius:50%;border:none;background:{{m.playBg}};color:{{m.playInk}};display:flex;align-items:center;justify-content:center"><sc-if value="{{m.isPlaying}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg></sc-if><sc-if value="{{m.notPlaying}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"></path></svg></sc-if></button><span style="flex:1;display:flex;align-items:center;gap:2px;height:28px"><sc-for list="{{m.wave}}" as="w" hint-placeholder-count="26"><span style="flex:1;min-width:2px;height:{{w.h}}px;border-radius:2px;background:{{w.c}}"></span></sc-for></span><span class="m" style="flex:none;font-size:12px;font-weight:600;opacity:.8">{{m.dur}}</span></div></sc-if>
+<sc-if value="{{m.isFile}}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:10px;min-width:210px;padding:8px;border-radius:12px;background:{{m.fileBg}}"><span style="flex:none;width:38px;height:46px;border-radius:6px;background:#DC2626;color:#FFFFFF;font-size:10px;font-weight:700;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;box-sizing:border-box">PDF</span><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{m.fileName}}</span><span style="font-size:12px;opacity:.75">{{m.fileMeta}}</span></span></div></sc-if>
+<sc-if value="{{m.isText}}" hint-placeholder-val="{{ true }}"><span style="font-size:15px;line-height:1.4;white-space:pre-wrap">{{m.text}}</span></sc-if>
+<span style="align-self:flex-end;display:flex;align-items:center;gap:4px;font-size:11px;opacity:.75">{{m.time}}<sc-if value="{{m.hasTick}}" hint-placeholder-val="{{ false }}"><svg width="18" height="12" viewBox="0 0 18 12" fill="none" stroke="{{m.tickInk}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-label="{{m.tickAria}}"><path d="M1 6.5l3 3 6-7"></path><path d="{{m.tick2}}"></path></svg></sc-if></span>
+<sc-if value="{{m.canSave}}" hint-placeholder-val="{{ false }}"><button onClick="{{m.save}}" disabled="{{m.saved}}" style="height:40px;border-radius:12px;border:1px solid #E2E8F0;background:{{m.saveBg}};color:{{m.saveInk}};font-size:13px;font-weight:600">{{m.saveLabel}}</button></sc-if>
+</div></div></sc-if>
+</sc-for>
+<sc-if value="{{typing}}" hint-placeholder-val="{{ false }}"><div class="popL" style="display:flex"><div style="background:#FFFFFF;border-radius:18px 18px 18px 6px;padding:12px 14px;display:flex;align-items:center;gap:4px;box-shadow:0 1px 2px rgba(17,19,24,.06)" aria-label="{{typingAria}}"><span class="d1" style="width:7px;height:7px;border-radius:50%;background:#94A3B8"></span><span class="d2" style="width:7px;height:7px;border-radius:50%;background:#94A3B8"></span><span class="d3" style="width:7px;height:7px;border-radius:50%;background:#94A3B8"></span></div></div></sc-if>
+</div>
+</div>
+
+<div style="flex:none;background:#FFFFFF;padding:8px 12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 -1px 0 #E7EAF0">
+<div class="hs sh" style="display:flex;gap:8px;overflow-x:auto">
+<button onClick="{{openQuick}}" style="height:40px;padding:0 14px;border-radius:20px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path><path d="M8 9h8M8 12h5"></path></svg>Ready answers</button>
+<button onClick="{{openPhoto}}" style="height:40px;padding:0 14px;border-radius:20px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="9" cy="10" r="2"></circle><path d="M21 16l-5-5-9 8"></path></svg>Photo</button>
+<button onClick="{{sendFile}}" style="height:40px;padding:0 14px;border-radius:20px;border:1px solid #E2E8F0;background:#FFFFFF;color:#0F172A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"></path><path d="M14 3v5h5"></path></svg>File</button>
+</div>
+<div style="display:flex;align-items:center;gap:8px">
+<sc-if value="{{notRec}}" hint-placeholder-val="{{ true }}"><input value="{{draft}}" onInput="{{onDraft}}" onKeyDown="{{onKey}}" placeholder="Type a message" aria-label="Message" style="flex:1;min-width:0;height:48px;border-radius:24px;border:1px solid #E2E8F0;background:#F5F6F8;padding:0 16px;font-size:15px;outline:none;color:#0F172A"></sc-if>
+<sc-if value="{{rec}}" hint-placeholder-val="{{ false }}"><div role="status" style="flex:1;min-width:0;height:48px;border-radius:24px;background:#FEE2E2;padding:0 16px;display:flex;align-items:center;gap:10px;color:#991B1B"><span class="pulse" style="width:10px;height:10px;border-radius:50%;background:#DC2626"></span><span class="m" style="font-size:15px;font-weight:700">{{recTime}}</span><span style="font-size:13px">Release to send</span></div></sc-if>
+<button onPointerDown="{{micDown}}" onPointerUp="{{micUp}}" onPointerCancel="{{micCancel}}" onClick="{{sendTap}}" aria-label="{{mainAria}}" style="flex:none;width:52px;height:52px;border-radius:50%;border:none;background:{{mainBg}};color:#FFFFFF;display:flex;align-items:center;justify-content:center;transform:{{mainTf}};transition:transform .2s ease,background .2s ease;touch-action:none"><sc-if value="{{hasDraft}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-3-6z"></path></svg></sc-if><sc-if value="{{noDraft}}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></sc-if></button>
+</div>
+<sc-if value="{{showHint}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:#64748B;text-align:right;padding-right:4px">Hold the mic to record a voice note</span></sc-if>
+</div>
+
+</div></sc-if>
+
+<sc-if value="{{hasSheet}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:flex-end">
+<button onClick="{{closeSheet}}" aria-label="Close" style="position:absolute;inset:0;border:none;background:rgba(15,23,42,.4);cursor:default"></button>
+<div class="up" style="position:relative;background:#FFFFFF;border-radius:24px 24px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:12px;max-height:80%;overflow-y:auto">
+<div style="align-self:center;width:40px;height:4px;border-radius:2px;background:#CBD5E1"></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:18px;font-weight:700">{{sheetTitle}}</span><span style="font-size:13px;color:#64748B">{{sheetSub}}</span></div>
+<sc-if value="{{sQuick}}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px">
+<sc-for list="{{quick}}" as="qr" hint-placeholder-count="4"><button onClick="{{qr.pick}}" style="min-height:64px;border-radius:16px;border:1px solid #E7EAF0;background:#FFFFFF;text-align:left;padding:10px 14px;display:flex;flex-direction:column;gap:3px;color:#0F172A"><span style="font-size:15px;font-weight:600">{{qr.title}}</span><span style="font-size:13px;color:#64748B;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{qr.text}}</span></button></sc-for>
+</div></sc-if>
+<sc-if value="{{sPhoto}}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{tiles}}" as="pt" hint-placeholder-count="3"><button onClick="{{pt.pick}}" style="border:none;background:transparent;padding:0;display:flex;flex-direction:column;gap:6px;color:#0F172A;text-align:left"><span style="height:96px;border-radius:14px;background:{{pt.bg}};color:{{pt.ink}};display:flex;align-items:flex-end;padding:10px;box-sizing:border-box;font-size:12px;font-weight:700" class="m">{{pt.short}}</span><span style="font-size:13px;font-weight:600">{{pt.title}}</span></button></sc-for>
+</div>
+<button onClick="{{camera}}" style="height:52px;border-radius:16px;border:1px solid #E2E8F0;background:#FFFFFF;font-size:15px;font-weight:600;color:#0F172A;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Take a photo</button></sc-if>
+</div>
+</div></sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="sc" role="status" style="position:absolute;left:16px;right:16px;bottom:{{toastB}}px;z-index:40;display:flex;justify-content:center;pointer-events:none"><span style="padding:10px 16px;border-radius:999px;background:#111318;color:#FFFFFF;font-size:14px;text-align:center">{{toast}}</span></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"height":{"editor":null},"onBook":{"editor":null},"$preview":{"width":390,"height":768}}'>
+const DAYS = ['Monday 8 Dec', 'Yesterday', 'Today'];
+const SHORT = ['Mon', 'Yesterday', ''];
+function hm(t) { const h = Math.floor(t / 60) % 24, m = t % 60; return (((h + 11) % 12) + 1) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+function wave(seed, n) { const out = []; let x = seed; for (let i = 0; i < n; i++) { x = (x * 9301 + 49297) % 233280; out.push(6 + Math.round((x / 233280) * 20 * (0.55 + 0.45 * Math.sin(i / 3)))); } return out.map(h => Math.max(4, h)); }
+const PH = {
+  card: { bg: 'linear-gradient(135deg,#1E3A8A,#2563EB)', ink: '#FFFFFF', title: 'MetLife', sub: 'Nour Hassan', sub2: 'MLE 4471 0928 03 · valid to Dec 2027', label: 'Photo · insurance card' },
+  map: { bg: 'linear-gradient(135deg,#DCFCE7,#BBF7D0)', ink: '#14532D', title: 'Clinic location', sub: '12 Makram Ebeid St', sub2: 'Nasr City · Cairo', label: 'Photo · clinic location', short: 'Map', tile: 'Clinic location' },
+  poster: { bg: 'linear-gradient(135deg,#111318,#334155)', ink: '#FFFFFF', title: 'Implant offer', sub: 'Free check-up + x-ray', sub2: 'Until 31 Dec', label: 'Photo · implant offer', short: 'Offer', tile: 'Implant offer' },
+  prices: { bg: 'linear-gradient(135deg,#FEF3C7,#FDE68A)', ink: '#78350F', title: 'Price list', sub: 'Check-up 300 · Cleaning 600', sub2: 'Filling 600 · Implant 12,000', label: 'Photo · price list', short: 'Prices', tile: 'Price list' }
+};
+const QUICK = [
+  { title: 'Clinic address', text: n => 'Alpha Dental Clinic is at 12 Makram Ebeid St, Nasr City, Cairo, 2nd floor above the pharmacy. Map: maps.app/alphadental' },
+  { title: 'Prices start from…', text: n => 'Prices start from: check-up 300 EGP, cleaning 600 EGP, filling 600 EGP, implant 12,000 EGP. The dentist gives the exact price after the check-up.' },
+  { title: 'Working hours', text: n => 'We are open Saturday to Thursday, 12 PM to 10 PM. Closed on Friday.' },
+  { title: 'Your appointment is confirmed', text: n => 'Hi' + (n ? ' ' + n : '') + ', your appointment is confirmed for Thursday 11 Dec at 6:00 PM with Dr Sara. See you then!' }
+];
+let MID = 100;
+function M(o) { return Object.assign({ id: 'm' + (MID++), kind: 'text', st: 'read' }, o); }
+function seed() {
+  return [
+    { id: 'c1', name: 'Mona Adel', pid: 'p2', phone: '0111 555 0192', lead: false, bot: false, unread: 2, replies: ['Thursday at 6 PM is perfect. Thank you!'], msgs: [
+      M({ from: 'us', d: 1, t: 1170, text: 'Hi Mona, a reminder of your check-up tomorrow, Wednesday 10 Dec at 11:15 AM with Dr Sara.' }),
+      M({ from: 'them', d: 1, t: 1181, text: 'Thank you' }),
+      M({ from: 'them', d: 2, t: 1111, text: 'Hi, something came up at work tomorrow.' }),
+      M({ from: 'them', d: 2, t: 1112, text: 'Can I move my appointment to Thursday evening?' })] },
+    { id: 'c2', name: '', pid: null, phone: '0109 412 7730', lead: true, src: 'Facebook ad · Implants', reason: 'Implants', bot: true, unread: 1, replies: ['Can I come on Saturday evening?'], msgs: [
+      M({ from: 'them', d: 2, t: 1078, text: 'Hello, I saw your ad about dental implants' }),
+      M({ from: 'bot', d: 2, t: 1078, text: 'Hello and welcome to Alpha Dental! Implants start from 12,000 EGP per tooth. The exact price depends on a free check-up with the dentist.' }),
+      M({ from: 'them', d: 2, t: 1100, text: 'How much for 2 implants? I want a price please' })] },
+    { id: 'c3', name: 'Nour Hassan', pid: 'p7', phone: '0114 620 3381', lead: false, bot: false, unread: 1, msgs: [
+      M({ from: 'us', d: 0, t: 1250, text: 'Hi Nour, MetLife approved your root canal. See you Thursday 11 Dec at 6:00 PM with Dr Ali.' }),
+      M({ from: 'them', d: 0, t: 1262, text: 'Great, thanks' }),
+      M({ from: 'them', d: 2, t: 1085, kind: 'photo', ph: 'card' }),
+      M({ from: 'them', d: 2, t: 1085, text: 'This is my new insurance card. The old one expired.' })] },
+    { id: 'c4', name: 'Salma Ibrahim', pid: null, phone: '0127 845 2210', lead: true, src: 'Instagram · Whitening', reason: 'Whitening', bot: true, unread: 0, msgs: [
+      M({ from: 'them', d: 2, t: 970, text: 'How much is teeth whitening?' }),
+      M({ from: 'bot', d: 2, t: 970, text: 'Hi Salma! Whitening in the clinic is 3,500 EGP for one session. Would you like to book a time?' }),
+      M({ from: 'them', d: 2, t: 975, text: 'Let me think about it, thanks' })] },
+    { id: 'c5', name: 'Hana Mostafa', pid: 'p6', phone: '0155 120 7781', lead: false, bot: true, unread: 0, msgs: [
+      M({ from: 'them', d: 2, t: 854, text: 'Where is the clinic exactly?' }),
+      M({ from: 'bot', d: 2, t: 854, kind: 'photo', ph: 'map' }),
+      M({ from: 'bot', d: 2, t: 854, text: 'We are at 12 Makram Ebeid St, Nasr City, 2nd floor above the pharmacy.' }),
+      M({ from: 'them', d: 2, t: 860, text: 'Got it, see you at 12' })] },
+    { id: 'c6', name: 'Ahmed Gamal', pid: 'p1', phone: '0100 234 5678', lead: false, bot: false, unread: 0, msgs: [
+      M({ from: 'us', d: 2, t: 662, text: 'Hi Ahmed, GASCO approved your crown. Your next visit is today at 1:30 PM with Dr Sara.' }),
+      M({ from: 'them', d: 2, t: 680, text: 'Thank you doctor, I will be there' })] },
+    { id: 'c7', name: 'Karim Adel', pid: 'p4', phone: '0106 771 2290', lead: false, bot: false, unread: 0, msgs: [
+      M({ from: 'them', d: 1, t: 1265, kind: 'voice', secs: 12 }),
+      M({ from: 'us', d: 1, t: 1290, text: 'Sorry to hear that, Karim. Some soreness after a crown is normal for 2 to 3 days. If it gets worse, call us.' }),
+      M({ from: 'them', d: 2, t: 552, text: 'Much better today, thanks' })] },
+    { id: 'c8', name: 'Omar Nabil', pid: 'p3', phone: '0122 908 4410', lead: false, bot: false, unread: 0, msgs: [
+      M({ from: 'us', d: 0, t: 1140, text: 'Your appointment is confirmed: Tuesday 9 Dec at 10:00 AM with Dr Ehab.' }),
+      M({ from: 'them', d: 0, t: 1150, text: 'OK, thanks' })] }
+  ];
+}
+const FILTERS = [{ id: 'all', n: 'All' }, { id: 'unread', n: 'Unread' }, { id: 'leads', n: 'Leads' }, { id: 'patients', n: 'Patients' }];
+function initials(n) { return n.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase(); }
+function preview(m) { const who = m.from === 'us' ? 'You: ' : m.from === 'bot' ? 'Bot: ' : ''; const body = m.kind === 'photo' ? 'Photo' : m.kind === 'voice' ? 'Voice note · 0:' + String(m.secs).padStart(2, '0') : m.kind === 'file' ? m.file : m.text; return who + body; }
+function last(c) { return c.msgs[c.msgs.length - 1]; }
+function stamp(m) { return m.d * 1440 + m.t; }
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { chats: seed(), open: null, filter: 'all', search: '', draft: '', sheet: null, rec: null, toast: '', clock: 1122, typing: null, playing: null, fresh: null, hint: false };
+  }
+  componentWillUnmount() { (this.tm || []).forEach(clearTimeout); clearTimeout(this.tT); }
+  later(fn, ms) { (this.tm = this.tm || []).push(setTimeout(fn, ms)); }
+  say(t) { this.setState({ toast: t }); clearTimeout(this.tT); this.tT = setTimeout(() => this.setState({ toast: '' }), 4000); }
+  chat(id) { return this.state.chats.find(c => c.id === id); }
+  patch(id, fn) { this.setState({ chats: this.state.chats.map(c => c.id === id ? fn(c) : c) }); }
+  first(c) { return c.name ? c.name.split(' ')[0] : ''; }
+  send(o) {
+    const id = this.state.open; if (!id) return;
+    const c = this.chat(id), clock = this.state.clock + 1, msg = M(Object.assign({ from: 'us', d: 2, t: clock, st: 'sent' }, o));
+    const wasBot = c.bot, reply = c.replies && c.replies.length && !this.waiting ? c.replies[0] : null;
+    if (reply) this.waiting = true;
+    this.setState({ clock, fresh: msg.id, sheet: null, chats: this.state.chats.map(x => x.id === id ? Object.assign({}, x, { bot: false, msgs: x.msgs.concat([msg]), replies: reply ? x.replies.slice(1) : x.replies }) : x) });
+    if (wasBot) this.say('Bot paused in this chat · you are replying now');
+    this.later(() => this.patch(id, x => Object.assign({}, x, { msgs: x.msgs.map(mm => mm.id === msg.id ? Object.assign({}, mm, { st: 'read' }) : mm) })), 1200);
+    this.later(() => { if (this.state.fresh === msg.id) this.setState({ fresh: null }); }, 600);
+    if (reply) {
+      this.later(() => this.setState({ typing: id }), 800);
+      this.later(() => {
+        this.waiting = false;
+        const r = M({ from: 'them', d: 2, t: this.state.clock + 1, text: reply });
+        this.setState({ typing: null, clock: this.state.clock + 1, fresh: r.id, chats: this.state.chats.map(x => x.id === id ? Object.assign({}, x, { msgs: x.msgs.concat([r]), unread: this.state.open === id ? 0 : x.unread + 1 }) : x) });
+      }, 2000);
+    }
+  }
+  book(o) { if (this.props.onBook) this.props.onBook(o); else this.say('Opens the booking pop-up'); }
+  renderVals() {
+    const s = this.state, H = this.props.height || 768;
+    const q = s.search.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+    const sorted = s.chats.slice().sort((a, b) => stamp(last(b)) - stamp(last(a)));
+    const counts = { all: s.chats.length, unread: s.chats.filter(c => c.unread > 0).length, leads: s.chats.filter(c => c.lead).length, patients: s.chats.filter(c => !c.lead).length };
+    const shown = sorted.filter(c => (s.filter === 'all' || (s.filter === 'unread' && c.unread > 0) || (s.filter === 'leads' && c.lead) || (s.filter === 'patients' && !c.lead))
+      && (!q || c.name.toLowerCase().includes(q) || (qd && c.phone.replace(/\D/g, '').includes(qd)) || c.msgs.some(m => (m.text || '').toLowerCase().includes(q))));
+    const filters = FILTERS.map(f => { const on = s.filter === f.id; return { n: f.n, count: counts[f.id], on: on ? 'true' : 'false', bg: on ? '#111318' : '#FFFFFF', ink: on ? '#FFFFFF' : '#0F172A', border: on ? '1px solid #111318' : '1px solid #E2E8F0', pick: () => this.setState({ filter: f.id }) }; });
+    const list = shown.map((c, i) => {
+      const lm = last(c), un = c.unread > 0, nm = c.name || c.phone;
+      return {
+        name: nm, ini: c.name ? initials(c.name) : '', anon: !c.name, named: !!c.name, aria: 'Chat with ' + nm + (un ? ', ' + c.unread + ' unread' : ''),
+        avBg: c.lead ? '#DBEAFE' : '#E7EAF0', avInk: c.lead ? '#1E40AF' : '#334155',
+        tag: c.lead ? 'Lead' : 'Patient', tagBg: c.lead ? '#DBEAFE' : '#F1F5F9', tagInk: c.lead ? '#1E40AF' : '#475569', bot: c.bot,
+        time: lm.d === 2 ? hm(lm.t) : SHORT[lm.d], timeInk: un ? '#16A34A' : '#64748B', timeFw: un ? 600 : 400,
+        prev: s.typing === c.id ? 'typing…' : preview(lm), prevInk: s.typing === c.id ? '#16A34A' : un ? '#0F172A' : '#64748B', fw: un ? 700 : 600,
+        hasUnread: un, unread: c.unread, line: i ? '1px solid #EEF0F4' : 'none',
+        open: () => { this.setState({ open: c.id, draft: '', sheet: null, rec: null, hint: false, chats: this.state.chats.map(x => x.id === c.id ? Object.assign({}, x, { unread: 0 }) : x) }); }
+      };
+    });
+    const totalUnread = s.chats.reduce((a, c) => a + (c.unread > 0 ? 1 : 0), 0);
+    const c = s.open ? this.chat(s.open) : null;
+    const rows = [];
+    if (c) {
+      let pd = -1;
+      c.msgs.forEach(m => {
+        if (m.d !== pd) { rows.push({ sep: true, bub: false, sepText: DAYS[m.d] }); pd = m.d; }
+        const mine = m.from !== 'them', ph = PH[m.ph] || {}, playing = s.playing === m.id;
+        const bars = m.kind === 'voice' ? wave(m.secs * 7 + 3, 26) : [];
+        const tickRead = m.st === 'read';
+        rows.push({
+          sep: false, sepText: '', bub: true, cls: s.fresh === m.id ? (mine ? 'pop' : 'popL') : '', jc: mine ? 'flex-end' : 'flex-start',
+          bg: mine ? '#111318' : '#FFFFFF', ink: mine ? '#FFFFFF' : '#0F172A', rad: mine ? '18px 18px 6px 18px' : '18px 18px 18px 6px',
+          sh: mine ? 'none' : '0 1px 2px rgba(17,19,24,.06)', pad: m.kind === 'photo' ? '6px 6px 8px' : '9px 12px 7px',
+          isBot: m.from === 'bot', isText: m.kind === 'text', text: m.text || '',
+          isPhoto: m.kind === 'photo', phBg: ph.bg, phInk: ph.ink, phTitle: ph.title, phSub: ph.sub, phSub2: ph.sub2,
+          isVoice: m.kind === 'voice', dur: '0:' + String(m.secs || 0).padStart(2, '0'), isPlaying: playing, notPlaying: !playing,
+          playAria: playing ? 'Pause voice note' : 'Play voice note', playBg: mine ? '#FFFFFF' : '#111318', playInk: mine ? '#111318' : '#FFFFFF',
+          wave: bars.map((h, i) => ({ h, c: playing && i < 13 ? (mine ? '#FACC15' : '#16A34A') : (mine ? 'rgba(255,255,255,.55)' : '#CBD5E1') })),
+          play: () => { if (this.state.playing === m.id) return this.setState({ playing: null }); this.setState({ playing: m.id }); this.later(() => { if (this.state.playing === m.id) this.setState({ playing: null }); }, (m.secs || 1) * 1000); },
+          isFile: m.kind === 'file', fileName: m.file || '', fileMeta: m.fileMeta || '', fileBg: mine ? 'rgba(255,255,255,.1)' : '#F5F6F8',
+          time: hm(m.t), hasTick: mine, tickInk: tickRead ? '#7DD3FC' : '#94A3B8', tick2: tickRead ? 'M7.5 8.5l1 1 6-7' : 'M0 0', tickAria: tickRead ? 'Read' : 'Sent',
+          canSave: !mine && m.kind === 'photo' && !!c.pid, saved: !!m.saved, saveLabel: m.saved ? 'Saved to ' + this.first(c) + "'s file" : 'Save to ' + this.first(c) + "'s file",
+          saveBg: m.saved ? '#DCFCE7' : '#FFFFFF', saveInk: m.saved ? '#166534' : '#0F172A',
+          save: () => { this.patch(c.id, x => Object.assign({}, x, { msgs: x.msgs.map(mm => mm.id === m.id ? Object.assign({}, mm, { saved: true }) : mm) })); this.say('Saved to ' + c.name + "'s file · Insurance"); }
+        });
+      });
+    }
+    const hasDraft = !!s.draft.trim(), recording = !!s.rec;
+    const quick = QUICK.map(x => ({ title: x.title, text: x.text(c ? this.first(c) : ''), pick: () => this.setState({ draft: x.text(c ? this.first(c) : ''), sheet: null }) }));
+    const tiles = ['map', 'poster', 'prices'].map(k => ({ title: PH[k].tile, short: PH[k].short, bg: PH[k].bg, ink: PH[k].ink, pick: () => this.send({ kind: 'photo', ph: k }) }));
+    const recSecs = s.rec ? s.rec.secs : 0;
+    return {
+      H, subTitle: 'WhatsApp · ' + (totalUnread ? totalUnread + ' unread' : 'all read'),
+      search: s.search, onSearch: e => this.setState({ search: e.target.value }),
+      filters, list, hasRows: list.length > 0, noRows: list.length === 0,
+      inChat: !!c,
+      cName: c ? (c.name || c.phone) : '', cIni: c && c.name ? initials(c.name) : '', cAnon: !!c && !c.name, cNamed: !!c && !!c.name,
+      cAvBg: c && c.lead ? '#DBEAFE' : '#E7EAF0', cAvInk: c && c.lead ? '#1E40AF' : '#334155',
+      cTag: c ? (c.lead ? 'Lead' : 'Patient') : '', cTagBg: c && c.lead ? '#DBEAFE' : '#F1F5F9', cTagInk: c && c.lead ? '#1E40AF' : '#475569',
+      cSub: c ? (s.typing === c.id ? 'typing…' : c.name ? c.phone : 'Not saved yet · new lead') : '',
+      callAria: c ? 'Call ' + c.phone : '', call: () => c && this.say('Calling ' + c.phone + ' …'),
+      back: () => this.setState({ open: null, sheet: null, rec: null, playing: null }),
+      isLead: !!c && c.lead, isPatient: !!c && !c.lead,
+      bookLead: () => c && this.book({ mode: 'new', name: c.name, phone: c.phone, reason: c.reason, tab: 'app' }),
+      openPatient: () => c && this.book({ mode: 'edit', pid: c.pid, tab: 'hist' }),
+      botAria: c && c.bot ? 'true' : 'false', botLabel: c && c.bot ? 'Bot on' : 'Bot off', botBg: c && c.bot ? '#16A34A' : '#CBD5E1', botX: c && c.bot ? 21 : 3, botPillBg: c && c.bot ? '#DCFCE7' : '#F5F6F8',
+      botLine: c ? (c.bot ? 'The bot is answering this chat. If you type a reply, the bot pauses and you take over.' : 'You reply by hand here. The bot stays quiet in this chat only.') : '',
+      togBot: () => { if (!c) return; const on = !c.bot; this.patch(c.id, x => Object.assign({}, x, { bot: on })); this.say(on ? 'Bot is on for this chat · it answers the next message' : 'Bot is off for this chat · you reply by hand'); },
+      hasSrc: !!c && !!c.src, srcText: c && c.src ? 'New lead from ' + c.src + ' · today' : '',
+      rows, typing: !!c && s.typing === c.id, typingAria: c ? (c.name || 'Lead') + ' is typing' : '',
+      openQuick: () => this.setState({ sheet: 'quick' }), openPhoto: () => this.setState({ sheet: 'photo' }),
+      sendFile: () => this.send({ kind: 'file', file: 'Price list.pdf', fileMeta: '2 pages · 180 KB' }),
+      draft: s.draft, onDraft: e => this.setState({ draft: e.target.value, hint: false }),
+      onKey: e => { if (e.key === 'Enter' && this.state.draft.trim()) { e.preventDefault && e.preventDefault(); const t = this.state.draft.trim(); this.setState({ draft: '' }); this.send({ text: t }); } },
+      sendTap: () => { const t = this.state.draft.trim(); if (!t) return; this.setState({ draft: '' }); this.send({ text: t }); },
+      micDown: e => { if (this.state.draft.trim() || this.state.rec) return; try { e && e.currentTarget && e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {} const tok = Date.now() + Math.random(); this.recTok = tok; this.setState({ rec: { secs: 0 }, hint: false });
+        const tick = () => this.later(() => { if (this.recTok !== tok || !this.state.rec) return; this.setState({ rec: { secs: this.state.rec.secs + 1 } }); tick(); }, 1000); tick(); },
+      micUp: () => { const r = this.state.rec; if (!r) return; this.recTok = null; this.setState({ rec: null }); if (r.secs < 1) { this.setState({ hint: true }); this.later(() => this.setState({ hint: false }), 2500); return; } this.send({ kind: 'voice', secs: r.secs }); },
+      micCancel: () => { this.recTok = null; this.setState({ rec: null }); },
+      rec: recording, notRec: !recording, recTime: '0:' + String(recSecs).padStart(2, '0'), showHint: s.hint,
+      hasDraft, noDraft: !hasDraft, mainBg: recording ? '#DC2626' : '#111318', mainTf: recording ? 'scale(1.1)' : 'none', mainAria: hasDraft ? 'Send' : 'Hold to record a voice note',
+      hasSheet: !!s.sheet && !!c, sQuick: s.sheet === 'quick', sPhoto: s.sheet === 'photo',
+      sheetTitle: s.sheet === 'quick' ? 'Ready answers' : 'Send a photo', sheetSub: s.sheet === 'quick' ? 'Tap one to put it in the message box. You can change it before sending.' : 'Pick a ready photo, or take a new one',
+      quick, tiles, closeSheet: () => this.setState({ sheet: null }), camera: () => this.say('Opens the phone camera'),
+      hasToast: !!s.toast, toast: s.toast, toastB: c ? 132 : 16
+    };
+  }
+}
+</script>
+</body>
+</html>

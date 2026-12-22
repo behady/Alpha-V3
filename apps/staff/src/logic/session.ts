@@ -5,7 +5,7 @@
  * while the app is open moves the dentist out of the clinic on the next snapshot — the clinic they
  * once chose is honoured only while they may still enter it.
  */
-import { gateFor, type ClinicAccess, type Gate, type Row, type StaffMe } from "./access";
+import { gateFor, type AppKind, type ClinicAccess, type Gate, type Row, type StaffMe } from "./access";
 
 export type Session =
   | { phase: "loading" }
@@ -27,6 +27,10 @@ export type SessionInput = {
    * answered (no signal on a cold start), so the saved day list can be shown; live data replaces it.
    */
   saved?: SavedSession | null;
+  /** Which app is asking. The dentist app when left out. */
+  app?: AppKind;
+  /** The person's own name (profile, else the sign-in), for a desk login with no Team row. */
+  personName?: string;
 };
 
 export type SavedSession = { clinicId: string; clinicName: string; me: StaffMe; canSwitch: boolean };
@@ -40,11 +44,15 @@ export function sessionFor(input: SessionInput): Session {
     return { phase: "loading" };
   }
 
-  const gate = gateFor(input.access, input.lastClinicId);
+  const app = input.app ?? "dentist";
+  const gate = gateFor(input.access, input.lastClinicId, app);
   const enter = (clinicId: string, canSwitch: boolean): Session | null => {
     const a = input.access!.find((x) => x.clinicId === clinicId);
-    if (!a || !a.staff) return null;
-    return { phase: "in", uid: input.uid!, clinicId, clinicName: a.clinicName, me: a.staff, canSwitch };
+    if (!a) return null;
+    // The desk needs no Team row: an owner often has none. Their name comes from the profile.
+    const me = a.staff ?? (app === "desk" ? { staffId: "", name: input.personName ?? "", isDentist: false, commissionPct: 0 } : null);
+    if (!me) return null;
+    return { phase: "in", uid: input.uid!, clinicId, clinicName: a.clinicName, me, canSwitch };
   };
 
   if (gate.kind === "enter") return enter(gate.clinicId, false) ?? { phase: "loading" };

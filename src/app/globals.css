@@ -236,7 +236,7 @@ body {
    loaded, so those fell through to whatever the machine had — Georgia here, Times there, and in
    Arabic to a face carrying no Arabic at all. */
 .font-display {
-  font-family: var(--font-figures), "Montserrat", "Segoe UI", Tahoma, sans-serif;
+  font-family: var(--font-figures), var(--font-arabic, "Cairo"), "Montserrat", "Segoe UI", Tahoma, sans-serif;
   letter-spacing: -0.015em;
 }
 
@@ -245,7 +245,7 @@ body {
 .font-figure {
   /* Tahoma sits in the stack for Arabic: the Latin faces carry no Arabic-Indic digits, so
      ١٨٬٤٥٠ would otherwise be substituted glyph by glyph by whatever the system has. */
-  font-family: var(--font-figures), "Montserrat", "Segoe UI", Tahoma, sans-serif;
+  font-family: var(--font-figures), var(--font-arabic, "Cairo"), "Montserrat", "Segoe UI", Tahoma, sans-serif;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }

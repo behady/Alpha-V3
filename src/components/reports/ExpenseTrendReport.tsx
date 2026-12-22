@@ -8,7 +8,8 @@ import { rangeText } from "@/lib/reportHelpers";
 import { categoryLabel } from "@/lib/expenseCategories";
 import { compareExpenseCategories, expenseMatrix, type ExpenseCategoryCompare, type ExpenseCategoryTrend } from "@/lib/reports/financeStats";
 import { delta, summarizeLedger } from "@/lib/reports/ledgerStats";
-import { lastYearRange, monthLabel, previousRange, trailingMonths } from "@/lib/reports/periods";
+import { lastYearRange, monthTitle, previousRange, trailingMonths } from "@/lib/reports/periods";
+import { pctText } from "@/lib/reports/wording";
 
 const EMPTY: never[] = [];
 
@@ -47,8 +48,8 @@ export default function ExpenseTrendReport({ ledger, range, isAr, data }: Report
         <DeltaFigure label={isAr ? "مصروفات الفترة" : "This period"} value={now.expenses} delta={delta(thenPrev, now.expenses)} goodWhen="down" isAr={isAr} format={money} against={rangeText(prevRange, isAr)} />
         <DeltaFigure label={isAr ? "نفس الفترة السنة اللي فاتت" : "Same period last year"} value={thenYear} delta={delta(thenYear, now.expenses)} goodWhen="down" isAr={isAr} format={money} against={isAr ? "دلوقتي" : "now"} />
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={money(mx.average)} label={isAr ? "متوسط الشهر" : "Monthly average"} tone="muted" /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={mx.peak ? `${monthLabel(mx.peak.month, isAr, true)} · ${money(mx.peak.value)}` : "—"} label={isAr ? "أعلى شهر" : "Heaviest month"} tone="muted" /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={mover ? `${categoryLabel(mover.category, isAr)} ${mover.delta.abs > 0 ? "▲" : "▼"} ${Math.abs(mover.delta.pct || 0)}%` : "—"} label={isAr ? "أكبر تغيّر عن الفترة اللي قبلها" : "Biggest mover vs the period before"} tone={mover && mover.delta.abs > 0 ? "bad" : "muted"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={mx.peak ? monthTitle(mx.peak.month, isAr, true) : "—"} sub={mx.peak ? money(mx.peak.value) : undefined} label={isAr ? "أعلى شهر" : "Heaviest month"} tone="muted" /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={mover ? categoryLabel(mover.category, isAr) : "—"} sub={mover ? `${mover.delta.abs > 0 ? "▲" : "▼"} ${pctText(Math.abs(mover.delta.pct || 0))}` : undefined} label={isAr ? "أكبر تغيّر عن الفترة اللي قبلها" : "Biggest mover vs the period before"} tone={mover && mover.delta.abs > 0 ? "bad" : "muted"} /></div>
       </div>
 
       <section>
@@ -63,7 +64,7 @@ export default function ExpenseTrendReport({ ledger, range, isAr, data }: Report
             { key: "category", label: isAr ? "التصنيف" : "Category", render: (c) => <span className="text-[12.5px] font-bold text-ink">{categoryLabel(c.category, isAr)}</span>, total: <span className="font-black">{isAr ? "الإجمالي" : "Total"}</span> },
             ...months.map((m, i) => ({
               key: `m${i}`,
-              label: monthLabel(m, isAr, withYear),
+              label: monthTitle(m, isAr, withYear),
               align: "end" as const,
               render: (c: ExpenseCategoryTrend) => (c.byMonth[i] ? <Num v={c.byMonth[i]} bad={i === months.length - 1 && c.before > 0 && (c.delta.pct || 0) >= 25} /> : <span className="text-ink-faint">—</span>),
               exportValue: (c: ExpenseCategoryTrend) => c.byMonth[i],
@@ -77,8 +78,8 @@ export default function ExpenseTrendReport({ ledger, range, isAr, data }: Report
         <Note>{isAr ? "المتوسط على الشهور اللي فيها حركة بس. الأحمر في آخر شهر = التصنيف زاد ربع أو أكتر عن الشهر اللي قبله." : "The average is over months that had any activity. Red in the last month marks a category up a quarter or more on the month before."}</Note>
       </section>
 
-      <ChartFrame title={isAr ? "المصروفات من الدخل" : "Expenses as a share of income"} note={isAr ? "فوق ١٠٠٪ يعني الشهر صرف أكتر ما دخّل." : "Above 100% means the month spent more than it took in."}>
-        <MonthBars isAr={isAr} data={mx.incomeShare.map((v, i) => ({ label: monthLabel(months[i], isAr, withYear), value: v ?? 0 }))} fmtValue={(n) => `${n.toFixed(1)}%`} name={isAr ? "من الدخل" : "of income"} markMax={false} />
+      <ChartFrame title={isAr ? "المصروفات من الدخل" : "Expenses as a share of income"} note={isAr ? "فوق 100% يعني الشهر صرف أكتر ما دخّل." : "Above 100% means the month spent more than it took in."}>
+        <MonthBars isAr={isAr} data={mx.incomeShare.map((v, i) => ({ label: monthTitle(months[i], isAr, withYear), value: v ?? 0 }))} fmtValue={(n) => `${n.toFixed(1)}%`} name={isAr ? "من الدخل" : "of income"} markMax={false} />
       </ChartFrame>
 
       <section>

@@ -59,9 +59,12 @@ assert.ok(Array.isArray(allow) && allow.length > 0, "shared-libs.json must be a 
 
 const offenders: string[] = [];
 
-// 1. every listed file exists, under src/lib or src/config
+// 1. every listed file exists, under src/lib or src/config. A plain .ts file that sits beside the
+//    website's components (a screen's rules, no JSX) may be shared too, but only when it is LISTED by
+//    name: it is then held to the same purity checks as the rest.
+const LISTED_ELSEWHERE = /^src\/components\/.+\.ts$/;
 for (const f of allow) {
-  if (!/^src\/(lib|config)\/.+\.ts$/.test(f)) offenders.push(`${f}: only src/lib or src/config .ts files may be shared`);
+  if (!/^src\/(lib|config)\/.+\.ts$/.test(f) && !LISTED_ELSEWHERE.test(f)) offenders.push(`${f}: only src/lib or src/config .ts files (or a listed src/components .ts file) may be shared`);
   else if (!existsSync(path.join(ROOT, f))) offenders.push(`${f}: listed but missing`);
 }
 
@@ -83,7 +86,7 @@ while (queue.length) {
       continue;
     }
     const r = rel(target);
-    if (!/^src\/(lib|config)\//.test(r)) offenders.push(`${rel(file)} imports ${r} — outside src/lib and src/config`);
+    if (!/^src\/(lib|config)\//.test(r) && !allow.includes(r)) offenders.push(`${rel(file)} imports ${r} — outside src/lib and src/config`);
     else if (/\.tsx$/.test(r)) offenders.push(`${rel(file)} imports ${r} — a component, not logic`);
     else queue.push(target);
   }

@@ -98,6 +98,19 @@ assert.equal(pickDay.next, "booking_time");
 const pickTime = decideBotReply({ state: "booking_time", text: "3", ctx: bctx });
 assert.deepEqual(pickTime.action, { type: "book", index: 3 }, "a digit in the time list books");
 
+// A list line typed back ("2- 4:00", Asnany 19/12/2026) is the same pick — in sales mode too.
+{
+  const tctx: BotContext = { ...bctx, aiFirst: true, aiAvailable: true, optionTimes: ["15:00", "16:00", "17:00", "18:00"] };
+  assert.deepEqual(decideBotReply({ state: "booking_time", text: "2- 4:00", ctx: tctx }).action, { type: "book", index: 2 }, '"2- 4:00" books option 2');
+  assert.deepEqual(decideBotReply({ state: "booking_time", text: "*٢* — 4:00 م", ctx: tctx }).action, { type: "book", index: 2 }, "the list's own shape, Arabic digit");
+  assert.deepEqual(decideBotReply({ state: "booking_time", text: "3) 5:00", ctx: tctx }).action, { type: "book", index: 3 });
+  assert.equal(decideBotReply({ state: "booking_time", text: "2- 5:00", ctx: tctx }).reason, "ai", "number and time disagree: the model asks");
+  assert.equal(decideBotReply({ state: "booking_time", text: "4:00", ctx: tctx }).reason, "ai", "a bare time is a time, not option 4");
+  assert.equal(decideBotReply({ state: "booking_time", text: "4.30", ctx: tctx }).reason, "ai", "4.30 is a time too");
+  assert.deepEqual(decideBotReply({ state: "booking_day", text: "2- الأحد 20/12", ctx: { ...tctx, optionTimes: undefined } }).action?.type, "list_times");
+  console.log("✓ a typed-back list line is a pick");
+}
+
 // Out-of-range and junk re-list rather than fetching a human — mis-typing is not confusion.
 assert.equal(decideBotReply({ state: "booking_day", text: "9", ctx: bctx }).action?.type, "relist");
 assert.equal(decideBotReply({ state: "booking_day", text: "بكرة", ctx: bctx }).action?.type, "relist");

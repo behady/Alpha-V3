@@ -1,5 +1,5 @@
 /**
- * Who may open the dentist app, and where they land.
+ * Who may open the dentist app (or the desk app), and where they land.
  *
  * The ROLE is read from the user document's `clinicRoles` — the same field the website's server
  * judges every request by. The staff row only adds two things the user document does not hold:
@@ -34,6 +34,24 @@ export function mayUseDentistApp(role: string, staff: StaffMe | null): boolean {
   return isDentistStaff({ role, isDentist: staff.isDentist });
 }
 
+/** The two store apps built from this one project (src/variant.ts says which one is running). */
+export type AppKind = "dentist" | "desk";
+
+/**
+ * The desk app is for reception (spec 2026-12-09 section 3: Receptionist and Admin). The owner may
+ * open it too, so the person who runs the clinic can see what the desk sees. A Team row is not
+ * needed: the desk's bookings are everyone's.
+ */
+const DESK_ROLES = new Set(["Receptionist", "Admin", "Owner"]);
+
+export function mayUseDeskApp(role: string): boolean {
+  return DESK_ROLES.has(role);
+}
+
+export function mayUseApp(app: AppKind, role: string, staff: StaffMe | null): boolean {
+  return app === "desk" ? mayUseDeskApp(role) : mayUseDentistApp(role, staff);
+}
+
 export type Gate =
   /** Not a dentist anywhere. `role` and `clinicName` (first clinic) are for the sentence on screen. */
   | { kind: "none"; role: string; clinicName: string }
@@ -42,8 +60,8 @@ export type Gate =
   | { kind: "enter"; clinicId: string }
   | { kind: "pick"; clinics: Array<{ clinicId: string; clinicName: string; last: boolean }> };
 
-export function gateFor(access: ClinicAccess[], lastClinicId: string | null): Gate {
-  const allowed = access.filter((a) => mayUseDentistApp(a.role, a.staff));
+export function gateFor(access: ClinicAccess[], lastClinicId: string | null, app: AppKind = "dentist"): Gate {
+  const allowed = access.filter((a) => mayUseApp(app, a.role, a.staff));
   if (allowed.length === 1) return { kind: "enter", clinicId: allowed[0].clinicId };
   if (allowed.length > 1) {
     const clinics = allowed
@@ -51,7 +69,7 @@ export function gateFor(access: ClinicAccess[], lastClinicId: string | null): Ga
       .sort((x, y) => x.clinicName.localeCompare(y.clinicName));
     return { kind: "pick", clinics };
   }
-  const unlinked = access.find((a) => a.role === "Dentist" && !a.staff);
+  const unlinked = app === "dentist" ? access.find((a) => a.role === "Dentist" && !a.staff) : undefined;
   if (unlinked) return { kind: "unlinked", clinicName: unlinked.clinicName };
   const first = access[0];
   return { kind: "none", role: first?.role ?? "", clinicName: first?.clinicName ?? "" };

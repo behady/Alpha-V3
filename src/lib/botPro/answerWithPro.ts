@@ -34,6 +34,7 @@ import { proClinicLayer, proRulebook, proTurnLayer } from "./proPrompt";
 import { petNames, withoutPetNames } from "./tone";
 import { firestoreProSink, loadProContext, PRO_CREDITS_PER_REPLY, PRO_THREAD_LINES, type ProArgs, type ProContext, type ProSink } from "./proContext";
 import { normalizeForMatch, PRO_TOOL_DECLARATIONS, runTool, type ToolEnv } from "./tools";
+import { ruleViolations, trimViolating } from "@/lib/bot/rules/ruleCheck";
 
 export { PRO_CREDITS_PER_REPLY };
 export type { ProArgs };
@@ -281,6 +282,8 @@ function violationNote(vs: TurnViolation[], question: string, arabicOnly = false
         return `دي عيادة: ممنوع ألفاظ التدليل مع المريض (${v.detail}). أعد نفس الرد من غيرها — "حضرتك" و"يا فندم" كفاية.`;
       case "never_say":
         return `العيادة طلبت متتقالش العبارات دي: ${v.detail}. أعد نفس الرد من غيرها.`;
+      case "ended_offer":
+        return `العرض ده خلص ومينفعش يتقال: ${v.detail}. أعد نفس الرد من غير العرض ولا سعره.`;
       default:
         return "متقولش إنك بوت أو ذكاء اصطناعي من نفسك — المريض مسألش. أعد الرد من غير الكلام ده.";
     }
@@ -323,7 +326,7 @@ const LATIN_REPLY_NOTE =
 const SAME_SEARCH_NOTE = "(ملاحظة من النظام: ده نفس البحث اللي عملته قبل كده ودي نفس نتيجته. متكررش البحث — رد على المريض بـ reply.)";
 const LAST_LOOKUP_NOTE = "(ملاحظة من النظام: ده آخر بحث في الدور ده. النداء الجاي لازم يكون reply باللي معاك.)";
 
-type Trace = { rounds: number; toolsCalled: string[]; violations: string[]; modelMs: number; action: string; raw: string; degraded: boolean };
+type Trace = { rounds: number; toolsCalled: string[]; violations: string[]; modelMs: number; action: string; raw: string; degraded: boolean; ruleCatch?: { rule: string; action: "rewrote" | "trimmed" | "handed_off" } };
 
 /** The loop itself. Throws only on a model error or the deadline; the caller turns that into unavailable. */
 async function runTurn(
@@ -357,6 +360,7 @@ async function runTurn(
     patientFile: ctx.patientFile,
     prices: consult ? [] : ctx.prices,
     shown,
+    ...(args.branchPrompt && "ask" in args.branchPrompt ? { branchFirst: true } : {}),
   };
 
   const coaching = args.coaching?.trim();
@@ -375,6 +379,7 @@ async function runTurn(
     clinicPhone: args.clinicPhone,
     // Owner switches; absent (not undefined) when off, so the input is Plan 1's.
     ...(args.branchesText?.trim() ? { branchesText: args.branchesText } : {}),
+    ...(args.branchPrompt ? { branchPrompt: args.branchPrompt } : {}),
     ...(hideDoctors ? { hideDoctorNames: true } : {}),
     // "No prices on WhatsApp": the names stay, the figures leave the prompt and the number guard.
     priceLines: consult ? serviceNamesOnly(ctx.priceLines) : ctx.priceLines,
@@ -384,12 +389,14 @@ async function runTurn(
     patientName: args.patientName,
     personaName: args.personaName,
     coaching,
+    slangGlossary: args.slangGlossary,
     knowledge,
     playbook,
     sessionGapMinutes: args.sessionGapMinutes,
     flaggedForStaff: args.flaggedForStaff,
     dossierText,
     memory: args.memory,
+    ...(args.movingAppointment ? { movingAppointment: args.movingAppointment } : {}),
     offeredSlots: [],
     medicines: args.medicines,
     medicineScreened: args.medicineScreened,
@@ -457,6 +464,10 @@ async function runTurn(
         coaching || "",
         // The patient's own times may be said back: "7:30 مش متاح" is not an invented time.
         question,
+        // ...and so may the times already on the table in this sitting. Asnany 19/12/2026: the
+        // patient picked "4:00" from the list, asked "is it available?", and the reply that
+        // named 4:00 back to him was flagged as an invented time and handed to the desk — twice.
+        ...ctx.thread.slice(-8).map((l) => l.text),
       ]),
       drugsAllowed: [question, ...(args.dossier?.prescriptions || []).flatMap((p) => p.items), ...toolOutputs].join(" \n "),
       neverSay: ctx.layer?.neverSay ?? [],
@@ -476,6 +487,7 @@ async function runTurn(
   let dropBooking = false;
   // A search the model already made this turn, by tool and arguments: answered again from here.
   const asked = new Map<string, Record<string, unknown>>();
+  let nudgedReply = false;
 
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const t0 = Date.now();
@@ -487,6 +499,18 @@ async function runTurn(
     const fc = res.functionCall;
     if (!fc) {
       trace.raw = String(res.text || "").slice(0, 1000);
+      /*
+       * Sonnet 5.5 runs with tool_choice "auto" (it refuses a forced one), and about one turn in
+       * twenty it writes its answer as plain text instead of calling reply. That used to end the
+       * turn and hand it to the small backup model, whose answers are noticeably thinner. One
+       * reminder, inside the same budget: the next round is replyOnly where the model allows it.
+       */
+      if (!lastRound && !nudgedReply && String(res.text || "").trim()) {
+        nudgedReply = true;
+        contents.push(res.content ?? { role: "model", parts: [{ text: String(res.text) }] });
+        contents.push({ role: "user", parts: [{ text: "(ملاحظة من النظام: الرد ده موصلش للمريض. ابعته عن طريق أداة reply — نفس الكلام، ومتكتبش نص برا الأداة.)" }] });
+        continue;
+      }
       return { kind: "unavailable", reason: "no_reply_tool" };
     }
     trace.toolsCalled.push(fc.name);
@@ -523,6 +547,8 @@ async function runTurn(
     trace.action = r.action;
     trace.raw = r.reply.slice(0, 1000);
     const violations: TurnViolation[] = check(r.reply);
+    // An offer past its end date (Bot rules page); never-say is already in check() via the layer.
+    for (const v of ruleViolations(r.reply, { neverSay: [], ended: args.ruleCheck?.ended ?? [] })) violations.push(v);
     const pets = petNames(r.reply);
     if (pets.length) violations.push({ rule: "pet_name", detail: pets.join("، ") });
     trace.violations.push(...violations.map((v) => `${v.rule}: ${v.detail}`));
@@ -552,7 +578,16 @@ async function runTurn(
         respond({ rejected: true, note: violationNote(violations, question, arabicOnly) });
         continue;
       }
-      if (blocking.length) return { kind: "handoff", topic: blocking.some((v) => v.rule === "drug") ? "medical" : "other" };
+      /*
+       * Only the owner's own rules (never-say, an ended offer) still broken after the rewrite:
+       * send the clean sentences instead of handing off. Anything else keeps today's hand-off.
+       */
+      if (blocking.length && blocking.every((v) => v.rule === "never_say" || v.rule === "ended_offer")) {
+        const trimmed = trimViolating(r.reply, { neverSay: ctx.layer?.neverSay ?? [], ended: args.ruleCheck?.ended ?? [] });
+        trace.ruleCatch = { rule: blocking.map((v) => v.rule).join(","), action: trimmed ? "trimmed" : "handed_off" };
+        if (!trimmed) return { kind: "handoff", topic: "other" };
+        r.reply = trimmed;
+      } else if (blocking.length) return { kind: "handoff", topic: blocking.some((v) => v.rule === "drug") ? "medical" : "other" };
     }
     if (pets.length) r.reply = withoutPetNames(r.reply);
 
@@ -604,7 +639,9 @@ async function runTurn(
     // The model's word that this is an extra appointment counts only when the chat backs it: the
     // clinic's side already named the appointment they have, or the patient asked for one more.
     const extra = r.extraAppointment && (toldAboutAppointment(person.upcoming, ctx.thread) || asksForExtra(question));
-    if (booking && canBook && person.upcoming.length > 0 && !person.degraded && !extra) {
+    // Mid-move, the pick is the move itself: the appointment on file is the one being moved.
+    const moving = Boolean(args.movingAppointmentId) && r.action === "book_slot";
+    if (booking && canBook && person.upcoming.length > 0 && !person.degraded && !extra && !moving) {
       if (!warnedBooked && round < MAX_ROUNDS) {
         warnedBooked = true;
         respond({ rejected: true, note: r.extraAppointment ? notToldNote(person.upcoming, hideDoctors) : bookedNote(person.upcoming, r.action, hideDoctors) });
@@ -801,6 +838,7 @@ export async function answerWithPro(
           violations: trace.violations,
           modelMs: trace.modelMs,
           degraded: trace.degraded,
+          ...(trace.ruleCatch ? { ruleCatch: trace.ruleCatch } : {}),
           slotsShown: result.kind === "answer" ? result.slotsShown?.length ?? 0 : 0,
           raw: trace.raw,
         })

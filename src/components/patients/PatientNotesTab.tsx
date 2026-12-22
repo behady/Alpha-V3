@@ -476,7 +476,8 @@ export default function PatientNotesTab({
     else if (source === "prescription") onJumpToTab?.("prescriptions");
     else if (source === "diagnosis") router.push(`/patients/${encodeURIComponent(patientId)}/diagnosis`);
     else if (source === "appointment") router.push("/appointments");
-    else if (source === "lead") router.push("/leads");
+    // A note carried over from when the person first wrote in: their WhatsApp chat is the source.
+    else if (source === "lead") router.push("/chats");
   };
 
   const renderCard = (entry: NoteEntry) => {

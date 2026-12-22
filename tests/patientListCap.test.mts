@@ -53,9 +53,27 @@ test("the Patients page search reads every patient", () => {
   const s = read("src/app/(dashboard)/patients/page.tsx");
   const from = s.indexOf("if (rawSearch) {");
   assert.ok(from >= 0, "search branch not found");
-  const to = s.indexOf("} else {", from);
+  const to = s.indexOf("return;\n      }\n", from);
   assert.ok(to > from, "end of the search branch not found");
-  assert.ok(!s.slice(from, to).includes("limit("), "the search branch must not cap the read");
+  const search = s.slice(from, to);
+  assert.ok(search.includes("loadPatients()"), "the search must use the shared whole list");
+  assert.ok(!search.includes("limit(") && !search.includes("getDocs("), "the search must not make its own read");
+});
+
+test("the shared patient list has no cap", () => {
+  const s = read("src/lib/patientList.ts");
+  assert.ok(s.includes('query(getClinicCollection("patients"), orderBy("name"))'));
+  assert.ok(!s.includes("limit("));
+});
+
+test("no other screen downloads the whole patient list for itself", () => {
+  // Reports counts every file, including any without a name, once per opening.
+  const allowed = ["src/lib/patientList.ts", "src/app/(dashboard)/reports/page.tsx"];
+  const own = sourceFiles("src").filter((f) => {
+    if (allowed.includes(f)) return false;
+    return /(getDocs|onSnapshot)\(\s*(getClinicCollection\("patients"\)|query\(getClinicCollection\("patients"\), orderBy\("name"(, "asc")?\)\))/.test(read(f));
+  });
+  assert.deepEqual(own, []);
 });
 
 if (failed) {

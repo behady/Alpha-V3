@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { auth, db } from "@/lib/firebase";
 import { doc, getDocFromServer } from "firebase/firestore";
 import { Building2, Loader2, LogOut, Check, AlertCircle, ArrowLeft } from "lucide-react";
-import { RELOADED_FOR_STORAGE, currentSignupKey, finishSignupAttempt } from "@/lib/onboardingSignup";
+import { RELOADED_FOR_STORAGE, currentSignupKey, finishSignupAttempt, ownerPhoneFrom } from "@/lib/onboardingSignup";
 import { SETUP_ROUTE } from "@/lib/setupWizard";
 import { PENDING_INVITE_STORAGE, inviteLinkPath, isValidInviteCode } from "@/lib/inviteLinks";
 import { friendlyError, isNetworkFailure } from "@/lib/friendlyErrors";
@@ -54,6 +54,11 @@ export default function OnboardingPage() {
   const lang: "en" | "ar" = isAr ? "ar" : "en";
 
   const [clinicName, setClinicName] = useState("");
+  // Most clinics that sign up are one dentist who also owns the place, so "yes" is the default.
+  // Without it the owner had no dentist record and the booking pop-up had no doctor to pick.
+  const [ownerTreats, setOwnerTreats] = useState(true);
+  /** The owner's mobile, so a trial can be followed up on WhatsApp. */
+  const [ownerPhone, setOwnerPhone] = useState("");
   const [joinClinicId, setJoinClinicId] = useState("");
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -96,6 +101,12 @@ export default function OnboardingPage() {
     clinicNameLabel: isAr ? "اسم العيادة" : "Clinic name",
     clinicNamePlaceholder: isAr ? "مثال: عيادة النور للأسنان" : "e.g. Nour Dental Clinic",
     createBtn: isAr ? "إنشاء العيادة" : "Create clinic",
+    phoneLabel: isAr ? "رقم موبايلك (واتساب)" : "Your mobile (WhatsApp)",
+    phoneHint: isAr ? "عشان نقدر نساعدك لو احتجت حاجة في التجربة." : "So we can help if you need anything during the trial.",
+    phoneBad: isAr ? "اكتب رقم موبايل صح، زي 01001234567." : "Type a real mobile number, like 01001234567.",
+    treatsLabel: isAr ? "بتكشف على المرضى بنفسك؟" : "Do you treat patients yourself?",
+    treatsYes: isAr ? "أيوه، أنا الدكتور" : "Yes, I'm a dentist",
+    treatsNo: isAr ? "لأ، بدير العيادة بس" : "No, I only run it",
     creating: isAr ? "بنجهّز العيادة…" : "Setting up your clinic…",
     almost: isAr ? "خلصنا تقريباً — بنفعّل صلاحياتك…" : "Almost there — activating your access…",
     slow: isAr
@@ -230,6 +241,8 @@ export default function OnboardingPage() {
   const handleCreateClinic = useCallback(async () => {
     const name = clinicName.trim();
     if (!name) return setError(t.nameRequired);
+    const phone = ownerPhoneFrom(ownerPhone);
+    if (!phone) return setError(t.phoneBad);
 
     setError("");
     setCreating(true);
@@ -244,7 +257,7 @@ export default function OnboardingPage() {
       const res = await fetch("/api/onboarding/create-clinic", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ clinicName: name, signupKey: currentSignupKey() }),
+        body: JSON.stringify({ clinicName: name, signupKey: currentSignupKey(), ownerTreats, ownerPhone: phone }),
       });
       const data = await res.json().catch(() => ({}));
       // The server answers with a code; the sentence comes from the reader's language, never
@@ -261,7 +274,7 @@ export default function OnboardingPage() {
       setError(isNetworkFailure(err) ? friendlyError({ code: "network" }, lang, "network") : err instanceof Error ? err.message : t.createFailed);
       setCreating(false);
     }
-  }, [clinicName, lang, t.nameRequired, t.sessionExpired, t.createFailed]);
+  }, [clinicName, ownerTreats, ownerPhone, lang, t.nameRequired, t.phoneBad, t.sessionExpired, t.createFailed]);
 
   /**
    * Approval arrives as a role on this user's document. The snapshot listener normally delivers
@@ -417,6 +430,45 @@ export default function OnboardingPage() {
               disabled={creating}
               className="w-full px-4 py-3 bg-surface-subtle border border-line rounded-xl font-semibold text-ink outline-none focus:bg-surface focus:border-accent-soft transition-all disabled:opacity-60"
             />
+            <label className="block mt-5 text-[11px] font-black text-ink-muted uppercase tracking-widest mb-2">
+              {t.phoneLabel}
+            </label>
+            <input
+              type="tel"
+              inputMode="tel"
+              dir="ltr"
+              value={ownerPhone}
+              onChange={(e) => setOwnerPhone(e.target.value)}
+              placeholder="01001234567"
+              autoComplete="tel"
+              disabled={creating}
+              className={`w-full px-4 py-3 bg-surface-subtle border border-line rounded-xl font-semibold text-ink outline-none focus:bg-surface focus:border-accent-soft transition-all disabled:opacity-60 ${isAr ? "text-right" : ""}`}
+            />
+            <p className="mt-1.5 text-xs font-medium text-ink-muted">{t.phoneHint}</p>
+            <p className="mt-5 mb-2 text-sm font-bold text-ink">{t.treatsLabel}</p>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t.treatsLabel}>
+              {[
+                { value: true, label: t.treatsYes },
+                { value: false, label: t.treatsNo },
+              ].map((opt) => {
+                const on = ownerTreats === opt.value;
+                return (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setOwnerTreats(opt.value)}
+                    disabled={creating}
+                    className={`px-3 py-3 rounded-xl border text-sm font-bold transition-colors disabled:opacity-60 ${
+                      on ? "bg-accent border-accent text-ink" : "bg-surface-subtle border-line text-ink-muted hover:border-accent-soft"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
             <button
               onClick={() => void handleCreateClinic()}
               disabled={creating || joining}

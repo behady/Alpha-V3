@@ -35,6 +35,9 @@ const body = localFont({
 const figures = localFont({
   src: "../fonts/montserrat-latin-wght.woff2",
   weight: "500 700",
+  // No metric fallback: it is Arial, which has Arabic letters, and it stood in front of Cairo and
+  // drew every "ج.م" and "دفعات" set beside a number.
+  adjustFontFallback: false,
   variable: "--font-figures",
   display: "swap",
 });

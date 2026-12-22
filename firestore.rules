@@ -246,6 +246,14 @@ service cloud.firestore {
         // with the writer's name and role. A client write here could sign a note as someone else,
         // edit a colleague's words, or erase an entry hidden for the record.
         && sub != 'patient_notebook'
+        // The Bot rules page (rules, versions, the learner's cards, learned words, the learner's lock):
+        // written only by the /api/whatsapp/rules routes and /api/automation/bot-learn. A client write here
+        // would change what the bot tells every patient with no version kept, or approve a card the
+        // owner never saw.
+        && sub != 'bot_rules' && sub != 'bot_rules_versions' && sub != 'bot_suggestions'
+        && sub != 'bot_slang' && sub != 'bot_learning'
+        // WhatsApp weekly report: written only by /api/automation/whatsapp-report and /api/whatsapp/reports.
+        && sub != 'whatsapp_reports'
         // Close the day: written by /api/finance/day-close only, in a transaction.
         && sub != 'day_closures'
         && sub != 'ledger' && sub != 'ledger_audit'
@@ -285,6 +293,37 @@ service cloud.firestore {
         // still inside the general grant: a dentist could delete the deduction against him, or
         // write himself a payout, straight from the browser.
         && sub != 'staff_settlements';
+    }
+
+    /**
+     * May this member READ the clinic's money rows?
+     *
+     * "See patient money" (finance.see) is on for everyone unless an admin switches it off, and off
+     * is stored as the marker 'no:finance.see' (src/lib/permissions.ts). The switch used to hide
+     * money on the screen and nothing else: the rows were still one console call away. Only a
+     * person carrying the marker is refused here, so nobody whose switch was never touched loses
+     * anything. Someone who also holds the Finance page keeps reading: that page is the money.
+     */
+    function mayReadMoney(clinicId) {
+      return hasClinicRole(clinicId)
+        && (isClinicAdmin(clinicId)
+            || clinicPermissions(clinicId) == null
+            || !clinicPermissions(clinicId).hasAny(['no:finance.see'])
+            || clinicPermissions(clinicId).hasAny(['access.finance']));
+    }
+
+    /** Payouts and deductions: the same people the Team page opens for (canAdmin in team/page.tsx). */
+    function mayReadPayouts(clinicId) {
+      return hasClinicRole(clinicId)
+        && (isClinicAdmin(clinicId)
+            || (clinicPermissions(clinicId) != null
+                && clinicPermissions(clinicId).hasAny(['attendance.admin', 'access.settings'])));
+    }
+
+    /** Read by a narrower block of their own; the general member read must not hand them out. */
+    function hasOwnReadRule(sub) {
+      return sub in ['day_closures', 'whatsapp_reports', 'ledger', 'ledger_audit', 'lab_payments',
+                     'printed_receipts', 'ortho_plans', 'staff_settlements'];
     }
 
     // Two accounts that work at the same clinic. Used to scope who may read whose profile.
@@ -411,8 +450,9 @@ service cloud.firestore {
       // the appointments screen reads patients, the ledger reads patients, and so on.
       match /{subcollection}/{document=**} {
         // day_closures is read through /api/finance/day-close only (see its block below); rules OR
-        // together, so it has to be held out of this read as well as out of memberMayWrite.
-        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && subcollection != 'day_closures');
+        // together, so it has to be held out of this read as well as out of memberMayWrite. The same
+        // goes for whatsapp_reports, which only admins may read.
+        allow read: if isSuperAdmin() || (hasClinicRole(clinicId) && !hasOwnReadRule(subcollection));
         allow create: if isSuperAdmin()
           || (memberMayWrite(clinicId, subcollection) && holdsPermission(clinicId, permCreate(subcollection)));
         allow update: if isSuperAdmin()
@@ -650,15 +690,20 @@ service cloud.firestore {
       // Note this subcollection is excluded from the blanket member-write grant above; without
       // that exclusion the two rules would OR together and this deny would do nothing at all.
       match /ledger/{rowId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
         allow write: if false;
       }
 
       // Before/after snapshots of every money change: who altered a charge, and what it held
       // beforehand. Server-written only — an audit trail the audited party can edit is not an
       // audit trail. Staff can read it.
+      // Writes to lab_payments stay with the general member rule above (finance.add / edit / delete).
+      match /lab_payments/{paymentId} {
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
+      }
+
       match /ledger_audit/{entryId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || isClinicAdmin(clinicId);
         allow write: if false;
       }
 
@@ -666,7 +711,7 @@ service cloud.firestore {
       // ledger; written only by the ortho API routes, which keep the plan and its ledger rows in
       // step. Excluded from the blanket member-write grant above, or this deny would do nothing.
       match /ortho_plans/{planId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
         allow write: if false;
       }
 
@@ -744,6 +789,34 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // The Bot rules page and its learner (held out of memberMayWrite above): read by the clinic,
+      // written only on the server.
+      match /bot_rules/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_rules_versions/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_suggestions/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_slang/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      match /bot_learning/{docId} {
+        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow write: if false;
+      }
+      // The WhatsApp weekly report: admins read it; only the server writes it.
+      match /whatsapp_reports/{docId} {
+        allow read: if isSuperAdmin() || isClinicAdmin(clinicId);
+        allow write: if false;
+      }
+
       // The AI credit meter and its per-event usage log. Every charge is written by an API
       // route on the Admin SDK; no client ever needs write access — and must not have it,
       // because a member who can edit the counter can quietly refill their clinic's own
@@ -780,7 +853,7 @@ service cloud.firestore {
       // (admins; a payout also writes its expense row on the ledger in the same transaction).
       // Any clinic member may read: the Team page shows them next to the earnings they settle.
       match /staff_settlements/{entryId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadPayouts(clinicId);
         allow write: if false;
       }
 
@@ -898,7 +971,7 @@ service cloud.firestore {
       // payments on it. Read by the clinic (the Receipts tab, the printed marks); written only by
       // /api/finance/receipts (held out of memberMayWrite above), which sums the money server-side.
       match /printed_receipts/{receiptId} {
-        allow read: if isSuperAdmin() || hasClinicRole(clinicId);
+        allow read: if isSuperAdmin() || mayReadMoney(clinicId);
         allow create, update, delete: if false;
       }
 
@@ -1007,6 +1080,29 @@ service cloud.firestore {
     }
 
     match /meta_pages/{pageId} {
+      allow read, write: if false;
+    }
+
+    // Media buying (server-only, Admin SDK): per-clinic settings, ad labels, nightly reach and scores.
+    match /ads_settings/{clinicId} {
+      allow read, write: if false;
+    }
+    match /ad_labels/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_reach/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_scores/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_suggestions/{docId} {
+      allow read, write: if false;
+    }
+    match /ad_actions/{docId} {
+      allow read, write: if false;
+    }
+    match /ads_playbook/{clinicId} {
       allow read, write: if false;
     }
 

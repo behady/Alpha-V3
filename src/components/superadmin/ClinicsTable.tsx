@@ -55,7 +55,7 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
       (c) =>
         matches(c, filter) &&
         (!tier || c.subscriptionTier === tier) &&
-        (!needle || c.name?.toLowerCase().includes(needle) || c.id.toLowerCase().includes(needle) || c.ownerEmail?.toLowerCase().includes(needle))
+        (!needle || c.name?.toLowerCase().includes(needle) || c.id.toLowerCase().includes(needle) || c.ownerEmail?.toLowerCase().includes(needle) || c.ownerPhone?.includes(needle))
     );
     const by: Record<Sort, (a: ConsoleClinic, b: ConsoleClinic) => number> = {
       expiring: (a, b) => (a.daysRemaining ?? Infinity) - (b.daysRemaining ?? Infinity),
@@ -248,6 +248,14 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
                           </button>
                           <span className={`text-xs truncate ${c.ownerEmail ? "text-ink-muted" : "text-warn"}`}>
                             {c.ownerEmail ? <span dir="ltr">{c.ownerEmail}</span> : t("noOwner")}
+                            {c.ownerPhone && (
+                              <>
+                                {" · "}
+                                <a href={`https://wa.me/${c.ownerPhone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" dir="ltr" className="hover:underline">
+                                  {c.ownerPhone}
+                                </a>
+                              </>
+                            )}
                             {joined && <span className="text-ink-faint"> · {t("joined", { d: date(joined) })}</span>}
                           </span>
                         </div>

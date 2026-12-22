@@ -28,6 +28,7 @@ import {
   planSummary,
   planWritePayload,
   spanWords,
+  toPlanLine,
   toPlanV2,
   type PlanLine,
   type PlanOption,
@@ -354,6 +355,24 @@ check("the write payload: planVersion 2, legacy fields, no blank lines, never un
   assert.deepEqual(back.options[0].lines.map((l) => l.id), demo().lines.map((l) => l.id));
   assert.deepEqual(back.options[0].lines[1].stepNames, ["Opening and cleaning", "Shaping", "Final filling"]);
   assert.equal(hasUndefined({ a: [1, { b: undefined }] }), true);
+});
+
+check("a note on a treatment is kept through a save, and only a line that has one carries it", () => {
+  const o = demo();
+  const noted: PlanOption = { ...o, lines: o.lines.map((l, i) => (i === 0 ? { ...l, note: "  Shade A2 · check the bite  " } : l)) };
+  const payload = planWritePayload(plan(noted)) as { options: Array<{ lines: Array<Record<string, unknown>> }>; steps: Array<{ id: string; note: string }> };
+  assert.equal(payload.options[0].lines[0].note, "Shade A2 · check the bite");
+  assert.equal(payload.options[0].lines.slice(1).some((l) => "note" in l), false);
+  assert.equal(hasUndefined(payload), false);
+  const back = toPlanV2(payload);
+  assert.equal(back.options[0].lines[0].note, "Shade A2 · check the bite");
+  assert.equal("note" in back.options[0].lines[1], false);
+  // The printed and sent sheet shows it beside the visit names.
+  const step = payload.steps.find((x) => x.id === noted.lines[0].id)!;
+  assert.ok(step.note.endsWith("Shade A2 · check the bite"), step.note);
+  // A plan with no notes writes exactly as before.
+  assert.deepEqual(planWritePayload(plan(o)), planWritePayload(plan({ ...o, lines: o.lines.map((l) => ({ ...l, note: "   " })) })));
+  assert.equal(toPlanLine({ note: "x".repeat(900) }).note!.length, 500);
 });
 
 console.log(`plans v2: ${passed} passed`);

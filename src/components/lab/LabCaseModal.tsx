@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getDoc, getDocs, limit, orderBy, query } from "firebase/firestore";
+import { loadPatients } from "@/lib/patientList";
 import { Loader2, Search, X, FlaskConical, Info, Trash2, ChevronDown, Camera, Send, Check } from "lucide-react";
 import SuggestInput from "@/components/shared/SuggestInput";
 import { useLanguage } from "@/context/LanguageContext";
@@ -294,16 +295,15 @@ export default function LabCaseModal({
     let cancelled = false;
     (async () => {
       try {
-        const [pSnap, sSnap] = await Promise.all([
-          getDocs(getClinicCollection("patients")),
+        const [pRows, sSnap] = await Promise.all([
+          loadPatients(),
           getDocs(query(getClinicCollection("staff"), limit(200))),
         ]);
         if (cancelled) return;
         setPatients(
-          pSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
+          pRows.map((data) => {
             return {
-              id: d.id,
+              id: data.id,
               name: String(data.name || ""),
               phone: String(data.phone || ""),
               fileId: String(data.fileId || ""),

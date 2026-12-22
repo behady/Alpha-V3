@@ -5,7 +5,7 @@ import { ChartFrame, Figure } from "@/components/reports/chartKit";
 import { DataTable, MonthBars, Note, Num, SectionTitle, fmt } from "@/components/reports/reportKit";
 import type { ReportProps } from "@/components/reports/types";
 import { totalsByMonth, type MonthTotals } from "@/lib/reports/ledgerStats";
-import { monthLabel, monthLongLabel, monthKeyOf, trailingMonths } from "@/lib/reports/periods";
+import { monthTitle, monthLongLabel, monthKeyOf, trailingMonths } from "@/lib/reports/periods";
 import { toYmd } from "@/lib/reports/patientStats";
 
 const EMPTY: never[] = [];
@@ -45,14 +45,20 @@ export default function YearReviewReport({ range, isAr, data, allPatients }: Rep
     return { ...t, best, worst, average, active: withData.length };
   }, [perMonth]);
 
+  // The months before anything was recorded here are not weak months; the table starts where the clinic did.
+  const tableRows = useMemo(() => {
+    const all = perMonth.map((m, i) => ({ ...m, newPatients: newByMonth[i] }));
+    return all.slice(Math.max(0, all.findIndex((m) => m.income || m.procedures || m.expenses || m.newPatients)));
+  }, [perMonth, newByMonth]);
+
   const egp = isAr ? "ج.م" : "EGP";
   const withYear = months[0].slice(0, 4) !== months[months.length - 1].slice(0, 4);
-  const label = (m: string) => monthLabel(m, isAr, withYear);
+  const label = (m: string) => monthTitle(m, isAr, withYear);
 
   return (
     <div className="space-y-8">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(year.income)} ${egp}`} label={isAr ? "دخل ١٢ شهر" : "Income, 12 months"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(year.income)} ${egp}`} label={isAr ? "دخل 12 شهر" : "Income, 12 months"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(year.net)} ${egp}`} label={isAr ? "الصافي" : "Net"} tone={year.net < 0 ? "bad" : "ink"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(year.average)} ${egp}`} label={isAr ? "متوسط الشهر" : "Average month"} tone="muted" /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(newByMonth.reduce((a, b) => a + b, 0))} label={isAr ? "ملفات جديدة" : "New patients"} /></div>
@@ -84,7 +90,7 @@ export default function YearReviewReport({ range, isAr, data, allPatients }: Rep
         <SectionTitle>{isAr ? "الجدول" : "The table"}</SectionTitle>
         <DataTable<MonthTotals & { newPatients: number }>
           isAr={isAr}
-          rows={perMonth.map((m, i) => ({ ...m, newPatients: newByMonth[i] }))}
+          rows={tableRows}
           rowKey={(m) => m.month}
           exportName="Year_Review"
           dense
@@ -102,8 +108,8 @@ export default function YearReviewReport({ range, isAr, data, allPatients }: Rep
         />
         <Note>
           {isAr
-            ? "الشهور اللي مفيهاش حركة بتظهر بصفر مش بتختفي — الرسم اللي بيسيب فراغات بيكذب في شكل السنة."
-            : "Months with nothing in them are shown as zero rather than skipped. A chart with gaps lies about the shape of the year."}
+            ? "الجدول بيبدأ من أول شهر اتسجّل فيه حاجة. أي شهر بعده مفيهوش حركة بيظهر بصفر."
+            : "The table starts at the first month with anything recorded. Any quiet month after that shows as zero."}
         </Note>
       </section>
     </div>

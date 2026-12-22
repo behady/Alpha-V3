@@ -60,6 +60,25 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
+// With Alpha open on screen the Firebase SDK hands the alert to the page and shows nothing. An
+// iPhone counts every push that shows nothing against the site and can cancel its notifications,
+// so in that one case we show it here. The test for "open" is the SDK's own, so exactly one of us
+// draws each alert, and the SDK still passes the message to the page.
+self.addEventListener('push', (event) => {
+  let payload = null;
+  try { payload = event.data && event.data.json(); } catch (e) { return; }
+  if (!payload || !payload.notification) return;
+  event.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (!list.some((c) => c.visibilityState === 'visible' && !c.url.startsWith('chrome-extension://'))) return;
+    await self.registration.showNotification(payload.notification.title || 'Alpha Dental', {
+      ...payload.notification,
+      requireInteraction: false,
+      data: { FCM_MSG: payload },
+    });
+  })());
+});
+
 importScripts('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging-compat.js');
 

@@ -8,6 +8,10 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { patientCostPaid } from "@/lib/patientLedgerBalance";
+import { useAuth } from "@/context/AuthContext";
+import { useClinic } from "@/context/ClinicContext";
+import { moneyReadBlocked, permissionsInClinic } from "@/lib/permissions";
+import { parseSocialAddress, socialChannelLabel } from "@/lib/socialAddress";
 
 /**
  * The patient, beside the conversation.
@@ -32,6 +36,12 @@ import { patientCostPaid } from "@/lib/patientLedgerBalance";
  * name and @username do.
  */
 export function chatAddressLabel(c: { id: string; phone?: string; waUsername?: string; waName?: string }, isAr: boolean): string {
+  // Facebook Messenger / Instagram: a name from Meta, never a number.
+  const social = parseSocialAddress(c.id);
+  if (social) {
+    const parts = [c.waName, c.waUsername ? `@${c.waUsername}` : ""].filter(Boolean);
+    return parts.join(" · ") || socialChannelLabel(social.channel, isAr);
+  }
   if (!c.id.startsWith("uid_")) return c.phone || c.id;
   const parts = [c.waName, c.waUsername ? `@${c.waUsername}` : ""].filter(Boolean);
   return parts.join(" · ") || (isAr ? "مستخدم واتساب — الرقم مخفي" : "WhatsApp user — number hidden");
@@ -84,6 +94,9 @@ function todayKey(): string {
 export default function ChatInfoPanel({ chat, isAr, onClose }: { chat: InfoChat; isAr: boolean; onClose: () => void }) {
   const [appts, setAppts] = useState<Appt[] | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
+  const { user } = useAuth();
+  const { isAdmin, clinicId } = useClinic();
+  const moneyHidden = moneyReadBlocked(isAdmin, permissionsInClinic(user, clinicId));
   const [note, setNote] = useState(chat.note || "");
   const [savingNote, setSavingNote] = useState(false);
   const [customTag, setCustomTag] = useState("");
@@ -218,7 +231,7 @@ export default function ChatInfoPanel({ chat, isAr, onClose }: { chat: InfoChat;
                   {appts === null ? "…" : last ? apptLine(last) : isAr ? "لسه مزارش" : "No past visit"}
                 </dd>
               </div>
-              <div>
+              <div className={moneyHidden ? "hidden" : ""}>
                 <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted dark:text-slate-500">
                   {isAr ? "الحساب" : "Balance"}
                 </dt>

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { getDoc, setDoc } from "firebase/firestore";
+import { useEffect, useMemo, useState } from "react";
+import { getDoc, getDocs, setDoc } from "firebase/firestore";
 import { ArrowLeft, ArrowRight, Check, Loader2, Lock } from "lucide-react";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
-import { getClinicDoc } from "@/lib/db-utils";
+import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { getClinicProfile } from "@/lib/clinicProfile";
 import { isUnlocked } from "@/lib/featureCatalog";
 import { logActivity } from "@/lib/logger";
@@ -17,6 +17,7 @@ import {
   SETUP_FACT_KEYS,
   answersFromSettings,
   clampAnswerMode,
+  consultationFactFrom,
   insuranceFactFrom,
   normalizeLink,
   whatsappDocFromAnswers,
@@ -72,8 +73,6 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
    * (every bot fact blanked, the bot mode reset) with no sign anything had gone wrong.
    */
   const [loadFailed, setLoadFailed] = useState(false);
-  /** Time of the last one-tap answer, so a double-click cannot also answer the next question. */
-  const lastAnswerAt = useRef(0);
 
   useEffect(() => {
     if (!clinicId) return;
@@ -85,8 +84,11 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
           // Reads the older profile document too, where some clinics' Google links still live.
           getClinicProfile(),
         ]);
-        // Only a suggestion for one text box; failing to read it must not block the step.
-        const payers = await getDoc(getClinicDoc("settings", "payers")).catch(() => null);
+        // Only suggestions for two text boxes; failing to read them must not block the step.
+        const [payers, services] = await Promise.all([
+          getDoc(getClinicDoc("settings", "payers")).catch(() => null),
+          getDocs(getClinicCollection("services")).catch(() => null),
+        ]);
         if (cancelled) return;
         // Not clamped to the plan here: the plan may not have loaded yet, and clamping against an
         // empty one would read every bot as "off". The screen and the save both clamp.
@@ -97,6 +99,10 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
         setHadMapsUrl(Boolean(maps));
         setReviewUrl(review);
         if (!next.facts.mapsUrl && maps) next.facts.mapsUrl = maps;
+        // The prices step already asked the consultation price; don't ask it again.
+        if (!next.facts.consultation && services) {
+          next.facts.consultation = consultationFactFrom(services.docs.map((d) => d.data()), ar ? "ar" : "en");
+        }
         // The insurers the previous step just set up are the answer to "do you take insurance?".
         if (!next.facts.insurance) {
           const names = parsePayers(payers?.exists() ? payers.data() : null)
@@ -140,17 +146,13 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
   const current = questions[Math.min(index, questions.length - 1)];
   const next = () => setIndex((i) => Math.min(i + 1, questions.length - 1));
   const back = () => setIndex((i) => Math.max(i - 1, 0));
-  /** A yes/no answer moves on by itself — one tap per question. */
-  const answer = (patch: Partial<WhatsAppAnswers>) => {
-    // The next question's Yes sits exactly where this one's did; a double-click would answer both.
-    const now = Date.now();
-    if (now - lastAnswerAt.current < 400) return;
-    lastAnswerAt.current = now;
-    setA((prev) => ({ ...prev, ...patch }));
-    // After the state update the question list may have grown or shrunk; advancing by position
-    // is still right because every question an answer adds or removes comes after it.
-    setIndex((i) => i + 1);
-  };
+  /**
+   * An answer only marks the choice; "Next" moves on. It used to move on by itself, and the
+   * natural second tap on "Next" then skipped the following question unseen.
+   */
+  const answer = (patch: Partial<WhatsAppAnswers>) => setA((prev) => ({ ...prev, ...patch }));
+  /** The badge sits on the AI when the plan has it, otherwise on the bot. */
+  const recommendedMode = clampAnswerMode("ai", allowed);
   const setFact = (k: SetupFactKey, v: string) => setA((prev) => ({ ...prev, facts: { ...prev.facts, [k]: v } }));
 
   const t = {
@@ -214,7 +216,7 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
     },
     persona: {
       title: ar ? "المساعد يعرّف نفسه باسم إيه؟" : "What name should the assistant introduce itself with?",
-      why: ar ? "مثلاً «سارة». سيبه فاضي لو مش عايز اسم." : "For example “Sara”. Leave it empty for no name.",
+      why: ar ? "ده الاسم اللي المريض هيشوفه على واتساب، مثلاً «نور». سيبه فاضي لو مش عايز اسم." : "The name patients see on WhatsApp, for example “Nour”. Leave it empty for no name.",
     },
   };
 
@@ -224,19 +226,20 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
       label: ar ? "البوت" : "The bot",
       hint: ar ? "بيرد على الأسئلة المعروفة وبيحجز مواعيد. مجاني." : "Answers the common questions and books appointments. Free.",
       locked: !allowed.bot,
-      rec: true,
+      rec: recommendedMode === "bot",
     },
     {
       id: "both",
       label: ar ? "البوت + الذكاء الاصطناعي" : "Bot + AI",
-      hint: ar ? "البوت الأول، والذكاء الاصطناعي يرد على اللي البوت مايعرفوش. بيستهلك رصيد." : "The bot first; AI answers what the bot can't. Uses AI credits.",
+      hint: ar ? "البوت الأول، والذكاء الاصطناعي يرد على اللي البوت مايعرفوش. كل رد بيتخصم من رصيد الذكاء الاصطناعي اللي في باقتك." : "The bot first; AI answers what the bot can't. Each reply comes out of your plan's AI allowance.",
       locked: !allowed.bot || !allowed.ai,
     },
     {
       id: "ai",
       label: ar ? "الذكاء الاصطناعي" : "AI",
-      hint: ar ? "بيتكلم زي موظف استقبال ويقود المحادثة للحجز. بيستهلك رصيد." : "Talks like a receptionist and leads the chat to a booking. Uses AI credits.",
+      hint: ar ? "بيتكلم زي موظف استقبال ويقود المحادثة للحجز. كل رد بيتخصم من رصيد الذكاء الاصطناعي اللي في باقتك." : "Talks like a receptionist and leads the chat to a booking. Each reply comes out of your plan's AI allowance.",
       locked: !allowed.bot || !allowed.ai,
+      rec: recommendedMode === "ai",
     },
     {
       id: "off",
@@ -425,7 +428,7 @@ export default function WhatsAppQuestionsStep({ onDone, onSkip }: { onDone: () =
       {current === "persona" && (
         <div className="space-y-4">
           <Heading title={Q.persona.title} why={Q.persona.why} />
-          <input type="text" value={a.personaName} maxLength={30} onChange={(e) => setA((p) => ({ ...p, personaName: e.target.value }))} placeholder={ar ? "سارة" : "Sara"} className={inputCls} />
+          <input type="text" value={a.personaName} maxLength={30} onChange={(e) => setA((p) => ({ ...p, personaName: e.target.value }))} placeholder={ar ? "نور" : "Nour"} className={inputCls} />
         </div>
       )}
 

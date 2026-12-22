@@ -20,6 +20,25 @@ import { sendWhatsApp, wapilotMessageId } from "@/lib/whatsapp";
 import { enqueueWhatsapp } from "@/lib/whatsapp/outbox";
 import { recordThreadMessage } from "@/lib/bot/thread";
 import { recordWhatsappSend } from "@/lib/whatsappCostLog";
+import { parseSocialAddress } from "@/lib/socialAddress";
+import { loadMetaSocialPage, sendSocialText } from "@/lib/metaSocial";
+
+/**
+ * A Facebook Messenger or Instagram chat (`fb:` / `ig:`, lib/socialAddress) is answered through
+ * the clinic's Facebook Page, never through WhatsApp. Buttons and list rows become Meta's quick
+ * replies under the same words; the words keep their numbered fallback, so a typed "2" still
+ * works. Throws on failure, like the WhatsApp senders.
+ */
+async function sendSocialOrThrow(clinicId: string, to: string, text: string, structure?: MetaInteractive): Promise<string | undefined> {
+  const page = await loadMetaSocialPage(clinicId);
+  if (!page) throw new Error("Facebook/Instagram messaging is not switched on for this clinic");
+  const choices = structure?.buttons?.length ? structure.buttons : structure?.list?.rows || [];
+  // WhatsApp's *bold* marks would show as raw asterisks on Messenger.
+  const plain = text.replace(/(^|\s)\*([^*\n]+)\*(?=\s|$|[.,،!؟?:])/g, "$1$2");
+  const result = await sendSocialText({ page, to, text: plain, quickReplies: choices.map((c) => ({ id: c.id, title: c.title })) });
+  if (!result.ok) throw new Error(`Messenger failed: ${result.error || "unknown"}`);
+  return result.messageId;
+}
 
 /**
  * How a clinic's WhatsApp messages leave the building.
@@ -118,6 +137,7 @@ export async function resolveWhatsappDeliveryMode(
  * callers' existing try/catch (which records a failed log row) keeps working unchanged.
  */
 export async function sendPatientWhatsAppAuto(clinicId: string, to: string, text: string): Promise<string | undefined> {
+  if (parseSocialAddress(to)) return sendSocialOrThrow(clinicId, to, text);
   const meta = await loadMetaWhatsappConfig(clinicId);
   if (meta) {
     const result = await sendMetaWhatsappText({ config: meta, to, text });
@@ -181,6 +201,34 @@ export async function deliverWhatsAppMessage(args: {
    */
   thread?: { author: "staff"; uid?: string; name?: string; kind?: string };
 }): Promise<WhatsappDeliveryResult> {
+  /*
+   * A Facebook Messenger or Instagram chat. No templates, no opt-out footer (that line is about
+   * WhatsApp) and no queue for later — the Page answers now or not at all. The opt-out and flood
+   * checks still run for anything that is not a person typing.
+   */
+  const social = parseSocialAddress(args.to);
+  if (social) {
+    if (args.audience === "patient" && args.thread?.author !== "staff") {
+      if (await whatsappOptOutReason(args.clinicId, args.to)) return { mode: "blocked", sent: false, reason: "opted_out" };
+      const verdict = await allowAutomatedMessage(args.clinicId, args.to, args.queue?.type || args.metaTemplate?.kind || "message");
+      if (!verdict.allowed) return { mode: "blocked", sent: false, reason: "flood" };
+    }
+    const id = await sendSocialOrThrow(args.clinicId, args.to, args.text);
+    await recordThreadMessage(args.clinicId, args.to, {
+      direction: "out",
+      author: args.thread?.author ?? "system",
+      text: args.text,
+      uid: args.thread?.uid,
+      name: args.thread?.name,
+      kind: args.thread ? args.thread.kind || "staff_reply" : args.queue?.type || args.metaTemplate?.kind || "message",
+      waMessageId: id,
+      channel: social.channel,
+      patientId: args.queue?.patientId,
+      patientName: args.queue?.patientName,
+    }).catch(() => {});
+    return { mode: "auto", sent: true };
+  }
+
   const mode = await resolveWhatsappDeliveryMode(args.clinicId);
 
   /** Every patient message that actually left goes into the thread, whichever shape it took. */
@@ -308,6 +356,7 @@ export async function sendPatientWhatsAppRich(
   textFallback: string,
   structure?: MetaInteractive
 ): Promise<string | undefined> {
+  if (parseSocialAddress(to)) return sendSocialOrThrow(clinicId, to, textFallback, structure);
   const meta = await loadMetaWhatsappConfig(clinicId);
   if (meta && structure) {
     const rich = await sendMetaWhatsappInteractive({ config: meta, to, message: structure });

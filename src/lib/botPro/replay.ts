@@ -248,6 +248,9 @@ async function runCase(
           baseArgs.coaching || "",
           ...layerText,
           t.q,
+          // The times already on the table in this sitting, as Pro's own check allows them: "التاني"
+          // answered with the time offered one turn earlier is not an invented time (19/12/2026).
+          ...thread.slice(-8).map((l) => l.text),
         ]),
         drugsAllowed: [t.q, ...thread.map((l) => l.text)].join(" \n "),
         neverSay: layer.neverSay,

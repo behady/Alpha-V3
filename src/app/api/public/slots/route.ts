@@ -7,6 +7,7 @@ import {
   PublicBookingError,
 } from "@/lib/publicBooking";
 import { normalizeDateKey } from "@/lib/appointmentTime";
+import { scheduleForBranch } from "@/lib/clinicSchedule";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
 
   try {
     const profile = await loadPublicClinicProfile(clinicId);
-    if (isClinicClosedOn(dateKey, profile.schedule)) {
+    if (isClinicClosedOn(dateKey, scheduleForBranch(profile.schedule, branchId))) {
       return NextResponse.json({ ok: true, slots: [], closed: true });
     }
     if (branchId && !profile.branches.some((b) => b.id === branchId)) {

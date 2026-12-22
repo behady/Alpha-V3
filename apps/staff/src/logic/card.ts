@@ -12,7 +12,7 @@ import { movedFrom, type Row, type Stage } from "./today";
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 
-/** `money` tags (a balance) are tinted yellow in the prototype; none exists before the money part. */
+/** `money` tags (a balance) are tinted yellow in the prototype. */
 export type Tag = { label: string; kind: "plain" | "money" };
 
 /** Reception's two answers, then "Moved from …" — the order the prototype lists them in. */
@@ -24,6 +24,22 @@ export function tagsOf(row: Row, lang: Lang): Tag[] {
   if (work) out.push({ label: workKindLabel(work, lang), kind: "plain" });
   const moved = movedFrom(row, lang);
   if (moved) out.push({ label: moved, kind: "plain" });
+  return out;
+}
+
+/**
+ * The booking's tags with the patient's own around them, in the prototype's order: who pays for the
+ * patient's treatments first, what the patient still owes last. `balance` is the website's figure
+ * (`/api/patients/money`); null when it is not known or this dentist may not see it.
+ */
+export function withPatientTags(tags: Tag[], insurers: string[], balance: number | null, lang: Lang): Tag[] {
+  const out: Tag[] = Array.from(new Set(insurers.filter(Boolean))).map((label) => ({ label, kind: "plain" }));
+  out.push(...tags);
+  if (balance !== null && balance > 0) {
+    // Grouped by hand: `Intl` is not on every phone.
+    const figure = String(Math.round(balance)).replace(/\B(?=(\d{3})+$)/g, ",");
+    out.push({ label: `${lang === "ar" ? "المتبقي" : "Balance"} ${figure}`, kind: "money" });
+  }
   return out;
 }
 
@@ -54,13 +70,14 @@ export type NoteView = {
   /** Folded: each line is cut at two rows. */
   clamp: boolean;
   moreLabel: string;
-  shown: Array<{ id: string; text: string; sub: string }>;
+  /** `mine`: the signed-in person wrote it, so they may change or delete it. */
+  shown: Array<{ id: string; text: string; sub: string; mine: boolean }>;
 };
 
 /** A note longer than this is cut when folded (prototype: 70 characters). */
 const LONG_NOTE = 70;
 
-export function noteView(row: Row, open: boolean, now: number, lang: Lang): NoteView {
+export function noteView(row: Row, open: boolean, now: number, lang: Lang, uid?: string | null): NoteView {
   const all = linesOf(row).slice().reverse(); // newest first
   // Folded: the newest line a person wrote; a line the system wrote leads only when it is all there is.
   const headline = all.find((l) => l.kind !== "system" && l.role !== SYSTEM_ROLE) ?? all[0];
@@ -73,7 +90,8 @@ export function noteView(row: Row, open: boolean, now: number, lang: Lang): Note
     moreLabel: open ? (lang === "ar" ? "أقل" : "Less") : more,
     shown: (open ? all : (headline ? [headline] : [])).map((line) => {
       const parts = [signedBy(line, lang), noteAt(line.at, now, lang)].filter(Boolean);
-      return { id: line.id, text: line.text, sub: parts.length ? `— ${parts.join(" · ")}` : "" };
+      // The server's own rule (lib/noteLines canChangeLine): a signed line, by this person.
+      return { id: line.id, text: line.text, sub: parts.length ? `— ${parts.join(" · ")}` : "", mine: !!uid && !line.kind && line.uid === uid };
     }),
   };
 }

@@ -54,7 +54,7 @@ import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import Protect from "@/components/Protect";
 import { isDentistStaff } from "@/lib/staffRoles";
-import { clinicDayBoundsMinutes, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
+import { clinicDayBoundsMinutes, scheduleForBranch, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
 import { useActiveBranch } from "@/lib/useActiveBranch";
 import { patientMatchesSearch } from "@/lib/flexibleSearch";
 import {
@@ -364,6 +364,10 @@ export default function BookingModal({
     slotDuration: settingsConfig?.slotDuration ?? 30,
     offDays: settingsConfig?.offDays ?? [],
     isConfigured: settingsConfig?.isConfigured ?? false,
+    // Per-day hours / two shifts, so the time grid skips a midday break.
+    ...(settingsConfig?.days ? { days: settingsConfig.days } : {}),
+    // A branch's own hours; read through branchSched below, once the branch is known.
+    ...(settingsConfig?.branchDays ? { branchDays: settingsConfig.branchDays } : {}),
   };
 
   const getLocalDate = () => {
@@ -455,6 +459,8 @@ export default function BookingModal({
     return allowedBranches;
   }, [allowedBranches, clinicBranches, editAppointment?.branchId]);
   const [branchId, setBranchId] = useState("");
+  // The hours of the branch this visit is booked at (the clinic's when it has none of its own).
+  const branchSched = scheduleForBranch(sched, branchId);
   const [roomId, setRoomId] = useState("");
   const [date, setDate] = useState(preSelectedDate || getLocalDate());
   const [time, setTime] = useState(preSelectedTime || "");
@@ -1212,7 +1218,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
         showToast(txt.pickTime, "error");
         return;
       }
-      if (dateIsClinicClosed(date, sched.offDays)) {
+      if (dateIsClinicClosed(date, branchSched.offDays)) {
         const proceedClosed = await confirm(txt.confirmClosedDayBody, {
           title: txt.confirmClosedDayTitle,
           confirmLabel: txt.yesProceed,
@@ -2746,7 +2752,7 @@ servicesList.length > 0 && (
                 )}
                 <AvailabilityPicker
                   language={language}
-                  sched={sched}
+                  sched={branchSched}
                   date={date}
                   setDate={setDate}
                   time={time}
