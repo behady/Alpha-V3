@@ -90,14 +90,6 @@ export const DESK_ALERT_GROUPS: readonly DeskAlertGroup[] = [
     events: ["patientArrived", "patientWaitingLong"],
   },
   {
-    id: "leads",
-    en: "New enquiries",
-    ar: "استفسارات جديدة",
-    subEn: "New people from your ads",
-    subAr: "ناس جديدة من الإعلانات",
-    events: ["newLead"],
-  },
-  {
     id: "calls",
     en: "Calls to make",
     ar: "مكالمات لازم تتعمل",

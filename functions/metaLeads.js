@@ -23,7 +23,6 @@
 
 const crypto = require("node:crypto");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
-const { sendClinicPush } = require("./clinicPush");
 const { sendLeadWelcome } = require("./leadWelcome");
 
 const GRAPH_VERSION = "v23.0";
@@ -510,24 +509,8 @@ async function processLeadEvent(db, event, todayStr) {
     }
   }
 
-  // Speed to contact decides whether an ad lead converts, so announce it now. Never awaited
-  // in a way that could fail the delivery above.
-  if (leadResult === "created" || leadResult === "stub") {
-    const who = graphLead ? parsedName || "New lead" : "Facebook lead (details pending)";
-    // Staff see the campaign when no service was recognised — internally that name is useful.
-    const topic = parsedInterest || graphLead?.campaign_name || "";
-    const detail = topic ? `${who} — ${topic}` : who;
-    await sendClinicPush(
-      db,
-      clinicId,
-      {
-        title: "New lead | عميل محتمل جديد 📣",
-        body: `${detail}\nFacebook · ${pageName || pageId}`,
-      },
-      // The inbox is reception's and the owner's; tapping opens it directly.
-      { event: "newLead", channel: "alpha_leads", data: { screen: "leads" } }
-    ).catch(() => {});
-  }
+  // No alert to staff: switched off on 2026-12-22 (owner), after the Leads page was removed. The lead
+  // is still saved, and still greeted on WhatsApp when the clinic turned that on.
 
   return {
     status: graphLead ? "delivered" : "pending",

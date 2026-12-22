@@ -67,10 +67,10 @@ exports.NOTIFY_GROUPS = [
     },
     {
         id: "leads",
-        en: "Leads",
-        ar: "العملاء المحتملين",
-        noteEn: "New enquiries and the ones nobody has answered yet.",
-        noteAr: "الاستفسارات الجديدة واللي محدش رد عليها.",
+        en: "Ads",
+        ar: "الإعلانات",
+        noteEn: "Changes made to your ads.",
+        noteAr: "التغييرات اللي بتحصل في إعلاناتك.",
     },
     {
         id: "reports",
@@ -474,18 +474,7 @@ exports.NOTIFY_EVENTS = [
         push: false,
         ignoresQuietHours: true,
     },
-    // --- Leads ---------------------------------------------------------------------------------
-    {
-        id: "newLead",
-        group: "leads",
-        en: "A new lead came in",
-        ar: "عميل محتمل جديد",
-        whenEn: "From a Facebook or Instagram ad, the moment the form is submitted.",
-        whenAr: "من إعلان فيسبوك أو إنستجرام، لحظة إرسال الفورم.",
-        roles: ["Owner", "Admin", "Receptionist"],
-        bell: true,
-        push: true,
-    },
+    // --- Ads -----------------------------------------------------------------------------------
     {
         id: "adsAutopilot",
         group: "leads",
