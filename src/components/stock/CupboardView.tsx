@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Camera, Check, Loader2, Pencil, Plus, Printer, Search, Trash2, UserRound, X } from "lucide-react";
-import { getDocs, orderBy, query } from "firebase/firestore";
-import { getClinicCollection } from "@/lib/db-utils";
+import { loadPatients } from "@/lib/patientList";
 import { patientMatchesSearch } from "@/lib/flexibleSearch";
 import { CATALOG, CATALOG_GROUPS, unitLabel, type CatalogGroup } from "@/lib/stock/catalog";
 import { stockApi, uploadStockPhoto } from "@/lib/stock/api";
@@ -734,9 +733,9 @@ function UseOnPatient({ ctx, drawer, line, onDone }: { ctx: StockCtx; drawer: St
     let on = true;
     (async () => {
       try {
-        const snap = await getDocs(query(getClinicCollection("patients"), orderBy("name", "asc")));
+        const list = await loadPatients();
         if (!on) return;
-        setPatients(snap.docs.map((d) => ({ id: d.id, name: String(d.data().name || ""), phone: String(d.data().phone || "") })));
+        setPatients(list.map((p) => ({ id: p.id, name: String(p.name || ""), phone: String(p.phone || "") })));
       } catch {
         /* the typed name is still accepted */
       }

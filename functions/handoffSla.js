@@ -37,6 +37,9 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** A patient message counts as swallowed by a claim only if the claim was this recent. */
 const CLAIM_LINK_MS = 60 * 60 * 1000;
 
+/** No status means Active, as everywhere else. */
+const isActiveClinic = (data) => !data.status || data.status === "Active";
+
 function minutesLabel(ms) {
   const m = Math.round(ms / 60000);
   return m >= 60 ? `${Math.floor(m / 60)} ساعة و${m % 60} دقيقة` : `${m} دقيقة`;
@@ -52,9 +55,11 @@ exports.handoffSla = onSchedule(
       if (!isActiveClinic(clinic.data())) continue;
       try {
         const { staffAfterMs, ownerAfterMs } = await slaWindows(clinicId);
-        const snap = await db().collection(`clinics/${clinicId}/whatsapp_conversations`).where("needsHuman", "==", true).get();
+        // By time, not by the flag: chats stay flagged for months, and each run read them all again.
+        const snap = await db().collection(`clinics/${clinicId}/whatsapp_conversations`).where("handoffAtMs", ">=", now - MAX_AGE_MS).get();
         for (const doc of snap.docs) {
           const c = doc.data() || {};
+          if (c.needsHuman !== true) continue;
           const at = Number(c.handoffAtMs) || 0;
           if (!at) continue;
           const age = now - at;

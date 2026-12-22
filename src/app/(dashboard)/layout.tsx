@@ -6,10 +6,10 @@ import { cairo } from "@/lib/fonts/arabic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LayoutDashboard, Users, Calendar, Wallet, Settings, Sparkles,
+  LayoutDashboard, Users, Calendar, Wallet, Settings,
   FileBarChart, Menu, X, LogOut, Languages,
   Package, Clock, FlaskConical, ShieldCheck,
-  LifeBuoy, Inbox, Megaphone, Rocket, ShoppingBag, Lock, Activity, UserRound, StickyNote
+  LifeBuoy, Rocket, ShoppingBag, Lock, Activity, UserRound, StickyNote
 } from "lucide-react";
 import { isAnyUnlocked, type FeatureKey } from "@/lib/featureCatalog";
 
@@ -48,7 +48,6 @@ import { useSupplyStoreStatus } from "@/lib/useSupplyStore";
 const NAV_FEATURES: Record<string, FeatureKey | FeatureKey[]> = {
   // The inbox serves both WhatsApp add-ons: either one opens it.
   chats: ["whatsappIntegration", "whatsappBot"],
-  leads: "leads",
   inventory: "inventory",
   lab: "lab",
   insurance: "insurance",
@@ -56,7 +55,6 @@ const NAV_FEATURES: Record<string, FeatureKey | FeatureKey[]> = {
   attendance: "attendance",
   team: "attendance",
   reports: "reports",
-  marketing: "marketingText",
 };
 
 // A local file, not next/font/google — see the note in src/app/layout.tsx.
@@ -259,14 +257,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   /**
-   * Collect Dues (/finance/recovery), Recovery (/ai/revenue), Reactivation (/ai/reactivation)
-   * and Recalls (/ai/operations) were deliberately dropped from this list — the navigation had
-   * grown past what anyone could scan. Their pages still exist at those URLs, but nothing links to
-   * them anymore; delete the routes outright once they are confirmed unmissed.
+   * Collect Dues (/finance/recovery) was deliberately dropped from this list: its page still exists
+   * at that address, but nothing in the menu links to it. Leads, Marketing and the AI page were
+   * removed outright on 2026-12-22 (owner): old links to them are forwarded in next.config.ts.
    */
   const allNavItems = [
     { key: "dashboard", href: "/", icon: LayoutDashboard },
-    { key: "leads", href: "/leads", icon: Inbox },
     /**
      * The clinic's WhatsApp, with the unread count on the icon. First in Front Desk because it is
      * the one page a receptionist opens all day — a patient writing is a patient at the desk.
@@ -275,7 +271,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // Notes: calls the desk promised to make and other patient reminders (key stays `calls`).
     // On phones it sits in the menu sheet; the dashboard card is where the day's notes are worked.
     { key: "calls", href: "/notes", icon: StickyNote },
-    { key: "marketing", href: "/marketing", icon: Megaphone },
     { key: "patients", href: "/patients", icon: Users },
     { key: "appointments", href: "/appointments", icon: Calendar },
     { key: "inventory", href: "/inventory", icon: Package },
@@ -305,11 +300,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      * sat behind the page everybody else uses for something else. Gated in navAccess.
      */
     { key: "team", href: "/team", icon: UserRound },
-    /**
-     * It replaces three separate items — the brief, the WhatsApp send queue and patient no-shows —
-     * which are now three tabs of one page. Their old URLs redirect into it.
-     */
-    { key: "intelligence", href: "/ai", icon: Sparkles },
   ];
 
   const hasAccess = useCallback((key: string, isMobile: boolean = false) => {
@@ -333,23 +323,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      */
     const feature = NAV_FEATURES[key];
     if (feature && !isAnyUnlocked(clinic, feature) && !isAdmin) return false;
-
-    if (key === 'marketing') {
-      if (isAdmin) return true;
-      return canAccessNavItem('marketing', user, isAdmin);
-    }
-
-    /**
-     * The Intelligence page (brief, message queue, no-shows) is the owner's. Owner decision
-     * 2026-12-01: only Owner/Admin see it; reception, dentists and assistants do not, whatever
-     * permissions they hold. The page refuses them too (ai/page.tsx), so the URL alone does not
-     * open it.
-     */
-    if (key === 'intelligence') return isAdmin;
-
-    if (key === 'leads') {
-      return canAccessNavItem('leads', user, isAdmin) || canAccessNavItem('patients', user, isAdmin);
-    }
 
     // Same key the message queue has always used, so reception has it without a permissions edit.
     if (key === 'chats') return canAccessNavItem('patients', user, isAdmin);
@@ -439,7 +412,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const mobileCandidates = [
     { key: "dashboard", href: "/", icon: LayoutDashboard },
     { key: "chats", href: "/chats", icon: WhatsAppIcon, badge: unreadChats },
-    { key: "intelligence", href: "/ai", icon: Sparkles },
+    // The time clock took the AI page's slot on 2026-12-22 (owner): the AI page was removed, and
+    // the clock is the most-opened phone screen that had no shortcut (206 opens in December, 97% on phones).
+    { key: "attendance", href: "/attendance", icon: Clock },
     { key: "appointments", href: "/appointments", icon: Calendar },
     { key: "finance", href: "/finance", icon: Wallet },
     { key: "patients", href: "/patients", icon: Users },

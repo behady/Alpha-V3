@@ -43,6 +43,7 @@ import QuickReplies from "./QuickReplies";
 import AutoReplySwitch from "./AutoReplySwitch";
 import ChatInfoPanel, { chatAddressLabel, tagLabel, tagTone } from "./ChatInfoPanel";
 import { type DocumentData, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, startAfter, updateDoc, where } from "firebase/firestore";
+import { loadPatients } from "@/lib/patientList";
 import { testCaseId, turnsFromLines } from "@/lib/bot/testCases";
 import { STAFF_QUESTION_HOLD_MS, staffQuestionAt } from "@/lib/bot/staffHold";
 import { botPauseActive } from "@/lib/bot/botSwitch";
@@ -1859,14 +1860,11 @@ function NewChatPicker({
 
   useEffect(() => {
     let cancelled = false;
-    getDocs(getClinicCollection("patients"))
-      .then((snap) => {
+    loadPatients()
+      .then((list) => {
         if (cancelled) return;
-        const rows = snap.docs
-          .map((d) => {
-            const x = d.data() as Record<string, unknown>;
-            return { id: d.id, name: String(x.name || "").trim(), phone: String(x.phone || "").trim() };
-          })
+        const rows = list
+          .map((x) => ({ id: x.id, name: String(x.name || "").trim(), phone: String(x.phone || "").trim() }))
           .filter((p) => p.name)
           .sort((a, b) => a.name.localeCompare(b.name, "ar"));
         setAll(rows);

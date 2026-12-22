@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Search, Phone, MapPin, UserX, Loader2, Facebook, Instagram, Users, ChevronRight } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit, startAfter } from "firebase/firestore";
+import { loadPatients } from "@/lib/patientList";
 import NewPatientModal from "@/components/NewPatientModal";
 import { patientMatchesSearch } from "@/lib/flexibleSearch";
 import { useLanguage } from "@/context/LanguageContext";
@@ -44,6 +45,7 @@ export default function PatientsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [lastVisible, setLastVisible] = useState<any>(null);
   const [hasMore, setHasMore] = useState(true);
+  const latestRun = useRef(0);
 
   const t = {
     en: { 
@@ -70,35 +72,29 @@ export default function PatientsPage() {
     if (!isLoadMore) setLoading(true);
     else setLoadingMore(true);
 
+    // Only the newest question may answer: the plain first page can arrive after a quick search.
+    const run = ++latestRun.current;
     try {
       const rawSearch = searchTerm.trim();
 
-      const qArgs: any[] = [getClinicCollection("patients")];
-
       // Names and phones both filter in the browser: phones are stored "+20\u2026" but typed "01\u2026",
       // and a Firestore prefix query can match neither the other form nor digits mid-number.
+      // loadPatients() downloads the whole list once and keeps it live, so typing on costs nothing.
       if (rawSearch) {
-          // The whole list, never a slice: a cap here hid every patient past it from search.
-          qArgs.push(orderBy("name", "asc"));
-      } else {
-          qArgs.push(orderBy("name", "asc"));
-          if (isLoadMore && currentLastVisible) qArgs.push(startAfter(currentLastVisible));
-          qArgs.push(limit(PAGE_SIZE));
-      }
-
-      const q = query.apply(null, qArgs as any);
-      const snap = await getDocs(q);
-      let data = snap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
-
-      if (rawSearch) {
-          data = data.filter((p: any) =>
+          const everyone = await loadPatients();
+          if (run !== latestRun.current) return;
+          setPatients(everyone.filter((p) =>
             patientMatchesSearch(rawSearch, String(p.name || ""), p.phone ? String(p.phone) : undefined)
-          );
-          setPatients(data);
+          ));
           setLastVisible(null);
           setHasMore(false);
           return;
       }
+
+      const after = isLoadMore && currentLastVisible ? [startAfter(currentLastVisible)] : [];
+      const snap = await getDocs(query(getClinicCollection("patients"), orderBy("name", "asc"), ...after, limit(PAGE_SIZE)));
+      if (run !== latestRun.current) return;
+      const data = snap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
 
       if (isLoadMore) setPatients(prev => [...prev, ...data]);
       else setPatients(data);
@@ -108,8 +104,10 @@ export default function PatientsPage() {
     } catch (error) { 
         console.error("Fetch Error:", error); 
     } finally { 
-        setLoading(false);
-        setLoadingMore(false);
+        if (run === latestRun.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
     }
   }, [searchTerm]);
 

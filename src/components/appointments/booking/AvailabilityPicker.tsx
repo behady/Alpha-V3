@@ -108,8 +108,11 @@ export default function AvailabilityPicker({
   const slots = useMemo(() => buildDaySlots(sched), [sched.startHour, sched.startMinute, sched.endHour, sched.endMinute, sched.slotDuration]); // eslint-disable-line react-hooks/exhaustive-deps
   const dayStartMinutes = clinicDayBoundsMinutes(sched).start;
 
+  // Per-day hours: each day its own shifts; otherwise the one list for every day.
+  const slotsOn = (dayKey: string) => (sched.days ? buildDaySlots(sched, dayKey) : slots);
+
   const gridFor = (dayKey: string, pickerValue: string, current: string | null, room: string = roomId): SlotCell[] =>
-    slotGrid(slots, loaded ? range!.byDate[dayKey] || [] : [], {
+    slotGrid(slotsOn(dayKey), loaded ? range!.byDate[dayKey] || [] : [], {
       duration,
       doctorId: doctorIdFor(pickerValue, doctors),
       doctorName: doctorFieldFromPicker(pickerValue),
@@ -122,7 +125,7 @@ export default function AvailabilityPicker({
     gridFor(dayKey, pickerValue, null, room).filter((s) => !s.busy).length;
   // A room's own free times that day, whoever the dentist: "is the room free" is its own question.
   const roomFreeCount = (room: string) =>
-    slotGrid(slots, loaded ? range!.byDate[date] || [] : [], { duration, roomId: room, excludeAppointmentId, dayStartMinutes }).filter((s) => !s.busyRoom)
+    slotGrid(slotsOn(date), loaded ? range!.byDate[date] || [] : [], { duration, roomId: room, excludeAppointmentId, dayStartMinutes }).filter((s) => !s.busyRoom)
       .length;
   const selectedBranch = branches.find((b) => b.id === branchId) || null;
   const rooms = selectedBranch?.rooms ?? [];

@@ -1,5 +1,5 @@
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
-import { parseClinicSchedule, clinicDayBoundsMinutes } from "@/lib/clinicSchedule";
+import { parseClinicSchedule, openRangesOn, weekDayOf } from "@/lib/clinicSchedule";
 import { parseApptTimeToMinutes } from "@/lib/bookingService";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 
@@ -98,8 +98,11 @@ export async function suggestSlots(args: {
     );
   }
 
-  const clinicClosed = schedule.offDays.includes(dayName);
-  const { start: clinicStart, end: clinicEnd } = clinicDayBoundsMinutes(schedule);
+  // The day's shifts: one for most clinics, two with a midday break, none when closed.
+  const ranges = openRangesOn(schedule, weekDayOf(date));
+  const clinicClosed = ranges.length === 0;
+  const clinicStart = clinicClosed ? 0 : Math.min(...ranges.map((r) => r.start));
+  const clinicEnd = clinicClosed ? 0 : Math.max(...ranges.map((r) => r.end));
 
   // Duration, in order of how specific the answer is.
   let duration = 0;
@@ -209,19 +212,23 @@ export async function suggestSlots(args: {
     considered++;
   });
 
-  const windowStart = Math.max(clinicStart, doctorStart);
-  const windowEnd = Math.min(clinicEnd, doctorEnd);
-
   const slots: SuggestedSlot[] = [];
   const step = schedule.slotDuration;
+  let anyWindow = false;
 
-  for (let start = windowStart; start + duration <= windowEnd; start += step) {
-    const end = start + duration;
-    const overlaps = busy.some((b) => start < b.end && end > b.start);
-    if (!overlaps) slots.push({ time: toTimeLabel(start), startMinutes: start, endMinutes: end });
+  // Each shift on its own, cut to the dentist's hours, stepped from the shift's own start.
+  for (const range of ranges) {
+    const windowStart = Math.max(range.start, doctorStart);
+    const windowEnd = Math.min(range.end, doctorEnd);
+    if (windowEnd > windowStart) anyWindow = true;
+    for (let start = windowStart; start + duration <= windowEnd; start += step) {
+      const end = start + duration;
+      const overlaps = busy.some((b) => start < b.end && end > b.start);
+      if (!overlaps) slots.push({ time: toTimeLabel(start), startMinutes: start, endMinutes: end });
+    }
   }
 
-  if (slots.length === 0 && windowEnd > windowStart) {
+  if (slots.length === 0 && anyWindow) {
     notes.push("Every slot that day is already taken.");
   }
 

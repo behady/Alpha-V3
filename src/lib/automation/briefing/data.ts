@@ -2,6 +2,7 @@ import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { rowInScope } from "@/lib/branchAccess";
 import { normalizeAppointmentStatus } from "@/lib/appointmentStages";
 import { parseClinicSchedule, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
+import type { SharedReader } from "@/lib/server/sharedReads";
 import type { BriefingAppointment } from "./types";
 
 /**
@@ -190,6 +191,50 @@ function mapLedger(id: string, d: Record<string, unknown>): LedgerRow {
   };
 }
 
+interface RowDoc {
+  id: string;
+  data: () => Record<string, unknown> | undefined;
+}
+
+/** For callers that share nothing: every read goes to the database. */
+const readDirect: SharedReader = (_key, load) => load();
+
+/**
+ * Appointments before and after the window.
+ *
+ * With a shared reader and a clinic inside the cap, the whole diary is read once and cut per
+ * period, so a day, a week and a month cost one read of it rather than three. Past the cap the two
+ * capped queries run as they always have, because the cut would no longer see the same rows.
+ */
+async function appointmentsAround(
+  clinicId: string,
+  startDate: string,
+  endDate: string,
+  share: SharedReader | undefined
+): Promise<{ before: RowDoc[]; after: RowDoc[] }> {
+  const appointments = adminClinicCollection(clinicId, "appointments");
+  const read = share ?? readDirect;
+  if (share) {
+    const all = await share(`${clinicId}|appointments`, async () => {
+      const total = (await appointments.count().get()).data().count;
+      return total > SCAN_LIMIT ? null : (await appointments.orderBy("date").get()).docs;
+    });
+    if (all) {
+      // A range query only ever returns text dates, so the cut must as well.
+      const dated = all.map((doc) => ({ doc, date: doc.get("date") as unknown }));
+      return {
+        before: dated.filter((r) => typeof r.date === "string" && r.date < startDate).map((r) => r.doc),
+        after: dated.filter((r) => typeof r.date === "string" && r.date > endDate).slice(0, AHEAD_LIMIT).map((r) => r.doc),
+      };
+    }
+  }
+  const [after, before] = await Promise.all([
+    read(`${clinicId}|appointments>${endDate}`, () => appointments.where("date", ">", endDate).limit(AHEAD_LIMIT).get()),
+    read(`${clinicId}|appointments<${startDate}`, () => appointments.where("date", "<", startDate).limit(SCAN_LIMIT).get()),
+  ]);
+  return { before: before.docs, after: after.docs };
+}
+
 /** Statuses that mean a past appointment was never answered for, either way. */
 const UNRESOLVED_STATUSES = new Set(["Scheduled", "Confirmed", "Delayed"]);
 
@@ -208,16 +253,21 @@ export async function loadBriefingData(args: {
   needsHr: boolean;
   /** Only this branch's appointments and money. Absent or "" = the whole clinic (every other caller). */
   branchId?: string;
+  /**
+   * Lets the owner's home reuse whole-collection reads for a few minutes. The window itself
+   * (today's appointments, money and punches) is always read live. Absent = everything is.
+   */
+  share?: SharedReader;
 }): Promise<BriefingData> {
   const { clinicId, startDate, endDate, comparisonStart, attendanceStart, previousStart, previousEnd } = args;
 
+  const read = args.share ?? readDirect;
   const empty = { docs: [] as { id: string; data: () => Record<string, unknown> }[], size: 0 };
 
   const [
     apptRangeSnap,
-    apptAheadSnap,
+    apptAround,
     apptPreviousSnap,
-    apptPastSnap,
     ledgerWindowSnap,
     ledgerAllSnap,
     patientsSnap,
@@ -228,19 +278,20 @@ export async function loadBriefingData(args: {
     settingsSnap,
   ] = await Promise.all([
     adminClinicCollection(clinicId, "appointments").where("date", ">=", startDate).where("date", "<=", endDate).get(),
-    adminClinicCollection(clinicId, "appointments").where("date", ">", endDate).limit(AHEAD_LIMIT).get(),
+    appointmentsAround(clinicId, startDate, endDate, args.share),
     previousStart && previousEnd
       ? adminClinicCollection(clinicId, "appointments")
           .where("date", ">=", previousStart)
           .where("date", "<=", previousEnd)
           .get()
       : Promise.resolve(empty),
-    adminClinicCollection(clinicId, "appointments").where("date", "<", startDate).limit(SCAN_LIMIT).get(),
     args.needsMoney
       ? adminClinicCollection(clinicId, "ledger").where("date", ">=", comparisonStart).where("date", "<=", endDate).get()
       : Promise.resolve(empty),
-    args.needsMoney ? adminClinicCollection(clinicId, "ledger").limit(SCAN_LIMIT).get() : Promise.resolve(empty),
-    adminClinicCollection(clinicId, "patients").limit(SCAN_LIMIT).get(),
+    args.needsMoney
+      ? read(`${clinicId}|ledger`, () => adminClinicCollection(clinicId, "ledger").limit(SCAN_LIMIT).get())
+      : Promise.resolve(empty),
+    read(`${clinicId}|patients`, () => adminClinicCollection(clinicId, "patients").limit(SCAN_LIMIT).get()),
     args.needsHr ? adminClinicCollection(clinicId, "staff").limit(STAFF_LIMIT).get() : Promise.resolve(empty),
     args.needsHr
       ? adminClinicCollection(clinicId, "attendance")
@@ -248,8 +299,8 @@ export async function loadBriefingData(args: {
           .where("date", "<=", endDate)
           .get()
       : Promise.resolve(empty),
-    adminClinicCollection(clinicId, "leads").limit(LEADS_LIMIT).get(),
-    adminClinicCollection(clinicId, "inventory").limit(SCAN_LIMIT).get(),
+    read(`${clinicId}|leads`, () => adminClinicCollection(clinicId, "leads").limit(LEADS_LIMIT).get()),
+    read(`${clinicId}|inventory`, () => adminClinicCollection(clinicId, "inventory").limit(SCAN_LIMIT).get()),
     adminClinicDoc(clinicId, "settings", "clinic_info").get(),
   ]);
 
@@ -264,11 +315,11 @@ export async function loadBriefingData(args: {
    * week, but "did this patient book anything at all after their visit?" has to see the entire
    * future — trimming it would report a patient booked for next month as having left with nothing.
    */
-  const ahead = inScope(apptAheadSnap.docs).map((doc) => mapAppointment(doc.id, doc.data() || {}));
+  const ahead = inScope(apptAround.after).map((doc) => mapAppointment(doc.id, doc.data() || {}));
 
   const previousRange = inScope(apptPreviousSnap.docs).map((doc) => mapAppointment(doc.id, doc.data() || {}));
 
-  const unresolved = inScope(apptPastSnap.docs)
+  const unresolved = inScope(apptAround.before)
     .map((doc) => mapAppointment(doc.id, doc.data() || {}))
     .filter((a) => UNRESOLVED_STATUSES.has(a.status));
 

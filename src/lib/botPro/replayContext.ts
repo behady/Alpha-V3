@@ -9,13 +9,11 @@
  * plan/credit gate (`blocked`) is dropped by the replay because it is not what is under test.
  */
 import { adminDb } from "@/lib/firebaseAdmin";
-import { arabicClock } from "@/lib/arabicDateTime";
+import { arabicHoursTextByBranch } from "@/lib/hoursText";
 import { cleanBrief } from "@/lib/bot/brief";
 import { loadPublicClinicProfile } from "@/lib/publicBooking";
 import { loadProContext, type ProArgs, type ProContext } from "./proContext";
 
-const ARABIC_DAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-const DAY_KEYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 export type ReplayWorld = { clinicName: string; baseArgs: ProArgs; context: ProContext };
 
@@ -43,13 +41,8 @@ export async function loadReplayContext(clinicId: string, opts: { chatId?: strin
   const context = await loadProContext(shell);
 
   let hoursText = "";
-  if (profile?.schedule?.isConfigured) {
-    const sc = profile.schedule;
-    const lines = [`من ${arabicClock(sc.startHour, sc.startMinute)} إلى ${arabicClock(sc.endHour, sc.endMinute)}`];
-    const off = sc.offDays.map((d: string) => ARABIC_DAYS[DAY_KEYS.indexOf(d)]).filter(Boolean);
-    if (off.length) lines.push(`الإجازة: ${off.join(" و")}`);
-    hoursText = lines.join("\n");
-  }
+  // Same words the standard bot uses, per-day hours and two shifts included.
+  if (profile?.schedule?.isConfigured) hoursText = arabicHoursTextByBranch(profile.schedule, profile.branches);
   const addressText = profile?.address || "";
   const clinicPhone = profile?.phone || "";
 
