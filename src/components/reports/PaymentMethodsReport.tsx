@@ -6,6 +6,7 @@ import { DataTable, Note, Num, SectionTitle, fmt } from "@/components/reports/re
 import type { ReportProps } from "@/components/reports/types";
 import { paymentMethods, type MethodDay, type PaymentMethod } from "@/lib/reports/ledgerStats";
 import { dayText } from "@/lib/reportHelpers";
+import { countText, pctText } from "@/lib/reports/wording";
 
 /**
  * How the money arrived: the drawer against the bank.
@@ -27,13 +28,13 @@ export default function PaymentMethodsReport({ payments, isAr }: ReportProps) {
     <div className="space-y-8">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(grand)} ${egp}`} label={isAr ? "إجمالي المحصّل" : "Total collected"} /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(cash?.total || 0)} ${egp}`} label={isAr ? `كاش · ${cash?.share ?? 0}%` : `Cash · ${cash?.share ?? 0}%`} tone="muted" /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(cash?.total || 0)} ${egp}`} sub={pctText(cash?.share ?? 0)} label={isAr ? "كاش" : "Cash"} tone="muted" /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(grand - (cash?.total || 0))} ${egp}`} label={isAr ? "غير كاش" : "Non-cash"} tone="muted" /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(report.totals.reduce((s, t) => s + t.count, 0))} label={isAr ? "عدد الدفعات" : "Payments"} tone="muted" /></div>
       </div>
 
       <ChartFrame title={isAr ? "حسب طريقة الدفع" : "By method"}>
-        <Bars rows={report.totals.map((t, i) => ({ label: `${label(t.method)} · ${t.count}`, value: t.total, text: `${fmt(t.total)} ${egp} · ${t.share}%`, color: i === 0 ? MARK : INK }))} />
+        <Bars rows={report.totals.map((t, i) => ({ label: label(t.method), value: t.total, text: `${fmt(t.total)} ${egp}`, sub: `${countText(t.count, "payment", isAr)} · ${pctText(t.share)}`, color: i === 0 ? MARK : INK }))} />
       </ChartFrame>
 
       <section>

@@ -5,8 +5,9 @@ import { Bars, ChartFrame, Figure, INK, MARK } from "@/components/reports/chartK
 import { DataTable, MonthBars, Note, Num, PatientLink, SectionTitle, fmt, fmtPct } from "@/components/reports/reportKit";
 import type { ReportProps } from "@/components/reports/types";
 import { planStats, type PlanLine, type PlanStatus } from "@/lib/reports/plansStats";
-import { monthLabel, trailingMonths } from "@/lib/reports/periods";
+import { monthTitle, trailingMonths } from "@/lib/reports/periods";
 import { dayText } from "@/lib/reportHelpers";
+import { countText } from "@/lib/reports/wording";
 
 /**
  * Treatment plans: shown, accepted, done.
@@ -31,7 +32,7 @@ export default function PlanConversionReport({ range, isAr, data }: ReportProps)
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(r.total)} label={isAr ? "خطط" : "Plans"} tone="muted" /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={fmtPct(r.acceptancePct, 0)} label={isAr ? "نسبة القبول" : "Acceptance"} tone={r.acceptancePct !== null && r.acceptancePct < 40 ? "bad" : "ink"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(r.acceptedValue)} ${egp}`} label={isAr ? "قيمة المقبول" : "Accepted value"} /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(r.realizedValue)} ${egp}`} label={`${isAr ? "اتعمل منه" : "Treated so far"} · ${fmtPct(r.realizedPct, 0)}`} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(r.realizedValue)} ${egp}`} sub={fmtPct(r.realizedPct, 0)} label={isAr ? "اتعمل منه" : "Treated so far"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(r.remainingValue)} ${egp}`} label={isAr ? "لسه في الخطط" : "Still in the plans"} tone={r.remainingValue > 0 ? "bad" : "muted"} /></div>
       </div>
 
@@ -40,13 +41,13 @@ export default function PlanConversionReport({ range, isAr, data }: ReportProps)
           <div className="flex flex-col gap-2.5">
             {r.byStatus.map((s) => (
               <button key={s.status} type="button" onClick={() => setStatus(status === s.status ? "" : s.status)} className={`rounded-lg px-1 text-start transition-colors ${status === s.status ? "bg-surface-subtle" : "hover:bg-surface-subtle"}`}>
-                <Bars rows={[{ label: `${label(s.status)} · ${s.count}`, value: s.value, text: `${fmt(s.value)} ${egp}`, color: s.status === "accepted" ? MARK : s.status === "declined" ? "#CBD5E1" : INK }]} max={Math.max(1, ...r.byStatus.map((x) => x.value))} />
+                <Bars rows={[{ label: label(s.status), value: s.value, text: `${fmt(s.value)} ${egp}`, sub: countText(s.count, "plan", isAr), color: s.status === "accepted" ? MARK : s.status === "declined" ? "#CBD5E1" : INK }]} max={Math.max(1, ...r.byStatus.map((x) => x.value))} />
               </button>
             ))}
           </div>
         </ChartFrame>
-        <ChartFrame title={isAr ? "خطط معروضة كل شهر" : "Plans presented each month"} note={isAr ? "آخر ١٢ شهر، بتاريخ إنشاء الخطة." : "The last twelve months, by the date the plan was written."}>
-          <MonthBars isAr={isAr} data={r.byMonth.map((m) => ({ label: monthLabel(m.month, isAr, withYear), value: m.presented }))} fmtValue={(n) => String(n)} name={isAr ? "معروضة" : "Presented"} height={200} />
+        <ChartFrame title={isAr ? "خطط معروضة كل شهر" : "Plans presented each month"} note={isAr ? "آخر 12 شهر، بتاريخ إنشاء الخطة." : "The last twelve months, by the date the plan was written."}>
+          <MonthBars isAr={isAr} data={r.byMonth.map((m) => ({ label: monthTitle(m.month, isAr, withYear), value: m.presented }))} fmtValue={(n) => String(n)} name={isAr ? "معروضة" : "Presented"} height={200} />
         </ChartFrame>
       </div>
 

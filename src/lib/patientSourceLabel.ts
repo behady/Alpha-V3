@@ -13,6 +13,8 @@ const SOURCE_AR: Record<string, string> = {
   "Other Doctor": "طبيب آخر",
   Google: "جوجل",
   Instagram: "إنستجرام",
+  Facebook: "فيسبوك",
+  whatsapp_bot: "مساعد واتساب",
   "Online Booking": "الحجز أونلاين",
 };
 

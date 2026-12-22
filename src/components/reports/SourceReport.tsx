@@ -3,6 +3,8 @@
 import { signalLater } from "@/lib/historySignalLater";
 import { useMemo, useRef, useState } from "react";
 import { Network, ChevronDown, ChevronRight, FileSpreadsheet, Download } from "lucide-react";
+import { patientSourceLabel } from "@/lib/patientSourceLabel";
+import { countText } from "@/lib/reports/wording";
 import { exportToExcel, parseMoney } from "./reportExcelUtils";
 import { htmlToPdfBlob, buildReportHtmlBase } from "./reportPdfHtmlUtils";
 import { ledgerCashValue } from "@/lib/reportHelpers";
@@ -46,7 +48,7 @@ function patientChannel(patient: PatientData | null, rowReferral: unknown): stri
 /** The group key for patients with no channel. Stays English (it is the key and the export value); */
 const UNKNOWN_SOURCE = "Unknown / Walk-in";
 /** …only the label on screen is translated. */
-const sourceLabel = (name: string, isAr: boolean) => (isAr && name === UNKNOWN_SOURCE ? "غير معروف / حضور مباشر" : name);
+const sourceLabel = (name: string, isAr: boolean) => (isAr && name === UNKNOWN_SOURCE ? "غير معروف / حضور مباشر" : patientSourceLabel(name, isAr));
 
 interface Props {
   procedures: Record<string, unknown>[];
@@ -306,12 +308,12 @@ export default function SourceReport({ procedures, payments, allPatients, rangeL
       {/* KPI Strip */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { l: isAr ? "المصادر" : "Sources", v: stats.length.toString(), c: "text-blue-600" },
-          { l: isAr ? "عدد المرضى" : "Patients (active)", v: totalPatients.toString(), c: "text-emerald-600" },
+          { l: isAr ? "المصادر" : "Sources", v: stats.length.toString(), c: "text-ink" },
+          { l: isAr ? "عدد المرضى" : "Patients (active)", v: totalPatients.toString(), c: "text-ink" },
           { l: isAr ? "إجمالي الدخل" : "Total Income", v: `${totalIncome.toLocaleString()} ${cur}`, c: "text-ink" },
         ].map((k) => (
           <div key={k.l} className="min-w-0 bg-surface border border-line shadow-sm rounded-2xl p-3 sm:p-4">
-            <p className="text-[10px] font-black text-ink-muted uppercase tracking-wider">{k.l}</p>
+            <p className="text-[11.5px] font-semibold text-ink-muted">{k.l}</p>
             <p className={`text-[clamp(15px,4.5vw,20px)] sm:text-xl font-black tabular-nums mt-1 break-words ${k.c}`}>{k.v}</p>
           </div>
         ))}
@@ -329,7 +331,7 @@ export default function SourceReport({ procedures, payments, allPatients, rangeL
             note={
               stats.length > 6
                 ? isAr
-                  ? `أعلى ٦ من ${stats.length} مصدر.`
+                  ? `أعلى 6 من ${stats.length} مصدر.`
                   : `The top 6 of ${stats.length} sources.`
                 : undefined
             }
@@ -387,8 +389,8 @@ export default function SourceReport({ procedures, payments, allPatients, rangeL
                   className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface-subtle transition-colors text-start"
                 >
                   <span className="flex-1 min-w-0 break-words font-bold text-sm text-slate-800" dir="auto">{sourceLabel(s.name, isAr)}</span>
-                  <span className="text-xs text-ink-muted font-semibold">{s.patientCount} {isAr ? "مريض" : "patients"}</span>
-                  <span className="text-xs font-black text-emerald-600 tabular-nums w-24 text-end">{s.totalIncome.toLocaleString()} {cur}</span>
+                  <span className="text-xs text-ink-muted font-semibold">{countText(s.patientCount, "patient", isAr)}</span>
+                  <span className="text-xs font-black text-ink tabular-nums w-24 text-end">{s.totalIncome.toLocaleString()} {cur}</span>
                   {expanded === s.name ? <ChevronDown size={15} className="text-slate-400 shrink-0" /> : <ChevronRight size={15} className="text-slate-400 shrink-0 rtl:rotate-180" />}
                 </button>
 
@@ -410,8 +412,8 @@ export default function SourceReport({ procedures, payments, allPatients, rangeL
                             {s.services.map((svc, j) => (
                               <tr key={j}>
                                 <td className="py-2 px-3 font-semibold text-slate-700">{svc.name}</td>
-                                <td className="py-2 px-3 text-center font-bold text-blue-600">{svc.count}</td>
-                                <td className="py-2 px-3 text-end font-bold text-emerald-600 tabular-nums">{svc.income.toLocaleString()}</td>
+                                <td className="py-2 px-3 text-center font-bold text-ink-body">{svc.count}</td>
+                                <td className="py-2 px-3 text-end font-bold text-ink tabular-nums">{svc.income.toLocaleString()}</td>
                               </tr>
                             ))}
                           </tbody>

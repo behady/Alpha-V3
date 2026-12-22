@@ -196,6 +196,12 @@ export function dentistTrend(rows: readonly ReportLedgerRow[], months: readonly 
   return [...map.values()].sort((a, b) => b.total - a.total);
 }
 
+/** What each dentist collected across these rows, whatever months they fall in. Biggest first. */
+export function incomeByDentist(rows: readonly ReportLedgerRow[], unassigned = "Unassigned"): Map<string, number> {
+  const months = [...new Set(rows.map((r) => monthKeyOf(rowDate(r))))];
+  return new Map(dentistTrend(rows, months, unassigned).map((d) => [d.doctor, d.total]));
+}
+
 // --- when the money happens ---------------------------------------------------------------------
 
 export type HeatCell = { weekday: number; hour: number; value: number; count: number };

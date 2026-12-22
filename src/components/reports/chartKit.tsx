@@ -38,48 +38,62 @@ export const GHOST = "#CBD5E1";
 /** Grid lines, which should be almost invisible. `--line`. */
 export const GRID = "#E2E8F0";
 /** Axis labels: small, mid-grey, never black — they are the frame, not the content. */
-export const TICK = { fontSize: 11, fill: "#78899F", fontWeight: 600 } as const;
+export const TICK = { fontSize: 11, fill: "#64748B", fontWeight: 600 } as const;
+/**
+ * For an axis of figures. On a right-to-left page the browser anchors SVG text from its other end,
+ * and every figure on the money axis was drawn over the chart instead of beside it. Not for the
+ * dates: "1 أغسطس" laid out left-to-right turns into "أغسطس 1".
+ */
+export const TICK_NUM = { ...TICK, direction: "ltr" } as const;
 /** The brand fill, for the ONE thing being read. Never behind text. */
 export const MARK = "#FACC15";
 /** Bad news only. */
 export const BAD = "#C51F1F";
-/** Long enough to be seen, short enough not to be waited for. */
-export const ANIM = 900;
-
 /**
  * A horizontal bar list, which is what most of these charts should have been.
  *
  * Labels sit beside their own bar, so nothing has to be matched to a legend by colour, and a long
  * Arabic treatment name has room to be read. Copied from the owner's dashboard rather than
  * reinvented — it is the most-liked visual in the app and reports should look like it.
+ *
+ * The figure being compared (`text`) sits beside the name; everything else about the row — how many
+ * payments, what share, how it moved — goes in `sub`, under the bar. All of it on one line left a
+ * phone eighty pixels for the name. `quiet` is the row for what was never recorded: a number and no
+ * bar, because one "unknown" of 104 squashed every real bar beside it.
  */
 export function Bars({
   rows,
   max,
 }: {
-  rows: Array<{ label: string; value: number; text: string; color?: string; warn?: boolean }>;
+  rows: Array<{ label: string; value: number; text: string; sub?: string; color?: string; warn?: boolean; quiet?: boolean }>;
   max?: number;
 }) {
-  const top = max ?? Math.max(1, ...rows.map((r) => r.value));
-  if (rows.length === 0) return <p className="text-sm font-semibold text-ink-faint">—</p>;
+  // Seven empty bars say "nothing" seven times; a "not recorded" row of zero says it once too often.
+  const shown = rows.filter((r) => !(r.quiet && r.value === 0 && !r.warn));
+  const top = max ?? Math.max(1, ...rows.filter((r) => !r.quiet).map((r) => r.value));
+  if (max === undefined && !shown.some((r) => r.value !== 0 || r.warn)) return <p className="text-sm font-semibold text-ink-faint">—</p>;
   return (
-    <div className="flex flex-col gap-2.5">
-      {rows.map((r, i) => (
+    <div className="flex flex-col gap-3">
+      {shown.map((r, i) => (
         <div key={`${r.label}-${i}`}>
-          <div className="flex items-center justify-between gap-3 mb-1">
-            {/* dir="auto": an English name on an Arabic page is cut at ITS end, not its start. */}
-            <span dir="auto" className={`min-w-0 text-[13px] font-bold truncate ${r.warn ? "text-danger" : "text-ink"}`}>{r.label}</span>
-            <span className="font-figure text-xs font-semibold text-ink-muted shrink-0">{r.text}</span>
+          <div className={`flex items-baseline justify-between gap-3 ${r.quiet ? "" : "mb-1"}`}>
+            {/* <bdi>: an English name on an Arabic page keeps its own direction, on the page's side. */}
+            <span className={`min-w-0 break-words text-[13px] font-bold leading-snug line-clamp-2 ${r.warn ? "text-danger" : r.quiet ? "text-ink-muted" : "text-ink"}`}><bdi>{r.label}</bdi></span>
+            <span className={`shrink-0 font-figure text-[13px] font-bold ${r.quiet ? "text-ink-muted" : "text-ink"}`}>{r.text}</span>
           </div>
-          <div className="h-2 rounded bg-surface-muted overflow-hidden">
-            <div
-              className="h-full rounded transition-[width] duration-700 ease-out"
-              style={{
-                width: `${Math.min(100, (r.value / top) * 100)}%`,
-                background: r.color || (r.warn ? BAD : INK),
-              }}
-            />
-          </div>
+          {!r.quiet && (
+            <div className="h-2 rounded bg-surface-muted overflow-hidden">
+              <div
+                className="h-full rounded transition-[width] duration-700 ease-out"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (r.value / top) * 100))}%`,
+                  // A red name over a black bar said two things at once: warn colours both.
+                  background: r.warn ? BAD : r.color || INK,
+                }}
+              />
+            </div>
+          )}
+          {r.sub && <p className="mt-1 text-[11.5px] font-semibold leading-snug text-ink-muted">{r.sub}</p>}
         </div>
       ))}
     </div>
@@ -169,24 +183,38 @@ export function ReportEmpty({
  * The tabs each had their own: `text-2xl font-bold text-slate-800` in one, `text-xl font-black` in
  * another, none of them in the figures font. A column of numbers that disagree about their own
  * typography reads as a page assembled from parts.
+ *
+ * Grey means "nothing there" and only that: a `muted` figure is drawn in ink unless it is a zero or
+ * a dash. It used to grey whichever tiles a report called secondary, so half of every row was grey
+ * for no reason a reader could name. A name ("Top treatment") is set smaller than a number and may
+ * take two lines; `sub` carries the figure that goes with it.
  */
 export function Figure({
   value,
   label,
+  sub,
   tone = "ink",
 }: {
   value: string;
   label: string;
+  sub?: string;
   tone?: "ink" | "muted" | "bad";
 }) {
-  const colour = tone === "bad" ? "text-danger" : tone === "muted" ? "text-ink-muted" : "text-ink";
+  const nothing = /^(—|0)($|[^\d.,])/.test(value);
+  const colour = tone === "bad" ? "text-danger" : tone === "muted" && nothing ? "text-ink-faint" : "text-ink";
+  const isName = /^\p{L}/u.test(value);
   return (
     <div className="flex flex-col gap-1 min-w-0">
       {/* Phones: scale with the screen, so "16,682.85 EGP" stays inside a two-up tile instead of
           running 15px past it; the unit may drop to a second line, the digits never split.
-          sm+: the fixed 26px as before. */}
-      <span className={`font-figure text-[clamp(16px,4.8vw,26px)] font-extrabold leading-tight sm:leading-none sm:text-[26px] ${colour}`}>{value}</span>
-      <span className="text-[11px] font-semibold text-ink-muted leading-tight">{label}</span>
+          sm+: a fixed size at which six tiles in a row keep the unit beside the figure. */}
+      {isName ? (
+        <span className={`line-clamp-2 break-words text-[15px] font-extrabold leading-snug sm:text-[17px] ${colour}`}><bdi>{value}</bdi></span>
+      ) : (
+        <span className={`font-figure text-[clamp(16px,4.8vw,26px)] font-extrabold leading-tight sm:leading-none sm:text-[20px] ${colour}`}>{value}</span>
+      )}
+      {sub && <span className="font-figure text-[12.5px] font-bold leading-tight text-ink-body">{sub}</span>}
+      <span className="text-[11.5px] font-semibold text-ink-muted leading-tight">{label}</span>
     </div>
   );
 }
@@ -202,10 +230,10 @@ export function ChartFrame({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5">
+    <section className="min-w-0 rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <div className="mb-4">
         <h3 className="text-sm font-black tracking-tight text-ink">{title}</h3>
-        {note && <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">{note}</p>}
+        {note && <p className="mt-0.5 text-[11.5px] font-semibold leading-relaxed text-ink-muted">{note}</p>}
       </div>
       {children}
     </section>

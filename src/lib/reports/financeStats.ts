@@ -53,7 +53,7 @@ export type IncomeLabels = {
 };
 
 export const INCOME_LABELS_EN: IncomeLabels = { unassigned: "Unassigned", privatePayer: "Private (patient pays)", unknownChannel: "Unknown / Walk-in", newPatient: "New patients", returning: "Returning patients", noPatient: "Other income" };
-export const INCOME_LABELS_AR: IncomeLabels = { unassigned: "غير محدد", privatePayer: "خاص (المريض بيدفع)", unknownChannel: "غير معروف / مرور", newPatient: "مرضى جدد", returning: "مرضى راجعين", noPatient: "دخل آخر" };
+export const INCOME_LABELS_AR: IncomeLabels = { unassigned: "غير محدد", privatePayer: "خاص (المريض بيدفع)", unknownChannel: "المصدر مش متسجّل", newPatient: "مرضى جدد", returning: "مرضى راجعين", noPatient: "دخل آخر" };
 
 const isCash = (r: ReportLedgerRow) => { const t = text(r.type); return t === "payment" || t === "income"; };
 

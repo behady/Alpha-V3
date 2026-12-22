@@ -3,7 +3,7 @@
 import { signalLater } from "@/lib/historySignalLater";
 import { Fragment, useMemo, useRef, useState } from "react";
 
-import { ChevronDown, ChevronRight, Download, FileBarChart, Stethoscope, FileSpreadsheet } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Stethoscope, FileSpreadsheet } from "lucide-react";
 import { exportToExcel, parseMoney } from "./reportExcelUtils";
 import { htmlToPdfBlob, buildReportHtmlBase } from "./reportPdfHtmlUtils";
 import { ledgerCashValue } from "@/lib/reportHelpers";
@@ -34,6 +34,7 @@ interface Props {
 
 export default function ServiceReport({ procedures, payments, allPatients, rangeLabel, isAr }: Props) {
   const { showToast } = useUI();
+  const cur = isAr ? "ج.م" : "EGP";
   const chartRef = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);
   /** Which service row is open to its patients. One at a time: the table is a summary first. */
@@ -252,9 +253,9 @@ export default function ServiceReport({ procedures, payments, allPatients, range
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { label: isAr ? "إجمالي الإجراءات" : "Total Services", value: totalCount.toString() },
-          { label: isAr ? "إجمالي الدخل" : "Total Income", value: `${totalIncome.toLocaleString()} EGP` },
-          { label: isAr ? "العمولات" : "Commissions", value: `(${totalCommission.toLocaleString()}) EGP`, tone: "muted" as const },
-          { label: isAr ? "صافي الدخل" : "Net Income", value: `${totalNet.toLocaleString()} EGP` },
+          { label: isAr ? "إجمالي الدخل" : "Total Income", value: `${totalIncome.toLocaleString()} ${cur}` },
+          { label: isAr ? "نِسَب الأطباء" : "Commissions", value: `${totalCommission.toLocaleString()} ${cur}`, tone: "muted" as const },
+          { label: isAr ? "صافي الدخل" : "Net Income", value: `${totalNet.toLocaleString()} ${cur}` },
         ].map((k) => (
           <div key={k.label} className="bg-surface border border-line shadow-sm rounded-2xl p-4">
             <Figure value={k.value} label={k.label} tone={k.tone} />
@@ -272,7 +273,7 @@ export default function ServiceReport({ procedures, payments, allPatients, range
         <div className="xl:col-span-5" ref={chartRef}>
           <ChartFrame
             title={isAr ? "الدخل حسب الخدمة" : "Income by service"}
-            note={isAr ? "أعلى ٨ خدمات في الفترة." : "The eight biggest earners in this period."}
+            note={isAr ? "أعلى 8 خدمات في الفترة." : "The eight biggest earners in this period."}
           >
             <Bars
               rows={pieData.map((d, i) => ({
@@ -312,12 +313,12 @@ export default function ServiceReport({ procedures, payments, allPatients, range
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-surface-subtle border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-ink-muted">
-                  <th className="text-start py-3 px-4">{isAr ? "الخدمة" : "Service"}</th>
-                  <th className="text-center py-3 px-3">{isAr ? "العدد" : "Count"}</th>
-                  <th className="text-end py-3 px-4">{isAr ? "الدخل" : "Income"}</th>
-                  <th className="text-end py-3 px-4">{isAr ? "العمولة" : "Comm."}</th>
-                  <th className="text-end py-3 px-4">{isAr ? "الصافي" : "Net"}</th>
+                <tr className="bg-surface-subtle border-b border-slate-100 text-[11px] font-bold text-ink-muted">
+                  <th className="text-start py-3 px-2.5 sm:px-4">{isAr ? "الخدمة" : "Service"}</th>
+                  <th className="text-center py-3 px-1.5 sm:px-3">{isAr ? "العدد" : "Count"}</th>
+                  <th className="text-end py-3 px-2.5 sm:px-4">{isAr ? "الدخل" : "Income"}</th>
+                  <th className="max-sm:hidden text-end py-3 px-2.5 sm:px-4">{isAr ? "نسبة الدكتور" : "Comm."}</th>
+                  <th className="text-end py-3 px-2.5 sm:px-4">{isAr ? "الصافي" : "Net"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -332,18 +333,18 @@ export default function ServiceReport({ procedures, payments, allPatients, range
                         aria-expanded={isOpen}
                         className={`cursor-pointer transition-colors ${isOpen ? "bg-surface-subtle" : "hover:bg-surface-subtle"}`}
                       >
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-2.5 sm:px-4">
                           <span className="flex items-center gap-1.5 font-semibold text-slate-800 text-xs">
                             {isOpen ? <ChevronDown size={13} className="shrink-0 text-ink-faint" /> : <ChevronRight size={13} className="shrink-0 text-ink-faint rtl:rotate-180" />}
                             {s.name}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-center">
-                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-black">{s.count}</span>
+                        <td className="py-3 px-1.5 sm:px-3 text-center">
+                          <span className="inline-flex items-center justify-center min-w-6 h-6 px-1 rounded-lg bg-surface-muted text-ink-body text-[11px] font-black">{s.count}</span>
                         </td>
-                        <td className="py-3 px-4 text-end font-bold text-emerald-600 tabular-nums text-xs">{s.income.toLocaleString()}</td>
-                        <td className="py-3 px-4 text-end text-amber-600 tabular-nums text-xs">({s.commission.toLocaleString()})</td>
-                        <td className="py-3 px-4 text-end font-black text-ink tabular-nums text-xs">{s.netIncome.toLocaleString()}</td>
+                        <td className="py-3 px-2.5 sm:px-4 text-end font-bold text-ink tabular-nums text-xs">{s.income.toLocaleString()}</td>
+                        <td className="max-sm:hidden py-3 px-2.5 sm:px-4 text-end text-ink-muted tabular-nums text-xs">{s.commission ? s.commission.toLocaleString() : "—"}</td>
+                        <td className="py-3 px-2.5 sm:px-4 text-end font-black text-ink tabular-nums text-xs">{s.netIncome.toLocaleString()}</td>
                       </tr>
                       {isOpen && (
                         <tr className="bg-surface-subtle/60">
@@ -363,22 +364,16 @@ export default function ServiceReport({ procedures, payments, allPatients, range
               </tbody>
               <tfoot>
                 <tr className="bg-ink-strong text-white text-xs font-black">
-                  <td className="py-3 px-4">{isAr ? "الإجمالي" : "TOTAL"}</td>
-                  <td className="py-3 px-3 text-center">{totalCount}</td>
-                  <td className="py-3 px-4 text-end tabular-nums">{totalIncome.toLocaleString()}</td>
-                  <td className="py-3 px-4 text-end tabular-nums">({totalCommission.toLocaleString()})</td>
-                  <td className="py-3 px-4 text-end tabular-nums">{totalNet.toLocaleString()}</td>
+                  <td className="py-3 px-2.5 sm:px-4">{isAr ? "الإجمالي" : "TOTAL"}</td>
+                  <td className="py-3 px-1.5 sm:px-3 text-center">{totalCount}</td>
+                  <td className="py-3 px-2.5 sm:px-4 text-end tabular-nums">{totalIncome.toLocaleString()}</td>
+                  <td className="max-sm:hidden py-3 px-2.5 sm:px-4 text-end tabular-nums">{totalCommission.toLocaleString()}</td>
+                  <td className="py-3 px-2.5 sm:px-4 text-end tabular-nums">{totalNet.toLocaleString()}</td>
                 </tr>
               </tfoot>
             </table>
           </div>
         </div>
-      </div>
-
-      {/* Export hint */}
-      <div className="flex items-center gap-2 text-[11px] text-slate-400 font-medium">
-        <FileBarChart size={14} />
-        <span>{isAr ? "اضغط على زر Excel لتصدير هذا التقرير كجدول بيانات." : "Click the Excel button above to export this report as a spreadsheet."}</span>
       </div>
     </div>
   );

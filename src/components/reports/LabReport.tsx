@@ -7,6 +7,7 @@ import type { ReportProps } from "@/components/reports/types";
 import { labStats, type LabLine } from "@/lib/reports/opsStats";
 import { statusLabel, workTypeLabel } from "@/lib/labCases";
 import { dayText } from "@/lib/reportHelpers";
+import { countText } from "@/lib/reports/wording";
 
 /**
  * The lab, as the clinic experiences it: how long things take, how often they come back wrong,
@@ -27,7 +28,7 @@ export default function LabReport({ isAr, data, today }: ReportProps) {
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.atLab)} label={isAr ? "في المعمل دلوقتي" : "At the lab now"} tone="muted" /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={String(s.overdue)} label={isAr ? "متأخرة" : "Overdue"} tone={s.overdue > 0 ? "bad" : "muted"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={s.turnaroundDays === null ? "—" : `${s.turnaroundDays}`} label={isAr ? "يوم متوسط التنفيذ" : "days average turnaround"} tone="muted" /></div>
-        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={fmtPct(s.remakePct, 0)} label={`${isAr ? "إعادة" : "Remakes"} · ${s.remakes}`} tone={s.remakePct !== null && s.remakePct >= 10 ? "bad" : "muted"} /></div>
+        <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={fmtPct(s.remakePct, 0)} sub={countText(s.remakes, "labCase", isAr)} label={isAr ? "إعادة" : "Remakes"} tone={s.remakePct !== null && s.remakePct >= 10 ? "bad" : "muted"} /></div>
         <div className="rounded-2xl border border-line bg-surface p-4"><Figure value={`${fmt(s.cost)} ${egp}`} label={isAr ? "تكلفة المعمل" : "Lab cost"} /></div>
       </div>
 
@@ -36,7 +37,7 @@ export default function LabReport({ isAr, data, today }: ReportProps) {
           <Bars rows={s.byStatus.map((b, i) => ({ label: statusLabel(b.status, lang), value: b.count, text: String(b.count), color: i === 0 ? MARK : INK }))} />
         </ChartFrame>
         <ChartFrame title={isAr ? "حسب نوع الشغل" : "By work type"}>
-          <Bars rows={s.byWorkType.slice(0, 8).map((w, i) => ({ label: `${workTypeLabel(w.workType, lang)} · ${w.count}`, value: w.cost, text: `${fmt(w.cost)} ${egp}`, color: i === 0 ? MARK : INK }))} />
+          <Bars rows={s.byWorkType.slice(0, 8).map((w, i) => ({ label: workTypeLabel(w.workType, lang), value: w.cost, text: `${fmt(w.cost)} ${egp}`, sub: countText(w.count, "labCase", isAr), color: i === 0 ? MARK : INK }))} />
         </ChartFrame>
         <ChartFrame title={isAr ? "الإعادة: غلطة مين" : "Remakes: whose fault"}>
           <Bars rows={s.remakeFault.map((f) => ({ label: faultLabel(f.fault), value: f.count, text: String(f.count), color: INK, warn: f.fault === "lab" }))} />

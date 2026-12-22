@@ -23,6 +23,7 @@ import { isUnlocked } from "@/lib/featureCatalog";
 import { REPORTS, REPORT_GROUPS, reportById, type ReportGroupId } from "@/components/reports/registry";
 import { useReportData, type ReportData, type Row } from "@/components/reports/useReportData";
 import { ReportState } from "@/components/reports/reportKit";
+import { monthKeyOf, monthLongLabel } from "@/lib/reports/periods";
 
 function normalizeDate(val: unknown): string {
   if (!val) return "1970-01-01";
@@ -287,7 +288,7 @@ function ReportsPage() {
   return (
     <PermissionGuard permission="access.reports">
       <div
-        className="min-h-full pb-24 lg:pb-10"
+        className="min-h-full pb-40 lg:pb-10"
         dir={isAr ? "rtl" : "ltr"}
       >
         <div className="max-w-[1600px] mx-auto px-4 md:px-6 xl:px-10 pt-5 xl:pt-7 space-y-6">
@@ -296,7 +297,7 @@ function ReportsPage() {
               report you cannot re-scope is a screenshot. */}
           <PageHeader
             title={isAr ? "مركز التقارير" : "Reports Center"}
-            subtitle={isAr ? "تحليلات احترافية قابلة للطباعة" : "Professional analytics with PDF export"}
+            subtitle={isAr ? "أرقام العيادة، وتقدر تطبعها" : "Your clinic's numbers, ready to print"}
           >
             {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic. */}
             <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
@@ -310,7 +311,7 @@ function ReportsPage() {
                 const next = e.target.value as RangePreset;
                 if (next !== "custom") setRange(rangeFor(next));
               }}
-              className="max-w-full cursor-pointer rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
+              className="max-w-full cursor-pointer max-sm:min-w-0 max-sm:flex-1 max-sm:basis-24 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
             >
               {preset === "custom" && <option value="custom">{isAr ? "مدة مخصصة" : "Custom range"}</option>}
               {presets.map((p) => (
@@ -320,7 +321,7 @@ function ReportsPage() {
             {/* The two ends travel together: when the header wraps on a phone the range drops to
                 its own line whole, instead of leaving "→" stranded at the end of one line and the
                 end date alone on the next. min-w-0 lets the pair squeeze rather than overflow. */}
-            <span className="flex min-w-0 max-w-full items-center gap-2">
+            <span className="flex min-w-0 max-w-full items-center gap-2 max-sm:order-last">
               <input
                 type="date"
                 value={startDate} data-tour="reports-date-start"
@@ -335,9 +336,9 @@ function ReportsPage() {
                 className="min-w-0 cursor-pointer rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
               />
             </span>
-            <button type="button" onClick={refresh} disabled={loading} className={`${headerButtonPrimary} whitespace-nowrap`}>
+            <button type="button" onClick={refresh} disabled={loading} aria-label={isAr ? "تحديث" : "Refresh"} className={`${headerButtonPrimary} whitespace-nowrap`}>
               {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-              {isAr ? "تحديث" : "Refresh"}
+              <span className="max-sm:hidden">{isAr ? "تحديث" : "Refresh"}</span>
             </button>
           </PageHeader>
 
@@ -373,7 +374,6 @@ function ReportsPage() {
                   >
                     <Icon size={15} className={active ? "text-white/70" : "text-ink-muted"} />
                     {isAr ? g.ar : g.en}
-                    <span className={`font-figure text-[11px] ${active ? "text-white/50" : "text-ink-faint"}`}>{REPORTS.filter((r) => r.group === g.id).length}</span>
                   </button>
                 );
               })}
@@ -422,16 +422,20 @@ function ReportsPage() {
               a spinner card, so every tweak of a date collapsed the page to a small box and then
               threw it back open — a jump on the most common interaction this screen has.
             */
-            <div className={`bg-surface rounded-3xl border border-line shadow-sm p-4 sm:p-6 transition-opacity ${loading || extras.loading ? "pointer-events-none opacity-50" : "opacity-100"}`}>
+            <div className={`transition-opacity sm:rounded-3xl sm:border sm:border-line sm:bg-surface sm:p-6 sm:shadow-sm ${loading || extras.loading ? "pointer-events-none opacity-50" : "opacity-100"}`}>
               {/* Which report, and over what — said once, in words, rather than twice in ISO. */}
-              <div className="flex items-start justify-between gap-3 mb-6">
-                <div>
+              <div className="mb-5 flex flex-wrap items-start justify-between gap-x-3 gap-y-2 sm:mb-6">
+                <div className="min-w-0">
                   <h2 className="text-base font-black text-ink">{isAr ? report.ar : report.en}</h2>
                   <p className="text-[12px] font-semibold text-ink-muted">{isAr ? report.hintAr : report.hintEn}</p>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-surface-muted px-3 py-1.5 text-xs font-bold text-ink-body">
                   {loading || extras.loading ? <Loader2 size={12} className="animate-spin" /> : <CalendarDays size={12} />}
-                  {report.allTime ? (isAr ? "كل الفترة" : "All time") : rangeLabel}
+                  {report.allTime
+                    ? isAr ? "كل الفترة" : "All time"
+                    : report.twelveMonths
+                      ? isAr ? `آخر 12 شهر لحد ${monthLongLabel(monthKeyOf(range.end), true)}` : `12 months to ${monthLongLabel(monthKeyOf(range.end), false)}`
+                      : rangeLabel}
                 </span>
               </div>
 
