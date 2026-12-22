@@ -247,6 +247,12 @@ export interface BotScript {
   reply: string;
   /** Absent means on. */
   enabled?: boolean;
+  /**
+   * Fire only when the message asks nothing else: "العنوان فين لو سمحت" yes, "العنوان فين وبكام
+   * الطربوش" no — that one goes on to the AI, which can answer both. Absent means fire on any
+   * message that holds a trigger.
+   */
+  aloneOnly?: boolean;
 }
 
 /** The AI brief the owner fills in under Auto-reply. Absent field means the default. */

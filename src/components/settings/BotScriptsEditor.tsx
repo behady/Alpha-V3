@@ -45,6 +45,8 @@ export default function BotScriptsEditor({
       : "e.g. Yes, we see children from age 3 🦷 Dr Sara is our pediatric dentist, Saturdays and Tuesdays.",
     on: ar ? "شغّال" : "On",
     off: ar ? "موقوف" : "Off",
+    alone: ar ? "بس لو ده السؤال الوحيد في الرسالة" : "Only when the message asks nothing else",
+    aloneHint: ar ? "لو المريض سأل عن حاجة تانية معاه، الذكاء الاصطناعي يرد على الاتنين." : "If the patient asks something else too, the AI answers both.",
     empty: ar ? "لسه مفيش سكريبتات. ابدأ بالأسئلة اللي بتتكرر عليكم." : "No scripts yet. Start with the questions you get every week.",
     incomplete: ar ? "ناقص كلمات أو رد — مش هيشتغل لحد ما يتكمل." : "Missing triggers or a reply — not live until both are filled.",
     remove: ar ? "حذف" : "Delete",
@@ -147,6 +149,18 @@ export default function BotScriptsEditor({
                       onChange={(e) => update(s.id, { reply: e.target.value })}
                       className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm leading-relaxed text-ink outline-none focus:border-accent"
                     />
+                  </label>
+                  <label className="flex cursor-pointer items-start gap-2 text-xs font-bold text-ink">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4 rounded border-line-strong"
+                      checked={s.aloneOnly === true}
+                      onChange={(e) => update(s.id, { aloneOnly: e.target.checked })}
+                    />
+                    <span>
+                      {txt.alone}
+                      <span className="block font-medium text-ink-muted">{txt.aloneHint}</span>
+                    </span>
                   </label>
                   <div className="flex items-center justify-between gap-3 pt-1">
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
