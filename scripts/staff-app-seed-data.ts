@@ -73,6 +73,9 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       // What the Team page gives a receptionist who books: the desk app books, moves and cancels with these.
       user("u-hoda", "hoda@test.example", "Hoda", { "c-one": "Receptionist" }, { "c-one": ["appointments.add", "appointments.edit", "patients.add", "finance.add", "access.finance"] }),
       user("u-omar", "omar@test.example", "Dr Omar New", { "c-one": "Dentist" }),
+      // The desk app with the Stock page: an assistant (what the Team page gives one for stock) and the clinic's manager.
+      user("u-noha", "noha@test.example", "Noha", { "c-one": "Assistant" }, { "c-one": ["access.inventory", "inventory.add", "inventory.edit"] }),
+      user("u-nour", "nour@test.example", "Nour", { "c-one": "Admin" }),
     ],
     clinics: [
       // Ortho plans are an add-on: switched on here so the patient file's Ortho tab can be checked.
@@ -83,6 +86,8 @@ export function seedData(today: string, tomorrow: string, now: number): Seed {
       { clinicId: "c-one", id: "s-ali", doc: { uid: "u-ali", name: "Dr Ali Samir", role: "Dentist", commissionPercentage: 40, discountLimitPercent: 10, status: "Active", attendanceSchedule: hours } },
       { clinicId: "c-one", id: "s-hoda", doc: { uid: "u-hoda", name: "Hoda", role: "Receptionist", status: "Active" } },
       { clinicId: "c-one", id: "s-nabil", doc: { name: "Dr Nabil Other", role: "Dentist", status: "Active" } },
+      { clinicId: "c-one", id: "s-noha", doc: { uid: "u-noha", name: "Noha", role: "Assistant", status: "Active" } },
+      { clinicId: "c-one", id: "s-nour", doc: { uid: "u-nour", name: "Nour", role: "Admin", status: "Active" } },
       // Dr Omar is a Dentist at c-one with no row of his own here: the "not linked yet" case.
       { clinicId: "c-two", id: "s-ali2", doc: { uid: "u-ali", name: "Dr Ali Samir", role: "Dentist", commissionPercentage: 35, status: "Active" } },
       { clinicId: "c-two", id: "s-karim", doc: { uid: "u-karim", name: "Dr Karim Owner", role: "Owner", isDentist: true, status: "Active" } },
@@ -342,6 +347,47 @@ function fileSeed(today: string, now: number, dayFrom: (ymd: string, add: number
       return [
         claim("cl-open", "pt-p4", "Youssef Fathy", "AX-55120", "approved", [line("Root canal treatment", 2040, 360), line("Composite filling", 800, 0)]),
         claim("cl-done", "pt-p2", "Karim Hassan", "AX-55004", "treated", [line("Scaling and polish", 600, 0)], { treatedDate: today, finishedDate: today }),
+      ];
+    })(),
+    // The cupboard (desk Stock page): one chair, the sterilisation room and the store; a count from last week
+    // (so today's is due), one delivery since, and two rows at their warning level.
+    ...(() => {
+      const drawer = (id: string, roomCode: string, roomEn: string, roomAr: string, letter: string, where: string, number: number, nameEn: string, nameAr: string, order: number, tracked = false) =>
+        one(`stock_drawers/${id}`, { code: `${roomCode}-${letter}${number}`, roomCode, roomEn, roomAr, cabinetLetter: letter, cabinetWhere: where, kind: "drawer", number, nameEn, nameAr, photoUrl: null, tracked, order });
+      const item = (id: string, nameEn: string, nameAr: string, unit: string, per: string, shape: string, catalogKey: string | null = null, tracked = false) =>
+        one(`stock_items/${id}`, { nameEn, nameAr, unit, per, shape, tracked, catalogKey, photoUrl: null });
+      const brand = (id: string, itemId: string, brandName: string, product: string, spec: string, lastPrice: number | null, extra: Row = {}) =>
+        one(`stock_variants/${id}`, { itemId, brand: brandName, product, spec, barcode: null, photoUrl: null, supplier: brandName ? "Dental House" : null, lastPrice, isGeneric: !brandName, ...extra });
+      const line = (variantId: string, itemId: string, drawerId: string, qty: number) => one(`stock_lines/${variantId}__${drawerId}`, { variantId, itemId, drawerId, qty });
+      return [
+        drawer("dr-c1a1", "C1", "Chair 1", "كرسي 1", "A", "Under the worktop", 1, "Fillings", "الحشو", 1101),
+        drawer("dr-c1a2", "C1", "Chair 1", "كرسي 1", "A", "Under the worktop", 2, "Anaesthesia", "البنج", 1102),
+        drawer("dr-c1b1", "C1", "Chair 1", "كرسي 1", "B", "Beside the door", 1, "Gloves and masks", "الجوانتيات والماسكات", 1201),
+        drawer("dr-sra1", "SR", "Store room", "المخزن", "A", "Left wall", 1, "Spare fillings", "حشو احتياطي", 9101),
+        drawer("dr-sra2", "SR", "Store room", "المخزن", "A", "Left wall", 2, "Implants", "الزرعات", 9102, true),
+        item("it-comp", "Composite", "كومبوزيت", "syringe", "4 g", "syringe", "comp"),
+        item("it-bond", "Bonding agent", "بوند", "bottle", "5 ml", "bottle"),
+        item("it-anes", "Anaesthetic cartridges", "أنابيب بنج", "box", "50 pcs", "cartridge"),
+        item("it-gloves", "Gloves M", "جوانتيات وسط", "box", "100 pcs", "box"),
+        item("it-masks", "Face masks", "ماسكات", "box", "50 pcs", "box"),
+        item("it-implant", "Implant 4.0 × 10", "زرعة 4.0 × 10", "piece", "", "box", null, true),
+        brand("va-comp-a2", "it-comp", "3M", "Filtek Z350", "A2", 950, { warnAt: 2 }),
+        brand("va-comp-a3", "it-comp", "3M", "Filtek Z350", "A3", 950),
+        brand("va-bond", "it-bond", "Kerr", "OptiBond", "", 1400),
+        brand("va-anes", "it-anes", "Septodont", "Septanest", "1:100,000", 620, { warnAt: 3 }),
+        brand("va-gloves", "it-gloves", "", "", "", 180),
+        brand("va-masks", "it-masks", "", "", "", null),
+        brand("va-implant", "it-implant", "Osstem", "TS III", "4.0 × 10", 3200),
+        line("va-comp-a2", "it-comp", "dr-c1a1", 2),
+        line("va-comp-a3", "it-comp", "dr-c1a1", 4),
+        line("va-bond", "it-bond", "dr-c1a1", 3),
+        line("va-anes", "it-anes", "dr-c1a2", 5),
+        line("va-gloves", "it-gloves", "dr-c1b1", 0),
+        line("va-masks", "it-masks", "dr-c1b1", 6),
+        line("va-comp-a3", "it-comp", "dr-sra1", 8),
+        line("va-implant", "it-implant", "dr-sra2", 3),
+        one("stock_counts/sc-1", { date: dayFrom(today, -8), byName: "Noha", changed: 3, snapshot: { "va-comp-a2__dr-c1a1": 4, "va-comp-a3__dr-c1a1": 4, "va-bond__dr-c1a1": 3, "va-anes__dr-c1a2": 4, "va-gloves__dr-c1b1": 2, "va-masks__dr-c1b1": 6, "va-comp-a3__dr-sra1": 8, "va-implant__dr-sra2": 3 } }),
+        one("stock_deliveries/sd-1", { date: dayFrom(today, -4), supplier: "Dental House", invoiceUrl: null, lines: [{ variantId: "va-anes", drawerId: "dr-c1a2", qty: 2, price: 620 }], total: 1240, ledgerId: null, byName: "Noha" }),
       ];
     })(),
     // The second clinic: a short price list, so a dentist who may not see money can still write a note there.

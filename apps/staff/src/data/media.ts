@@ -5,7 +5,7 @@
  *  - an x-ray, or a picture taken from the Photos tab, is filed in the patient's gallery
  *    (`patient_media`), exactly as the website's own gallery files it.
  */
-import { clinicalNotePhotoPath, expenseReceiptPath, insuranceDocPath, labShadePhotoPath, patientMediaPath } from "@/lib/storagePaths";
+import { clinicalNotePhotoPath, expenseReceiptPath, insuranceDocPath, labShadePhotoPath, patientMediaPath, stockPhotoPath } from "@/lib/storagePaths";
 import * as ImagePicker from "expo-image-picker";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
@@ -88,4 +88,9 @@ export async function uploadApprovalPaper(clinicId: string, shot: Shot): Promise
   const docPath = insuranceDocPath(clinicId, docId, `approval.${extOf(shot.mime)}`);
   await upload(docPath, shot);
   return { docId, docPath };
+}
+
+/** A stock photo (a drawer as it looks open, an item, a brand's box, a delivery's invoice): uploaded to the clinic's stock folder, as the website's stock page does. */
+export async function uploadStockPhoto(clinicId: string, kind: "drawer" | "item" | "variant" | "invoice", id: string, shot: Shot): Promise<string> {
+  return upload(stockPhotoPath(clinicId, kind, id, extOf(shot.mime)), shot);
 }
