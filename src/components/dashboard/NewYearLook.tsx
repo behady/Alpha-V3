@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Snowflake, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { isNewYearSeason, NEW_YEAR } from "@/lib/season";
@@ -15,13 +15,11 @@ import { isNewYearSeason, NEW_YEAR } from "@/lib/season";
  * the pointer), and nothing touches receipts, prints or messages to patients.
  */
 
+const never = () => () => {};
+
 /** True only in the browser and only inside the season, so the server's HTML never disagrees. */
 function useNewYearSeason(): boolean {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    setOn(isNewYearSeason());
-  }, []);
-  return on;
+  return useSyncExternalStore(never, () => isNewYearSeason(), () => false);
 }
 
 /* Where each flake sits in the band: distance from the start edge (%), from the top (px), its
@@ -69,31 +67,42 @@ export function BandSnow() {
 
 const HIDDEN_KEY = `alpha-new-year-${NEW_YEAR}-hidden`;
 
+/* The X is remembered on this device only. A tiny store rather than state set from an effect:
+   the page reads the saved answer as it draws, and the button tells it when that changed. */
+const watchers = new Set<() => void>();
+const watchHidden = (onChange: () => void) => {
+  watchers.add(onChange);
+  return () => {
+    watchers.delete(onChange);
+  };
+};
+let putAwayNow = false;
+const readHidden = () => {
+  if (putAwayNow) return true;
+  try {
+    return window.localStorage.getItem(HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const putAway = () => {
+  putAwayNow = true;
+  try {
+    window.localStorage.setItem(HIDDEN_KEY, "1");
+  } catch {
+    /* Private browsing: it comes back on the next visit, which is harmless. */
+  }
+  watchers.forEach((tell) => tell());
+};
+
 export function NewYearGreeting() {
   const on = useNewYearSeason();
   const { language } = useLanguage();
-  const [hidden, setHidden] = useState(true);
-
-  useEffect(() => {
-    try {
-      setHidden(window.localStorage.getItem(HIDDEN_KEY) === "1");
-    } catch {
-      setHidden(false);
-    }
-  }, []);
+  const hidden = useSyncExternalStore(watchHidden, readHidden, () => true);
 
   if (!on || hidden) return null;
 
   const ar = language === "ar";
-  const hide = () => {
-    setHidden(true);
-    try {
-      window.localStorage.setItem(HIDDEN_KEY, "1");
-    } catch {
-      /* Private browsing: it comes back on the next visit, which is harmless. */
-    }
-  };
-
   return (
     <div className="flex shrink-0 items-center gap-3 border-b border-accent-soft bg-accent-tint px-4 py-2 lg:px-7">
       <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent text-ink">
@@ -114,7 +123,7 @@ export function NewYearGreeting() {
       </p>
       <button
         type="button"
-        onClick={hide}
+        onClick={putAway}
         aria-label={ar ? "إخفاء" : "Hide"}
         title={ar ? "إخفاء" : "Hide"}
         className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted transition-colors hover:bg-accent-soft hover:text-ink"
