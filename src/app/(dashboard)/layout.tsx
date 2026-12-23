@@ -27,6 +27,7 @@ import { ALL_BRANCHES } from "@/lib/branchAccess";
 import { currentBranchLabel } from "@/lib/branchScope";
 import ClinicSwitcher from "@/components/dashboard/ClinicSwitcher";
 import TopNav from "@/components/dashboard/TopNav";
+import { BandSnow, NewYearGreeting } from "@/components/dashboard/NewYearLook";
 import { DIRECT_KEYS, SECTION_GROUPS } from "@/components/dashboard/navGroups";
 import UsageTracker from "@/components/usage/UsageTracker";
 import { PageHeaderProvider, usePageHeaderSlot } from "@/context/PageHeaderContext";
@@ -141,8 +142,12 @@ function BandShell({ nav, strip }: { nav: React.ReactNode; strip: React.ReactNod
          inside <main>, which begins below it. */
       className="relative shrink-0 bg-ink-slab text-white"
     >
-      {nav}
-      {strip}
+      {/* New Year look: faint snow behind the menus. Draws nothing outside its dates. */}
+      <BandSnow />
+      {/* `relative` with no z-index: later in the page than the snow, so the menus and the
+          title paint over it — and still no stacking context, see above. */}
+      <div className="relative">{nav}</div>
+      <div className="relative">{strip}</div>
     </header>
   );
 }
@@ -630,6 +635,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </p>
            </div>
          )}
+
+         {/* New Year look: one greeting line, on the home screen only, gone after its dates. */}
+         {pathname === "/" && <NewYearGreeting />}
 
          {/* --- MAIN PAGE CONTENT --- */}
          <main
