@@ -1,18 +1,19 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { onSnapshot } from "firebase/firestore";
+import { limit, onSnapshot, orderBy, query } from "firebase/firestore";
 import { usePathname, useRouter } from "next/navigation";
 import { getClinicCollection } from "@/lib/db-utils";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
+import { createChatAlertTracker } from "@/lib/chatAlertTracker";
 
 /**
  * A chime and a desktop notification when a patient writes on WhatsApp.
  *
  * The rail badge changes silently, which means someone has to be looking at it. This is the
  * part that taps the receptionist on the shoulder: mounted once in the dashboard layout, it
- * watches the conversation list and reacts to a patient message that arrives AFTER the page
+ * watches the newest conversations and reacts to a patient message that arrives AFTER the page
  * loaded — never to the backlog it finds on first paint.
  *
  * Sound is synthesised, not a file: two short tones from the Web Audio API, so there is nothing
@@ -21,6 +22,9 @@ import { useClinic } from "@/context/ClinicContext";
  */
 
 const SOUND_KEY = "alphaChatSound";
+
+/** A new message moves its chat to the top, so the newest few chats are all the chime has to watch. */
+const WATCHED_CHATS = 20;
 
 export function chatSoundEnabled(): boolean {
   try {
@@ -107,44 +111,29 @@ export function useChatAlerts(): void {
     };
     window.addEventListener("pointerdown", warm, { passive: true });
 
-    let ref;
+    let newest;
     try {
-      ref = getClinicCollection("whatsapp_conversations");
+      newest = query(getClinicCollection("whatsapp_conversations"), orderBy("lastAt", "desc"), limit(WATCHED_CHATS));
     } catch {
       window.removeEventListener("pointerdown", warm);
       return;
     }
 
-    // What each conversation last showed us. Seeded from the first snapshot so the backlog is
-    // silent; only a later, newer inbound message rings.
-    const seen = new Map<string, number>();
-    let primed = false;
+    const tracker = createChatAlertTracker();
 
     const unsub = onSnapshot(
-      ref,
+      newest,
+      // Asked for so the server's confirmation arrives even when it changes no row.
+      { includeMetadataChanges: true },
       (snap) => {
-        let ring = false;
-        const fresh: Array<{ id: string; name: string; text: string }> = [];
-        for (const d of snap.docs) {
-          // A staff member rehearsing the bot must not ring the desk.
-          if (d.id.startsWith("play_")) continue;
-          const x = d.data() as Record<string, unknown>;
-          const lastAt = Number(x.lastAt) || 0;
-          const prev = seen.get(d.id) ?? 0;
-          seen.set(d.id, Math.max(prev, lastAt));
-          if (!primed) continue;
-          // A muted chat still lands in the list and counts as unread; it just does not ring.
-          if (lastAt > prev && x.lastDirection === "in" && x.muted !== true) {
-            ring = true;
-            fresh.push({
-              id: d.id,
-              name: String(x.patientName || x.phone || d.id),
-              text: String(x.lastText || ""),
-            });
-          }
-        }
-        primed = true;
-        if (!ring) return;
+        const fresh = tracker
+          .next(snap.docs.map((d) => ({ id: d.id, data: d.data() })), snap.metadata.fromCache)
+          .map(({ id, data }) => ({
+            id,
+            name: String(data.patientName || data.phone || id),
+            text: String(data.lastText || ""),
+          }));
+        if (!fresh.length) return;
 
         if (chatSoundEnabled()) playChatChime();
 

@@ -17,3 +17,17 @@ export function chatWaitsForReading(c: { unreadCount?: unknown; needsHuman?: unk
 export function waitingUnreadCount(c: { unreadCount?: unknown; needsHuman?: unknown; lastDirection?: unknown }): number {
   return chatWaitsForReading(c) ? Number(c.unreadCount) || 0 : 0;
 }
+
+/**
+ * The waiting messages across several overlapping reads, each chat counted once.
+ *
+ * A waiting chat is either handed to a person or has the patient's words last, so those two small
+ * reads find every one of them without downloading the clinic's whole chat history.
+ */
+export function waitingUnreadTotal(...reads: { id: string; data: Record<string, unknown> }[][]): number {
+  const byId = new Map(reads.flat().map((r) => [r.id, r.data]));
+  let total = 0;
+  // play_<uid> rows are staff rehearsing the bot, not patients; they never count.
+  for (const [id, data] of byId) if (!id.startsWith("play_")) total += waitingUnreadCount(data);
+  return total;
+}

@@ -359,7 +359,7 @@ export default function ChatsPanel({
   const [recentEnd, setRecentEnd] = useState(false);
   const [moreLoading, setMoreLoading] = useState(false);
   const [needsRows, setNeedsRows] = useState<ChatRow[]>([]);
-  const [unreadRows, setUnreadRows] = useState<ChatRow[]>([]);
+  const [patientLastRows, setPatientLastRows] = useState<ChatRow[]>([]);
   const [mineRows, setMineRows] = useState<ChatRow[]>([]);
   const [pinnedRows, setPinnedRows] = useState<ChatRow[]>([]);
   const [everything, setEverything] = useState<ChatRow[] | null>(null);
@@ -423,7 +423,9 @@ export default function ChatsPanel({
       );
     const unsubs = [
       watch(query(col, where("needsHuman", "==", true)), setNeedsRows),
-      watch(query(col, where("unreadCount", ">", 0)), setUnreadRows),
+      // With the handed-over chats above, this holds every chat that waits (lib/chatUnread). Asking
+      // for unreadCount > 0 instead also downloaded every chat the bot had already answered.
+      watch(query(col, where("lastDirection", "==", "in")), setPatientLastRows),
       watch(query(col, where("assignedTo", "==", user.uid)), setMineRows),
     ];
     return () => unsubs.forEach((u) => u());
@@ -472,11 +474,11 @@ export default function ChatsPanel({
   // One row per chat; the live sets win over the search read, which is listed first.
   const chats = useMemo(() => {
     const byId = new Map<string, ChatRow>();
-    for (const list of [allRows || [], recent, needsRows, unreadRows, mineRows, pinnedRows]) {
+    for (const list of [allRows || [], recent, needsRows, patientLastRows, mineRows, pinnedRows]) {
       for (const c of list) byId.set(c.id, c);
     }
     return [...byId.values()];
-  }, [allRows, recent, needsRows, unreadRows, mineRows, pinnedRows]);
+  }, [allRows, recent, needsRows, patientLastRows, mineRows, pinnedRows]);
 
   const canLoadMore = filter === "all" && !search.trim() && !recentEnd && !loading && !moreLoading;
   const loadMore = () => {
