@@ -1,0 +1,27 @@
+# What `gcloud run deploy --source` uploads to be built. Weights, films and caches stay on the laptop.
+.gcloudignore
+.git
+.gitignore
+*.onnx
+*.onnx.data
+*.data
+*.pt
+*.pth
+models/
+weights/
+films/
+samples/
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.tif
+*.tiff
+*.dcm
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env*
+README.md
+test_inference.py

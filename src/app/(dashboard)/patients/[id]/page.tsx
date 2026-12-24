@@ -43,6 +43,7 @@ import PatientInsuranceTab from "@/components/insurance/PatientInsuranceTab";
 import PatientLabTab from "@/components/lab/PatientLabTab";
 import PatientReceiptsTab from "@/components/finance/PatientReceiptsTab";
 import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
+import OrthoClinicalCard from "@/components/orthoClinical/OrthoClinicalCard";
 import { hasFeature } from "@/lib/subscriptions";
 import { isAnyUnlocked } from "@/lib/featureCatalog";
 import PermissionGuard from "@/components/PermissionGuard";
@@ -255,7 +256,8 @@ export default function PatientProfile() {
   // A hidden tab stays hidden: the overview's "full ledger" button and a ?tab=finance link used
   // to land on it anyway. Adjusted during render, not in an effect.
   if ((!moneyOk && activeTab === "finance") || (chair && activeTab === "insurance")) setActiveTab(canViewClinical ? "clinical" : "overview");
-  if (!moneyOk && activeTab === "ortho") setActiveTab(canViewClinical ? "clinical" : "overview");
+  // The Ortho tab holds the clinical case too, so it only closes for someone who sees neither side.
+  if (!moneyOk && !canViewClinical && activeTab === "ortho") setActiveTab("overview");
   // The Receipts tab is money too: it shows wherever the Finance tab does.
   if (!moneyOk && activeTab === "receipts") setActiveTab(canViewClinical ? "clinical" : "overview");
   /**
@@ -265,9 +267,15 @@ export default function PatientProfile() {
    * checks, so a dentist without finance.add / ortho.manage sees the case and no money buttons.
    */
   const canViewOrthoMoney = hasFeature(clinic, "orthoPlans") && moneyOk;
+  /**
+   * The Ortho tab itself: the same switch, for anyone who sees either half of it. The clinical case
+   * (ceph, photos, diagnosis, plan) follows canViewClinical, so a dentist in chair mode with no
+   * money view still gets the tab, with the clinical card alone.
+   */
+  const canViewOrthoTab = hasFeature(clinic, "orthoPlans") && (moneyOk || !!canViewClinical);
   // ?tab=ortho on a clinic without the switch lands on the default tab, not an empty page. Waits
   // for the clinic, so a deep link is not thrown away before the switch is known.
-  if (activeTab === "ortho" && clinic && !canViewOrthoMoney) setActiveTab(canViewClinical ? "clinical" : "overview");
+  if (activeTab === "ortho" && clinic && !canViewOrthoTab) setActiveTab(canViewClinical ? "clinical" : "overview");
   const [hasSetInitialTab, setHasSetInitialTab] = useState(false);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -328,7 +336,7 @@ export default function PatientProfile() {
     canViewClinical ? "clinical,plan" : "",
     moneyOk ? "finance" : "",
     moneyOk ? "receipts" : "",
-    canViewOrthoMoney ? "ortho" : "",
+    canViewOrthoTab ? "ortho" : "",
     clinic && isAnyUnlocked(clinic, "insurance") && !chair ? "insurance" : "",
     canViewLab ? "lab" : "",
   ].join("|");
@@ -1086,7 +1094,7 @@ export default function PatientProfile() {
     { id: "plan", label: language === "ar" ? "خطة العلاج" : "Treatment Plan", icon: ClipboardList, show: !!canViewClinical },
     { id: "finance", label: language === "ar" ? "المالية" : "Finance", icon: Wallet, show: moneyOk },
     { id: "receipts", label: language === "ar" ? "الإيصالات" : "Receipts", icon: Receipt, show: moneyOk },
-    { id: "ortho", label: language === "ar" ? "تقويم" : "Ortho", icon: CalendarClock, show: canViewOrthoMoney },
+    { id: "ortho", label: language === "ar" ? "تقويم" : "Ortho", icon: CalendarClock, show: canViewOrthoTab },
     // Only a clinic with the insurance add-on has approvals to show; others never see the tab.
     { id: "insurance", label: language === "ar" ? "التأمين" : "Insurance", icon: ShieldCheck, show: !!clinic && isAnyUnlocked(clinic, "insurance") && !chair },
     // Lab work follows the Lab page: the add-on must be on and the person must be allowed in there.
@@ -1996,9 +2004,11 @@ export default function PatientProfile() {
             </div>
           )}
 
-          {activeTab === "ortho" && canViewOrthoMoney && (
-            <div className="animate-in fade-in duration-300 mt-6">
-                <OrthoCaseCard patientId={id} />
+          {activeTab === "ortho" && canViewOrthoTab && (
+            <div className="animate-in fade-in duration-300 mt-6 space-y-6">
+                {/* The clinical case first, the instalments under it; each shows by its own rule. */}
+                {canViewClinical && <OrthoClinicalCard patientId={id} patientName={patient.name || ""} />}
+                {canViewOrthoMoney && <OrthoCaseCard patientId={id} />}
             </div>
           )}
 

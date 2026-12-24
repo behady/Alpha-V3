@@ -1,0 +1,9 @@
+# numpy, onnxruntime and OpenCV are pinned to the versions test_inference.py was run against.
+# OpenCV's version matters most: the film is read and shrunk by it, and the model only finds the
+# points on a picture prepared the way its training pictures were.
+fastapi==0.141.1
+uvicorn==0.52.1
+numpy==2.4.6
+onnxruntime==1.28.0
+opencv-python-headless==5.0.0.93
+google-cloud-storage>=2.18,<4

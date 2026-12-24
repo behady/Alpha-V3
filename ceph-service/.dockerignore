@@ -1,0 +1,27 @@
+# Only app.py, inference.py and requirements.txt belong in the image.
+*.onnx
+*.onnx.data
+*.data
+*.pt
+*.pth
+models/
+weights/
+films/
+samples/
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.tif
+*.tiff
+*.dcm
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env*
+.git
+.gitignore
+.gcloudignore
+README.md
+test_inference.py
