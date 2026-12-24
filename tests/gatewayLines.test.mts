@@ -41,7 +41,7 @@ const rows = gatewayRows(
 );
 assert.deepEqual(rows.map((r) => [r.name, r.plan, r.connected, r.since, r.endsAt]), [
   ["Clinic B", "Free", false, NOW - 20 * DAY, NOW + 2 * DAY],
-  ["Clinic A", "Pro", true, NOW - 20 * DAY, NOW + 9 * DAY],
+  ["Clinic A", "Pro (old)", true, NOW - 20 * DAY, NOW + 9 * DAY],
   ["Alpha alerts line", "", true, NOW - 20 * DAY, null],
 ]);
 

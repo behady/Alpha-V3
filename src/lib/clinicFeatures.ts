@@ -1,6 +1,7 @@
 import { adminDb } from "@/lib/firebaseAdmin";
 import { isUnlocked, type FeatureKey } from "@/lib/featureCatalog";
 import { isFreePlan } from "@/lib/freePlan";
+import { whatsappAddon } from "@/lib/plans";
 import type { Clinic } from "@/types/saas";
 
 /**
@@ -51,4 +52,9 @@ export async function clinicHasFeature(clinicId: string, featureKey: FeatureKey)
 /** Whether this clinic is on the Free plan (lib/freePlan.ts). Same one-minute cache as the add-on check. */
 export async function clinicOnFreePlan(clinicId: string): Promise<boolean> {
   return isFreePlan(await loadClinic(clinicId));
+}
+
+/** Whether its bot runs on the WhatsApp add-on's monthly replies (lib/plans.ts). Same cache. */
+export async function clinicOnWhatsappAddon(clinicId: string): Promise<boolean> {
+  return !!whatsappAddon(await loadClinic(clinicId));
 }

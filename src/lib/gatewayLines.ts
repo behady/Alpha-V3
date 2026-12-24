@@ -1,5 +1,6 @@
 import { expiryDate } from "@/lib/clinicStatus";
 import { FREE_WHATSAPP_DAYS, isFreePlan, whatsappSample, type FreeUsage } from "@/lib/freePlan";
+import { planName, whatsappEnd, type PlanOf } from "@/lib/plans";
 import type { GatewayInstanceStatus } from "@/lib/waGateway";
 
 /**
@@ -11,7 +12,7 @@ import type { GatewayInstanceStatus } from "@/lib/waGateway";
 /** The owner is told when this many numbers are linked: the server is small and about full there. */
 export const ROOM_ALERT_AT = 10;
 
-type ClinicPlan = { name?: string; subscriptionTier?: string; status?: string; expiresAt?: unknown };
+type ClinicPlan = { name?: string; subscriptionTier?: string; status?: string; expiresAt?: unknown; whatsappEndsAt?: unknown };
 
 /**
  * Does this line take room on the server? A linked phone does, also while it reconnects, so a
@@ -22,9 +23,12 @@ export function takesRoom(line: GatewayInstanceStatus): boolean {
   return Boolean(line.firstConnectedAt || line.phone);
 }
 
-export type LineEnd = { at: number | null; why: "free" | "plan" | "none" };
+export type LineEnd = { at: number | null; why: "free" | "plan" | "addon" | "none" };
 
-/** When the number is unlinked: the plan's end date, or on Free the end of the WhatsApp gift. A suspended clinic keeps its line. */
+/**
+ * When the number is unlinked: the plan's end date, the add-on's when that is sooner, or on Free the
+ * end of the WhatsApp gift. A suspended clinic keeps its line.
+ */
 export function lineEnd(clinic: ClinicPlan, usage: FreeUsage | null | undefined, now: number): LineEnd {
   if (isFreePlan(clinic as Parameters<typeof isFreePlan>[0])) {
     if (whatsappSample(usage, now).state === "ended") return { at: now, why: "free" };
@@ -33,6 +37,8 @@ export function lineEnd(clinic: ClinicPlan, usage: FreeUsage | null | undefined,
   }
   if (clinic.status === "Expired") return { at: now, why: "plan" };
   const end = expiryDate(clinic.expiresAt);
+  const addonEnd = whatsappEnd(clinic as PlanOf);
+  if (addonEnd && (!end || addonEnd < end)) return { at: addonEnd.getTime(), why: "addon" };
   return end ? { at: end.getTime(), why: "plan" } : { at: null, why: "none" };
 }
 
@@ -71,7 +77,7 @@ export function gatewayRows(
         id: line.instanceId,
         name: clinicId ? found?.clinic.name || line.label || clinicId : "Alpha alerts line",
         phone: line.phone,
-        plan: found?.clinic.subscriptionTier || "",
+        plan: planName(found?.clinic.subscriptionTier),
         connected: line.state === "open",
         since: line.firstConnectedAt ?? line.connectedAt,
         endsAt: end.at,

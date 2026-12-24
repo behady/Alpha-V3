@@ -89,7 +89,8 @@ export default function JoinRequests() {
     const fetchStaffCount = async () => {
       try {
         const snap = await getDocs(getClinicCollection("staff"));
-        setStaffCount(snap.size);
+        // A team card with no login is not an account, and the plan counts accounts.
+        setStaffCount(snap.docs.filter((d) => d.data().uid).length);
       } catch (err) {
         console.error("Error fetching staff count", err);
       }

@@ -119,7 +119,7 @@ export async function POST(req: Request) {
       const clinicData = { id: clinicSnap.id, ...clinicSnap.data() } as any;
       if (!hasFeature(clinicData, "aiChat")) {
         return NextResponse.json(
-          { ok: false, error: "The AI assistant is available exclusively on Pro & Premium plans." },
+          { ok: false, error: "The AI assistant is not in your plan. Contact us to add it." },
           { status: 403 }
         );
       }

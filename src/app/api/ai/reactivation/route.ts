@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     const clinic = { id: clinicSnap.id, ...clinicSnap.data() } as Clinic;
     if (!hasFeature(clinic, "aiProactive")) {
       return NextResponse.json(
-        { ok: false, error: "Patient reactivation is available on the Premium plan.", upgradeRequired: true },
+        { ok: false, error: "Patient reactivation is not in your plan. Contact us to add it.", upgradeRequired: true },
         { status: 403 }
       );
     }

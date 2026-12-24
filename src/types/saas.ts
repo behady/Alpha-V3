@@ -1,4 +1,5 @@
-export type SubscriptionTier = 'Free' | 'Free Trial' | 'Basic' | 'Pro' | 'Premium';
+/** What is stored. People read the names in lib/plans.ts: 'Premium' is VIP. */
+export type SubscriptionTier = 'Free' | 'Free Trial' | 'Starter' | 'Growth' | 'Center' | 'Basic' | 'Pro' | 'Premium';
 
 export interface Clinic {
   id: string;
@@ -44,7 +45,12 @@ export interface Clinic {
     whatsappPro?: boolean;
     aiMonthlyCredits?: number;
     extraAiCredits?: number;
+    /** Agreed for this clinic alone, in place of its plan's own size (lib/plans.ts). 0 = no limit. */
     maxStaff?: number;
+    maxRooms?: number;
+    maxBranches?: number;
+    /** Bot replies a month on top of the WhatsApp add-on's own. */
+    extraBotReplies?: number;
     /** Marketing add-on, level 1: AI content studio, calendar, playbooks. Sold separately from tiers. */
     marketingText?: boolean;
     /** Marketing add-on, level 2: branded designs (Brand Kit, templates, before/after studio). */
@@ -64,6 +70,9 @@ export interface Clinic {
     clinicalPdfs?: boolean;
     ownerAlertsLine?: boolean;
   };
+  /** The WhatsApp add-on on a paid plan, and the day it ends when it has one (lib/plans.ts). */
+  whatsappAddon?: 'small' | 'medium' | 'large' | null;
+  whatsappEndsAt?: Date | any; // Firestore Timestamp
   billingCycle?: 'Monthly' | 'Yearly' | '2-Yearly';
   customPrice?: number;
   amountPaid?: number;

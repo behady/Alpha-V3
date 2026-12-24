@@ -6,6 +6,7 @@ import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { featureInfo, isAnyUnlocked, SUPPORT_WHATSAPP, type FeatureKey } from "@/lib/featureCatalog";
 import { FREE_FILMS, isFreePlan } from "@/lib/freePlan";
+import { paidPlan } from "@/lib/plans";
 
 /** The website's lesson film, in the reader's screen size. Loaded only when they press play. */
 function LockedFilm({ film, isAr }: { film: string; isAr: boolean }) {
@@ -67,6 +68,8 @@ export function LockedScreen({ name, desc, film }: { name: Words; desc?: Words; 
               ? film
                 ? isAr ? "اتفرّج على الفيديو وشوف بتشتغل إزاي. لو عجبتك، كلّمنا ونفتحها لعيادتك." : "Watch the film to see how it works. If you like it, contact us and we open it for your clinic."
                 : isAr ? "دي موجودة في الباقات المدفوعة. كلّمنا ونفتحها لعيادتك." : "This comes with the paid plans. Contact us and we open it for your clinic."
+              : paidPlan(clinic)
+                ? isAr ? "دي مش في باقتك لسه. كلّمنا ونفتحها لعيادتك." : "This is not in your plan yet. Contact us and we open it for your clinic."
               : isAr
                 ? "الخاصية دي إضافة بتتفعّل لكل عيادة على حدة. كلّم فريق ألفا وهنفعّلها لك في نفس اليوم."
                 : "This is an add-on switched on per clinic. Write to the Alpha team and it is activated the same day."}

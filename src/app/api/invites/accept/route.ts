@@ -1,6 +1,6 @@
 import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
-import { FREE_LIMITS, isFreePlan } from "@/lib/freePlan";
+import { accountLimit } from "@/lib/subscriptions";
 import { ACCOUNTS_FULL, clinicAccountsQuery } from "@/lib/server/freePlanUsage";
 import type { Clinic } from "@/types/saas";
 import { FieldValue } from "firebase-admin/firestore";
@@ -105,9 +105,10 @@ export async function POST(request: Request) {
       }
 
       const clinicSnap = await tx.get(db.collection("clinics").doc(clinicId));
-      if (isFreePlan(clinicSnap.data() as Clinic | undefined)) {
+      const limit = accountLimit(clinicSnap.data() as Clinic | undefined);
+      if (limit) {
         const accounts = await tx.get(clinicAccountsQuery(clinicId));
-        if (accounts.size >= FREE_LIMITS.accounts) return { ...ACCOUNTS_FULL, status: 403 as const };
+        if (accounts.size >= limit) return { ...ACCOUNTS_FULL, status: 403 as const };
       }
 
       const email = String(authUser.email || userData.email || "").toLowerCase();

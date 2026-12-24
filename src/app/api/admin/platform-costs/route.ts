@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { getAiCreditLimit } from "@/lib/subscriptions";
+import { monthlyValue } from "@/components/superadmin/clinicMath";
+import { planName } from "@/lib/plans";
 import type { Clinic } from "@/types/saas";
 import { costOfTokens, marginFor, platformTotals, rankByCost, type ClinicCostRow } from "@/lib/platformCost";
 import { EMPTY_CATEGORY_COUNTS, estimateMonthUsd, type MessageCategory } from "@/lib/whatsappCost";
@@ -23,17 +25,8 @@ import { DEFAULT_USD_TO_EGP } from "@/lib/whatsappCost";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** What a clinic pays us per month, in EGP, normalised across billing cycles. */
-function monthlyRevenueEgp(clinic: Clinic): number {
-  if (clinic.status !== "Active") return 0;
-  const cycle = clinic.billingCycle || "Monthly";
-  if (clinic.customPrice !== undefined && clinic.customPrice !== null) {
-    const price = Number(clinic.customPrice) || 0;
-    return cycle === "2-Yearly" ? price / 24 : cycle === "Yearly" ? price / 12 : price;
-  }
-  const listed: Record<string, number> = { Basic: 50, Pro: 150, Premium: 300 };
-  return listed[String(clinic.subscriptionTier || "")] ?? 0;
-}
+/** What a clinic pays us per month, in EGP. The owner panel counts it the same way. */
+const monthlyRevenueEgp = (clinic: Clinic): number => (clinic.status === "Active" ? monthlyValue(clinic) : 0);
 
 export async function GET(request: Request) {
   const authz = await requireSuperAdmin(request);
@@ -88,7 +81,7 @@ export async function GET(request: Request) {
         return {
           clinicId: doc.id,
           clinicName: String(clinic.name || doc.id),
-          tier: String(clinic.subscriptionTier || "—"),
+          tier: planName(clinic.subscriptionTier) || "—",
           status: String(clinic.status || "—"),
           monthlyRevenueEgp: Math.round(monthlyRevenueEgp(clinic) * 100) / 100,
           creditsUsed: Number(usage.creditsUsed) || 0,

@@ -1,5 +1,8 @@
 import { SubscriptionTier, Clinic } from "@/types/saas";
-import { FREE_LIMITS, FREE_SAMPLES } from "@/lib/freePlan";
+import { FREE_LIMITS, FREE_SAMPLES, isFreePlan } from "@/lib/freePlan";
+import { PAID_PLANS, planSize, whatsappOver, type PaidPlan, type PaidTier } from "@/lib/plans";
+
+const PAID = Object.fromEntries(PAID_PLANS.map((p) => [p.id, p])) as Record<PaidTier, PaidPlan>;
 
 /**
  * Monthly AI allowances are sized against what a credit actually COSTS us, measured 2026-08-26:
@@ -165,6 +168,101 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
       ownerAlertsLine: false,
     }
   },
+  /**
+   * The three plans we sell (sizes and prices: lib/plans.ts). WhatsApp is in none of them: the
+   * owner panel switches it on with the add-on. The credits hold to the cost note above.
+   */
+  'Starter': {
+    maxStaff: PAID.Starter.accounts,
+    aiMonthlyCredits: PAID.Starter.credits,
+    features: {
+      whatsappIntegration: false,
+      inventory: false,
+      attendance: false,
+      aiChat: true,
+      aiProactive: false,
+      aiEmbedded: false,
+      aiVoice: false,
+      aiXray: false,
+      aiOrtho: false,
+      aiReceipts: false,
+      whatsappPro: false,
+      marketingText: false,
+      marketingDesign: false,
+      whatsappBot: false,
+      onlineBooking: true,
+      leads: false,
+      lab: false,
+      insurance: false,
+      ortho: false,
+      orthoPlans: false,
+      reports: true,
+      multiBranch: false,
+      clinicalPdfs: false,
+      ownerAlertsLine: false,
+    }
+  },
+  'Growth': {
+    maxStaff: PAID.Growth.accounts,
+    aiMonthlyCredits: PAID.Growth.credits,
+    features: {
+      whatsappIntegration: false,
+      inventory: true,
+      attendance: true,
+      aiChat: true,
+      aiProactive: false,
+      aiEmbedded: false,
+      aiVoice: true,
+      aiXray: true,
+      aiOrtho: true,
+      aiReceipts: true,
+      whatsappPro: false,
+      marketingText: false,
+      marketingDesign: false,
+      whatsappBot: false,
+      onlineBooking: true,
+      leads: false,
+      lab: true,
+      insurance: true,
+      ortho: true,
+      orthoPlans: true,
+      reports: true,
+      multiBranch: false,
+      clinicalPdfs: false,
+      ownerAlertsLine: false,
+    }
+  },
+  'Center': {
+    maxStaff: PAID.Center.accounts,
+    aiMonthlyCredits: PAID.Center.credits,
+    features: {
+      whatsappIntegration: false,
+      inventory: true,
+      attendance: true,
+      aiChat: true,
+      aiProactive: false,
+      aiEmbedded: false,
+      aiVoice: true,
+      aiXray: true,
+      aiOrtho: true,
+      aiReceipts: true,
+      whatsappPro: false,
+      marketingText: false,
+      marketingDesign: false,
+      whatsappBot: false,
+      onlineBooking: true,
+      leads: false,
+      lab: true,
+      insurance: true,
+      ortho: true,
+      orthoPlans: true,
+      reports: true,
+      multiBranch: true,
+      clinicalPdfs: false,
+      ownerAlertsLine: false,
+    }
+  },
+  // Basic and Pro were sold before 2026-12-24 and are offered nowhere now.
   'Basic': {
     maxStaff: 3,
     aiMonthlyCredits: 0,
@@ -226,6 +324,7 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
       ownerAlertsLine: false,
     }
   },
+  // Shown as VIP: every clinic from before the plans above. Nothing here may change under them.
   'Premium': {
     maxStaff: 0, // unlimited
     /** ~14 assistant actions on every working day. The scans and briefings cost no credits. */
@@ -259,11 +358,16 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
   }
 };
 
+/** What the WhatsApp add-on opens. */
+export const WHATSAPP_ADDON_FEATURES = ["whatsappIntegration", "whatsappBot", "clinicalPdfs"] as const;
+const WHATSAPP_KEYS: ReadonlySet<string> = new Set(WHATSAPP_ADDON_FEATURES);
+
 /**
  * Check if the clinic has access to a specific feature based on their subscription tier
  */
 export function hasFeature(clinic: Clinic | null, featureKey: keyof typeof TIER_LIMITS['Basic']['features']): boolean {
   if (!clinic) return false;
+  if (WHATSAPP_KEYS.has(featureKey) && whatsappOver(clinic)) return false;
   
   // If features are overridden on the clinic doc directly, respect those first
   if (clinic.features && typeof clinic.features[featureKey] === 'boolean') {
@@ -313,4 +417,20 @@ export function canAddStaff(clinic: Clinic | null, currentStaffCount: number): b
   const limit = clinic.features?.maxStaff ?? TIER_LIMITS[clinic.subscriptionTier || 'Free Trial'].maxStaff;
   if (limit === 0) return true; // unlimited
   return currentStaffCount < limit;
+}
+
+/**
+ * How many sign-in accounts the plan holds, 0 for no limit. The server refuses past it on Free and on
+ * the paid plans only: no other plan's clinics were ever refused, and VIP must stay that way.
+ */
+export function accountLimit(clinic: Pick<Clinic, "subscriptionTier" | "features"> | null | undefined): number {
+  return isFreePlan(clinic) ? clinic?.features?.maxStaff ?? FREE_LIMITS.accounts : planSize(clinic)?.accounts ?? 0;
+}
+
+/** One branch is in every plan. More: up to the plan's size, or as many as they like where it has none. */
+export function canAddBranch(clinic: Clinic | null, currentBranches: number): boolean {
+  if (currentBranches < 1) return true;
+  const size = planSize(clinic);
+  if (!size) return hasFeature(clinic, "multiBranch");
+  return size.branches === 0 || currentBranches < size.branches;
 }

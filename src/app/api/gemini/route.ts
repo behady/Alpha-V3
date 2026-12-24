@@ -510,7 +510,7 @@ export async function POST(req: Request) {
 
           if (!hasFeature(clinicData, "aiChat")) {
             return NextResponse.json(
-              { error: "AI Assistant is available exclusively on Pro & Premium plans. Please upgrade your subscription tier." },
+              { error: "The AI assistant is not in your plan. Contact us to add it." },
               { status: 403 }
             );
           }

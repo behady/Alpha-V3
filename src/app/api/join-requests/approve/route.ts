@@ -2,7 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
-import { ACCOUNTS_FULL, freeAccountsFull } from "@/lib/server/freePlanUsage";
+import { ACCOUNTS_FULL, accountsFull } from "@/lib/server/freePlanUsage";
 import { actorOf, writeHistory } from "@/lib/server/history";
 import { FieldValue } from "firebase-admin/firestore";
 import { clinicPermissionsPatch, clinicPermissionsSeed, staffIdentityPatch } from "@/lib/server/clinicPermissions";
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     if (!targetUid) {
       return NextResponse.json({ ok: false, error: "Request has no user attached" }, { status: 400 });
     }
-    if (await freeAccountsFull(clinicId, targetUid)) {
+    if (await accountsFull(clinicId, targetUid)) {
       return NextResponse.json({ ok: false, ...ACCOUNTS_FULL }, { status: 403 });
     }
 

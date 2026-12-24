@@ -4,12 +4,16 @@ import React, { useMemo } from "react";
 import { Clinic } from "@/types/saas";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
 import { TrendingUp, Users } from "lucide-react";
+import { planName } from "@/lib/plans";
+import { TIERS, monthlyValue } from "./clinicMath";
 
 interface AnalyticsTabProps {
   clinics: Clinic[];
 }
 
 const COLORS = ['#10b981', '#3b82f6', '#8b5cf6', '#f43f5e'];
+
+const activeValue = (c: Clinic) => (c.status === 'Active' ? monthlyValue(c) : 0);
 
 export function AnalyticsTab({ clinics }: AnalyticsTabProps) {
   const { signupsData, revenueData, topClinics } = useMemo(() => {
@@ -34,47 +38,14 @@ export function AnalyticsTab({ clinics }: AnalyticsTabProps) {
     const signupsData = months.map(m => ({ name: m, Signups: signupsMap.get(m) }));
 
     // 2. Revenue Breakdown
-    let basicRev = 0, proRev = 0, premiumRev = 0;
-    clinics.forEach(c => {
-      if (c.status === 'Active') {
-        let rev = 0;
-        if (c.customPrice !== undefined && c.customPrice !== null) {
-          const cycle = c.billingCycle || 'Monthly';
-          const price = Number(c.customPrice) || 0;
-          rev = cycle === '2-Yearly' ? price / 24 : cycle === 'Yearly' ? price / 12 : price;
-        } else {
-          if (c.subscriptionTier === 'Basic') rev = 50;
-          else if (c.subscriptionTier === 'Pro') rev = 150;
-          else if (c.subscriptionTier === 'Premium') rev = 300;
-        }
-
-        if (c.subscriptionTier === 'Basic') basicRev += rev;
-        else if (c.subscriptionTier === 'Pro') proRev += rev;
-        else if (c.subscriptionTier === 'Premium') premiumRev += rev;
-      }
-    });
-
-    const revenueData = [
-      { name: 'Basic', value: Math.round(basicRev) },
-      { name: 'Pro', value: Math.round(proRev) },
-      { name: 'Premium', value: Math.round(premiumRev) },
-    ].filter(d => d.value > 0);
+    const revenueData = TIERS
+      .map((tier) => ({ name: planName(tier), value: Math.round(clinics.filter((c) => c.subscriptionTier === tier).reduce((sum, c) => sum + activeValue(c), 0)) }))
+      .filter((d) => d.value > 0);
 
     // 3. Top Clinics (Ranking by MRR contribution & total paid)
-    const getClinicMonthlyMrr = (c: Clinic) => {
-      if (c.status !== 'Active') return 0;
-      if (c.customPrice !== undefined && c.customPrice !== null) {
-        const cycle = c.billingCycle || 'Monthly';
-        const price = Number(c.customPrice) || 0;
-        return cycle === '2-Yearly' ? price / 24 : cycle === 'Yearly' ? price / 12 : price;
-      }
-      const weight = { 'Premium': 300, 'Pro': 150, 'Basic': 50, 'Free Trial': 0, 'Free': 0 };
-      return weight[c.subscriptionTier] || 0;
-    };
-
     const sorted = [...clinics].sort((a, b) => {
-      const ma = getClinicMonthlyMrr(a);
-      const mb = getClinicMonthlyMrr(b);
+      const ma = activeValue(a);
+      const mb = activeValue(b);
       if (ma !== mb) return mb - ma;
       return (Number(b.amountPaid) || 0) - (Number(a.amountPaid) || 0);
     });
@@ -121,11 +92,11 @@ export function AnalyticsTab({ clinics }: AnalyticsTabProps) {
         <div className="bg-surface p-6 rounded-[2rem] border border-slate-200/60 shadow-sm">
           <div className="flex items-center gap-3 mb-6">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <div className="font-bold">$</div>
+              <div className="text-[11px] font-bold">EGP</div>
             </div>
             <div>
               <h3 className="text-lg font-bold text-ink">MRR Breakdown</h3>
-              <p className="text-sm text-ink-muted font-medium">Revenue distribution by tier</p>
+              <p className="text-sm text-ink-muted font-medium">Monthly revenue by plan, in EGP</p>
             </div>
           </div>
           <div className="h-64 flex justify-center">
@@ -148,7 +119,7 @@ export function AnalyticsTab({ clinics }: AnalyticsTabProps) {
                     ))}
                   </Pie>
                   <Tooltip 
-                    formatter={(value: any) => `$${value}`}
+                    formatter={(value: any) => `${Number(value).toLocaleString("en-US")} EGP`}
                     contentStyle={{borderRadius: '1rem', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)'}}
                   />
                   <Legend />
@@ -190,7 +161,7 @@ export function AnalyticsTab({ clinics }: AnalyticsTabProps) {
                     {clinic.status}
                   </span>
                   <span className="px-3 py-1 text-xs font-bold bg-indigo-50 text-indigo-700 rounded-lg">
-                    {clinic.subscriptionTier}
+                    {planName(clinic.subscriptionTier)}
                   </span>
                 </div>
               </div>

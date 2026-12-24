@@ -565,6 +565,20 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 
   // --- System ---------------------------------------------------------------------------------------
   {
+    id: "plan",
+    route: "/settings/plan",
+    group: "system",
+    labelEn: "Your plan",
+    labelAr: "الباقة",
+    hintEn: "Your plan, until when, and how much of it you have used.",
+    hintAr: "باقتك، ولحد إمتى، واستخدمت منها قد إيه.",
+    keywords: ["plan", "subscription", "price", "upgrade", "billing", "اشتراك", "باقة", "ترقية", "أسعار"],
+    // The plan is on the clinic document, which only Alpha may write (firestore.rules).
+    writes: [{ kind: "readOnly", reads: "ai_usage" }],
+    view: ADMIN,
+    edit: ADMIN,
+  },
+  {
     id: "ai_credits",
     route: "/settings/ai-credits",
     group: "system",

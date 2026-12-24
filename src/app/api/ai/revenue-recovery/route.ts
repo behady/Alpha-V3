@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Revenue Recovery is available on the Premium plan.",
+          error: "Revenue Recovery is not in your plan. Contact us to add it.",
           upgradeRequired: true,
         },
         { status: 403 }

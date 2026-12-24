@@ -49,8 +49,8 @@ export const ERROR_TEXT: Record<ErrorCode, { en: string; ar: string }> = {
     ar: "فيه عيادة على الباقة المجانية بنفس الرقم أو الحساب. ادخل عليها، أو كلّمنا لو عايز تفتح عيادة تانية.",
   },
   "plan-accounts-full": {
-    en: "This clinic is on the Free plan and its 2 accounts are taken. The clinic can contact us to upgrade.",
-    ar: "العيادة على الباقة المجانية والحسابين بتوعها اتاخدوا. العيادة تقدر تكلّمنا للترقية.",
+    en: "All the accounts in this clinic's plan are taken. The clinic can contact us to upgrade.",
+    ar: "كل حسابات باقة العيادة اتاخدت. العيادة تقدر تكلّمنا للترقية.",
   },
   "clinic-id-required": {
     en: "Paste the Clinic ID first.",

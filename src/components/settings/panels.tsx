@@ -19,6 +19,7 @@ import dynamic from "next/dynamic";
 import type { ComponentType } from "react";
 import {
   Armchair,
+  BadgeCheck,
   Bell,
   Building2,
   CalendarClock,
@@ -83,6 +84,7 @@ export const SETTINGS_ICONS: Record<string, LucideIcon> = {
   whatsapp_ai: BrainCircuit,    // the model behind it (Sparkles is taken by AI credits)
   sms: MessagesSquare,
   logs: History,                // what happened, in order
+  plan: BadgeCheck,             // what the clinic is subscribed to
   ai_credits: Sparkles,
   ai_connector: PlugZap,       // the door an outside assistant knocks on
   recently_deleted: Trash2,
@@ -139,6 +141,7 @@ export const SETTINGS_PANELS: Record<string, ComponentType<SettingsPanelProps>> 
   whatsapp_ai: panel(() => import("@/components/settings/hosts/WhatsAppAiHost")),
   sms: panel(() => import("@/components/settings/SmsSettings")),
   logs: panel(() => import("@/components/settings/HistoryScreen")),
+  plan: panel(() => import("@/components/settings/PlanSettings")),
   ai_credits: panel(() => import("@/components/settings/AiCreditsSettings")),
   ai_connector: panel(() => import("@/components/settings/AiConnectorSettings")),
   recently_deleted: panel(() => import("@/components/settings/RecentlyDeleted")),

@@ -1,4 +1,4 @@
-import type { Clinic } from "@/types/saas";
+import { planSize, whatsappAddon, type PlanOf as AnyPlanOf } from "@/lib/plans";
 
 /**
  * The Free plan (owner, 2026-12-24).
@@ -49,7 +49,7 @@ export interface FreeUsage {
   whatsappEndedAt?: number;
 }
 
-type PlanOf = Pick<Clinic, "subscriptionTier"> | null | undefined;
+type PlanOf = AnyPlanOf | null | undefined;
 
 export function isFreePlan(clinic: PlanOf): boolean {
   return clinic?.subscriptionTier === FREE_TIER;
@@ -72,13 +72,15 @@ export function sampleLeft(usage: FreeUsage | null | undefined, sample: FreeSamp
 }
 
 /**
- * What one bot answer is counted against: the clinic's AI credits, or on Free its own hundred
- * replies (one per answer, whatever it costs in credits). Both bot brains read this.
+ * What one bot answer is counted against: the clinic's AI credits, or replies of its own (one per
+ * answer, whatever it costs in credits) on Free, once, and with the WhatsApp add-on, every month.
+ * Both bot brains read this.
  */
 export function botReplyMeter(clinic: PlanOf, credits: number, creditLimit: number): { field: "creditsUsed" | "botReplies"; amount: number; limit: number } {
-  return isFreePlan(clinic)
-    ? { field: "botReplies", amount: 1, limit: FREE_SAMPLES.botReplies }
-    : { field: "creditsUsed", amount: credits, limit: creditLimit };
+  if (isFreePlan(clinic)) return { field: "botReplies", amount: 1, limit: FREE_SAMPLES.botReplies };
+  const addon = whatsappAddon(clinic);
+  if (addon) return { field: "botReplies", amount: 1, limit: addon.replies + count(clinic?.features?.extraBotReplies) };
+  return { field: "creditsUsed", amount: credits, limit: creditLimit };
 }
 
 export type WhatsappSample =
@@ -102,23 +104,32 @@ export function canAddPatient(clinic: PlanOf, currentPatients: number): boolean 
 }
 
 export function canAddRoom(clinic: PlanOf, currentRooms: number): boolean {
-  return !isFreePlan(clinic) || currentRooms < FREE_LIMITS.rooms;
+  const limit = isFreePlan(clinic) ? FREE_LIMITS.rooms : planSize(clinic)?.rooms;
+  return !limit || currentRooms < limit;
 }
 
-/** Whether the plan includes this report. Only Free narrows the list; a report's own add-on is checked separately. */
+/** Whether the plan includes this report. Free and Starter have ten; a report's own add-on is checked separately. */
 export function isReportInPlan(clinic: PlanOf, reportId: string): boolean {
-  return !isFreePlan(clinic) || FREE_REPORT_IDS.includes(reportId);
+  return !(isFreePlan(clinic) || clinic?.subscriptionTier === "Starter") || FREE_REPORT_IDS.includes(reportId);
 }
 
-/** What a person reads when a Free limit stops them. The keys are the `reason`/`code` the routes answer. */
+/** What a person reads when their plan's limit stops them. The keys are the `reason`/`code` the routes answer. */
 export const FREE_REFUSALS = {
   "plan-patients-full": {
     en: `The Free plan holds ${FREE_LIMITS.patients} patients and yours is full. Contact us to upgrade.`,
     ar: `الباقة المجانية لحد ${FREE_LIMITS.patients} مريض وعيادتك وصلت للعدد. كلّمنا للترقية.`,
   },
   "plan-rooms-full": {
-    en: "The Free plan has one chair. Contact us to add more.",
-    ar: "الباقة المجانية فيها كرسي واحد. كلّمنا عشان تضيف كراسي تانية.",
+    en: "Your plan has no more chairs. Contact us to add more.",
+    ar: "وصلت لعدد الكراسي في باقتك. كلّمنا عشان تضيف كراسي تانية.",
+  },
+  "plan-branches-full": {
+    en: "Your plan has no more branches. Contact us to add another.",
+    ar: "وصلت لعدد الفروع في باقتك. كلّمنا عشان تضيف فرع تاني.",
+  },
+  "plan-no-whatsapp": {
+    en: "WhatsApp is not in your plan yet. Contact us to add it.",
+    ar: "الواتساب مش مضاف لباقتك لسه. كلّمنا عشان نضيفه.",
   },
   "plan-insurance-used": {
     en: `Your ${FREE_SAMPLES.insuranceReads} free insurance readings are used. You can type the approval yourself, or contact us to upgrade.`,
@@ -131,7 +142,7 @@ export const FREE_REFUSALS = {
 } as const;
 export type FreeRefusal = keyof typeof FREE_REFUSALS;
 
-/** The sentence for a refusal, or "" when the reason is not one of the Free plan's. */
+/** The sentence for a refusal, or "" when the reason is not one of these. */
 export function freeRefusalText(reason: unknown, isAr: boolean): string {
   const text = typeof reason === "string" && Object.prototype.hasOwnProperty.call(FREE_REFUSALS, reason) ? FREE_REFUSALS[reason as FreeRefusal] : null;
   return text ? (isAr ? text.ar : text.en) : "";

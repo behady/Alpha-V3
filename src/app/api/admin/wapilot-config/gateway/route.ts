@@ -5,7 +5,7 @@ import { requireAdminUser, requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { adminClinicCollection, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { clearWapilotConfigCache } from "@/lib/wapilotConfig";
 import { FREE_REFUSALS } from "@/lib/freePlan";
-import { mayLinkWhatsapp, noteWhatsappLinked } from "@/lib/server/freePlanUsage";
+import { noteWhatsappLinked, whatsappLinkRefusal } from "@/lib/server/freePlanUsage";
 import {
   PLATFORM_GATEWAY_INSTANCE_ID,
   gatewayApiRoot,
@@ -163,10 +163,11 @@ export async function POST(request: Request) {
   try {
     const instanceId = instanceFor(target);
 
-    // A Free clinic's WhatsApp is a one-time sample: once it ended, the number is not linked again.
+    // Free: the WhatsApp sample, once ended, is not linked again. A paid plan: only with the add-on.
     const links = body.action === "connect" || body.action === "relink" || body.action === "pair";
-    if (links && target.kind === "clinic" && !(await mayLinkWhatsapp(target.clinicId))) {
-      return NextResponse.json({ ok: false, code: "free-whatsapp-ended", error: FREE_REFUSALS["free-whatsapp-ended"].en }, { status: 403 });
+    const refusal = links && target.kind === "clinic" ? await whatsappLinkRefusal(target.clinicId) : null;
+    if (refusal) {
+      return NextResponse.json({ ok: false, code: refusal, error: FREE_REFUSALS[refusal].en }, { status: 403 });
     }
 
     if (body.action === "connect") {

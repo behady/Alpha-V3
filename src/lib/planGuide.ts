@@ -1,33 +1,10 @@
 import { FREE_LIMITS, FREE_SAMPLES, sampleLeft, type FreeSample, type FreeUsage } from "./freePlan";
+import { PAID_PLANS, WHATSAPP_ADDON } from "./plans";
 
 /**
  * The plans as Sara explains them to a clinic on Free, and how much she may sell (owner, 2026-12-24:
- * "learn the difference between plans and help sell the upgrade a little").
- *
- * One list, so a price is changed in one place in the app. The website keeps its own copy
- * (alpha-website, content/site.mjs): change both together.
+ * "learn the difference between plans and help sell the upgrade a little"). The list: plans.ts.
  */
-export const PAID_PLANS = [
-  {
-    en: "Starter", ar: "البداية", month: 399, year: 3990,
-    has: "1 branch, 2 chairs, 4 staff accounts, unlimited patients, 50 AI credits every month",
-  },
-  {
-    en: "Growth", ar: "النمو", month: 799, year: 7990,
-    has: "everything in Starter, plus 5 chairs, unlimited staff, 100 AI credits every month, lab tracking, stock, staff clock-in, insurance approvals with AI reading, AI x-ray reading, voice notes, expense receipt scan and all the reports",
-  },
-  {
-    en: "Center", ar: "المركز", month: 1499, year: 14990,
-    has: "everything in Growth, plus up to 3 branches, unlimited chairs, 200 AI credits every month, and profit and a separate cash drawer per branch",
-  },
-] as const;
-
-export const WHATSAPP_ADDON = [
-  { month: 249, replies: 300 },
-  { month: 499, replies: 800 },
-  { month: 899, replies: 1500 },
-] as const;
-
 const n = (v: number) => v.toLocaleString("en-US");
 
 export function planGuide({ usage, seesPrices }: { usage: FreeUsage | null | undefined; seesPrices: boolean }): string {

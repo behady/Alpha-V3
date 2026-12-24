@@ -613,9 +613,9 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
       deliveryAuto: language === "ar" ? "إرسال تلقائي" : "Send automatically",
       deliveryAutoHint:
         language === "ar"
-          ? "النظام يبعت الرسالة لوحده. محتاج باقة Premium واتصال واتساب مفعّل."
-          : "The system sends on its own. Needs the Premium plan and a connected WhatsApp gateway.",
-      deliveryLocked: language === "ar" ? "يتطلب الترقية" : "Premium",
+          ? "النظام يبعت الرسالة لوحده. محتاج إضافة الواتساب في باقتك ورقم متوصّل."
+          : "The system sends on its own. Needs WhatsApp in your plan and a connected number.",
+      deliveryLocked: language === "ar" ? "يتطلب الترقية" : "Not in your plan",
       deliveryLockedHint:
         language === "ar"
           ? "باقتك الحالية لا تشمل الإرسال التلقائي، لذلك تنتظر الرسائل على هاتف العيادة ليضغط أحد الموظفين إرسال."

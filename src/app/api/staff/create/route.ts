@@ -2,7 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
-import { ACCOUNTS_FULL, freeAccountsFull } from "@/lib/server/freePlanUsage";
+import { ACCOUNTS_FULL, accountsFull } from "@/lib/server/freePlanUsage";
 import { FieldValue } from "firebase-admin/firestore";
 import { clinicPermissionsPatch, clinicPermissionsSeed } from "@/lib/server/clinicPermissions";
 import { expandPermissions } from "@/lib/permissions";
@@ -47,9 +47,9 @@ export async function POST(request: Request) {
     const db = adminDb();
 
     // Before the login exists, or a refused invite would leave an account that opens nothing.
-    if (await freeAccountsFull(clinicId)) {
+    if (await accountsFull(clinicId)) {
       const known = await auth.getUserByEmail(email).catch(() => null);
-      if (!known || (await freeAccountsFull(clinicId, known.uid))) {
+      if (!known || (await accountsFull(clinicId, known.uid))) {
         return NextResponse.json({ ok: false, ...ACCOUNTS_FULL }, { status: 403 });
       }
     }

@@ -819,7 +819,7 @@ const isGuarded = (sectionId: string) =>
  * they act the moment you click — there is no pending state that could be lost.
  */
 const NO_PENDING_EDITS = new Set([
-  "logs", "ai_credits", "recently_deleted", // read-only
+  "plan", "logs", "ai_credits", "recently_deleted", // read-only
   "appearance", "interface",                 // save on click, nothing pending
   "join_requests", "users",                  // act through server routes on a button press
   "ai_connector",                            // same: a key is minted by pressing Create, and the

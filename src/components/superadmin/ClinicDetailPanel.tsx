@@ -4,10 +4,11 @@
 import React, { useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, Save, X } from "lucide-react";
 import { Clinic, SubscriptionTier } from "@/types/saas";
-import { TIER_LIMITS, hasFeature } from "@/lib/subscriptions";
+import { PAID_PLANS, WHATSAPP_ADDON, paidPlan, planName, planSize, whatsappAddon } from "@/lib/plans";
+import { TIER_LIMITS, WHATSAPP_ADDON_FEATURES, hasFeature } from "@/lib/subscriptions";
 import { FEATURE_CATALOG, FEATURE_GROUPS, featureInfo, type FeatureKey } from "@/lib/featureCatalog";
 import { useUI } from "@/context/UIContext";
-import { TIERS, balanceOwed, extendedExpiry, monthlyValue, toDate, type ConsoleClinic } from "./clinicMath";
+import { TIERS, addonUpdate, balanceOwed, extendedExpiry, monthlyValue, toDate, type ConsoleClinic } from "./clinicMath";
 import { useSuperAdminText, type SAKey } from "./i18n";
 
 interface ClinicDetailPanelProps {
@@ -19,7 +20,6 @@ interface ClinicDetailPanelProps {
   onPlanChange: (clinic: ConsoleClinic, tier: SubscriptionTier) => Promise<void>;
 }
 
-const TIER_KEY: Record<SubscriptionTier, SAKey> = { Free: "tierFreePlan", "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" };
 const STATUSES: { value: Clinic["status"]; label: SAKey }[] = [
   { value: "Active", label: "stActive" },
   { value: "Suspended", label: "stSuspended" },
@@ -64,7 +64,7 @@ const chipBtn = "min-h-[36px] px-3 rounded-lg border border-line-strong bg-surfa
 
 export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDeleteClinic, onPlanChange }: ClinicDetailPanelProps) {
   const { t, num, money, date, isAr } = useSuperAdminText();
-  const { prompt, showToast } = useUI();
+  const { confirm, prompt, showToast } = useUI();
   const [adminNotes, setAdminNotes] = useState(clinic?.adminNotes || "");
   const [isSaving, setIsSaving] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -93,10 +93,27 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
   const aiPct = clinic.aiLimit > 0 ? Math.min(100, (clinic.aiUsed / clinic.aiLimit) * 100) : 0;
   const addonsOn = FEATURE_CATALOG.filter((x) => hasFeature(clinic, x.key)).length;
 
-  // Flips what the clinic EFFECTIVELY has, not the raw override: a Premium clinic with no
+  const addon = whatsappAddon(clinic);
+  const size = planSize(clinic);
+  const repliesLimit = addon ? addon.replies + (f.extraBotReplies || 0) : 0;
+  // A clinic still on a plan we no longer sell sees it here too, or no button would be lit.
+  const tier = clinic.subscriptionTier || "Free Trial";
+  const plans = TIERS.includes(tier) ? TIERS : [...TIERS, tier];
+
+  const pickAddon = async (next: (typeof WHATSAPP_ADDON)[number]["id"] | null) => {
+    if (next === (addon?.id ?? null)) return;
+    if (!next && !(await confirm(t("addonOffQ", { name: clinic.name }), { title: t("whatsappAddon"), confirmLabel: t("addonOff") }))) return;
+    await onUpdateClinic(clinic.id, addonUpdate(clinic, next));
+  };
+  const setLimit = (patch: NonNullable<Clinic["features"]>) => onUpdateClinic(clinic.id, { features: { ...f, ...patch } });
+
+  // Flips what the clinic EFFECTIVELY has, not the raw override: a VIP clinic with no
   // override shows "on" from its tier, and the first click has to switch it off, not on again.
   const handleToggleFeature = async (feature: FeatureKey) => {
-    await onUpdateClinic(clinic.id, { features: { ...f, [feature]: !hasFeature(clinic, feature) } });
+    const on = !hasFeature(clinic, feature);
+    // Switched on by hand on a paid plan: an earlier end of WhatsApp must not close it again.
+    const reopens = on && !!paidPlan(clinic) && !addon && (WHATSAPP_ADDON_FEATURES as readonly string[]).includes(feature);
+    await onUpdateClinic(clinic.id, { features: { ...f, [feature]: on }, ...(reopens ? { whatsappEndsAt: null } : {}) });
   };
 
   const extend = (days: number) => onUpdateClinic(clinic.id, { expiresAt: extendedExpiry(clinic, days) });
@@ -194,18 +211,20 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
         {/* Subscription */}
         <section className="flex flex-col gap-3">
           <h3 className={sectionTitle}>{t("subscription")}</h3>
-          <div role="group" aria-label={t("plan")} className="grid grid-cols-5 gap-1.5 p-1 bg-surface-muted rounded-xl">
-            {TIERS.map((x) => {
-              const on = clinic.subscriptionTier === x;
+          <div role="group" aria-label={t("plan")} className="grid grid-cols-3 gap-1.5 p-1 bg-surface-muted rounded-xl">
+            {plans.map((x) => {
+              const on = tier === x;
+              const month = PAID_PLANS.find((p) => p.id === x)?.month;
               return (
                 <button
                   key={x}
                   type="button"
                   aria-pressed={on}
                   onClick={() => !on && onPlanChange(clinic, x)}
-                  className={`min-h-[40px] rounded-lg text-[13px] font-semibold ${on ? "bg-ink-slab text-white" : "text-ink-body hover:bg-surface"}`}
+                  className={`min-h-[48px] rounded-lg text-[13px] font-semibold leading-tight ${on ? "bg-ink-slab text-white" : "text-ink-body hover:bg-surface"}`}
                 >
-                  {t(TIER_KEY[x])}
+                  {planName(x, isAr)}
+                  {month && <span className={`block text-[11px] font-medium ${on ? "text-white/70" : "text-ink-muted"}`}>{money(month)}</span>}
                 </button>
               );
             })}
@@ -247,6 +266,61 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
             </div>
           </div>
         </section>
+
+        {size && (
+          <section className="flex flex-col gap-3" data-whatsapp-addon>
+            <h3 className={sectionTitle}>{t("whatsappAddon")}</h3>
+            <div role="group" aria-label={t("whatsappAddon")} className="grid grid-cols-4 gap-1.5 p-1 bg-surface-muted rounded-xl">
+              {[null, ...WHATSAPP_ADDON].map((x) => {
+                const on = (addon?.id ?? null) === (x?.id ?? null);
+                return (
+                  <button
+                    key={x?.id ?? "none"}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => pickAddon(x?.id ?? null)}
+                    className={`min-h-[48px] rounded-lg text-[13px] font-semibold leading-tight ${on ? "bg-ink-slab text-white" : "text-ink-body hover:bg-surface"}`}
+                  >
+                    {x ? t("addonReplies", { n: num(x.replies) }) : t("addonNone")}
+                    {x && <span className={`block text-[11px] font-medium ${on ? "text-white/70" : "text-ink-muted"}`}>{money(x.month)}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {addon && (
+              <div className="border border-line rounded-2xl p-4 flex flex-col gap-3">
+                <span className="text-[13px] font-semibold text-ink">{t("addonUsed", { used: num(clinic.botReplies), n: num(repliesLimit) })}</span>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="flex flex-col gap-1.5 text-xs text-ink-muted">
+                    {t("addonEnds")}
+                    <input
+                      type="date"
+                      min="2020-01-01"
+                      value={inputDate(clinic.whatsappEndsAt)}
+                      onChange={(e) => { const d = e.target.value ? new Date(e.target.value) : null; if (!d || !isNaN(d.getTime())) void onUpdateClinic(clinic.id, { whatsappEndsAt: d }); }}
+                      className="min-h-[40px] rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <button type="button" className={chipBtn} onClick={() => onUpdateClinic(clinic.id, { whatsappEndsAt: extendedExpiry({ ...clinic, expiresAt: clinic.whatsappEndsAt }, 30) })}>{t("plus1m")}</button>
+                </div>
+                {!clinic.whatsappEndsAt && <span className="text-xs text-ink-muted">{t("addonNoEnd")}</span>}
+              </div>
+            )}
+          </section>
+        )}
+
+        {size && (
+          <section className="flex flex-col gap-3">
+            <h3 className={sectionTitle}>{t("planLimits")}</h3>
+            <div className="grid grid-cols-3 gap-3">
+              <NumberField key={`s${size.accounts}`} label={t("limAccounts")} value={size.accounts} onCommit={(n) => setLimit({ maxStaff: n })} />
+              <NumberField key={`r${size.rooms}`} label={t("limRooms")} value={size.rooms} onCommit={(n) => setLimit({ maxRooms: n })} />
+              <NumberField key={`l${size.branches}`} label={t("limBranches")} value={size.branches} onCommit={(n) => setLimit({ maxBranches: n, multiBranch: n !== 1 })} />
+              {addon && <NumberField key={`x${f.extraBotReplies}`} label={t("limReplies")} value={f.extraBotReplies ?? 0} onCommit={(n) => setLimit({ extraBotReplies: n })} />}
+            </div>
+            <span className="text-xs text-ink-muted">{t("limitsNote")}</span>
+          </section>
+        )}
 
         {/* Billing */}
         <section className="flex flex-col gap-3">
@@ -312,7 +386,7 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
             <NumberField
               key={`b${f.aiMonthlyCredits}`}
               label={t("baseCredits")}
-              value={f.aiMonthlyCredits ?? (TIER_LIMITS[clinic.subscriptionTier || "Free Trial"]?.aiMonthlyCredits || 0)}
+              value={f.aiMonthlyCredits ?? (TIER_LIMITS[tier]?.aiMonthlyCredits || 0)}
               onCommit={(n) => onUpdateClinic(clinic.id, { features: { ...f, aiMonthlyCredits: n } })}
             />
             <span className="text-xs text-ink-muted pb-2.5">

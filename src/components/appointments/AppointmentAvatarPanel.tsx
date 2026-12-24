@@ -848,8 +848,8 @@ export default function AppointmentAvatarPanel({
             </h3>
             <p className="text-xs font-bold text-slate-400 mt-2 max-w-[240px]">
               {isAr
-                ? "مساعد الاستقبال متاح في باقات Pro و Premium."
-                : "The reception assistant is available on the Pro and Premium plans."}
+                ? "كلّمنا ونضيفه لباقتك."
+                : "Contact us and we add it to your plan."}
             </p>
             {onSwitchToEditor && (
               <button

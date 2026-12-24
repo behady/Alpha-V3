@@ -2,7 +2,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { logAiCreditUsage, type AiTokenUsage } from "@/lib/aiCreditLog";
 import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
-import { creditPeriodKey, isFreePlan, sampleLeft } from "@/lib/freePlan";
+import { botReplyMeter, creditPeriodKey, isFreePlan } from "@/lib/freePlan";
+import { paidPlan } from "@/lib/plans";
 import type { Clinic } from "@/types/saas";
 
 /**
@@ -21,9 +22,10 @@ export type CreditReservation =
   | { ok: false; reason: "plan" | "no_credits" | "no_clinic" };
 
 /**
- * Whose behalf the credit is for. It only matters on the Free plan, whose samples are separate:
- * the bot runs on its own hundred replies (reading the voice note or photo before a reply is part
- * of that reply, so it costs nothing extra), and work nobody asked for never touches Sara's fifty.
+ * Whose behalf the credit is for. Where the bot has replies of its own (Free, and the WhatsApp
+ * add-on), reading the voice note or photo before a reply is part of that reply and costs nothing
+ * extra. Work nobody asked for never touches Sara's credits on Free or the paid plans, unless the
+ * clinic's "AI Proactive Insights" switch is on.
  */
 export type CreditFor = "sara" | "bot" | "background";
 
@@ -34,21 +36,21 @@ export async function reserveAiCredit(clinicId: string, credits = 1, opts: { for
   const clinic = { id: clinicSnap.id, ...clinicSnap.data() } as Clinic;
   if (!hasFeature(clinic, "aiChat")) return { ok: false, reason: "plan" };
 
-  const free = isFreePlan(clinic);
-  if (free && opts.for === "background") return { ok: false, reason: "plan" };
-  const botSample = free && opts.for === "bot";
+  if (opts.for === "background" && (isFreePlan(clinic) || paidPlan(clinic)) && !hasFeature(clinic, "aiProactive")) return { ok: false, reason: "plan" };
 
   const monthKey = creditPeriodKey(clinic);
   const usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
   const usageSnap = await usageRef.get();
   const used = usageSnap.exists ? Number(usageSnap.data()?.creditsUsed) || 0 : 0;
   const limit = getAiCreditLimit(clinic);
-  if (botSample ? sampleLeft(usageSnap.data(), "botReplies") <= 0 : limit > 0 && used + credits > limit) return { ok: false, reason: "no_credits" };
+  const replies = botReplyMeter(clinic, credits, limit);
+  const ownReplies = opts.for === "bot" && replies.field === "botReplies";
+  if (ownReplies ? (Number(usageSnap.data()?.botReplies) || 0) >= replies.limit : limit > 0 && used + credits > limit) return { ok: false, reason: "no_credits" };
 
   return {
     ok: true,
     charge: async (feature, detail, n = credits, usage) => {
-      if (botSample) n = 0;
+      if (ownReplies) n = 0;
       await usageRef.set(
         { monthKey, creditsUsed: FieldValue.increment(n), updatedAt: FieldValue.serverTimestamp() },
         { merge: true }

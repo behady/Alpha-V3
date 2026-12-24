@@ -106,6 +106,25 @@ assert.equal(third2.json.code, "plan-accounts-full");
 await invite(paid, PAID);
 for (const s of ["p1", "p2", "p3"]) assert.equal((await call(acceptRoute.POST as Handler, `${run}${s}`, { code: PAID })).status, 200, "a paid clinic's invites work as before");
 
+// --- the paid plans' accounts: Starter four, or what was agreed; VIP and Growth no limit ---
+{
+  const boss = `${run}boss`;
+  const s = (await signUp(boss, "Starter Clinic", phoneOf(7))).json.clinicId as string;
+  await db.collection("clinics").doc(s).update({ subscriptionTier: "Starter" });
+  const code = generateInviteCode();
+  await invite(s, code);
+  const join = async (who: string) => (await call(acceptRoute.POST as Handler, `${run}${who}`, { code })).status;
+  assert.deepEqual([await join("w1"), await join("w2"), await join("w3")], [200, 200, 200]);
+  assert.equal(await join("w4"), 403, "the fifth account");
+  await db.collection("clinics").doc(s).update({ features: { maxStaff: 5 } });
+  assert.equal(await join("w4"), 200, "agreed for this clinic");
+  assert.equal(await join("w5"), 403);
+  for (const tier of ["Growth", "Premium"]) {
+    await db.collection("clinics").doc(s).update({ subscriptionTier: tier, features: tier === "Premium" ? { maxStaff: 5 } : {} });
+    assert.equal(await join(`w${tier}`), 200, `${tier}: the server never refuses`);
+  }
+}
+
 // --- a hundred patients, on every desk route that opens a file ---
 {
   const patientsRoute = await import("../src/app/api/patients/create/route");

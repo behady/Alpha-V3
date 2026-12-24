@@ -3,7 +3,8 @@
  * the people who decide, and how little she may sell. Also the films on the locked screens.
  */
 import assert from "node:assert/strict";
-import { planGuide, PAID_PLANS, WHATSAPP_ADDON } from "../src/lib/planGuide";
+import { planGuide } from "../src/lib/planGuide";
+import { PAID_PLANS, WHATSAPP_ADDON } from "../src/lib/plans";
 import { FREE_FILMS } from "../src/lib/freePlan";
 import { TIER_LIMITS } from "../src/lib/subscriptions";
 

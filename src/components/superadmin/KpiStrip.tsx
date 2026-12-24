@@ -6,11 +6,13 @@ import { useSuperAdminText } from "./i18n";
 
 /**
  * The platform's totals on one dark band. Every figure carries a line under it saying what it
- * means for today — "$933 still owed", "1 ends within 7 days" — so the band reads as a status, not
+ * means for today — "933 EGP still owed", "1 ends within 7 days" — so the band reads as a status, not
  * a scoreboard.
  */
 export function KpiStrip({ clinics }: { clinics: ConsoleClinic[] }) {
-  const { t, num, money } = useSuperAdminText();
+  const { t, num, money, isAr } = useSuperAdminText();
+  // In the label, not beside the figure: at this size the word runs into the next column.
+  const egp = isAr ? "ج.م" : "EGP";
 
   const active = clinics.filter((c) => c.status === "Active");
   const paying = active.filter((c) => monthlyValue(c) > 0);
@@ -23,8 +25,8 @@ export function KpiStrip({ clinics }: { clinics: ConsoleClinic[] }) {
   const aiUsed = clinics.reduce((sum, c) => sum + c.aiUsed, 0);
 
   const cells: { label: string; value: React.ReactNode; sub: string; flag?: boolean }[] = [
-    { label: t("kpiMrr"), value: money(mrr), sub: t("kpiMrrSub", { n: num(paying.length) }) },
-    { label: t("kpiCollected"), value: money(collected), sub: owed > 0 ? t("kpiOwed", { n: money(owed) }) : t("kpiNothingOwed"), flag: owed > 0 },
+    { label: `${t("kpiMrr")} · ${egp}`, value: num(Math.round(mrr)), sub: t("kpiMrrSub", { n: num(paying.length) }) },
+    { label: `${t("kpiCollected")} · ${egp}`, value: num(collected), sub: owed > 0 ? t("kpiOwed", { n: money(owed) }) : t("kpiNothingOwed"), flag: owed > 0 },
     {
       label: t("kpiActive"),
       value: (

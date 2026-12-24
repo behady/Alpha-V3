@@ -4,6 +4,8 @@ import React, { useMemo, useState } from "react";
 import { ExternalLink, Loader2, RefreshCcw, Search, X } from "lucide-react";
 import type { SubscriptionTier } from "@/types/saas";
 import { TIERS, isTrial, monthlyValue, balanceOwed, toDate, type ConsoleClinic } from "./clinicMath";
+import { isFreePlan } from "@/lib/freePlan";
+import { planName, whatsappAddon } from "@/lib/plans";
 import { useSuperAdminText, type SAKey } from "./i18n";
 
 export type BulkAction = { kind: "extend"; days: number } | { kind: "plan"; tier: SubscriptionTier } | { kind: "status"; status: "Active" | "Suspended" };
@@ -11,14 +13,16 @@ export type BulkAction = { kind: "extend"; days: number } | { kind: "plan"; tier
 type Filter = "all" | "active" | "trial" | "ending" | "expired" | "suspended";
 type Sort = "expiring" | "newest" | "revenue" | "name";
 
-const TIER_KEY: Record<SubscriptionTier, SAKey> = { Free: "tierFreePlan", "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" };
 const STATUS_KEY: Record<string, SAKey> = { Active: "stActive", Suspended: "stSuspended", Expired: "stExpired" };
 
 const TIER_PILL: Record<SubscriptionTier, string> = {
   Free: "bg-ok-tint text-ok",
   "Free Trial": "bg-surface-muted text-ink-body",
-  Basic: "bg-info-tint text-info",
-  Pro: "bg-ink-slab text-white",
+  Starter: "bg-info-tint text-info",
+  Growth: "bg-ink-slab text-white",
+  Center: "bg-ink-slab text-white",
+  Basic: "bg-surface-muted text-ink-body",
+  Pro: "bg-surface-muted text-ink-body",
   Premium: "bg-accent text-ink-on-accent",
 };
 
@@ -42,7 +46,7 @@ interface Props {
 }
 
 export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
-  const { t, num, days, money, date, locale } = useSuperAdminText();
+  const { t, num, days, date, locale, isAr } = useSuperAdminText();
   const [filter, setFilter] = useState<Filter>("all");
   const [tier, setTier] = useState<"" | SubscriptionTier>("");
   const [sort, setSort] = useState<Sort>("expiring");
@@ -97,6 +101,8 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
   const expiry = (c: ConsoleClinic) => {
     const d = c.daysRemaining;
     const end = toDate(c.expiresAt);
+    // Free has no end by design, so an empty date there is not a mistake to fix.
+    if (isFreePlan(c) && !end) return { main: t("noEndDate"), sub: "", cls: "text-ink-muted" };
     if (d === undefined || !end) return { main: t("noEndDate"), sub: isTrial(c) ? "" : t("attnNoDateBody"), cls: "text-warn" };
     if (d < 0) return { main: t("endedAgo", { days: days(-d) }), sub: t("endsOn", { d: date(end) }), cls: "text-danger" };
     if (d === 0) return { main: t("endsToday"), sub: date(end), cls: "text-danger" };
@@ -147,7 +153,7 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
             {t("plan")}
             <select value={tier} onChange={(e) => setTier(e.target.value as "" | SubscriptionTier)} className={fieldCls}>
               <option value="">{t("allPlans")}</option>
-              {TIERS.map((x) => <option key={x} value={x}>{t(TIER_KEY[x])}</option>)}
+              {TIERS.map((x) => <option key={x} value={x}>{planName(x, isAr)}</option>)}
             </select>
           </label>
           <label className="flex items-center gap-1.5 text-[13px] text-ink-muted">
@@ -186,7 +192,7 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
             className="min-h-[36px] px-2 rounded-lg border border-white/20 bg-ink-slab text-[13px] font-semibold text-white disabled:opacity-50"
           >
             <option value="">{t("bulkPlan")}</option>
-            {TIERS.map((x) => <option key={x} value={x}>{t(TIER_KEY[x])}</option>)}
+            {TIERS.map((x) => <option key={x} value={x}>{planName(x, isAr)}</option>)}
           </select>
           <button type="button" disabled={busy} onClick={() => runBulk({ kind: "status", status: "Active" })} className="min-h-[36px] px-3 rounded-lg border border-white/20 text-[13px] font-semibold hover:bg-white/10 disabled:opacity-50">
             {t("bulkActivate")}
@@ -221,7 +227,7 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
                 <th scope="col" className="p-3 font-semibold text-start">{t("colExpiry")}</th>
                 <th scope="col" className="p-3 font-semibold text-start">{t("colStaff")}</th>
                 <th scope="col" className="p-3 font-semibold text-start">{t("colAi")}</th>
-                <th scope="col" className="p-3 font-semibold text-start">{t("colPaid")}</th>
+                <th scope="col" className="p-3 font-semibold text-start whitespace-nowrap">{t("paid")}</th>
                 <th scope="col" className="p-3 font-semibold text-end">{t("colActions")}</th>
               </tr>
             </thead>
@@ -263,10 +269,11 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
                       </div>
                     </td>
                     <td className="p-3">
-                      <div className="flex flex-col items-start gap-1">
+                      <div className="flex flex-col items-start gap-1 whitespace-nowrap">
                         <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${TIER_PILL[c.subscriptionTier] || TIER_PILL["Free Trial"]}`}>
-                          {t(TIER_KEY[c.subscriptionTier] || "tierFree")}
+                          {planName(c.subscriptionTier || "Free Trial", isAr)}
                         </span>
+                        {whatsappAddon(c) && <span className="text-xs font-semibold text-ink-body">{t("plusWhatsapp")}</span>}
                         <span className="flex items-center gap-1.5 text-xs text-ink-muted">
                           <span className={`w-2 h-2 rounded-full ${c.status === "Active" ? "bg-ok" : c.status === "Suspended" ? "bg-ink-faint" : "bg-danger"}`} aria-hidden />
                           {t(STATUS_KEY[c.status] || "stActive")}
@@ -288,8 +295,8 @@ export function ClinicsTable({ clinics, loading, onOpen, onBulk }: Props) {
                         </div>
                       </div>
                     </td>
-                    <td className={`p-3 font-figure ${owed > 0 ? "text-danger" : "text-ink"}`}>
-                      {price > 0 ? `${money(Number(c.amountPaid) || 0)} / ${money(price)}` : "—"}
+                    <td className={`p-3 font-figure whitespace-nowrap ${owed > 0 ? "text-danger" : "text-ink"}`}>
+                      {price > 0 ? `${num(Number(c.amountPaid) || 0)} / ${num(price)}` : "—"}
                     </td>
                     <td className="p-3">
                       <div className="flex justify-end gap-1.5">

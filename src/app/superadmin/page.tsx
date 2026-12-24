@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { Clinic, SubscriptionTier } from "@/types/saas";
 import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import { getAiCreditLimit } from "@/lib/subscriptions";
+import { planName } from "@/lib/plans";
 import { cairo } from "@/lib/fonts/arabic";
 import { Loader2, RefreshCcw, Trash2 } from "lucide-react";
 import { useUI } from "@/context/UIContext";
@@ -19,7 +20,7 @@ import { ClinicDetailPanel } from "@/components/superadmin/ClinicDetailPanel";
 import { AttentionList } from "@/components/superadmin/AttentionList";
 import { ClinicsTable, type BulkAction } from "@/components/superadmin/ClinicsTable";
 import { SuperAdminNav, type SuperAdminTab } from "@/components/superadmin/SuperAdminNav";
-import { daysUntil, extendedExpiry, tierChangeUpdate, type ConsoleClinic } from "@/components/superadmin/clinicMath";
+import { daysUntil, extendedExpiry, losesWhatsapp, tierChangeUpdate, type ConsoleClinic } from "@/components/superadmin/clinicMath";
 import { useSuperAdminText, type SAKey } from "@/components/superadmin/i18n";
 import { AnalyticsTab } from "@/components/superadmin/AnalyticsTab";
 import { UsersTab } from "@/components/superadmin/UsersTab";
@@ -56,7 +57,7 @@ export default function SuperAdminDashboard() {
   const { t, num, date, isAr } = useSuperAdminText();
 
   const [clinics, setClinics] = useState<(Clinic & { ownerEmail?: string })[]>([]);
-  const [aiUsage, setAiUsage] = useState<Record<string, number>>({});
+  const [aiUsage, setAiUsage] = useState<Record<string, { credits: number; replies: number }>>({});
   const [trash, setTrash] = useState<TrashedClinic[]>([]);
 
   /** Everything the trash does goes through the server; the browser never touches deleted_clinics. */
@@ -159,9 +160,9 @@ export default function SuperAdminDashboard() {
         const [id, period] = key.split("|");
         try {
           const snap = await getDoc(doc(db, "clinics", id, "ai_usage", period));
-          return [id, snap.exists() ? Number(snap.data()?.creditsUsed) || 0 : 0] as const;
+          return [id, { credits: Number(snap.data()?.creditsUsed) || 0, replies: Number(snap.data()?.botReplies) || 0 }] as const;
         } catch {
-          return [id, 0] as const;
+          return [id, { credits: 0, replies: 0 }] as const;
         }
       })
     ).then((pairs) => {
@@ -177,7 +178,8 @@ export default function SuperAdminDashboard() {
       ...c,
       daysRemaining: daysUntil(c.expiresAt),
       staffCount: staffCount[c.id] || 0,
-      aiUsed: aiUsage[c.id] || 0,
+      aiUsed: aiUsage[c.id]?.credits || 0,
+      botReplies: aiUsage[c.id]?.replies || 0,
       aiLimit: getAiCreditLimit(c),
     }));
   }, [clinics, allUsers, aiUsage]);
@@ -191,11 +193,13 @@ export default function SuperAdminDashboard() {
     }
   };
 
-  const tierName = (tier: SubscriptionTier) =>
-    t(({ Free: "tierFreePlan", "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" } as const)[tier]);
+  const tierName = (tier: SubscriptionTier) => planName(tier, isAr);
+  /** What the owner reads before a move: the question, and a warning when WhatsApp goes with it. */
+  const planQuestion = (question: string, targets: ConsoleClinic[], tier: SubscriptionTier) =>
+    targets.some((c) => losesWhatsapp(c, tier)) ? `${question} ${t("planLosesWhatsapp")}` : question;
 
   const handlePlanChange = async (clinic: ConsoleClinic, tier: SubscriptionTier) => {
-    if (!(await confirm(t("planChangeQ", { name: clinic.name, plan: tierName(tier) }), { title: t("subscription"), confirmLabel: tierName(tier) }))) return;
+    if (!(await confirm(planQuestion(t("planChangeQ", { name: clinic.name, plan: tierName(tier) }), [clinic], tier), { title: t("subscription"), confirmLabel: tierName(tier) }))) return;
     await handleUpdateClinic(clinic.id, tierChangeUpdate(clinic, tier));
   };
 
@@ -206,7 +210,7 @@ export default function SuperAdminDashboard() {
       if (!(await confirm(t("bulkSuspendQ", { n: num(targets.length) }), { title: t("bulkSuspend"), confirmLabel: t("bulkSuspend") }))) return;
     }
     if (action.kind === "plan") {
-      if (!(await confirm(t("bulkPlanQ", { n: num(targets.length), plan: tierName(action.tier) }), { title: t("subscription"), confirmLabel: tierName(action.tier) }))) return;
+      if (!(await confirm(planQuestion(t("bulkPlanQ", { n: num(targets.length), plan: tierName(action.tier) }), targets, action.tier), { title: t("subscription"), confirmLabel: tierName(action.tier) }))) return;
     }
     const results = await Promise.allSettled(
       targets.map((c) => {
@@ -334,7 +338,7 @@ export default function SuperAdminDashboard() {
                         <p className="text-xs text-ink-muted font-mono truncate" dir="ltr">{item.id}</p>
                       </div>
                       <div className="text-xs text-ink-muted">
-                        {item.subscriptionTier ? <span className="me-3">{item.subscriptionTier}</span> : null}
+                        {item.subscriptionTier ? <span className="me-3">{planName(item.subscriptionTier, isAr)}</span> : null}
                         {item.deletedAt ? <span>{t("trashDeleted", { d: date(new Date(item.deletedAt)) })}</span> : null}
                         {item.deletedByEmail ? <span> {t("trashBy", { e: item.deletedByEmail })}</span> : null}
                         {item.members === null ? (

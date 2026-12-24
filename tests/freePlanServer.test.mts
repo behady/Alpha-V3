@@ -188,9 +188,9 @@ console.log("the end of the WhatsApp link");
   await usageLib.sweepWhatsappLines(now + 3_600_000, tell);
   assert.equal(await linkedStill(stuck), false);
 
-  assert.equal(await usageLib.mayLinkWhatsapp(old), false, "an ended sample cannot be linked again");
-  assert.equal(await usageLib.mayLinkWhatsapp(half), true);
-  assert.equal(await usageLib.mayLinkWhatsapp(paid), true);
+  assert.equal(await usageLib.whatsappLinkRefusal(old), "free-whatsapp-ended", "an ended sample cannot be linked again");
+  assert.equal(await usageLib.whatsappLinkRefusal(half), null);
+  assert.equal(await usageLib.whatsappLinkRefusal(paid), null);
 }
 
 console.log("an expired plan");
@@ -226,6 +226,57 @@ console.log("an expired plan");
   await usageLib.sweepWhatsappLines(now + 30 * DAY, tell);
   assert.equal(await linkedStill(soon), true);
   assert.equal(told.filter((t) => t === soon).length, 2);
+}
+
+console.log("the WhatsApp add-on on a paid plan");
+{
+  const { Timestamp } = await import("firebase-admin/firestore");
+  const now = Date.now();
+  const month = new Date().toISOString().slice(0, 7);
+  const on = { whatsappIntegration: true, whatsappBot: true };
+  const withPlan = async (tier: string, patch: Record<string, unknown>) => {
+    const id = await newClinic(tier);
+    await db.collection("clinics").doc(id).set(patch, { merge: true });
+    return id;
+  };
+  const monthOf = async (id: string) => (await db.doc(`clinics/${id}/ai_usage/${month}`).get()).data();
+
+  // The bot counts replies of its own; Sara's credits are a separate count.
+  const small = await withPlan("Starter", { whatsappAddon: "small", features: on });
+  await db.doc(`clinics/${small}/ai_usage/${month}`).set({ creditsUsed: 50, botReplies: 299 });
+  assert.deepEqual(await reserveAiCredit(small, 1), { ok: false, reason: "no_credits" }, "Sara's fifty are used");
+  const voice = await reserveAiCredit(small, 1, { for: "bot" });
+  assert.equal(voice.ok, true, "the bot still has a reply left");
+  if (voice.ok) await voice.charge("whatsapp_voice", "v", 1);
+  assert.equal((await monthOf(small))?.creditsUsed, 50);
+  await db.doc(`clinics/${small}/ai_usage/${month}`).set({ botReplies: 300 }, { merge: true });
+  assert.deepEqual(await reserveAiCredit(small, 1, { for: "bot" }), { ok: false, reason: "no_credits" });
+  const { firestoreProSink } = await import("../src/lib/botPro/proContext");
+  await firestoreProSink(small, "q").charge(3, { model: "test" } as never);
+  assert.deepEqual([(await monthOf(small))?.creditsUsed, (await monthOf(small))?.botReplies], [50, 301], "the Pro brain counts one reply too");
+  const fresh = await withPlan("Starter", {});
+  assert.deepEqual(await reserveAiCredit(fresh, 1, { for: "background" }), { ok: false, reason: "plan" }, "nothing unasked for eats fifty credits");
+  const vip = await newClinic("Premium");
+  assert.equal((await reserveAiCredit(vip, 1, { for: "background" })).ok, true, "VIP as before");
+
+  // Linking.
+  assert.equal(await usageLib.whatsappLinkRefusal(small), null);
+  assert.equal(await usageLib.whatsappLinkRefusal(fresh), "plan-no-whatsapp");
+  assert.equal(await usageLib.whatsappLinkRefusal(vip), null);
+
+  // Its end.
+  const over = await withPlan("Growth", { whatsappAddon: "small", features: on, whatsappEndsAt: Timestamp.fromMillis(now - 60_000) });
+  const soon = await withPlan("Growth", { whatsappAddon: "small", features: on, whatsappEndsAt: Timestamp.fromMillis(now + 2 * DAY) });
+  const open = await withPlan("Growth", { whatsappAddon: "small", features: on, whatsappEndsAt: null });
+  const vipOld = await withPlan("Premium", { whatsappEndsAt: Timestamp.fromMillis(now - DAY) });
+  assert.equal(await usageLib.whatsappLinkRefusal(over), "plan-no-whatsapp");
+  const told: { id: string; body: string }[] = [];
+  await usageLib.sweepWhatsappLines(now, async (id, m) => void told.push({ id, body: m.body }));
+  const linkedStill = async (id: string) => !!(await db.collection("clinic_secrets").doc(id).get()).data()?.wapilot;
+  assert.equal(await linkedStill(over), false);
+  for (const id of [soon, open, small, vipOld]) assert.equal(await linkedStill(id), true);
+  assert.deepEqual(told.filter((t) => [over, soon].includes(t.id)).length, 2, "one is told it ended, one that it will");
+  assert.ok(told.filter((t) => t.id === over).every((t) => !t.body.includes("اشتراك العيادة خلص")), "their plan has not ended, only WhatsApp");
 }
 
 console.log("freePlanServer: ok");

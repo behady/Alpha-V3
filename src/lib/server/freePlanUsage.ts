@@ -13,7 +13,10 @@ import {
   type FreeSample,
   type FreeUsage,
 } from "@/lib/freePlan";
+import { isAnyUnlocked } from "@/lib/featureCatalog";
 import { lineEnd } from "@/lib/gatewayLines";
+import { paidPlan } from "@/lib/plans";
+import { accountLimit } from "@/lib/subscriptions";
 import { sendClinicPush } from "@/lib/push";
 import { reportServerError } from "@/lib/server/reportError";
 import { gatewayConfigured, gatewayDeleteInstance, gatewayInstanceIdForClinic, isAlphaGatewayCredentials } from "@/lib/waGateway";
@@ -22,9 +25,10 @@ import { CLINIC_SECRETS_COLLECTION, WAPILOT_SECRET_FIELD } from "@/types/wapilot
 import type { Clinic } from "@/types/saas";
 
 /**
- * Counting the Free plan's one-time samples, and ending its WhatsApp link (rules: lib/freePlan.ts).
+ * Counting the Free plan's one-time samples (rules: lib/freePlan.ts), the accounts a plan holds, and
+ * ending the WhatsApp link of any plan (when: lib/gatewayLines.ts).
  *
- * Every function here is a no-op for a clinic on any other plan, so callers need no plan check.
+ * A clinic whose plan has no such limit passes every check here, so callers need no plan check.
  */
 
 /** Sara's credits are charged by the AI routes themselves; these three are counted here. */
@@ -32,10 +36,11 @@ export type CountedSample = Exclude<FreeSample, "saraCredits">;
 
 const usageRef = (clinicId: string) => adminClinicDoc(clinicId, "ai_usage", FREE_USAGE_DOC);
 
-async function onFreePlan(clinicId: string): Promise<boolean> {
-  const snap = await adminDb().collection("clinics").doc(clinicId).get();
-  return isFreePlan(snap.data() as Clinic | undefined);
+async function clinicOf(clinicId: string): Promise<Clinic | undefined> {
+  return (await adminDb().collection("clinics").doc(clinicId).get()).data() as Clinic | undefined;
 }
+
+const onFreePlan = async (clinicId: string): Promise<boolean> => isFreePlan(await clinicOf(clinicId));
 
 export async function readFreeUsage(clinicId: string): Promise<FreeUsage> {
   return ((await usageRef(clinicId).get()).data() || {}) as FreeUsage;
@@ -81,15 +86,16 @@ export function clinicAccountsQuery(clinicId: string) {
 
 export const ACCOUNTS_FULL = {
   code: "plan-accounts-full",
-  error: `The Free plan has ${FREE_LIMITS.accounts} accounts and both are taken. Contact us to upgrade.`,
+  error: "All the accounts in this clinic's plan are taken. Contact us to upgrade.",
 } as const;
 
-/** Is a Free clinic out of accounts? Never true for `uid` when they already hold one. */
-export async function freeAccountsFull(clinicId: string, uid?: string): Promise<boolean> {
-  if (!(await onFreePlan(clinicId))) return false;
+/** Is the clinic's plan out of accounts? Never true for `uid` when they already hold one. */
+export async function accountsFull(clinicId: string, uid?: string): Promise<boolean> {
+  const limit = accountLimit(await clinicOf(clinicId));
+  if (!limit) return false;
   const accounts = await clinicAccountsQuery(clinicId).select().get();
   if (uid && accounts.docs.some((d) => d.id === uid)) return false;
-  return accounts.size >= FREE_LIMITS.accounts;
+  return accounts.size >= limit;
 }
 
 /**
@@ -130,10 +136,15 @@ export async function noteWhatsappLinked(clinicId: string, now: number = Date.no
   });
 }
 
-/** May this clinic link a number to our server? Only a Free clinic whose WhatsApp sample has ended may not. */
-export async function mayLinkWhatsapp(clinicId: string, now: number = Date.now()): Promise<boolean> {
-  if (!(await onFreePlan(clinicId))) return true;
-  return whatsappSample(await readFreeUsage(clinicId), now).state !== "ended";
+/**
+ * Why this clinic may not link a number to our server, or null when it may: a Free clinic whose
+ * WhatsApp sample has ended, or a paid plan without the WhatsApp add-on.
+ */
+export async function whatsappLinkRefusal(clinicId: string, now: number = Date.now()): Promise<"free-whatsapp-ended" | "plan-no-whatsapp" | null> {
+  const clinic = await clinicOf(clinicId);
+  if (paidPlan(clinic)) return isAnyUnlocked(clinic!, ["whatsappIntegration", "whatsappBot"]) ? null : "plan-no-whatsapp";
+  if (!isFreePlan(clinic)) return null;
+  return whatsappSample(await readFreeUsage(clinicId), now).state === "ended" ? "free-whatsapp-ended" : null;
 }
 
 /** Days before the end at which the clinic is warned, once. */
@@ -150,22 +161,28 @@ const LINE_WORDS = {
     soon: { title: "رقم الواتساب هيتفصل قريب", body: "اشتراك العيادة قرب يخلص، ومعاه ربط الواتساب. محادثاتكم هتفضل محفوظة. كلّمونا للتجديد عشان الرقم يفضل شغال." },
     ended: { title: "رقم الواتساب اتفصل", body: "اشتراك العيادة خلص فاتفصل الرقم من ألفا. الرقم نفسه شغال عادي على موبايلكم ومحادثاتكم محفوظة هنا. كلّمونا للتجديد." },
   },
+  addon: {
+    soon: { title: "رقم الواتساب هيتفصل قريب", body: "إضافة الواتساب في باقتكم قربت تخلص. باقي السيستم شغال عادي ومحادثاتكم هتفضل محفوظة. كلّمونا عشان الرقم يفضل شغال." },
+    ended: { title: "رقم الواتساب اتفصل", body: "إضافة الواتساب خلصت فاتفصل الرقم من ألفا. الرقم نفسه شغال عادي على موبايلكم ومحادثاتكم محفوظة. كلّمونا عشان نرجّعها." },
+  },
 } as const;
 
-/** Free clinics, and every clinic whose plan has ended or ends in the next few days. */
+/** Free clinics, and every clinic whose plan or WhatsApp add-on has ended or ends in the next few days. */
 async function clinicsToCheck(now: number): Promise<Map<string, Clinic>> {
   const clinics = adminDb().collection("clinics");
+  const soon = Timestamp.fromMillis(now + WARN_DAYS * DAY_MS);
   const found = await Promise.all([
     clinics.where("subscriptionTier", "==", FREE_TIER).get(),
-    clinics.where("expiresAt", "<=", Timestamp.fromMillis(now + WARN_DAYS * DAY_MS)).get(),
+    clinics.where("expiresAt", "<=", soon).get(),
+    clinics.where("whatsappEndsAt", "<=", soon).get(),
     clinics.where("status", "==", "Expired").get(),
   ]);
   return new Map(found.flatMap((s) => s.docs.map((d) => [d.id, d.data() as Clinic] as const)));
 }
 
 /**
- * Hourly: unlinks the WhatsApp number of every clinic whose plan has ended, and of every Free
- * clinic whose WhatsApp gift is over, so our small server keeps room (when: lib/gatewayLines.ts).
+ * Hourly: unlinks the WhatsApp number of every clinic whose plan or WhatsApp add-on has ended, and
+ * of every Free clinic whose WhatsApp gift is over, so our small server keeps room (when: lib/gatewayLines.ts).
  *
  * Only a number on OUR gateway is touched, and only its link: the chats stay in the clinic. When
  * the gateway does not answer, the record is kept and the next run tries again.

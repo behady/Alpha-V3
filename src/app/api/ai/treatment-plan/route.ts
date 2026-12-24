@@ -98,7 +98,7 @@ export async function POST(req: Request) {
 
       if (!hasFeature(clinicData, "aiChat")) {
         return NextResponse.json(
-          { ok: false, error: "AI treatment planning is available exclusively on Pro & Premium plans. Please upgrade your subscription tier." },
+          { ok: false, error: "AI treatment planning is not in your plan. Contact us to add it." },
           { status: 403 }
         );
       }

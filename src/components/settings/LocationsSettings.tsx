@@ -17,8 +17,9 @@ import {
 import { useUI } from "@/context/UIContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useClinic } from "@/context/ClinicContext";
-import { isUnlocked } from "@/lib/featureCatalog";
 import { canAddRoom, freeRefusalText } from "@/lib/freePlan";
+import { paidPlan } from "@/lib/plans";
+import { canAddBranch } from "@/lib/subscriptions";
 import { useSettingsText } from "@/lib/useSettingsText";
 import { countedNoun } from "@/lib/arabicCount";
 import { getClinicDoc } from "@/lib/db-utils";
@@ -54,9 +55,9 @@ export default function LocationsSettings() {
   const { clinic } = useClinic();
   const isAr = language === "ar";
   const txt = useSettingsText("locations");
-  // One branch is always included; the second is the add-on. Branches already saved stay —
-  // switching the add-on off must never delete a clinic's rooms out from under its calendar.
-  const canAddBranch = isUnlocked(clinic, "multiBranch");
+  // One branch is always included; more depend on the plan. Branches already saved stay: a smaller
+  // plan must never delete a clinic's rooms out from under its calendar.
+  const branchFits = (count: number) => canAddBranch(clinic, count);
 
   const [stored, setStored] = useState<ClinicBranch[] | null>(null);
   const [newBranchName, setNewBranchName] = useState("");
@@ -117,9 +118,9 @@ export default function LocationsSettings() {
   const addBranch = () => {
     const name = newBranchName.trim();
     if (!name) return;
-    if (branches.length >= 1 && !canAddBranch) {
+    if (!branchFits(branches.length)) {
       showToast(
-        isAr
+        paidPlan(clinic) ? freeRefusalText("plan-branches-full", isAr) : isAr
           ? "أكثر من فرع إضافة مدفوعة — كلّم فريق ألفا لتفعيلها."
           : "Multiple branches is an add-on — contact the Alpha team to activate it.",
         "error"
