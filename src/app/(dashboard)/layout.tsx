@@ -85,7 +85,6 @@ function MenuClinicSwitcher() {
  */
 function PageHeaderStrip({ fallbackTitle, isHome }: { fallbackTitle: string; isHome: boolean }) {
   const ctx = usePageHeaderSlot();
-  const compact = !!ctx?.compact;
   /* Below lg the home screens have no strip: the band is the nav row alone, and the home-view
      tabs sit in that row (TopNav). `isHome` says so before the page has mounted, so the band does
      not open tall and then drop; `phoneHidden` covers the same screens at other addresses. */
@@ -105,14 +104,14 @@ function PageHeaderStrip({ fallbackTitle, isHome }: { fallbackTitle: string; isH
   }, [setSlot]);
 
   return (
-    <div
-      className={`px-4 pb-3 lg:px-7 ${compact ? "lg:pt-0.5" : "lg:pb-7 lg:pt-1"} ${phoneHidden ? "max-lg:hidden" : ""}`}
-    >
+    /* One height from lg up, whatever the page puts in it (44px of content over 12px of space):
+       with a height per page, everything below jumped each time you moved between pages. */
+    <div className={`px-4 pb-3 lg:h-14 lg:px-7 ${phoneHidden ? "max-lg:hidden" : ""}`}>
       {/* The portal target. Kept mounted always, so a page's header has somewhere to land on the
           very first render after a route change. */}
       <div ref={slotRef} />
       {empty && (
-        <h1 className="truncate text-[19px] font-semibold leading-9 tracking-tight text-white lg:text-[1.7rem] lg:leading-tight">
+        <h1 className="truncate text-[19px] font-semibold leading-9 tracking-tight text-white lg:text-[21px] lg:leading-[44px]">
           {fallbackTitle}
         </h1>
       )}
@@ -129,8 +128,7 @@ function PageHeaderStrip({ fallbackTitle, isHome }: { fallbackTitle: string; isH
  * its own and read as a gesture, so the band fought the page and its bottom edge flickered. Each
  * fix closed one route into that loop and another opened somewhere else: inside a modal, on a page
  * only a little taller than the window, in a nested pane. A header that never moves cannot have
- * the bug at all, so now it never moves. Pages that want a tighter band ask for it themselves with
- * <PageHeader compact>, which is a fixed choice, not a moving one.
+ * the bug at all, so now it never moves, and from lg up it is the same height on every page.
  */
 function BandShell({ nav, strip }: { nav: React.ReactNode; strip: React.ReactNode }) {
   return (

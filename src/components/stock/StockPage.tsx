@@ -111,7 +111,7 @@ export default function StockPage() {
 
   return (
     <div className="min-h-full pb-24" dir={ar ? "rtl" : "ltr"}>
-      <PageHeader title={t("Stock", "المخزون")} subtitle={t("Every item has one home, and the home has a code.", "كل صنف له مكان واحد، والمكان له كود.")} compact />
+      <PageHeader title={t("Stock", "المخزون")} subtitle={t("Every item has one home, and the home has a code.", "كل صنف له مكان واحد، والمكان له كود.")} />
       <div className="mx-auto w-full max-w-[1200px] px-4 pt-4 md:px-6">
         {/* Every tab stays on screen on a phone: equal columns and the short label, never a sideways scroll. */}
         <nav className="mb-4 flex gap-1 rounded-2xl border border-line bg-surface p-1" aria-label={t("Stock sections", "أقسام المخزون")}>

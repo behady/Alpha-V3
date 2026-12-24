@@ -8,7 +8,7 @@ import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useUI } from "@/context/UIContext";
 import PermissionGuard from "@/components/PermissionGuard";
-import PageHeader from "@/components/dashboard/PageHeader";
+import PageHeader, { headerButtonGhost } from "@/components/dashboard/PageHeader";
 import QuickPaymentModal from "@/components/QuickPaymentModal";
 import { currencyUnit } from "@/lib/currencyUnit";
 import { applyDuesView, ORTHO_SERVICE, servicesOnList, type DuePatient, type DuesSort } from "@/lib/duesFollowup";
@@ -192,7 +192,7 @@ export default function DuesFollowupPage() {
         <div className="max-w-[1100px] mx-auto p-4 md:p-6 space-y-4">
           <PageHeader eyebrow={txt.eyebrow} title={txt.title} subtitle={txt.subtitle} backHref="/finance">
             {/* On a phone the icon alone: the title needs the room. */}
-            <button type="button" onClick={() => void load()} disabled={loading} aria-label={txt.refresh} className={`${btn} bg-surface border-line text-ink-body hover:bg-surface-muted disabled:opacity-50 max-lg:size-9 max-lg:min-h-0 max-lg:shrink-0 max-lg:rounded-full max-lg:px-0`}>
+            <button type="button" onClick={() => void load()} disabled={loading} aria-label={txt.refresh} className={`${headerButtonGhost} max-lg:w-9 max-lg:justify-center max-lg:border-line max-lg:bg-surface max-lg:px-0 max-lg:text-ink-body max-lg:hover:bg-surface-muted max-lg:hover:text-ink-body`}>
               {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCcw size={16} />}
               <span className="max-lg:hidden">{txt.refresh}</span>
             </button>

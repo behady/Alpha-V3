@@ -12,7 +12,7 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
  *
  * So the layout renders an empty slot and each page portals a <PageHeader> into it. The handlers
  * stay in the page's own React tree; only the DOM node moves. Nothing is serialised through
- * context except two primitives, which is deliberate: putting React nodes in context state and
+ * context except primitives, which is deliberate: putting React nodes in context state and
  * setting them from an effect is the classic way to build an infinite render loop.
  */
 
@@ -22,12 +22,10 @@ interface PageHeaderCtx {
   setSlot: (el: HTMLElement | null) => void;
   /** How many <PageHeader>s are mounted. Zero means the layout shows its route-name fallback. */
   count: number;
-  /** True when the mounted header asked for the slim one-line strip. */
-  compact: boolean;
   /** True when the mounted header asked for no strip at all below lg (the phone home screens). */
   phoneHidden: boolean;
-  register: (compact: boolean, phoneHidden?: boolean) => void;
-  unregister: (compact: boolean, phoneHidden?: boolean) => void;
+  register: (phoneHidden?: boolean) => void;
+  unregister: (phoneHidden?: boolean) => void;
 }
 
 const Ctx = createContext<PageHeaderCtx | null>(null);
@@ -35,24 +33,21 @@ const Ctx = createContext<PageHeaderCtx | null>(null);
 export function PageHeaderProvider({ children }: { children: React.ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [count, setCount] = useState(0);
-  const [compactCount, setCompactCount] = useState(0);
   const [phoneHiddenCount, setPhoneHiddenCount] = useState(0);
 
-  const register = useCallback((compact: boolean, phoneHidden?: boolean) => {
+  const register = useCallback((phoneHidden?: boolean) => {
     setCount((n) => n + 1);
-    if (compact) setCompactCount((n) => n + 1);
     if (phoneHidden) setPhoneHiddenCount((n) => n + 1);
   }, []);
 
-  const unregister = useCallback((compact: boolean, phoneHidden?: boolean) => {
+  const unregister = useCallback((phoneHidden?: boolean) => {
     setCount((n) => Math.max(0, n - 1));
-    if (compact) setCompactCount((n) => Math.max(0, n - 1));
     if (phoneHidden) setPhoneHiddenCount((n) => Math.max(0, n - 1));
   }, []);
 
   const value = useMemo(
-    () => ({ slot, setSlot, count, compact: compactCount > 0, phoneHidden: phoneHiddenCount > 0, register, unregister }),
-    [slot, count, compactCount, phoneHiddenCount, register, unregister]
+    () => ({ slot, setSlot, count, phoneHidden: phoneHiddenCount > 0, register, unregister }),
+    [slot, count, phoneHiddenCount, register, unregister]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

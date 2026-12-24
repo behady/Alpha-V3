@@ -37,6 +37,8 @@ export default function BranchSelector({
   onChange: (id: string) => void;
   /** Offer "All branches". Off where a single branch has to be chosen, e.g. creating a record. */
   allowAll?: boolean;
+  /** The form that sits in the black band beside a page's title: from lg up it is dark, and the
+      size of the other header controls (see headerButtonGhost in PageHeader). */
   compact?: boolean;
   className?: string;
 }) {
@@ -65,15 +67,18 @@ export default function BranchSelector({
     all: ar ? "كل الفروع" : "All branches",
     branch: ar ? "الفرع" : "Branch",
   };
+  const shape = compact
+    ? "h-9 px-3 text-[11px] max-lg:gap-1.5 md:text-[13px] lg:border-white/15 lg:bg-white/5 lg:px-4 lg:text-white/85 lg:shadow-none"
+    : "px-4 py-2 text-xs";
+  const iconSize = compact ? "size-3 lg:size-[15px]" : "size-3.5";
+  const iconInk = compact ? "lg:text-white/60" : "";
 
   if (choices.length === 1) {
     return (
       <div
-        className={`flex min-w-0 items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm ${
-          compact ? "px-3 py-1.5 text-[11px] max-lg:h-9 max-lg:gap-1.5 max-lg:py-0 max-lg:text-[13px]" : "px-4 py-2 text-xs"
-        } ${className}`}
+        className={`flex min-w-0 items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm ${shape} ${className}`}
       >
-        <Building2 size={compact ? 12 : 14} className="shrink-0 text-primary-600" />
+        <Building2 className={`shrink-0 text-primary-600 ${iconSize} ${iconInk}`} />
         <span className="min-w-0 max-w-[10rem] truncate">{choices[0].name}</span>
       </div>
     );
@@ -94,17 +99,17 @@ export default function BranchSelector({
           setFlip(isRTL ? r.right < MENU_WIDTH + 8 : window.innerWidth - r.left < MENU_WIDTH + 8);
           setOpen((o) => !o);
         }}
-        className={`flex max-w-full items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm transition hover:border-line-strong hover:shadow ${
-          compact ? "px-3 py-1.5 text-[11px] max-lg:h-9 max-lg:gap-1.5 max-lg:py-0 max-lg:text-[13px]" : "px-4 py-2 text-xs"
+        className={`flex max-w-full items-center gap-2 rounded-full border border-line bg-surface font-bold text-slate-700 shadow-sm transition hover:border-line-strong hover:shadow ${shape} ${
+          compact ? "lg:hover:border-white/15 lg:hover:bg-white/15 lg:hover:text-white lg:hover:shadow-none" : ""
         }`}
       >
         {value === ALL_BRANCHES ? (
-          <Layers size={compact ? 12 : 14} className="shrink-0 text-slate-400" />
+          <Layers className={`shrink-0 text-slate-400 ${iconSize} ${iconInk}`} />
         ) : (
-          <Building2 size={compact ? 12 : 14} className="shrink-0 text-primary-600" />
+          <Building2 className={`shrink-0 text-primary-600 ${iconSize} ${iconInk}`} />
         )}
         <span className="min-w-0 max-w-[10rem] truncate">{label}</span>
-        <ChevronDown size={compact ? 11 : 13} className={`shrink-0 text-slate-400 transition ${open ? "rotate-180" : ""}`} />
+        <ChevronDown size={compact ? 11 : 13} className={`shrink-0 text-slate-400 transition ${iconInk} ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (

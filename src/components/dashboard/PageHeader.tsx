@@ -24,9 +24,10 @@ import { useLanguage } from "@/context/LanguageContext";
  * belongs in the page's body. `phoneTitle` is a shorter title for that line, `phoneSubtitle` keeps
  * a subtitle that is a fact rather than an explanation (a patient's age).
  *
- * `compact` collapses the strip to a single slim line. Use it on pages locked to the viewport
- * height — the calendar and the reception desk — where every pixel the header takes is a row of
- * appointments the receptionist cannot see.
+ * From lg up the strip is ONE height on every page (PageHeaderStrip in the dashboard layout), so
+ * moving between pages never shifts what is under it: the title, then one small line holding the
+ * eyebrow and the subtitle. Whatever a page puts beside it is 36px tall — use the classes at the
+ * bottom of this file rather than a size of your own.
  */
 export default function PageHeader({
   title,
@@ -35,7 +36,6 @@ export default function PageHeader({
   phoneSubtitle = false,
   eyebrow,
   backHref,
-  compact = false,
   hideOnPhone = false,
   children,
 }: {
@@ -47,11 +47,10 @@ export default function PageHeader({
   subtitle?: React.ReactNode;
   /** Keep the subtitle on a phone, small, beside the title. */
   phoneSubtitle?: boolean;
-  /** Small line above the title — a breadcrumb, a date, a clinic name. */
+  /** Where this page sits — a breadcrumb, a date. Opens the small line under the title. */
   eyebrow?: React.ReactNode;
   /** Renders a back arrow before the title. For detail pages under a list. */
   backHref?: string;
-  compact?: boolean;
   /**
    * Below lg, draw no title strip at all: the black band is then the nav row alone. The home
    * screens use it (owner's request, 2026-11-28) — on a phone the strip cost a fifth of the
@@ -67,9 +66,9 @@ export default function PageHeader({
 
   useEffect(() => {
     if (!register || !unregister) return;
-    register(compact, hideOnPhone);
-    return () => unregister(compact, hideOnPhone);
-  }, [register, unregister, compact, hideOnPhone]);
+    register(hideOnPhone);
+    return () => unregister(hideOnPhone);
+  }, [register, unregister, hideOnPhone]);
 
   if (!ctx?.slot) return null;
 
@@ -82,7 +81,7 @@ export default function PageHeader({
 
   return createPortal(
     <div
-      className="flex min-h-9 w-full items-center justify-between gap-2 lg:min-h-0 lg:gap-4"
+      className="flex min-h-9 w-full items-center justify-between gap-2 lg:h-11 lg:gap-4"
     >
       {hasTitleBlock && (
       <div className={`flex min-w-0 max-w-full items-center gap-2 lg:gap-3 ${shortTitle ? "max-lg:shrink-0" : ""}`}>
@@ -95,14 +94,7 @@ export default function PageHeader({
           </Link>
         )}
         <div className={`min-w-0 ${phoneSubtitle ? "max-lg:flex max-lg:items-baseline max-lg:gap-2" : ""}`}>
-          {eyebrow && (
-            <p className="hidden truncate lg:block text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">{eyebrow}</p>
-          )}
-          <h1
-            className={`truncate font-semibold tracking-tight text-white ${
-              compact ? "text-[19px] lg:text-xl" : "text-[19px] lg:text-[1.7rem] lg:leading-tight"
-            }`}
-          >
+          <h1 className="truncate text-[19px] font-semibold tracking-tight text-white lg:text-[21px] lg:leading-[26px]">
             {phoneTitle ? (
               <>
                 <span className="lg:hidden">{phoneTitle}</span>
@@ -112,8 +104,16 @@ export default function PageHeader({
               title
             )}
           </h1>
-          {subtitle && !compact && (
-            <p className={`${phoneSubtitle ? "shrink-0 whitespace-nowrap text-[12px]" : "hidden"} font-medium text-white/55 lg:mt-0.5 lg:block lg:truncate lg:text-[13px]`}>{subtitle}</p>
+          {(eyebrow || subtitle) && (
+            <p
+              title={typeof subtitle === "string" ? subtitle : undefined}
+              className={`${phoneSubtitle && subtitle ? "shrink-0 whitespace-nowrap text-[12px]" : "hidden"} font-medium text-white/55 lg:block lg:truncate lg:text-[12.5px] lg:leading-[18px]`}
+            >
+              {eyebrow && <span className="hidden font-semibold text-white/75 lg:inline">{eyebrow}</span>}
+              {/* A drawn dot, not "·": beside Arabic digits that character reads as a zero. */}
+              {eyebrow && subtitle && <span aria-hidden className="mx-2 hidden size-1 rounded-full bg-white/35 align-middle lg:inline-block" />}
+              {subtitle}
+            </p>
           )}
         </div>
       </div>
@@ -135,11 +135,26 @@ export default function PageHeader({
 }
 
 /**
- * The buttons inside a PageHeader sit on black, so the page's usual white-card button styles are
- * invisible there. These two give a consistent pair without every page inventing its own.
+ * Everything beside the title: one size (36px tall, 13px bold), one look. The band is black, so a
+ * page's usual white-card styles are wrong there. Primary is for the one thing the page is for;
+ * everything else is a ghost, and a choice between a few things is a segment with the chosen one
+ * in yellow. BranchSelector's `compact` form matches these.
  */
 export const headerButtonPrimary =
-  "inline-flex items-center gap-2 rounded-full bg-[#FACC15] px-4 py-2 text-sm font-bold text-ink shadow-sm transition-all max-lg:h-9 max-lg:shrink-0 max-lg:whitespace-nowrap max-lg:px-3.5 max-lg:py-0 max-lg:text-[13px] hover:brightness-105 active:scale-[0.98] disabled:opacity-50";
+  "inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-[#FACC15] px-3.5 text-sm font-bold text-ink shadow-sm transition-all md:text-[13px] lg:px-4 hover:brightness-105 active:scale-[0.98] disabled:opacity-50";
 
 export const headerButtonGhost =
-  "inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-bold text-white/85 transition-colors max-lg:h-9 max-lg:shrink-0 max-lg:whitespace-nowrap max-lg:px-3 max-lg:py-0 max-lg:text-[13px] hover:bg-white/15 hover:text-white disabled:opacity-50";
+  "inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-3 text-sm font-bold text-white/85 transition-colors md:text-[13px] lg:px-4 hover:bg-white/15 hover:text-white disabled:opacity-50";
+
+/** A select or a date box. */
+export const headerField =
+  "h-9 min-w-0 cursor-pointer rounded-full border border-white/15 bg-white/5 px-3 text-[13px] font-bold text-white/85 outline-none [color-scheme:dark] focus:border-white/40";
+
+/** The pill a row of tabs sits in, and each tab inside it. */
+export const headerSegment =
+  "inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-white/5 p-1 lg:h-9 lg:p-[3px]";
+
+export const headerSegmentTab = (active: boolean) =>
+  `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold transition-colors lg:h-7 ${
+    active ? "bg-[#FACC15] text-ink" : "text-white/65 hover:bg-white/10 hover:text-white"
+  }`;

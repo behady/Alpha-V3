@@ -1159,12 +1159,10 @@ export default function DesktopDashboard() {
     // No `font-sans` on the root: it overrode the layout's face (Cairo in Arabic) for the whole dashboard with the system font.
     <div className={`min-h-full lg:min-h-0 lg:h-full relative overflow-hidden pb-24 lg:pb-0 text-ink-slab lg:text-white ${isRTL ? 'text-right' : 'text-left'}`}>
       <div className="relative z-10 w-full max-w-[1920px] mx-auto p-4 md:p-6 md:pt-8 lg:p-4 lg:pt-3 space-y-3 md:space-y-4 lg:space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-500 lg:h-full lg:flex lg:flex-col">
-        {/* The desk is height-locked, so this is the compact strip: one line, and the clock
-        moves up into the eyebrow where a subtitle would normally go. Hidden in full-screen
+        {/* The date and the clock are the small line under the greeting. Hidden in full-screen
         schedule mode, which deliberately has no chrome at all. */}
         {!isFullScreen && (
           <PageHeader
-            compact
             title={
               <>
                 <span className="font-light">{language === 'ar' ? 'أهلاً بك،' : 'Welcome in,'}</span>{" "}
@@ -1201,8 +1199,7 @@ export default function DesktopDashboard() {
           <div className="hidden lg:flex items-center gap-3 shrink-0 py-1">
 
             {/* Stat strip. The greeting and the two quick actions that used to open this row are
-                in the layout's black band now — see the <PageHeader> below. This page is locked
-                to the viewport height, so the header there is the compact one-line form. */}
+                in the layout's black band now — see the <PageHeader> above. */}
             <div className="flex items-center gap-2 flex-1 min-w-0 justify-end">
               <div className="flex items-center gap-2 min-w-0 bg-surface rounded-2xl border border-slate-100 shadow-sm px-4 py-2">
 

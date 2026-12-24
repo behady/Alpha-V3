@@ -104,6 +104,7 @@ export default function TopNav({
   const dashboard = items.find((i) => i.key === "dashboard");
   const directItems = DIRECT_KEYS.map((key) => items.find((i) => i.key === key)).filter((i): i is NavItem => Boolean(i));
   const settingsLabel = labelFor("settings");
+  const onSettings = isRouteActive("/settings");
 
   /**
    * The clinic setup, one press from anywhere: details, hours, prices, online booking, team,
@@ -138,12 +139,9 @@ export default function TopNav({
   // slimmer buttons here, a shorter clinic pill, and the account shown as its initials alone. From xl
   // to 2xl (most laptops) the English labels with a long clinic or account name still ran over, so the
   // buttons keep a little less padding there and the account name is cut short rather than pushing.
-  const pill = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-[14px] font-bold transition-colors whitespace-nowrap xl:px-3 xl:text-[15px] 2xl:px-4";
+  const pill = "inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[14px] font-bold transition-colors whitespace-nowrap xl:px-3 xl:text-[15px] 2xl:px-4";
   const pillActive = "bg-[#FACC15] text-ink";
   const pillIdle = "text-white/65 hover:bg-white/10 hover:text-white";
-  const iconButton =
-    "grid size-9 place-items-center rounded-full border border-white/15 bg-white/5 text-white/70 transition-colors hover:bg-white/15 hover:text-white";
-
   const initials = (user?.name || "?")
     .split(" ")
     .filter(Boolean)
@@ -282,8 +280,9 @@ export default function TopNav({
             title={quickSetupLabel}
             aria-label={quickSetupLabel}
             aria-current={onSetup ? "page" : undefined}
-            // Spelled out rather than layered on `iconButton`: two text colours on one element are
-            // settled by stylesheet order, not by which is written last.
+            // Lit and unlit are two whole sets of classes, never one laid over the other: two
+            // colours on one element are settled by stylesheet order, not by which is written
+            // last. The Settings gear beside this never lit up for that reason.
             className={`hidden size-9 place-items-center rounded-full border transition-colors lg:grid ${
               onSetup
                 ? "border-[#FACC15]/40 bg-[#FACC15] text-ink"
@@ -299,7 +298,13 @@ export default function TopNav({
             href="/settings"
             data-tour="nav-settings"
             title={settingsLabel}
-            className={`hidden lg:grid ${iconButton} ${pathname.startsWith("/settings") ? "border-[#FACC15]/40 bg-[#FACC15] text-ink hover:bg-[#FACC15]" : ""}`}
+            aria-label={settingsLabel}
+            aria-current={onSettings ? "page" : undefined}
+            className={`hidden size-9 place-items-center rounded-full border transition-colors lg:grid ${
+              onSettings
+                ? "border-[#FACC15]/40 bg-[#FACC15] text-ink"
+                : "border-white/15 bg-white/5 text-white/70 hover:bg-white/15 hover:text-white"
+            }`}
           >
             <Settings size={17} />
           </Link>

@@ -90,12 +90,15 @@ export default function ClinicSwitcher({
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className={`flex max-w-[190px] items-center gap-2 rounded-full border border-white/15 px-3 py-2 text-[13px] font-bold transition-colors lg:max-w-[140px] xl:max-w-[160px] 2xl:max-w-[190px] ${
+          title={currentClinicName}
+          className={`flex h-9 max-w-[190px] items-center gap-2 rounded-full border border-white/15 px-3 text-[13px] font-bold transition-colors lg:max-w-[140px] xl:max-w-[160px] min-[87.5rem]:max-w-[240px] ${
             isOpen ? "bg-white/15 text-white" : "bg-white/5 text-white/75 hover:bg-white/15 hover:text-white"
           }`}
         >
           <Building2 className="size-4 shrink-0" />
-          <span className="truncate">{currentClinicName}</span>
+          {/* The name's own direction, not the screen's: an English name on the Arabic screen was
+              cut at its beginning ("c — Alpha Dental"). */}
+          <span dir="auto" className="min-w-0 truncate">{currentClinicName}</span>
         </button>
 
         {isOpen && (

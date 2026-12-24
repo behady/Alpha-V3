@@ -11,7 +11,7 @@ import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import Protect from "@/components/Protect";
 import PermissionGuard from "@/components/PermissionGuard";
-import PageHeader from "@/components/dashboard/PageHeader";
+import PageHeader, { headerButtonGhost } from "@/components/dashboard/PageHeader";
 import { logActivity } from "@/lib/logger";
 import { patientMatchesSearch } from "@/lib/flexibleSearch";
 import { useRouter } from "next/navigation";
@@ -1289,7 +1289,7 @@ export default function FinancePage() {
             <button
               type="button"
               onClick={() => router.push("/finance/dues-followup")}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-line bg-surface text-sm font-bold text-ink-body hover:bg-surface-muted transition-colors max-lg:hidden"
+              className={`${headerButtonGhost} max-lg:hidden`}
             >
               <Users size={16} />
               {language === "ar" ? "متابعة المديونيات" : "Follow-up dues"}

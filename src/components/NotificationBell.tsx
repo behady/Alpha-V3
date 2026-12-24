@@ -251,8 +251,9 @@ export default function NotificationBell({ variant = "default" }: { variant?: "d
         <Bell size={variant === "dark" ? 17 : 18} />
         {unread.length > 0 && (
           /* `-end-1.5`, not `-right-1.5`: in Arabic the whole bar mirrors and a hard-coded right
-             put the count on the wrong side of the bell. */
-          <span className="absolute -top-1.5 -end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-[10px] font-black text-white shadow-sm animate-in zoom-in">
+             put the count on the wrong side of the bell. The red is written out, as on the
+             WhatsApp count: this theme's `red-500` is a pale pink, and white on it is unreadable. */
+          <span className="absolute -top-1.5 -end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#c0392b] text-[10px] font-black text-white shadow-sm animate-in zoom-in">
             {unread.length > 9 ? "9+" : unread.length}
           </span>
         )}

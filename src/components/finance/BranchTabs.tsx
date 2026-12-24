@@ -14,6 +14,7 @@
 
 import { Layers } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { headerSegment, headerSegmentTab } from "@/components/dashboard/PageHeader";
 import { ALL_BRANCHES } from "@/lib/useActiveBranch";
 import type { ClinicBranch } from "@/lib/clinicLocations";
 
@@ -36,7 +37,7 @@ export default function BranchTabs({
     <div
       role="tablist"
       aria-label={ar ? "الفرع" : "Branch"}
-      className="flex max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-full border border-white/15 bg-white/5 p-1"
+      className={`${headerSegment} overflow-x-auto no-scrollbar`}
     >
       {tabs.map((tab) => {
         const active = tab.id === value;
@@ -47,11 +48,9 @@ export default function BranchTabs({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(tab.id)}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 max-lg:min-h-10 text-xs font-black transition-colors ${
-              active ? "bg-accent text-ink-on-accent shadow-sm" : "text-white/70 hover:bg-white/10 hover:text-white"
-            }`}
+            className={`${headerSegmentTab(active)} shrink-0 max-lg:min-h-10`}
           >
-            {tab.id === ALL_BRANCHES ? <Layers size={12} /> : null}
+            {tab.id === ALL_BRANCHES ? <Layers size={14} /> : null}
             <span className="max-w-[10rem] truncate">{tab.label}</span>
           </button>
         );

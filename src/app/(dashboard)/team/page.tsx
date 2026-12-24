@@ -42,7 +42,7 @@ import { createStaffSettlement, deleteStaffSettlement, MoneyApiError, setPayment
 import { parseSettlement, SETTLEMENTS_COLLECTION, type StaffSettlement } from "@/lib/staffSettlement";
 import { buildSettlement } from "@/lib/staffSettlementView";
 import FeatureGate from "@/components/FeatureGate";
-import PageHeader from "@/components/dashboard/PageHeader";
+import PageHeader, { headerSegment, headerSegmentTab } from "@/components/dashboard/PageHeader";
 import AddUserModal from "@/components/settings/AddUserModal";
 import { buildHrSection } from "@/lib/automation/briefing/hr";
 import type { HrStaffRow } from "@/lib/automation/briefing/types";
@@ -862,17 +862,13 @@ function TeamPage() {
         <PeriodPicker value={range} onChange={setRange} presets={presets} />
         {/* Which branch's figures these are; the same remembered choice as the dashboard. Nothing for a single-site clinic. */}
         <BranchSelector branches={branches} allowed={allowedBranches} value={activeBranchId} onChange={setActiveBranchId} allowAll={canChooseAll} compact />
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className={`${headerSegment} max-lg:hidden`}>
           {presets.map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => setRange(rangeFor(p))}
-              className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2.5 text-[15px] font-bold transition-colors ${
-                preset === p
-                  ? "bg-[#FACC15] text-ink"
-                  : "border border-white/15 bg-white/5 text-white/70 hover:bg-white/15"
-              }`}
+              className={headerSegmentTab(preset === p)}
             >
               {PRESET_WORDS[p][isAr ? "ar" : "en"]}
             </button>

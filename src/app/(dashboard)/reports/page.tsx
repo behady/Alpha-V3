@@ -6,7 +6,7 @@ import { Loader2, RefreshCw, CalendarDays, Lock } from "lucide-react";
 import { getDocs, query, where, Timestamp } from "firebase/firestore";
 import { useLanguage } from "@/context/LanguageContext";
 import PermissionGuard from "@/components/PermissionGuard";
-import PageHeader, { headerButtonPrimary } from "@/components/dashboard/PageHeader";
+import PageHeader, { headerButtonGhost, headerField } from "@/components/dashboard/PageHeader";
 import {
   getFirstDay, getToday, presetOf, rangeFor, rangeText,
   type DateRange, type RangePreset,
@@ -317,7 +317,7 @@ function ReportsPage() {
                 const next = e.target.value as RangePreset;
                 if (next !== "custom") setRange(rangeFor(next));
               }}
-              className="max-w-full cursor-pointer max-lg:hidden rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
+              className={`${headerField} max-w-full max-lg:hidden`}
             >
               {preset === "custom" && <option value="custom">{isAr ? "مدة مخصصة" : "Custom range"}</option>}
               {presets.map((p) => (
@@ -329,17 +329,17 @@ function ReportsPage() {
                 type="date"
                 value={startDate} data-tour="reports-date-start"
                 onChange={(e) => setRange((r) => ({ ...r, start: e.target.value }))}
-                className="min-w-0 cursor-pointer rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
+                className={headerField}
               />
               <span className="shrink-0 text-xs font-bold text-white/40">→</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setRange((r) => ({ ...r, end: e.target.value }))}
-                className="min-w-0 cursor-pointer rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-bold text-white outline-none [color-scheme:dark] focus:border-white/40"
+                className={headerField}
               />
             </span>
-            <button type="button" onClick={refresh} disabled={loading} aria-label={isAr ? "تحديث" : "Refresh"} className={`${headerButtonPrimary} whitespace-nowrap max-lg:hidden`}>
+            <button type="button" onClick={refresh} disabled={loading} aria-label={isAr ? "تحديث" : "Refresh"} className={`${headerButtonGhost} max-lg:hidden`}>
               {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
               {isAr ? "تحديث" : "Refresh"}
             </button>

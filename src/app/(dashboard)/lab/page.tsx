@@ -32,7 +32,7 @@ import {
   X,
 } from "lucide-react";
 import PermissionGuard from "@/components/PermissionGuard";
-import PageHeader, { headerButtonGhost, headerButtonPrimary } from "@/components/dashboard/PageHeader";
+import PageHeader, { headerButtonGhost, headerButtonPrimary, headerSegment, headerSegmentTab } from "@/components/dashboard/PageHeader";
 import LabCaseModal from "@/components/lab/LabCaseModal";
 import LabAccountsPanel from "@/components/lab/LabAccountsPanel";
 import LabRemakeModal from "@/components/lab/LabRemakeModal";
@@ -442,7 +442,7 @@ function LabTrackingPage() {
             {/* Two questions, not one screen: "where is the crown" and "what do we owe them" are
                 asked by different people on different days. On a phone the switch is the first
                 thing under the header, which keeps the header to one line. */}
-            <div className="flex rounded-full border border-white/15 bg-white/5 p-1 max-lg:hidden">
+            <div className={`${headerSegment} max-lg:hidden`}>
               {([
                 ["cases", isAr ? "الحالات" : "Cases"],
                 ["money", isAr ? "الحسابات" : "Money"],
@@ -450,9 +450,7 @@ function LabTrackingPage() {
                 <button
                   key={id}
                   onClick={() => setView(id)}
-                  className={`rounded-full px-4 py-1.5 text-xs font-black uppercase tracking-wide transition-colors ${
-                    view === id ? "bg-white text-ink shadow-sm" : "text-white/60 hover:text-white"
-                  }`}
+                  className={headerSegmentTab(view === id)}
                 >
                   {label}
                 </button>

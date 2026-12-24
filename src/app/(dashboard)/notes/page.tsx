@@ -149,7 +149,7 @@ function NotesPageInner() {
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 px-4 pb-24 pt-2" dir={isAr ? "rtl" : "ltr"}>
-      <PageHeader compact title={isAr ? "الملاحظات" : "Notes"} />
+      <PageHeader title={isAr ? "الملاحظات" : "Notes"} />
 
       <div className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-surface p-1 md:flex" role="tablist">
         {TABS.map((t) => (
