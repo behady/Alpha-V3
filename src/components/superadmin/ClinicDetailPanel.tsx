@@ -19,7 +19,7 @@ interface ClinicDetailPanelProps {
   onPlanChange: (clinic: ConsoleClinic, tier: SubscriptionTier) => Promise<void>;
 }
 
-const TIER_KEY: Record<SubscriptionTier, SAKey> = { "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" };
+const TIER_KEY: Record<SubscriptionTier, SAKey> = { Free: "tierFreePlan", "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" };
 const STATUSES: { value: Clinic["status"]; label: SAKey }[] = [
   { value: "Active", label: "stActive" },
   { value: "Suspended", label: "stSuspended" },
@@ -194,7 +194,7 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
         {/* Subscription */}
         <section className="flex flex-col gap-3">
           <h3 className={sectionTitle}>{t("subscription")}</h3>
-          <div role="group" aria-label={t("plan")} className="grid grid-cols-4 gap-1.5 p-1 bg-surface-muted rounded-xl">
+          <div role="group" aria-label={t("plan")} className="grid grid-cols-5 gap-1.5 p-1 bg-surface-muted rounded-xl">
             {TIERS.map((x) => {
               const on = clinic.subscriptionTier === x;
               return (

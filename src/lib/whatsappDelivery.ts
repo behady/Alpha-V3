@@ -1,7 +1,8 @@
 import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { allowAutomatedMessage } from "@/lib/whatsappFloodGuard";
 import { whatsappOptOutReason } from "@/lib/messagingConsent";
-import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { clinicHasFeature, clinicOnFreePlan } from "@/lib/clinicFeatures";
+import { giveBackSample, takeSample, warnAboutReminders } from "@/lib/server/freePlanUsage";
 import {
   WHATSAPP_OPT_OUT_FOOTER_AR,
   WHATSAPP_OPT_OUT_FOOTER_BILINGUAL,
@@ -92,7 +93,11 @@ export type WhatsappSendPurpose = "notifications" | "bot";
 
 export async function resolveWhatsappDeliveryMode(
   clinicId: string,
-  opts?: { purpose?: WhatsappSendPurpose }
+  opts?: {
+    purpose?: WhatsappSendPurpose;
+    /** This message is one the Free plan sends: a reminder, or a person answering a chat. */
+    coveredOnFree?: boolean;
+  }
 ): Promise<WhatsappDeliveryMode> {
   const feature = opts?.purpose === "bot" ? "whatsappBot" : "whatsappIntegration";
 
@@ -102,6 +107,10 @@ export async function resolveWhatsappDeliveryMode(
   // same way, or the switch in the superadmin panel would mean nothing for the clinics that
   // matter most.
   if (!(await clinicHasFeature(clinicId, feature))) return "manual";
+
+  // The Free plan's sample is reminders and the bot. Everything else the system would write
+  // (confirmations, receipts, review requests) is handed to a person, as on a plan without WhatsApp.
+  if (feature === "whatsappIntegration" && !opts?.coveredOnFree && (await clinicOnFreePlan(clinicId))) return "manual";
 
   // The official Cloud API wins over Wapilot. It is Meta-hosted, cannot drop a session, and
   // ignores the manual/auto preference below — a clinic that has connected an official number
@@ -229,7 +238,8 @@ export async function deliverWhatsAppMessage(args: {
     return { mode: "auto", sent: true };
   }
 
-  const mode = await resolveWhatsappDeliveryMode(args.clinicId);
+  const isReminder = args.queue?.type === "reminder24h";
+  let mode = await resolveWhatsappDeliveryMode(args.clinicId, { coveredOnFree: isReminder || args.thread?.author === "staff" });
 
   /** Every patient message that actually left goes into the thread, whichever shape it took. */
   const remember = (waMessageId?: string, channel?: "meta" | "wapilot") =>
@@ -273,7 +283,29 @@ export async function deliverWhatsAppMessage(args: {
     if (!verdict.allowed) return { mode: "blocked", sent: false, reason: "flood" };
   }
 
+  // One of the Free plan's fifty, taken before the send and given back if it fails. With none left
+  // the reminder waits in the hand-sending list like any clinic's without a gateway.
+  let freeReminder = false;
+  if (mode === "auto" && isReminder && (await clinicOnFreePlan(args.clinicId))) {
+    const take = await takeSample(args.clinicId, "reminders");
+    if (take.ok) {
+      freeReminder = true;
+      await warnAboutReminders(args.clinicId, take.left);
+    } else {
+      mode = "manual";
+    }
+  }
+
   if (mode === "auto") {
+    try {
+      return await sendNow();
+    } catch (e) {
+      if (freeReminder) await giveBackSample(args.clinicId, "reminders").catch(() => {});
+      throw e;
+    }
+  }
+
+  async function sendNow(): Promise<WhatsappDeliveryResult> {
     const meta = await loadMetaWhatsappConfig(args.clinicId);
     const tpl = args.metaTemplate ? META_TEMPLATE_FOR_KIND[args.metaTemplate.kind] : undefined;
     if (meta && tpl) {

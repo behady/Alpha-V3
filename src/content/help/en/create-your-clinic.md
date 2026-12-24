@@ -25,7 +25,7 @@ You need an email address and a password of at least 6 characters. Nothing else 
 
 Once your account exists, you get a screen with two choices. Pick the one that describes you.
 
-### "I own the clinic — start a free trial"
+### "I own the clinic — start free"
 
 Choose this if you are the dentist or the clinic owner. You become the **Admin** — the person who can see and change everything.
 
@@ -59,15 +59,23 @@ You may see a message saying activation is slow, with a **Refresh page** button.
 
 If refreshing does not get you in after a minute or two, sign out and sign back in.
 
-## What you get on the free trial
+## What you get on the Free plan
 
-| | Free trial |
+The Free plan has no end date.
+
+| | Free plan |
 |---|---|
-| Team members | Up to 3, including you |
-| AI assistant (the chat bubble) | Yes — 200 credits a month |
-| WhatsApp messaging | Not included |
-| Inventory | Not included |
-| Staff attendance | Not included |
+| Accounts | 2, including you |
+| Patients | Up to 100 |
+| Branches and chairs | 1 branch, 1 chair |
+| Reports | 10 reports |
+| Sara, the AI assistant | 50 credits, a one-time gift |
+| WhatsApp reminders | 50, a one-time gift |
+| WhatsApp AI replies | 100, a one-time gift |
+| Insurance approval reading | 10, a one-time gift |
+| Lab, stock and staff attendance | In the paid plans |
+
+The WhatsApp number is unlinked 30 days after linking, or sooner if the WhatsApp gifts run out. Your chats stay saved.
 
 You can add the rest of your team and upgrade later. Nothing you enter now is lost when you change plan.
 

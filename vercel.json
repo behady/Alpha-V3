@@ -73,6 +73,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/automation/whatsapp-plan-end",
+      "schedule": "23 * * * *"
+    },
+    {
       "path": "/api/automation/meta-conversions",
       "schedule": "*/10 * * * *"
     },

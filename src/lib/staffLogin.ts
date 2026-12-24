@@ -39,7 +39,7 @@ export async function createStaffLogin(input: {
       isDentist: isFullAccessRole(input.role) ? input.isDentist : false,
     }),
   });
-  const result = (await response.json().catch(() => ({}))) as { error?: string; isNewUser?: boolean; message?: string };
-  if (!response.ok) throw new Error(result.error || "Failed to create auth login");
+  const result = (await response.json().catch(() => ({}))) as { error?: string; code?: string; isNewUser?: boolean; message?: string };
+  if (!response.ok) throw Object.assign(new Error(result.error || "Failed to create auth login"), { code: result.code });
   return { isNewUser: result.isNewUser !== false, message: result.message };
 }

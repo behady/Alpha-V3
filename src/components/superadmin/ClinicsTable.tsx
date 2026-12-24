@@ -11,10 +11,11 @@ export type BulkAction = { kind: "extend"; days: number } | { kind: "plan"; tier
 type Filter = "all" | "active" | "trial" | "ending" | "expired" | "suspended";
 type Sort = "expiring" | "newest" | "revenue" | "name";
 
-const TIER_KEY: Record<SubscriptionTier, SAKey> = { "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" };
+const TIER_KEY: Record<SubscriptionTier, SAKey> = { Free: "tierFreePlan", "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" };
 const STATUS_KEY: Record<string, SAKey> = { Active: "stActive", Suspended: "stSuspended", Expired: "stExpired" };
 
 const TIER_PILL: Record<SubscriptionTier, string> = {
+  Free: "bg-ok-tint text-ok",
   "Free Trial": "bg-surface-muted text-ink-body",
   Basic: "bg-info-tint text-info",
   Pro: "bg-ink-slab text-white",

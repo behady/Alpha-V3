@@ -114,7 +114,7 @@ export async function getOrWriteOwnerSummary(clinicId: string, dateKey: string, 
   // Why the plain version was stored, when it was — "plan", "no_credits", or what the model said.
   let aiSkipped = "";
 
-  const reservation = await reserveAiCredit(clinicId, 1);
+  const reservation = await reserveAiCredit(clinicId, 1, { for: "background" });
   if (!reservation.ok) {
     aiSkipped = reservation.reason;
   } else {

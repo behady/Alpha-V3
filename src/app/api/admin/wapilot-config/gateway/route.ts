@@ -4,6 +4,8 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser, requireSuperAdmin } from "@/lib/apiStaffAuth";
 import { adminClinicCollection, resolveUserClinicId } from "@/lib/adminClinicDb";
 import { clearWapilotConfigCache } from "@/lib/wapilotConfig";
+import { FREE_REFUSALS } from "@/lib/freePlan";
+import { mayLinkWhatsapp, noteWhatsappLinked } from "@/lib/server/freePlanUsage";
 import {
   PLATFORM_GATEWAY_INSTANCE_ID,
   gatewayApiRoot,
@@ -106,6 +108,8 @@ async function describe(t: Target) {
   // fallback both read it, and the gateway is the one that actually knows it.
   const hint = status.phone ? `+${status.phone}` : "";
   if (hint && stored?.connectedPhoneHint !== hint) {
+    // The first time this phone is seen connected: a Free clinic's thirty days start here.
+    if (t.kind === "clinic") await noteWhatsappLinked(t.clinicId).catch(() => {});
     await docFor(t)
       .set({ [WAPILOT_SECRET_FIELD]: { connectedPhoneHint: hint } }, { merge: true })
       .catch(() => {});
@@ -158,6 +162,12 @@ export async function POST(request: Request) {
 
   try {
     const instanceId = instanceFor(target);
+
+    // A Free clinic's WhatsApp is a one-time sample: once it ended, the number is not linked again.
+    const links = body.action === "connect" || body.action === "relink" || body.action === "pair";
+    if (links && target.kind === "clinic" && !(await mayLinkWhatsapp(target.clinicId))) {
+      return NextResponse.json({ ok: false, code: "free-whatsapp-ended", error: FREE_REFUSALS["free-whatsapp-ended"].en }, { status: 403 });
+    }
 
     if (body.action === "connect") {
       // A clinic already on real Wapilot keeps it unless the admin confirms the swap: silently

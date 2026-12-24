@@ -13,6 +13,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Badge, Lock, Mail, Save, User, X } from "lucide-react";
+import { ERROR_TEXT } from "@/lib/friendlyErrors";
 import { useSettingsText } from "@/lib/useSettingsText";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -66,7 +67,10 @@ export default function AddUserModal({
 
       onClose();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : txt.failed, "error");
+      // The Free plan's account limit is told in the reader's language; the rest as the server wrote it.
+      const code = (err as { code?: unknown })?.code;
+      const known = code === "plan-accounts-full" ? ERROR_TEXT[code][isRTL ? "ar" : "en"] : "";
+      showToast(known || (err instanceof Error ? err.message : txt.failed), "error");
     } finally {
       setSaving(false);
     }

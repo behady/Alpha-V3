@@ -15,6 +15,7 @@
  * when it clears. A line still off after three days is taken as switched off and dropped quietly.
  */
 
+import { ROOM_ALERT_AT, takesRoom } from "@/lib/gatewayLines";
 import type { GatewayInstanceStatus } from "@/lib/waGateway";
 
 export const DOWN_AFTER_MS = 10 * 60_000;
@@ -54,11 +55,13 @@ export type WatchState = {
   open: Record<string, OpenAlert>;
   /** First time a line was seen down, for gateways too old to report downSince. */
   firstSeenDown: Record<string, number>;
+  /** The owner has been told the server is about full; false again once it is not. */
+  roomTold: boolean;
 };
 
-export const EMPTY_STATE: WatchState = { unreachableSince: null, open: {}, firstSeenDown: {} };
+export const EMPTY_STATE: WatchState = { unreachableSince: null, open: {}, firstSeenDown: {}, roomTold: false };
 
-export type Message = { key: string; kind: "new" | "reminder" | "recovered"; problem: ProblemKind; text: string };
+export type Message = { key: string; kind: "new" | "reminder" | "recovered"; problem: ProblemKind | "room"; text: string };
 
 export function stateFromDoc(raw: unknown): WatchState {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -73,7 +76,7 @@ export function stateFromDoc(raw: unknown): WatchState {
   for (const [k, v] of Object.entries((r.firstSeenDown as Record<string, unknown>) || {})) {
     if (num(v) !== null) firstSeenDown[k] = v as number;
   }
-  return { unreachableSince: num(r.unreachableSince), open, firstSeenDown };
+  return { unreachableSince: num(r.unreachableSince), open, firstSeenDown, roomTold: r.roomTold === true };
 }
 
 export function lineLabel(inst: Pick<GatewayInstanceStatus, "instanceId" | "label" | "phone">): string {
@@ -222,6 +225,15 @@ export function planAlerts(args: {
   }
 
   return { messages, open };
+}
+
+/** One message when the tenth number is linked; armed again only once the count is back under ten. */
+export function planRoom(instances: GatewayInstanceStatus[], told: boolean): { message: Message | null; told: boolean } {
+  const count = instances.filter(takesRoom).length;
+  if (count < ROOM_ALERT_AT) return { message: null, told: false };
+  if (told) return { message: null, told: true };
+  const text = `📱 ${count} numbers are connected to the WhatsApp server. It is close to full: make it bigger before adding more. The list, with each disconnect date, is in the owner panel, under Platform settings.`;
+  return { message: { key: GATEWAY_KEY, kind: "new", problem: "room", text }, told: true };
 }
 
 /** Whether the QR alerts line can carry a message right now. */

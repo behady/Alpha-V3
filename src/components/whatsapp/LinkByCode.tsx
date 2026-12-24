@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy, KeyRound, Loader2, RefreshCw } from "lucide-react";
+import { freeRefusalText } from "@/lib/freePlan";
 import { auth } from "@/lib/firebase";
 
 /**
@@ -80,7 +81,7 @@ export default function LinkByCode({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || !data.ok) {
-        throw new Error(data.code === "bad_phone" ? t.badPhone : typeof data.error === "string" ? data.error : t.failed);
+        throw new Error(data.code === "bad_phone" ? t.badPhone : freeRefusalText(data.code, ar) ? freeRefusalText(data.code, ar) : typeof data.error === "string" ? data.error : t.failed);
       }
       setAsked(true);
       onData(data);

@@ -9,6 +9,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "../firebaseAdmin";
 import { getAiCreditLimit } from "../subscriptions";
+import { creditPeriodKey } from "../freePlan";
 import type { Clinic } from "@/types/saas";
 
 /** Does `credits` more fit under `limit`, with `used` already gone? A limit of 0 is no limit. */
@@ -22,11 +23,12 @@ export type AdviceCredits = { ok: true; charge: () => Promise<void> } | { ok: fa
 export async function reserveAdviceCredits(clinicId: string, credits: number, now: number): Promise<AdviceCredits> {
   const db = adminDb();
   const clinicRef = db.collection("clinics").doc(clinicId);
-  const monthKey = new Date(now).toISOString().slice(0, 7);
-  const usageRef = clinicRef.collection("ai_usage").doc(monthKey);
-  const [clinicSnap, usageSnap] = await Promise.all([clinicRef.get(), usageRef.get()]);
+  const clinicSnap = await clinicRef.get();
   if (!clinicSnap.exists) return { ok: false };
   const clinic = { id: clinicSnap.id, ...clinicSnap.data() } as Clinic;
+  const monthKey = creditPeriodKey(clinic, new Date(now));
+  const usageRef = clinicRef.collection("ai_usage").doc(monthKey);
+  const usageSnap = await usageRef.get();
   const used = Number(usageSnap.data()?.creditsUsed) || 0;
   if (!creditsFit(getAiCreditLimit(clinic), used, credits)) return { ok: false };
   return {

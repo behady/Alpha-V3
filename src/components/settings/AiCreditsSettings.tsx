@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { FREE_USAGE_DOC, isFreePlan } from "@/lib/freePlan";
 import { useSettingsText } from "@/lib/useSettingsText";
 import { Sparkles, MessageCircle, Stethoscope, ClipboardList, Languages, Megaphone, HelpCircle, User, ScanLine } from "lucide-react";
 import { onSnapshot, query, orderBy, limit, where, Timestamp, setDoc } from "firebase/firestore";
@@ -53,6 +54,9 @@ export default function AiCreditsSettings() {
   const [months, setMonths] = useState<UsageMonth[]>([]);
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
   const [logRows, setLogRows] = useState<LogRow[]>([]);
+  // Free: one count that never resets, in a document of its own.
+  const free = isFreePlan(clinic);
+  const [freeUsed, setFreeUsed] = useState(0);
 
   // Read-x-rays-on-upload. A clinic switch because it spends credits with nobody pressing a
   // button; lives here because this is the screen that shows what those credits cost.
@@ -171,6 +175,7 @@ export default function AiCreditsSettings() {
   // Every month that ever recorded usage — feeds the month picker and the exact totals.
   useEffect(() => {
     const unsub = onSnapshot(getClinicCollection("ai_usage"), (snap) => {
+      setFreeUsed(Number(snap.docs.find((d) => d.id === FREE_USAGE_DOC)?.data().creditsUsed) || 0);
       const rows = snap.docs
         .map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -247,8 +252,9 @@ export default function AiCreditsSettings() {
   const creditLimit = getAiCreditLimit(clinic);
   const itemized = Object.values(selected.byFeature).reduce((a, b) => a + b, 0);
   const unitemized = Math.max(0, selected.creditsUsed - itemized);
-  const pct = creditLimit > 0 ? Math.min(100, Math.round((selected.creditsUsed / creditLimit) * 100)) : 0;
-  const remaining = Math.max(0, creditLimit - selected.creditsUsed);
+  const used = free ? freeUsed : selected.creditsUsed;
+  const pct = creditLimit > 0 ? Math.min(100, Math.round((used / creditLimit) * 100)) : 0;
+  const remaining = Math.max(0, creditLimit - used);
   const runningLow = creditLimit > 0 && pct >= 90;
 
   const breakdown = useMemo(() => {
@@ -265,7 +271,11 @@ export default function AiCreditsSettings() {
 
   const n = (v: number) => v.toLocaleString("en-US");
 
-  const headline = creditLimit > 0
+  const headline = free
+    ? ar
+      ? `استخدمت ${n(used)} من ${n(creditLimit)} رصيد هدية الباقة المجانية.`
+      : `${n(used)} of your ${n(creditLimit)} free credits used.`
+    : creditLimit > 0
     ? ar
       ? `استخدمت ${n(selected.creditsUsed)} من ${n(creditLimit)} رصيد في ${monthLabel(selectedMonth)}.`
       : `${n(selected.creditsUsed)} of ${n(creditLimit)} credits used in ${monthLabel(selectedMonth)}.`
@@ -295,7 +305,9 @@ export default function AiCreditsSettings() {
                   />
                 </div>
                 <p className="font-figure text-[13px] tracking-tight text-white/70">
-                  {n(remaining)} {txt.leftThisMonth} · {txt.resetNote}
+                  {free
+                    ? ar ? `فاضل ${n(remaining)} · الرصيد ده مرة واحدة ومش بيتجدد.` : `${n(remaining)} left · a one-time gift, it does not renew.`
+                    : `${n(remaining)} ${txt.leftThisMonth} · ${txt.resetNote}`}
                 </p>
               </div>
             )}
@@ -374,7 +386,8 @@ export default function AiCreditsSettings() {
                 ? { label: txt.unitemized, icon: HelpCircle }
                 : featureMeta(key);
               const Icon = meta.icon;
-              const share = selected.creditsUsed > 0 ? Math.round((value / selected.creditsUsed) * 100) : 0;
+              const total = selected.creditsUsed || itemized;
+              const share = total > 0 ? Math.round((value / total) * 100) : 0;
               // Biggest slice at full strength, fading with rank. The unattributed remainder is
               // not a feature, so it stays a neutral grey rather than joining the ramp.
               const rank = breakdown.length > 1 ? index / (breakdown.length - 1) : 0;

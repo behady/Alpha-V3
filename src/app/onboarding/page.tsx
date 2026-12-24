@@ -91,7 +91,7 @@ export default function OnboardingPage() {
     hasClinics: isAr ? "ابدأ عيادة جديدة أو انضم لواحدة." : "Start another clinic, or join an existing one.",
     createTitle: wantsAnother
       ? (isAr ? "إضافة عيادة جديدة" : "Add another clinic")
-      : (isAr ? "أنا صاحب العيادة — ابدأ تجربة مجانية" : "I own the clinic — start a free trial"),
+      : (isAr ? "أنا صاحب العيادة — ابدأ مجانًا" : "I own the clinic — start free"),
     anotherHelp: isAr
       ? "دي هتبقى عيادة تانية منفصلة بجانب عيادتك الحالية. لو عايز ترجع لعيادتك، اضغط «الرجوع للوحة التحكم»."
       : "This will be a separate, second clinic next to the one you already have. To go back to your clinic, press Back to dashboard.",
@@ -102,7 +102,7 @@ export default function OnboardingPage() {
     clinicNamePlaceholder: isAr ? "مثال: عيادة النور للأسنان" : "e.g. Nour Dental Clinic",
     createBtn: isAr ? "إنشاء العيادة" : "Create clinic",
     phoneLabel: isAr ? "رقم موبايلك (واتساب)" : "Your mobile (WhatsApp)",
-    phoneHint: isAr ? "عشان نقدر نساعدك لو احتجت حاجة في التجربة." : "So we can help if you need anything during the trial.",
+    phoneHint: isAr ? "عشان نقدر نساعدك لو احتجت حاجة." : "So we can help if you need anything.",
     phoneBad: isAr ? "اكتب رقم موبايل صح، زي 01001234567." : "Type a real mobile number, like 01001234567.",
     treatsLabel: isAr ? "بتكشف على المرضى بنفسك؟" : "Do you treat patients yourself?",
     treatsYes: isAr ? "أيوه، أنا الدكتور" : "Yes, I'm a dentist",

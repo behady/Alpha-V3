@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { KeyRound, Link2, Loader2, UserPlus } from "lucide-react";
+import { ERROR_TEXT } from "@/lib/friendlyErrors";
 import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -99,7 +100,10 @@ export default function TeamStep({ team }: { team: TeamMember[] }) {
       // The role stays: a clinic adding its dentists adds them one after another.
       setForm((f) => ({ ...f, name: "", email: "", password: "", isDentist: false }));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t.failed, "error");
+      // The Free plan's account limit is told in the reader's language; the rest as the server wrote it.
+      const code = (err as { code?: unknown })?.code;
+      const known = code === "plan-accounts-full" ? ERROR_TEXT[code][language === "ar" ? "ar" : "en"] : "";
+      showToast(known || (err instanceof Error ? err.message : t.failed), "error");
     } finally {
       setSaving(false);
     }

@@ -15,6 +15,7 @@ import { isUnlocked } from "@/lib/featureCatalog";
 import { clinicNow, computeAvailableSlots, isClinicClosedOn, loadPublicClinicProfile, type PublicClinicProfile } from "@/lib/publicBooking";
 import { scheduleForBranch } from "@/lib/clinicSchedule";
 import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
+import { botReplyMeter, creditPeriodKey } from "@/lib/freePlan";
 import type { Clinic } from "@/types/saas";
 import type { answerWithAi, AiThreadLine } from "@/lib/bot/aiReply";
 import { conversationKey } from "@/lib/bot/conversation";
@@ -103,11 +104,10 @@ async function gateOf(clinicId: string): Promise<string | undefined> {
   const clinic = { id: snap.id, ...snap.data() } as Clinic;
   if (!isUnlocked(clinic, "whatsappPro")) return "plan_pro";
   if (!hasFeature(clinic, "aiChat")) return "plan";
-  const monthKey = new Date().toISOString().slice(0, 7);
-  const usage = await db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey).get();
-  const used = usage.exists ? Number(usage.data()?.creditsUsed) || 0 : 0;
-  const limit = getAiCreditLimit(clinic);
-  if (limit > 0 && used + PRO_CREDITS_PER_REPLY > limit) return "no_credits";
+  const usage = await db.collection("clinics").doc(clinicId).collection("ai_usage").doc(creditPeriodKey(clinic)).get();
+  const replies = botReplyMeter(clinic, PRO_CREDITS_PER_REPLY, getAiCreditLimit(clinic));
+  const used = usage.exists ? Number(usage.data()?.[replies.field]) || 0 : 0;
+  if (replies.limit > 0 && used + replies.amount > replies.limit) return "no_credits";
   return undefined;
 }
 
@@ -238,17 +238,18 @@ function defined(row: Record<string, unknown>): Record<string, unknown> {
 export function firestoreProSink(clinicId: string, question: string): ProSink {
   return {
     async charge(credits, usage) {
-      const monthKey = new Date().toISOString().slice(0, 7);
-      await adminDb()
-        .collection("clinics")
-        .doc(clinicId)
+      const clinicRef = adminDb().collection("clinics").doc(clinicId);
+      const clinic = (await clinicRef.get()).data() as Clinic | undefined;
+      const monthKey = creditPeriodKey(clinic);
+      const replies = botReplyMeter(clinic, credits, 0);
+      await clinicRef
         .collection("ai_usage")
         .doc(monthKey)
-        .set({ monthKey, creditsUsed: FieldValue.increment(credits), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        .set({ monthKey, [replies.field]: FieldValue.increment(replies.amount), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await logAiCreditUsage({
         clinicId,
         feature: "whatsapp_pro",
-        credits,
+        credits: replies.field === "creditsUsed" ? credits : 0,
         userId: "whatsapp_bot",
         userName: "WhatsApp Bot",
         detail: question.slice(0, 120),

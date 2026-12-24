@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Save, Loader2, Send, Plug, CheckCircle2, AlertCircle, Lock, QrCode, Unplug, RefreshCw, MessageSquareText, KeyRound } from "lucide-react";
 import LinkByCode from "@/components/whatsapp/LinkByCode";
+import { freeRefusalText } from "@/lib/freePlan";
 import { deleteField, doc, onSnapshot, setDoc, type DocumentReference } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import BotPlayground from "./BotPlayground";
@@ -1128,7 +1129,7 @@ export default function WhatsAppSettings({ section = "all" }: { section?: WhatsA
         body: JSON.stringify({ clinicId, action, replaceWapilot }),
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!res.ok || !data.ok) throw new Error(typeof data.error === "string" ? data.error : txt.failed);
+      if (!res.ok || !data.ok) throw new Error(freeRefusalText(data.code, language === "ar") || (typeof data.error === "string" ? data.error : txt.failed));
       setGateway(readGateway(data));
       await loadWapilotStatus();
       await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, `WhatsApp gateway: ${action}`, "settings/wapilot");

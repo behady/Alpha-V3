@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { freePatientsFull } from "@/lib/server/freePlanUsage";
+import { FREE_REFUSALS } from "@/lib/freePlan";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { actorOf, addHistoryToBatch } from "@/lib/server/history";
@@ -157,6 +159,10 @@ async function create(input: CreateInput, staff: Staff, by: string, lang: "en" |
   }
   const linkRefusal = await claimLinksRefusal(clinicId, input.patientId, input.claimLinks);
   if (linkRefusal) return linkRefusal;
+
+  if (input.newPatient && !(await ref.get()).exists && (await freePatientsFull(clinicId))) {
+    return refuse(403, "plan-patients-full", FREE_REFUSALS["plan-patients-full"].en);
+  }
 
   const now = new Date();
   const outcome = await adminDb().runTransaction(async (tx) => {

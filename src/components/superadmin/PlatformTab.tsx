@@ -6,6 +6,7 @@ import { db, auth } from "@/lib/firebase";
 import { AlertTriangle, CalendarClock, Check, Eye, Loader2, Save, ShieldAlert, Timer } from "lucide-react";
 import { useUI } from "@/context/UIContext";
 import { AlertsLineCard } from "@/components/superadmin/AlertsLineCard";
+import { GatewayLinesCard } from "@/components/superadmin/GatewayLinesCard";
 import {
   DEFAULT_TRIAL_POLICY,
   MAX_TRIAL_DAYS,
@@ -173,6 +174,8 @@ export function PlatformTab() {
 
   return (
     <div className="space-y-6">
+      <GatewayLinesCard />
+
       {/* --- The alerts line: Alpha's own WhatsApp number for staff alerts ------------------ */}
       <AlertsLineCard />
 

@@ -54,7 +54,7 @@ export async function transcribeAudioBytes(
   if (!apiKey) return { ok: false, reason: "no_api_key" };
   if (bytes.length === 0 || bytes.length > MAX_AUDIO_BYTES) return { ok: false, reason: "audio_size" };
 
-  const reservation = await reserveAiCredit(clinicId);
+  const reservation = await reserveAiCredit(clinicId, 1, { for: "bot" });
   if (!reservation.ok) return { ok: false, reason: reservation.reason };
 
   try {

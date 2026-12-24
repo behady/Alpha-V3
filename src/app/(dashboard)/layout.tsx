@@ -2,6 +2,7 @@
 
 import { Fragment, useState, useEffect, useCallback, useRef } from "react";
 import localFont from "next/font/local";
+import FreePlanBar from "@/components/FreePlanBar";
 import { cairo } from "@/lib/fonts/arabic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -614,6 +615,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          {/* The last few days of a trial. Mutually exclusive with the read-only notice below —
              the countdown stops the moment the date passes and that one takes over. */}
          <TrialCountdownBanner />
+
+         {/* Free plan: what is left of the one-time gifts, on the home page only. */}
+         <FreePlanBar />
 
          {/* Only while the sample clinic is open: where you are, and the way back. */}
          <DemoTourBanner />

@@ -6,6 +6,7 @@ import { LAB_CASES_COLLECTION, LAB_CASE_STATUSES, daysUntil, statusFor } from "@
 import { NOTIFY_EVENTS, notifyEvent, notifyTiming, reportPrefs, resolveNotify, type AlertPreferences } from "@/lib/notificationCatalog";
 import { clinicHourNow, deliverClinicNotification, readAlertPreferences } from "@/lib/notificationDelivery";
 import { getAiCreditLimit } from "@/lib/subscriptions";
+import { creditPeriodKey, isFreePlan } from "@/lib/freePlan";
 import type { Clinic } from "@/types/saas";
 import { sendDueCallReminders, sendMissedCalls } from "@/lib/alerts/callReminderSweep";
 import { attendanceAlertsDue, shiftRemindersDue, type RosterRow } from "@/lib/alerts/attendanceAlerts";
@@ -261,13 +262,13 @@ async function aiCreditsLow(clinicId: string, prefs: AlertPreferences, out: stri
   const clinic = { id: clinicSnap.id, ...clinicSnap.data() } as Clinic;
   const limit = getAiCreditLimit(clinic);
   if (limit <= 0) return;
-  const monthKey = new Date().toISOString().slice(0, 7);
+  const monthKey = creditPeriodKey(clinic);
   const usage = await db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey).get();
   const used = usage.exists ? num(usage.data()?.creditsUsed) : 0;
   const left = limit - used;
   if (left > floor || left <= 0) return;
   if (!(await once(clinicId, `aiCreditsLow_${monthKey}`))) return;
-  await raise(clinicId, "aiCreditsLow", `🤖 ${left} AI credits left this month`, `Out of ${limit}. The bot's AI answers stop when they run out.`, { screen: "settings", channel: "alpha_system" });
+  await raise(clinicId, "aiCreditsLow", isFreePlan(clinic) ? `🤖 ${left} of Sara's free credits left` : `🤖 ${left} AI credits left this month`, isFreePlan(clinic) ? `Out of ${limit}. They are a one-time gift and do not renew.` : `Out of ${limit}. The bot's AI answers stop when they run out.`, { screen: "settings", channel: "alpha_system" });
   out.push("aiCreditsLow");
 }
 

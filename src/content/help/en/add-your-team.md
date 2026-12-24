@@ -72,7 +72,7 @@ Best when the person is not with you, or is already using their own phone.
 
 ### "Staff Limit Reached"
 
-Your plan sets how many people you can have. The free trial allows 3, including you. When you hit the limit, **Approve** stops working and a red warning appears. Upgrade your plan, or remove someone who has left.
+Your plan sets how many people you can have. The Free plan allows 2, including you. When you hit the limit, **Approve** stops working and a red warning appears. Upgrade your plan, or remove someone who has left.
 
 ### Changing someone's password
 

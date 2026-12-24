@@ -138,7 +138,7 @@ export default function LoginPage() {
     treatsNo: language === 'ar' ? "لأ، بدير العيادة بس" : "No, I only run it",
     ownerPhone: language === 'ar' ? "رقم موبايلك (واتساب)" : "Your mobile (WhatsApp)",
     ownerPhoneBad: language === 'ar' ? "اكتب رقم موبايل صح، زي 01001234567." : "Type a real mobile number, like 01001234567.",
-    ownerPhoneHint: language === 'ar' ? "عشان نقدر نساعدك لو احتجت حاجة في التجربة." : "So we can help if you need anything during the trial.",
+    ownerPhoneHint: language === 'ar' ? "عشان نقدر نساعدك لو احتجت حاجة." : "So we can help if you need anything.",
     clinicNameHint: language === 'ar' ? "زي ما هيظهر على الروشتة والفاتورة. تقدر تغيّره بعدين." : "As it should appear on prescriptions and invoices. You can change it later.",
     creatingClinic: language === 'ar' ? "بنجهّز عيادتك…" : "Setting up your clinic…",
     clinicCreateFailed: language === 'ar'

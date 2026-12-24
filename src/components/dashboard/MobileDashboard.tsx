@@ -6,6 +6,7 @@ import {
   Loader2, Edit, Printer, UserX, MessageCircle, Pill, Receipt,
   X, Save, Trash2, ChevronDown, Bell, UserPlus, AlertCircle, ScanLine
 } from "lucide-react";
+import { saveErrorText } from "@/lib/freePlanClient";
 import ApprovalReadSheet from "@/components/insurance/ApprovalReadSheet";
 import NoApprovalTag from "@/components/appointments/NoApprovalTag";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
@@ -581,7 +582,7 @@ export default function MobileDashboard() {
       showToast(language === "ar" ? "تم الحفظ بنجاح" : "Saved Successfully", "success");
     } catch (error) {
       console.error("Booking save error:", error);
-      showToast(language === "ar" ? "حدث خطأ" : "Error saving appointment", "error");
+      showToast(saveErrorText(error, language === "ar", language === "ar" ? "حدث خطأ" : "Error saving appointment"), "error");
     }
   };
 
@@ -626,7 +627,7 @@ export default function MobileDashboard() {
       showToast(language === "ar" ? "الحجز اتسجّل — حصّل من هنا" : "Booked — take the payment here", "success");
     } catch (error) {
       console.error("Booking save error:", error);
-      showToast(language === "ar" ? "حدث خطأ" : "Error saving appointment", "error");
+      showToast(saveErrorText(error, language === "ar", language === "ar" ? "حدث خطأ" : "Error saving appointment"), "error");
     }
   };
 

@@ -1,4 +1,5 @@
 import { SubscriptionTier, Clinic } from "@/types/saas";
+import { FREE_LIMITS, FREE_SAMPLES } from "@/lib/freePlan";
 
 /**
  * Monthly AI allowances are sized against what a credit actually COSTS us, measured 2026-08-26:
@@ -90,6 +91,41 @@ export const TIER_LIMITS: Record<SubscriptionTier, {
     ownerAlertsLine: boolean;
   }
 }> = {
+  'Free': {
+    /**
+     * No end date, and one-time samples instead of monthly allowances (lib/freePlan.ts, owner
+     * 2026-12-24). WhatsApp and insurance are on here because the clinic may use them until the
+     * sample runs out; lib/server/freePlanUsage.ts is what stops them after that.
+     */
+    maxStaff: FREE_LIMITS.accounts,
+    aiMonthlyCredits: FREE_SAMPLES.saraCredits, // once, never monthly: see creditPeriodKey
+    features: {
+      whatsappIntegration: true,
+      inventory: false,
+      attendance: false,
+      aiChat: true,
+      aiProactive: false,
+      aiEmbedded: false,
+      aiVoice: false,
+      aiXray: false,
+      aiOrtho: false,
+      aiReceipts: false,
+      whatsappPro: false,
+      marketingText: false,
+      marketingDesign: false,
+      whatsappBot: true,
+      onlineBooking: true,
+      leads: false,
+      lab: false,
+      insurance: true,
+      ortho: false,
+      orthoPlans: false,
+      reports: true,
+      multiBranch: false,
+      clinicalPdfs: false,
+      ownerAlertsLine: false,
+    }
+  },
   'Free Trial': {
     /**
      * Everything open, for a month (decided 2026-09-18). A trial is a demonstration, and a locked

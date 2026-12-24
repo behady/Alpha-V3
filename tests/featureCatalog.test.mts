@@ -61,6 +61,8 @@ assert.equal(isUnlocked(null, "lab"), false);
 // Insurance approvals is sold alongside lab tracking: on exactly the plans that include the lab board.
 assert.ok(FEATURE_CATALOG.some((f) => f.key === "insurance" && f.group === "modules"), "insurance is a listed module");
 for (const tier of Object.keys(TIER_LIMITS) as (keyof typeof TIER_LIMITS)[]) {
+  // Free is the exception: ten insurance readings come with it as a one-time sample, the lab does not.
+  if (tier === "Free") continue;
   assert.equal(TIER_LIMITS[tier].features.insurance, TIER_LIMITS[tier].features.lab, `${tier}: insurance follows lab`);
 }
 assert.equal(isUnlocked(clinic("Basic", { insurance: true }), "insurance"), true);

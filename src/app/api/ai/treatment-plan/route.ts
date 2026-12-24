@@ -6,6 +6,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { hasFeature, getAiCreditLimit } from "@/lib/subscriptions";
+import { creditPeriodKey } from "@/lib/freePlan";
 import { fetchPatientAiContext, patientContextBlock } from "@/lib/aiPatientContext";
 import { logAiCreditUsage, createUsageMeter } from "@/lib/aiCreditLog";
 import { suggestSlots, type SlotSuggestion } from "@/lib/automation/slotSuggestions";
@@ -102,7 +103,7 @@ export async function POST(req: Request) {
         );
       }
 
-      const monthKey = new Date().toISOString().slice(0, 7);
+      const monthKey = creditPeriodKey(clinicData);
       const usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
       const usageSnap = await usageRef.get();
       const currentUsed = usageSnap.exists ? (Number(usageSnap.data()?.creditsUsed) || 0) : 0;

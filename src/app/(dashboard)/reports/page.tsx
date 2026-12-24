@@ -19,7 +19,8 @@ import { setExportBranchLabel } from "@/components/reports/reportExcelUtils";
 import BranchSelector from "@/components/shared/BranchSelector";
 import PeriodPicker from "@/components/shared/PeriodPicker";
 import { getClinicCollection } from "@/lib/db-utils";
-import FeatureGate, { FeatureLocked } from "@/components/FeatureGate";
+import FeatureGate, { FeatureLocked, LockedScreen } from "@/components/FeatureGate";
+import { isReportInPlan } from "@/lib/freePlan";
 import { isUnlocked } from "@/lib/featureCatalog";
 import { REPORTS, REPORT_GROUPS, reportById, type ReportGroupId } from "@/components/reports/registry";
 import { useReportData, type ReportData, type Row } from "@/components/reports/useReportData";
@@ -228,6 +229,7 @@ function ReportsPage() {
 
   const inGroup = useMemo(() => REPORTS.filter((r) => r.group === group), [group]);
   const locked = report.feature ? !isUnlocked(clinic, report.feature) : false;
+  const outsidePlan = !isReportInPlan(clinic, report.id);
   // One place, before any tab: under a real branch every tab reads that branch's rows only.
   // "All branches" (and a clinic with no branches) passes everything, old unstamped rows included.
   const scoped = useMemo(() => {
@@ -383,7 +385,7 @@ function ReportsPage() {
               {inGroup.map((r) => {
                 const Icon = r.icon;
                 const active = report.id === r.id;
-                const isLocked = r.feature ? !isUnlocked(clinic, r.feature) : false;
+                const isLocked = !isReportInPlan(clinic, r.id) || (r.feature ? !isUnlocked(clinic, r.feature) : false);
                 return (
                   <button
                     key={r.id}
@@ -444,7 +446,9 @@ function ReportsPage() {
                 </span>
               </div>
 
-              {locked && report.feature ? (
+              {outsidePlan ? (
+                <LockedScreen name={{ en: `Report: ${report.en}`, ar: `تقرير: ${report.ar}` }} desc={{ en: report.hintEn, ar: report.hintAr }} />
+              ) : locked && report.feature ? (
                 <FeatureLocked feature={report.feature} />
               ) : extras.error ? (
                 <ReportState kind="error" isAr={isAr} text={extras.error} />

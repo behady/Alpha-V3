@@ -1,4 +1,4 @@
-export type SubscriptionTier = 'Free Trial' | 'Basic' | 'Pro' | 'Premium';
+export type SubscriptionTier = 'Free' | 'Free Trial' | 'Basic' | 'Pro' | 'Premium';
 
 export interface Clinic {
   id: string;

@@ -159,7 +159,7 @@ test("state survives a round trip and junk is dropped", () => {
     open: { a: { kind: "line_down", label: "A", since: 1, alertedAt: 2 }, b: { kind: "nope", since: 1, alertedAt: 2 } },
     firstSeenDown: { a: 3, b: "x" },
   });
-  assert.deepEqual(s, { unreachableSince: 5, open: { a: { kind: "line_down", label: "A", since: 1, alertedAt: 2 } }, firstSeenDown: { a: 3 } });
+  assert.deepEqual(s, { unreachableSince: 5, open: { a: { kind: "line_down", label: "A", since: 1, alertedAt: 2 } }, firstSeenDown: { a: 3 }, roomTold: false });
 });
 
 test("durations read like a person wrote them", () => {

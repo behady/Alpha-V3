@@ -1,5 +1,8 @@
 import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
+import { FREE_LIMITS, isFreePlan } from "@/lib/freePlan";
+import { ACCOUNTS_FULL, clinicAccountsQuery } from "@/lib/server/freePlanUsage";
+import type { Clinic } from "@/types/saas";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { requireAuthedUser } from "@/lib/apiStaffAuth";
@@ -99,6 +102,12 @@ export async function POST(request: Request) {
               ? "This invite link has expired. Ask the clinic for a new one."
               : "This invite link has already been used. Ask the clinic for a new one.";
         return { error: why, code: `invite-${state}` as const, status: 410 as const };
+      }
+
+      const clinicSnap = await tx.get(db.collection("clinics").doc(clinicId));
+      if (isFreePlan(clinicSnap.data() as Clinic | undefined)) {
+        const accounts = await tx.get(clinicAccountsQuery(clinicId));
+        if (accounts.size >= FREE_LIMITS.accounts) return { ...ACCOUNTS_FULL, status: 403 as const };
       }
 
       const email = String(authUser.email || userData.email || "").toLowerCase();

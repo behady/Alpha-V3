@@ -15,6 +15,8 @@ export type ErrorCode =
   | "unauthorized"
   | "clinic-name-required"
   | "clinic-create-failed"
+  | "free-clinic-exists"
+  | "plan-accounts-full"
   | "clinic-id-required"
   | "clinic-not-found"
   | "already-member"
@@ -41,6 +43,14 @@ export const ERROR_TEXT: Record<ErrorCode, { en: string; ar: string }> = {
   "clinic-create-failed": {
     en: "We couldn't create the clinic just now. Wait a moment and press Create again — you won't get a second clinic.",
     ar: "معرفناش نعمل العيادة دلوقتي. استنى لحظة واضغط «إنشاء» تاني — مش هتتعمل عيادة تانية.",
+  },
+  "free-clinic-exists": {
+    en: "There is already a Free clinic with this phone number or account. Sign in to it, or contact us to open another clinic.",
+    ar: "فيه عيادة على الباقة المجانية بنفس الرقم أو الحساب. ادخل عليها، أو كلّمنا لو عايز تفتح عيادة تانية.",
+  },
+  "plan-accounts-full": {
+    en: "This clinic is on the Free plan and its 2 accounts are taken. The clinic can contact us to upgrade.",
+    ar: "العيادة على الباقة المجانية والحسابين بتوعها اتاخدوا. العيادة تقدر تكلّمنا للترقية.",
   },
   "clinic-id-required": {
     en: "Paste the Clinic ID first.",

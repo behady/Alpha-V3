@@ -29,7 +29,7 @@ import { isHiddenSender } from "@/lib/waUserId";
 import { parseSocialAddress } from "@/lib/socialAddress";
 import { loadMetaSocialPage, sendSocialAttachment } from "@/lib/metaSocial";
 import { resolveWhatsappDeliveryMode, sendPatientWhatsAppRich } from "@/lib/whatsappDelivery";
-import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { clinicHasFeature, clinicOnFreePlan } from "@/lib/clinicFeatures";
 import { loadMetaWhatsappConfig, sendMetaWhatsappMedia } from "@/lib/metaWhatsapp";
 import type { MetaInteractive } from "@/lib/metaWhatsapp";
 import type { BotBrief, BotFacts, BotMedicine, BotScript } from "@/types/whatsapp";
@@ -2386,15 +2386,18 @@ ${askWho}` : askWho;
           reason = "ai_no_credits";
           void adminClinicDoc(clinicId, "settings", "bot_alerts")
             .get()
-            .then((s) => {
+            .then(async (s) => {
               const last = Number(s.data()?.creditsAlertAtMs) || 0;
               if (Date.now() - last < 12 * 60 * 60 * 1000) return;
               void adminClinicDoc(clinicId, "settings", "bot_alerts").set({ creditsAlertAtMs: Date.now() }, { merge: true });
+              const free = await clinicOnFreePlan(clinicId);
               void push(
                 clinicId,
                 {
-                  title: "رصيد الذكاء الاصطناعي خلص 🤖",
-                  body: "البوت وقف عن الرد على أسئلة المرضى وبيحولهم للاستقبال. جدّد الرصيد عشان يرجع يشتغل.",
+                  title: free ? "ردود الواتساب المجانية خلصت 🤖" : "رصيد الذكاء الاصطناعي خلص 🤖",
+                  body: free
+                    ? "البوت وقف عن الرد على أسئلة المرضى وبيحولهم للاستقبال. كلّمنا للترقية عشان يرجع يشتغل."
+                    : "البوت وقف عن الرد على أسئلة المرضى وبيحولهم للاستقبال. جدّد الرصيد عشان يرجع يشتغل.",
                 },
                 { event: "aiCreditsOut", channel: "alpha_leads", data: { screen: "settings" } }
               );

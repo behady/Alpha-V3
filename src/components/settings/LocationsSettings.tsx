@@ -18,6 +18,7 @@ import { useUI } from "@/context/UIContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useClinic } from "@/context/ClinicContext";
 import { isUnlocked } from "@/lib/featureCatalog";
+import { canAddRoom, freeRefusalText } from "@/lib/freePlan";
 import { useSettingsText } from "@/lib/useSettingsText";
 import { countedNoun } from "@/lib/arabicCount";
 import { getClinicDoc } from "@/lib/db-utils";
@@ -155,6 +156,10 @@ export default function LocationsSettings() {
     if (!branch) return;
     if (branch.rooms.some((r) => r.name.toLowerCase() === name.toLowerCase())) {
       showToast(txt.roomExists, "error");
+      return;
+    }
+    if (!canAddRoom(clinic, branches.reduce((n, b) => n + b.rooms.length, 0))) {
+      showToast(freeRefusalText("plan-rooms-full", isAr), "error");
       return;
     }
     updateBranch(branchId, { rooms: [...branch.rooms, { id: makeLocationId(), name }] });

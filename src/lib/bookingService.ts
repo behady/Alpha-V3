@@ -20,6 +20,7 @@ import { phoneIndexFields } from "@/lib/patientPhone";
 import type { ReferralAd } from "@/lib/marketing/patientSource";
 import { sendPatientAppointmentWhatsApp } from "@/lib/sendPatientAppointmentWhatsAppClient";
 import { currentClinicId, getClinicCollection, getClinicDoc } from "@/lib/db-utils";
+import { assertRoomForPatient } from "@/lib/freePlanClient";
 import { syncClaimLineFromAppointment } from "@/lib/insurance/appointmentSync";
 import { appointmentLinkFields, type ClaimLink } from "@/lib/insurance/appointments";
 import { normalizePatientKind, normalizeWorkKind } from "@/lib/visitKind";
@@ -277,6 +278,7 @@ export async function saveBooking(
   const normalizedCost = chargeForVisit ? Number(data?.cost) || 0 : 0;
 
   if (data.isNewPatient) {
+    await assertRoomForPatient();
     const counterRef = getClinicDoc("settings", "counters");
     const newIdNumber = await runTransaction(db, async (transaction) => {
       const counterDoc = await transaction.get(counterRef);

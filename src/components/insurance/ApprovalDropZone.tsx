@@ -14,6 +14,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
+import { freeRefusalText } from "@/lib/freePlan";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { AlertTriangle, Camera, FileUp, Loader2, PencilLine, RotateCcw, X } from "lucide-react";
 import { storage } from "@/lib/firebase";
@@ -93,7 +94,7 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
           patch(item.key, { state: "failed", error: t("unclearPhoto"), retryable: false, unclear: true });
           return;
         }
-        patch(item.key, { state: "failed", error: outcome.error || t("failed"), retryable: outcome.retryable });
+        patch(item.key, { state: "failed", error: freeRefusalText(outcome.reason, language === "ar") || outcome.error || t("failed"), retryable: outcome.retryable });
       } catch (err) {
         const message = err instanceof InsuranceCallError ? t(err.kind === "signed_out" ? "signedOut" : "networkFailed") : t("failed");
         patch(item.key, { state: "failed", error: message, retryable: true, uploaded });

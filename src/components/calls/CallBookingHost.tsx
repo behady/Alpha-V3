@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { onSnapshot } from "firebase/firestore";
+import { saveErrorText } from "@/lib/freePlanClient";
 import BookingModal from "@/components/BookingModal";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -124,7 +125,7 @@ export default function CallBookingHost({
       onClose();
     } catch (error) {
       console.error("Booking from a call failed:", error);
-      showToast(isAr ? "الحجز ما اتحفظش" : "The booking was not saved", "error");
+      showToast(saveErrorText(error, isAr, isAr ? "الحجز ما اتحفظش" : "The booking was not saved"), "error");
     }
   };
 

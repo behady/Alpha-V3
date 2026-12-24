@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebaseAdmin";
 import { isUnlocked, type FeatureKey } from "@/lib/featureCatalog";
+import { isFreePlan } from "@/lib/freePlan";
 import type { Clinic } from "@/types/saas";
 
 /**
@@ -45,4 +46,9 @@ export async function clinicHasFeature(clinicId: string, featureKey: FeatureKey)
   // isUnlocked, not hasFeature: an add-on that depends on another (the bot on automatic
   // messages) is off on the server exactly when it is off in the browser.
   return isUnlocked(await loadClinic(clinicId), featureKey);
+}
+
+/** Whether this clinic is on the Free plan (lib/freePlan.ts). Same one-minute cache as the add-on check. */
+export async function clinicOnFreePlan(clinicId: string): Promise<boolean> {
+  return isFreePlan(await loadClinic(clinicId));
 }

@@ -50,7 +50,7 @@ export async function describeImageBytes(
   if (!apiKey) return { ok: false, reason: "no_api_key" };
   if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return { ok: false, reason: "image_size" };
 
-  const reservation = await reserveAiCredit(clinicId);
+  const reservation = await reserveAiCredit(clinicId, 1, { for: "bot" });
   if (!reservation.ok) return { ok: false, reason: reservation.reason };
 
   try {

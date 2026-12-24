@@ -6,6 +6,8 @@ import { staffDataWithPay } from "@/lib/server/staffPay";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { freePatientsFull } from "@/lib/server/freePlanUsage";
+import { FREE_REFUSALS } from "@/lib/freePlan";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { findPayer, isInsurerFormat, parsePayers, PRIVATE_PAYER_ID, type CommissionRates } from "@/lib/payers";
 import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
@@ -650,6 +652,9 @@ export async function POST(req: Request) {
     // --- add-on -----------------------------------------------------------------------------
     if (!(await clinicHasFeature(clinicId, "insurance"))) {
       return fail(403, "Insurance is not part of this clinic's subscription.", { reason: "feature_locked" });
+    }
+    if (create && (await freePatientsFull(clinicId))) {
+      return fail(403, FREE_REFUSALS["plan-patients-full"].en, { reason: "plan-patients-full" });
     }
 
     // --- payer and its document format ------------------------------------------------------

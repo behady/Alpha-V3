@@ -7,6 +7,7 @@ import {
   LogIn, MessageCircle, Mic, MicOff, Volume2, VolumeX, CalendarDays, Search, Radio, RadioTower,
 } from "lucide-react";
 import { onSnapshot, query, where, getDoc } from "firebase/firestore";
+import { creditPeriodKey } from "@/lib/freePlan";
 import { auth } from "@/lib/firebase";
 import { handleManualWhatsApp } from "@/lib/whatsappManual";
 import { printAssistantDocument } from "@/lib/assistantDocumentPdf";
@@ -128,7 +129,7 @@ export default function AppointmentAvatarPanel({
 
   const canUseAi = hasFeature(clinic, "aiChat");
   const creditLimit = getAiCreditLimit(clinic);
-  const monthKey = new Date().toISOString().slice(0, 7);
+  const monthKey = creditPeriodKey(clinic);
   const remainingCredits = Math.max(0, creditLimit - creditsUsed);
 
   // Fetching the voice keeps her thinking, not idle: the reply is already on screen, and an idle

@@ -68,7 +68,7 @@ export function AnalyticsTab({ clinics }: AnalyticsTabProps) {
         const price = Number(c.customPrice) || 0;
         return cycle === '2-Yearly' ? price / 24 : cycle === 'Yearly' ? price / 12 : price;
       }
-      const weight = { 'Premium': 300, 'Pro': 150, 'Basic': 50, 'Free Trial': 0 };
+      const weight = { 'Premium': 300, 'Pro': 150, 'Basic': 50, 'Free Trial': 0, 'Free': 0 };
       return weight[c.subscriptionTier] || 0;
     };
 

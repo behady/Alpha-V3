@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, KeyRound, Loader2, Lock, QrCode, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
+import { freeRefusalText } from "@/lib/freePlan";
 import { auth } from "@/lib/firebase";
 import { useClinic } from "@/context/ClinicContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -187,7 +188,7 @@ export default function WhatsAppConnectStep({ onConnectedChange }: { onConnected
         method: "POST",
         body: JSON.stringify({ clinicId, action }),
       });
-      if (!res.ok) throw new Error(typeof res.data.error === "string" ? res.data.error : t.failed);
+      if (!res.ok) throw new Error(freeRefusalText(res.data.code, ar) || (typeof res.data.error === "string" ? res.data.error : t.failed));
       setGateway(readGateway(res.data));
       await logActivity({ uid: user?.uid, name: user?.name, role: user?.role }, `WhatsApp gateway: ${action} (setup)`, "settings/wapilot");
     } catch (e) {

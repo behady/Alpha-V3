@@ -6,6 +6,7 @@ import { adminBucket, adminDb } from "@/lib/firebaseAdmin";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { getAiCreditLimit } from "@/lib/subscriptions";
+import { creditPeriodKey } from "@/lib/freePlan";
 import type { Clinic } from "@/types/saas";
 import { createUsageMeter, logAiCreditUsage } from "@/lib/aiCreditLog";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
@@ -72,12 +73,16 @@ export async function POST(req: Request) {
 
     // --- credits ----------------------------------------------------------------------------
     const db = adminDb();
-    const monthKey = new Date().toISOString().slice(0, 7);
-    const usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
+    let monthKey = creditPeriodKey(null);
+    let usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
     try {
-      const [clinicSnap, usageSnap] = await Promise.all([db.collection("clinics").doc(clinicId).get(), usageRef.get()]);
+      const clinicSnap = await db.collection("clinics").doc(clinicId).get();
       if (!clinicSnap.exists) return fail(404, "Clinic not found.");
-      const limit = getAiCreditLimit({ id: clinicSnap.id, ...clinicSnap.data() } as Clinic);
+      const clinic = { id: clinicSnap.id, ...clinicSnap.data() } as Clinic;
+      monthKey = creditPeriodKey(clinic);
+      usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
+      const usageSnap = await usageRef.get();
+      const limit = getAiCreditLimit(clinic);
       const used = usageSnap.exists ? Number(usageSnap.data()?.creditsUsed) || 0 : 0;
       if (limit > 0 && used + RECEIPT_SCAN_CREDITS > limit) {
         return fail(429, `Monthly AI credits limit reached (${used} / ${limit} credits used).`, { reason: "no_credits" });

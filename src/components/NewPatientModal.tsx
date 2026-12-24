@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { X, UserPlus, User, Phone, MapPin, Calendar, Save, ChevronDown, AlertTriangle, Loader2 } from "lucide-react";
+import { assertRoomForPatient, saveErrorText } from "@/lib/freePlanClient";
 import { db } from "@/lib/firebase";
 import { collection, addDoc, serverTimestamp, query, where, getDocs, doc, runTransaction } from "firebase/firestore";
 import { useUI } from "@/context/UIContext";
@@ -163,6 +164,8 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
           throw new Error("DUPLICATE_PHONE");
       }
 
+      await assertRoomForPatient();
+
       // 2. TRANSACTIONAL ID GENERATOR (Guaranteed no duplicates)
       const counterRef = getClinicDoc("settings", "counters");
       
@@ -223,7 +226,7 @@ export default function NewPatientModal({ isOpen, onClose, onSuccess, preSelecte
       if (error.message === "DUPLICATE_PHONE") {
           showToast(language === 'ar' ? "رقم الهاتف مسجل بالفعل" : "Phone number already exists", "error");
       } else {
-          showToast(language === 'ar' ? "حدث خطأ أثناء الحفظ" : "Error adding patient", "error");
+          showToast(saveErrorText(error, language === "ar", language === "ar" ? "حدث خطأ أثناء الحفظ" : "Error adding patient"), "error");
           console.error(error);
       }
     } finally {

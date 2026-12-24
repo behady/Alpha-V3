@@ -6,6 +6,7 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { createUsageMeter, logAiCreditUsage } from "@/lib/aiCreditLog";
 import type { AdReferral } from "./adReferral";
 import { getAiCreditLimit, hasFeature } from "@/lib/subscriptions";
+import { botReplyMeter, creditPeriodKey } from "@/lib/freePlan";
 import { clinicNow } from "@/lib/publicBooking";
 import type { Clinic } from "@/types/saas";
 import type { BotBrief, BotFacts } from "@/types/whatsapp";
@@ -246,12 +247,12 @@ export async function answerWithAi(args: {
   const clinic = { id: clinicSnap.id, ...clinicSnap.data() } as Clinic;
   if (!hasFeature(clinic, "aiChat")) return { kind: "unavailable", reason: "plan" };
 
-  const monthKey = new Date().toISOString().slice(0, 7);
+  const monthKey = creditPeriodKey(clinic);
   const usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
   const usageSnap = await usageRef.get();
-  const used = usageSnap.exists ? Number(usageSnap.data()?.creditsUsed) || 0 : 0;
-  const limit = getAiCreditLimit(clinic);
-  if (limit > 0 && used + CREDITS_PER_ANSWER > limit) {
+  const replies = botReplyMeter(clinic, CREDITS_PER_ANSWER, getAiCreditLimit(clinic));
+  const used = usageSnap.exists ? Number(usageSnap.data()?.[replies.field]) || 0 : 0;
+  if (replies.limit > 0 && used + replies.amount > replies.limit) {
     return { kind: "unavailable", reason: "no_credits" };
   }
 
@@ -729,13 +730,13 @@ export async function answerWithAi(args: {
 
     // Charged only for a delivered answer, after the model produced one. Handoffs cost nothing.
     await usageRef.set(
-      { monthKey, creditsUsed: FieldValue.increment(CREDITS_PER_ANSWER), updatedAt: FieldValue.serverTimestamp() },
+      { monthKey, [replies.field]: FieldValue.increment(replies.amount), updatedAt: FieldValue.serverTimestamp() },
       { merge: true }
     );
     await logAiCreditUsage({
       clinicId,
       feature: sales ? "whatsapp_sales" : "whatsapp_bot",
-      credits: CREDITS_PER_ANSWER,
+      credits: replies.field === "creditsUsed" ? CREDITS_PER_ANSWER : 0,
       userId: "whatsapp_bot",
       userName: "WhatsApp Bot",
       detail: question.slice(0, 120),

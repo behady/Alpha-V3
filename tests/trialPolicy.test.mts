@@ -172,20 +172,13 @@ eq(
 
 // --- 4. The wiring nothing else checks ------------------------------------------------------------
 
-// (a) Signup must actually write the field. This is the bug the whole change exists to fix, and
-//     it is one deleted line away from coming back — silently, because a clinic with no expiry
-//     looks completely healthy right up until it never expires.
+// (a) Signup opens the Free plan since 2026-12-24, which has no end date. An `expiresAt` coming back
+//     here would lock every new clinic out a month after it opened.
 {
   const route = readFileSync(join(REPO, "src/app/api/onboarding/create-clinic/route.ts"), "utf8");
-  ok(route.includes("trialExpiryFrom"), "create-clinic must compute an expiry from the policy");
-  ok(
-    /expiresAt\s*\?\s*\{\s*expiresAt\s*\}/.test(route),
-    "create-clinic must write `expiresAt` onto the clinic — conditionally, so 'expiry off' writes no field"
-  );
-  ok(
-    route.includes("serverTimestamp"),
-    "createdAt should stay a server timestamp; only expiresAt is a computed Date"
-  );
+  ok(route.includes("subscriptionTier: FREE_TIER"), "create-clinic must open the clinic on the Free plan");
+  ok(!/expiresAt\s*[:}]/.test(route), "create-clinic must not write an end date");
+  ok(route.includes("serverTimestamp"), "createdAt should stay a server timestamp");
 }
 
 // (b) The rules must keep enforcing it. `isClinicActive` is what actually stops the writes, and

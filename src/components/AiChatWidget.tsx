@@ -1,5 +1,6 @@
 "use client";
 
+import { creditPeriodKey, isFreePlan } from "@/lib/freePlan";
 import { screenPatientId } from "@/lib/screenPatient";
 import React, { Suspense, useState, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -231,7 +232,7 @@ export default function AiChatWidget() {
 
   const canUseAi = hasFeature(clinic, "aiChat");
   const totalLimit = getAiCreditLimit(clinic);
-  const monthKey = new Date().toISOString().slice(0, 7);
+  const monthKey = creditPeriodKey(clinic);
 
   // Listen to live monthly credit usage for this clinic
   useEffect(() => {
@@ -569,6 +570,9 @@ export default function AiChatWidget() {
 
       if (!response.ok) {
          if (response.status === 429) {
+           if (isFreePlan(clinic)) {
+             throw new Error(isAr ? "رصيد سارة المجاني خلص. كلّمنا للترقية وترجع تساعدك." : "Sara's free credits are used. Contact us to upgrade and she is back.");
+           }
            throw new Error(isAr ? "لقد استنفدت رصيد الذكاء الاصطناعي لهذا الشهر. يرجى الترقية." : "Monthly AI credit limit reached. Please upgrade.");
          } else if (response.status === 403) {
            throw new Error(isAr ? "ميزة الذكاء الاصطناعي غير متوفرة في باقتك الحالية." : "AI feature requires Pro or Premium tier.");
@@ -745,7 +749,7 @@ export default function AiChatWidget() {
               </p>
             </div>
             <span
-              title={isAr ? "رصيد الذكاء الاصطناعي المتبقي هذا الشهر" : "AI credits left this month"}
+              title={isFreePlan(clinic) ? (isAr ? "المتبقي من رصيد سارة المجاني" : "Sara's free credits left") : isAr ? "رصيد الذكاء الاصطناعي المتبقي هذا الشهر" : "AI credits left this month"}
               className={`text-[10px] font-black px-2 py-1 rounded-full flex items-center gap-1 tabular-nums shrink-0 ${
                 lowCredits ? "bg-rose-50 text-rose-600 border border-rose-200" : "bg-teal-50 text-teal-700 border border-teal-100"
               }`}

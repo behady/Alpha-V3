@@ -12,7 +12,7 @@ export interface ConsoleClinic extends Clinic {
   aiLimit: number;
 }
 
-export const TIERS: SubscriptionTier[] = ["Free Trial", "Basic", "Pro", "Premium"];
+export const TIERS: SubscriptionTier[] = ["Free", "Free Trial", "Basic", "Pro", "Premium"];
 
 /** Firestore Timestamp, {seconds}, Date or string → Date, or null when it cannot be read. */
 export function toDate(val: unknown): Date | null {
@@ -63,6 +63,8 @@ export function tierChangeUpdate(c: Clinic, tier: SubscriptionTier): Partial<Cli
   const f = c.features || {};
   return {
     subscriptionTier: tier,
+    // Free has no end date: a finished trial moved to Free must not stay locked by its old one.
+    ...(tier === "Free" ? { expiresAt: null } : {}),
     features: {
       ...TIER_LIMITS[tier].features,
       ...(typeof f.aiMonthlyCredits === "number" ? { aiMonthlyCredits: f.aiMonthlyCredits } : {}),

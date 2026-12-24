@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { freePatientsFull } from "@/lib/server/freePlanUsage";
+import { FREE_REFUSALS } from "@/lib/freePlan";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { actorOf, addHistoryToBatch } from "@/lib/server/history";
@@ -52,6 +54,8 @@ export async function POST(request: Request) {
     if (already.exists) {
       return NextResponse.json({ ok: true, patientId: ref.id, fileId: str(already.data()?.fileId), repeat: true });
     }
+
+    if (await freePatientsFull(input.clinicId)) return refuse(403, "plan-patients-full", FREE_REFUSALS["plan-patients-full"].en);
 
     if (!input.allowDuplicate) {
       const same = await adminClinicCollection(input.clinicId, "patients").where("phone", "==", input.phoneE164).limit(1).get();

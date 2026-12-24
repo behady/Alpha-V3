@@ -5,6 +5,7 @@ import {
   findProblems,
   nextFirstSeenDown,
   planAlerts,
+  planRoom,
   stateFromDoc,
   WORK_END_HOUR,
   WORK_START_HOUR,
@@ -62,12 +63,13 @@ type DeliveryReport = { push: string; whatsapp: string };
 async function deliver(messages: Message[], useAlertsLine: boolean): Promise<DeliveryReport> {
   const text = messages.map((m) => m.text).join("\n\n");
   const allClear = messages.every((m) => m.kind === "recovered");
+  const onlyRoom = messages.every((m) => m.problem === "room");
   const report: DeliveryReport = { push: "skipped", whatsapp: "skipped" };
 
   try {
     const r = await sendClinicPush(
       HOME_CLINIC_ID,
-      { title: allClear ? "WhatsApp back to normal" : "WhatsApp line problem", body: text.slice(0, 900) },
+      { title: onlyRoom ? "WhatsApp server almost full" : allClear ? "WhatsApp back to normal" : "WhatsApp line problem", body: text.slice(0, 900) },
       { roles: ["Owner"], actionUrl: "/superadmin" },
     );
     report.push = JSON.stringify(r).slice(0, 200);
@@ -116,11 +118,15 @@ export async function runGatewayWatch(now = Date.now()) {
   const problems = findProblems({ now, reachable, unreachableSince, instances: list, firstSeenDown, workdayStart: workdayStart(now) });
   const plan = planAlerts({ now, reachable, problems, open: prev.open, instances: list });
 
+  // A silent server tells nothing about its numbers: keep what was told.
+  const room = reachable ? planRoom(list, prev.roomTold) : { message: null, told: prev.roomTold };
+  if (room.message) plan.messages.push(room.message);
+
   // A message about the alerts line itself cannot go out on the alerts line.
   const aboutAlertsLine = plan.messages.some((m) => m.key === PLATFORM_GATEWAY_INSTANCE_ID && m.kind !== "recovered");
   const delivery = plan.messages.length ? await deliver(plan.messages, alertsLineUsable(reachable, list) && !aboutAlertsLine) : null;
 
-  const next = { unreachableSince, open: plan.open, firstSeenDown };
+  const next = { unreachableSince, open: plan.open, firstSeenDown, roomTold: room.told };
   if (JSON.stringify(next) !== JSON.stringify(prev)) await ref.set({ ...next, updatedAt: now });
 
   return {

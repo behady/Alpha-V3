@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { balanceOwed, isTrial, type ConsoleClinic } from "./clinicMath";
+import { isFreePlan } from "@/lib/freePlan";
 import { useSuperAdminText } from "./i18n";
 
 type Tone = "danger" | "warn" | "quiet";
@@ -54,7 +55,8 @@ export function AttentionList({ clinics, onExtend, onAddCredits, onOpen }: Props
         fix: { label: t("plus14"), run: () => onExtend(c, 14) },
       });
     }
-    if (c.aiLimit > 0 && c.aiUsed / c.aiLimit >= 0.9) {
+    // Free has no end date and its credits are meant to run out: neither is a thing to fix.
+    if (!isFreePlan(c) && c.aiLimit > 0 && c.aiUsed / c.aiLimit >= 0.9) {
       items.push({
         key: `${c.id}-ai`, clinic: c, tone: "danger",
         tag: t("attnCredits", { n: num(Math.min(999, (c.aiUsed / c.aiLimit) * 100)) }),
@@ -69,7 +71,7 @@ export function AttentionList({ clinics, onExtend, onAddCredits, onOpen }: Props
         body: t("attnUnpaidBody", { owed: money(owed), price: money(Number(c.customPrice) || 0) }),
       });
     }
-    if (!isTrial(c) && d === undefined) {
+    if (!isTrial(c) && !isFreePlan(c) && d === undefined) {
       items.push({ key: `${c.id}-nodate`, clinic: c, tone: "quiet", tag: t("attnNoDate"), body: t("attnNoDateBody") });
     }
     if (!c.ownerEmail) {

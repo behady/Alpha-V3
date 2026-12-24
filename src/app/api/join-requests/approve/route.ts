@@ -2,6 +2,7 @@ import { reportServerError } from "@/lib/server/reportError";
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAdminUser } from "@/lib/apiStaffAuth";
+import { ACCOUNTS_FULL, freeAccountsFull } from "@/lib/server/freePlanUsage";
 import { actorOf, writeHistory } from "@/lib/server/history";
 import { FieldValue } from "firebase-admin/firestore";
 import { clinicPermissionsPatch, clinicPermissionsSeed, staffIdentityPatch } from "@/lib/server/clinicPermissions";
@@ -57,6 +58,9 @@ export async function POST(request: Request) {
     const targetUid = typeof reqData.userId === "string" ? reqData.userId : "";
     if (!targetUid) {
       return NextResponse.json({ ok: false, error: "Request has no user attached" }, { status: 400 });
+    }
+    if (await freeAccountsFull(clinicId, targetUid)) {
+      return NextResponse.json({ ok: false, ...ACCOUNTS_FULL }, { status: 403 });
     }
 
     // Older requests carry userName/userEmail; newer ones carry name/email.

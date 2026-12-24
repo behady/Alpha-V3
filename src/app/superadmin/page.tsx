@@ -2,6 +2,7 @@
 
 // Super Admin Platform Control Center
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { creditPeriodKey } from "@/lib/freePlan";
 import { useAuth } from "@/context/AuthContext";
 import { auth, db } from "@/lib/firebase";
 import { query, getDoc, getDocs, updateDoc, doc, onSnapshot, collection } from "firebase/firestore";
@@ -148,15 +149,16 @@ export default function SuperAdminDashboard() {
 
   // This month's AI spend per clinic: one small doc each (clinics/{id}/ai_usage/{YYYY-MM}). Read
   // once per set of clinics rather than listened to — the console is not a live meter.
-  const clinicIdsKey = clinics.map((c) => c.id).sort().join(",");
+  // A Free clinic's count is in its own document instead, one that never resets.
+  const clinicIdsKey = clinics.map((c) => `${c.id}|${creditPeriodKey(c)}`).sort().join(",");
   useEffect(() => {
     if (!clinicIdsKey) return;
-    const monthKey = new Date().toISOString().slice(0, 7);
     let cancelled = false;
     void Promise.all(
-      clinicIdsKey.split(",").map(async (id) => {
+      clinicIdsKey.split(",").map(async (key) => {
+        const [id, period] = key.split("|");
         try {
-          const snap = await getDoc(doc(db, "clinics", id, "ai_usage", monthKey));
+          const snap = await getDoc(doc(db, "clinics", id, "ai_usage", period));
           return [id, snap.exists() ? Number(snap.data()?.creditsUsed) || 0 : 0] as const;
         } catch {
           return [id, 0] as const;
@@ -190,7 +192,7 @@ export default function SuperAdminDashboard() {
   };
 
   const tierName = (tier: SubscriptionTier) =>
-    t(({ "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" } as const)[tier]);
+    t(({ Free: "tierFreePlan", "Free Trial": "tierFree", Basic: "tierBasic", Pro: "tierPro", Premium: "tierPremium" } as const)[tier]);
 
   const handlePlanChange = async (clinic: ConsoleClinic, tier: SubscriptionTier) => {
     if (!(await confirm(t("planChangeQ", { name: clinic.name, plan: tierName(tier) }), { title: t("subscription"), confirmLabel: tierName(tier) }))) return;

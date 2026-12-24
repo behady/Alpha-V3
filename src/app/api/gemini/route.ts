@@ -1,3 +1,4 @@
+import { planGuide } from "@/lib/planGuide";
 import { reportServerError } from "@/lib/server/reportError";
 // src/app/api/gemini/route.ts
 import { NextResponse } from "next/server";
@@ -15,6 +16,8 @@ import { resolveWhatsappTemplateForPatient } from "@/lib/whatsappDefaultBodies";
 import { phoneIndexFields, pickPatientPhone } from "@/lib/patientPhone";
 import { DIAGNOSIS_OPTIONS } from "@/lib/diagnosisCatalog";
 import { hasFeature, getAiCreditLimit } from "@/lib/subscriptions";
+import { creditPeriodKey, FREE_REFUSALS, isFreePlan } from "@/lib/freePlan";
+import { freePatientsFull } from "@/lib/server/freePlanUsage";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { assertBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
@@ -512,18 +515,24 @@ export async function POST(req: Request) {
             );
           }
 
-          const monthKey = new Date().toISOString().slice(0, 7);
+          const monthKey = creditPeriodKey(clinicData);
           const usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
           const usageSnap = await usageRef.get();
           const currentUsed = usageSnap.exists ? (Number(usageSnap.data()?.creditsUsed) || 0) : 0;
           const limit = getAiCreditLimit(clinicData);
-          creditsLine = limit > 0
+          creditsLine = isFreePlan(clinicData)
+            ? planGuide({ usage: usageSnap.data(), seesPrices: isFullAccessRole(authz.role) })
+            : limit > 0
             ? `AI CREDITS THIS MONTH: ${currentUsed} used of ${limit}, ${Math.max(0, limit - currentUsed)} left. They reset on the 1st of next month. Give these figures when asked about AI credits.`
             : `AI CREDITS THIS MONTH: ${currentUsed} used; this clinic has no monthly limit.`;
 
           if (limit > 0 && (currentUsed + requiredCredits) > limit) {
             return NextResponse.json(
-              { error: `Monthly AI credits limit reached (${currentUsed} / ${limit} credits used). Resets on the 1st of next month.` },
+              {
+                error: isFreePlan(clinicData)
+                  ? `Sara's ${limit} free credits are used. They are a one-time gift. Contact us to upgrade.`
+                  : `Monthly AI credits limit reached (${currentUsed} / ${limit} credits used). Resets on the 1st of next month.`,
+              },
               { status: 429 }
             );
           }
@@ -1787,6 +1796,11 @@ ${replyLanguage}`;
                    if (placed.movedFromClosedDay) data.movedFromClosedDay = placed.movedFromClosedDay;
                  }
                }
+             }
+
+             if (col === "patients" && (await freePatientsFull(clinicId))) {
+               functionResponses.push({ functionResponse: { name: call.name, response: { success: false, error: FREE_REFUSALS["plan-patients-full"].en } } });
+               continue;
              }
 
              const newRef = adminClinicCollection(clinicId, col).doc();

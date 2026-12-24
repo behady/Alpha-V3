@@ -8,6 +8,7 @@ import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { isFullAccessRole } from "@/lib/permissions";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
 import { getAiCreditLimit } from "@/lib/subscriptions";
+import { creditPeriodKey } from "@/lib/freePlan";
 import { fetchPatientAiContext, patientContextBlock } from "@/lib/aiPatientContext";
 import { logAiCreditUsage, createUsageMeter } from "@/lib/aiCreditLog";
 import {
@@ -98,7 +99,7 @@ export async function POST(req: Request) {
       const clinicSnap = await db.collection("clinics").doc(clinicId).get();
       if (!clinicSnap.exists) return NextResponse.json({ ok: false, error: "Clinic not found." }, { status: 404 });
       const clinicData = { id: clinicSnap.id, ...clinicSnap.data() } as any;
-      const monthKey = new Date().toISOString().slice(0, 7);
+      const monthKey = creditPeriodKey(clinicData);
       const usageRef = db.collection("clinics").doc(clinicId).collection("ai_usage").doc(monthKey);
       const usageSnap = await usageRef.get();
       const currentUsed = usageSnap.exists ? Number(usageSnap.data()?.creditsUsed) || 0 : 0;

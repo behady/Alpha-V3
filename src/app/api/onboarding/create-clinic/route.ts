@@ -6,41 +6,22 @@ import { addHistoryToBatch } from "@/lib/server/history";
 import { FieldValue } from "firebase-admin/firestore";
 import { OWNER_ROLE } from "@/lib/permissions";
 import { isValidSignupKey, ownerPhoneFrom, pickExistingClinic } from "@/lib/onboardingSignup";
-import {
-  PLATFORM_SETTINGS_COLLECTION,
-  TRIAL_POLICY_DOC,
-  DEFAULT_TRIAL_POLICY,
-  normalizeTrialPolicy,
-  trialExpiryFrom,
-  type TrialPolicy,
-} from "@/lib/trialPolicy";
+import { FREE_TIER, isFreePlan } from "@/lib/freePlan";
+import type { Clinic } from "@/types/saas";
 
 /**
- * Creates a Free Trial clinic and grants the caller Admin on it, atomically, server-side.
+ * Creates a clinic on the Free plan (lib/freePlan.ts) and grants the caller Admin on it, atomically, server-side.
  * Firestore rules lock direct client writes to `clinics` and `users.clinicRoles` down to
  * superadmin-only, so self-signup must go through Admin SDK here instead.
  */
 
-/**
- * The platform trial policy, or the default if it has never been saved.
- *
- * Read here with the Admin SDK, which bypasses rules — `platform_settings` is superadmin-only and
- * the person signing up is, by definition, nobody yet.
- *
- * A failure to read it falls back rather than aborting. Signup is the one request in the system
- * that must not fail for a reason the person can neither understand nor act on, and the fallback
- * is the default month `lib/trialPolicy.ts` describes. The alternative — a
- * 500 on "Create clinic" because a settings document is unreachable — costs a customer.
- */
-async function readTrialPolicy(db: ReturnType<typeof adminDb>): Promise<TrialPolicy> {
-  try {
-    const snap = await db.collection(PLATFORM_SETTINGS_COLLECTION).doc(TRIAL_POLICY_DOC).get();
-    return snap.exists ? normalizeTrialPolicy(snap.data()) : DEFAULT_TRIAL_POLICY;
-  } catch (error) {
-    reportServerError("Trial policy read failed; using the default", error);
-    return DEFAULT_TRIAL_POLICY;
-  }
-}
+/** One Free clinic per phone number and per owner: its samples are given once (owner, 2026-12-24). */
+const FREE_CLINIC_EXISTS = {
+  ok: false,
+  code: "free-clinic-exists",
+  error: "There is already a Free clinic for this phone number or account. Sign in to it, or contact us to open another.",
+} as const;
+
 export async function POST(request: Request) {
   try {
     const authCheck = await requireAuthedUser(request);
@@ -106,31 +87,15 @@ export async function POST(request: Request) {
     const clinicRef = db.collection("clinics").doc();
     const clinicId = clinicRef.id;
 
-    /**
-     * When this trial ends.
-     *
-     * Computed here rather than left absent, which is the whole reason a free trial used to run
-     * forever: `firestore.rules` has refused writes past `expiresAt` since before this route was
-     * touched, and `lib/clinicStatus.ts` mirrors that for every Admin SDK route — but both were
-     * reading a field nothing ever wrote.
-     *
-     * A real Date, not `FieldValue.serverTimestamp()`. The sentinel resolves at commit time and
-     * cannot be added to, so there is no way to express "fourteen days after that" with it; and
-     * `createdAt` beside it is the sentinel, so the two are within milliseconds of each other
-     * anyway. The clock that matters is Firestore's at read time, which is what `request.time`
-     * in the rules compares against.
-     *
-     * Null when the policy has expiry switched off, and then the field is not written at all —
-     * an absent `expiresAt` is exactly what every layer already reads as "no expiry", which is
-     * the behaviour every clinic had until now.
-     */
-    const policy = await readTrialPolicy(db);
-    const expiresAt = trialExpiryFrom(new Date(), policy);
+    // Free has no end date, so no `expiresAt` is written: every layer reads its absence as "no expiry".
+    if (owned.docs.some((d) => isFreePlan(d.data() as Clinic))) {
+      return NextResponse.json(FREE_CLINIC_EXISTS, { status: 409 });
+    }
 
     // Absent (an older page that never asked) counts as yes: most clinics that sign up are one
     // dentist who also owns the place.
     const ownerTreats = body?.ownerTreats !== false;
-    // The owner's mobile, so the platform can follow up the trial. Optional: an older page sends none.
+    // The owner's mobile, so the platform can follow up. Optional: an older page sends none.
     const ownerPhone = ownerPhoneFrom(body?.ownerPhone);
 
     // The owner's name and email, for the first history row and the owner's team card. The user
@@ -148,14 +113,17 @@ export async function POST(request: Request) {
         .trim()
         .slice(0, 80) || null;
     const ownerEmail = String(ownerProfile.email || authProfile?.email || "").trim().toLowerCase();
-    await db.runTransaction(async (tx) => {
+    const opened = await db.runTransaction(async (tx) => {
+      if (ownerPhone) {
+        const samePhone = await tx.get(db.collection("clinics").where("ownerPhone", "==", ownerPhone));
+        if (samePhone.docs.some((d) => isFreePlan(d.data() as Clinic))) return false;
+      }
       tx.set(clinicRef, {
         name: clinicName,
         ownerId: uid,
-        subscriptionTier: "Free Trial",
+        subscriptionTier: FREE_TIER,
         status: "Active",
         createdAt: FieldValue.serverTimestamp(),
-        ...(expiresAt ? { expiresAt } : {}),
         // Which signup attempt made this clinic, so a retry of that attempt finds it.
         ...(signupKey ? { signupKey } : {}),
         ...(ownerPhone ? { ownerPhone } : {}),
@@ -230,7 +198,9 @@ export async function POST(request: Request) {
         clinicId, kind: "change", action: "create", area: "clinic", collection: "clinics", docId: clinicId,
         label: clinicName, by: { uid, name: ownerName, role: OWNER_ROLE }, via: "onboarding/create-clinic", source: "server",
       });
+      return true;
     });
+    if (!opened) return NextResponse.json(FREE_CLINIC_EXISTS, { status: 409 });
 
     return NextResponse.json({ ok: true, clinicId });
   } catch (error: unknown) {

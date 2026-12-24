@@ -121,6 +121,7 @@ const WORDS = {
     bulkDone: "Updated {n} clinics.",
     bulkFailed: "{n} clinics could not be updated.",
 
+    tierFreePlan: "Free",
     tierFree: "Free Trial",
     tierBasic: "Basic",
     tierPro: "Pro",
@@ -302,6 +303,7 @@ const WORDS = {
     bulkDone: "تم تحديث العيادات ({n}).",
     bulkFailed: "تعذّر تحديث بعض العيادات ({n}).",
 
+    tierFreePlan: "مجانية",
     tierFree: "تجريبية",
     tierBasic: "أساسية",
     tierPro: "احترافية",

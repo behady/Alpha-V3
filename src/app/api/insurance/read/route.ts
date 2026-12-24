@@ -6,6 +6,8 @@ import { adminBucket } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { FREE_REFUSALS } from "@/lib/freePlan";
+import { sampleAvailable, takeSample } from "@/lib/server/freePlanUsage";
 import { createUsageMeter, logAiCreditUsage } from "@/lib/aiCreditLog";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { findPayer, isInsurerFormat, parsePayers, PRIVATE_PAYER_ID } from "@/lib/payers";
@@ -128,6 +130,9 @@ export async function POST(req: Request) {
     // --- add-on -----------------------------------------------------------------------------
     if (!(await clinicHasFeature(clinicId, "insurance"))) {
       return fail(403, "Insurance is not part of this clinic's subscription.", { reason: "feature_locked" });
+    }
+    if (!(await sampleAvailable(clinicId, "insuranceReads"))) {
+      return fail(403, FREE_REFUSALS["plan-insurance-used"].en, { reason: "plan-insurance-used" });
     }
 
     // --- payer and its document format ------------------------------------------------------
@@ -415,6 +420,9 @@ ${NEXTCARE_TOOTH_NOTE}` : reader.prompt(),
       [payer.name, h.approvalNumber || "no approval number", `${extraction.lines.length} line${extraction.lines.length === 1 ? "" : "s"}`].join(" · "),
       matched ? { id: matched.id, name: matched.name } : undefined,
     );
+
+    // Counted only here, so an unclear photo or a failed read never costs one of the ten.
+    await takeSample(clinicId, "insuranceReads").catch((err) => reportServerError("Insurance read: counting the free reading failed:", err));
 
     return NextResponse.json({ ok: true, docId, format, extraction, checks, match, duplicate, inBin, wording });
   } catch (error) {
