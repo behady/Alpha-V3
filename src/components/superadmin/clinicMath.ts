@@ -1,5 +1,6 @@
 import { Clinic, SubscriptionTier } from "@/types/saas";
 import { TIER_LIMITS, WHATSAPP_ADDON_FEATURES, hasFeature } from "@/lib/subscriptions";
+import type { FeatureKey } from "@/lib/featureCatalog";
 import { paidPlan, whatsappAddon, whatsappOver, type AddonSize } from "@/lib/plans";
 
 /** A clinic as the console holds it: the header doc plus what the page joins onto it. */
@@ -18,11 +19,11 @@ export interface ConsoleClinic extends Clinic {
 /** The plans a clinic can be moved to. Premium is VIP; Basic and Pro are no longer sold. */
 export const TIERS: SubscriptionTier[] = ["Free", "Starter", "Growth", "Center", "Premium", "Free Trial"];
 
+const hasWhatsapp = (c: Clinic) => hasFeature(c, "whatsappIntegration") || hasFeature(c, "whatsappBot");
+
 /** Does moving this clinic to `tier` take away the WhatsApp it has now? Asked before the move. */
 export function losesWhatsapp(c: Clinic, tier: SubscriptionTier): boolean {
-  const had = hasFeature(c, "whatsappIntegration") || hasFeature(c, "whatsappBot");
-  const next = { ...c, ...tierChangeUpdate(c, tier) };
-  return had && !hasFeature(next, "whatsappIntegration") && !hasFeature(next, "whatsappBot");
+  return hasWhatsapp(c) && !hasWhatsapp({ ...c, ...tierChangeUpdate(c, tier) });
 }
 
 /** Firestore Timestamp, {seconds}, Date or string → Date, or null when it cannot be read. */
@@ -79,13 +80,44 @@ const whatsappSwitches = (on: boolean) => Object.fromEntries(WHATSAPP_ADDON_FEAT
 
 /** The update that puts a WhatsApp add-on on a paid plan, changes its size, or takes it off (null). */
 export function addonUpdate(c: Clinic, size: AddonSize | null): Partial<Clinic> {
-  // Changing the size keeps the end date; taking the add-on off closes it, and a new one starts open.
-  const had = !!whatsappAddon(c);
+  // A running add-on keeps its end date when its size changes. A new one, or one that ended and is
+  // paid for again, starts open; taking it off closes it.
+  const running = !!whatsappAddon(c) && !whatsappOver(c);
   return {
     whatsappAddon: size,
-    whatsappEndsAt: size ? (had ? c.whatsappEndsAt ?? null : null) : graceEnd(),
+    whatsappEndsAt: size ? (running ? c.whatsappEndsAt ?? null : null) : graceEnd(),
     features: { ...c.features, ...whatsappSwitches(!!size) },
   };
+}
+
+/**
+ * The update one add-on switch writes. It flips what the clinic EFFECTIVELY has, not the raw
+ * override: a VIP clinic with no override shows "on" from its tier, and the first click has to
+ * switch it off, not on again. On a paid plan two switches carry something with them: WhatsApp its
+ * end date, and Multiple Branches the number of branches.
+ */
+export function switchUpdate(c: Clinic, feature: FeatureKey): Partial<Clinic> {
+  const on = !hasFeature(c, feature);
+  const next: Partial<Clinic> = { features: { ...c.features, [feature]: on } };
+  const plan = paidPlan(c);
+  if (!plan) return next;
+  if (feature === "multiBranch") next.features = { ...next.features, maxBranches: on ? (plan.branches === 1 ? 0 : plan.branches) : 1 };
+  if ((WHATSAPP_ADDON_FEATURES as readonly string[]).includes(feature)) {
+    if (on && (!whatsappAddon(c) || whatsappOver(c))) next.whatsappEndsAt = null;
+    else if (!on && hasWhatsapp(c) && !hasWhatsapp({ ...c, ...next })) next.whatsappEndsAt = c.whatsappEndsAt ?? graceEnd();
+  }
+  return next;
+}
+
+/**
+ * The same update with only the switches and numbers that changed, each saved on its own. The whole
+ * map comes from the last clinic drawn on screen, so of two quick edits the second erased the first.
+ */
+export function onlyChanges(c: Clinic, update: Partial<Clinic>): Partial<Clinic> {
+  const { features, ...rest } = update;
+  const before = (c.features || {}) as Record<string, unknown>;
+  const changed = Object.entries(features || {}).filter(([k, v]) => v !== before[k]).map(([k, v]) => [`features.${k}`, v]);
+  return { ...rest, ...Object.fromEntries(changed) };
 }
 
 /**
@@ -105,10 +137,11 @@ export function tierChangeUpdate(c: Clinic, tier: SubscriptionTier): Partial<Cli
     const agreed = f[key];
     return typeof agreed === "number" && planOwn !== 0 && (agreed === 0 || agreed > planOwn) ? { [key]: agreed } : {};
   };
+  const agreedBranches: { maxBranches?: number } = keptSize("maxBranches", plan?.branches ?? 0);
   return {
     subscriptionTier: tier,
     whatsappAddon: addon?.id ?? null,
-    whatsappEndsAt: !plan ? null : addon || paidPlan(c) ? c.whatsappEndsAt ?? null : graceEnd(),
+    whatsappEndsAt: !plan ? null : addon ? c.whatsappEndsAt ?? null : c.whatsappEndsAt ?? (!paidPlan(c) || hasWhatsapp(c) ? graceEnd() : null),
     // Free has no end date: a finished trial moved to Free must not stay locked by its old one.
     ...(tier === "Free" ? { expiresAt: null } : {}),
     features: {
@@ -119,7 +152,8 @@ export function tierChangeUpdate(c: Clinic, tier: SubscriptionTier): Partial<Cli
       ...(typeof f.extraBotReplies === "number" ? { extraBotReplies: f.extraBotReplies } : {}),
       ...keptSize("maxStaff", TIER_LIMITS[tier].maxStaff),
       ...keptSize("maxRooms", plan?.rooms ?? 0),
-      ...keptSize("maxBranches", plan?.branches ?? 0),
+      ...agreedBranches,
+      ...(agreedBranches.maxBranches !== undefined ? { multiBranch: agreedBranches.maxBranches !== 1 } : {}),
       ...(typeof f.marketingMonthlyCredits === "number" ? { marketingMonthlyCredits: f.marketingMonthlyCredits } : {}),
     },
   };

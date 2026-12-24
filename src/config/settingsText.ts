@@ -250,6 +250,7 @@ export const SETTINGS_TEXT = {
     insuranceReads: { en: "Insurance readings (one-time gift)", ar: "قراءات تأمين (هدية مرة واحدة)" },
     replies: { en: "WhatsApp AI replies this month", ar: "ردود واتساب الشهر ده" },
     whatsappEnds: { en: "WhatsApp ends {date}", ar: "الواتساب ينتهي {date}" },
+    whatsappEnded: { en: "WhatsApp ended {date}. Contact us to open it again.", ar: "الواتساب انتهى {date}. كلّمنا ونفتحه تاني." },
     patients: { en: "Patients", ar: "المرضى" },
     accounts: { en: "Accounts", ar: "الحسابات" },
     rooms: { en: "Chairs", ar: "الكراسي" },

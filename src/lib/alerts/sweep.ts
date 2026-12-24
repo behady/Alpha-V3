@@ -7,6 +7,7 @@ import { NOTIFY_EVENTS, notifyEvent, notifyTiming, reportPrefs, resolveNotify, t
 import { clinicHourNow, deliverClinicNotification, readAlertPreferences } from "@/lib/notificationDelivery";
 import { getAiCreditLimit } from "@/lib/subscriptions";
 import { creditPeriodKey, isFreePlan } from "@/lib/freePlan";
+import { whatsappAddon } from "@/lib/plans";
 import type { Clinic } from "@/types/saas";
 import { sendDueCallReminders, sendMissedCalls } from "@/lib/alerts/callReminderSweep";
 import { attendanceAlertsDue, shiftRemindersDue, type RosterRow } from "@/lib/alerts/attendanceAlerts";
@@ -268,7 +269,7 @@ async function aiCreditsLow(clinicId: string, prefs: AlertPreferences, out: stri
   const left = limit - used;
   if (left > floor || left <= 0) return;
   if (!(await once(clinicId, `aiCreditsLow_${monthKey}`))) return;
-  await raise(clinicId, "aiCreditsLow", isFreePlan(clinic) ? `🤖 ${left} of Sara's free credits left` : `🤖 ${left} AI credits left this month`, isFreePlan(clinic) ? `Out of ${limit}. They are a one-time gift and do not renew.` : `Out of ${limit}. The bot's AI answers stop when they run out.`, { screen: "settings", channel: "alpha_system" });
+  await raise(clinicId, "aiCreditsLow", isFreePlan(clinic) ? `🤖 ${left} of Sara's free credits left` : `🤖 ${left} AI credits left this month`, isFreePlan(clinic) ? `Out of ${limit}. They are a one-time gift and do not renew.` : whatsappAddon(clinic) ? `Out of ${limit}. Sara stops answering when they run out. The WhatsApp bot has its own replies.` : `Out of ${limit}. The bot's AI answers stop when they run out.`, { screen: "settings", channel: "alpha_system" });
   out.push("aiCreditsLow");
 }
 

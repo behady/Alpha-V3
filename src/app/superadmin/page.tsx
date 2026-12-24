@@ -20,7 +20,7 @@ import { ClinicDetailPanel } from "@/components/superadmin/ClinicDetailPanel";
 import { AttentionList } from "@/components/superadmin/AttentionList";
 import { ClinicsTable, type BulkAction } from "@/components/superadmin/ClinicsTable";
 import { SuperAdminNav, type SuperAdminTab } from "@/components/superadmin/SuperAdminNav";
-import { daysUntil, extendedExpiry, losesWhatsapp, tierChangeUpdate, type ConsoleClinic } from "@/components/superadmin/clinicMath";
+import { daysUntil, extendedExpiry, losesWhatsapp, onlyChanges, tierChangeUpdate, type ConsoleClinic } from "@/components/superadmin/clinicMath";
 import { useSuperAdminText, type SAKey } from "@/components/superadmin/i18n";
 import { AnalyticsTab } from "@/components/superadmin/AnalyticsTab";
 import { UsersTab } from "@/components/superadmin/UsersTab";
@@ -317,7 +317,7 @@ export default function SuperAdminDashboard() {
               clinics={consoleClinics}
               onOpen={setSelectedClinicId}
               onExtend={(c, days) => handleUpdateClinic(c.id, { expiresAt: extendedExpiry(c, days) })}
-              onAddCredits={(c, n) => handleUpdateClinic(c.id, { features: { ...(c.features || {}), extraAiCredits: (c.features?.extraAiCredits || 0) + n } })}
+              onAddCredits={(c, n) => handleUpdateClinic(c.id, onlyChanges(c, { features: { ...(c.features || {}), extraAiCredits: (c.features?.extraAiCredits || 0) + n } }))}
             />
             <ClinicsTable clinics={consoleClinics} loading={loadingClinics} onOpen={setSelectedClinicId} onBulk={handleBulk} />
 

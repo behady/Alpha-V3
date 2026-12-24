@@ -4,11 +4,11 @@
 import React, { useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, Save, X } from "lucide-react";
 import { Clinic, SubscriptionTier } from "@/types/saas";
-import { PAID_PLANS, WHATSAPP_ADDON, paidPlan, planName, planSize, whatsappAddon } from "@/lib/plans";
-import { TIER_LIMITS, WHATSAPP_ADDON_FEATURES, hasFeature } from "@/lib/subscriptions";
+import { PAID_PLANS, WHATSAPP_ADDON, planName, planSize, whatsappAddon, whatsappOver } from "@/lib/plans";
+import { TIER_LIMITS, hasFeature } from "@/lib/subscriptions";
 import { FEATURE_CATALOG, FEATURE_GROUPS, featureInfo, type FeatureKey } from "@/lib/featureCatalog";
 import { useUI } from "@/context/UIContext";
-import { TIERS, addonUpdate, balanceOwed, extendedExpiry, monthlyValue, toDate, type ConsoleClinic } from "./clinicMath";
+import { TIERS, addonUpdate, onlyChanges, switchUpdate, balanceOwed, extendedExpiry, monthlyValue, toDate, type ConsoleClinic } from "./clinicMath";
 import { useSuperAdminText, type SAKey } from "./i18n";
 
 interface ClinicDetailPanelProps {
@@ -100,20 +100,19 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
   const tier = clinic.subscriptionTier || "Free Trial";
   const plans = TIERS.includes(tier) ? TIERS : [...TIERS, tier];
 
-  const pickAddon = async (next: (typeof WHATSAPP_ADDON)[number]["id"] | null) => {
-    if (next === (addon?.id ?? null)) return;
-    if (!next && !(await confirm(t("addonOffQ", { name: clinic.name }), { title: t("whatsappAddon"), confirmLabel: t("addonOff") }))) return;
-    await onUpdateClinic(clinic.id, addonUpdate(clinic, next));
-  };
-  const setLimit = (patch: NonNullable<Clinic["features"]>) => onUpdateClinic(clinic.id, { features: { ...f, ...patch } });
+  const addonOver = !!addon && whatsappOver(clinic);
+  const save = (update: Partial<Clinic>) => onUpdateClinic(clinic.id, onlyChanges(clinic, update));
 
-  // Flips what the clinic EFFECTIVELY has, not the raw override: a VIP clinic with no
-  // override shows "on" from its tier, and the first click has to switch it off, not on again.
+  const pickAddon = async (next: (typeof WHATSAPP_ADDON)[number]["id"] | null) => {
+    // The same size again is how an add-on that ended is opened again.
+    if (next === (addon?.id ?? null) && !addonOver) return;
+    if (!next && !(await confirm(t("addonOffQ", { name: clinic.name }), { title: t("whatsappAddon"), confirmLabel: t("addonOff") }))) return;
+    await save(addonUpdate(clinic, next));
+  };
+  const setLimit = (patch: NonNullable<Clinic["features"]>) => save({ features: { ...f, ...patch } });
+
   const handleToggleFeature = async (feature: FeatureKey) => {
-    const on = !hasFeature(clinic, feature);
-    // Switched on by hand on a paid plan: an earlier end of WhatsApp must not close it again.
-    const reopens = on && !!paidPlan(clinic) && !addon && (WHATSAPP_ADDON_FEATURES as readonly string[]).includes(feature);
-    await onUpdateClinic(clinic.id, { features: { ...f, [feature]: on }, ...(reopens ? { whatsappEndsAt: null } : {}) });
+    await save(switchUpdate(clinic, feature));
   };
 
   const extend = (days: number) => onUpdateClinic(clinic.id, { expiresAt: extendedExpiry(clinic, days) });
@@ -303,6 +302,7 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
                   </label>
                   <button type="button" className={chipBtn} onClick={() => onUpdateClinic(clinic.id, { whatsappEndsAt: extendedExpiry({ ...clinic, expiresAt: clinic.whatsappEndsAt }, 30) })}>{t("plus1m")}</button>
                 </div>
+                {addonOver && <span className="text-xs font-semibold text-danger">{t("addonEnded")}</span>}
                 {!clinic.whatsappEndsAt && <span className="text-xs text-ink-muted">{t("addonNoEnd")}</span>}
               </div>
             )}
@@ -371,23 +371,23 @@ export function ClinicDetailPanel({ clinic, users, onClose, onUpdateClinic, onDe
                 key={n}
                 type="button"
                 className={chipBtn}
-                onClick={() => onUpdateClinic(clinic.id, { features: { ...f, extraAiCredits: (f.extraAiCredits || 0) + n } })}
+                onClick={() => setLimit({ extraAiCredits: (f.extraAiCredits || 0) + n })}
               >
                 +{num(n)}
               </button>
             ))}
             {(f.extraAiCredits || 0) > 0 && (
-              <button type="button" className="min-h-[36px] px-2 text-[13px] text-ink-muted underline underline-offset-4" onClick={() => onUpdateClinic(clinic.id, { features: { ...f, extraAiCredits: 0 } })}>
+              <button type="button" className="min-h-[36px] px-2 text-[13px] text-ink-muted underline underline-offset-4" onClick={() => setLimit({ extraAiCredits: 0 })}>
                 {t("resetBonus")}
               </button>
             )}
           </div>
           <div className="grid grid-cols-2 gap-3 items-end">
             <NumberField
-              key={`b${f.aiMonthlyCredits}`}
+              key={`b${tier}${f.aiMonthlyCredits}`}
               label={t("baseCredits")}
               value={f.aiMonthlyCredits ?? (TIER_LIMITS[tier]?.aiMonthlyCredits || 0)}
-              onCommit={(n) => onUpdateClinic(clinic.id, { features: { ...f, aiMonthlyCredits: n } })}
+              onCommit={(n) => setLimit({ aiMonthlyCredits: n })}
             />
             <span className="text-xs text-ink-muted pb-2.5">
               {t("bonus", { n: num(f.extraAiCredits || 0) })} · {t("creditsNote")}

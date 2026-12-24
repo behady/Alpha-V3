@@ -9,7 +9,7 @@ import { TIER_LIMITS, canAddBranch, canAddStaff, getAiCreditLimit } from "../src
 import { botReplyMeter, canAddRoom, isReportInPlan } from "../src/lib/freePlan";
 import { FEATURE_CATALOG, isUnlocked } from "../src/lib/featureCatalog";
 import { REPORT_CATALOG } from "../src/lib/reports/catalog";
-import { TIERS, addonUpdate, losesWhatsapp, monthlyValue, tierChangeUpdate } from "../src/components/superadmin/clinicMath";
+import { TIERS, addonUpdate, losesWhatsapp, monthlyValue, onlyChanges, switchUpdate, tierChangeUpdate } from "../src/components/superadmin/clinicMath";
 import { lineEnd } from "../src/lib/gatewayLines";
 import type { Clinic } from "../src/types/saas";
 
@@ -109,6 +109,32 @@ assert.equal(promoted.whatsappAddon, null);
 assert.equal(isUnlocked(promoted, "whatsappBot"), true);
 
 assert.deepEqual([losesWhatsapp(vip, "Growth"), losesWhatsapp(withAddon, "Growth"), losesWhatsapp(vip, "Free"), losesWhatsapp(starter, "Growth")], [true, false, false, false], "the owner is warned before a clinic loses WhatsApp");
+
+// WhatsApp switched on by hand, without the add-on: it must still end when the clinic loses it.
+const byHand = after(starter, switchUpdate(starter, "whatsappIntegration"));
+assert.equal(byHand.whatsappEndsAt, null);
+assert.equal(isUnlocked(byHand, "whatsappIntegration"), true);
+assert.equal(lineEnd(after(byHand, tierChangeUpdate(byHand, "Growth")), null, NOW).why, "addon", "moved to another paid plan: the number does not stay linked for good");
+assert.equal(lineEnd(after(byHand, switchUpdate(byHand, "whatsappIntegration")), null, NOW).why, "addon", "switched off by hand: the same");
+assert.equal(tierChangeUpdate(starter, "Growth").whatsappEndsAt, null, "a clinic that never had WhatsApp gets no end date");
+assert.deepEqual(switchUpdate(vip, "whatsappBot"), { features: { ...vip.features, whatsappBot: false } }, "on VIP a switch is only a switch");
+
+// An add-on that ended and is paid for again opens, whichever control the owner uses.
+const lapsed = { ...withAddon, whatsappEndsAt: new Date(NOW - 20 * DAY) } as Clinic;
+assert.equal(isUnlocked(lapsed, "whatsappBot"), false);
+for (const update of [addonUpdate(lapsed, "large"), addonUpdate(lapsed, "small"), switchUpdate(lapsed, "whatsappBot")]) assert.equal(isUnlocked(after(lapsed, update), "whatsappBot"), true);
+const ahead = new Date(NOW + 9 * DAY);
+assert.equal(addonUpdate({ ...withAddon, whatsappEndsAt: ahead } as Clinic, "large").whatsappEndsAt, ahead, "a running add-on keeps its date when its size changes");
+
+// The branches switch and the agreed number of branches say the same thing.
+const oneBranch = clinic("Center", { features: { maxBranches: 1, multiBranch: false } });
+assert.equal(canAddBranch(after(oneBranch, switchUpdate(oneBranch, "multiBranch")), 1), true);
+const threeAgreed = clinic("Starter", { features: { maxBranches: 3, multiBranch: true } });
+assert.equal(tierChangeUpdate(threeAgreed, "Growth").features?.multiBranch, true);
+
+// Two quick edits: each saves only what it changed, so neither erases the other.
+assert.deepEqual(onlyChanges(roomy, { features: { ...roomy.features, maxRooms: 4 } }), { "features.maxRooms": 4 });
+assert.deepEqual(onlyChanges(roomy, { customPrice: 5 }), { customPrice: 5 });
 
 // --- the owner's figures, in EGP ---
 assert.equal(monthlyValue(clinic("Starter")), 399);

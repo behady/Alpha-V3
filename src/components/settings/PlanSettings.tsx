@@ -63,6 +63,7 @@ export default function PlanSettings() {
   const [accounts, setAccounts] = useState(0);
   const [places, setPlaces] = useState({ branches: 1, rooms: 0 });
   const [patients, setPatients] = useState(0);
+  const [openedAt] = useState(() => Date.now());
 
   const clinicId = clinic?.id;
   useEffect(() => {
@@ -90,9 +91,10 @@ export default function PlanSettings() {
 
   const date = (d: Date) => d.toLocaleDateString(isAr ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
   const end = expiryDate(clinic.expiresAt);
-  const endText = end ? (end.getTime() > Date.now() ? txt.ends : txt.ended).replace("{date}", date(end)) : txt.noEnd;
+  const endText = end ? (end.getTime() > openedAt ? txt.ends : txt.ended).replace("{date}", date(end)) : txt.noEnd;
   const addon = whatsappAddon(clinic);
   const addonEnd = addon ? whatsappEnd(clinic) : null;
+  const addonOver = !!addonEnd && addonEnd.getTime() <= openedAt;
   const size = planSize(clinic);
   const credits = getAiCreditLimit(clinic);
 
@@ -114,8 +116,9 @@ export default function PlanSettings() {
               { label: txt.branches, used: places.branches, limit: size.branches },
             ]
           : []),
-        { label: txt.credits, used: sampleUsed(usage, "saraCredits"), limit: credits, spent: true },
-        ...(addon ? [{ label: txt.replies, used: sampleUsed(usage, "botReplies"), limit: botReplyMeter(clinic, 1, 0).limit, spent: true }] : []),
+        // No credits here means no AI at all, not credits without a limit.
+        ...(credits > 0 ? [{ label: txt.credits, used: sampleUsed(usage, "saraCredits"), limit: credits, spent: true }] : []),
+        ...(addon && !addonOver ? [{ label: txt.replies, used: sampleUsed(usage, "botReplies"), limit: botReplyMeter(clinic, 1, 0).limit, spent: true }] : []),
       ];
 
   const points = (p: PaidPlan): string[] => [
@@ -150,20 +153,20 @@ export default function PlanSettings() {
           </p>
           <p className="font-display text-3xl font-black tracking-tight">{planName(clinic.subscriptionTier || "Free Trial", isAr)}</p>
           <p className="text-sm font-semibold text-white/70">{endText}</p>
-          {addonEnd && <p className="text-sm font-semibold text-white/70">{txt.whatsappEnds.replace("{date}", date(addonEnd))}</p>}
+          {addonEnd && <p className="text-sm font-semibold text-white/70">{(addonOver ? txt.whatsappEnded : txt.whatsappEnds).replace("{date}", date(addonEnd))}</p>}
           {vip && <p className="max-w-md text-sm leading-relaxed text-white/70">{txt.vipNote}</p>}
         </div>
         {vip && contact(isAr ? "أهلاً، عندي سؤال عن باقة عيادتي على ألفا." : "Hi, I have a question about my clinic's plan on Alpha.")}
       </div>
 
-      <section className="space-y-2">
+      {rows.length > 0 && <section className="space-y-2">
         <h2 className="font-display text-base font-black text-ink">{txt.used}</h2>
         <ul className="divide-y divide-line rounded-2xl border border-line bg-surface px-5">
           {rows.map((row) => (
             <Usage key={row.label} {...row} noLimit={txt.noLimit} of={txt.of} />
           ))}
         </ul>
-      </section>
+      </section>}
 
       {!vip && (
         <>
@@ -208,7 +211,7 @@ export default function PlanSettings() {
                 <li key={a.id} className="flex items-center justify-between gap-4 pt-3 text-sm [&:not(:last-child)]:pb-3">
                   <span className="font-semibold text-ink-body">
                     {txt.addonReplies.replace("{n}", n(a.replies))}
-                    {a.id === addon?.id && <span className="ms-2 rounded-md bg-surface-muted px-2 py-0.5 text-xs font-bold text-ink">{txt.current}</span>}
+                    {a.id === addon?.id && !addonOver && <span className="ms-2 rounded-md bg-surface-muted px-2 py-0.5 text-xs font-bold text-ink">{txt.current}</span>}
                   </span>
                   <span className="shrink-0 font-semibold text-ink-muted">
                     <span className="font-figure font-bold text-ink">{n(a.month)}</span> {txt.month}
