@@ -172,7 +172,7 @@ export default function LoginPage() {
     hidePassword: language === 'ar' ? "إخفاء كلمة المرور" : "Hide password",
     backToLogin: language === 'ar' ? "العودة لتسجيل الدخول" : "Back to Sign In",
     newHere: language === 'ar' ? "عيادة جديدة؟" : "New clinic?",
-    aboutAlpha: language === 'ar' ? "إيه هو ألفا دنتال؟ المميزات والسعر" : "What is Alpha Dental? Features and pricing",
+    aboutAlpha: language === 'ar' ? "أول مرة هنا؟ شوف المميزات والأسعار" : "New here? See features and prices",
     createOne: language === 'ar' ? "أنشئ حساباً" : "Create an account",
     haveAccount: language === 'ar' ? "عندك حساب بالفعل؟" : "Already have an account?",
     successReset: language === 'ar' ? "تم إرسال رابط الاستعادة! تفقد بريدك الإلكتروني." : "Reset link sent! Please check your inbox.",
@@ -474,6 +474,18 @@ export default function LoginPage() {
           <p className="text-ink-muted font-medium mt-2">
             {isChangeMode ? txt.changeSub : isResetMode ? txt.resetSub : isSignUpMode ? txt.signUpSub : txt.subWelcome}
           </p>
+          {/* The way from the sign-in screen to the public site. People find this address on Google
+              before the website, so it sits at the top where a laptop shows it without scrolling.
+              Not in the phone app, and not for someone who came to join a clinic. */}
+          {!nativeApp && !invite && (mode === "signin" || isSignUpMode) && (
+            <a
+              href={language === 'ar' ? "https://home.alphadental.app" : "https://home.alphadental.app/en"}
+              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-line-strong bg-surface px-5 py-2 text-sm font-bold text-ink hover:bg-surface-subtle transition-colors"
+            >
+              {txt.aboutAlpha}
+              <ArrowRight size={16} className={`shrink-0 ${isRTL ? "rotate-180" : ""}`} />
+            </a>
+          )}
         </div>
 
         {/* Came from an invite link: say where sign-in leads. */}
@@ -893,17 +905,6 @@ export default function LoginPage() {
         </div>
 
       </div>
-
-      {/* The way from the sign-in screen to the public site. Search engines only know this
-          address, so this link is how they find home.alphadental.app. Not in the phone app. */}
-      {!nativeApp && (
-        <a
-          href={language === 'ar' ? "https://home.alphadental.app" : "https://home.alphadental.app/en"}
-          className="mt-6 text-xs font-bold text-ink-muted hover:text-ink transition-colors"
-        >
-          {txt.aboutAlpha}
-        </a>
-      )}
     </div>
   );
 }
