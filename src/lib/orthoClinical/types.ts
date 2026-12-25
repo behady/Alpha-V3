@@ -8,8 +8,14 @@
  * Every write goes through /api/ortho/clinical (Admin SDK). Nothing in the browser writes the case.
  */
 
-/** Stored in the long-standing `ortho_cases` collection; `schema` tells these docs from older ones. */
-export const ORTHO_CLINICAL_COLLECTION = "ortho_cases";
+/**
+ * Stored in `ortho_ai_reports`, NOT in `ortho_cases`: the old Android app still on clinic phones
+ * reads every document in `ortho_cases` and fails its whole ortho list on one of this shape.
+ * `ortho_ai_reports` is one the phones never read, the database rules already close it to browser
+ * writes, and deleting a patient already takes it along. Older AI report documents of another
+ * shape may sit in it, so `schema` tells ours from those.
+ */
+export const ORTHO_CLINICAL_COLLECTION = "ortho_ai_reports";
 export const ORTHO_CLINICAL_SCHEMA = "clinical-2";
 
 /** A point on the film as fractions of its width and height (0..1), so it survives any resize. */
@@ -35,7 +41,10 @@ export type CephLandmarks = Partial<Record<CephLandmarkId, CephPoint>>;
 
 export type CephImage = {
   url: string;
-  /** Storage path, always inside clinics/{clinicId}/patients/{patientId}/media/. */
+  /**
+   * Storage path: inside clinics/{clinicId}/, or, for a picture from the patient's file that was
+   * uploaded before files moved under the clinic (Aug 2026), inside patients/{patientId}/.
+   */
   path: string;
   /** The patient_media doc, when the film is also on the patient's file. */
   mediaId: string | null;
@@ -144,8 +153,12 @@ export type OrthoCasePatch = {
   };
   /** The whole list, in order. The server checks every photo belongs to this patient. */
   photos?: Array<{ id: string; slot: OrthoPhotoSlot; url?: string; path?: string; mediaId?: string | null; addedAtMs?: number }>;
-  diagnosis?: { source?: string; sections?: OrthoNoteSection[] };
-  plan?: { source?: string; sections?: OrthoNoteSection[] };
+  /**
+   * `ai`: true on the save that follows "Organise with AI", false on a hand edit. It decides
+   * `aiAtMs`. Left out, the server falls back to guessing from whether new words came along.
+   */
+  diagnosis?: { source?: string; sections?: OrthoNoteSection[]; ai?: boolean };
+  plan?: { source?: string; sections?: OrthoNoteSection[]; ai?: boolean };
 };
 
 /** An image the page wants attached: one already on the file (mediaId) or one it just uploaded (url + path). */

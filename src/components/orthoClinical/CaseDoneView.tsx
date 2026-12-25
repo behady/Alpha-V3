@@ -12,53 +12,20 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, PencilLine, X } from "luc
 import { analyzeCeph } from "@/lib/orthoClinical/cephMath";
 import {
   CEPH_LANDMARK_IDS, DIAGNOSIS_SECTION_KEYS, ORTHO_PHOTO_SLOTS, PLAN_SECTION_KEYS,
-  type OrthoClinicalCase, type OrthoNote, type OrthoNoteKind, type OrthoPhoto, type OrthoPhotoSlot,
+  type OrthoClinicalCase, type OrthoNote, type OrthoNoteKind, type OrthoPhoto,
 } from "@/lib/orthoClinical/types";
 import { NBSP, ORTHO_LABEL, ORTHO_SURFACE } from "@/components/ortho/orthoUi";
+import { orthoSectionLabel } from "./NoteStep";
+import { orthoPhotoSlotLabel } from "./PhotosStep";
 
-type Words = { en: string; ar: string };
-
-/** Headings for the fixed section keys. Clinical words stay English in Arabic, as dentists say them. */
-const SECTION_WORDS: Record<string, Words> = {
-  chief_complaint: { en: "Chief complaint", ar: "شكوى المريض" },
-  extraoral: { en: "Extraoral examination", ar: "الفحص خارج الفم" },
-  intraoral: { en: "Intraoral examination", ar: "الفحص داخل الفم" },
-  functional: { en: "Functional assessment", ar: "الفحص الوظيفي" },
-  cephalometric: { en: "Cephalometric findings", ar: "قياسات الـ Ceph" },
-  skeletal: { en: "Skeletal pattern", ar: "الـ Skeletal" },
-  dental: { en: "Dental findings", ar: "الأسنان (Dental)" },
-  soft_tissue: { en: "Soft tissue", ar: "الـ Soft tissue" },
-  problem_list: { en: "Problem list", ar: "قائمة المشاكل" },
-  summary: { en: "Diagnostic summary", ar: "ملخص التشخيص" },
-  objectives: { en: "Treatment objectives", ar: "أهداف العلاج" },
-  extractions: { en: "Extractions", ar: "الخلع" },
-  appliance: { en: "Appliance", ar: "الجهاز (Appliance)" },
-  sequence: { en: "Treatment sequence", ar: "خطوات العلاج" },
-  anchorage: { en: "Anchorage", ar: "الـ Anchorage" },
-  adjuncts: { en: "Adjuncts", ar: "إضافات مساعدة" },
-  retention: { en: "Retention", ar: "التثبيت (Retention)" },
-  duration: { en: "Estimated duration", ar: "المدة المتوقعة" },
-  notes: { en: "Notes", ar: "ملاحظات" },
-};
-
-const SLOT_WORDS: Record<OrthoPhotoSlot, Words> = {
-  face_front: { en: "Face, at rest", ar: "الوجه من قدام" },
-  face_smile: { en: "Face, smiling", ar: "الوجه بابتسامة" },
-  face_profile: { en: "Profile", ar: "بروفايل" },
-  intra_front: { en: "Teeth, front", ar: "الأسنان من قدام" },
-  intra_right: { en: "Right side", ar: "الجنب اليمين" },
-  intra_left: { en: "Left side", ar: "الجنب الشمال" },
-  intra_upper: { en: "Upper arch", ar: "الفك العلوي" },
-  intra_lower: { en: "Lower arch", ar: "الفك السفلي" },
-  extra: { en: "Other", ar: "صورة تانية" },
-};
-
-const pick = (w: Words, ar: boolean) => (ar ? w.ar : w.en);
-
-/** A key the map does not know (a newer build wrote it) still gets a readable heading. */
+/**
+ * The heading of a note section, in the very words the diagnosis and plan steps use: the finished
+ * case must read as the same note, not as one that was reorganised. A key the steps do not know
+ * (a newer build wrote it) still gets a readable heading.
+ */
 function sectionHeading(key: string, ar: boolean): string {
-  const known = SECTION_WORDS[key];
-  if (known) return pick(known, ar);
+  const known = orthoSectionLabel(key, ar);
+  if (known && known !== key) return known;
   const plain = key.replace(/_/g, " ").trim();
   return plain ? plain.charAt(0).toUpperCase() + plain.slice(1) : "—";
 }
@@ -212,7 +179,7 @@ export default function CaseDoneView({
                   {findings.map((line, i) => (
                     <li key={i} className="flex items-start gap-2.5 text-[15px] font-bold text-ink">
                       <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-ortho" />
-                      <span className="min-w-0 break-words">{pick(line, ar)}</span>
+                      <span className="min-w-0 break-words">{ar ? line.ar : line.en}</span>
                     </li>
                   ))}
                 </ul>
@@ -267,13 +234,13 @@ export default function CaseDoneView({
                 <button
                   type="button"
                   onClick={() => setViewing(photo)}
-                  aria-label={`${ar ? "كبّر الصورة" : "View photo"}: ${pick(SLOT_WORDS[photo.slot] || SLOT_WORDS.extra, ar)}`}
+                  aria-label={`${ar ? "كبّر الصورة" : "View photo"}: ${orthoPhotoSlotLabel(photo.slot, ar)}`}
                   className="block w-full overflow-hidden rounded-xl border border-line bg-surface-muted outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={photo.url} alt="" className="aspect-square w-full object-cover" loading="lazy" />
                 </button>
-                <p className="mt-1 truncate text-center text-[11px] font-bold text-ink-muted">{pick(SLOT_WORDS[photo.slot] || SLOT_WORDS.extra, ar)}</p>
+                <p className="mt-1 truncate text-center text-[11px] font-bold text-ink-muted">{orthoPhotoSlotLabel(photo.slot, ar)}</p>
               </li>
             ))}
           </ul>
@@ -288,12 +255,12 @@ export default function CaseDoneView({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={pick(SLOT_WORDS[viewing.slot] || SLOT_WORDS.extra, ar)}
+          aria-label={orthoPhotoSlotLabel(viewing.slot, ar)}
           className="fixed inset-0 z-[210] flex flex-col bg-ink-slab/95 animate-in fade-in"
           onClick={() => setViewing(null)}
         >
           <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
-            <p className="min-w-0 truncate text-[15px] font-bold text-white">{pick(SLOT_WORDS[viewing.slot] || SLOT_WORDS.extra, ar)}</p>
+            <p className="min-w-0 truncate text-[15px] font-bold text-white">{orthoPhotoSlotLabel(viewing.slot, ar)}</p>
             <button
               type="button"
               onClick={() => setViewing(null)}

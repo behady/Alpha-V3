@@ -18,7 +18,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { permissionsInClinic } from "@/lib/permissions";
-import { listOrthoCases, orthoErrorText, startOrthoCase } from "@/lib/orthoClinical/client";
+import { listOrthoCases, mayOpenOrthoClinical, orthoErrorText, startOrthoCase } from "@/lib/orthoClinical/client";
 import type { OrthoClinicalCase, OrthoStep } from "@/lib/orthoClinical/types";
 import { NBSP, ORTHO_SURFACE } from "@/components/ortho/orthoUi";
 import { ORTHO_STEPS, StepMarkDot, orthoStepMarks, type OrthoStepMark } from "./StepBar";
@@ -61,18 +61,21 @@ export default function OrthoClinicalCard({ patientId, patientName }: { patientI
   const { language } = useLanguage();
   const ar = language === "ar";
   const { user } = useAuth();
-  const { clinicId, isAdmin, isReadOnly } = useClinic();
+  const { clinicId, role, isAdmin, isReadOnly } = useClinic();
 
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<unknown>(null);
 
-  // The same test the routes apply before any write: no point showing Start to someone they will refuse.
-  const canEdit = !isReadOnly && (isAdmin || listHoldsPermission(permissionsInClinic(user, clinicId), "clinical.edit"));
+  // The same tests the routes apply, with this clinic's own role and permissions: no point showing
+  // the card to someone they will refuse, or Start to someone who may only look.
+  const permissions = permissionsInClinic(user, clinicId);
+  const mayOpen = mayOpenOrthoClinical({ isAdmin, role, permissions });
+  const canEdit = !isReadOnly && (isAdmin || listHoldsPermission(permissions, "clinical.edit"));
 
   useEffect(() => {
-    if (!clinicId || !patientId) return;
+    if (!clinicId || !patientId || !mayOpen) return;
     let on = true;
     listOrthoCases(clinicId, patientId).then(
       (cases) => {
@@ -85,7 +88,7 @@ export default function OrthoClinicalCard({ patientId, patientName }: { patientI
     return () => {
       on = false;
     };
-  }, [clinicId, patientId, attempt]);
+  }, [clinicId, patientId, attempt, mayOpen]);
 
   const start = async () => {
     if (!clinicId || starting) return;
@@ -116,6 +119,10 @@ export default function OrthoClinicalCard({ patientId, patientName }: { patientI
   const startProblem = startError !== null && (
     <p role="alert" className="mt-3 text-sm font-bold text-danger">{orthoErrorText(startError, ar)}</p>
   );
+
+  // The patient file decides who sees this tab from the person's general permissions. In this
+  // clinic they may hold less; the routes would only answer "no access", so there is nothing to show.
+  if (!mayOpen) return null;
 
   if (load.status === "loading") {
     return (

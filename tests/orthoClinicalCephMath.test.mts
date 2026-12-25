@@ -3,7 +3,9 @@
 // The failures that matter: an angle taken on fractions instead of pixels (wrong on any film that is
 // not square), a sign that flips when the face looks the other way, a clinical angle read on the
 // wrong side (IMPA 90 coming out as 90 only by luck), a NaN reaching the page when a point is
-// missing, and a finding stated without its points.
+// missing, a finding stated without its points, a label the tracing cannot support (Wits naming
+// the skeletal class, a 0.2 mm gap called an open bite), and signs flipped by a film that is on
+// its side or upside down.
 //
 // How the faces are made: each point is BUILT from the angle it should give (polar steps from the
 // point before it), in millimetres with x towards the front of the face and y up. So the expected
@@ -244,12 +246,19 @@ const ideal = analyse(idealFace);
   near(val(ideal, "l1_nb_mm"), lineDistance(f.L1T, f.N, f.B), "L1-NB distance (tip is in front of N-B)");
 
   for (const m of ideal.measurements) eq(m.status, "normal", `ideal face: ${m.key} (${m.value}) reads normal`);
+  // Wits is the one rough-guide row: it says so, in both languages, and no other row does.
+  eq(ideal.measurements.filter((m) => m.caution).map((m) => m.key), ["wits"], "only Wits carries a caution");
+  ok(/^Rough guide only\. /.test(row(ideal, "wits").caution?.en || ""), "the Wits caution says rough guide");
+  ok(/ANB/.test(row(ideal, "wits").caution?.en || "") && /ANB/.test(row(ideal, "wits").caution?.ar || ""), "the Wits caution sends the reader to ANB");
+  ok(/[\u0600-\u06FF]/.test(row(ideal, "wits").caution?.ar || "") && !/[\u0660-\u0669]/.test(row(ideal, "wits").caution?.ar || ""), "the Wits caution is Arabic with 0-9 digits");
+  eq(ideal.warning, undefined, "an upright film carries no warning");
+  ok(ideal.measurements.every((m) => m.heldBack === undefined), "an upright film holds no row back");
   eq(ideal.summary.skeletalClass, "I", "ideal: Class I");
   eq(ideal.summary.vertical, "normal", "ideal: normal vertical");
   eq(ideal.summary.upperIncisor, "normal", "ideal: upper incisors normal");
   eq(ideal.summary.lowerIncisor, "normal", "ideal: lower incisors normal");
   eq(ideal.summary.lines.map((l) => l.en), [
-    `Skeletal Class I (ANB 2°, Wits ${val(ideal, "wits")} mm)`,
+    "Skeletal Class I (ANB 2°)",
     "Normal vertical pattern (SN-GoGn 32°)",
     "Upper incisors normal (U1-SN 103°)",
     "Lower incisors normal (IMPA 90°)",
@@ -270,6 +279,13 @@ const ideal = analyse(idealFace);
   eq(row(three, "anb").status, "low", "Class III: ANB is low");
   ok((val(three, "wits") as number) < -2, `Class III: Wits is clearly negative (${val(three, "wits")})`);
   eq(three.summary.skeletalClass, "III", "Class III");
+  // The Wits row only says what its sign means. It never names a class or a fault.
+  eq(row(two, "wits").meaningEn, "A point ahead of B point along the occlusal plane", "Class II: the Wits reading is the sign in words");
+  eq(row(three, "wits").meaningEn, "B point ahead of A point along the occlusal plane", "Class III: the Wits reading is the sign in words");
+  for (const a of [ideal, two, three]) {
+    ok(!/Class|norm|forward|back/i.test(row(a, "wits").meaningEn + row(a, "wits").meaningAr), "the Wits reading names no class and no fault");
+    ok(!a.summary.lines.some((l) => /Wits/.test(l.en + l.ar)), "Wits is never on the card");
+  }
   ok((val(three, "convexity") as number) < 0, "Class III: the skeletal profile is concave (negative convexity)");
   assertClean(two, "class II");
   assertClean(three, "class III");
@@ -353,16 +369,36 @@ const ideal = analyse(idealFace);
   eq(a.summary.vertical, "normal", "no A: the vertical finding does not need A");
   assertClean(a, "no A");
 
-  // ANB cannot be read without S, but Wits can: the class then stands on Wits alone, and says so.
+  // ANB cannot be read without S, but Wits can. Wits is too shaky to name the class on its own,
+  // so no class is claimed at all, however far from zero Wits is.
   const noS: Partial<Face> = { ...buildFace({ snb: 73 }) };
   delete noS.S;
   const b = analyse(noS);
   eq(row(b, "anb").missing, ["S"], "no S: ANB lists S");
-  eq(b.summary.skeletalClass, "II", "no S: Class II from Wits");
-  eq(b.summary.lines[0].en, `Skeletal Class II (Wits ${val(b, "wits")} mm)`, "no S: the line shows Wits only");
+  eq(row(b, "wits").status, "high", `no S: Wits is measured and far above its band (${val(b, "wits")})`);
+  eq(b.summary.skeletalClass, null, "no S: Wits alone names no class");
+  ok(!b.summary.lines.some((l) => /Class|Wits/.test(l.en + l.ar)), "no S: no line about the jaw relation, and none quoting Wits");
+  ok(!/Summary:[^\n]*(Class|Wits)/.test(cephFindingsText(b)), "no S: the findings text claims no class either");
   eq(row(b, "sn_gogn").status, "na", "no S: SN-GoGn is na");
-  ok(/^Normal vertical pattern \(FMA /.test(b.summary.lines[1].en), "no S: the vertical line falls back to FMA");
-  ok(/U1-NA/.test(b.summary.lines[2].en), "no S: the upper incisor line falls back to U1-NA");
+  // FMA standing in says what the plane does. It does not hand out the growth-pattern label.
+  ok(/^Mandibular plane angle normal \(FMA /.test(b.summary.lines[0].en), `no S: the vertical line falls back to FMA, in FMA's own words (${b.summary.lines[0].en})`);
+  eq(b.summary.vertical, "normal", "no S: the vertical flag still follows FMA");
+  ok(/U1-NA/.test(b.summary.lines[1].en), "no S: the upper incisor line falls back to U1-NA");
+  // A steep or flat plane read from FMA alone is called that, never "High angle" / "Low angle".
+  const steepNoS: Partial<Face> = { ...buildFace({ gonial: 142 }) };
+  delete steepNoS.S;
+  const steep = analyse(steepNoS);
+  eq(row(steep, "fma").status, "high", `no S, open gonial angle: FMA is high (${val(steep, "fma")})`);
+  eq(steep.summary.lines[0].en, `Steep mandibular plane (FMA ${val(steep, "fma")}°)`, "no S: a high FMA is a steep plane on the card");
+  ok(!steep.summary.lines.some((l) => /High angle/.test(l.en + l.ar)), "no S: FMA alone never says High angle");
+  const flatNoS: Partial<Face> = { ...buildFace({ gonial: 118 }) };
+  delete flatNoS.S;
+  const flat = analyse(flatNoS);
+  eq(row(flat, "fma").status, "low", `no S, closed gonial angle: FMA is low (${val(flat, "fma")})`);
+  eq(flat.summary.lines[0].en, `Flat mandibular plane (FMA ${val(flat, "fma")}°)`, "no S: a low FMA is a flat plane on the card");
+  for (const line of [...steep.summary.lines, ...flat.summary.lines, ...b.summary.lines]) {
+    ok(/[\u0600-\u06FF]/.test(line.ar) && /\u2066[A-Za-z]/.test(line.ar), `FMA fallback Arabic is Arabic around an isolated label: ${line.ar}`);
+  }
 
   // Nothing placed, and junk in place of points.
   const empty = analyzeCeph({}, { width: 2000, height: 2400 }, 0.125);
@@ -446,14 +482,64 @@ const ideal = analyse(idealFace);
   eq([snaOnly(84.04).value, snaOnly(84.04).status], [84, "normal"], "SNA 84.04 shows as 84 and reads normal");
   eq(snaOnly(82).norm + snaOnly(82).sd, 84, "norm and sd are on the row");
 
-  // Overjet 3.5 is the top of normal, 3.6 is increased; 1.4 is reduced, below zero is reverse.
+  // Overjet and overbite hang on two incisor tips, so the band is ± 2: 0.5 to 4.5 is normal.
   const oj = (overjet: number) => row(analyse(buildFace({ overjet })), "overjet");
-  eq([oj(3.5).status, oj(3.5).meaningEn], ["normal", "Normal overjet"], "overjet 3.5");
-  eq([oj(3.6).status, oj(3.6).meaningEn], ["high", "Increased overjet"], "overjet 3.6");
-  eq([oj(1.4).status, oj(1.4).meaningEn], ["low", "Reduced overjet"], "overjet 1.4");
+  eq([oj(2.5).norm, oj(2.5).sd], [2.5, 2], "overjet band is 2.5 ± 2");
+  eq([oj(4.5).status, oj(4.5).meaningEn], ["normal", "Normal overjet"], "overjet 4.5");
+  eq([oj(4.6).status, oj(4.6).meaningEn], ["high", "Increased overjet"], "overjet 4.6");
+  eq([oj(1.4).status, oj(1.4).meaningEn], ["normal", "Normal overjet"], "overjet 1.4 is no longer flagged");
+  eq([oj(0.5).status, oj(0.5).meaningEn], ["normal", "Normal overjet"], "overjet 0.5");
+  // Half a millimetre either side of zero is tips meeting, not a crossbite.
+  eq([oj(0.4).status, oj(0.4).meaningEn], ["low", "Edge to edge"], "overjet 0.4");
+  eq([oj(0).value, oj(0).meaningEn], [0, "Edge to edge"], "overjet 0");
+  eq([oj(-0.4).status, oj(-0.4).meaningEn], ["low", "Edge to edge"], "overjet -0.4 is not yet a reverse overjet");
+  eq([oj(-0.5).status, oj(-0.5).meaningEn], ["low", "Reverse overjet (anterior crossbite)"], "overjet -0.5");
   const ob = (overbite: number) => row(analyse(buildFace({ overbite })), "overbite");
+  eq([ob(2.5).norm, ob(2.5).sd], [2.5, 2], "overbite band is 2.5 ± 2");
+  eq([ob(4.5).status, ob(4.5).meaningEn], ["normal", "Normal overbite"], "overbite 4.5");
   eq([ob(5).status, ob(5).meaningEn], ["high", "Deep bite"], "overbite 5");
-  eq([ob(0.5).status, ob(0.5).meaningEn], ["low", "Reduced overbite"], "overbite 0.5");
+  eq([ob(0.5).status, ob(0.5).meaningEn], ["normal", "Normal overbite"], "overbite 0.5");
+  eq([ob(0.4).status, ob(0.4).meaningEn], ["low", "Edge to edge"], "overbite 0.4");
+  // The case from the review: a 0.15 mm gap on the tracing used to print "Anterior open bite".
+  eq([ob(-0.15).status, ob(-0.15).meaningEn], ["low", "Edge to edge"], "a 0.15 mm gap is not an open bite");
+  eq([ob(-0.4).status, ob(-0.4).meaningEn], ["low", "Edge to edge"], "overbite -0.4");
+  eq([ob(-0.5).status, ob(-0.5).meaningEn], ["low", "Anterior open bite"], "overbite -0.5");
+  for (const m of [oj(0.2), ob(0.2), oj(-2), ob(-2)]) ok(m.meaningAr && !/[\u0660-\u0669]/.test(m.meaningAr), `${m.key}: the reading has its Arabic twin`);
+
+  // FMA has its own words, so SN-GoGn and FMA cannot hand one patient two growth-pattern labels.
+  // Gonial 136 leaves SN-GoGn where it was built (32, normal) and lifts FMA over its band.
+  const clash = analyse(buildFace({ gonial: 136 }));
+  eq([row(clash, "sn_gogn").status, row(clash, "sn_gogn").meaningEn], ["normal", "Normal vertical pattern"], "SN-GoGn normal");
+  eq([row(clash, "fma").status, row(clash, "fma").meaningEn], ["high", "Steep mandibular plane (FMA above norm)"], `FMA ${val(clash, "fma")} is a steep plane, not a second verdict`);
+  eq(row(analyse(buildFace({ gonial: 118 })), "fma").meaningEn, "Flat mandibular plane (FMA below norm)", "a low FMA is a flat plane");
+  eq(row(ideal, "fma").meaningEn, "Mandibular plane angle normal", "a normal FMA");
+  for (const a of [clash, ideal, analyse(buildFace({ gonial: 118 }))]) {
+    ok(!/angle \(|growth/.test(row(a, "fma").meaningEn), "FMA never says high angle, low angle or growth pattern");
+    ok(/[\u0600-\u06FF]/.test(row(a, "fma").meaningAr), "the FMA reading has Arabic");
+  }
+  eq(clash.summary.lines[1].en, "Normal vertical pattern (SN-GoGn 32°)", "with SN-GoGn on the film, the card's vertical line is SN-GoGn's");
+
+  // Jarabak: 59 to 62 is the in-between zone, worded as a tendency; below 59 is plainly short.
+  const jarabakOnly = (pct: number) => {
+    const S: P = { x: 0, y: 0 };
+    const N: P = { x: 70, y: 0 };
+    const Me: P = { x: 70, y: -100 };
+    return row(analyse({ S, N, Me, Go: { x: 0, y: -pct } }), "jarabak");
+  };
+  eq([jarabakOnly(63).status, jarabakOnly(63).meaningEn], ["normal", "Balanced face heights"], "Jarabak 63");
+  eq([jarabakOnly(61).status, jarabakOnly(61).meaningEn], ["low", "Posterior face height a little short (tendency to vertical growth)"], "Jarabak 61");
+  eq([jarabakOnly(59).status, jarabakOnly(59).meaningEn], ["low", "Posterior face height a little short (tendency to vertical growth)"], "Jarabak 59");
+  eq([jarabakOnly(58.9).status, jarabakOnly(58.9).meaningEn], ["low", "Short posterior face height (vertical growth)"], "Jarabak 58.9");
+  eq([jarabakOnly(67).status, jarabakOnly(67).meaningEn], ["high", "Long posterior face height (horizontal growth)"], "Jarabak 67");
+  eq([jarabakOnly(63).norm, jarabakOnly(63).sd], [63.5, 1.5], "Jarabak's band is still 62 to 65");
+
+  // Soft-tissue convexity: the band is not confirmed, so the reading compares with the average
+  // and gives the profile no name.
+  const softWords = (softConvexity: number) => row(analyse(buildFace({ softConvexity })), "soft_convexity");
+  eq([softWords(154).status, softWords(154).meaningEn], ["low", "Soft-tissue profile more convex than average"], "soft convexity 154");
+  eq([softWords(161).status, softWords(161).meaningEn], ["normal", "Soft-tissue profile close to average"], "soft convexity 161");
+  eq([softWords(168).status, softWords(168).meaningEn], ["high", "Soft-tissue profile flatter than average"], "soft convexity 168");
+  for (const deg of [154, 161, 168]) ok(/[\u0600-\u06FF]/.test(softWords(deg).meaningAr) && !/concave|مقعّر/.test(softWords(deg).meaningEn + softWords(deg).meaningAr), `soft convexity ${deg}: no profile is named`);
 }
 
 // --- 10. The quick card ---------------------------------------------------------------------------
@@ -476,7 +562,8 @@ const ideal = analyse(idealFace);
   // With the scale the lips have something to say too, but the card stops at five: the lips give way.
   const scaled = analyse(face);
   eq(scaled.summary.lines.length, 5, "card: never more than five lines");
-  ok(/^Skeletal Class II \(ANB 6°, Wits [\d.]+ mm\)$/.test(scaled.summary.lines[0].en), "card: Wits joins the class line once there is a scale");
+  eq(scaled.summary.lines[0].en, "Skeletal Class II (ANB 6°)", "card: the class line is ANB's alone, with a scale too");
+  ok(row(scaled, "wits").value !== null && !scaled.summary.lines.some((l) => /Wits/.test(l.en + l.ar)), "card: Wits is measured and stays off the card");
   // On a face whose jaws are fine, the lips do get their line.
   const lips = analyse(buildFace({ upperLip: 0.5, lowerLip: -7 }));
   eq(lips.summary.lines[4].en, "Upper lip forward (E-line 0.5 mm), lower lip set back (E-line -7 mm)", "card: the lips line");
@@ -518,9 +605,17 @@ const ideal = analyse(idealFace);
   const text = cephFindingsText(ideal);
   const lines = text.split("\n");
   eq(lines.length, ideal.measurements.length + 1, "one line per measurement, after the summary line");
-  ok(lines[0].startsWith("Summary: Skeletal Class I (ANB 2°, Wits "), "the summary comes first");
+  ok(lines[0].startsWith("Summary: Skeletal Class I (ANB 2°); Normal vertical pattern"), "the summary comes first, with no Wits in it");
+  // Wits: the number and its caution. No "above norm", no reading, nothing to classify from.
+  const witsLine = lines.find((l) => l.startsWith("Wits")) || "";
+  eq(witsLine, `Wits (AO-BO): ${val(ideal, "wits")} mm (norm 0 ± 2 mm). ${row(ideal, "wits").caution?.en}`, "the Wits line is the number and the caution");
+  for (const a of [ideal, analyse(buildFace({ snb: 73 })), analyse(buildFace({ sna: 80, snb: 86 }))]) {
+    const line = cephFindingsText(a).split("\n").find((l) => l.startsWith("Wits")) || "";
+    ok(line.includes("Rough guide only") && !/(within|above|below) norm|Class I|point ahead/.test(line), `the Wits line gives no verdict: ${line}`);
+    eq(cephFindingsText(a).split("\n").filter((l) => /Wits/.test(l)).length, 1, "Wits appears on its own line only");
+  }
   ok(lines.includes("SNA: 82° (norm 82 ± 2°), within norm. Maxilla in a normal position."), `an angle line:\n${text}`);
-  ok(lines.includes("Overjet: 2.5 mm (norm 2.5 ± 1 mm), within norm. Normal overjet."), "a millimetre line");
+  ok(lines.includes("Overjet: 2.5 mm (norm 2.5 ± 2 mm), within norm. Normal overjet."), "a millimetre line");
   ok(lines.includes("Upper lip to E-line: -4 mm (norm -4 ± 2 mm), within norm. Upper lip in balance with the E-line."), "a negative norm");
   ok(lines.some((l) => /^Jarabak ratio \(S-Go \/ N-Me\): [\d.]+% \(norm 63\.5 ± 1\.5%\), within norm\. /.test(l)), "a percent line");
   ok(!/[\u0600-\u06FF\u2066\u2069]/.test(text), "plain English only");
@@ -559,6 +654,107 @@ const ideal = analyse(idealFace);
   const before = JSON.stringify(input);
   analyzeCeph(input, { width: FILM.width, height: FILM.height }, FILM.mmPerPx);
   eq(JSON.stringify(input), before, "analyzeCeph does not change its input");
+}
+
+// --- 13. A film on its side or upside down ---------------------------------------------------------
+{
+  // The same face, turned on the film about its own middle (anticlockwise, in degrees).
+  const turned = (face: Face, deg: number): Face => {
+    const centre: P = { x: 40, y: -55 };
+    const out = {} as Face;
+    for (const id of CEPH_LANDMARK_IDS) {
+      const dx = face[id].x - centre.x;
+      const dy = face[id].y - centre.y;
+      out[id] = {
+        x: centre.x + dx * Math.cos(rad(deg)) - dy * Math.sin(rad(deg)),
+        y: centre.y + dx * Math.sin(rad(deg)) + dy * Math.cos(rad(deg)),
+      };
+    }
+    return out;
+  };
+  // Every row whose sign depends on which side is the front or the top of the face.
+  const SIGNED = ["convexity", "u1_na_deg", "u1_na_mm", "l1_nb_deg", "l1_nb_mm", "overbite", "ul_eline", "ll_eline", "soft_convexity"];
+  const faces: Array<[string, Face]> = [
+    ["ideal", idealFace],
+    ["class II", buildFace({ snb: 74, u1sn: 116, overjet: 8, upperLip: 1, lowerLip: 2.5 })],
+    ["class III", buildFace({ sna: 79, snb: 85, overjet: -3, overbite: -1.5, impa: 80, softConvexity: 176 })],
+  ];
+
+  for (const [label, face] of faces) {
+    const upright = analyse(face);
+    for (const mirror of [false, true]) {
+      const film: Film = { ...FILM, mirror };
+      // A head tipped, or a photo taken crooked, is still an upright film: same numbers, no warning.
+      for (const deg of [-30, -12, 12, 30]) {
+        const a = analyse(turned(face, deg), film);
+        const where = `${label}, tilted ${deg}°${mirror ? ", mirrored" : ""}`;
+        eq(a.warning, undefined, `${where}: no warning`);
+        for (const m of upright.measurements) near(val(a, m.key), m.value as number, `${where}: ${m.key}`, 0.1001);
+        eq(a.summary.lines.map((l) => l.en), upright.summary.lines.map((l) => l.en), `${where}: the same card`);
+      }
+      // On its side either way, upside down, and the corners in between.
+      for (const deg of [90, -90, 180, 135, -135, 60, -60]) {
+        const a = analyse(turned(face, deg), film);
+        const where = `${label}, turned ${deg}°${mirror ? ", mirrored" : ""}`;
+        eq(a.warning?.kind, "not_upright", `${where}: the warning is raised`);
+        for (const m of a.measurements) {
+          if (SIGNED.includes(m.key)) {
+            eq([m.value, m.status, m.missing, m.heldBack], [null, "na", [], "not_upright"], `${where}: ${m.key} is held back, with no point blamed`);
+          } else {
+            // The plain angles and ratios do not care how the film lies, so they stay and stay right.
+            eq(m.heldBack, undefined, `${where}: ${m.key} is not held back`);
+            near(m.value, val(upright, m.key) as number, `${where}: ${m.key} is unchanged`, 0.1001);
+          }
+        }
+        // The whole point: no number is ever shown with its sign flipped.
+        for (const m of a.measurements) {
+          const good = val(upright, m.key) as number;
+          ok(m.value === null || Math.abs(m.value - good) <= 0.1001, `${where}: ${m.key} is right or absent, never flipped`);
+        }
+        ok(!a.summary.lines.some((l) => /lip|U1-NA|L1-NB/.test(l.en)), `${where}: the card says nothing built on a held-back row`);
+        eq(a.summary.skeletalClass, upright.summary.skeletalClass, `${where}: the class, from plain angles, still stands`);
+        assertClean(a, where);
+        const text = cephFindingsText(a);
+        ok(text.startsWith("Note: This film looks like it is on its side or upside down."), `${where}: the findings text opens with the note`);
+        ok(!/E-line|Overbite|U1-NA|L1-NB|convexity/.test(text), `${where}: the findings text leaves the held-back rows out`);
+      }
+    }
+  }
+
+  // The exact case from the review: upside down, the lips used to come out in front of the E-line.
+  const flipped = analyse(turned(idealFace, 180));
+  eq([val(flipped, "ul_eline"), val(flipped, "overbite"), val(flipped, "u1_na_deg")], [null, null, null], "upside down: no flipped lip, bite or incisor number");
+  eq(flipped.summary.lines.map((l) => l.en), [
+    "Skeletal Class I (ANB 2°)",
+    "Normal vertical pattern (SN-GoGn 32°)",
+    "Upper incisors normal (U1-SN 103°)",
+    "Lower incisors normal (IMPA 90°)",
+  ], "upside down: the card keeps only what does not depend on direction");
+
+  // The warning is bilingual, plain, and tells the dentist what to do.
+  const warning = flipped.warning;
+  ok(warning && /upright/.test(warning.en) && /add it again/.test(warning.en), "the warning says what to do");
+  ok(warning && /[\u0600-\u06FF]/.test(warning.ar) && !/[\u0660-\u0669]/.test(warning.ar), "the warning has its Arabic twin");
+
+  // No pair of points that says which way is up: nothing to judge, so no warning and nothing held back.
+  const few = analyzeCeph({ S: { x: 0.4, y: 0.5 }, N: { x: 0.5, y: 0.5 }, Po: { x: 0.45, y: 0.4 }, U1T: { x: 0.5, y: 0.2 } }, { width: 1000, height: 1000 }, null);
+  eq(few.warning, undefined, "too few points to judge: no warning");
+  // One pair is enough to judge: N below A here, on a film with nothing else.
+  const upsideDownPair = analyzeCeph({ S: { x: 0.6, y: 0.5 }, N: { x: 0.5, y: 0.5 }, A: { x: 0.51, y: 0.3 }, Pog: { x: 0.5, y: 0.1 } }, { width: 1000, height: 1000 }, null);
+  eq(upsideDownPair.warning?.kind, "not_upright", "chin above the forehead: warned from the first pairs placed");
+  eq([row(upsideDownPair, "convexity").value, row(upsideDownPair, "convexity").heldBack], [null, "not_upright"], "and the signed angle is held back");
+  ok(row(upsideDownPair, "sna").value !== null && row(upsideDownPair, "sna").heldBack === undefined, "while SNA is still read");
+  // A missing point is reported as missing, not as a film problem.
+  const turnedNoA: Partial<Face> = { ...turned(idealFace, 180) };
+  delete turnedNoA.A;
+  const c = analyse(turnedNoA);
+  eq([row(c, "convexity").missing, row(c, "convexity").heldBack], [["A"], undefined], "upside down and a point missing: the point is what the row asks for");
+  // With no film size nothing is measured, so there is nothing to warn about either.
+  eq(analyzeCeph(onFilm(turned(idealFace, 180)), null, 0.125).warning, undefined, "no film size: no warning");
+
+  // One wild point must not raise the alarm on a good film: menton dragged above the forehead.
+  const slipped = analyse({ ...idealFace, Me: { x: 60, y: 40 } });
+  eq(slipped.warning, undefined, "one misplaced point does not make the film upside down");
 }
 
 console.log(`orthoClinicalCephMath: all passed (${checks} checks)`);

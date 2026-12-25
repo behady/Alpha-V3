@@ -7,7 +7,10 @@
  *  - A film can show the face looking left or right. The points are turned into one frame (x towards
  *    the front of the face, y up), so every signed number (ANB, Wits, overjet, lips to the E-line)
  *    comes out the same for a film and its mirror image.
- *  - The film is assumed upright (forehead above the chin), the way every ceph is taken.
+ *  - The film must be upright (forehead above the chin). A photo of a printed ceph can come in on
+ *    its side or upside down, and then "front" and "back" swap and every signed number flips its
+ *    sign while the plain angles stay right, so the table still looks believable. The points say
+ *    when that has happened: the signed rows are then held back and the answer carries a warning.
  *
  * Norms are the usual adult textbook values; each row names the analysis it comes from. They are a
  * reading aid for the dentist, never a diagnosis on their own.
@@ -35,7 +38,17 @@ export type CephMeasurement = {
   /** One short line: what this value says for THIS patient. "" when the row is "na". */
   meaningEn: string;
   meaningAr: string;
+  /**
+   * Only on a row whose number moves more with ordinary tracing error than its own normal band is
+   * wide (Wits). The page shows it under the row; such a row never reaches the summary.
+   */
+  caution?: { en: string; ar: string };
+  /** Only on a row that has all its points but is held back because the film is not upright. */
+  heldBack?: "not_upright";
 };
+
+/** Something about the film as a whole that the dentist must see before reading any number. */
+export type CephWarning = { kind: "not_upright"; en: string; ar: string };
 
 export type CephSummary = {
   skeletalClass: "I" | "II" | "III" | null;
@@ -53,6 +66,8 @@ export type CephAnalysis = {
   facing: "left" | "right" | null;
   placed: number;
   total: number;
+  /** Present only when there is something to warn about. */
+  warning?: CephWarning;
 };
 
 export type CephLine = { key: string; from: CephLandmarkId; to: CephLandmarkId; en: string; ar: string; extend: boolean };
@@ -150,8 +165,13 @@ type Def = {
   norm: number;
   sd: number;
   needs: CephLandmarkId[];
-  /** A front/back sign that cannot be read until we know which way the face looks. */
+  /**
+   * A sign that depends on which side is the front (or the top) of the face: it cannot be read
+   * until we know which way the face looks, and it is wrong on a film that is not upright.
+   */
   directional?: boolean;
+  /** See CephMeasurement.caution. */
+  caution?: Words;
   /**
    * Degrees or percent. For a "mm" row: pixels of the stored film (the scale is applied afterwards).
    * `done` holds the rows already worked out, as shown (one decimal), so a row built from others
@@ -163,10 +183,17 @@ type Def = {
 
 /**
  * The occlusal plane used for Wits: the FUNCTIONAL plane, through where the first molars and the
- * second premolars meet (Jacobson's Wits appraisal). Direction: from the molars forwards.
- * The two meeting points are only a tooth apart, so a cusp point that is a millimetre off tilts
- * this plane by several degrees and moves Wits by a few millimetres: the four cusp points are the
- * ones to check before trusting it.
+ * second premolars meet (Jacobson's Wits appraisal, and the plane his norms belong to).
+ * Direction: from the molars forwards.
+ *
+ * The two meeting points are only a tooth apart, so one cusp point 1 mm off tilts this plane by
+ * several degrees and moves Wits by about 2.5 mm. At the tracing model's usual error Wits wanders
+ * by about 5 mm, more than twice its own normal band. That is why the Wits row carries a caution,
+ * gives no verdict, and never reaches the summary or names the skeletal class.
+ *
+ * Drawing it on the bisected plane below would cut the wander to under 2 mm, but that plane is
+ * usually steeper, the values come out lower (about 2 mm on the test face), and Jacobson's norm
+ * no longer fits. That swap needs the owner's word and a norm to go with it.
  */
 function functionalOcclusal(p: Frame): Vec | null {
   return unit(sub(mid(p.U5, p.L5), mid(p.U6, p.L6)));
@@ -196,6 +223,13 @@ const LOWER_TILT: Reading = {
   normal: ["Lower incisor inclination normal", "ميل القواطع السفلية طبيعي"],
   high: ["Lower incisors proclined", "القواطع السفلية مايلة لقدام (proclined)"],
 };
+/**
+ * Half a millimetre either side of zero, the incisor tips are simply meeting: a 0.2 mm gap on a
+ * tracing is not an open bite, and a tip 0.2 mm behind is not a crossbite. Those two names are
+ * kept for a tip that is clearly past the other one. With the ± 2 band every overjet or overbite
+ * under 0.5 is one of the two, so "Reduced" only shows again if the band is ever narrowed.
+ */
+const EDGE_TO_EDGE = 0.5;
 
 const DEFS: Def[] = [
   // ---- Jaws, front to back -------------------------------------------------------------------
@@ -239,17 +273,23 @@ const DEFS: Def[] = [
   {
     // Jacobson's Wits appraisal: A and B dropped onto the functional occlusal plane, AO minus BO.
     // His norms are 0 mm for women and -1 mm for men; one row cannot know the sex, so 0 ± 2 covers both.
+    // A rough guide on a tracing (see functionalOcclusal). So the reading only says what the sign
+    // means, which is true of the number whatever its error; it names no class and no fault.
     key: "wits", en: "Wits (AO-BO)", ar: "Wits (AO-BO)", group: "skeletal_ap", unit: "mm", norm: 0, sd: 2,
     needs: ["A", "B", "U6", "L6", "U5", "L5"],
     measure: (p) => {
       const plane = functionalOcclusal(p);
       return plane ? dot(sub(p.A, p.B), plane) : null;
     },
-    reading: {
-      low: ["Class III jaw relation on the occlusal plane", "علاقة الفكين Class III على الـ occlusal plane"],
-      normal: ["Class I jaw relation on the occlusal plane", "علاقة الفكين Class I على الـ occlusal plane"],
-      high: ["Class II jaw relation on the occlusal plane", "علاقة الفكين Class II على الـ occlusal plane"],
+    reading: (value) => {
+      if (value > 0) return ["A point ahead of B point along the occlusal plane", "الـ A point سابقة الـ B point على الـ occlusal plane"];
+      if (value < 0) return ["B point ahead of A point along the occlusal plane", "الـ B point سابقة الـ A point على الـ occlusal plane"];
+      return ["A point and B point level along the occlusal plane", "الـ A point والـ B point على نفس المستوى على الـ occlusal plane"];
     },
+    caution: [
+      "Rough guide only. A molar or premolar cusp point that is 1 mm off moves it by several millimetres, so read the class from ANB.",
+      "رقم تقريبي. لو نقطة cusp في الضروس اتحركت ملّي واحد، الرقم ده بيتغيّر كذا ملّي. حدّد الـ Class من ANB.",
+    ],
   },
   {
     // Downs: the lower inside angle between Frankfort and the facial line N-Pog.
@@ -288,11 +328,19 @@ const DEFS: Def[] = [
     reading: VERTICAL_ANGLE,
   },
   {
-    // Tweed: Frankfort to the mandibular plane Go-Me.
+    // Tweed: Frankfort to the mandibular plane Go-Me, 25 ± 5 as landmark-based tracings use it.
+    // Tweed's own plane is a tangent to the lower border, a degree or two flatter than Go-Me, so
+    // this row can sit just above its band on a face that SN-GoGn calls normal. It therefore says
+    // what the plane does and leaves the growth-pattern label to SN-GoGn: one patient must not
+    // get "normal vertical pattern" and "high angle" on two neighbouring rows.
     key: "fma", en: "FMA (FH to Go-Me)", ar: "FMA (FH مع Go-Me)", group: "skeletal_vertical", unit: "deg", norm: 25, sd: 5,
     needs: ["Po", "Or", "Go", "Me"],
     measure: (p) => between(sub(p.Or, p.Po), sub(p.Me, p.Go)),
-    reading: VERTICAL_ANGLE,
+    reading: {
+      low: ["Flat mandibular plane (FMA below norm)", "الـ mandibular plane: flat (FMA أقل من الطبيعي)"],
+      normal: ["Mandibular plane angle normal", "زاوية الـ mandibular plane طبيعية"],
+      high: ["Steep mandibular plane (FMA above norm)", "الـ mandibular plane: steep (FMA أعلى من الطبيعي)"],
+    },
   },
   {
     // The Y-axis read against SN (N-S-Gn), as in Björk and Rakosi. Downs' own Y-axis is read
@@ -370,14 +418,18 @@ const DEFS: Def[] = [
   },
   {
     // Jarabak: posterior face height S-Go over anterior face height N-Me, 62 to 65 percent.
+    // His clearly vertical growers sit below 59; from 59 to 62 is the in-between zone, and the
+    // band is about as narrow as the tracing error, so that zone is worded as a tendency only.
     key: "jarabak", en: "Jarabak ratio (S-Go / N-Me)", ar: "Jarabak ratio (S-Go / N-Me)",
     group: "skeletal_vertical", unit: "pct", norm: 63.5, sd: 1.5,
     needs: ["S", "Go", "N", "Me"],
     measure: (p) => ratioPct(sub(p.Go, p.S), sub(p.Me, p.N)),
-    reading: {
-      low: ["Short posterior face height (vertical growth)", "ارتفاع الوش من ورا قصير (نمو رأسي)"],
-      normal: ["Balanced face heights", "ارتفاعات الوش متوازنة"],
-      high: ["Long posterior face height (horizontal growth)", "ارتفاع الوش من ورا طويل (نمو أفقي)"],
+    reading: (value, status) => {
+      if (status === "high") return ["Long posterior face height (horizontal growth)", "ارتفاع الوش من ورا طويل (نمو أفقي)"];
+      if (status === "normal") return ["Balanced face heights", "ارتفاعات الوش متوازنة"];
+      return value >= 59
+        ? ["Posterior face height a little short (tendency to vertical growth)", "ارتفاع الوش من ورا أقل شوية (ميل للنمو الرأسي)"]
+        : ["Short posterior face height (vertical growth)", "ارتفاع الوش من ورا قصير (نمو رأسي)"];
     },
   },
   {
@@ -461,14 +513,17 @@ const DEFS: Def[] = [
   },
   {
     // Upper tip ahead of the lower tip, measured along the occlusal plane. Minus = reverse overjet.
-    key: "overjet", en: "Overjet", ar: "Overjet", group: "dental", unit: "mm", norm: 2.5, sd: 1,
+    // The band is ± 2 (Ricketts' clinical deviation is 2.5 ± 2.5): both numbers hang on two incisor
+    // tips, and a band of ± 1 is no wider than the error of placing them, so it flagged normal bites.
+    key: "overjet", en: "Overjet", ar: "Overjet", group: "dental", unit: "mm", norm: 2.5, sd: 2,
     needs: ["U1T", "L1T", "U6", "L6"],
     measure: (p) => {
       const plane = bisectedOcclusal(p);
       return plane ? dot(sub(p.U1T, p.L1T), plane) : null;
     },
     reading: (value, status) => {
-      if (value < 0) return ["Reverse overjet (anterior crossbite)", "Reverse overjet (anterior crossbite)"];
+      if (value <= -EDGE_TO_EDGE) return ["Reverse overjet (anterior crossbite)", "Reverse overjet (anterior crossbite)"];
+      if (value < EDGE_TO_EDGE) return ["Edge to edge", "Edge to edge"];
       if (status === "low") return ["Reduced overjet", "الـ overjet قليل"];
       if (status === "high") return ["Increased overjet", "الـ overjet زيادة"];
       return ["Normal overjet", "الـ overjet طبيعي"];
@@ -476,8 +531,10 @@ const DEFS: Def[] = [
   },
   {
     // How far the upper tip overlaps the lower tip, across the occlusal plane. Minus = open bite.
-    key: "overbite", en: "Overbite", ar: "Overbite", group: "dental", unit: "mm", norm: 2.5, sd: 1,
-    needs: ["U1T", "L1T", "U6", "L6"],
+    // Band ± 2 as in Ricketts (2.5 ± 2), for the same reason as the overjet.
+    // Counted as directional: which side of the plane is "up" is only known on an upright film.
+    key: "overbite", en: "Overbite", ar: "Overbite", group: "dental", unit: "mm", norm: 2.5, sd: 2,
+    needs: ["U1T", "L1T", "U6", "L6"], directional: true,
     measure: (p) => {
       const plane = bisectedOcclusal(p);
       if (!plane) return null;
@@ -486,7 +543,8 @@ const DEFS: Def[] = [
       return dot(sub(p.L1T, p.U1T), up);
     },
     reading: (value, status) => {
-      if (value < 0) return ["Anterior open bite", "Anterior open bite"];
+      if (value <= -EDGE_TO_EDGE) return ["Anterior open bite", "Anterior open bite"];
+      if (value < EDGE_TO_EDGE) return ["Edge to edge", "Edge to edge"];
       if (status === "low") return ["Reduced overbite", "الـ overbite قليل"];
       if (status === "high") return ["Deep bite", "Deep bite"];
       return ["Normal overbite", "الـ overbite طبيعي"];
@@ -521,6 +579,9 @@ const DEFS: Def[] = [
   {
     // Subtelny's soft-tissue profile angle, nose left out: the inside angle at Sn, 161°.
     // 180 is a dead-straight profile; the smaller the angle, the more convex the face.
+    // NOT CONFIRMED: the 161 is Subtelny's mean as remembered, and the ± 6 is NOT his: it is a
+    // working band chosen here, with no source behind it. Until the owner confirms both, the
+    // reading only compares with the average and gives the profile no name.
     key: "soft_convexity", en: "Soft-tissue convexity (Ns-Sn-Pogs)", ar: "Soft-tissue convexity (Ns-Sn-Pogs)",
     group: "soft", unit: "deg", norm: 161, sd: 6,
     needs: ["Ns", "Sn", "Pogs"], directional: true,
@@ -529,9 +590,9 @@ const DEFS: Def[] = [
       return bend == null ? null : 180 + bend;
     },
     reading: {
-      low: ["Convex soft-tissue profile", "بروفايل الوش محدّب (convex)"],
-      normal: ["Balanced soft-tissue profile", "بروفايل الوش متوازن"],
-      high: ["Flat or concave soft-tissue profile", "بروفايل الوش مسطّح أو مقعّر"],
+      low: ["Soft-tissue profile more convex than average", "بروفايل الوش محدّب أكتر من المتوسط"],
+      normal: ["Soft-tissue profile close to average", "بروفايل الوش قريب من المتوسط"],
+      high: ["Soft-tissue profile flatter than average", "بروفايل الوش مسطّح أكتر من المتوسط"],
     },
   },
 ];
@@ -572,6 +633,50 @@ function decideFacing(points: CephLandmarks): "left" | "right" | null {
   if (lean !== 0) return lean > 0 ? "right" : "left";
   return null;
 }
+
+/**
+ * Pairs where the first point is always above the second on a face that is the right way up.
+ * Each pair that is on the film adds one arrow pointing "up the face". The second row is there so
+ * that a signed measurement brings a pair of its own: once N-A-Pog or the E-line can be measured,
+ * the film can also be checked.
+ */
+const ABOVE_BELOW: Array<[CephLandmarkId, CephLandmarkId]> = [
+  ["N", "Me"], ["S", "Go"], ["Or", "Pog"], ["ANS", "Me"], ["Ns", "Pogs"],
+  ["N", "A"], ["N", "B"], ["N", "Pog"], ["Prn", "Pogs"],
+];
+
+/**
+ * Whether the film is the right way up: true, false, or null when no pair is placed yet.
+ *
+ * The arrows are averaged (each one the same weight, however long) and the film counts as upright
+ * while that average points within 45° of the top of the film. A head tipped or a photo taken a
+ * little crooked stays far inside that; a film on its side (either way) or upside down is far
+ * outside. Inside 45° the left/right vote above is also safe, so whatever passes here has its
+ * signs right. Taken in pixels, like every angle.
+ */
+function filmIsUpright(points: CephLandmarks, size: { width: number; height: number }): boolean | null {
+  let up = 0;
+  let across = 0;
+  let counted = 0;
+  for (const [above, below] of ABOVE_BELOW) {
+    const a = points[above];
+    const b = points[below];
+    if (!isPoint(a) || !isPoint(b)) continue;
+    const arrow = unit({ x: (a.x - b.x) * size.width, y: (b.y - a.y) * size.height });
+    if (!arrow) continue;
+    across += arrow.x;
+    up += arrow.y;
+    counted++;
+  }
+  if (counted === 0) return null;
+  return up > Math.abs(across);
+}
+
+const NOT_UPRIGHT: CephWarning = {
+  kind: "not_upright",
+  en: "This film looks like it is on its side or upside down. The numbers that depend on direction are held back. Turn the film upright and add it again.",
+  ar: "الأشعة شكلها مقلوبة أو نايمة على جنبها. الأرقام اللي بتعتمد على الاتجاه مش هتظهر. اعدل الأشعة وضيفها تاني.",
+};
 
 // ---------------------------------------------------------------------------------------------
 // Wording
@@ -624,6 +729,7 @@ export function analyzeCeph(
     ? image
     : null;
   const scale = typeof mmPerPx === "number" && Number.isFinite(mmPerPx) && mmPerPx > 0 ? mmPerPx : null;
+  const notUpright = size !== null && filmIsUpright(points, size) === false;
 
   // The face frame. Only ids in a row's `needs` are ever read, and only after they are known to be there.
   const frame = {} as Frame;
@@ -642,9 +748,12 @@ export function analyzeCeph(
     const needsScale = def.unit === "mm";
     const missing = def.needs.filter((id) => !placedIds.includes(id));
     let value: number | null = null;
+    // On a film that is not upright a signed row would come out with its sign flipped and still
+    // look like a real number, so it is not worked out at all.
+    const heldBack = Boolean(def.directional) && notUpright && missing.length === 0;
     // A signed row with no way to tell front from back (say only N, A and Pog are placed) stays
     // "na" with nothing listed as missing: any one more point from the back of the skull settles it.
-    if (size &&missing.length === 0 && !(needsScale && scale === null) && !(def.directional && facing === null)) {
+    if (size && missing.length === 0 && !heldBack && !(needsScale && scale === null) && !(def.directional && facing === null)) {
       const raw = def.measure(frame, done);
       const scaled = raw === null ? null : needsScale ? raw * (scale as number) : raw;
       value = scaled !== null && Number.isFinite(scaled) ? round1(scaled) : null;
@@ -653,21 +762,26 @@ export function analyzeCeph(
 
     const status = value === null ? "na" : statusOf(value, def.norm, def.sd);
     const words: Words = value === null || status === "na" ? ["", ""] : wordsFor(def.reading, value, status);
-    return {
+    const row: CephMeasurement = {
       key: def.key, en: def.en, ar: def.ar, group: def.group, unit: def.unit,
       value, norm: def.norm, sd: def.sd, status,
       needs: [...def.needs], missing, needsScale,
       meaningEn: words[0], meaningAr: words[1],
     };
+    if (def.caution) row.caution = { en: def.caution[0], ar: def.caution[1] };
+    if (heldBack) row.heldBack = "not_upright";
+    return row;
   });
 
-  return {
+  const analysis: CephAnalysis = {
     measurements,
     summary: summarize(measurements),
     facing,
     placed: placedIds.length,
     total: CEPH_LANDMARK_IDS.length,
   };
+  if (notUpright) analysis.warning = { ...NOT_UPRIGHT };
+  return analysis;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -686,14 +800,14 @@ function summarize(measurements: CephMeasurement[]): CephSummary {
 
   const lines: Array<{ en: string; ar: string }> = [];
 
-  // 1. The jaw relation. ANB decides; Wits is shown beside it, and stands in when ANB cannot be read.
+  // 1. The jaw relation. Only ANB names the class. Wits is left out of this line on purpose, and
+  // never stands in when ANB cannot be read: ordinary tracing error moves it by more than twice its
+  // normal band (see functionalOcclusal), so on its own it would mislabel most normal patients.
   const anb = find("anb");
-  const wits = find("wits");
-  const classRow = anb || wits;
   let skeletalClass: CephSummary["skeletalClass"] = null;
-  if (classRow) {
-    skeletalClass = classRow.status === "low" ? "III" : classRow.status === "high" ? "II" : "I";
-    const proof = anb && wits ? `${tag(anb)}, ${tag(wits)}` : tag(classRow);
+  if (anb) {
+    skeletalClass = anb.status === "low" ? "III" : anb.status === "high" ? "II" : "I";
+    const proof = tag(anb);
     lines.push({
       en: `Skeletal Class ${skeletalClass} (${proof})`,
       ar: `علاقة الفكين: Skeletal Class ${skeletalClass} (${ltr(proof)})`,
@@ -719,12 +833,18 @@ function summarize(measurements: CephMeasurement[]): CephSummary {
     lines.push({ en: en.charAt(0).toUpperCase() + en.slice(1), ar: jaws.map((j) => j.ar).join("، ") });
   }
 
-  // 3. The vertical pattern: SN-GoGn, or FMA when S or N is not on the film yet.
-  const verticalRow = find("sn_gogn") || find("fma");
+  // 3. The vertical pattern: SN-GoGn, or FMA when S or N is not on the film yet. FMA standing in
+  // says what the mandibular plane does and stops short of "high angle" (see the FMA row).
+  const snGoGn = find("sn_gogn");
+  const verticalRow = snGoGn || find("fma");
   const vertical: CephSummary["vertical"] = verticalRow ? verticalRow.status : null;
   if (verticalRow) {
     const proof = tag(verticalRow);
-    if (verticalRow.status === "high") lines.push({ en: `High angle (${proof})`, ar: `النمط الرأسي: High angle (${ltr(proof)})` });
+    if (!snGoGn) {
+      if (verticalRow.status === "high") lines.push({ en: `Steep mandibular plane (${proof})`, ar: `الـ mandibular plane: steep (${ltr(proof)})` });
+      else if (verticalRow.status === "low") lines.push({ en: `Flat mandibular plane (${proof})`, ar: `الـ mandibular plane: flat (${ltr(proof)})` });
+      else lines.push({ en: `Mandibular plane angle normal (${proof})`, ar: `زاوية الـ mandibular plane طبيعية (${ltr(proof)})` });
+    } else if (verticalRow.status === "high") lines.push({ en: `High angle (${proof})`, ar: `النمط الرأسي: High angle (${ltr(proof)})` });
     else if (verticalRow.status === "low") lines.push({ en: `Low angle (${proof})`, ar: `النمط الرأسي: Low angle (${ltr(proof)})` });
     else lines.push({ en: `Normal vertical pattern (${proof})`, ar: `النمط الرأسي طبيعي (${ltr(proof)})` });
   }
@@ -788,12 +908,20 @@ export function cephFindingsText(analysis: CephAnalysis): string {
   const rows = analysis.measurements.filter((m) => m.value !== null && m.status !== "na");
   if (rows.length === 0) return "";
   const out: string[] = [];
+  // The saved note must say why its signed rows are missing, or it reads like a careless tracing.
+  if (analysis.warning) out.push(`Note: ${analysis.warning.en}`);
   if (analysis.summary.lines.length > 0) {
     out.push(`Summary: ${analysis.summary.lines.map((line) => line.en).join("; ")}.`);
   }
   for (const row of rows) {
     const value = formatValue(row.value as number, row.unit);
     const norm = formatValue(row.norm, row.unit).replace(/^(-?[\d.]+)/, `$1 ± ${row.sd}`);
+    // A rough-guide row gives its number and its caution, with no "above norm" verdict and no
+    // reading: this text is saved in the note and shown to the AI, and neither should classify from it.
+    if (row.caution) {
+      out.push(`${row.en}: ${value} (norm ${norm}). ${row.caution.en}`);
+      continue;
+    }
     const reading = READING_EN[row.status as Status];
     out.push(`${row.en}: ${value} (norm ${norm}), ${reading}. ${row.meaningEn}.`);
   }

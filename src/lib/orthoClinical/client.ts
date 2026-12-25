@@ -6,7 +6,7 @@
  */
 import { auth } from "@/lib/firebase";
 import type {
-  CephLandmarkId, CephLandmarks, OrthoCasePatch, OrthoClinicalCase, OrthoImageRef, OrthoNoteKind, OrthoNoteSection,
+  CephLandmarkId, CephLandmarks, OrthoCasePatch, OrthoClinicalCase, OrthoImageRef, OrthoNoteKind, OrthoNoteSection, OrthoStep,
 } from "./types";
 
 export class OrthoClinicalError extends Error {
@@ -29,25 +29,94 @@ export function orthoErrorText(error: unknown, ar: boolean): string {
   return (ar ? parts[parts.length - 1] : parts[0]).trim() || fallback;
 }
 
+const CASES = "/api/ortho/clinical";
+
+const SIGNED_OUT = "You are signed out. Sign in and try again. / تم تسجيل خروجك. سجّل الدخول وجرّب تاني.";
+const OFFLINE = "No connection. Check the internet and try again. / مفيش اتصال. اتأكد من النت وجرّب تاني.";
+const TOO_SLOW = "This is taking too long. Check the internet and try again. / الموضوع أخد وقت طويل. اتأكد من النت وجرّب تاني.";
+
+/** A sign-in token is normally answered from memory; a refresh over a dead line must not hang the page. */
+const TOKEN_WAIT_MS = 15_000;
+
+/**
+ * How long the page waits for one answer before giving up. Without a limit, a phone that is
+ * connected but passing nothing keeps one save hanging for minutes, and every later save, "Next"
+ * and "Finish" waits behind it.
+ *
+ * Tracing and organising may run for 60 seconds on the server, so the page waits a little longer
+ * than that and never gives up on a call the server is still answering.
+ */
+export function orthoRequestTimeoutMs(path: string): number {
+  return path === CASES ? 30_000 : 70_000;
+}
+
+/**
+ * Why the sign-in token could not be fetched, as a sentence a dentist can read. A phone that
+ * slept past the token's hour refreshes it over the network: no network is "no connection",
+ * anything else means the sign-in itself is gone.
+ */
+export function orthoTokenError(error: unknown): OrthoClinicalError {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === "auth/network-request-failed" || code === "timeout") return new OrthoClinicalError(OFFLINE, 0, "offline");
+  return new OrthoClinicalError(SIGNED_OUT, 401, "signed_out");
+}
+
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "timeout" })), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function call<T>(path: string, clinicId: string, body: Record<string, unknown>): Promise<T> {
   const user = auth.currentUser;
-  if (!user) throw new OrthoClinicalError("You are signed out. Sign in and try again. / تم تسجيل خروجك. سجّل الدخول وجرّب تاني.", 401, "signed_out");
-  const token = await user.getIdToken();
-  let response: Response;
+  if (!user) throw new OrthoClinicalError(SIGNED_OUT, 401, "signed_out");
+  let token: string;
   try {
-    response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ...body, clinicId }),
-    });
-  } catch {
-    throw new OrthoClinicalError("No connection. Check the internet and try again. / مفيش اتصال. اتأكد من النت وجرّب تاني.", 0, "offline");
+    token = await within(user.getIdToken(), TOKEN_WAIT_MS);
+  } catch (error) {
+    throw orthoTokenError(error);
   }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, orthoRequestTimeoutMs(path));
+  const tooSlow = () => new OrthoClinicalError(TOO_SLOW, 0, "timeout");
+
+  let response: Response;
   let payload: Record<string, unknown> = {};
   try {
-    payload = await response.json();
-  } catch {
-    // A route that died before writing JSON: the status is all there is.
+    try {
+      response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ...body, clinicId }),
+        signal: controller.signal,
+      });
+    } catch {
+      throw timedOut ? tooSlow() : new OrthoClinicalError(OFFLINE, 0, "offline");
+    }
+    try {
+      payload = await response.json();
+    } catch {
+      // The limit also covers reading the answer: one that stopped half-way never arrived.
+      if (timedOut) throw tooSlow();
+      // A route that died before writing JSON: the status is all there is.
+    }
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.ok || payload.ok !== true) {
     const message = typeof payload.error === "string" && payload.error
@@ -57,8 +126,6 @@ async function call<T>(path: string, clinicId: string, body: Record<string, unkn
   }
   return payload as T;
 }
-
-const CASES = "/api/ortho/clinical";
 
 export async function listOrthoCases(clinicId: string, patientId: string): Promise<OrthoClinicalCase[]> {
   const r = await call<{ cases: OrthoClinicalCase[] }>(CASES, clinicId, { action: "list", patientId });
@@ -107,6 +174,10 @@ export type OrthoComposeResult = {
   transcript: string;
   sections: OrthoNoteSection[];
   creditsUsed: number;
+  /** Sections the dentist asked to take out. */
+  removed?: string[];
+  /** Words that belong to the other note (a plan sentence said in the diagnosis), left for him to move. */
+  leftOut?: string;
 };
 
 /**
@@ -124,3 +195,65 @@ export async function composeOrthoNote(
 }
 
 export type { CephLandmarkId, CephLandmarks };
+
+// --- rules the page shares with the routes (pure) -------------------------------------------------
+
+/**
+ * May this person open ortho clinical cases in the clinic on screen? The routes' own test
+ * (serverGate.ts), fed with the role and the permission list of THAT clinic: the flat copies on
+ * the user are rewritten for whichever clinic was edited last, so someone who is a dentist in one
+ * clinic and front desk in another would be judged by the wrong one.
+ */
+export function mayOpenOrthoClinical(who: {
+  isAdmin: boolean;
+  role: string | null | undefined;
+  permissions: readonly string[] | null | undefined;
+}): boolean {
+  return who.isAdmin || who.role === "Dentist" || (who.permissions || []).includes("access.clinical");
+}
+
+/**
+ * A step the dentist only moved to is not worth a write of its own: it would stamp "last updated
+ * by" on a case that was merely looked at. It waits here and rides with the next real change.
+ */
+export function withPendingStep(patch: OrthoCasePatch, pending: OrthoStep | null): OrthoCasePatch {
+  return pending && patch.step === undefined ? { ...patch, step: pending } : patch;
+}
+
+/**
+ * A change that is still waiting to be sent, minus whatever no longer belongs to the case.
+ *
+ * Points are placed on one film and over one tracing. If the case has since been given another
+ * film, or was traced again, sending the old points would lay them over the new picture and the
+ * numbers would be confidently wrong. A new film takes every waiting ceph change with it (the
+ * scale is that film's too); a new tracing takes only the points.
+ */
+export function dropOutdatedCephEdits(
+  patch: OrthoCasePatch,
+  was: Pick<OrthoClinicalCase, "ceph">,
+  now: Pick<OrthoClinicalCase, "ceph">,
+): OrthoCasePatch {
+  if (!patch.ceph) return patch;
+  const film = (c: Pick<OrthoClinicalCase, "ceph">) => (c.ceph?.image ? c.ceph.image.path || c.ceph.image.url : "");
+  const rest = { ...patch };
+  if (film(was) !== film(now)) {
+    delete rest.ceph;
+    return rest;
+  }
+  if ((was.ceph?.tracedAtMs ?? null) === (now.ceph?.tracedAtMs ?? null)) return patch;
+  const ceph = { ...patch.ceph };
+  delete ceph.landmarks;
+  delete ceph.moved;
+  if (Object.keys(ceph).length > 0) rest.ceph = ceph;
+  else delete rest.ceph;
+  return rest;
+}
+
+/**
+ * How long to wait before sending again, by itself, a change the network dropped: a few tries with
+ * a growing wait, then null (stop, and leave it to the Retry button or the connection coming back).
+ */
+export function orthoRetryWaitMs(attempt: number): number | null {
+  const waits = [3_000, 8_000, 20_000, 45_000];
+  return Number.isInteger(attempt) && attempt >= 0 && attempt < waits.length ? waits[attempt] : null;
+}

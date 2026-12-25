@@ -9,7 +9,7 @@
  */
 
 import { useMemo } from "react";
-import { ArrowLeft, ArrowRight, ScanLine } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, ScanLine } from "lucide-react";
 import { analyzeCeph, type CephMeasurement } from "@/lib/orthoClinical/cephMath";
 import type { CephData } from "@/lib/orthoClinical/types";
 import { CephLineText, cephValueText } from "./CephNumbers";
@@ -97,6 +97,15 @@ export default function CephQuickCard({ ar, ceph, onOpen }: { ar: boolean; ceph:
         </div>
         {onOpen && <OpenButton ar={ar} label={ar ? "افتح" : "Open"} onOpen={onOpen} />}
       </div>
+
+      {analysis.warning && (
+        // The numbers on this card do not depend on how the film lies, but the dentist is about to
+        // dictate from it, and should know here that some findings are missing and why.
+        <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-warn-tint px-3 py-2 text-[14px] font-bold leading-snug text-ink">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" />
+          <span>{ar ? analysis.warning.ar : analysis.warning.en}</span>
+        </p>
+      )}
 
       {lines.length > 0 ? (
         <ul className="mt-3 grid gap-1.5">

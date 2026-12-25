@@ -7,6 +7,10 @@
  * what is filled, it never decides where the dentist may go. On a phone it is one thin row that
  * stays under the thumb while the step scrolls; from `lg` up it is a roomier row with a word
  * under each name.
+ *
+ * On a phone the number sits ABOVE the name, not beside it. Beside it, a quarter of a 360px screen
+ * left the name 59px and "Diagnosis" (66px in the app's font) was cut to "Diagno…". Stacked, the
+ * name has the whole 79px and the row is no taller, because the button is 44px high anyway.
  */
 
 import { Check, CloudOff, Loader2 } from "lucide-react";
@@ -107,12 +111,12 @@ export default function StepBar({
                   onClick={() => onStep(step)}
                   aria-current={active ? "step" : undefined}
                   aria-label={`${step}. ${label} (${word})`}
-                  className={`flex min-h-11 w-full min-w-0 items-center justify-center gap-1 rounded-xl px-0.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ink/30 lg:min-h-14 lg:justify-start lg:gap-3 lg:px-4 ${
+                  className={`flex min-h-11 w-full min-w-0 items-center justify-center gap-1 rounded-xl px-0.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ink/30 max-md:flex-col max-md:gap-0.5 lg:min-h-14 lg:justify-start lg:gap-3 lg:px-4 ${
                     active ? "bg-accent text-ink-on-accent" : "text-ink-body hover:bg-surface-muted active:bg-surface-muted"
                   }`}
                 >
                   <StepMarkDot mark={mark} n={step} onAccent={active} />
-                  <span className="min-w-0 text-start">
+                  <span className="min-w-0 text-start max-md:max-w-full max-md:text-center">
                     <span className={`block truncate text-[11px] font-bold md:text-[13px] lg:text-[15px] lg:font-black ${active ? "" : "lg:text-ink"}`}>
                       {label}
                     </span>

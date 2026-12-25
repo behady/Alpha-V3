@@ -35,6 +35,7 @@ type CephCanvasProps = {
   moved: CephLandmarkId[];
   /** Points the model was not sure of and nobody has looked at yet: they get a ring. */
   unsure: CephLandmarkId[];
+  /** The chosen point. Under a finger it is the only one a drag can move; a mouse may drag any. */
   selected: CephLandmarkId | null;
   /** False: look only. Taps still select a point so its name shows; nothing moves. */
   canEdit: boolean;
@@ -58,11 +59,11 @@ type CephCanvasProps = {
 };
 
 /** `k` is the zoom (1 = the whole film fits); `cx, cy` is the spot of the film at the middle of the view. */
-type View = { k: number; cx: number; cy: number };
+export type View = { k: number; cx: number; cy: number };
 /** The viewing area and the size the film has in it at zoom 1, all in screen pixels. */
-type Geo = { vw: number; vh: number; bw: number; bh: number; maxK: number };
+export type Geo = { vw: number; vh: number; bw: number; bh: number; maxK: number };
 type Xy = { x: number; y: number };
-type Target = { kind: "lm"; id: CephLandmarkId } | { kind: "scale"; index: number };
+export type Target = { kind: "lm"; id: CephLandmarkId } | { kind: "scale"; index: number };
 type Gesture =
   | { kind: "pan"; pointerId: number; x0: number; y0: number; view0: View; moved: boolean; slop: number; touch: boolean }
   | {
@@ -82,11 +83,58 @@ const LOUPE_ZOOM = 2.2;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const dist = (a: Xy, b: Xy) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function clampView(v: View, g: Geo): View {
+/** Past this the film counts as zoomed in. A hair above 1, so a pinch that ends a touch off "fit" still reads as fit. */
+const ZOOMED_FROM = 1.02;
+export const isZoomedIn = (k: number) => k > ZOOMED_FROM;
+
+/**
+ * What a press on the film takes hold of: a ruler mark, a landmark, or nothing (then it is a pan,
+ * and a tap if it never moves).
+ *
+ * A mouse is exact, so it may pick up any point it lands on. A finger is not: on a phone the 29
+ * points cover much of the film, and a swipe meant to scroll or pan used to carry whichever point
+ * it started near, and save it. So a finger may only pick up the point already chosen; any other
+ * point has to be tapped first.
+ */
+export function pressTarget(press: {
+  touch: boolean;
+  canEdit: boolean;
+  mode: "points" | "scale";
+  /** The ruler mark under the press, or -1. */
+  scaleHit: number;
+  /** The landmark under the press, or null. */
+  landmarkHit: CephLandmarkId | null;
+  selected: CephLandmarkId | null;
+}): Target | null {
+  if (!press.canEdit) return null;
+  if (press.mode === "scale") return press.scaleHit >= 0 ? { kind: "scale", index: press.scaleHit } : null;
+  if (!press.landmarkHit) return null;
+  if (press.touch && press.landmarkHit !== press.selected) return null;
+  return { kind: "lm", id: press.landmarkHit };
+}
+
+/**
+ * Does a drag that just ended move its point? Not when a finger's drag was cut short (the browser
+ * took the gesture, a call came in): half a move nobody finished must not reach the case. A mouse
+ * drag that loses its pointer keeps where it got to, as it always has.
+ */
+export function dragLands(moved: boolean, touch: boolean, cancelled: boolean): boolean {
+  return moved && !(touch && cancelled);
+}
+
+/**
+ * Which finger moves the film keeps from the browser. At its normal size the film lets one finger
+ * scroll the page past it; a pinch, a drag of the chosen point, and a pan of a zoomed film are its own.
+ */
+export function keepsTouch(gesture: "pan" | "point" | "pinch" | null, zoomedIn: boolean): boolean {
+  return gesture === "pinch" || gesture === "point" || (gesture === "pan" && zoomedIn);
+}
+
+export function clampView(v: View, g: Geo): View {
   const k = Math.min(g.maxK, Math.max(1, v.k));
   // Zoomed in, the film may slide a little past the edge so a point at the border can sit away from
   // the finger. At "fit" it stays dead centre: a film that wobbles when nothing is zoomed feels broken.
-  const slack = k <= 1.02 ? 0 : Math.min(g.vw, g.vh) * 0.35;
+  const slack = isZoomedIn(k) ? Math.min(g.vw, g.vh) * 0.35 : 0;
   const axis = (c: number, viewport: number, base: number) => {
     const size = base * k;
     const half = viewport / (2 * size);
@@ -220,6 +268,27 @@ export default function CephCanvas({
     return () => el.removeEventListener("wheel", onWheel);
   }, [geo]);
 
+  // At its normal size the film lets a finger scroll the page (`touch-action: pan-y` below), and
+  // once the browser starts a scroll it keeps that finger for good. The moves that are the film's
+  // own must be refused to it, which only a listener that is not passive can do. `pointerdown`
+  // runs before `touchstart`, so what the press became is already known here; the same check on
+  // every `touchmove` covers a browser that orders them the other way round.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const hold = (e: TouchEvent) => {
+      if (!e.cancelable) return;
+      const kind = gestureRef.current?.kind ?? null;
+      if (e.touches.length > 1 || keepsTouch(kind, isZoomedIn(viewRef.current.k))) e.preventDefault();
+    };
+    el.addEventListener("touchstart", hold, { passive: false });
+    el.addEventListener("touchmove", hold, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", hold);
+      el.removeEventListener("touchmove", hold);
+    };
+  }, []);
+
   useImperativeHandle(ref, () => ({
     centerOn(point: CephPoint) {
       if (!geo) return;
@@ -296,10 +365,9 @@ export default function CephCanvas({
     const touch = e.pointerType !== "mouse";
 
     if (pointers.size === 2) {
-      // A second finger turns whatever the first was doing into a pinch. A point that was already
-      // being dragged stays where it got to: losing the correction would be worse.
-      const before = gestureRef.current;
-      if (before?.kind === "point" && before.moved) commit(before.target, before.last);
+      // A second finger turns whatever the first was doing into a pinch. A point the first finger
+      // had started to carry goes back where it was: a pinch that happens to begin on a point must
+      // never move it.
       setDrag(null);
       const [a, b] = [...pointers.entries()];
       gestureRef.current = {
@@ -312,21 +380,15 @@ export default function CephCanvas({
 
     const radius = touch ? HIT_TOUCH : HIT_MOUSE;
     const slop = touch ? 8 : 3;
-    let target: Target | null = null;
-    let at: CephPoint | undefined;
-    if (canEdit && mode === "scale") {
-      const index = hitScalePoint(pos.x, pos.y, radius, geo);
-      if (index >= 0) {
-        target = { kind: "scale", index };
-        at = scalePoints[index];
-      }
-    } else if (canEdit) {
-      const id = hitLandmark(pos.x, pos.y, radius, geo);
-      if (id) {
-        target = { kind: "lm", id };
-        at = landmarks[id];
-      }
-    }
+    const target = pressTarget({
+      touch,
+      canEdit,
+      mode,
+      scaleHit: mode === "scale" ? hitScalePoint(pos.x, pos.y, radius, geo) : -1,
+      landmarkHit: mode === "scale" ? null : hitLandmark(pos.x, pos.y, radius, geo),
+      selected,
+    });
+    const at = !target ? undefined : target.kind === "scale" ? scalePoints[target.index] : landmarks[target.id];
     if (target && at) {
       const s = toScreen(at, currentView(geo), geo);
       gestureRef.current = {
@@ -419,7 +481,7 @@ export default function CephCanvas({
     if (g.pointerId !== e.pointerId) return;
     gestureRef.current = null;
     setDrag(null);
-    if (g.kind === "point" && g.moved) {
+    if (g.kind === "point" && dragLands(g.moved, g.touch, cancelled)) {
       commit(g.target, g.last);
       return;
     }
@@ -493,6 +555,9 @@ export default function CephCanvas({
   const loupeScale = v.k * LOUPE_ZOOM;
 
   const cursor = mode === "scale" || (placing && canEdit) ? "cursor-crosshair" : drag ? "cursor-grabbing" : "cursor-grab";
+  // Zoomed in, every finger is the film's. At its normal size an up-or-down swipe is left to the
+  // page: the film fills most of a phone screen, and a page that will not scroll from there feels stuck.
+  const touchAction = isZoomedIn(v.k) ? "touch-none" : "touch-pan-y";
   const zoomButton = "grid h-11 w-11 place-items-center rounded-xl bg-surface/95 text-ink shadow-sm hover:bg-surface disabled:opacity-40";
 
   return (
@@ -502,7 +567,7 @@ export default function CephCanvas({
         role="group"
         tabIndex={0}
         aria-label={ar ? "أشعة Lateral Ceph والنقط عليها" : "The ceph film and its points"}
-        className={`absolute inset-0 touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${cursor}`}
+        className={`absolute inset-0 ${touchAction} select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${cursor}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => endPointer(e, false)}

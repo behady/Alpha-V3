@@ -12,8 +12,10 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicDoc } from "@/lib/adminClinicDb";
+import { writeHistory } from "@/lib/server/history";
 import { reportServerError } from "@/lib/server/reportError";
-import { orthoCaseFromDoc } from "@/lib/orthoClinical/caseDoc";
+import { cephSectionAfter, orthoCaseFromDoc } from "@/lib/orthoClinical/caseDoc";
+import { withCephSection } from "@/lib/orthoClinical/compose";
 import { requireOrthoClinical } from "@/lib/orthoClinical/serverGate";
 import { downloadCaseImage } from "@/lib/orthoClinical/serverMedia";
 import { TracerError, traceFilm, tracerAnswerToCeph, tracerConfigured, type TracedCeph } from "@/lib/orthoClinical/tracer";
@@ -117,7 +119,7 @@ export async function POST(request: Request) {
 
     let bytes: Buffer;
     try {
-      bytes = await downloadCaseImage(film.path);
+      bytes = await downloadCaseImage(film.path, { clinicId: gate.clinicId, patientId: current.patientId });
     } catch (error) {
       const why = imageFailure(error);
       if (why === "missing" || why === "bad_path") throw FILM_GONE();
@@ -135,7 +137,7 @@ export async function POST(request: Request) {
       const p = traced.landmarks[id];
       if (p) working[id] = { x: p.x, y: p.y };
     }
-    await adminDb().runTransaction(async (txn) => {
+    const movedByHand = await adminDb().runTransaction(async (txn) => {
       // Tracing took seconds. Read again before writing: the case may have been finished, or the
       // film replaced, in the meantime, and these points belong to the film that was traced.
       const fresh = await txn.get(ref);
@@ -169,12 +171,32 @@ export async function POST(request: Request) {
       if (latest.ceph.image.width !== traced.width || latest.ceph.image.height !== traced.height) {
         update["ceph.mmPerPx"] = null;
       }
+      // The diagnosis may quote the numbers of the points that were there before. It is rewritten
+      // from the new ones in the same write; a fault in the maths must never cost the tracing.
+      try {
+        const stale = cephSectionAfter(fresh.data(), update);
+        if (stale) update["diagnosis.sections"] = withCephSection(stale.sections, stale.cephText);
+      } catch (error) {
+        reportServerError("ortho clinical trace: tracing section refresh failed", error);
+      }
       txn.update(ref, update);
+      return latest.ceph.moved.length;
     });
 
     const after = await ref.get();
     const saved = after.exists ? orthoCaseFromDoc(after.id, after.data()) : null;
     if (!saved) throw NOT_FOUND();
+    // The server's own writes are not seen by the history watcher, so the tracing records itself,
+    // with what a re-tracing threw away: the points the dentist had corrected by hand.
+    await writeHistory({
+      clinicId: gate.clinicId, kind: "change", action: "update", area: "ortho", collection: ORTHO_CLINICAL_COLLECTION, docId: saved.id,
+      patientId: saved.patientId || null, patientName: saved.patientName || null, label: "Ceph tracing",
+      by: { uid: gate.uid, name: gate.name, role: gate.role }, via: "ortho/clinical/trace", source: "server",
+      changes: [
+        { field: "cephTracedBy", from: null, to: traced.model || "unknown" },
+        ...(movedByHand > 0 ? [{ field: "cephPointsCorrectedByHand", from: movedByHand, to: 0 }] : []),
+      ],
+    });
     return NextResponse.json({ ok: true, case: saved });
   } catch (e) {
     if (e instanceof Refusal) {

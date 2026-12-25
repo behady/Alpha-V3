@@ -6,6 +6,9 @@
  * It only records. The recording is handed to the caller, which sends it to be organised. The
  * microphone is asked for on the first tap (never when the page opens) and let go the moment the
  * recording ends or the step is left, so the phone's "recording" light never stays on.
+ *
+ * What was said is never thrown away by something the dentist did not mean as "discard": leaving
+ * the step, or the screen going off, stops the recording and still hands over what was recorded.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -18,8 +21,11 @@ export type DictationBoxProps = {
   disabled?: boolean;
   maxSeconds: number;
   maxBytes: number;
+  /** May be called after this box has left the screen: a recording cut short by leaving is still handed over. */
   onRecorded: (audio: DictationAudio) => void;
   onError: (message: string) => void;
+  /** True from the tap that opens the microphone until the recording is handed over or fails. */
+  onActiveChange?: (active: boolean) => void;
 };
 
 type Phase = "idle" | "starting" | "recording" | "finishing";
@@ -62,16 +68,31 @@ type Session = {
   chunks: Blob[];
   bytes: number;
   startedAt: number;
+  /** When it was told to stop (0 = still running). A hidden page may only get to finish() much later. */
+  endedAt: number;
   timer: number;
   frame: number;
   audioContext: AudioContext | null;
-  /** Set when the step is left mid-recording: finish quietly, hand nothing over. */
+  /** Keeps the phone's screen on while he talks, where the browser can. */
+  wakeLock: WakeLockSentinel | null;
+  /** Takes the "page was hidden" listener off again. */
+  unwatch: () => void;
+  /** Set once the microphone has been let go, so a screen lock that arrives late is let go too. */
+  released: boolean;
+  /** Set when the recording broke: finish quietly, hand nothing over. */
   discard: boolean;
   /** Why it stopped by itself, to tell the dentist. */
-  autoStop: "" | "time" | "size";
+  autoStop: "" | "time" | "size" | "hidden";
 };
 
+/** Safe to call twice: leaving the step lets go at once, and the recorder's own ending does it again. */
 function release(session: Session) {
+  session.released = true;
+  session.unwatch();
+  if (session.wakeLock) {
+    void session.wakeLock.release().catch(() => {});
+    session.wakeLock = null;
+  }
   window.clearInterval(session.timer);
   window.cancelAnimationFrame(session.frame);
   session.stream.getTracks().forEach((track) => {
@@ -86,7 +107,7 @@ function release(session: Session) {
   }
 }
 
-export default function DictationBox({ ar, disabled = false, maxSeconds, maxBytes, onRecorded, onError }: DictationBoxProps) {
+export default function DictationBox({ ar, disabled = false, maxSeconds, maxBytes, onRecorded, onError, onActiveChange }: DictationBoxProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [seconds, setSeconds] = useState(0);
   const [note, setNote] = useState("");
@@ -95,31 +116,40 @@ export default function DictationBox({ ar, disabled = false, maxSeconds, maxByte
   const levelRef = useRef<HTMLDivElement>(null);
   const aliveRef = useRef(true);
   // A recording lasts minutes; the caller re-renders meanwhile, so answer through its newest handlers.
-  const handlersRef = useRef({ onRecorded, onError, ar });
+  const handlersRef = useRef({ onRecorded, onError, onActiveChange, ar });
   useEffect(() => {
-    handlersRef.current = { onRecorded, onError, ar };
-  }, [onRecorded, onError, ar]);
+    handlersRef.current = { onRecorded, onError, onActiveChange, ar };
+  }, [onRecorded, onError, onActiveChange, ar]);
 
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
       const session = sessionRef.current;
-      sessionRef.current = null;
       if (!session) return;
-      session.discard = true;
+      // Leaving the step is not "discard": stop, and let the recorder's ending hand over what was
+      // said (finish() below runs after this box is gone and answers through the caller's handler).
+      if (!session.endedAt) session.endedAt = performance.now();
       try {
         if (session.recorder.state !== "inactive") session.recorder.stop();
       } catch {
         // Nothing left to stop.
       }
+      // The microphone and the screen lock are let go now, not when the last piece arrives.
       release(session);
     };
   }, []);
 
+  /** The phase, and the caller told whether the microphone is busy (so it can hold "Organise"). */
+  const enter = (next: Phase) => {
+    if (!aliveRef.current) return;
+    setPhase(next);
+    handlersRef.current.onActiveChange?.(next !== "idle");
+  };
+
   const fail = (en: string, arText: string) => {
     if (!aliveRef.current) return;
-    setPhase("idle");
+    enter("idle");
     setSeconds(0);
     handlersRef.current.onError(handlersRef.current.ar ? arText : en);
   };
@@ -128,7 +158,8 @@ export default function DictationBox({ ar, disabled = false, maxSeconds, maxByte
     const session = sessionRef.current;
     if (!session || session.recorder.state === "inactive") return;
     session.autoStop = why;
-    setPhase("finishing");
+    session.endedAt = performance.now();
+    enter("finishing");
     try {
       session.recorder.stop();
     } catch {
@@ -140,10 +171,10 @@ export default function DictationBox({ ar, disabled = false, maxSeconds, maxByte
   };
 
   const finish = async (session: Session) => {
-    const elapsed = (performance.now() - session.startedAt) / 1000;
+    const elapsed = ((session.endedAt || performance.now()) - session.startedAt) / 1000;
     release(session);
     if (sessionRef.current === session) sessionRef.current = null;
-    if (session.discard || !aliveRef.current) return;
+    if (session.discard) return;
 
     const type = session.recorder.mimeType || session.chunks[0]?.type || "audio/webm";
     const blob = new Blob(session.chunks, { type });
@@ -157,17 +188,19 @@ export default function DictationBox({ ar, disabled = false, maxSeconds, maxByte
     }
     try {
       const base64 = await blobToBase64(blob);
+      // Handed over even when this box has left the screen: the caller keeps it for his return.
+      handlersRef.current.onRecorded({ base64, mimeType: type, seconds: Math.max(1, Math.round(elapsed)) });
       if (!aliveRef.current) return;
-      setPhase("idle");
+      enter("idle");
       setSeconds(0);
+      const isAr = handlersRef.current.ar;
       setNote(
         session.autoStop === ""
           ? ""
-          : handlersRef.current.ar
-            ? "وصلت لأقصى مدة، والتسجيل اتحفظ."
-            : "You reached the limit; the recording was kept.",
+          : session.autoStop === "hidden"
+            ? (isAr ? "التسجيل وقف لما الشاشة اتقفلت أو خرجت من الصفحة، واللي اتقال اتحفظ." : "The recording stopped when the screen went off or you left the page; what you said was kept.")
+            : (isAr ? "وصلت لأقصى مدة، والتسجيل اتحفظ." : "You reached the limit; the recording was kept."),
       );
-      handlersRef.current.onRecorded({ base64, mimeType: type, seconds: Math.max(1, Math.round(elapsed)) });
     } catch {
       fail("The recording could not be read. Try again.", "التسجيل متقراش. جرّب تاني.");
     }
@@ -184,7 +217,7 @@ export default function DictationBox({ ar, disabled = false, maxSeconds, maxByte
       );
       return;
     }
-    setPhase("starting");
+    enter("starting");
 
     // Made inside the tap itself: iPhones keep a sound meter silent when it is created later.
     let audioContext: AudioContext | null = null;
@@ -235,9 +268,18 @@ export default function DictationBox({ ar, disabled = false, maxSeconds, maxByte
     }
 
     const session: Session = {
-      stream, recorder, chunks: [], bytes: 0, startedAt: performance.now(), timer: 0, frame: 0, audioContext, discard: false, autoStop: "",
+      stream, recorder, chunks: [], bytes: 0, startedAt: performance.now(), endedAt: 0, timer: 0, frame: 0, audioContext,
+      wakeLock: null, unwatch: () => {}, released: false, discard: false, autoStop: "",
     };
     sessionRef.current = session;
+
+    // A hidden page (screen locked, another app in front) may be cut off from the microphone
+    // without a word, and the recording would run on as silence. Stopping here keeps what was said.
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") stop("hidden");
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    session.unwatch = () => document.removeEventListener("visibilitychange", onVisibility);
 
     recorder.ondataavailable = (event) => {
       if (!event.data || event.data.size === 0) return;
@@ -301,7 +343,19 @@ export default function DictationBox({ ar, disabled = false, maxSeconds, maxByte
     }
     session.startedAt = performance.now();
     setSeconds(0);
-    setPhase("recording");
+    enter("recording");
+
+    // A phone left on the tray locks itself after half a minute, long before a dictation ends.
+    // Not every browser has this and it may be refused (low battery): the recording goes on either way.
+    if ("wakeLock" in navigator) {
+      void navigator.wakeLock.request("screen").then(
+        (lock) => {
+          if (session.released) void lock.release().catch(() => {});
+          else session.wakeLock = lock;
+        },
+        () => {},
+      );
+    }
   };
 
   const recording = phase === "recording";

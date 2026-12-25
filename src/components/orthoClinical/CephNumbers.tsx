@@ -8,8 +8,8 @@
  * is written by AI, so what the dentist reads is exactly what the points say.
  */
 
-import { ArrowDown, ArrowUp, Check, Ruler } from "lucide-react";
-import type { CephAnalysis, CephMeasureGroup, CephMeasurement } from "@/lib/orthoClinical/cephMath";
+import { AlertTriangle, ArrowDown, ArrowUp, Check, Ruler } from "lucide-react";
+import type { CephAnalysis, CephMeasureGroup, CephMeasurement, CephWarning } from "@/lib/orthoClinical/cephMath";
 
 const NBSP = "\u00A0";
 
@@ -51,6 +51,19 @@ export function CephLineText({ text }: { text: string }) {
   );
 }
 
+/**
+ * A problem with the film as a whole (it is on its side or upside down). It goes above everything,
+ * because it explains why some rows below are empty and must be read before any number is.
+ */
+export function CephWarningBanner({ warning, ar }: { warning: CephWarning; ar: boolean }) {
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-tint p-4">
+      <AlertTriangle size={20} className="mt-0.5 shrink-0 text-warn" />
+      <p className="text-[15px] font-bold leading-snug text-ink">{ar ? warning.ar : warning.en}</p>
+    </div>
+  );
+}
+
 function normText(m: CephMeasurement): string {
   return `${cephNumber(m.norm)}${unitMark(m.unit)} ± ${cephNumber(m.sd)}`;
 }
@@ -66,7 +79,7 @@ function NormBar({ m }: { m: CephMeasurement }) {
     <span dir="ltr" aria-hidden="true" className="relative block h-1.5 w-full max-w-[8.5rem] rounded-full bg-surface-muted">
       <span className="absolute inset-y-0 left-1/3 w-1/3 rounded-full bg-line-strong" />
       <span
-        className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface ${m.status === "normal" ? "bg-ok" : "bg-warn"}`}
+        className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface ${m.caution ? "bg-ink-muted" : m.status === "normal" ? "bg-ok" : "bg-warn"}`}
         style={{ left: `${at * 100}%` }}
       />
     </span>
@@ -75,6 +88,10 @@ function NormBar({ m }: { m: CephMeasurement }) {
 
 function StatusChip({ m, ar }: { m: CephMeasurement; ar: boolean }) {
   const base = "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-bold whitespace-nowrap";
+  // A rough-guide row gets no verdict: a green or amber chip would claim more than the number can.
+  if (m.caution) {
+    return <span className={`${base} bg-surface-muted text-ink-body`}>{ar ? "رقم تقريبي" : "Rough guide"}</span>;
+  }
   if (m.status === "normal") {
     return <span className={`${base} bg-ok-tint text-ok`}><Check size={13} />{ar ? "طبيعي" : "Within norm"}</span>;
   }
@@ -93,9 +110,12 @@ function Row({ m, ar, hasScale }: { m: CephMeasurement; ar: boolean; hasScale: b
   // A row with no value says what it is waiting for, so "—" is never a dead end.
   const waiting = m.missing.length > 0
     ? <>{ar ? "ناقص: " : "Missing: "}<bdi dir="ltr">{m.missing.join(", ")}</bdi></>
-    : m.needsScale && !hasScale
-      ? (ar ? "محتاج المقياس" : "Needs the scale")
-      : (ar ? "مش متاح" : "Not available");
+    : m.heldBack === "not_upright"
+      ? (ar ? "محتاج الأشعة معدولة" : "Needs the film upright")
+      : m.needsScale && !hasScale
+        ? (ar ? "محتاج المقياس" : "Needs the scale")
+        : (ar ? "مش متاح" : "Not available");
+  const caution = m.caution ? (ar ? m.caution.ar : m.caution.en) : "";
   return (
     <li className="px-4 py-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -115,6 +135,9 @@ function Row({ m, ar, hasScale }: { m: CephMeasurement; ar: boolean; hasScale: b
         <div className="mt-2 grid gap-1.5">
           <NormBar m={m} />
           {meaning && <p className="text-[14px] leading-snug text-ink-body"><CephLineText text={meaning} /></p>}
+          {caution && (
+            <p className="rounded-lg bg-surface-muted px-3 py-2 text-[13px] font-bold leading-snug text-ink-body">{caution}</p>
+          )}
         </div>
       )}
     </li>
@@ -130,11 +153,14 @@ export default function CephNumbers({ ar, analysis, hasScale, onSetScale }: {
   onSetScale?: () => void;
 }) {
   const { measurements, summary } = analysis;
-  const waitingForScale = !hasScale && measurements.some((m) => m.needsScale && m.value === null && m.missing.length === 0);
+  // A row held back by the film itself is not waiting for the scale: setting it would change nothing.
+  const waitingForScale = !hasScale && measurements.some((m) => m.needsScale && m.value === null && m.missing.length === 0 && !m.heldBack);
   const measuredCount = measurements.filter((m) => m.value !== null && m.status !== "na").length;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      {analysis.warning && <CephWarningBanner warning={analysis.warning} ar={ar} />}
+
       <section className="rounded-2xl border border-ortho-line bg-ortho-tint p-4 md:p-5">
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="text-[17px] font-black text-ink">{ar ? "الملخص" : "Summary"}</h3>

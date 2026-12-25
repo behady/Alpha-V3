@@ -19,7 +19,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useUI } from "@/context/UIContext";
 import PhoneSheet from "@/components/shared/PhoneSheet";
-import { OrthoClinicalError, orthoErrorText, setOrthoCephImage, traceOrthoCeph } from "@/lib/orthoClinical/client";
+import { OrthoClinicalError, getOrthoCase, orthoErrorText, setOrthoCephImage, traceOrthoCeph } from "@/lib/orthoClinical/client";
 import { CEPH_LANDMARKS, landmarkInfo } from "@/lib/orthoClinical/cephLandmarks";
 import { analyzeCeph } from "@/lib/orthoClinical/cephMath";
 import {
@@ -65,6 +65,19 @@ type Draft = { landmarks: CephLandmarks; moved: CephLandmarkId[] };
 type Guide = { id: CephLandmarkId; redoAll: boolean };
 type ScaleTool = { pts: CephPoint[]; mm: string; error: string };
 type PointState = "missing" | "ai" | "moved" | "unsure";
+/** The last point moved on the film and how it stood before, so one tap puts it back. */
+type Undo = { id: CephLandmarkId; at: CephPoint; wasMoved: boolean };
+type FilmBusy = "film" | "remove" | null;
+
+/**
+ * Tracings still running, by case, each resolving to the "tracing is not available" sentence when
+ * that is how it ended (else null).
+ *
+ * Kept outside the component on purpose: the page unmounts this step when the dentist opens another
+ * one, and a tracing takes up to most of a minute. When he comes back, the step has to know one is
+ * still on its way, or it would offer "Trace with AI" again over a film that is about to get points.
+ */
+const tracesInFlight = new Map<string, Promise<string | null>>();
 
 /** Five decimals is a fortieth of a pixel on the largest film we store: nothing is lost, the save stays small. */
 const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
@@ -90,6 +103,17 @@ function stateWord(state: PointState, ar: boolean): string {
   return ar ? "لسه متحطتش" : "Not placed yet";
 }
 
+/** Arabic counts its nouns four ways; one and two have their own words and carry no digit. */
+function ArPoints({ n }: { n: number }) {
+  if (n === 1) return <>نقطة واحدة</>;
+  if (n === 2) return <>نقطتين</>;
+  return (
+    <>
+      <bdi dir="ltr" className="font-figure">{n}</bdi> {n <= 10 ? "نقط" : "نقطة"}
+    </>
+  );
+}
+
 function NextButton({ ar, primary, onClick }: { ar: boolean; primary: boolean; onClick: () => void }) {
   const Arrow = ar ? ArrowLeft : ArrowRight;
   return (
@@ -104,9 +128,10 @@ export default function CephStep({ ar, clinicId, orthoCase, canEdit, onCase, sav
   const { user } = useAuth();
   const { showToast } = useUI();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [busy, setBusy] = useState<"film" | "skip" | null>(null);
-  // Counts films and tracings answered by the server. The review below is rebuilt on each one, so
-  // its working copy of the points can never outlive the film or tracing it belonged to.
+  const [busy, setBusy] = useState<"film" | "remove" | "skip" | null>(null);
+  // Counts the cases this step itself brought back from the server. The review below is rebuilt on
+  // each one, and on every film or tracing the case shows (its key), so its working copy of the
+  // points can never outlive the film or tracing it belonged to.
   const [epoch, setEpoch] = useState(0);
 
   const ceph = orthoCase.ceph;
@@ -124,6 +149,21 @@ export default function CephStep({ ar, clinicId, orthoCase, canEdit, onCase, sav
         wanted.height = film.height;
       }
       const next = await setOrthoCephImage(clinicId, orthoCase.id, wanted);
+      onCase(next);
+      setEpoch((n) => n + 1);
+    } catch (error) {
+      showToast(orthoErrorText(error, ar), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Takes the film off the case. The server clears its points and its scale with it. */
+  const removeFilm = async () => {
+    if (busy) return;
+    setBusy("remove");
+    try {
+      const next = await setOrthoCephImage(clinicId, orthoCase.id, null);
       onCase(next);
       setEpoch((n) => n + 1);
     } catch (error) {
@@ -207,21 +247,25 @@ export default function CephStep({ ar, clinicId, orthoCase, canEdit, onCase, sav
   return (
     <>
       <CephReview
-        key={`${image.path}|${epoch}`}
+        // The tracing's own time is part of the key: a tracing that lands while this step is closed
+        // (the dentist went to Photos to use the wait) still rebuilds the review when he is back,
+        // instead of leaving an empty film whose next tap would overwrite the new points.
+        key={`${image.path || image.url}|${ceph.tracedAtMs ?? 0}|${epoch}`}
         ar={ar}
         clinicId={clinicId}
         orthoCase={orthoCase}
         image={image}
         canEdit={canEdit}
         uid={user?.uid || ""}
-        filmBusy={busy === "film"}
+        filmBusy={busy === "film" || busy === "remove" ? busy : null}
         save={save}
         goTo={goTo}
-        onTraced={(next) => {
+        onServerCase={(next) => {
           onCase(next);
           setEpoch((n) => n + 1);
         }}
         onChangeFilm={() => setSheetOpen(true)}
+        onRemoveFilm={() => void removeFilm()}
       />
       {sheet}
     </>
@@ -229,7 +273,7 @@ export default function CephStep({ ar, clinicId, orthoCase, canEdit, onCase, sav
 }
 
 function CephReview({
-  ar, clinicId, orthoCase, image, canEdit, uid, filmBusy, save, goTo, onTraced, onChangeFilm,
+  ar, clinicId, orthoCase, image, canEdit, uid, filmBusy, save, goTo, onServerCase, onChangeFilm, onRemoveFilm,
 }: {
   ar: boolean;
   clinicId: string;
@@ -237,14 +281,17 @@ function CephReview({
   image: CephImage;
   canEdit: boolean;
   uid: string;
-  filmBusy: boolean;
+  filmBusy: FilmBusy;
   save: (patch: OrthoCasePatch) => Promise<OrthoClinicalCase | null>;
   goTo: (step: OrthoStep) => void;
-  onTraced: (next: OrthoClinicalCase) => void;
+  /** A case the server just answered (a tracing, or a fresh read after a refused one). Still works after this step is closed. */
+  onServerCase: (next: OrthoClinicalCase) => void;
   onChangeFilm: () => void;
+  onRemoveFilm: () => void;
 }) {
   const { showToast, confirm } = useUI();
   const ceph = orthoCase.ceph;
+  const caseId = orthoCase.id;
 
   const [draft, setDraft] = useState<Draft>(() => ({ landmarks: ceph.landmarks || {}, moved: ceph.moved || [] }));
   const [selected, setSelected] = useState<CephLandmarkId | null>(null);
@@ -253,14 +300,18 @@ function CephReview({
   const [scaleBusy, setScaleBusy] = useState(false);
   const [showLines, setShowLines] = useState(true);
   const [showLabels, setShowLabels] = useState(false);
-  const [tracing, setTracing] = useState(false);
+  // True from the start when a tracing begun before the dentist left this step is still running:
+  // the film stays locked under the same "placing the points" cover until it answers.
+  const [tracing, setTracing] = useState(() => tracesInFlight.has(caseId));
   const [traceDown, setTraceDown] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
   // Unsure points the dentist looked at and found right. Kept for this visit only: the case stores
   // corrections, not glances.
   const [checked, setChecked] = useState<CephLandmarkId[]>([]);
+  const [undo, setUndo] = useState<Undo | null>(null);
 
   const canvasRef = useRef<CephCanvasHandle>(null);
+  const filmRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<Draft>(draft);
   const dirtyRef = useRef(false);
@@ -271,6 +322,23 @@ function CephReview({
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
+
+  // A tracing that was already running when this review opened ends here too. When it succeeds the
+  // case gets new points and the whole review is rebuilt; this only has to lift the cover (and say
+  // why) when it did not.
+  useEffect(() => {
+    const running = tracesInFlight.get(caseId);
+    if (!running) return;
+    let on = true;
+    void running.then((down) => {
+      if (!on) return;
+      setTraceDown(down);
+      setTracing(false);
+    });
+    return () => {
+      on = false;
+    };
+  }, [caseId]);
 
   /** Sends the points now if they changed. Resolves false when they could not be saved. */
   const flush = (): Promise<boolean> => {
@@ -322,7 +390,7 @@ function CephReview({
 
   const placed = CEPH_LANDMARK_IDS.filter((id) => !!draft.landmarks[id]).length;
   const total = CEPH_LANDMARK_IDS.length;
-  const locked = tracing || filmBusy;
+  const locked = tracing || filmBusy !== null;
   const editable = canEdit && !locked;
   const hasScale = typeof ceph.mmPerPx === "number" && ceph.mmPerPx > 0;
 
@@ -343,8 +411,23 @@ function CephReview({
     row.scrollTo({ left: chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2, behavior: "smooth" });
   };
 
+  /**
+   * On a phone, brings the film right under the step bar. A tool's card (the landmark to place, the
+   * millimetre box) sits under the film, and from any other scroll position it lands behind the
+   * bottom bar. Left alone from `lg` up, where the film and its cards fit side by side.
+   */
+  const filmToTop = () => {
+    if (window.matchMedia("(min-width: 1024px)").matches) return;
+    // After the next paint, so the cards that the tool swaps in are already where they will stay.
+    window.requestAnimationFrame(() => filmRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
+
   const putPoint = (id: CephLandmarkId, point: CephPoint): Draft => {
     const now = draftRef.current;
+    const before = now.landmarks[id];
+    // Several moves of one point in a row (a drag, then arrow-key nudges) undo as one: back to
+    // where it stood before the first of them.
+    if (before) setUndo((kept) => (kept && kept.id === id ? kept : { id, at: before, wasMoved: now.moved.includes(id) }));
     const next: Draft = {
       landmarks: { ...now.landmarks, [id]: { x: round5(point.x), y: round5(point.y) } },
       moved: now.moved.includes(id) ? now.moved : [...now.moved, id],
@@ -398,11 +481,21 @@ function CephReview({
     if (!guide) setSelected(id);
   };
 
+  /** Puts the last moved point back where it stood, with the "by hand" mark it had then. */
+  const undoMove = () => {
+    if (!undo) return;
+    const now = draftRef.current;
+    const others = now.moved.filter((other) => other !== undo.id);
+    commitDraft({ landmarks: { ...now.landmarks, [undo.id]: undo.at }, moved: undo.wasMoved ? [...others, undo.id] : others });
+    setUndo(null);
+  };
+
   const removePoint = (id: CephLandmarkId) => {
     const now = draftRef.current;
     const landmarks = { ...now.landmarks };
     delete landmarks[id];
     commitDraft({ landmarks, moved: now.moved.filter((other) => other !== id) });
+    setUndo((kept) => (kept && kept.id === id ? null : kept));
   };
 
   const backToAi = (id: CephLandmarkId) => {
@@ -410,6 +503,7 @@ function CephReview({
     if (!ai) return;
     const now = draftRef.current;
     commitDraft({ landmarks: { ...now.landmarks, [id]: ai }, moved: now.moved.filter((other) => other !== id) });
+    setUndo((kept) => (kept && kept.id === id ? null : kept));
     canvasRef.current?.centerOn(ai);
   };
 
@@ -422,6 +516,7 @@ function CephReview({
     setSelected(null);
     setGuide({ id: start, redoAll: !firstMissing });
     window.requestAnimationFrame(() => showChip(start));
+    filmToTop();
   };
 
   const guideMove = (delta: -1 | 1) => {
@@ -445,33 +540,60 @@ function CephReview({
     pick(after ?? unsure[0]);
   };
 
-  const runTrace = async () => {
+  const runTrace = () => {
     setNotice(false);
+    if (tracesInFlight.has(caseId)) return;
     setTraceDown(null);
     setGuide(null);
     setScale(null);
+    setUndo(null);
     setTracing(true);
-    try {
-      // Corrections still on their way must land first, or they would arrive after the new tracing
-      // and overwrite it with the old points.
-      if (!(await flush())) return;
-      const next = await traceOrthoCeph(clinicId, orthoCase.id, true);
-      showToast(ar ? "النقط اتحطت. راجع كل نقطة." : "The points are placed. Check every one.", "success");
-      onTraced(next);
-    } catch (error) {
-      const reason = error instanceof OrthoClinicalError ? error.reason : "";
-      if (reason === "tracer_off" || reason === "tracer_down") {
-        setTraceDown(
-          error instanceof Error && error.message
+    // Everything the tracing needs is done here, away from this component's own state: the dentist
+    // may open another step while it runs, and its answer must reach the page all the same.
+    const job = (async (): Promise<string | null> => {
+      let traced: OrthoClinicalCase | null = null;
+      let fresh: OrthoClinicalCase | null = null;
+      let down: string | null = null;
+      try {
+        // Corrections still on their way must land first, or they would arrive after the new
+        // tracing and overwrite it with the old points.
+        if (await flush()) traced = await traceOrthoCeph(clinicId, caseId, true);
+      } catch (error) {
+        const reason = error instanceof OrthoClinicalError ? error.reason : "";
+        const status = error instanceof OrthoClinicalError ? error.status : 0;
+        if (reason === "tracer_off" || reason === "tracer_down") {
+          down = error instanceof Error && error.message
             ? orthoErrorText(error, ar)
-            : (ar ? "الـ Tracing بالذكاء الاصطناعي مش متاح دلوقتي." : "AI tracing is not available right now."),
-        );
-      } else {
-        showToast(orthoErrorText(error, ar), "error");
+            : (ar ? "الـ Tracing بالذكاء الاصطناعي مش متاح دلوقتي." : "AI tracing is not available right now.");
+        } else {
+          showToast(orthoErrorText(error, ar), "error");
+          // Refused because the case moved on somewhere else (finished, or given another film, on
+          // a second device). The sentence says why; the screen must stop showing the old case too.
+          if (reason === "case_done" || reason === "film_changed" || reason === "not_found" || status === 404) {
+            try {
+              fresh = await getOrthoCase(clinicId, caseId);
+            } catch {
+              // The toast above has already said what is wrong; a failed re-read adds nothing.
+            }
+          }
+        }
       }
-    } finally {
+      // Forgotten before the page is told: the review that is rebuilt for the new points must not
+      // open believing a tracing is still running.
+      tracesInFlight.delete(caseId);
+      if (traced) {
+        showToast(ar ? "النقط اتحطت. راجع كل نقطة." : "The points are placed. Check every one.", "success");
+        onServerCase(traced);
+      } else if (fresh) {
+        onServerCase(fresh);
+      }
+      return down;
+    })();
+    tracesInFlight.set(caseId, job);
+    void job.then((down) => {
+      setTraceDown(down);
       setTracing(false);
-    }
+    });
   };
 
   const askTrace = async () => {
@@ -492,7 +614,7 @@ function CephReview({
       setNotice(true);
       return;
     }
-    void runTrace();
+    runTrace();
   };
 
   const askChangeFilm = async () => {
@@ -513,6 +635,26 @@ function CephReview({
     onChangeFilm();
   };
 
+  const askRemoveFilm = async () => {
+    if (locked) return;
+    const ok = await confirm(
+      placed > 0
+        ? (ar ? "ده هيشيل الأشعة من الحالة، ومعاها كل النقط اللي عليها." : "This takes the film off the case, with every point placed on it.")
+        : (ar ? "ده هيشيل الأشعة من الحالة." : "This takes the film off the case."),
+      {
+        title: ar ? "تشيل الأشعة؟" : "Remove the film?",
+        confirmLabel: ar ? "شيل الأشعة" : "Remove film",
+        cancelLabel: ar ? "إلغاء" : "Cancel",
+        tone: "danger",
+      },
+    );
+    if (!ok) return;
+    // Points still waiting to be sent go first (and a failed send stops here): leaving them
+    // waiting would send them when this review closes, onto a case that no longer has a film.
+    if (!(await flush())) return;
+    onRemoveFilm();
+  };
+
   const next = async () => {
     await flush();
     goTo(2);
@@ -522,6 +664,7 @@ function CephReview({
     setGuide(null);
     setSelected(null);
     setScale({ pts: [], mm: "10", error: "" });
+    filmToTop();
   };
 
   const onScaleTap = (point: CephPoint) => {
@@ -587,7 +730,7 @@ function CephReview({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start xl:grid-cols-[minmax(0,1fr)_440px]">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
           {traceDown && (
-            <div role="status" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface-subtle p-4 sm:flex-row sm:items-center">
+            <div role="status" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface-subtle p-4 max-lg:order-first sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 <AlertTriangle size={20} className="mt-0.5 shrink-0 text-warn" />
                 <p className="min-w-0 flex-1 text-[15px] font-bold leading-snug text-ink-strong">{traceDown}</p>
@@ -601,7 +744,8 @@ function CephReview({
             </div>
           )}
 
-          <div className="relative">
+          {/* The scroll margin is the phone's sticky step bar: "bring the film to the top" means under it. */}
+          <div ref={filmRef} className="relative max-lg:scroll-mt-16">
             <CephCanvas
               ref={canvasRef}
               ar={ar}
@@ -617,13 +761,29 @@ function CephReview({
               placing={placing}
               scalePoints={scale ? scale.pts : []}
               hint={hint}
-              className="h-[58dvh] min-h-[320px] lg:h-[64dvh] lg:min-h-[440px]"
+              // On a phone the film leaves room for one card between the sticky step bar above it and
+              // the bottom bar: 26rem is those two bars plus the tallest tool card. Taller, and the
+              // buttons that go with the film sit behind the bottom bar.
+              className="max-lg:h-[calc(100dvh-26rem)] max-lg:min-h-[280px] lg:h-[64dvh] lg:min-h-[440px]"
               onSelect={onCanvasSelect}
               onPlace={onPlace}
               onMovePoint={onMovePoint}
               onScaleTap={onScaleTap}
               onScaleMove={onScaleMove}
             />
+            {undo && editable && !scale && (
+              // On the film itself, where the slip happened: a point carried off by a stray finger
+              // must be one tap from where it was. Left side, clear of the zoom buttons.
+              <button
+                type="button"
+                onClick={undoMove}
+                className="absolute bottom-2 left-2 inline-flex min-h-11 items-center gap-2 rounded-xl bg-surface/95 px-3.5 text-[14px] font-bold text-ink shadow-sm hover:bg-surface"
+              >
+                <Undo2 size={16} />
+                {ar ? "رجّع " : "Undo "}
+                <bdi dir="ltr" className="font-figure">{undo.id}</bdi>
+              </button>
+            )}
             {locked && (
               <div role="status" aria-live="polite" className="absolute inset-0 z-10 grid place-items-center rounded-2xl bg-ink-slab/85 px-6 text-center text-white">
                 <div>
@@ -631,7 +791,9 @@ function CephReview({
                   <p className="mt-4 text-[17px] font-black">
                     {tracing
                       ? (ar ? "الذكاء الاصطناعي بيحط النقط…" : "AI is placing the points…")
-                      : (ar ? "بنضيف الأشعة…" : "Adding the film…")}
+                      : filmBusy === "remove"
+                        ? (ar ? "بنشيل الأشعة…" : "Removing the film…")
+                        : (ar ? "بنضيف الأشعة…" : "Adding the film…")}
                   </p>
                   {tracing && (
                     <p className="mt-1.5 text-[14px] text-white/80">
@@ -733,7 +895,9 @@ function CephReview({
               </div>
             </section>
           ) : placed === 0 ? (
-            <section className={`${CARD} text-center sm:text-start`}>
+            // On a phone this card goes ABOVE the film: it holds the one thing to do next, and under
+            // the film it sat behind the bottom bar with nothing on screen to say it was there.
+            <section className={`${CARD} text-center max-lg:order-first sm:text-start`}>
               {canEdit ? (
                 <>
                   <h3 className="text-[17px] font-black text-ink">{ar ? "الأشعة جاهزة" : "The film is ready"}</h3>
@@ -798,7 +962,7 @@ function CephReview({
             <section className="flex items-center gap-3 rounded-2xl border border-line bg-warn-tint p-4">
               <p className="min-w-0 flex-1 text-[15px] font-bold leading-snug text-ink-strong">
                 {ar ? (
-                  <>الذكاء الاصطناعي مش متأكد من <bdi dir="ltr" className="font-figure">{unsure.length}</bdi> نقطة. راجعها الأول.</>
+                  <>الذكاء الاصطناعي مش متأكد من <ArPoints n={unsure.length} />. راجعها الأول.</>
                 ) : (
                   <>AI was unsure about {unsure.length} {unsure.length === 1 ? "point" : "points"}. Check {unsure.length === 1 ? "it" : "them"} first.</>
                 )}
@@ -887,10 +1051,15 @@ function CephReview({
           )}
 
           {canEdit && !scale && !guide && (
-            <div>
+            <div className="flex flex-wrap gap-x-2">
               <button type="button" onClick={() => void askChangeFilm()} disabled={locked} className={LINK_BUTTON}>
                 <ImagePlus size={16} />
                 {ar ? "غيّر الأشعة" : "Change the film"}
+              </button>
+              {/* For a film picked by mistake when there is no ceph to put in its place. */}
+              <button type="button" onClick={() => void askRemoveFilm()} disabled={locked} className={LINK_BUTTON}>
+                <Trash2 size={16} />
+                {ar ? "شيل الأشعة" : "Remove the film"}
               </button>
             </div>
           )}
@@ -918,7 +1087,7 @@ function CephReview({
             type="button"
             onClick={() => {
               rememberCephNotice(uid);
-              void runTrace();
+              runTrace();
             }}
             className={`${PRIMARY} w-full`}
           >

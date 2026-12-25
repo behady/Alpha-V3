@@ -101,6 +101,7 @@ export default function AiCreditsSettings() {
     ortho_ceph: { label: ar ? "تحليل سيفالومتري" : "Ceph analysis", icon: ScanLine },
     ortho_diagnosis: { label: ar ? "تشخيص تقويم" : "Ortho diagnosis", icon: Stethoscope },
     ortho_plan: { label: ar ? "خطة تقويم" : "Ortho treatment plan", icon: ClipboardList },
+    ortho_note: { label: ar ? "ملاحظة تقويم (تشخيص / خطة)" : "Ortho note (diagnosis / plan)", icon: Stethoscope },
     ortho_followup: { label: ar ? "متابعة تقويم" : "Ortho follow-up", icon: ClipboardList },
     ortho_coach: { label: ar ? "تعليم الذكاء الاصطناعي للتقويم" : "Ortho AI coaching", icon: Sparkles },
     marketing: { label: ar ? "المحتوى التسويقي" : "Marketing content", icon: Megaphone },

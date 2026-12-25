@@ -61,8 +61,9 @@ const refusedAsBadRequest = (err: unknown) => (err as { status?: unknown } | nul
  * the answer's shape and the merge live in lib/orthoClinical/compose.ts.
  *
  * Gates, in order: something to organise and a recording that fits; staff who may write the
- * clinical case; the AI add-on; the case itself (open); enough AI credits. Charged only when a
- * usable note came back: 1 credit for typed words, 2 with a recording.
+ * clinical case; the AI add-on; the case itself (open); enough AI credits. Charged only when the
+ * answer changes the note: 1 credit for typed words, 2 with a recording. An answer that leaves the
+ * note as it was is refused with a plain reason and costs nothing.
  *
  * Saves NOTHING to the case. The page shows the answer and saves it through /api/ortho/clinical,
  * so a note the dentist never saw can never land on a patient's file. The dictation itself is not
@@ -228,13 +229,33 @@ export async function POST(req: Request) {
 
     const answer = parseComposeAnswer(raw, kind);
     if (!answer) {
-      // Usually an answer cut off at the token ceiling. The reason is logged, the words are not.
+      // The reason is logged, the words are not.
       reportServerError("[OrthoCompose] unreadable answer", new Error("Unreadable model answer"), { kind, finishReason, length: raw.length });
+      if (finishReason === "MAX_TOKENS") {
+        // Sending the same words again would be cut at the same place, so "try again" would be a lie.
+        return fail(
+          422,
+          "cut_off",
+          "There was too much to write in one go, so the answer was cut off. Record a shorter part, or organise it in two goes. / الكلام كان كتير على مرة واحدة فالرد اتقطع. سجّل جزء أقصر، أو نظّمه على مرتين.",
+        );
+      }
       return fail(502, "ai_failed", "The note could not be organised this time. Try again. / مقدرناش ننظّم الكلام المرة دي. جرّب تاني.");
     }
     const outcome = settleComposeAnswer(answer, currentSections, kind, cephText);
     if (!outcome.ok) {
-      // Nothing usable came back, so nothing is charged.
+      // The note would stay as it is, so nothing is charged and the page keeps his words.
+      if (outcome.reason === "left_out") {
+        return fail(
+          422,
+          "left_out",
+          kind === "diagnosis"
+            ? "Those words are not part of the diagnosis, so nothing was changed. If they are treatment, say them in the treatment plan step. / الكلام ده مش من التشخيص، فمفيش حاجة اتغيّرت. لو ده علاج، قوله في خطوة خطة العلاج."
+            : "Those words are not part of the treatment plan, so nothing was changed. If they are findings, say them in the diagnosis step. / الكلام ده مش من خطة العلاج، فمفيش حاجة اتغيّرت. لو ده فحص، قوله في خطوة التشخيص.",
+        );
+      }
+      if (outcome.reason === "no_change") {
+        return fail(422, "no_change", "Those words did not change the note. If it is already written, nothing is needed; if not, say it another way or edit the section yourself. / الكلام ده مغيّرش حاجة في الملاحظة. لو مكتوب فعلاً يبقى تمام، ولو لأ قوله بطريقة تانية أو عدّل القسم بإيدك.");
+      }
       return fail(
         422,
         "empty",
@@ -244,11 +265,20 @@ export async function POST(req: Request) {
       );
     }
 
-    await chargeCredits?.();
+    // The answer is good and nothing but this response holds it (the route saves nothing). A
+    // failed write to the counter must not cost the dentist his dictation: one or two credits
+    // going uncounted is the cheaper loss, and the failure is reported so it is seen.
+    let charged = true;
+    try {
+      await chargeCredits?.();
+    } catch (err) {
+      charged = false;
+      reportServerError("[OrthoCompose] credit charge failed after a good answer", err, { kind, credits });
+    }
     await logAiCreditUsage({
       clinicId,
       feature: COMPOSE_FEATURE,
-      credits,
+      credits: charged ? credits : 0,
       userId: gate.uid,
       userName: gate.name,
       patientId: orthoCase.patientId,
@@ -262,7 +292,11 @@ export async function POST(req: Request) {
       // Only a recording has a transcript; typed words are already on the page.
       transcript: audio ? answer.transcript : "",
       sections: outcome.sections,
-      creditsUsed: credits,
+      // Sections that left the note because he cancelled or moved what was in them.
+      removed: outcome.removed,
+      // Clinical words that belong to the other note: shown to him, never silently dropped.
+      leftOut: answer.leftOut,
+      creditsUsed: charged ? credits : 0,
     });
   } catch (e) {
     reportServerError("[OrthoCompose] failed", e);

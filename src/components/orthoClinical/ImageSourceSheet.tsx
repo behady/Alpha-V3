@@ -20,7 +20,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useClinic } from "@/context/ClinicContext";
 import { useUI } from "@/context/UIContext";
 import { orthoErrorText } from "@/lib/orthoClinical/client";
-import { measureImage, pathFromDownloadUrl, uploadPatientImage, looksLikeImage, type PickedImage } from "./mediaUpload";
+import { fileImageUsable, measureImage, pathFromDownloadUrl, uploadPatientImage, looksLikeImage, type PickedImage } from "./mediaUpload";
 
 export type ImageSourceSheetProps = {
   ar: boolean;
@@ -93,6 +93,8 @@ export default function ImageSourceSheet({
   const uploadRef = useRef<HTMLInputElement>(null);
   const aliveRef = useRef(true);
   const busyRef = useRef(false);
+  /** The pictures being read or uploaded right now: the way to stop them, and what is already up. */
+  const batchRef = useRef<{ stop: AbortController; uploaded: PickedImage[] } | null>(null);
   // An upload can outlive several renders of the caller; always answer through its newest handlers.
   const handlersRef = useRef({ onPicked, onClose });
   useEffect(() => {
@@ -113,6 +115,8 @@ export default function ImageSourceSheet({
     document.addEventListener("keydown", onKey);
     return () => {
       aliveRef.current = false;
+      // Nobody is left to take the picture: stop it rather than let it land on the file unseen.
+      batchRef.current?.stop.abort();
       document.removeEventListener("keydown", onKey);
       before?.focus?.();
     };
@@ -151,20 +155,20 @@ export default function ImageSourceSheet({
   const wanted = kind === "xray" ? "X-Ray" : "Clinical Photo";
   const { first, rest, hiddenOld } = useMemo(() => {
     const usable: FileImage[] = [];
-    let old = 0;
+    let hidden = 0;
     (sameClinic ? rows || [] : []).forEach((row) => {
-      // Pictures stored before files moved into each clinic's own folder cannot join a case (the
-      // server refuses a path outside the clinic), so they are not offered.
-      const path = pathFromDownloadUrl(row.url);
-      if (path && !path.startsWith(`clinics/${clinicId}/`)) old += 1;
-      else usable.push(row);
+      // Only what the server will take is offered: a real Storage link to a file in this clinic's
+      // folder, or in this patient's own folder from before files moved under the clinic. A row
+      // with any other link would only earn the dentist "that picture cannot be used".
+      if (fileImageUsable(row.url, clinicId, patientId)) usable.push(row);
+      else hidden += 1;
     });
     return {
       first: usable.filter((r) => r.category === wanted),
       rest: usable.filter((r) => r.category !== wanted),
-      hiddenOld: old,
+      hiddenOld: hidden,
     };
-  }, [rows, sameClinic, clinicId, wanted]);
+  }, [rows, sameClinic, clinicId, patientId, wanted]);
   const loadingList = sameClinic && rows === null;
   const fileCount = first.length + rest.length;
 
@@ -183,8 +187,36 @@ export default function ImageSourceSheet({
     if (!busyRef.current) onClose();
   };
 
+  /** The same audit line the X-Rays & Photos tab writes for its own uploads. */
+  const logUploads = (uploaded: PickedImage[]) => {
+    if (!uploaded.some((u) => u.mediaId)) return;
+    void logActivity(
+      { uid: user?.uid || "", name: user?.name || "", role: user?.role || "" },
+      "Media Uploaded",
+      `Uploaded ${uploaded.length} photo(s) for patient ${patientName} (ortho case)`,
+    );
+  };
+
+  /** The Cancel button on the busy cover: stop now, and keep what has already gone up. */
+  const cancelWork = () => {
+    const batch = batchRef.current;
+    if (!batch) return;
+    batchRef.current = null;
+    batch.stop.abort();
+    setWorking(null);
+    if (batch.uploaded.length === 0) return;
+    logUploads(batch.uploaded);
+    showToast(
+      ar ? `اللي اترفع اتضاف (${batch.uploaded.length}). الباقي مترفعش.` : `${batch.uploaded.length} added. The rest were not uploaded.`,
+      "info",
+    );
+    finish(batch.uploaded);
+  };
+
   const pickFromFile = async (picks: FileImage[]) => {
     if (busyRef.current || picks.length === 0) return;
+    const batch = { stop: new AbortController(), uploaded: [] as PickedImage[] };
+    batchRef.current = batch;
     setWorking("reading");
     try {
       const measured = await Promise.all(
@@ -193,7 +225,8 @@ export default function ImageSourceSheet({
           return size ? { mediaId: row.id, url: row.url, path: pathFromDownloadUrl(row.url), width: size.width, height: size.height } : null;
         }),
       );
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || batch.stop.signal.aborted) return;
+      batchRef.current = null;
       const good = measured.filter((m): m is PickedImage => m !== null);
       if (good.length < picks.length) {
         showToast(ar ? "في صورة مفتحتش. جرّب تاني أو اختار غيرها." : "A picture could not be opened. Try again or choose another.", "error");
@@ -201,7 +234,8 @@ export default function ImageSourceSheet({
       setWorking(null);
       finish(good);
     } catch {
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || batch.stop.signal.aborted) return;
+      batchRef.current = null;
       setWorking(null);
       showToast(ar ? "حصلت مشكلة. جرّب تاني." : "Something went wrong. Please try again.", "error");
     }
@@ -215,26 +249,27 @@ export default function ImageSourceSheet({
       showToast(ar ? "الملف ده مش صورة. اختار JPG أو PNG." : "That file is not a picture. Choose a JPG or PNG.", "error");
       return;
     }
+    const batch = { stop: new AbortController(), uploaded: [] as PickedImage[] };
+    batchRef.current = batch;
+    const { signal } = batch.stop;
+    const { uploaded } = batch;
     setWorking({ done: 0, total: images.length });
-    const uploaded: PickedImage[] = [];
     let lastError: unknown = null;
     for (let i = 0; i < images.length; i += 1) {
       try {
-        uploaded.push(await uploadPatientImage({ clinicId, patientId, patientName, file: images[i], kind, maxSide, user: user ? { name: user.name } : null }));
+        const done = await uploadPatientImage({ clinicId, patientId, patientName, file: images[i], kind, maxSide, user: user ? { name: user.name } : null, signal });
+        // Cancelled: the Cancel button has already answered for this batch.
+        if (signal.aborted) return;
+        uploaded.push(done);
       } catch (error) {
+        if (signal.aborted) return;
         lastError = error;
       }
       if (!aliveRef.current) return;
       setWorking({ done: i + 1, total: images.length });
     }
-    if (uploaded.some((u) => u.mediaId)) {
-      // The same audit line the X-Rays & Photos tab writes for its own uploads.
-      void logActivity(
-        { uid: user?.uid || "", name: user?.name || "", role: user?.role || "" },
-        "Media Uploaded",
-        `Uploaded ${uploaded.length} photo(s) for patient ${patientName} (ortho case)`,
-      );
-    }
+    batchRef.current = null;
+    logUploads(uploaded);
     setWorking(null);
     if (lastError) {
       const failed = images.length - uploaded.length;
@@ -407,12 +442,18 @@ export default function ImageSourceSheet({
             {hiddenOld > 0 && !loadingList && (
               <p className="mt-4 text-sm text-ink-muted">
                 {ar ? (
-                  <>
-                    في <bdi dir="ltr">{hiddenOld}</bdi> صورة قديمة مش هتنفع هنا. ارفعها تاني لو محتاجها.
-                  </>
+                  hiddenOld === 1 ? (
+                    "في صورة واحدة على الملف مش هتنفع هنا. ارفعها تاني لو محتاجها."
+                  ) : hiddenOld === 2 ? (
+                    "في صورتين على الملف مش هينفعوا هنا. ارفعهم تاني لو محتاجهم."
+                  ) : (
+                    <>
+                      في <bdi dir="ltr">{hiddenOld}</bdi> {hiddenOld <= 10 ? "صور" : "صورة"} على الملف مش هينفعوا هنا. ارفعهم تاني لو محتاجهم.
+                    </>
+                  )
                 ) : (
                   <>
-                    {hiddenOld} older {hiddenOld === 1 ? "picture" : "pictures"} cannot be used here. Upload {hiddenOld === 1 ? "it" : "them"} again if needed.
+                    {hiddenOld} {hiddenOld === 1 ? "picture" : "pictures"} on the file cannot be used here. Upload {hiddenOld === 1 ? "it" : "them"} again if needed.
                   </>
                 )}
               </p>
@@ -442,10 +483,10 @@ export default function ImageSourceSheet({
         )}
 
         {busy && (
-          <div className="absolute inset-0 z-10 grid place-items-center bg-surface/90 px-6 text-center" role="status" aria-live="polite">
+          <div className="absolute inset-0 z-10 grid place-items-center bg-surface/90 px-6 text-center">
             <div>
               <Loader2 size={28} className="mx-auto animate-spin text-ink" />
-              <p className="mt-3 text-[16px] font-black text-ink">
+              <p className="mt-3 text-[16px] font-black text-ink" role="status" aria-live="polite">
                 {busy === "reading" ? (
                   ar ? "بنجهّز الصورة…" : "Getting the picture ready…"
                 ) : busy.total === 1 ? (
@@ -461,6 +502,14 @@ export default function ImageSourceSheet({
                 )}
               </p>
               <p className="mt-1 text-sm text-ink-body">{ar ? "خلّي الصفحة مفتوحة." : "Keep this page open."}</p>
+              {/* A dead line would otherwise hold the sheet shut: the X and a tap outside are off while it works. */}
+              <button
+                type="button"
+                onClick={cancelWork}
+                className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-surface px-6 text-[15px] font-bold text-ink-strong hover:bg-surface-muted"
+              >
+                {busy !== "reading" && busy.done > 0 ? (ar ? "كفاية كده" : "Stop here") : ar ? "إلغاء" : "Cancel"}
+              </button>
             </div>
           </div>
         )}

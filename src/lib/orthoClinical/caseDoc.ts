@@ -7,11 +7,12 @@
  * written, which is why nothing in this file trusts a type.
  */
 
+import { analyzeCeph, cephFindingsText } from "./cephMath";
 import {
   CEPH_LANDMARK_IDS, DIAGNOSIS_SECTION_KEYS, ORTHO_CLINICAL_SCHEMA, ORTHO_LIMITS, ORTHO_PHOTO_SLOTS, PLAN_SECTION_KEYS,
   emptyCeph, emptyNote,
-  type CephData, type CephImage, type CephLandmarkId, type CephLandmarks, type OrthoClinicalCase, type OrthoNote,
-  type OrthoNoteKind, type OrthoNoteSection, type OrthoPhoto, type OrthoPhotoSlot, type OrthoStep,
+  type CephData, type CephImage, type CephLandmarkId, type CephLandmarks, type DiagnosisSectionKey, type OrthoClinicalCase,
+  type OrthoNote, type OrthoNoteKind, type OrthoNoteSection, type OrthoPhoto, type OrthoPhotoSlot, type OrthoStep,
 } from "./types";
 
 type Bag = Record<string, unknown>;
@@ -29,6 +30,9 @@ const text = (v: unknown) => (typeof v === "string" ? v : "");
 const msOrNull = (v: unknown) => (isNumber(v) && v > 0 ? v : null);
 
 const PHOTO_SLOTS: readonly string[] = ORTHO_PHOTO_SLOTS;
+
+/** The one diagnosis section code writes (from the measured numbers); nobody types it. */
+const CEPH_SECTION: DiagnosisSectionKey = "cephalometric";
 
 /** The millimetres one pixel can honestly stand for: a ceph film is roughly 0.05 to 0.5 mm a pixel. */
 const MM_PER_PX_MIN = 0.01;
@@ -181,9 +185,9 @@ function photosFromDoc(raw: unknown): OrthoPhoto[] {
 /**
  * A stored document as the page reads it, or null when it is not one of ours.
  *
- * `ortho_cases` is an old collection name: documents of another shape may still sit in it, and they
- * must stay invisible. Anything missing from one of ours is filled with its empty value, so a case
- * written by an earlier build still opens.
+ * The collection is an older one (`ortho_ai_reports`): documents of another shape may still sit in
+ * it, and they must stay invisible. Anything missing from one of ours is filled with its empty
+ * value, so a case written by an earlier build still opens.
  */
 export function orthoCaseFromDoc(id: string, data: unknown): OrthoClinicalCase | null {
   if (!isBag(data) || data.schema !== ORTHO_CLINICAL_SCHEMA) return null;
@@ -385,6 +389,7 @@ export function applyOrthoPatch(current: OrthoClinicalCase, patch: unknown, nowM
     if (!isBag(n)) return fail(BAD_SHAPE);
     let touched = false;
     let source: string | null = null;
+    if (n.ai !== undefined && typeof n.ai !== "boolean") return fail(BAD_SHAPE);
     if (n.source !== undefined) {
       if (typeof n.source !== "string") return fail(BAD_SHAPE);
       source = capSource(n.source);
@@ -396,10 +401,12 @@ export function applyOrthoPatch(current: OrthoClinicalCase, patch: unknown, nowM
       const sections = sanitizeSections(n.sections, kind);
       update[`${kind}.sections`] = sections;
       touched = true;
-      // The page saves the AI's note together with the words it was made from; a hand edit sends
-      // the sections alone. So "new words arrived with the sections" is how an AI write is told apart.
+      // The page says which it is (`ai`). A page that does not say is read the old way: it saves
+      // the AI's note together with the words it was made from, and a hand edit sends the sections
+      // alone, so "new words arrived with the sections" is taken for an AI write.
+      const byAi = typeof n.ai === "boolean" ? n.ai : source !== null && source !== current[kind].source;
       if (sections.length === 0) update[`${kind}.aiAtMs`] = null;
-      else if (source !== null && source !== current[kind].source) update[`${kind}.aiAtMs`] = nowMs;
+      else if (byAi) update[`${kind}.aiAtMs`] = nowMs;
     }
     if (touched) update[`${kind}.updatedAtMs`] = nowMs;
   }
@@ -432,4 +439,83 @@ export function mergeOrthoUpdate(data: unknown, update: Record<string, unknown>)
     node[keys[keys.length - 1]] = value;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tracing section of the diagnosis
+// ---------------------------------------------------------------------------------------------
+
+/** The tracing's numbers as the plain text the diagnosis carries; "" when nothing is measurable. */
+export function orthoCephText(ceph: CephData): string {
+  const { image, landmarks, mmPerPx } = ceph;
+  return cephFindingsText(analyzeCeph(landmarks, image ? { width: image.width, height: image.height } : null, mmPerPx));
+}
+
+/**
+ * The diagnosis holds one section written by code from the tracing's numbers, and the dentist
+ * cannot edit it. So it has to follow the tracing: when points are moved, the ruler is set, the
+ * film is replaced or traced again, the numbers in the note would otherwise stay those of before.
+ *
+ * Given the stored document and the fields about to be written, this answers the diagnosis
+ * sections as they will read and the tracing text as it will be, for the route to rewrite that one
+ * section in the same write. Null means leave the diagnosis alone: the write does not change the
+ * tracing or the diagnosis, or the diagnosis has no such section (it is never created here; only
+ * "Organise with AI" adds it). A save that carries the diagnosis sections is included, so an old
+ * copy of the note in a browser cannot put outdated numbers back.
+ */
+export function cephSectionAfter(
+  data: unknown,
+  update: Record<string, unknown>,
+): { sections: OrthoNoteSection[]; cephText: string } | null {
+  const concerned = Object.keys(update).some(
+    (key) => key === "diagnosis.sections" || key === "ceph.landmarks" || key === "ceph.mmPerPx" || key === "ceph.image" || key.startsWith("ceph.image."),
+  );
+  if (!concerned) return null;
+  const after = orthoCaseFromDoc("", mergeOrthoUpdate(data, update));
+  if (!after || !after.diagnosis.sections.some((s) => s.key === CEPH_SECTION)) return null;
+  return { sections: after.diagnosis.sections, cephText: orthoCephText(after.ceph) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the clinic's history keeps of a save
+// ---------------------------------------------------------------------------------------------
+
+export type OrthoHistoryChange = { field: string; from: string | number | null; to: string | number | null };
+
+/**
+ * What a write changed that is worth a row in the clinic's history: the wording of the diagnosis
+ * and the plan (so the earlier text is not lost when someone rewrites it), and photos added or
+ * removed. Null when it changed none of those. Dragging points and moving between steps are left
+ * out on purpose, or every drag would be a row; so is the code-written tracing section, which only
+ * mirrors the tracing.
+ */
+export function orthoNoteHistory(
+  before: OrthoClinicalCase,
+  after: OrthoClinicalCase,
+): { label: string; changes: OrthoHistoryChange[] } | null {
+  const changes: OrthoHistoryChange[] = [];
+  const parts: string[] = [];
+
+  for (const kind of ["diagnosis", "plan"] as const) {
+    const was = new Map(before[kind].sections.map((s) => [s.key, s.body] as const));
+    const now = new Map(after[kind].sections.map((s) => [s.key, s.body] as const));
+    const count = changes.length;
+    for (const key of orthoSectionKeys(kind)) {
+      if (key === CEPH_SECTION) continue;
+      const from = was.get(key) ?? null;
+      const to = now.get(key) ?? null;
+      if (from !== to) changes.push({ field: `${kind}.${key}`, from, to });
+    }
+    if (changes.length > count) parts.push(kind === "plan" ? "Treatment plan" : "Diagnosis");
+  }
+
+  const hadIds = new Set(before.photos.map((p) => p.id));
+  const hasIds = new Set(after.photos.map((p) => p.id));
+  const added = after.photos.filter((p) => !hadIds.has(p.id)).length;
+  const removed = before.photos.filter((p) => !hasIds.has(p.id)).length;
+  if (added > 0) changes.push({ field: "photosAdded", from: null, to: added });
+  if (removed > 0) changes.push({ field: "photosRemoved", from: removed, to: null });
+  if (added > 0 || removed > 0) parts.push("Photos");
+
+  return changes.length > 0 ? { label: parts.join(", "), changes } : null;
 }

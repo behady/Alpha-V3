@@ -59,10 +59,27 @@ function plainId(v: unknown): string {
 }
 
 /**
+ * Whether a Storage path is a place this patient's case images may live. Pure.
+ *
+ * Normally that is this clinic's folder. One older place is also let through: until Aug 2026 the
+ * app uploaded to `patients/{patientId}/...` with no clinic in front, and those files were left
+ * where they were, so a long-standing patient's ceph or photos still sit there.
+ */
+export function caseImagePathAllowed(path: unknown, clinicId: string, patientId: string): boolean {
+  if (typeof path !== "string" || !path) return false;
+  const clinic = plainId(clinicId);
+  const patient = plainId(patientId);
+  if (!clinic || !patient) return false;
+  if (path.split("/").some((part) => part === "" || part === "." || part === "..")) return false;
+  return path.startsWith(`clinics/${clinic}/`) || path.startsWith(`patients/${patient}/`);
+}
+
+/**
  * The image a request means, or null when it does not belong to this patient.
  *
  * - With `mediaId`: the entry on the patient's file is the truth. It must be this patient's, and
- *   its file must sit in this clinic's folder. Whatever `url` / `path` the request also sent is ignored.
+ *   its file must sit in this clinic's folder (or, for an old upload, in this patient's own
+ *   pre-clinic folder). Whatever `url` / `path` the request also sent is ignored.
  * - Without it (a file the page just uploaded, when the person may not add to the patient's file):
  *   the path must be this patient's media folder plus a plain file name, and the URL must be
  *   Firebase's download link for exactly that path.
@@ -81,7 +98,7 @@ export async function resolveCaseImage(clinicId: string, patientId: string, raw:
     const data = snap.data() as Record<string, unknown> | undefined;
     if (!snap.exists || !data || String(data.patientId || "") !== patient) return null;
     const storedPath = storagePathFromDownloadUrl(data.url);
-    if (!storedPath || !storedPath.startsWith(`clinics/${clinic}/`)) return null;
+    if (!storedPath || !caseImagePathAllowed(storedPath, clinic, patient)) return null;
     return { url: data.url as string, path: storedPath, mediaId: id };
   }
 
@@ -104,12 +121,12 @@ export class CaseImageError extends Error {
 
 /**
  * The bytes of a case image, by its Storage path. Only paths that were stored on a case (and so
- * passed `resolveCaseImage`) should reach here; the clinic-folder check is a second lock, not the first.
+ * passed `resolveCaseImage`) should reach here, but a stored path is still not taken on trust: it
+ * is fetched with the server's own rights, so it must sit where this clinic's patient's images
+ * may live. Otherwise a path written into a case some other way could name another clinic's file.
  */
-export async function downloadCaseImage(path: string): Promise<Buffer> {
-  if (typeof path !== "string" || !path.startsWith("clinics/") || path.split("/").includes("..")) {
-    throw new CaseImageError("bad_path");
-  }
+export async function downloadCaseImage(path: string, owner: { clinicId: string; patientId: string }): Promise<Buffer> {
+  if (!caseImagePathAllowed(path, owner.clinicId, owner.patientId)) throw new CaseImageError("bad_path");
   const file = adminBucket().file(path);
   // Asked first, so a huge file is refused before it is pulled into memory.
   let size: number;

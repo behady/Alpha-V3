@@ -1,8 +1,9 @@
 /**
  * /api/ortho/clinical: the ortho clinical case (ceph, photos, diagnosis, treatment plan).
  *
- * The only reader and the only writer of these cases. The browser never touches the documents, so
- * who may see or change one, and what a saved case may contain, is decided here once.
+ * The only writer of these cases, with the tracing route beside it: the database rules refuse
+ * every browser write to their collection, so who may change a case, and what a saved case may
+ * contain, is decided here once. The page also reads them only through here.
  * The money side of ortho (/api/ortho, instalments) is a different route and is not touched.
  */
 
@@ -10,11 +11,14 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { imageDimensions } from "@/lib/imageSize";
+import { writeHistory } from "@/lib/server/history";
 import { reportServerError } from "@/lib/server/reportError";
 import { logActivityServer } from "@/lib/server/systemLog";
 import {
-  applyOrthoPatch, keptOrthoPhoto, mergeOrthoUpdate, newOrthoCaseData, orthoCaseFromDoc, type OrthoPhotoRef,
+  applyOrthoPatch, cephSectionAfter, keptOrthoPhoto, mergeOrthoUpdate, newOrthoCaseData, orthoCaseFromDoc, orthoNoteHistory,
+  type OrthoHistoryChange, type OrthoPhotoRef,
 } from "@/lib/orthoClinical/caseDoc";
+import { withCephSection } from "@/lib/orthoClinical/compose";
 import { requireOrthoClinical } from "@/lib/orthoClinical/serverGate";
 import { CaseImageError, downloadCaseImage, resolveCaseImage } from "@/lib/orthoClinical/serverMedia";
 import { ORTHO_CLINICAL_COLLECTION, type CephImage, type OrthoClinicalCase, type OrthoPhoto } from "@/lib/orthoClinical/types";
@@ -61,6 +65,32 @@ function caseRef(clinicId: string, rawId: unknown) {
 const stamp = (actor: Actor, nowMs: number) => ({ updatedAtMs: nowMs, updatedBy: actor.uid, updatedByName: actor.name });
 
 const answer = (orthoCase: OrthoClinicalCase) => NextResponse.json({ ok: true, case: orthoCase });
+
+/**
+ * Keeps the code-written tracing section of the diagnosis saying what the tracing will say after
+ * this write (see `cephSectionAfter`). A fault in the maths must never block a save: it is
+ * reported, and the section stays as it was.
+ */
+function refreshCephSection(data: unknown, update: Record<string, unknown>) {
+  try {
+    const stale = cephSectionAfter(data, update);
+    if (stale) update["diagnosis.sections"] = withCephSection(stale.sections, stale.cephText);
+  } catch (error) {
+    reportServerError("ortho clinical: tracing section refresh failed", error);
+  }
+}
+
+/**
+ * One row in the clinic's history (who changed what on the case). The server's own writes are not
+ * seen by the history watcher, so the route records them itself. Never fails the request.
+ */
+function recordHistory(clinicId: string, actor: Actor, c: OrthoClinicalCase, via: string, label: string, changes: OrthoHistoryChange[]) {
+  return writeHistory({
+    clinicId, kind: "change", action: "update", area: "ortho", collection: ORTHO_CLINICAL_COLLECTION, docId: c.id,
+    patientId: c.patientId || null, patientName: c.patientName || null, label, by: actor, via: `ortho/clinical:${via}`,
+    source: "server", changes,
+  });
+}
 
 /** This patient's cases of our shape. Older documents of another shape sit in the same collection and are skipped. */
 function casesOf(docs: FirebaseFirestore.QueryDocumentSnapshot[]): OrthoClinicalCase[] {
@@ -151,7 +181,7 @@ async function resolvePhotos(clinicId: string, current: OrthoClinicalCase, refs:
 async function saveCase(clinicId: string, actor: Actor, body: Body) {
   const ref = caseRef(clinicId, body.caseId);
   const nowMs = Date.now();
-  const saved = await adminDb().runTransaction(async (txn) => {
+  const { before, saved } = await adminDb().runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     const current = snap.exists ? orthoCaseFromDoc(snap.id, snap.data()) : null;
     if (!current) throw NOT_FOUND();
@@ -162,12 +192,16 @@ async function saveCase(clinicId: string, actor: Actor, body: Body) {
     const update: Record<string, unknown> = { ...applied.update };
     if (applied.photoRefs) update.photos = await resolvePhotos(clinicId, current, applied.photoRefs, nowMs);
     // A patch with nothing in it is not a change: no write, no new "last updated".
-    if (Object.keys(update).length === 0) return current;
+    if (Object.keys(update).length === 0) return { before: current, saved: current };
 
+    refreshCephSection(snap.data(), update);
     Object.assign(update, stamp(actor, nowMs));
     txn.update(ref, update);
-    return orthoCaseFromDoc(snap.id, mergeOrthoUpdate(snap.data(), update)) ?? current;
+    return { before: current, saved: orthoCaseFromDoc(snap.id, mergeOrthoUpdate(snap.data(), update)) ?? current };
   });
+  // Only a rewritten note or a changed photo list is history; a dragged point or a step is not.
+  const noted = orthoNoteHistory(before, saved);
+  if (noted) await recordHistory(clinicId, actor, saved, "save", noted.label, noted.changes);
   return answer(saved);
 }
 
@@ -183,12 +217,12 @@ const isSide = (v: unknown): v is number => typeof v === "number" && Number.isIn
  * (or sent nonsense), the size is read from the file itself. Every angle depends on the aspect
  * ratio, so a film whose size cannot be known is not accepted.
  */
-async function filmSize(raw: unknown, path: string): Promise<{ width: number; height: number }> {
+async function filmSize(raw: unknown, path: string, owner: { clinicId: string; patientId: string }): Promise<{ width: number; height: number }> {
   const asked = (raw ?? {}) as Record<string, unknown>;
   if (isSide(asked.width) && isSide(asked.height)) return { width: asked.width, height: asked.height };
   let bytes: Buffer;
   try {
-    bytes = await downloadCaseImage(path);
+    bytes = await downloadCaseImage(path, owner);
   } catch (error) {
     if (error instanceof CaseImageError) throw UNREADABLE_IMAGE();
     throw error;
@@ -197,6 +231,9 @@ async function filmSize(raw: unknown, path: string): Promise<{ width: number; he
   if (!size || !isSide(size.width) || !isSide(size.height)) throw UNREADABLE_IMAGE();
   return size;
 }
+
+/** A film as the history names it: its file name, which says nothing about where it is kept. */
+const fileName = (film: CephImage | null) => (film ? film.path.split("/").pop() || "film" : null);
 
 async function setCephImage(clinicId: string, actor: Actor, body: Body) {
   const ref = caseRef(clinicId, body.caseId);
@@ -213,7 +250,7 @@ async function setCephImage(clinicId: string, actor: Actor, body: Body) {
   if (body.image !== null) {
     const found = await resolveCaseImage(clinicId, before.patientId, body.image);
     if (!found) throw BAD_IMAGE();
-    image = { ...found, ...(await filmSize(body.image, found.path)) };
+    image = { ...found, ...(await filmSize(body.image, found.path, { clinicId, patientId: before.patientId })) };
   }
 
   const nowMs = Date.now();
@@ -232,14 +269,20 @@ async function setCephImage(clinicId: string, actor: Actor, body: Body) {
     ...stamp(actor, nowMs),
   };
 
-  const saved = await adminDb().runTransaction(async (txn) => {
+  const { saved, oldFilm } = await adminDb().runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     const current = snap.exists ? orthoCaseFromDoc(snap.id, snap.data()) : null;
     if (!current) throw NOT_FOUND();
     if (current.status === "done") throw CASE_DONE();
-    txn.update(ref, update);
-    return orthoCaseFromDoc(snap.id, mergeOrthoUpdate(snap.data(), update)) ?? current;
+    // The points are gone, so the numbers the diagnosis quoted from them go too.
+    const write = { ...update };
+    refreshCephSection(snap.data(), write);
+    txn.update(ref, write);
+    return { saved: orthoCaseFromDoc(snap.id, mergeOrthoUpdate(snap.data(), write)) ?? current, oldFilm: current.ceph.image };
   });
+  await recordHistory(clinicId, actor, saved, "set-ceph-image", "Ceph film", [
+    { field: "cephFilm", from: fileName(oldFilm), to: fileName(image) },
+  ]);
   return answer(saved);
 }
 
@@ -279,6 +322,9 @@ async function setStatus(clinicId: string, actor: Actor, body: Body) {
       clinicId, user: actor, action: status === "done" ? "Ortho Clinical Case Finished" : "Ortho Clinical Case Reopened",
       details: `Clinical ortho case for ${c.patientName || "patient"} (${c.patientId})`, severity: "LOW", module: "clinical",
     });
+    await recordHistory(clinicId, actor, c, "set-status", status === "done" ? "Case finished" : "Case reopened", [
+      { field: "status", from: status === "done" ? "open" : "done", to: status },
+    ]);
   }
   return answer(result.orthoCase);
 }

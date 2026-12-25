@@ -7,12 +7,13 @@
 
 import assert from "node:assert/strict";
 import {
-  applyOrthoPatch, keptOrthoPhoto, mergeOrthoUpdate, newOrthoCaseData, orthoCaseFromDoc, orthoSectionKeys,
-  sanitizeLandmarks, sanitizeSections, type OrthoPhotoRef,
+  applyOrthoPatch, cephSectionAfter, keptOrthoPhoto, mergeOrthoUpdate, newOrthoCaseData, orthoCaseFromDoc, orthoCephText,
+  orthoNoteHistory, orthoSectionKeys, sanitizeLandmarks, sanitizeSections, type OrthoPhotoRef,
 } from "../src/lib/orthoClinical/caseDoc";
-import { storagePathFromDownloadUrl } from "../src/lib/orthoClinical/serverMedia";
+import { withCephSection } from "../src/lib/orthoClinical/compose";
+import { caseImagePathAllowed, storagePathFromDownloadUrl } from "../src/lib/orthoClinical/serverMedia";
 import {
-  CEPH_LANDMARK_IDS, DIAGNOSIS_SECTION_KEYS, ORTHO_LIMITS, PLAN_SECTION_KEYS, emptyCeph, emptyNote,
+  CEPH_LANDMARK_IDS, DIAGNOSIS_SECTION_KEYS, ORTHO_CLINICAL_COLLECTION, ORTHO_LIMITS, PLAN_SECTION_KEYS, emptyCeph, emptyNote,
   type OrthoClinicalCase,
 } from "../src/lib/orthoClinical/types";
 
@@ -27,6 +28,13 @@ function assertNoUndefined(value: unknown, where = "value") {
     for (const [k, v] of Object.entries(value)) assertNoUndefined(v, `${where}.${k}`);
   }
 }
+
+// ---- where cases are kept --------------------------------------------------------------------
+
+// Never `ortho_cases`: the old Android app on clinic phones reads every document there and loses
+// its whole ortho list on one of this shape (a `diagnosis` that is a map, not text).
+assert.notEqual(ORTHO_CLINICAL_COLLECTION, "ortho_cases");
+assert.equal(ORTHO_CLINICAL_COLLECTION, "ortho_ai_reports");
 
 // ---- a new case ------------------------------------------------------------------------------
 
@@ -304,6 +312,17 @@ assert.deepEqual(ok(base, { diagnosis: {} }).update, {});
   assert.equal(ok(written, { plan: { sections: [] } }).update["plan.aiAtMs"], null);
   // Only the source: nothing about sections or aiAtMs.
   assert.deepEqual(ok(written, { plan: { source: "words\nmore" } }).update, { "plan.source": "words\nmore", "plan.updatedAtMs": NOW });
+
+  // When the page says which it is, its word decides and nothing is guessed.
+  // A recording whose words came back empty leaves the source as it was: still an AI write.
+  assert.equal(ok(written, { plan: { source: "words", sections: [{ key: "appliance", body: "MBT, TPA" }], ai: true } }).update["plan.aiAtMs"], NOW);
+  assert.equal(ok(written, { plan: { sections: [{ key: "appliance", body: "MBT, TPA" }], ai: true } }).update["plan.aiAtMs"], NOW);
+  // A hand edit sent together with new words is not an AI write.
+  assert.ok(!("plan.aiAtMs" in ok(written, { plan: { source: "words\nmore", sections: [{ key: "appliance", body: "MBT 0.022" }], ai: false } }).update));
+  // An emptied note has no AI time, whatever the flag says; the flag alone changes nothing.
+  assert.equal(ok(written, { plan: { sections: [], ai: true } }).update["plan.aiAtMs"], null);
+  assert.deepEqual(ok(written, { plan: { ai: true } }).update, {});
+  for (const ai of ["yes", 1, null]) bad(written, { plan: { sections: [{ key: "appliance", body: "MBT" }], ai } });
 }
 {
   // The dentist's words are capped from the end: the newest stay.
@@ -394,6 +413,126 @@ assert.equal(ok(base, { photos: Array.from({ length: ORTHO_LIMITS.photos }, (_, 
   assert.deepEqual(next.ceph.aiLandmarks, withFilm.ceph.aiLandmarks, "what the model answered is untouched");
   assert.deepEqual(next.ceph.image, FILM);
   assert.equal(next.updatedAtMs, NOW + 1);
+}
+
+// ---- the tracing section of the diagnosis follows the tracing ---------------------------------
+
+{
+  const points = { S: { x: 0.3, y: 0.3 }, N: { x: 0.6, y: 0.3 }, A: { x: 0.6, y: 0.5 }, B: { x: 0.58, y: 0.7 } };
+  const traced: OrthoClinicalCase = { ...withFilm, ceph: { ...withFilm.ceph, landmarks: points } };
+  const textNow = orthoCephText(traced.ceph);
+  assert.match(textNow, /ANB: 3\.6°/);
+  assert.equal(orthoCephText(base.ceph), "", "no film, no numbers");
+
+  const noted: OrthoClinicalCase = {
+    ...traced,
+    diagnosis: { source: "w", sections: [{ key: "chief_complaint", body: "Crowding" }, { key: "cephalometric", body: textNow }, { key: "summary", body: "Class I" }], updatedAtMs: 1, aiAtMs: 1 },
+  };
+  /** The diagnosis sections after the route's refresh, or null when the write leaves them alone. */
+  const refreshed = (current: OrthoClinicalCase, update: Record<string, unknown>) => {
+    const stale = cephSectionAfter({ ...current }, update);
+    return stale ? withCephSection(stale.sections, stale.cephText) : null;
+  };
+  const cephBody = (sections: Array<{ key: string; body: string }> | null) => sections?.find((s) => s.key === "cephalometric")?.body;
+
+  // A corrected point: the numbers in the note become those of the points as they are now.
+  const dragged = ok(noted, { ceph: { landmarks: { ...points, A: { x: 0.63, y: 0.5 } }, moved: ["A"] } }).update;
+  const afterDrag = refreshed(noted, dragged);
+  assert.match(cephBody(afterDrag) ?? "", /ANB: 14\.2°/);
+  assert.ok(!(cephBody(afterDrag) ?? "").includes("ANB: 3.6°"), "the old number is gone");
+  assert.deepEqual(afterDrag?.map((s) => s.key), ["chief_complaint", "cephalometric", "summary"], "the dentist's own sections are untouched, in order");
+  assert.equal(afterDrag?.[0].body, "Crowding");
+  assert.equal(afterDrag?.[2].body, "Class I");
+
+  // The ruler: millimetre rows appear once there is a scale.
+  const scaled = refreshed({ ...noted, ceph: { ...noted.ceph, landmarks: { ...points, U1T: { x: 0.62, y: 0.6 }, L1T: { x: 0.61, y: 0.6 } } } }, { "ceph.mmPerPx": 0.1 });
+  assert.notEqual(cephBody(scaled), undefined);
+  assert.notEqual(cephBody(scaled), textNow);
+
+  // A new film (or none) clears the points: the section goes, because nothing is measured any more.
+  for (const image of [null, { ...FILM, path: "clinics/c/patients/P1/media/g.jpg" }]) {
+    const cleared = refreshed(noted, { "ceph.image": image, "ceph.landmarks": {}, "ceph.mmPerPx": null });
+    assert.deepEqual(cleared, [{ key: "chief_complaint", body: "Crowding" }, { key: "summary", body: "Class I" }]);
+  }
+  // A fresh tracing writes the points and the film's true size, as the trace route does.
+  const retraced = refreshed(noted, { "ceph.landmarks": { ...points, B: { x: 0.5, y: 0.7 } }, "ceph.image.width": 2000, "ceph.image.height": 1600 });
+  assert.notEqual(cephBody(retraced), textNow);
+  assert.match(cephBody(retraced) ?? "", /^Summary: /);
+
+  // It is never created: a diagnosis without the section stays without it.
+  const plain: OrthoClinicalCase = { ...noted, diagnosis: { ...noted.diagnosis, sections: [{ key: "summary", body: "Class I" }] } };
+  assert.equal(cephSectionAfter({ ...plain }, dragged), null);
+  assert.equal(cephSectionAfter({ ...traced }, dragged), null, "an empty diagnosis is left empty");
+  // A write that touches neither the tracing nor the diagnosis leaves it alone.
+  for (const update of [{ step: 3 }, { "ceph.moved": [] }, { "ceph.skipped": true }, { "plan.sections": [] }, { photos: [] }, {}]) {
+    assert.equal(cephSectionAfter({ ...noted }, update), null, JSON.stringify(update));
+  }
+
+  // A browser's old copy of the note cannot put outdated numbers back: the server owns the section.
+  const oldCopy = ok(noted, { diagnosis: { sections: [{ key: "cephalometric", body: "SNA: 70° (stale)" }, { key: "summary", body: "Class I, edited" }] } }).update;
+  assert.deepEqual(refreshed(noted, oldCopy), [{ key: "cephalometric", body: textNow }, { key: "summary", body: "Class I, edited" }]);
+  // ...and a note that arrives with the section while nothing is measurable loses it.
+  const unmeasured = ok(base, { diagnosis: { sections: [{ key: "cephalometric", body: "SNA: 82°" }, { key: "summary", body: "x" }] } }).update;
+  assert.deepEqual(refreshed(base, unmeasured), [{ key: "summary", body: "x" }]);
+  // The page leaving the section out is its choice; nothing is added back.
+  assert.equal(cephSectionAfter({ ...noted }, ok(noted, { diagnosis: { sections: [{ key: "summary", body: "only this" }] } }).update), null);
+  // Not one of ours: nothing to refresh.
+  assert.equal(cephSectionAfter({ patientId: "P1", report: "older shape" }, { "ceph.landmarks": {} }), null);
+}
+
+// ---- what the clinic's history keeps of a save ------------------------------------------------
+
+{
+  const photo = (id: string) => ({ id, slot: "extra" as const, url: `https://x/${id}.jpg`, path: "", mediaId: null, addedAtMs: 1 });
+  const before: OrthoClinicalCase = {
+    ...withFilm,
+    photos: [photo("a"), photo("b")],
+    diagnosis: { source: "w", sections: [{ key: "cephalometric", body: "SNA: 82°" }, { key: "summary", body: "Class I" }], updatedAtMs: 1, aiAtMs: 1 },
+    plan: { source: "", sections: [{ key: "appliance", body: "MBT" }, { key: "retention", body: "Hawley" }], updatedAtMs: 1, aiAtMs: null },
+  };
+  assert.equal(orthoNoteHistory(before, before), null);
+  // Points, the scale, the step and a photo moved to another view are not history.
+  assert.equal(orthoNoteHistory(before, { ...before, step: 4, ceph: { ...before.ceph, landmarks: {}, mmPerPx: 0.1 }, photos: [{ ...photo("b"), slot: "face_front" }, photo("a")] }), null);
+  // Nor is the code-written tracing section, which only mirrors the tracing.
+  assert.equal(orthoNoteHistory(before, { ...before, diagnosis: { ...before.diagnosis, sections: [{ key: "cephalometric", body: "SNA: 90°" }, { key: "summary", body: "Class I" }] } }), null);
+
+  // A rewritten diagnosis keeps the earlier wording.
+  assert.deepEqual(
+    orthoNoteHistory(before, { ...before, diagnosis: { ...before.diagnosis, sections: [{ key: "chief_complaint", body: "Crowding" }, { key: "summary", body: "Class II" }] } }),
+    { label: "Diagnosis", changes: [{ field: "diagnosis.chief_complaint", from: null, to: "Crowding" }, { field: "diagnosis.summary", from: "Class I", to: "Class II" }] },
+  );
+  // A removed plan section, a photo added and one removed, all in one save.
+  assert.deepEqual(
+    orthoNoteHistory(before, { ...before, plan: { ...before.plan, sections: [{ key: "appliance", body: "MBT" }] }, photos: [photo("a"), photo("c"), photo("d")] }),
+    {
+      label: "Treatment plan, Photos",
+      changes: [{ field: "plan.retention", from: "Hawley", to: null }, { field: "photosAdded", from: null, to: 2 }, { field: "photosRemoved", from: 1, to: null }],
+    },
+  );
+  assertNoUndefined(orthoNoteHistory(before, { ...before, photos: [] }), "history");
+}
+
+// ---- where a case image may live -------------------------------------------------------------
+
+{
+  assert.equal(caseImagePathAllowed("clinics/C1/patients/P1/media/a.jpg", "C1", "P1"), true);
+  // An older upload, from before files moved under the clinic: this patient's own folder only.
+  assert.equal(caseImagePathAllowed("patients/P1/media/a.jpg", "C1", "P1"), true);
+  assert.equal(caseImagePathAllowed("patients/P2/media/a.jpg", "C1", "P1"), false);
+  assert.equal(caseImagePathAllowed("patients/P10/media/a.jpg", "C1", "P1"), false, "a longer id that starts the same is another patient");
+  // Another clinic's folder, whatever comes after it.
+  assert.equal(caseImagePathAllowed("clinics/C2/patients/P1/media/a.jpg", "C1", "P1"), false);
+  assert.equal(caseImagePathAllowed("clinics/C10/patients/P1/media/a.jpg", "C1", "P1"), false);
+  for (const wrong of [
+    "", null, 5, "clinics/C1", "clinics/", "a.jpg", "/clinics/C1/a.jpg", "clinics/C1/../C2/a.jpg", "clinics/C1//a.jpg",
+    "patients/P1/../P2/a.jpg", "clinic_secrets/C1/x", "ml-models/ceph/x.onnx",
+  ]) {
+    assert.equal(caseImagePathAllowed(wrong, "C1", "P1"), false, `should refuse ${String(wrong)}`);
+  }
+  // No clinic or patient to compare with is never a match.
+  assert.equal(caseImagePathAllowed("clinics//a.jpg", "", "P1"), false);
+  assert.equal(caseImagePathAllowed("patients//a.jpg", "C1", ""), false);
+  assert.equal(caseImagePathAllowed("clinics/a/b/c.jpg", "a/b", "P1"), false);
 }
 
 // ---- the Storage path inside a download link -------------------------------------------------

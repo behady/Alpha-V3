@@ -7,7 +7,7 @@
  * only not in the gallery.
  */
 import { addDoc, serverTimestamp } from "firebase/firestore";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { getDownloadURL, ref, uploadBytesResumable, type StorageReference } from "firebase/storage";
 import { storage } from "@/lib/firebase";
 import { currentClinicId, getClinicCollection } from "@/lib/db-utils";
 import { patientMediaPath } from "@/lib/storagePaths";
@@ -58,22 +58,121 @@ export function measureImage(source: Blob | string, timeoutMs = 20_000): Promise
 }
 
 /**
- * The Storage path inside a Firebase download link ("/o/<encoded path>?"), or "" when the link has
- * another shape. Only a convenience for the page: the server works the path out again by itself.
+ * The Storage path inside one of Firebase's download links
+ * (`https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<encoded path>?alt=media&token=…`), or
+ * "" for any other address.
+ *
+ * This is the server's own test, line for line (`storagePathFromDownloadUrl` in
+ * lib/orthoClinical/serverMedia.ts, which cannot be imported here: it carries the Admin SDK). The
+ * picker uses it to offer only pictures the route will take, so the two must stay in step.
  */
 export function pathFromDownloadUrl(url: string): string {
-  const match = /\/v0\/b\/[^/]+\/o\/([^?#]+)/.exec(url || "");
-  if (!match) return "";
+  if (typeof url !== "string" || url.length > 2000) return "";
+  let parsed: URL;
   try {
-    return decodeURIComponent(match[1]);
+    parsed = new URL(url);
   } catch {
     return "";
   }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "firebasestorage.googleapis.com" || parsed.port || parsed.username || parsed.password) return "";
+  if (!parsed.search) return "";
+  const match = /^\/v0\/b\/[^/]+\/o\/([^/]+)$/.exec(parsed.pathname);
+  if (!match) return "";
+  let path: string;
+  try {
+    path = decodeURIComponent(match[1]);
+  } catch {
+    return "";
+  }
+  if (!path || path.startsWith("/") || path.endsWith("/")) return "";
+  if (path.split("/").some((part) => part === "" || part === "." || part === "..")) return "";
+  for (let i = 0; i < path.length; i += 1) {
+    if (path.charCodeAt(i) < 32 || path[i] === "\\") return "";
+  }
+  return path;
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+/**
+ * Can a picture that is already on the patient's file join one of this patient's cases?
+ *
+ * The server takes it only when its link is a real Firebase download link and its file sits in
+ * this clinic's folder, or, for a picture uploaded before files moved under the clinic (Aug 2026),
+ * in this patient's own old folder (`caseImagePathAllowed` in serverMedia.ts). Anything else would
+ * be answered with "that picture cannot be used", so the picker does not offer it.
+ */
+export function fileImageUsable(url: string, clinicId: string, patientId: string): boolean {
+  const path = pathFromDownloadUrl(url);
+  if (!path || !clinicId || !patientId) return false;
+  return path.startsWith(`clinics/${clinicId}/`) || path.startsWith(`patients/${patientId}/`);
+}
+
+/** Thrown when the dentist stopped an upload himself. Never shown as an error. */
+export class UploadCancelledError extends Error {
+  constructor() {
+    super("The upload was cancelled. / الرفع اتلغى.");
+    this.name = "UploadCancelledError";
+  }
+}
+
+const UPLOAD_STOPPED = "The upload stopped. Check the internet and try again. / الرفع وقف. اتأكد من النت وجرّب تاني.";
+
+/**
+ * An upload that moves no bytes for this long is given up. Firebase keeps retrying a dead line for
+ * ten minutes by itself; a slow upload that is still moving is left alone however long it takes.
+ */
+const UPLOAD_STALL_MS = 45_000;
+
+/** Has an upload been standing still too long? `lastMoveMs` is when its byte count last changed. */
+export function uploadStalled(lastMoveMs: number, nowMs: number, limitMs = UPLOAD_STALL_MS): boolean {
+  return nowMs - lastMoveMs > limitMs;
+}
+
+/** Puts the file in Storage, and stops when the dentist cancels or the line goes dead. */
+function putFile(storageRef: StorageReference, blob: Blob, contentType: string, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new UploadCancelledError());
+      return;
+    }
+    const task = uploadBytesResumable(storageRef, blob, { contentType });
+    let sent = -1;
+    let lastMoveMs = Date.now();
+    let stalled = false;
+    const watch = window.setInterval(() => {
+      if (!uploadStalled(lastMoveMs, Date.now())) return;
+      stalled = true;
+      task.cancel();
+    }, 5_000);
+    const onAbort = () => {
+      task.cancel();
+    };
+    signal?.addEventListener("abort", onAbort);
+    const tidy = () => {
+      window.clearInterval(watch);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    task.on(
+      "state_changed",
+      (snapshot) => {
+        if (snapshot.bytesTransferred === sent) return;
+        sent = snapshot.bytesTransferred;
+        lastMoveMs = Date.now();
+      },
+      (error) => {
+        tidy();
+        reject(signal?.aborted ? new UploadCancelledError() : stalled ? new Error(UPLOAD_STOPPED) : error);
+      },
+      () => {
+        tidy();
+        resolve();
+      },
+    );
+  });
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number, message = "timeout"): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("timeout")), ms);
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
     work.then(
       (value) => {
         window.clearTimeout(timer);
@@ -96,8 +195,13 @@ export async function uploadPatientImage(input: {
   /** Longest side after shrinking. */
   maxSide: number;
   user: { name?: string | null } | null;
+  /** Aborting it stops the upload; the call then fails with UploadCancelledError. */
+  signal?: AbortSignal;
 }): Promise<PickedImage> {
-  const { clinicId, patientId, patientName, file, kind, maxSide, user } = input;
+  const { clinicId, patientId, patientName, file, kind, maxSide, user, signal } = input;
+  const stopIfCancelled = () => {
+    if (signal?.aborted) throw new UploadCancelledError();
+  };
   if (!looksLikeImage(file)) {
     throw new Error("This file is not a picture. Choose a JPG or PNG. / الملف ده مش صورة. اختار JPG أو PNG.");
   }
@@ -127,10 +231,14 @@ export async function uploadPatientImage(input: {
     throw new Error("This picture is too large (over 20 MB). / الصورة دي كبيرة قوي (أكتر من 20 ميجا).");
   }
 
+  // Shrinking a large photo takes a while and cannot be interrupted; a cancel during it lands here.
+  stopIfCancelled();
   const path = patientMediaPath(clinicId, patientId, ext, "ortho_");
   const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, blob, { contentType });
-  const url = await getDownloadURL(storageRef);
+  await putFile(storageRef, blob, contentType, signal);
+  const url = await withTimeout(getDownloadURL(storageRef), 30_000, UPLOAD_STOPPED);
+  // A cancelled picture must not turn up on the patient's file afterwards.
+  stopIfCancelled();
 
   let mediaId: string | null = null;
   // `getClinicCollection` writes to the clinic that is open in the app; never list a picture under

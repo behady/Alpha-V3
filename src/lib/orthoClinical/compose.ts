@@ -9,7 +9,9 @@
  *
  * The one promise this feature makes: the note says what the dentist said and nothing else. The
  * prompt asks for that, and the code below enforces the parts that can be enforced (fixed keys,
- * the tracing section never written by the model, nothing already in the note silently dropped).
+ * the tracing section never written by the model, a section of the note only ever removed when
+ * the model names it as cancelled). What code cannot check, a line lost inside a section the model
+ * rewrote, the page covers with an undo, and the helpers for that sit at the end of this file.
  */
 import { sanitizeSections } from "./caseDoc";
 import {
@@ -24,10 +26,11 @@ export const COMPOSE_FEATURE = "ortho_note";
 /** The platform kills the function at 60 s; stopping at 50 leaves time to answer politely. */
 export const COMPOSE_TIMEOUT_MS = 50_000;
 /**
- * A full note is nine sections plus a three-minute transcript in Arabic, which is token-hungry.
- * The model's own thinking is counted against this ceiling too, so it is set well above the note.
+ * A three-minute transcript in Arabic is token-hungry, and the sections the new words touch come
+ * back whole. The model's own thinking is counted against this ceiling too, so it is set well
+ * above all three. Higher would buy nothing: the 50 s clock stops a runaway answer first.
  */
-export const COMPOSE_MAX_OUTPUT_TOKENS = 8192;
+export const COMPOSE_MAX_OUTPUT_TOKENS = 16384;
 /** A little room to think (merging, self-corrections) without eating the answer's budget. */
 export const COMPOSE_THINKING_BUDGET = 1024;
 
@@ -166,10 +169,14 @@ export function composeResponseSchema(kind: OrthoNoteKind) {
           propertyOrdering: ["key", "body"],
         },
       },
+      // The only way a section leaves the note: the model names it as cancelled or emptied.
+      removed: { type: "ARRAY", items: { type: "STRING", format: "enum", enum: composeSectionKeys(kind) } },
+      // Clinical words that belong to no section of this note, handed back instead of dropped.
+      leftOut: { type: "STRING" },
     },
-    required: ["transcript", "understood", "sections"],
+    required: ["transcript", "understood", "sections", "removed", "leftOut"],
     // Listening first, writing second: the note is then written from the words just transcribed.
-    propertyOrdering: ["transcript", "understood", "sections"],
+    propertyOrdering: ["transcript", "understood", "sections", "removed", "leftOut"],
   };
 }
 
@@ -200,7 +207,7 @@ const PLAN_GUIDE = `SECTIONS OF A TREATMENT PLAN (use these keys only; the order
 - notes: anything else he said about the plan that fits no section above: alternatives discussed, risks and consent points, cooperation, things to review later.`;
 
 const DIAGNOSIS_CONTEXT_RULES = `THE CONTEXT BLOCK (cephalometric findings)
-- These numbers were measured from the tracing of this patient's lateral cephalogram. They are background that helps you hear his terms and numbers correctly. They are not his words.
+- These numbers were measured from the tracing of this patient's lateral cephalogram. They are background that helps you recognise the NAMES of the measurements he mentions. They are not his words, and they never decide which number, side or class he said: if what you hear differs from these numbers, write what you heard.
 - Do NOT copy, repeat, summarise or interpret these numbers in the note, and never write a "cephalometric" section: the software adds that section itself from the same numbers.
 - A value the dentist says aloud or types himself IS his words: keep it where he said it, exactly as he said it.
 - If his words disagree with the cephalometric findings (he says Class I, the numbers suggest Class II), write HIS words. Do not correct him, do not mention the disagreement, do not add a caution.`;
@@ -239,11 +246,16 @@ The one rule above all others: ORGANISE AND REPHRASE ONLY. The note may contain 
 - Do not hedge or comment: no "the dentist said", no "it appears", no "not mentioned", no "to be confirmed", no warnings.
 - If he was unsure himself ("maybe", "we will see", "ممكن"), keep his uncertainty as he expressed it.
 
+Nothing he said is lost
+- Every clinical statement in his new words must end up in the note, with its side, severity and amount as he said them. Concise means fewer words, never fewer facts.
+- The one exception: a clinical statement that belongs to the other note of the case (${kind === "diagnosis" ? "a treatment decision said while dictating the diagnosis" : "an examination finding said while dictating the plan"}) does NOT go into this note. Put it in "leftOut", in his own words, so he is told.
+
 Merging into the current note
-- CURRENT_NOTE is kept. Answer with the WHOLE updated note: every section of CURRENT_NOTE that still has content, plus the new words worked into the sections they belong to. Never drop or shorten what is already there unless his new words change it.
+- The software keeps CURRENT_NOTE. Answer ONLY the sections his new words add to or change; a section you leave out stays exactly as it is.
+- A section you answer replaces the old one whole, so write it complete: every line already in that section, unchanged, plus the new words worked in. Never drop, shorten or restyle what is already there.
 - Where his new words change or contradict something in CURRENT_NOTE, the new words win for that item only; everything else in that section stays.
-- You cannot delete a section. If he cancels something ("no extractions after all"), write the section as what he has decided now.
-- Text in CURRENT_NOTE that is already good English stays as it is; do not rewrite it for style.
+- When he cancels something ("no extractions after all", "شيل الـ elastics"): if the section still has other content, answer it without the cancelled item, or as what he has decided now. If nothing is left in it, put its key in "removed".
+- When he moves an item to another section, answer both sections; if the old one is left empty, put its key in "removed". Never put a key in "removed" for any other reason.
 
 Corrections while speaking
 - When he corrects himself ("no, make it 14 not 15", "لأ مش خمسة، أربعة"), the LAST version wins. The note carries only the final version, with no trace of the correction. The transcript still shows everything as spoken.
@@ -258,7 +270,7 @@ Style
 - Concise clinical note style: short sentences or phrases, standard orthodontic terms and abbreviations (Class II div 1, OJ, OB, U/L, IPR, TADs, NiTi, SS). No greetings, no patient or staff names, no first person.
 - Plain text only: no markdown, no asterisks, no headings inside a body (the software shows the heading). One finding or step per line where that reads better; numbered lines only where the guide says so.
 - Put each thing in ONE section: the first one in the guide's order that fits. Do not repeat it elsewhere, except that problem_list and summary may restate in brief what he stated.
-- Leave out talk that is not about this case's ${thing.toLowerCase()} (words to the assistant, small talk). It stays in the transcript only.
+- Leave out talk that is not clinical (words to the assistant, small talk). It stays in the transcript only.
 
 ${kind === "diagnosis" ? DIAGNOSIS_GUIDE : PLAN_GUIDE}
 
@@ -266,8 +278,10 @@ ${kind === "diagnosis" ? DIAGNOSIS_CONTEXT_RULES : PLAN_CONTEXT_RULES}
 
 THE ANSWER (JSON)
 - transcript: as in JOB 1.
-- understood: true when the new words (typed, spoken or both) gave you something for the note. false when there is nothing usable: no typed words, and the recording is silence, noise, or speech you cannot make out. Never guess at unclear audio to produce a note.
-- sections: the whole updated note as a list of { key, body }, each key at most once, only keys from the guide. When understood is false, sections is an empty list.`;
+- understood: true when the new words (typed, spoken or both) gave you something clinical. false when there is nothing usable: no typed words, and the recording is silence, noise, or speech you cannot make out. Never guess at unclear audio to produce a note.
+- sections: the sections his new words add to or change, as a list of { key, body }, each key at most once, only keys from the guide, each body the complete section. When understood is false, sections is an empty list.
+- removed: the keys of CURRENT_NOTE sections his new words leave empty. Almost always an empty list.
+- leftOut: his clinical statements that belong to the other note, in his own words. Otherwise an empty string.`;
 }
 
 /**
@@ -286,6 +300,15 @@ function block(name: string, what: string, body: string): string {
 /** Sections as JSON: escaping keeps a newline or a fence inside a body from breaking out of its block. */
 function sectionsJson(sections: OrthoNoteSection[]): string {
   return JSON.stringify(sections.map((s) => ({ key: s.key, body: s.body })));
+}
+
+/**
+ * The tracing's numbers as the model may see them: without the "Summary:" line. That line is the
+ * software's own classification (skeletal Class II, high angle...), the part most likely to leak
+ * into a note as if the dentist had said it. The stored section keeps it; only the prompt drops it.
+ */
+export function cephContextText(cephText: string): string {
+  return cephText.split("\n").filter((line) => !line.trimStart().startsWith("Summary:")).join("\n").trim();
 }
 
 export type ComposePromptInput = {
@@ -321,10 +344,11 @@ export function buildComposePrompt(input: ComposePromptInput): { system: string;
   ];
 
   if (kind === "diagnosis") {
+    const ceph = cephContextText(input.cephText);
     parts.push(block(
       "CONTEXT",
       "cephalometric findings measured from the tracing, read-only",
-      input.cephText.trim() ? defuse(input.cephText.trim()) : "(no cephalometric tracing yet)",
+      ceph ? defuse(ceph) : "(no cephalometric tracing yet)",
     ));
   } else {
     const diagnosis = input.diagnosisSections.filter((s) => s.body.trim());
@@ -348,8 +372,12 @@ export type ComposeAnswer = {
   transcript: string;
   /** False when the model found nothing usable in the new words. */
   understood: boolean;
-  /** The model's sections for this kind: known keys only, never the tracing section. */
+  /** The sections the model wrote or rewrote: known keys only, never the tracing section. */
   sections: OrthoNoteSection[];
+  /** Keys the model says the new words emptied. Known keys only, never one it also wrote. */
+  removed: string[];
+  /** Clinical words the model found no place for in this note, handed back for the dentist to see. */
+  leftOut: string;
 };
 
 function asObject(raw: unknown): Record<string, unknown> | null {
@@ -396,10 +424,17 @@ export function parseComposeAnswer(raw: unknown, kind: OrthoNoteKind): ComposeAn
     kind,
   ).filter((s) => s.key !== CEPH_SECTION_KEY);
 
+  // A key both written and removed is a confused answer: the written words win, nothing is deleted.
+  const written = new Set(sections.map((s) => s.key));
+  const removed = composeSectionKeys(kind).filter(
+    (key) => !written.has(key) && Array.isArray(answer.removed) && answer.removed.some((r) => typeof r === "string" && r.trim() === key),
+  );
+  const leftOut = typeof answer.leftOut === "string" ? answer.leftOut.trim().slice(0, ORTHO_LIMITS.sectionBody) : "";
+
   const transcript = typeof answer.transcript === "string" ? answer.transcript.trim().slice(0, ORTHO_LIMITS.source) : "";
   // A model that left the flag out but wrote a note plainly understood something.
   const understood = typeof answer.understood === "boolean" ? answer.understood : sections.length > 0;
-  return { transcript, understood, sections };
+  return { transcript, understood, sections, removed, leftOut };
 }
 
 /**
@@ -424,18 +459,25 @@ export function withCephSection(sections: OrthoNoteSection[], cephText: string):
 }
 
 export type ComposeOutcome =
-  | { ok: true; sections: OrthoNoteSection[] }
-  /** Nothing new came out of the dentist's words: nothing to show, nothing to charge. */
-  | { ok: false; reason: "empty" };
+  /** `removed`: the sections that left the note because the dentist cancelled or moved their content. */
+  | { ok: true; sections: OrthoNoteSection[]; removed: string[] }
+  /**
+   * The note would stay exactly as it is, so there is nothing to save and nothing to charge.
+   * - "empty": nothing usable was heard or found.
+   * - "left_out": his words were clinical but belong to the other note of the case.
+   * - "no_change": understood, and already in the note.
+   */
+  | { ok: false; reason: "empty" | "left_out" | "no_change" };
 
 /**
  * From the model's answer to the note the page will show and save.
  *
- * - No sections at all: nothing was understood (whatever the flag says).
- * - `understood: false` with the old note handed back unchanged: nothing was understood either,
- *   the model only echoed what it was given. Charging for that would be charging for nothing.
- * - Otherwise the answer is the new note, and any section the note already had that the model left
- *   out is put back: the dentist's earlier words are never lost to a forgetful answer.
+ * - A section the model answered replaces the one the note had; every other section stays as it
+ *   was, so a forgetful answer can never lose a section.
+ * - A section leaves the note only when the model names it in `removed`, the note has it, and the
+ *   model did not also write it.
+ * - If all that leaves the note exactly as it was, nothing came of the dentist's words, whatever
+ *   the `understood` flag says: charging for that would be charging for nothing.
  * - A diagnosis then gets its tracing section from the numbers.
  */
 export function settleComposeAnswer(
@@ -446,15 +488,66 @@ export function settleComposeAnswer(
 ): ComposeOutcome {
   const current = sanitizeSections(currentSections, kind).filter((s) => s.key !== CEPH_SECTION_KEY);
   const answered = answer.sections.filter((s) => s.key !== CEPH_SECTION_KEY);
-  if (answered.length === 0) return { ok: false, reason: "empty" };
-  if (!answer.understood && sectionsJson(answered) === sectionsJson(current)) return { ok: false, reason: "empty" };
 
   const byKey = new Map(current.map((s) => [s.key, s.body] as const));
   for (const s of answered) byKey.set(s.key, s.body);
+  const removed = answer.removed.filter((key) => byKey.has(key) && !answered.some((s) => s.key === key));
+  for (const key of removed) byKey.delete(key);
   const merged: OrthoNoteSection[] = [];
   for (const key of composeSectionKeys(kind)) {
     const body = byKey.get(key);
     if (body) merged.push({ key, body });
   }
-  return { ok: true, sections: kind === "diagnosis" ? withCephSection(merged, cephText) : merged };
+
+  if (sectionsJson(merged) === sectionsJson(current)) {
+    if (answer.leftOut) return { ok: false, reason: "left_out" };
+    // An empty note that stays empty was not "already written": nothing was found for it.
+    if (!answer.understood || current.length === 0) return { ok: false, reason: "empty" };
+    return { ok: false, reason: "no_change" };
+  }
+  return { ok: true, sections: kind === "diagnosis" ? withCephSection(merged, cephText) : merged, removed };
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* After the answer: what changed, and the way back                                            */
+/* ------------------------------------------------------------------------------------------ */
+
+/**
+ * The dentist's part of a note as key -> text, the way the server stores it (line ends unified,
+ * trimmed, empty sections gone). The tracing section is left out: code owns it, so it is never
+ * part of "did the note change".
+ */
+function noteBodies(sections: OrthoNoteSection[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const s of sections) {
+    if (s.key === CEPH_SECTION_KEY) continue;
+    const body = s.body.replace(/\r\n?/g, "\n").trim();
+    if (body) out.set(s.key, body);
+  }
+  return out;
+}
+
+/** True when two versions of a note say the same thing, whatever their order or outer spaces. */
+export function sameNoteSections(a: OrthoNoteSection[], b: OrthoNoteSection[]): boolean {
+  const left = noteBodies(a);
+  const right = noteBodies(b);
+  return left.size === right.size && [...left].every(([key, body]) => right.get(key) === body);
+}
+
+/** The sections of `after` that are new or read differently from `before`: where the dentist should look. */
+export function changedSectionKeys(before: OrthoNoteSection[], after: OrthoNoteSection[]): string[] {
+  const was = noteBodies(before);
+  return [...noteBodies(after)].filter(([key, body]) => was.get(key) !== body).map(([key]) => key);
+}
+
+/**
+ * The note for "undo the AI's change": the dentist's sections exactly as they were before the
+ * answer, beside the tracing section as it is NOW. The tracing may have been corrected since, and
+ * an undo must never write old numbers back.
+ */
+export function sectionsBeforeAnswer(before: OrthoNoteSection[], current: OrthoNoteSection[]): OrthoNoteSection[] {
+  return [
+    ...before.filter((s) => s.key !== CEPH_SECTION_KEY),
+    ...current.filter((s) => s.key === CEPH_SECTION_KEY),
+  ];
 }

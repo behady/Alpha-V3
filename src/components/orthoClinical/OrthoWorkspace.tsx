@@ -18,7 +18,10 @@ import { useClinic } from "@/context/ClinicContext";
 import { useUI } from "@/context/UIContext";
 import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { permissionsInClinic } from "@/lib/permissions";
-import { OrthoClinicalError, getOrthoCase, orthoErrorText, saveOrthoCase, setOrthoCaseStatus } from "@/lib/orthoClinical/client";
+import {
+  OrthoClinicalError, dropOutdatedCephEdits, getOrthoCase, orthoErrorText, orthoRetryWaitMs, saveOrthoCase, setOrthoCaseStatus,
+  withPendingStep,
+} from "@/lib/orthoClinical/client";
 import type { OrthoCasePatch, OrthoClinicalCase, OrthoPhoto, OrthoStep } from "@/lib/orthoClinical/types";
 import StepBar, { orthoStepMarks, type OrthoSaveState } from "./StepBar";
 
@@ -115,6 +118,8 @@ function scrollToTop(root: HTMLElement | null): void {
 }
 
 type Waiter = (saved: OrthoClinicalCase | null) => void;
+/** `quiet`: the page is sending again by itself, so a second failure needs no second toast. */
+type Job = { patch: OrthoCasePatch; waiters: Waiter[]; quiet: boolean };
 type LoadError = { error: unknown; notFound: boolean };
 
 export default function OrthoWorkspace({
@@ -146,21 +151,38 @@ export default function OrthoWorkspace({
   /** The last case the server answered. The screen is this plus whatever is still on its way. */
   const confirmed = useRef<OrthoClinicalCase | null>(null);
   /** Changes waiting for the request in flight to come back, already joined into one. */
-  const queued = useRef<{ patch: OrthoCasePatch; waiters: Waiter[] } | null>(null);
+  const queued = useRef<Job | null>(null);
   const flying = useRef<OrthoCasePatch | null>(null);
-  /** A change the network dropped. It rides with the next save, or with Retry. */
+  /** A change the network dropped. It rides with the next save, a retry the page makes by itself, or Retry. */
   const held = useRef<OrthoCasePatch | null>(null);
   const pumping = useRef<Promise<void> | null>(null);
+  const pumpRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const statusLock = useRef(false);
   const savedTimer = useRef<number | null>(null);
+  const retryTimer = useRef<number | null>(null);
+  /** How many times the page has already sent the held change again by itself. */
+  const retries = useRef(0);
+  /** The step the dentist moved to, waiting for a real change to be saved with. */
+  const pendingStep = useRef<OrthoStep | null>(null);
+
+  /** Send the held change again now, if there is one. */
+  const sendHeld = useCallback((quiet: boolean) => {
+    if (!held.current) return;
+    if (!queued.current) queued.current = { patch: {}, waiters: [], quiet };
+    void pumpRef.current();
+  }, []);
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+      // The Back arrow and the bottom bar leave without the browser's "leave page?" warning. One
+      // last try for a change the network dropped: the request carries on without the page.
+      sendHeld(true);
     };
-  }, []);
+  }, [sendHeld]);
 
   /** The screen is always the last answered case plus every change still on its way, oldest first. */
   const redraw = useCallback(() => {
@@ -176,10 +198,32 @@ export default function OrthoWorkspace({
    * Take a case a route answered. An answer older than the one already held never replaces it: a
    * slow save can come back after the tracing that was started later, and must not undo it.
    * The screen is redrawn either way, because the change that answer carried has now landed.
+   *
+   * The steps get this as `onCase`. It touches nothing of theirs, so a tracing that answers after
+   * the dentist left the ceph step still lands here and is on screen when he comes back.
    */
   const accept = useCallback(
     (next: OrthoClinicalCase) => {
-      if (!confirmed.current || next.updatedAtMs >= confirmed.current.updatedAtMs) confirmed.current = next;
+      const was = confirmed.current;
+      if (!was || next.updatedAtMs >= was.updatedAtMs) {
+        if (was) {
+          // Points waiting to be sent belong to the film and the tracing they were placed on. Once
+          // the case has another, they must never be laid over it.
+          const hadHeld = !!held.current;
+          if (held.current) {
+            const kept = dropOutdatedCephEdits(held.current, was, next);
+            held.current = Object.keys(kept).length > 0 ? kept : null;
+          }
+          if (queued.current) queued.current = { ...queued.current, patch: dropOutdatedCephEdits(queued.current.patch, was, next) };
+          if (hadHeld && !held.current && !pumping.current) {
+            // Nothing is left unsaved, so nothing is left to retry or to warn about.
+            if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+            retryTimer.current = null;
+            if (alive.current) setSaveState((s) => (s === "failed" ? "idle" : s));
+          }
+        }
+        confirmed.current = next;
+      }
       redraw();
     },
     [redraw],
@@ -218,6 +262,8 @@ export default function OrthoWorkspace({
     if (!clinicId) return Promise.resolve();
     const run = async () => {
       if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+      retryTimer.current = null;
       if (alive.current) setSaveState("saving");
       let lastSaved = false;
       while (queued.current) {
@@ -230,6 +276,7 @@ export default function OrthoWorkspace({
           continue;
         }
         flying.current = patch;
+        const sentFor = confirmed.current;
         let saved: OrthoClinicalCase | null = null;
         let failure: unknown = null;
         try {
@@ -250,9 +297,12 @@ export default function OrthoWorkspace({
             const e = failure as OrthoClinicalError;
             if (alive.current && (e.reason === "case_done" || e.status === 404)) setAttempt((n) => n + 1);
           } else {
-            held.current = patch;
+            // Kept for another try, unless the film or the tracing changed while it was in the air.
+            const now = confirmed.current;
+            const kept = sentFor && now ? dropOutdatedCephEdits(patch, sentFor, now) : patch;
+            held.current = Object.keys(kept).length > 0 ? kept : null;
           }
-          if (alive.current) showToast(orthoErrorText(failure, ar), "error");
+          if (alive.current && (!job.quiet || wasRefused(failure))) showToast(orthoErrorText(failure, ar), "error");
         }
         job.waiters.forEach((w) => w(saved));
       }
@@ -262,7 +312,20 @@ export default function OrthoWorkspace({
       if (!alive.current) return;
       if (held.current) {
         setSaveState("failed");
-      } else if (lastSaved) {
+        // A blip of a second should not need the dentist's finger: try again by itself a few times,
+        // waiting longer each time, then leave it to the Retry button and the connection coming back.
+        const wait = orthoRetryWaitMs(retries.current);
+        if (wait !== null) {
+          retries.current += 1;
+          retryTimer.current = window.setTimeout(() => {
+            retryTimer.current = null;
+            sendHeld(true);
+          }, wait);
+        }
+        return;
+      }
+      retries.current = 0;
+      if (lastSaved) {
         setSaveState("saved");
         savedTimer.current = window.setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 1800);
       } else {
@@ -271,7 +334,11 @@ export default function OrthoWorkspace({
     };
     pumping.current = run();
     return pumping.current;
-  }, [clinicId, caseId, accept, redraw, showToast, ar]);
+  }, [clinicId, caseId, accept, redraw, sendHeld, showToast, ar]);
+
+  useEffect(() => {
+    pumpRef.current = pump;
+  }, [pump]);
 
   const save = useCallback(
     (patch: OrthoCasePatch) =>
@@ -280,10 +347,13 @@ export default function OrthoWorkspace({
           resolve(null);
           return;
         }
-        const clean = tidyPatch(patch);
+        const clean = withPendingStep(tidyPatch(patch), pendingStep.current);
+        pendingStep.current = null;
+        // A new change is a new reason to keep trying.
+        retries.current = 0;
         queued.current = queued.current
-          ? { patch: mergePatches(queued.current.patch, clean), waiters: [...queued.current.waiters, resolve] }
-          : { patch: clean, waiters: [resolve] };
+          ? { patch: mergePatches(queued.current.patch, clean), waiters: [...queued.current.waiters, resolve], quiet: false }
+          : { patch: clean, waiters: [resolve], quiet: false };
         setOrthoCase((c) => (c ? previewPatch(c, clean) : c));
         void pump();
       }),
@@ -291,10 +361,20 @@ export default function OrthoWorkspace({
   );
 
   const retrySave = useCallback(() => {
-    if (!held.current) return;
-    if (!queued.current) queued.current = { patch: {}, waiters: [] };
-    void pump();
-  }, [pump]);
+    retries.current = 0;
+    sendHeld(false);
+  }, [sendHeld]);
+
+  // The connection coming back is the best moment to send what it dropped.
+  useEffect(() => {
+    if (saveState !== "failed") return;
+    const again = () => {
+      retries.current = 0;
+      sendHeld(true);
+    };
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [saveState, sendHeld]);
 
   const mayEdit = !isReadOnly && (isAdmin || listHoldsPermission(permissionsInClinic(user, clinicId), "clinical.edit"));
   const canEdit = mayEdit && !!orthoCase && orthoCase.status !== "done";
@@ -304,10 +384,12 @@ export default function OrthoWorkspace({
     (next: OrthoStep) => {
       setView(next);
       scrollToTop(rootRef.current);
-      // Remembered on the case so reopening lands here. Someone who may only look changes nothing.
-      if (canEdit && next !== step) void save({ step: next });
+      // Moving between steps writes nothing by itself: a case that was only looked at keeps its
+      // "last updated by". The step is saved with the next real change, so reopening lands on the
+      // last step something was changed in.
+      if (canEdit) pendingStep.current = next;
     },
-    [canEdit, step, save],
+    [canEdit],
   );
 
   const changeStatus = useCallback(
@@ -316,8 +398,14 @@ export default function OrthoWorkspace({
       statusLock.current = true;
       setStatusBusy(true);
       try {
-        // The last words typed must reach the case before it is closed.
+        // The last words typed must reach the case before it is closed. A change the network
+        // dropped earlier is sent again first, so "try again" below is advice that works.
         while (pumping.current) await pumping.current;
+        if (held.current || queued.current) {
+          if (!queued.current) queued.current = { patch: {}, waiters: [], quiet: true };
+          await pump();
+          while (pumping.current) await pumping.current;
+        }
         if (held.current || queued.current) {
           showToast(
             ar ? "في تعديلات لسه متحفظتش. اتأكد من النت وجرّب تاني." : "Some changes are not saved yet. Check the connection and try again.",
@@ -334,7 +422,7 @@ export default function OrthoWorkspace({
         if (alive.current) setStatusBusy(false);
       }
     },
-    [clinicId, caseId, accept, showToast, ar],
+    [clinicId, caseId, accept, pump, showToast, ar],
   );
 
   // Closing the tab while a change is still on its way would lose it without a word.
