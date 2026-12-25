@@ -14,10 +14,11 @@ import { CEPH_MODEL_NAME_TO_ID, type CephLandmarkId, type CephLandmarks } from "
 /**
  * - `tracer_off`: this deployment has no tracing server configured.
  * - `tracer_down`: it is configured but did not give a usable answer (asleep too long, unreachable,
- *   wrong key, weights missing, a crash).
+ *   wrong key, a crash).
+ * - `tracer_no_model`: the server is up but has no model files yet. Trying again will not help.
  * - `bad_film`: the server is fine and says the file is not a picture it can read.
  */
-export type TracerReason = "tracer_off" | "tracer_down" | "bad_film";
+export type TracerReason = "tracer_off" | "tracer_down" | "tracer_no_model" | "bad_film";
 
 export class TracerError extends Error {
   readonly reason: TracerReason;
@@ -89,7 +90,7 @@ const rounded = (v: number, digits: number) => Number(v.toFixed(digits));
 
 type Attempt =
   | { answer: TracerAnswer }
-  | { answer: null; reason: "tracer_down" | "bad_film"; retry: boolean; detail: string };
+  | { answer: null; reason: "tracer_down" | "tracer_no_model" | "bad_film"; retry: boolean; detail: string };
 
 async function attempt(endpoint: string, key: string, body: ArrayBuffer, timeoutMs: number): Promise<Attempt> {
   const controller = new AbortController();
@@ -136,7 +137,10 @@ async function attempt(endpoint: string, key: string, body: ArrayBuffer, timeout
     }
     // 502 / 503: the server (or the platform in front of it) is starting or has no model yet.
     const retry = response.status === 502 || response.status === 503;
-    return { answer: null, reason: "tracer_down", retry, detail: `status ${response.status} ${said}`.trim() };
+    // The server says in so many words that its model files are not there: "try again in a minute"
+    // would be a lie, so this gets its own reason. Still retried once, as a waking server can say it.
+    const reason = response.status === 503 && said === "model_missing" ? "tracer_no_model" : "tracer_down";
+    return { answer: null, reason, retry, detail: `status ${response.status} ${said}`.trim() };
   } finally {
     clearTimeout(timer);
   }

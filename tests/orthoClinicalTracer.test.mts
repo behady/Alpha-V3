@@ -294,8 +294,12 @@ try {
   // Still down after the retry: "down", and exactly two calls, never a third.
   begin([{ status: 503, body: "{}" }, { status: 503, body: JSON.stringify({ ok: false, reason: "model_missing" }) }, { status: 200, body: good }]);
   let error = await failure(() => traceFilm(film, quick));
-  assert.equal(error.reason, "tracer_down");
+  assert.equal(error.reason, "tracer_no_model", "a server that says its model is missing is not just slow");
   assert.match(error.detail, /503 model_missing/);
+  assert.equal(seen.length, 2);
+  begin([{ status: 503, body: "{}" }, { status: 503, body: "{}" }, { status: 200, body: good }]);
+  error = await failure(() => traceFilm(film, quick));
+  assert.equal(error.reason, "tracer_down");
   assert.equal(seen.length, 2);
 
   // The server read the file and refused the file: "bad film", no retry.

@@ -76,6 +76,12 @@ async function traceOrRefuse(bytes: Buffer): Promise<TracedCeph> {
     if (!(error instanceof TracerError)) throw error;
     if (error.reason === "tracer_off") throw TRACER_OFF();
     if (error.reason === "bad_film") throw BAD_FILM();
+    if (error.reason === "tracer_no_model") {
+      // The dentist is told it is not available yet (no "try again": it would not help), and we
+      // are told the model files are missing.
+      reportServerError("ortho ceph tracer has no model files", error, { detail: error.detail });
+      throw TRACER_OFF();
+    }
     // Reported, not just answered: a tracing server that stays down is ours to fix, and the
     // dentist quietly placing points by hand would otherwise be the only sign of it.
     reportServerError("ortho ceph tracer down", error, { detail: error.detail });
