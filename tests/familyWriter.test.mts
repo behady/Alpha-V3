@@ -224,6 +224,53 @@ for (const [i, pair] of [["منى احمد", "انا"], ["انا", "منى اح�
   assert.equal((await c.visits()).length, 0);
 });
 
+// === the replayed chats ================================================================================
+const PAIR = "عايز احجز لشخصين بكره الساعة 3";
+// Every way of saying "me and one more": the two of them, under their own names, read back first.
+for (const [i, [answer, name]] of ([["1- انا\n2- منى احمد", "منى احمد"], ["منى احمد\nوانا", "منى احمد"], ["انا وايهاب حسن", "ايهاب حسن"], ["انا ووليد احمد", "وليد احمد"]] as const).entries()) for (const known of [true, false]) cases.push(async () => {
+  const id = `pair-${i}-${known ? "known" : "new"}`;
+  await clinic(id, { mode: "ai_first", ...(known ? { known: "سامر عادل" } : {}) });
+  const c = chat(id);
+  assert.equal((await c.say(PAIR, [book("03:00 PM")])).reason, "ask_relative_name");
+  let r = await c.say(answer);
+  assert.equal((await c.visits()).length, 0, "nothing is written before the names are read back");
+  if (!known) {
+    // "1- انا / 2- منى احمد" from a new number: the writer's own name is still missing.
+    assert.equal(r.reason, "ask_relative_name", JSON.stringify(r));
+    r = await c.say("سامر عادل");
+  }
+  assert.ok(r.reason === "group_offer" && r.text.includes(`👤 ${name}`) && r.text.includes("👤 سامر عادل"), JSON.stringify(r));
+  assert.equal((await c.say("تمام")).reason, "booked");
+  assert.deepEqual((await c.patients()).map((x) => x.name).sort(), ["سامر عادل", name].sort());
+  assert.deepEqual((await c.patients()).filter((x) => !x.bookedBy).map((x) => x.name), ["سامر عادل"]);
+  assert.equal((await c.visits()).length, 2);
+});
+// Three brothers with "و" before the second and third, one cancelled by name, booked again next day
+// while the model forgets to say who for: always his own file.
+cases.push(async () => {
+  await clinic("brothers", { mode: "ai_first", known: "سامر عادل" });
+  const c = chat("brothers");
+  await c.say("عايز احجز ل3 اشخاص بكره الساعة 2", [book("02:00 PM")]);
+  assert.equal((await c.say("سامر عادل\nونبيل عادل\nوكريم عادل")).reason, "group_offer");
+  assert.equal((await c.say("تمام")).reason, "booked");
+  assert.deepEqual((await c.patients()).map((x) => x.name).sort(), ["سامر عادل", "نبيل عادل", "كريم عادل"].sort());
+  await c.say("الغي ميعاد نبيل", [cancel]);
+  assert.deepEqual((await c.visits()).filter((v) => v.status === "Cancelled").map((v) => v.patientName), ["نبيل عادل"]);
+  const again = book("06:00 PM", { reply: "تمام، حجزت لنبيل" });
+  const o = await c.say("عايز احجز لنبيل عادل بكره الساعة 6", [again, again]);
+  assert.ok(o.reason === "group_offer" && o.text.includes("👤 نبيل عادل"), JSON.stringify(o));
+  assert.equal((await c.say("تمام")).reason, "booked");
+  assert.equal((await c.visits()).find((v) => v.time === "06:00 PM")?.patientName, "نبيل عادل");
+  assert.equal((await c.patients()).length, 3);
+});
+// "احجزلي انا ونبيل وكريم": the writer makes three.
+cases.push(async () => {
+  await clinic("me-and-two", { mode: "ai_first", known: "سامر عادل" });
+  const c = chat("me-and-two");
+  const o = await c.say("احجزلي انا ونبيل عادل وكريم عادل بكره الساعة 2", [book("02:00 PM", { people: [{ name: "نبيل عادل" }, { name: "كريم عادل" }] })]);
+  assert.ok(o.reason === "group_offer" && ["سامر", "نبيل", "كريم"].every((n) => o.text.includes(`👤 ${n} عادل`)), JSON.stringify(o));
+});
+
 const only = process.argv[2];
 for (const [i, run] of cases.entries()) {
   if (only && Number(only) !== i + 1) continue;

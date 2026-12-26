@@ -2523,6 +2523,24 @@ ${urgentCallLine(ctx.clinicPhone)}`;
       // A name beside a move or a cancellation says whose visit it is, not who a booking is for.
       if (ai.kind === "answer" && (rescheduleId || ai.reschedule || ai.appointmentChange)) namedNow = [];
       else if (ai.kind === "answer") {
+        const booksNow = Boolean(ai.bookSlot || ai.openBooking) && !ai.forOther;
+        /*
+         * "احجز لنبيل" and the model names nobody: نبيل already has a file on this number, and the
+         * visit was written on the writer's. The name is taken from the message, and read back.
+         */
+        if (booksNow && !namedNow.length && !party.length && patient && ctx.patientName && !saysForMe(saidNow) && !onlyMe(saidNow)) {
+          const mine = new Set(foldName(ctx.patientName).split(" "));
+          const dentists = new Set((profile?.doctors ?? []).flatMap((d) => foldName(String(d)).split(" ")));
+          const files = (await patientsWithPhone(firestorePatientStore(clinicId), phone)).patients
+            .filter((d) => d.id !== patient?.id)
+            .map((d) => ({ patientName: String(d.data.name || "") }))
+            .filter((f) => f.patientName && !mine.has(foldName(f.patientName).split(" ")[0]) && !dentists.has(foldName(f.patientName).split(" ")[0]));
+          const meant = files.length ? visitsNamed(saidNow, files) : [];
+          if (meant.length === 1) {
+            namedNow = [{ name: meant[0].patientName }];
+            confirmFirst = true;
+          }
+        }
         const held = [...party];
         const holds = (name: string) => held.some((h) => samePerson(h, name));
         const picks = Boolean(ai.bookSlot || ai.openBooking || ai.forOther);
@@ -2543,7 +2561,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           } else if (forSomeoneElse(saidNow) || saysForMe(saidNow)) confirmFirst = true;
         }
         const meToo = selfToo(saidNow, namedNow.map((x) => x.name));
-        if (party.length === 1 && namedNow.length && patient && ctx.patientName && !isSender(party[0]) && !writerNotOnFile() && meToo) party = [ctx.patientName, ...party];
+        if (party.length && namedNow.length && patient && ctx.patientName && !party.some((h) => isSender(h)) && !writerNotOnFile() && meToo) party = [ctx.patientName, ...party];
         const theirs = (forSomeoneElse(saidNow) || namedNow.some((x) => calledRelative(saidNow, x.name))) && !onlyMe(saidNow);
         // A stranger's child is not the person whose phone this is.
         if (!patient && (theirs || meToo)) for (const x of namedNow) notSender.add(foldName(party.find((name) => samePerson(name, x.name)) ?? x.name));
@@ -2856,10 +2874,10 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         }
       } else if (
         ai.kind === "answer" && (ai.bookSlot || ai.openBooking) && (ctx.canOfferBooking || ctx.canRegister) && !rescheduleId &&
-        party.length < 2 && !ctx.phoneHidden &&
+        (party.length < 2 || ((!patient || writerNotOnFile()) && selfToo(saidNow, party))) && !ctx.phoneHidden &&
         // Said in this booking, whichever message: "لشخصين" … "الساعة 7".
         // Or an unknown number books for "انا ومنى": منى is named, and the writer is not.
-        (((!patient || writerNotOnFile()) && party.length === 1 && selfToo(saidNow, party)) || speaksOfSeveral(sittingLines.filter((l) => l.author === "patient").map((l) => l.text).concat(act.question).join("\n"))) &&
+        (((!patient || writerNotOnFile()) && party.length > 0 && selfToo(saidNow, party)) || speaksOfSeveral(sittingLines.filter((l) => l.author === "patient").map((l) => l.text).concat(act.question).join("\n"))) &&
         !sittingLines.some((l) => l.author === "bot" && l.text.includes(EACH_NAME))
       ) {
         /*
@@ -3251,6 +3269,8 @@ ${askWho}` : askWho;
       // "انا" and a name, where one person was asked for and the writer has no file: the name is theirs.
       const introduces = self === "bare" && names.length > 0 && unknownWriter && conversation.pendingNameOf !== "several";
       let waitsForWriter = false;
+      // Several names were asked for: whatever was understood is read back before it is written.
+      if (conversation.pendingNameOf === "several") confirmFirst = true;
       if (self && !introduces) {
         // The writer, alone or beside the people named here.
         const others = names.filter((n) => !isSender(n) || writerNotOnFile() || (self === "with" && anotherOfThatName(n, true)));

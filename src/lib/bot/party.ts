@@ -144,17 +144,21 @@ const MALE_FIRST = new Set(
     "زين", "سليم", "سيف", "ادهم", "ادم", "انس", "اياد", "باسم", "بلال", "تامر", "جمال", "حازم", "حاتم", "حمزه", "حمدي",
     "عبدالله", "عبدالرحمن", "عثمان", "عصام", "علاء", "عماد", "فادي", "فارس", "فهد", "كمال", "محسن", "منير", "موسى", "عيسى",
     "يحيى", "يونس", "اسامه", "بدر", "جورج", "مينا", "بيتر", "مايكل", "كيرلس", "ابانوب", "توفيق", "رامى", "صلاح", "عبده", "فؤاد",
+    "ايهاب", "حسام", "حماده", "شادي", "مراد", "صبري", "رجب", "رمضان", "شعبان", "فتحي", "فوزي", "لطفي", "مدحت", "ممدوح", "منصور", "ناجي",
+    "جابر", "جلال", "حامد", "حسني", "خليل", "رأفت", "رشاد", "زكريا", "زكي", "سامر", "سالم", "سمير", "شهاب", "شوقي", "صابر", "طه", "ضياء",
+    "عاطف", "عامر", "عزت", "فاروق", "فايز", "فريد", "فكري", "ماهر", "محروس", "مصعب", "معتز", "منتصر", "يسري", "يزن", "ريان", "سليمان",
+    "سعد", "رائد", "داود", "جرجس", "مرقس", "بيشوي", "مارك", "نعيم", "لؤي", "رؤوف", "عبدالعزيز", "خليفه",
   ].map(foldName)
 );
 /** Names that begin with the letter, and would read as "and" plus another name. */
-const STARTS_WITH_WAW = new Set(["وهبه", "وهبي", "وهدان", "وليد", "وائل", "وسام", "وسيم", "وفاء", "ولاء", "وعد", "ورده", "ورد", "وجدي", "وجيه", "وحيد", "وديع", "وصال", "وداد", "ونس"].map(foldName));
+const STARTS_WITH_WAW = new Set(["وهبه", "وهبي", "وهدان", "وليد", "وائل", "وسام", "وسيم", "وفاء", "ولاء", "وعد", "ورده", "ورد", "وجدي", "وجيه", "وحيد", "وديع", "وصال", "وداد", "ونس", "ونيس", "وايل", "وئام", "وجدان", "وديد", "وديده", "وديعه", "وهيب", "وهيبه", "وحيده", "وجيهه", "وصفي", "وصفيه", "وضاح", "وفيق", "وفيقه", "وافي", "واصف", "وليم", "ويليام", "ويصا", "وسن", "وتين", "ورود", "وردة", "وسيله", "وسيمه", "وقاص", "وليده"].map(foldName));
 
 export function isFirstName(word: string): boolean {
   const w = foldName(word);
   if (w.length < 2) return false;
   if (/^عبدال./.test(w)) return true;
   // Only names on the lists count; guessGender also guesses from an ending, which is too loose here.
-  return MALE_FIRST.has(w) || (guessGender(w) === "female" && !/[هء]$/.test(w)) || ["فاطمه", "ساره", "هبه", "نوره", "مروه", "اميره", "خديجه", "عائشه", "حبيبه", "ايه", "اسماء", "شيماء", "دعاء", "هناء", "الاء", "اسراء"].includes(w);
+  return MALE_FIRST.has(w) || STARTS_WITH_WAW.has(w) || (guessGender(w) === "female" && !/[هء]$/.test(w)) || ["فاطمه", "ساره", "هبه", "نوره", "مروه", "اميره", "خديجه", "عائشه", "حبيبه", "ايه", "اسماء", "شيماء", "دعاء", "هناء", "الاء", "اسراء", "هاله", "غاده", "سميره", "صفاء", "رحمه", "نجلاء", "امينه", "ناديه", "ساميه", "منيره", "صفيه", "زهره", "رقيه", "علياء", "لمياء", "شهيره", "عزيزه"].includes(w);
 }
 
 /** "مراتي منى": who they are to the sender, in front of the name or instead of it. */
@@ -169,6 +173,7 @@ const RELATION = new Set(
 /** What is written beside a name without being one: the treatment, the place, the age. */
 const NOT_PEOPLE = new Set(
   [
+    "عنواني", "العنوان", "رقمي", "تليفوني", "موبايلي", "نمرتي", "سني", "عمري",
     "تنظيف", "تنضيف", "تبييض", "تلميع", "حشو", "حشوه", "خلع", "تقويم", "زرع", "زراعه", "تركيب", "تركيبه", "تركيبات", "طربوش", "عصب", "جير", "اسنان", "سنان",
     "ضرس", "ضروس", "سنه", "فينير", "ابتسامه", "اشعه", "استشاره", "متابعه", "الم", "وجع", "مدينه", "شارع", "فرع", "عمره", "عمرها", "سنها", "محافظه",
     "الصبح", "العصر", "المغرب", "العشا", "الضهر", "مساء", "صباحا", "السبت", "الاحد", "الاتنين", "الاثنين", "التلات", "الثلاثاء", "الاربع", "الاربعاء", "الخميس", "الجمعه",
@@ -336,7 +341,11 @@ export function possibleNames(text: string, known: readonly string[] = []): stri
       continue;
     }
     // The first line of several is the request itself; a lone line without "باسم" is a sentence.
-    if (lines.length < 2 && i === 0) continue;
+    if (lines.length < 2 && i === 0) {
+      // ...except whom it is for, when we know the name: "احجز لنبيل عادل".
+      for (const m of line.matchAll(/(?<![\p{L}])و?ل(\p{L}{3,})(?![\p{L}])/gu)) if (isFirstName(m[1])) out.push(m[1]);
+      continue;
+    }
     out.push(...namesFromReply(line));
   }
   const notPeople = known.map(foldName).filter((k) => k.length > 1);
@@ -497,25 +506,41 @@ function startsWithPerson(words: readonly string[], firsts: ReadonlySet<string> 
  * (`with`), and the و is not part of anybody's name. "انا" on a line of its own beside a name is
  * `bare`: the writer too, or how they open their own name.
  */
+/**
+ * "ونبيل عادل": نبيل, joined on. In an answer that lists people a word that opens with و is "and",
+ * unless the name itself does (وليد, وائل): an unknown name is not a reason to open a file for
+ * "ونبيل". Null when there is nothing to take off.
+ */
+function withoutAnd(piece: string): string | null {
+  const m = /^و(\s*)(\S.+)$/u.exec(piece.trim());
+  if (!m) return null;
+  if (m[1]) return m[2];
+  const word = foldName(piece).split(" ")[0];
+  // Nor what they did or who they are: "وصلت", "والله", "والدة سلمى", "ولي امرها", "واخد ميعاد".
+  if (word.length < 4 && !startsWithPerson(foldName(m[2]).split(" "))) return null;
+  return STARTS_WITH_WAW.has(word) || /^و(?:صلت|الله|الد|لي$|اخد|اقف|اثق|حشت)/u.test(word) ? null : m[2];
+}
+
 export function nameAnswer(text: string, several = true): { names: string[]; self?: "with" | "bare" } {
   let self: "with" | "bare" | undefined;
   const kept: string[] = [];
-  for (const piece of String(text || "").split(/[\n،,]+/)) {
-    let s = piece.trim();
+  let changed = false;
+  for (const piece of String(text || "").split(BETWEEN)) {
+    let s = piece.replace(LIST_MARK, "").trim();
     if (!s) continue;
+    if (/^و\s*\S/u.test(s) && isSelfAnswer(s.replace(/^و\s*/u, ""))) {
+      self = "with";
+      continue;
+    }
     if (isSelfAnswer(s)) {
       self ??= "bare";
       continue;
     }
-    const opens = /^(?:[اأإآ]نا|ليا|لي|لنفسي)\s+و(\s*)(.+)$/u.exec(s);
-    if (opens) {
-      const words = foldName(opens[2]).split(" ");
-      // "انا وليد حسن", "انا وسام": the و is the name's own.
-      const own = !opens[1] && (STARTS_WITH_WAW.has(`و${words[0]}`) || isFirstName(`و${words[0]}`));
-      if (!own && (opens[1] || startsWithPerson(words))) {
-        self = "with";
-        s = opens[2].trim();
-      }
+    const opens = /^(?:[اأإآ]نا|ليا|لي|لنفسي)\s+(و.+)$/u.exec(s);
+    const joined = opens ? withoutAnd(opens[1]) : null;
+    if (joined) {
+      self = "with";
+      s = joined;
     }
     const closes = /^(.+?)\s+و\s*[اأإآ]نا$/u.exec(s);
     if (closes) {
@@ -523,11 +548,17 @@ export function nameAnswer(text: string, several = true): { names: string[]; sel
       s = closes[1];
     }
     // "ومها علي" on the next line: one more person, and the و is not hers.
-    const more = kept.length ? /^و(\S.*)$/u.exec(s) : null;
-    kept.push(more && !STARTS_WITH_WAW.has(foldName(s).split(" ")[0]) && startsWithPerson(foldName(more[1]).split(" ")) ? more[1] : s);
+    const more = withoutAnd(s);
+    if (more && (kept.length || self || startsWithPerson(foldName(more).split(" ")))) {
+      s = more;
+      changed = true;
+    }
+    kept.push(s);
   }
-  if (!self) return { names: namesFromReply(text, several) };
-  return { self, names: kept.length ? namesFromReply(kept.join("\n"), several || self === "with") : [] };
+  if (!self) return { names: namesFromReply(changed ? kept.join("\n") : text, several) };
+  const names = kept.length ? namesFromReply(kept.join("\n"), several || self === "with") : [];
+  // Something stands beside "انا" that was not understood: not an answer of "انا" alone.
+  return self === "bare" && kept.length && !names.length ? { names } : { self, names };
 }
 
 /**

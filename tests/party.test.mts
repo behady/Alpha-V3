@@ -179,6 +179,21 @@ test("the writer beside the names they send", () => {
   for (const [t, n] of [["انا وليد حسن عايز احجز", "وليد حسن"], ["انا وسام عايز احجز", "وسام"], ["انا والدة سلمى وعايزة احجزلها", "سلمى"], ["انا ولي امر سلمى", "سلمى"], ["انا واخد ميعاد لابني آدم", "آدم"], ["انا والله عايز احجز لابني آدم", "آدم"]]) assert.ok(!selfToo(t, [n]), t);
 });
 
+test("a و before a name is \"and\", unless the name begins with it", () => {
+  for (const several of [true, false]) {
+    for (const t of ["1- انا\n2- منى احمد", "1- منى احمد\n2- انا"]) assert.deepEqual(nameAnswer(t, several), { self: "bare", names: ["منى احمد"] }, t);
+    assert.deepEqual(nameAnswer("منى احمد\nوانا", several), { self: "with", names: ["منى احمد"] });
+    // Known first names, unknown ones, and one that begins with a و of its own.
+    for (const n of ["ايهاب حسن", "وليد احمد", "وائل احمد", "تمارا عادل", "شاهندة علي", "هاله سمير"]) assert.deepEqual(nameAnswer(`انا و${n}`, several), { self: "with", names: [n] }, n);
+    for (const t of ["سامر عادل\nونبيل عادل\nوكريم عادل", "سامر عادل، ونبيل عادل، وكريم عادل", "انا سامر عادل\nواخويا نبيل عادل\nوكريم عادل"]) assert.deepEqual(nameAnswer(t, several).names, ["سامر عادل", "نبيل عادل", "كريم عادل"], t);
+    assert.deepEqual(nameAnswer("سامر عادل\nوليد عادل", several).names, ["سامر عادل", "وليد عادل"]);
+    assert.deepEqual(nameAnswer("محمد السيد\nوعنواني طنطا", several).names, ["محمد السيد"]);
+    assert.deepEqual(nameAnswer("سامر عادل\nوشكرا", several).names, ["سامر عادل"]);
+  }
+  assert.deepEqual(possibleNames("عايز احجز لنبيل عادل بكره"), ["نبيل"]);
+  for (const t of ["عايز احجز لبكره", "ممكن ميعاد لكشف", "الغي لو سمحت"]) assert.deepEqual(possibleNames(t), [], t);
+});
+
 test("only one is coming after all", () => {
   for (const t of ["انا بس", "انا واحدة بس", "واحد بس", "شخص واحد", "لا واحدة بس"]) assert.ok(justOne(t), t);
   for (const t of ["انا", "سارة محمد بس", "انا ومراتي", "واحد"]) assert.ok(!justOne(t), t);
