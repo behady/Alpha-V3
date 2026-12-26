@@ -13,6 +13,7 @@ import {
   canAddPatient,
   canAddRoom,
   creditPeriodKey,
+  insuranceEnded,
   isFreePlan,
   isReportInPlan,
   FREE_REPORT_IDS,
@@ -59,6 +60,14 @@ assert.equal(sampleLeft({ reminders: 41 }, "reminders"), 9);
 assert.equal(sampleLeft({ reminders: 90 }, "reminders"), 0, "never negative");
 assert.equal(sampleLeft({ creditsUsed: 20 }, "saraCredits"), 30, "Sara's count is the credits counter itself");
 assert.equal(sampleLeft({ creditsUsed: 60 }, "saraCredits", 100), 40, "a top-up from the panel raises her limit");
+
+// --- insurance closes when its ten readings are used (owner, 2026-12-26) ---
+assert.equal(insuranceEnded(free, { insuranceReads: 9 }), false, "one reading left keeps it open");
+assert.equal(insuranceEnded(free, { insuranceReads: 10 }), true);
+assert.equal(insuranceEnded(free, {}), false, "a new clinic is open");
+for (const t of ["Free Trial", "Basic", "Pro", "Premium", "Starter", "Growth", "Center"]) assert.equal(insuranceEnded(clinic(t), { insuranceReads: 99 }), false, `${t} is never closed`);
+assert.equal(insuranceEnded(clinic("Free", { insurance: true }), { insuranceReads: 10 }), false, "switched on from the panel, it stays open");
+assert.doesNotMatch(FREE_REFUSALS["plan-insurance-used"].en, /type/i, "typing it in is closed too");
 
 // --- limits ---
 assert.deepEqual(FREE_LIMITS, { patients: 100, rooms: 1, accounts: 2 });

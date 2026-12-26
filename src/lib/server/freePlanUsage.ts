@@ -7,6 +7,7 @@ import {
   FREE_TIER,
   FREE_USAGE_DOC,
   FREE_WHATSAPP_DAYS,
+  insuranceEnded,
   isFreePlan,
   sampleLeft,
   whatsappSample,
@@ -68,6 +69,12 @@ export async function takeSample(clinicId: string, sample: CountedSample): Promi
 /** Is there one left? For work that is counted only once it has succeeded. */
 export async function sampleAvailable(clinicId: string, sample: CountedSample): Promise<boolean> {
   return !(await onFreePlan(clinicId)) || sampleLeft(await readFreeUsage(clinicId), sample) > 0;
+}
+
+/** Whether this clinic's insurance has closed (lib/freePlan insuranceEnded). Only Free pays the second read. */
+export async function clinicInsuranceEnded(clinicId: string): Promise<boolean> {
+  const clinic = await clinicOf(clinicId);
+  return isFreePlan(clinic) && insuranceEnded(clinic, await readFreeUsage(clinicId));
 }
 
 export async function giveBackSample(clinicId: string, sample: CountedSample): Promise<void> {

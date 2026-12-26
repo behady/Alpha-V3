@@ -16,7 +16,7 @@ export function planGuide({ usage, seesPrices }: { usage: FreeUsage | null | und
 
   return `THE CLINIC'S PLAN: this clinic is on the FREE plan. It has no end date.
         - Free has: patient files, teeth chart, booking, money and receipts, 10 reports, 1 branch, ${FREE_LIMITS.rooms} chair, ${FREE_LIMITS.accounts} accounts, up to ${FREE_LIMITS.patients} patients.
-        - One-time gifts that never renew, what is left: ${left("saraCredits")} Sara credits, ${left("reminders")} WhatsApp reminders, ${left("botReplies")} WhatsApp AI replies, ${left("insuranceReads")} insurance approval readings. The WhatsApp number is unlinked 30 days after linking, or sooner when both WhatsApp gifts are used; the chats stay saved.
+        - One-time gifts that never renew, what is left: ${left("saraCredits")} Sara credits, ${left("reminders")} WhatsApp reminders, ${left("botReplies")} WhatsApp AI replies, ${left("insuranceReads")} insurance approval readings. ${sampleLeft(usage, "insuranceReads") > 0 ? "The insurance pages are open until those readings are used." : "The readings are used, so the insurance pages are closed. The saved approvals are kept and open again on a plan with insurance."} The WhatsApp number is unlinked 30 days after linking, or sooner when both WhatsApp gifts are used; the chats stay saved.
       THE PAID PLANS:
 ${plans}
         - WhatsApp (reminders, the AI bot, the chats inbox): ${addon}.

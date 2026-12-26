@@ -23,6 +23,8 @@ import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, where, type
 import { getDownloadURL, ref } from "firebase/storage";
 import { ArrowUpRight, FileClock, Loader2, ShieldCheck } from "lucide-react";
 import FeatureGate from "@/components/FeatureGate";
+import { InsuranceEndedScreen, useInsuranceEnded } from "@/components/insurance/InsuranceEnded";
+import { freeRefusalText } from "@/lib/freePlan";
 import PermissionGuard from "@/components/PermissionGuard";
 import PageHeader from "@/components/dashboard/PageHeader";
 import InsurerTab from "@/components/finance/InsurerTab";
@@ -292,7 +294,7 @@ function InsurancePage() {
     try {
       const outcome = await readDocument({ clinicId, payerId: payer.id, docId: row.id, docPath: row.path });
       if (!outcome.ok) {
-        showToast(outcome.unclear ? t("unclearPhoto") : outcome.error || t("rereadFailed"), "error");
+        showToast(outcome.unclear ? t("unclearPhoto") : freeRefusalText(outcome.reason, isAr) || outcome.error || t("rereadFailed"), "error");
         return;
       }
       const docUrl = await getDownloadURL(ref(storage, row.path)).catch(() => "");
@@ -647,11 +649,18 @@ function InsurancePage() {
   );
 }
 
+/** On Free the page closes once the ten readings are used. */
+function InsurancePageOrEnded() {
+  const ended = useInsuranceEnded();
+  if (ended === null) return null;
+  return ended ? <InsuranceEndedScreen /> : <InsurancePage />;
+}
+
 export default function InsurancePageGated() {
   return (
     <FeatureGate feature="insurance">
       <PermissionGuard permission="patients.edit">
-        <InsurancePage />
+        <InsurancePageOrEnded />
       </PermissionGuard>
     </FeatureGate>
   );

@@ -72,6 +72,14 @@ export function sampleLeft(usage: FreeUsage | null | undefined, sample: FreeSamp
 }
 
 /**
+ * Insurance is a trial on Free: its pages close once the ten readings are used (owner, 2026-12-26).
+ * What is saved stays saved. A clinic whose insurance is switched on from the panel is never closed.
+ */
+export function insuranceEnded(clinic: PlanOf, usage: FreeUsage | null | undefined): boolean {
+  return isFreePlan(clinic) && clinic?.features?.insurance !== true && sampleLeft(usage, "insuranceReads") === 0;
+}
+
+/**
  * What one bot answer is counted against: the clinic's AI credits, or replies of its own (one per
  * answer, whatever it costs in credits) on Free, once, and with the WhatsApp add-on, every month.
  * Both bot brains read this.
@@ -132,8 +140,8 @@ export const FREE_REFUSALS = {
     ar: "الواتساب مش مضاف لباقتك لسه. كلّمنا عشان نضيفه.",
   },
   "plan-insurance-used": {
-    en: `Your ${FREE_SAMPLES.insuranceReads} free insurance readings are used. You can type the approval yourself, or contact us to upgrade.`,
-    ar: `الـ${FREE_SAMPLES.insuranceReads} قراءات المجانية لموافقات التأمين خلصوا. تقدر تكتب الموافقة بنفسك، أو كلّمنا للترقية.`,
+    en: `Your ${FREE_SAMPLES.insuranceReads} free insurance readings are used. The approvals you saved are safe. Contact us to upgrade and carry on.`,
+    ar: `الـ${FREE_SAMPLES.insuranceReads} قراءات المجانية لموافقات التأمين خلصوا. الموافقات اللي سجلتها محفوظة. كلّمنا للترقية وتكمّل عليها.`,
   },
   "free-whatsapp-ended": {
     en: "Your free WhatsApp trial has ended. Your chats are still saved here. Contact us to upgrade and link the number again.",

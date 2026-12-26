@@ -44,6 +44,8 @@ type Item = {
   retryable: boolean;
   /** Refused as not clear enough: the way on is a new photo or the portal's PDF, never this file. */
   unclear?: boolean;
+  /** Refused because the Free plan's readings are used: typing it in is refused too. */
+  ended?: boolean;
 };
 
 export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | null; onRead: (doc: OpenDoc) => void }) {
@@ -94,7 +96,7 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
           patch(item.key, { state: "failed", error: t("unclearPhoto"), retryable: false, unclear: true });
           return;
         }
-        patch(item.key, { state: "failed", error: freeRefusalText(outcome.reason, language === "ar") || outcome.error || t("failed"), retryable: outcome.retryable });
+        patch(item.key, { state: "failed", error: freeRefusalText(outcome.reason, language === "ar") || outcome.error || t("failed"), retryable: outcome.retryable, ended: outcome.reason === "plan-insurance-used" });
       } catch (err) {
         const message = err instanceof InsuranceCallError ? t(err.kind === "signed_out" ? "signedOut" : "networkFailed") : t("failed");
         patch(item.key, { state: "failed", error: message, retryable: true, uploaded });
@@ -298,7 +300,7 @@ export default function ApprovalDropZone({ payer, onRead }: { payer: Payer | nul
                       <Camera size={13} /> {t("retake")}
                     </button>
                   )}
-                  {it.uploaded && !it.unclear && (
+                  {it.uploaded && !it.unclear && !it.ended && (
                     <button type="button" onClick={() => typeIt(it)} className={chip}>
                       <PencilLine size={13} /> {t("typeIt")}
                     </button>

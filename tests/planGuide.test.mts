@@ -26,6 +26,11 @@ for (const text of [owner, desk]) {
   assert.ok(/answer.*first/i.test(text) && /one short sentence/i.test(text) && /discount/i.test(text));
 }
 
+// Insurance closes when its readings are used, and she knows which of the two it is now.
+assert.ok(/insurance pages? (is|are) open/i.test(owner), "readings left: open");
+const closed = planGuide({ usage: { ...usage, insuranceReads: 10 }, seesPrices: false });
+assert.ok(/insurance pages? (is|are) closed/i.test(closed) && /saved approvals are kept/i.test(closed), "used up: closed, nothing lost");
+
 // Every page locked on Free that has a film is really locked there.
 for (const feature of Object.keys(FREE_FILMS) as (keyof typeof FREE_FILMS)[]) {
   assert.equal(TIER_LIMITS.Free.features[feature], false, `${feature} is locked on Free`);

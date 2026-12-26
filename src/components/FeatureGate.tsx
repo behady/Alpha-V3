@@ -29,9 +29,10 @@ type Words = { en: string; ar: string };
  * action on the screen is a WhatsApp button to the person who switches add-ons on. The screen
  * names the add-on so the message the clinic writes already says what they want.
  *
- * On the Free plan it also plays the film of what is behind the lock (owner, 2026-12-24).
+ * On the Free plan it also plays the film of what is behind the lock (owner, 2026-12-24). `ended`
+ * is for a trial that was open and is over: it says so instead of "not in the Free plan".
  */
-export function LockedScreen({ name, desc, film }: { name: Words; desc?: Words; film?: string }) {
+export function LockedScreen({ name, desc, film, ended }: { name: Words; desc?: Words; film?: string; ended?: Words }) {
   const { language } = useLanguage();
   const { clinic } = useClinic();
   const isAr = language === "ar";
@@ -54,7 +55,7 @@ export function LockedScreen({ name, desc, film }: { name: Words; desc?: Words; 
           )}
           <p className="mb-2 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.18em] text-white/50">
             {free && <Lock size={12} />}
-            {free ? (isAr ? "مش في الباقة المجانية" : "Not in the Free plan") : isAr ? "غير مفعّل في اشتراكك" : "Not in your subscription"}
+            {ended ? (isAr ? "التجربة المجانية خلصت" : "Free trial used") : free ? (isAr ? "مش في الباقة المجانية" : "Not in the Free plan") : isAr ? "غير مفعّل في اشتراكك" : "Not in your subscription"}
           </p>
           <h2 className="font-display text-3xl font-black tracking-tight">{isAr ? name.ar : name.en}</h2>
           {description && <p className="mt-3 text-[15px] leading-relaxed text-white/70">{description}</p>}
@@ -64,7 +65,9 @@ export function LockedScreen({ name, desc, film }: { name: Words; desc?: Words; 
 
         <div className="space-y-5 px-6 py-7 md:px-8">
           <p className="text-[15px] leading-relaxed text-ink-body">
-            {free
+            {ended
+              ? isAr ? ended.ar : ended.en
+              : free
               ? film
                 ? isAr ? "اتفرّج على الفيديو وشوف بتشتغل إزاي. لو عجبتك، كلّمنا ونفتحها لعيادتك." : "Watch the film to see how it works. If you like it, contact us and we open it for your clinic."
                 : isAr ? "دي موجودة في الباقات المدفوعة. كلّمنا ونفتحها لعيادتك." : "This comes with the paid plans. Contact us and we open it for your clinic."

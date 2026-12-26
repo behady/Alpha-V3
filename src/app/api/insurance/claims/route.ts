@@ -6,7 +6,7 @@ import { staffDataWithPay } from "@/lib/server/staffPay";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
-import { freePatientsFull } from "@/lib/server/freePlanUsage";
+import { clinicInsuranceEnded, freePatientsFull } from "@/lib/server/freePlanUsage";
 import { FREE_REFUSALS } from "@/lib/freePlan";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { findPayer, isInsurerFormat, parsePayers, PRIVATE_PAYER_ID, type CommissionRates } from "@/lib/payers";
@@ -652,6 +652,11 @@ export async function POST(req: Request) {
     // --- add-on -----------------------------------------------------------------------------
     if (!(await clinicHasFeature(clinicId, "insurance"))) {
       return fail(403, "Insurance is not part of this clinic's subscription.", { reason: "feature_locked" });
+    }
+    // Closed on Free once the readings are used, except for a paper that was one of them: only the
+    // read route (or a save) leaves a document row, so its row says it was read and waits here.
+    if ((await clinicInsuranceEnded(clinicId)) && !(await adminClinicDoc(clinicId, DOCS_COLLECTION, docId).get()).exists) {
+      return fail(403, FREE_REFUSALS["plan-insurance-used"].en, { reason: "plan-insurance-used" });
     }
     if (create && (await freePatientsFull(clinicId))) {
       return fail(403, FREE_REFUSALS["plan-patients-full"].en, { reason: "plan-patients-full" });

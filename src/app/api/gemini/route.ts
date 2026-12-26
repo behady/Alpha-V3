@@ -17,7 +17,7 @@ import { phoneIndexFields, pickPatientPhone } from "@/lib/patientPhone";
 import { DIAGNOSIS_OPTIONS } from "@/lib/diagnosisCatalog";
 import { hasFeature, getAiCreditLimit } from "@/lib/subscriptions";
 import { creditPeriodKey, FREE_REFUSALS, isFreePlan } from "@/lib/freePlan";
-import { freePatientsFull } from "@/lib/server/freePlanUsage";
+import { clinicInsuranceEnded, freePatientsFull } from "@/lib/server/freePlanUsage";
 import { adminClinicCollection, adminClinicDoc } from "@/lib/adminClinicDb";
 import { requireStaffUser } from "@/lib/apiStaffAuth";
 import { assertBranchAllowed, automaticBranch } from "@/lib/server/branchAccess";
@@ -3071,6 +3071,8 @@ ${replyLanguage}`;
                 toolResult = { success: false, error: "This person does not have the insurance approvals on their screens. Tell them so plainly." };
              } else if (!(await clinicHasFeature(clinicId, "insurance"))) {
                 toolResult = { success: false, error: "Insurance approvals are not switched on for this clinic. Say so plainly." };
+             } else if (await clinicInsuranceEnded(clinicId)) {
+                toolResult = { success: false, error: "The free insurance readings are used, so insurance is closed. The saved approvals are kept and open again after an upgrade. Say so plainly." };
              } else if (!APPROVAL_FILTERS.includes(filter)) {
                 toolResult = { success: false, error: `filter must be one of: ${APPROVAL_FILTERS.join(", ")}.` };
              } else if (filter === "month" && !/^\d{4}-\d{2}$/.test(month)) {

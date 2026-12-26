@@ -7,6 +7,8 @@ import { requireStaffPermission } from "@/lib/apiStaffAuth";
 import { holdsPermission, isFullAccessRole } from "@/lib/permissions";
 import { assertRowBranchAllowed } from "@/lib/server/branchAccess";
 import { clinicHasFeature } from "@/lib/clinicFeatures";
+import { FREE_REFUSALS } from "@/lib/freePlan";
+import { clinicInsuranceEnded } from "@/lib/server/freePlanUsage";
 import { clinicTimeZone, ymdInTimeZone } from "@/lib/clinicDate";
 import { findPayer, isInsurerFormat, parsePayers, PRIVATE_PAYER_ID } from "@/lib/payers";
 import { isApprovalRow } from "@/lib/ledgerInsurer";
@@ -166,6 +168,9 @@ export async function POST(req: Request) {
     // --- add-on -----------------------------------------------------------------------------
     if (!(await clinicHasFeature(clinicId, "insurance"))) {
       return fail(403, "Insurance is not part of this clinic's subscription.", { reason: "feature_locked" });
+    }
+    if (await clinicInsuranceEnded(clinicId)) {
+      return fail(403, FREE_REFUSALS["plan-insurance-used"].en, { reason: "plan-insurance-used" });
     }
 
     // --- the company ------------------------------------------------------------------------

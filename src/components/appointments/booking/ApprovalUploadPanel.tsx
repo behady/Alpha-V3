@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, getDoc, getDocs, limit, onSnapshot, query } from "firebase/firestore";
 import { Upload, X } from "lucide-react";
 import Protect from "@/components/Protect";
+import { InsuranceEndedScreen, useInsuranceEnded } from "@/components/insurance/InsuranceEnded";
 import ApprovalDropZone from "@/components/insurance/ApprovalDropZone";
 import ApprovalConfirmCard, { type PatientOption } from "@/components/insurance/ApprovalConfirmCard";
 import type { OpenDoc } from "@/components/insurance/api";
@@ -51,6 +52,8 @@ export default function ApprovalUploadPanel({ patientId, patientName, language, 
   const { clinicId, clinic } = useClinic();
   const { showToast } = useUI();
   const unlocked = !!clinic && isAnyUnlocked(clinic, "insurance");
+
+  const ended = useInsuranceEnded();
 
   // With no patient to show above it, the panel IS the tab: it opens ready.
   const [openPanel, setOpenPanel] = useState(!patientId);
@@ -187,7 +190,9 @@ export default function ApprovalUploadPanel({ patientId, patientName, language, 
                 <X size={16} />
               </button>
             </div>
-            {insurers.length === 0 ? (
+            {ended === null ? null : ended ? (
+              <InsuranceEndedScreen />
+            ) : insurers.length === 0 ? (
               <p className="text-sm text-ink-muted">
                 {isAr ? "مفيش شركة تأمين بتقرا الموافقات. ضيفها من الإعدادات ← شركات التأمين." : "No insurer is set up to read approvals. Add one under Settings → Insurance companies."}
               </p>
