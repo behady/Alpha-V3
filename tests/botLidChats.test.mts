@@ -29,7 +29,8 @@ test("a typed number on a lid thread is kept, and a patient registered from it c
   assert.ok(respond.includes('.set({ claimedPhone: claimed, claimedPhoneAt: now }, { merge: true })'));
   assert.ok(respond.includes("conversation.claimedPhone"), "read back on the next turn");
   assert.ok(conversation.includes("claimedPhone?: string;") && conversation.includes("claimedPhone: typeof d.claimedPhone === \"string\""));
-  assert.ok(respond.includes('...(isLidChat && !socialChat && !bookedBy ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),'));
+  // A child's file opened before the writer has one carries it too, until the writer's own does.
+  assert.ok(respond.includes('...(isLidChat && !socialChat && (!bookedBy || bookedBy.id === WRITER_NOT_ON_FILE) ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),'));
   // Replies keep going to the lid thread: replyTo is settled before the claimed number is applied.
   assert.ok(respond.indexOf("const replyTo = socialChat ? chatId : phone || chatId;") < respond.indexOf("const claimedPhone = claimedNow ||"));
   // Booking still needs a phone: canRegister is unchanged.
