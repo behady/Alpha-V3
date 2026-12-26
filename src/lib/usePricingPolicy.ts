@@ -46,6 +46,8 @@ export type PricingPolicy = {
    */
   canChangeList: boolean;
   loading: boolean;
+  /** The clinic's own price lists have arrived. Before that `priceLists` is only the built-in standard one. */
+  listsReady: boolean;
 };
 
 export function usePricingPolicy(): PricingPolicy {
@@ -54,6 +56,7 @@ export function usePricingPolicy(): PricingPolicy {
   const [payers, setPayers] = useState<Payer[]>(() => parsePayers(null));
   const [discountSettings, setDiscountSettings] = useState<DiscountSettings>(() => parseDiscountSettings(null));
   const [loading, setLoading] = useState(true);
+  const [listsReady, setListsReady] = useState(false);
   // W7: the signed-in person's own limit (Team page), so the hint matches what the server does.
   const [ownLimit, setOwnLimit] = useState<number | null>(null);
 
@@ -105,6 +108,7 @@ export function usePricingPolicy(): PricingPolicy {
       getClinicDoc("settings", PRICE_LISTS_DOC),
       (snap) => {
         setPriceLists(parsePriceLists(snap.exists() ? snap.data() : null));
+        setListsReady(true);
         done();
       },
       () => done()
@@ -141,5 +145,5 @@ export function usePricingPolicy(): PricingPolicy {
 
   const canChangeList = holdsPermission(user?.role, user?.permissions, "finance.pricelist");
 
-  return { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList, loading };
+  return { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList, loading, listsReady };
 }
