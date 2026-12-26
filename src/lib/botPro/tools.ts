@@ -86,6 +86,18 @@ export const PRO_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         reply: { type: SchemaType.STRING, description: "The message to the patient." },
         interest: { type: SchemaType.STRING, description: "The service the patient is interested in, if any." },
         slotId: { type: SchemaType.STRING, description: "A slot id returned by find_slots, for book_slot; with book_for_other, the time the patient chose for the other person." },
+        people: {
+          type: SchemaType.ARRAY,
+          description: "Who the booking is for, when the patient wrote names: everyone coming, as the patient wrote them.",
+          items: {
+            type: SchemaType.OBJECT,
+            properties: {
+              name: { type: SchemaType.STRING },
+              slotId: { type: SchemaType.STRING, description: "Only when the patient asked for a separate time for this person." },
+            },
+            required: ["name"],
+          },
+        },
         medicineId: { type: SchemaType.STRING, description: "For suggest_medicine." },
         sendMedia: { type: SchemaType.STRING, description: "A media id to send with the reply." },
         extraAppointment: { type: SchemaType.BOOLEAN, description: "True when the patient wants an additional appointment, not a move." },

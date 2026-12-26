@@ -8,6 +8,7 @@ import { readStoredAd, type AdReferral } from "./adReferral";
 import { mergeClicks, type AdClick } from "@/lib/metaConversions";
 import { MAX_REPLIES_PER_MINUTE, REPLY_BURST_MS, repliesInLastMinute } from "./burstGuard";
 import { botPauseActive } from "./botSwitch";
+import type { GroupVisit } from "./party";
 
 /**
  * What the bot remembers between one message and the next.
@@ -151,6 +152,14 @@ export interface BotConversation {
    */
   pendingForRelative?: boolean;
   /**
+   * The people this sitting's booking is for, when names were given (lib/bot/party): one name that
+   * is not the sender, or several. Carried until they are booked, so "الساعة 8" said two messages
+   * after the names still lands on the right person's file.
+   */
+  pendingParty?: string[];
+  /** The names with their times the patient was just asked to agree to; nothing is booked yet. */
+  pendingGroup?: GroupVisit[];
+  /**
    * The appointment being moved, while the patient walks through the day and time lists.
    * Set by the reschedule flow; the final pick moves this appointment instead of adding one.
    */
@@ -169,6 +178,8 @@ export interface BotConversation {
   pausedAtMs?: number;
   /** The service the model last heard the patient wanting; the treatment when a booking follows. */
   lastInterest?: string;
+  /** Everyone booked from this chat besides (or as well as) the sender. Written only when a relative was. */
+  bookedPatientIds?: string[];
   /** What the assistant remembers from earlier conversations with this number (nightly summary). */
   memory?: string;
   /** The patient last wrote in Latin script, so the fixed lines and the buttons go out in English. */
@@ -369,6 +380,7 @@ export async function loadConversation(
     pausedAtMs: paused ? pausedAt || undefined : undefined,
     turns: expired ? 0 : Number(d.turns) || 0,
     patientId: typeof d.patientId === "string" ? d.patientId : undefined,
+    bookedPatientIds: Array.isArray(d.bookedPatientIds) && d.bookedPatientIds.length ? d.bookedPatientIds.map(String).slice(-12) : undefined,
     patientName: typeof d.patientName === "string" ? d.patientName : undefined,
     lastMessageAt,
     windowStartedAt,
@@ -398,6 +410,8 @@ export async function loadConversation(
     pendingTreatment: !expired && typeof d.pendingTreatment === "string" ? d.pendingTreatment : undefined,
     pendingDayWord: !expired && typeof d.pendingDayWord === "string" ? d.pendingDayWord : undefined,
     pendingForRelative: !expired && d.pendingForRelative === true,
+    pendingParty: !expired && Array.isArray(d.pendingParty) && d.pendingParty.length ? d.pendingParty.map(String) : undefined,
+    pendingGroup: !expired ? readGroup(d.pendingGroup) : undefined,
     pendingReschedule: !expired && typeof d.pendingReschedule === "string" ? d.pendingReschedule : undefined,
     outcome: !expired && typeof d.outcome === "string" ? d.outcome : undefined,
     lastInterest: !expired && typeof d.lastInterest === "string" ? d.lastInterest : undefined,
@@ -415,6 +429,13 @@ export async function loadConversation(
             .map((h: any) => ({ q: String(h.q || ""), a: String(h.a || "") }))
         : undefined,
   };
+}
+
+/** The stored group offer, or nothing when any row of it is unreadable: half an offer is not agreed to. */
+function readGroup(raw: unknown): GroupVisit[] | undefined {
+  if (!Array.isArray(raw) || !raw.length) return undefined;
+  const rows = raw.map((v) => ({ name: String(v?.name || "").trim(), key: String(v?.key || "") }));
+  return rows.every((v) => v.name && v.key.split("|").length >= 2) ? rows : undefined;
 }
 
 /**
@@ -461,7 +482,7 @@ export async function saveConversation(
     patientId?: string;
     patientName?: string;
     /** Booking options offered this turn. Absent = clear them — stale lists must not linger. */
-    pending?: { branches?: string[]; days?: string[]; times?: string[]; slots?: string[]; date?: string; doctors?: string[]; doctor?: string; treatment?: string; forRelative?: boolean; dayWord?: string; reschedule?: string; medicine?: string };
+    pending?: { branches?: string[]; days?: string[]; times?: string[]; slots?: string[]; date?: string; doctors?: string[]; doctor?: string; treatment?: string; forRelative?: boolean; dayWord?: string; reschedule?: string; medicine?: string; party?: string[]; group?: GroupVisit[] };
     /** The patient has answered the medicine safety questions and nothing in them was a flag. */
     medicineScreened?: boolean;
     /**
@@ -503,6 +524,8 @@ export async function saveConversation(
     pendingTreatment: next.pending?.treatment ?? null,
     pendingDayWord: next.pending?.dayWord ?? null,
     pendingForRelative: next.pending?.forRelative === true,
+    pendingParty: next.pending?.party?.length ? next.pending.party : null,
+    pendingGroup: next.pending?.group?.length ? next.pending.group : null,
     pendingReschedule: next.pending?.reschedule ?? null,
     aiReplies: (c.aiReplies ?? 0) === 0 ? (next.aiExchange ? 1 : 0) : FieldValue.increment(next.aiExchange ? 1 : 0),
     // Trimmed hard: this is continuity for a three-answer conversation, not an archive.

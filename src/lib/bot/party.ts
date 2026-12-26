@@ -1,0 +1,381 @@
+/**
+ * One chat, several people.
+ *
+ * Asnany, 24/12/2026: a family booked three visits from one phone. The names came two to a
+ * message, then two messages two seconds apart, then under the hour ("الساعة 8 / name"). The bot
+ * asked for the name twice, lost one person altogether and wrote two visits on the wrong file,
+ * because every step of a booking knew exactly one person: whoever owns the phone.
+ *
+ * This file is the reading part, kept pure so it is tested without a phone or a calendar: which
+ * names a message holds, which of them the model may be believed about, which file on the number
+ * is whose, and which times sit one after the other. respond.ts does the writing.
+ *
+ * The rule under all of it: a booking for two or more is never written until the patient has read
+ * the names with their times and agreed. A name read wrong is then a sentence they correct, not a
+ * visit on the calendar.
+ */
+import { guessGender } from "@/lib/arabicNames";
+import { latinSkeleton } from "@/lib/insurance/matchPatient";
+import { nameFromReply } from "./nameGuard";
+
+/** More people than this in one go is the desk's to arrange (a school, a company). */
+export const MAX_PARTY = 5;
+
+/** One person and the time they are getting: `date|time|doctor`, as every slot key in the bot. */
+export type GroupVisit = { name: string; key: string };
+
+/** What the model says a booking is for. The time is only there when that person asked for their own. */
+export type PartyPerson = { name: string; slot?: string };
+
+/** One spelling of a name for comparing: marks, alef and final ya/ta forms vary by keyboard. */
+export function foldName(name: string): string {
+  return String(name || "")
+    .replace(/[ً-ْـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/['’.-]/g, "")
+    // "عبد الله" and "عبدالله" are one name.
+    .replace(/(^|\s)عبد\s+ال/g, "$1عبدال")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * The same person written shorter or longer: "زياد" and "زياد محمد علي". Word for word from the
+ * front, so "احمد محمد" and "احمد حسن" stay two people.
+ */
+export function samePerson(a: string, b: string): boolean {
+  const x = foldName(a).split(" ").filter(Boolean);
+  const y = foldName(b).split(" ").filter(Boolean);
+  if (!x.length || !y.length) return false;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.every((w, i) => long[i] === w);
+}
+
+/**
+ * A name against a patient file: the same, shorter or longer, or with a middle name left out
+ * ("زياد توفيق" is the file "زياد محمد توفيق"). The first names must agree and the rest keep
+ * their order. Looser than samePerson on purpose, and only for files: two people named in one
+ * message are never merged by it.
+ */
+export function fitsFile(a: string, b: string): boolean {
+  const arabic = (s: string) => /[\u0600-\u06FF]/.test(s);
+  // "Samer Adel" on file and "سامر عادل" in the chat: compared by their consonants.
+  const across = arabic(a) !== arabic(b);
+  const wordsOf = (s: string) => (across ? latinSkeleton(s) : foldName(s).split(" ").filter(Boolean));
+  const x = wordsOf(a);
+  const y = wordsOf(b);
+  if (!x.length || !y.length || x[0] !== y[0]) return false;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  let at = 0;
+  for (const w of long) if (at < short.length && short[at] === w) at += 1;
+  return at === short.length;
+}
+
+/** The names once each, in order, the fuller spelling kept. The caller checks MAX_PARTY. */
+export function uniqueNames(names: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of names) {
+    const name = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!name) continue;
+    const at = out.findIndex((n) => samePerson(n, name));
+    if (at < 0) out.push(name);
+    else if (name.length > out[at].length) out[at] = name;
+  }
+  return out;
+}
+
+/**
+ * Egyptian men's first names, for one question only: is the "و" glued to this word an "and"?
+ * "محمد وعلي" is two people, "محمد وهدان" is one. (Women's names are arabicNames' own list.)
+ */
+const MALE_FIRST = new Set(
+  [
+    "محمد", "احمد", "محمود", "مصطفى", "علي", "عمر", "عمرو", "يوسف", "ياسين", "ياسر", "حسن", "حسين", "ابراهيم", "اسماعيل",
+    "خالد", "طارق", "كريم", "اسلام", "ايمن", "اشرف", "عادل", "سامي", "سامح", "سعيد", "سيد", "شريف", "هاني", "هشام", "هيثم",
+    "مروان", "مازن", "مالك", "ماجد", "مجدي", "معاذ", "مؤمن", "مهند", "نادر", "نبيل", "ناصر", "رامي", "رامز", "رضا", "زياد",
+    "زين", "سليم", "سيف", "ادهم", "ادم", "انس", "اياد", "باسم", "بلال", "تامر", "جمال", "حازم", "حاتم", "حمزه", "حمدي",
+    "عبدالله", "عبدالرحمن", "عثمان", "عصام", "علاء", "عماد", "فادي", "فارس", "فهد", "كمال", "محسن", "منير", "موسى", "عيسى",
+    "يحيى", "يونس", "اسامه", "بدر", "جورج", "مينا", "بيتر", "مايكل", "كيرلس", "ابانوب", "توفيق", "رامى", "صلاح", "عبده", "فؤاد",
+  ].map(foldName)
+);
+/** Names that begin with the letter, and would read as "and" plus another name. */
+const STARTS_WITH_WAW = new Set(["وهبه", "وهبي", "وهدان", "وليد", "وائل", "وسام", "وسيم", "وفاء", "ولاء", "وعد", "ورده", "ورد", "وجدي", "وجيه", "وحيد", "وديع", "وصال", "وداد", "ونس"].map(foldName));
+
+function isFirstName(word: string): boolean {
+  const w = foldName(word);
+  if (w.length < 2) return false;
+  // Only names on the lists count; guessGender also guesses from an ending, which is too loose here.
+  return MALE_FIRST.has(w) || (guessGender(w) === "female" && !/[هء]$/.test(w)) || ["فاطمه", "ساره", "هبه", "نوره", "مروه", "اميره", "خديجه", "عائشه", "حبيبه", "ايه", "اسماء", "شيماء", "دعاء", "هناء", "الاء", "اسراء"].includes(w);
+}
+
+/** "مراتي منى": who they are to the sender, in front of the name or instead of it. */
+const RELATION = new Set(
+  [
+    "مراتي", "زوجتي", "المدام", "جوزي", "زوجي", "ابني", "بنتي", "ولدي", "اخويا", "اخي", "اختي", "امي", "ماما", "والدتي", "ابويا", "بابا", "والدي",
+    "صاحبي", "صاحبتي", "صديقي", "صديقتي", "خطيبتي", "خطيبي", "خالتي", "خالي", "عمتي", "عمي", "ولادي", "اولادي", "عيالي",
+  ].map(foldName)
+);
+
+/** What is written beside a name without being one: the treatment, the place, the age. */
+const NOT_PEOPLE = new Set(
+  [
+    "تنظيف", "تنضيف", "تبييض", "تلميع", "حشو", "حشوه", "خلع", "تقويم", "زرع", "زراعه", "تركيب", "تركيبه", "تركيبات", "طربوش", "عصب", "جير", "اسنان", "سنان",
+    "ضرس", "ضروس", "سنه", "فينير", "ابتسامه", "اشعه", "استشاره", "متابعه", "الم", "وجع", "مدينه", "شارع", "فرع", "عمره", "عمرها", "سنها", "محافظه",
+    "الصبح", "العصر", "المغرب", "العشا", "الضهر", "مساء", "صباحا", "السبت", "الاحد", "الاتنين", "الاثنين", "التلات", "الثلاثاء", "الاربع", "الاربعاء", "الخميس", "الجمعه",
+    "اتنين", "تلاته", "شخصين", "فردين", "افراد", "اشخاص", "الاسماء", "الاسامي", "موعد", "موعدين", "ميعادين", "مواعيد", "الساعه",
+    "cleaning", "whitening", "filling", "braces", "implant", "checkup", "appointment", "appointments",
+  ].map(foldName)
+);
+const holdsNotPeople = (part: string): boolean => foldName(part.replace(/[^\p{L}\p{M}\s]+/gu, " ")).split(" ").some((w) => NOT_PEOPLE.has(w));
+
+/** "مراتي منى احمد" → "منى احمد"; "مراتي" alone → "". */
+function withoutRelation(part: string): string {
+  const words = part.trim().split(/\s+/);
+  while (words.length && RELATION.has(foldName(words[0]))) words.shift();
+  return words.join(" ");
+}
+
+/** "زياد محمد وتوفيق محمد" → the two halves. Untouched when the و may belong to the name. */
+function splitAnd(part: string): string[] {
+  const loose = part.split(/\s+(?:و|and|&|\+)\s+/iu);
+  const out: string[] = [];
+  for (const piece of loose) {
+    const words = piece.trim().split(/\s+/).filter(Boolean);
+    let run: string[] = [];
+    words.forEach((word, i) => {
+      const glued = i > 0 && /^و[^\s]{2,}$/u.test(word) && !STARTS_WITH_WAW.has(foldName(word)) && (isFirstName(word.slice(1)) || RELATION.has(foldName(word.slice(1))));
+      if (glued) {
+        out.push(run.join(" "));
+        run = [word.slice(1)];
+      } else run.push(word);
+    });
+    if (run.length) out.push(run.join(" "));
+  }
+  return out.filter(Boolean);
+}
+
+/** What stands between two names: a new line, a comma, a list mark. */
+const BETWEEN = /[\n\r،,؛;/|•]+/u;
+/** "1- زياد", "٢. توفيق", "- منى": the mark in front, never part of the name. */
+const LIST_MARK = /^\s*(?:[\d٠-٩]{1,2}\s*[-–—.)ـ:]\s*|[-–—*•]\s*)/u;
+
+/**
+ * Every name in an answer to "what are the names?", in the order written.
+ *
+ * All or nothing past the first oddity: when a part is neither a name nor an empty courtesy
+ * (a number, "شكرا"), the message is talk and [] is returned, so the caller treats it exactly as
+ * it always treated a sentence at the name step. One name returns one name.
+ */
+export function namesFromReply(text: string): string[] {
+  const raw = String(text || "");
+  const whole = nameFromReply(raw.replace(/\s+/g, " "));
+  const parts = raw
+    .split(BETWEEN)
+    .flatMap((p) => splitAnd(p.replace(LIST_MARK, "")))
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return whole ? [whole] : [];
+  const names: string[] = [];
+  for (const part of parts) {
+    // The treatment or the town on a line of its own is beside the names, not one of them.
+    if (holdsNotPeople(part)) continue;
+    const bare = withoutRelation(part);
+    // "زياد ومراتي": somebody is coming whose name was not said. Half a list books half a family.
+    if (!bare) return [];
+    // One word with "ال" that is no name we know ("القاهرة") is not enough to be a person.
+    if (/^ال\S+$/u.test(bare) && !isFirstName(bare) && !["السيد", "الهام", "المعتز"].includes(foldName(bare))) return whole ? [whole] : [];
+    const name = nameFromReply(bare);
+    if (name) names.push(name);
+    // A phone number or a thank-you beside the names is not a reason to lose them.
+    else if (!/^[+\d٠-٩\s-]{7,}$/.test(part) && !/^(?:و?شكرا|و?شكراً|و?لكم الشكر|thanks|thank you)$/iu.test(part)) return whole ? [whole] : [];
+  }
+  return names.length ? uniqueNames(names) : whole ? [whole] : [];
+}
+
+/** Words that lead into a name inside a booking sentence: "باسم زياد", "الاسم توفيق". */
+const NAMED_AS = /(?:باسم|بإسم|الاسم|اسمه|اسمها|الاسامي|الأسامي|الاسماء|الأسماء|under the name|name is)\s*:?\s*/iu;
+
+/**
+ * Parts of a booking message that LOOK like names, for asking the model about them.
+ *
+ * Never booked from directly: "تنضيف اسنان" on a line of its own passes every rule a name does.
+ * The model skips optional fields about as often as it fills them, so when it books and names
+ * nobody while the message holds something like a name, it is asked once more (aiReply and the
+ * Pro loop). `known` are words that are not people here: the sender, services, dentists, branches.
+ */
+export function possibleNames(text: string, known: readonly string[] = []): string[] {
+  const lines = String(text || "").split(BETWEEN).map((l) => l.replace(LIST_MARK, "").trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const [i, line] of lines.entries()) {
+    const after = line.split(NAMED_AS);
+    if (after.length > 1) {
+      out.push(...namesFromReply(after[after.length - 1]));
+      continue;
+    }
+    // The first line of several is the request itself; a lone line without "باسم" is a sentence.
+    if (lines.length < 2 && i === 0) continue;
+    out.push(...namesFromReply(line));
+  }
+  const notPeople = known.map(foldName).filter((k) => k.length > 1);
+  return uniqueNames(out.filter((n) => {
+    if (holdsNotPeople(n)) return false;
+    // One word is a name only when we know it as one: "الأول", "بكره" stand on a line of their own too.
+    if (!/\s/.test(n) && !isFirstName(n)) return false;
+    const f = foldName(n);
+    return !notPeople.some((k) => k === f || ` ${k} `.includes(` ${f} `) || ` ${f} `.includes(` ${k} `));
+  }));
+}
+
+/** "دكتور كريم" is who they want to see, not who is coming. */
+const TITLE_BEFORE = "(?:د|دكتور|دكتوره|الدكتور|الدكتوره|dr|doctor)";
+
+/**
+ * The people the model says this booking is for, kept only when the patient wrote them.
+ *
+ * Every word of the name must stand in the patient's own messages, it must pass as a name, and it
+ * must not be the dentist they asked for. A name the model made up, or took from our side of the
+ * chat, opens a file for nobody. The names already on this number's files (`onFile`) are the
+ * exception: "ليا ولمراتي" is answered with the names we hold. Accepts plain strings too: a model
+ * asked for objects sends both.
+ */
+export function readPeople(value: unknown, patientSaid: readonly string[], doctors: readonly string[] = [], onFile: readonly string[] = []): PartyPerson[] {
+  const list = Array.isArray(value) ? value : typeof value === "string" && value.trim() ? value.split(BETWEEN) : [];
+  const said = ` ${foldName(patientSaid.join(" \n ").replace(/[^\p{L}\p{M}'’.\-\s]+/gu, " "))} `;
+  const words = new Set(said.split(/\s+/).filter(Boolean));
+  const wrote = (w: string) => words.has(w) || words.has(`و${w}`) || words.has(`ل${w}`) || words.has(`ول${w}`);
+  const out: PartyPerson[] = [];
+  for (const item of list) {
+    const o = (item && typeof item === "object" ? item : { name: item }) as { name?: unknown; slot?: unknown; slotKey?: unknown; slotId?: unknown };
+    const name = nameFromReply(withoutRelation(String(o.name ?? "")));
+    if (!name || holdsNotPeople(name)) continue;
+    const folded = foldName(name);
+    const known = onFile.some((f) => fitsFile(f, name));
+    if (!known && !folded.split(" ").every(wrote)) continue;
+    if (!known && new RegExp(`(?<![\\p{L}])${TITLE_BEFORE}\\s+${folded.split(" ")[0]}(?![\\p{L}])`, "u").test(said) || doctors.some((d) => foldName(d) === folded)) continue;
+    if (out.some((p) => samePerson(p.name, name))) continue;
+    const slot = String(o.slot ?? o.slotKey ?? o.slotId ?? "").trim();
+    out.push({ name, ...(slot ? { slot } : {}) });
+  }
+  return out;
+}
+
+/**
+ * Whose file is this name, among the files on the number? The same spelling first, then the one
+ * file it is short for; two files it could equally be mean it is nobody's yet.
+ */
+export function fileForName<T extends { name: string }>(name: string, family: readonly T[]): T | null {
+  const same = family.filter((f) => foldName(f.name) === foldName(name));
+  if (same.length) return same[0];
+  const near = family.filter((f) => fitsFile(f.name, name));
+  return near.length === 1 ? near[0] : null;
+}
+
+/**
+ * `count` free times in a row, the first being the one they chose, each starting when the one
+ * before it is over. Later times first; when the day runs out, the nearest before. Null when the
+ * chosen time is gone or the day has no room for everybody. Minutes of the day, sorted or not.
+ */
+export function backToBack(free: readonly number[], from: number, count: number, lengthMinutes: number): number[] | null {
+  const need = Math.max(1, lengthMinutes);
+  const all = [...new Set(free)].sort((a, b) => a - b);
+  if (!all.includes(from) || count < 1) return null;
+  const taken = [from];
+  for (const m of all) if (taken.length < count && m >= Math.max(...taken) + need) taken.push(m);
+  for (const m of [...all].reverse()) if (taken.length < count && m + need <= Math.min(...taken)) taken.push(m);
+  return taken.length === count ? taken.sort((a, b) => a - b) : null;
+}
+
+const YES = new Set(
+  ["تمام", "ماشي", "اوك", "اوكي", "ايوه", "ايوا", "اه", "نعم", "اكيد", "موافق", "موافقه", "مناسب", "مناسبين", "حلو", "اكد", "اكدهم", "اكدي", "احجز", "احجزي", "احجزهم", "احجزيهم", "ثبت", "ثبتهم", "ok", "okay", "yes", "yep", "sure", "confirm", "tamam", "tmam", "mashy", "aywa"].map(foldName)
+);
+const YES_TOO = new Set(
+  ["كده", "جدا", "اوي", "شكرا", "يا", "فندم", "الاتنين", "كلهم", "خلاص", "الله", "على", "بركه", "الحجز", "المواعيد", "لو", "سمحت", "سمحتي", "please", "thanks", "thank", "you", "them", "it", "both", "all", "keda", "shokran"].map(foldName)
+);
+
+/**
+ * A yes to the names and times just read out, and nothing else: "تمام", "ايوه اكد الحجز", "👍".
+ * A number, a question, a "لأ" or any other word is not a yes; the model reads those.
+ */
+export function agreesToGroup(text: string): boolean {
+  const raw = String(text || "").trim();
+  if (/^(?:👍|👌|✅|🆗|\p{Emoji_Modifier}|️|\s)+$/u.test(raw)) return true;
+  if (/[?؟\d٠-٩]/.test(raw)) return false;
+  const words = foldName(raw.replace(/[^\p{L}\p{M}\s]+/gu, " ")).split(" ").filter(Boolean);
+  if (!words.length || words.length > 6) return false;
+  return words.some((w) => YES.has(w)) && words.every((w) => YES.has(w) || YES_TOO.has(w));
+}
+
+const NO = /(?<![\p{L}])(?:لا|لأ|مش|غير|بدل|لكن|بس|من غير|شيل|شيلي|الغي|الغاء|no|not|instead|only|except|without)(?![\p{L}])/u;
+
+/** The patient is taking something back or narrowing it: "لا زياد بس", "من غير منى". */
+export const takesBack = (text: string): boolean => NO.test(foldName(text));
+
+/** A yes with more words around it: "ايوه الساعة 7 كويس". Used only when the offer itself is unchanged. */
+export function leansYes(text: string): boolean {
+  const t = foldName(text);
+  if (/[?؟]/.test(t) || NO.test(t)) return false;
+  return t.replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/).some((w) => YES.has(w));
+}
+
+/** "احجزلي انا", "ليا انا بس": the booking is for whoever is writing, whatever was said before. */
+export function onlyMe(text: string): boolean {
+  const t = foldName(text);
+  return !speaksOfSeveral(text) && /(?<![\p{L}])(?:ليا انا|لي انا|لنفسي|انا بس|ليا بس|باسمي انا|احجزلي انا|for me|for myself|just me)(?![\p{L}])/u.test(t);
+}
+
+/**
+ * Who the booking is for after this message.
+ *
+ * The model repeats the whole list when it is asked to and forgets half of it when it is not, so
+ * a shorter list only counts when the patient took something back; new names join the ones held.
+ */
+export function mergeParty(held: readonly string[], named: readonly string[], text: string): string[] {
+  if (!named.length) return onlyMe(text) ? [] : [...held];
+  if (!held.length || takesBack(text)) return uniqueNames(named);
+  return uniqueNames([...held, ...named]);
+}
+
+/** The same people at the same times (the dentist of a slot may be left out by one side). */
+export function sameGroup(a: readonly GroupVisit[], b: readonly GroupVisit[]): boolean {
+  const slot = (v: GroupVisit) => v.key.split("|").slice(0, 2).join("|");
+  return a.length === b.length && a.every((v, i) => slot(v) === slot(b[i]) && samePerson(v.name, b[i].name));
+}
+
+/** "لمراتي", "لابني", "لحد تاني", "for my son": the visit is somebody else's. */
+export function forSomeoneElse(text: string): boolean {
+  const t = foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ");
+  const words = t.split(/\s+/);
+  return words.some((w) => w.startsWith("ل") && w.length > 3 && RELATION.has(w.slice(1))) || /(?<![\p{L}])(?:لحد تاني|لشخص تاني|for my \p{L}+|for someone else)(?![\p{L}])/u.test(t);
+}
+
+const SELF_AND = /(?<![\p{L}])(?:انا|ليا|لي|me)\s+(?:و|and\s)/u;
+/** "ليا ولمراتي منى": the sender is one of them, though only the other was named. */
+export const selfToo = (text: string): boolean => SELF_AND.test(foldName(text));
+
+/**
+ * Whose visit is this message about, among the family's visits? The ones whose first name it says,
+ * and of those the best match ("منى احمد" is not "منى كمال"). Empty when it names nobody.
+ */
+export function visitsNamed<T extends { patientName: string }>(text: string, visits: readonly T[]): T[] {
+  const words = new Set(foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/).filter(Boolean));
+  const has = (w: string) => words.has(w) || ["و", "ل", "ب"].some((c) => words.has(c + w));
+  const score = (v: T) => {
+    const [first, ...rest] = foldName(v.patientName).split(" ").filter(Boolean);
+    return first && has(first) ? 1 + rest.filter(has).length : 0;
+  };
+  const best = Math.max(0, ...visits.map(score));
+  return best ? visits.filter((v) => score(v) === best) : [];
+}
+
+/** "لشخصين", "انا ومراتي", "3 افراد": the name question then asks for a name on each line. */
+export function speaksOfSeveral(text: string): boolean {
+  const t = foldName(String(text || ""));
+  return (
+    /(?<![\p{L}])(?:ل|ال)?(?:شخصين|فردين|اتنين افراد|اتنين اشخاص|احنا الاتنين|لينا كلنا|العيله كلها|for two|two people|both of us|three of us|two of us)(?![\p{L}])/u.test(t) ||
+    /(?:[2-9٢-٩]|تلات|تلاته|اربع|اربعه|خمس|خمسه)\s*(?:افراد|اشخاص|انفار|people|persons)/u.test(t) ||
+    /(?<![\p{L}])(?:انا|ليا|لي|me)\s+(?:و\s*(?:ل)?|and\s+(?:my\s+)?)(?:مراتي|زوجتي|جوزي|زوجي|ابني|بنتي|ولادي|عيالي|اولادي|اخويا|اختي|امي|ماما|والدتي|بابا|ابويا|والدي|صاحبي|صاحبتي|خطيبتي|خطيبي|wife|husband|son|daughter|kids|mother|father|brother|sister|friend)/u.test(t)
+  );
+}

@@ -11,6 +11,8 @@ export type ReportLine = { by: "patient" | "staff" | "bot"; text: string; atMs: 
 export type ReportChat = {
   chatId: string;
   patientId?: string;
+  /** Everyone the bot booked from this chat: a parent may book only the children. */
+  bookedPatientIds?: string[];
   ad?: { key: string; label: string };
   lines: ReportLine[];
 };
@@ -51,7 +53,9 @@ export function countWeek(chats: readonly ReportChat[], bookedPatientIds: Readon
     if (!wroteInWeek) continue;
     total += 1;
 
-    const isBooked = Boolean(c.patientId && bookedPatientIds.has(c.patientId));
+    // One booking per chat, however many of the family came out of it.
+    const bookedId = [c.patientId, ...(c.bookedPatientIds ?? [])].find((id) => Boolean(id && bookedPatientIds.has(id)));
+    const isBooked = Boolean(bookedId);
     if (isBooked) booked += 1;
 
     let lastPatient = -1;
@@ -61,7 +65,7 @@ export function countWeek(chats: readonly ReportChat[], bookedPatientIds: Readon
     else if (buildMs - lines[lastPatient].atMs >= UNANSWERED_AFTER_MS) notAnsweredIds.push(c.chatId);
 
     const key = c.ad?.key || NO_AD_KEY;
-    if (isBooked && c.patientId && !bookings.some((b) => b.patientId === c.patientId)) bookings.push({ patientId: c.patientId, chatId: c.chatId, adKey: key });
+    if (bookedId && !bookings.some((b) => b.patientId === bookedId)) bookings.push({ patientId: bookedId, chatId: c.chatId, adKey: key });
     const row = byAd.get(key) || { key, label: c.ad?.label || NO_AD_LABEL, chats: 0, booked: 0, ratePct: null };
     row.chats += 1;
     if (isBooked) row.booked += 1;

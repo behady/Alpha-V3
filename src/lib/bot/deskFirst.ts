@@ -41,7 +41,8 @@ export function staffAnsweredMeanwhile(humanActiveAtMs: unknown, messageAtMs: nu
  * always goes.
  */
 export function yieldsToStaff(reason: string): boolean {
-  return reason === "ai_answer" || reason.startsWith("ai_handoff_");
+  // A group offer has written nothing yet: it is talk too.
+  return reason === "ai_answer" || reason === "group_offer" || reason.startsWith("ai_handoff_");
 }
 
 /** The fields of a conversation this rule reads. */

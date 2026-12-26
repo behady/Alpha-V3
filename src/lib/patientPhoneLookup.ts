@@ -189,6 +189,13 @@ export async function patientsWithPhone(
 }
 
 /**
+ * Of several files on one number, the person whose phone it is. A relative the assistant booked
+ * carries `bookedBy`; the ids are random, so without this a wife's new file could become "the
+ * patient" of her husband's chat. With no such mark anywhere, the first file, as always.
+ */
+const owner = (docs: PatientDoc[]): PatientDoc | null => docs.find((d) => !d.data.bookedBy) ?? docs[0] ?? null;
+
+/**
  * The ONE patient the standard reply path answers as: the file whose `phone` is exactly
  * `+<digits>`, else the first file whose main phone (`pickPatientPhone`) is this number.
  * A read that fails on the old path throws, as it always did.
@@ -200,13 +207,13 @@ export async function patientWithMainPhone(store: PatientPhoneStore, phone: stri
   const isMain = (d: PatientDoc) => phoneMatchKey(pickPatientPhone(d.data)) === key;
 
   const hits = await indexedHits(store, key, exact);
-  if (hits) return (exact &&hits.find((d) => d.data.phone === exact)) || hits.find(isMain) || null;
+  if (hits) return owner(exact ? hits.filter((d) => d.data.phone === exact) : []) ?? owner(hits.filter(isMain));
 
   if (exact) {
-    const direct = await store.byPhone(exact, 1);
-    if (direct[0]) return direct[0];
+    const direct = owner(await store.byPhone(exact, 20));
+    if (direct) return direct;
   }
   const scanned = await store.scan();
   await repairStragglers(store, scanned);
-  return scanned.find(isMain) ?? null;
+  return owner(scanned.filter(isMain));
 }

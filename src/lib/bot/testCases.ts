@@ -113,6 +113,7 @@ export function expectFromKind(kind: string): string[] {
   if (/reschedule/.test(k)) return ["reschedule", "book_slot", "answer"];
   if (/cancel/.test(k)) return ["cancel", "answer"];
   if (/^late/.test(k)) return ["late", "answer"];
+  if (k === "group_offer" || k === "ask_relative_name") return ["open_booking", "book_slot", "book_for_other", "answer"];
   if (/book|slot/.test(k)) return ["open_booking", "book_slot", "answer"];
   return ["answer"];
 }

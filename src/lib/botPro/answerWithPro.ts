@@ -24,7 +24,8 @@ import { arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { AI_DEFAULT_ACK, type AiReplyResult, type AiThreadLine } from "@/lib/bot/aiReply";
 import { briefLines, exactPrices, serviceNamesOnly } from "@/lib/bot/brief";
 import { getRulebookCache } from "@/lib/bot/rulebookCache";
-import { factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
+import { bookingForLine, factLines, type BotPromptInput } from "@/lib/bot/botPrompt";
+import { fitsFile, possibleNames, readPeople, type PartyPerson } from "@/lib/bot/party";
 import { dossierLines } from "@/lib/bot/patientDossier";
 import { branchNumbersOf } from "@/lib/bot/ownerRules";
 import { askedForAnotherPerson, asksForExtra, mentionsAnotherPerson, refusesTransfer, namesSlotTime, slotWasSaid, toldAboutAppointment } from "./bookingGuards";
@@ -192,7 +193,7 @@ export function geminiProModel(apiKey: string, modelName: string): ProModel {
   };
 }
 
-type Reply = { action: string; reply: string; interest: string; slotId: string; medicineId: string; sendMedia: string; extraAppointment: boolean };
+type Reply = { action: string; reply: string; interest: string; slotId: string; medicineId: string; sendMedia: string; extraAppointment: boolean; people: unknown };
 
 function readReply(a: Record<string, unknown>): Reply {
   const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -204,6 +205,7 @@ function readReply(a: Record<string, unknown>): Reply {
     medicineId: s(a.medicineId),
     sendMedia: s(a.sendMedia),
     extraAppointment: a.extraAppointment === true,
+    people: a.people,
   };
 }
 
@@ -313,6 +315,8 @@ const WHOSE_SLOT_NOTE =
   "(ملاحظة من النظام: المريض طلب في المحادثة دي ميعاد لحد تاني. لو الميعاد ده للشخص التاني: book_for_other بنفس الـ slotId — الحجز بـ book_slot بيتسجّل باسم اللي بيكتب. لو للمريض نفسه: كرر ردك زي ما هو.)";
 const OWN_FIRST_NOTE =
   "(ملاحظة من النظام: المريض ده لسه ملوش ملف عندنا. لو هو كمان هيكشف، ميعاده هو يتسجّل الأول: لو اختار ميعاده فعلاً book_slot بيه، ولو لسه مختارش رد بـ answer تسأله يختار ميعاده (دوّر بـ find_slots لو مفيش مواعيد معروضة) — وقوله إنك هتحجز للشخص التاني بعدها على طول، ومتقولش إن ميعاد التاني اتحجز ولا إن الاستقبال هيكلمه. بس لو الميعاد للشخص التاني بس (المريض مقالش إنه هو كمان هيكشف): كرر book_for_other.)";
+const unnamedNote = (names: string[]) =>
+  `(ملاحظة من النظام: المريض كتب: ${names.join("، ")}. لو دي أسماء ناس الحجز ليهم، ابعت نفس الرد ومعاه people بالأسماء. لو مش أسماء مرضى، ابعت نفس الرد زي ما هو.)`;
 const UNSEEN_SLOT_NOTE =
   "(ملاحظة من النظام: الحجز ده متعملش. الميعاد ده المريض لسه مشافوش ومقالش ساعته، فمينفعش يتحجز من غير اختياره. ابعت action answer تعرض عليه ميعادين من اللي find_slots رجّعتهم واستنى رده.)";
 
@@ -397,6 +401,7 @@ async function runTurn(
     dossierText,
     memory: args.memory,
     ...(args.movingAppointment ? { movingAppointment: args.movingAppointment } : {}),
+    ...(args.bookingFor ? { bookingFor: bookingForLine({ ...args.bookingFor, slotField: "slotId" }) } : {}),
     offeredSlots: [],
     medicines: args.medicines,
     medicineScreened: args.medicineScreened,
@@ -482,6 +487,13 @@ async function runTurn(
   let warnedOwnFirst = false;
   let warnedWhose = false;
   let warnedTransfer = false;
+  let warnedNames = false;
+  // The patient's own words, for the names (lib/bot/party): all of them, and the unanswered ones.
+  const patientSaid = [...ctx.thread.filter((l) => l.author === "patient").map((l) => l.text), question];
+  const lastAnswered = ctx.thread.map((l) => l.author !== "patient").lastIndexOf(true);
+  const unanswered = [...new Set([...ctx.thread.slice(lastAnswered + 1).map((l) => l.text), question])].join("\n");
+  const onFile = [...new Set([args.patientName || "", ...person.family.map((f) => f.name)])].filter(Boolean);
+  const notPatients = [args.patientName || "", args.clinicName, args.branchesText || "", ...ctx.doctors, ...ctx.prices.map((p) => p.name)].filter(Boolean);
   let warnedRemind = false;
   let rechecked = false;
   let dropBooking = false;
@@ -602,9 +614,25 @@ async function runTurn(
       }
     }
 
+    /*
+     * Who it is for, when the patient named people (lib/bot/party). With names in hand the booking
+     * is an ordinary pick: the code gives each person their own file and time and reads them back,
+     * so the questions below about "whose is it" and "your own first" have their answer.
+     */
+    const people = canBook ? readPeople(r.people, patientSaid, ctx.doctors, onFile) : [];
+    if (people.length && r.action === "book_for_other") r.action = r.slotId ? "book_slot" : "open_booking";
+    if (!people.length && canBook && !warnedNames && round < MAX_ROUNDS && ["book_slot", "open_booking", "book_for_other"].includes(r.action)) {
+      const names = possibleNames(unanswered, notPatients);
+      if (names.length) {
+        warnedNames = true;
+        respond({ rejected: true, note: unnamedNote(names) });
+        continue;
+      }
+    }
+
     // "عايزة أحجز لبنتي" … "الخميس 4": a plain book_slot would write the daughter's visit under
     // whoever answers the name question. Asked once whose it is; the same answer again stands.
-    if ((r.action === "book_slot" || r.action === "open_booking") && canBook && !warnedWhose && round < MAX_ROUNDS && askedForAnotherPerson(question, ctx.thread)) {
+    if ((r.action === "book_slot" || r.action === "open_booking") && canBook && !people.length && !warnedWhose && round < MAX_ROUNDS && askedForAnotherPerson(question, ctx.thread)) {
       warnedWhose = true;
       respond({ rejected: true, note: WHOSE_SLOT_NOTE });
       continue;
@@ -641,10 +669,14 @@ async function runTurn(
     const extra = r.extraAppointment && (toldAboutAppointment(person.upcoming, ctx.thread) || asksForExtra(question));
     // Mid-move, the pick is the move itself: the appointment on file is the one being moved.
     const moving = Boolean(args.movingAppointmentId) && r.action === "book_slot";
-    if (booking && canBook && person.upcoming.length > 0 && !person.degraded && !extra && !moving) {
+    // For named people it is only a repeat when one of them is the one already booked.
+    const theirs = people.length
+      ? person.upcoming.filter((a) => people.some((p) => fitsFile(a.patientName || person.family.find((f) => f.id === a.patientId)?.name || args.patientName || "", p.name)))
+      : person.upcoming;
+    if (booking && canBook && theirs.length > 0 && !person.degraded && !extra && !moving) {
       if (!warnedBooked && round < MAX_ROUNDS) {
         warnedBooked = true;
-        respond({ rejected: true, note: r.extraAppointment ? notToldNote(person.upcoming, hideDoctors) : bookedNote(person.upcoming, r.action, hideDoctors) });
+        respond({ rejected: true, note: r.extraAppointment ? notToldNote(theirs, hideDoctors) : bookedNote(theirs, r.action, hideDoctors) });
         continue;
       }
       // Insisting on "extra" would send "booked" for a booking that is not made: the desk takes it.
@@ -679,7 +711,7 @@ async function runTurn(
       }
     }
 
-    return mapAnswer(r, args, shown, canBook, dropBooking);
+    return mapAnswer(r, args, shown, canBook, dropBooking, people);
   }
   return { kind: "unavailable", reason: "no_reply_tool" };
 }
@@ -710,7 +742,7 @@ export function proMoneySources(args: ProArgs, priceLines: string, dossierText =
 }
 
 /** The standard brain's mapping (aiReply.ts), with the slot id read from what this turn showed. */
-function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: boolean, dropBooking: boolean): ProReplyResult {
+function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: boolean, dropBooking: boolean, named: PartyPerson[] = []): ProReplyResult {
   const text = r.reply.slice(0, 900);
   const reschedule = r.action === "reschedule" && canBook;
   const appointmentChange = r.action === "cancel" || r.action === "late" ? (r.action as "cancel" | "late") : undefined;
@@ -724,6 +756,11 @@ function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: bo
   const sendMedia = (args.media || []).some((m) => m.id === r.sendMedia) ? r.sendMedia : undefined;
   if (!text && !openBooking && !forOther && !bookSlot && !reschedule && !appointmentChange && !medicineId) return { kind: "handoff", topic: "other" };
   const interest = r.interest.slice(0, 60);
+  // A time beside a name is one this turn showed, or nothing.
+  const people = named.map((p) => {
+    const own = p.slot ? shown.get(p.slot) ?? [...shown.values()].find((s) => s.key === p.slot) : undefined;
+    return { name: p.name, ...(own ? { slot: own.key } : {}) };
+  });
   return {
     kind: "answer",
     text: text || AI_DEFAULT_ACK,
@@ -732,6 +769,7 @@ function mapAnswer(r: Reply, args: ProArgs, shown: ToolEnv["shown"], canBook: bo
     ...(forOtherSlot ? { forOtherSlot } : {}),
     ...(interest ? { interest } : {}),
     ...(bookSlot ? { bookSlot } : {}),
+    ...(people.length ? { people } : {}),
     ...(sendMedia ? { sendMedia } : {}),
     ...(reschedule ? { reschedule } : {}),
     ...(appointmentChange ? { appointmentChange } : {}),

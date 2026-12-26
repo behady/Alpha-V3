@@ -434,8 +434,10 @@ test("bringing someone along: a plain question, their appointment is book_for_ot
     const r = proRulebook({ clinical, canBook: true });
     assert.ok(r.includes("\"ينفع أجيب حد معايا؟\" سؤال عادي"));
     assert.ok(r.includes("book_for_other بجملة ترحيب (+ slotId لو اختار)"));
-    // Somebody already on file under this number is still the desk's: a new name would be a second file.
-    assert.ok(r.includes("لو الشخص موجود في \"الناس على الرقم ده\" ← handoff_other"));
+    // Somebody already on file under this number goes by the name we hold: the code finds their file.
+    assert.ok(r.includes("لو الشخص موجود في \"الناس على الرقم ده\" ← people باسمه اللي عندنا"));
+    // Names written in the chat are booked together, by the code, after a yes.
+    assert.ok(r.includes("حطهم كلهم في people") && r.includes("فمتقولش اتحجز"));
     // With booking closed the action is never taught.
     assert.ok(!proRulebook({ clinical, canBook: false }).includes("book_for_other"));
   }

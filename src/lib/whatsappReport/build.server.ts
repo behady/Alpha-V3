@@ -93,6 +93,7 @@ async function readChats(clinicId: string, week: ReportWeek): Promise<ReportChat
     return {
       chatId: d.id,
       ...(typeof c.patientId === "string" && c.patientId ? { patientId: c.patientId } : {}),
+      ...(Array.isArray(c.bookedPatientIds) && c.bookedPatientIds.length ? { bookedPatientIds: c.bookedPatientIds.map(String) } : {}),
       ...(adKey ? { ad: { key: adKey, label: String(ad!.headline || ad!.id || adKey).slice(0, 80) } } : {}),
       lines,
     };
@@ -165,7 +166,7 @@ async function bookedPatients(clinicId: string, patientIds: string[], week: Repo
  */
 export async function weekBookings(clinicId: string, week: ReportWeek): Promise<Booking[]> {
   const chats = await readChats(clinicId, week);
-  const booked = await bookedPatients(clinicId, chats.map((c) => c.patientId).filter((x): x is string => Boolean(x)), week);
+  const booked = await bookedPatients(clinicId, chats.flatMap((c) => [c.patientId, ...(c.bookedPatientIds ?? [])]).filter((x): x is string => Boolean(x)), week);
   return countWeek(chats, booked, week, week.endMs).bookings;
 }
 
@@ -216,7 +217,7 @@ export async function buildWeeklyReport(
 
   try {
     const chats = await readChats(clinicId, week);
-    const booked = await bookedPatients(clinicId, chats.map((c) => c.patientId).filter((x): x is string => Boolean(x)), week);
+    const booked = await bookedPatients(clinicId, chats.flatMap((c) => [c.patientId, ...(c.bookedPatientIds ?? [])]).filter((x): x is string => Boolean(x)), week);
     const counts = countWeek(chats, booked, week, opts.nowMs);
 
     const prevDoc = (await reportRef(clinicId, previousPeriod(week).weekId).get()).data() as Record<string, unknown> | undefined;

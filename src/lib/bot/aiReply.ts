@@ -15,7 +15,8 @@ import { dossierLines, type PatientDossier } from "./patientDossier";
 import { branchNumbersOf } from "./ownerRules";
 import type { BranchPrompt } from "./branchChoice";
 import { strayDrugNames } from "./drugGuard";
-import { clinicAndPatientLayer, factLines, fixedPromptLayers, promptVersion, type AiPatientContext } from "./botPrompt";
+import { possibleNames, readPeople, type PartyPerson } from "./party";
+import { bookingForLine, clinicAndPatientLayer, factLines, fixedPromptLayers, promptVersion, type AiPatientContext } from "./botPrompt";
 import { getRulebookCache } from "./rulebookCache";
 import { ruleViolations, trimViolating, type RuleCheckOpts, type RuleViolation } from "./rules/ruleCheck";
 import { CLAUDE_STANDARD_TIMEOUT_MS, claudeStandardCaller, claudeStandardModel } from "./claudeStandard";
@@ -119,6 +120,8 @@ export type AiReplyResult =
       notNow?: boolean;
       /** Sales mode: the patient agreed to one of the offered slots (a key the caller gave). */
       bookSlot?: string;
+      /** The people the model says the booking is for, as it wrote them; the caller checks every name (party.ts). */
+      people?: PartyPerson[];
       /** Sales mode: a file from the clinic's library to attach after the reply. */
       sendMedia?: string;
       /** Sales mode: the patient wants to move an existing appointment. */
@@ -210,6 +213,8 @@ export async function answerWithAi(args: {
   flaggedForStaff?: boolean;
   /** The patient is mid-booking-list; the options they were shown. */
   bookingStep?: string;
+  /** The people this booking is for, or the group offer waiting for a yes (botPrompt bookingForLine). */
+  bookingFor?: { party?: string[]; group?: string[] };
   /** The appointment being moved (rendered), while a move is in progress. */
   movingAppointment?: string;
   /** Minutes since the previous exchange when this message opened a new sitting (0 = same sitting). */
@@ -332,6 +337,7 @@ export async function answerWithAi(args: {
     flaggedForStaff: args.flaggedForStaff,
     bookingStep: args.bookingStep,
     ...(args.movingAppointment ? { movingAppointment: args.movingAppointment } : {}),
+    ...(args.bookingFor ? { bookingFor: bookingForLine({ ...args.bookingFor, slotField: "slotKey" }) } : {}),
     dossierText: dossierLines(args.dossier),
     memory: args.memory,
     offeredSlots,
@@ -401,6 +407,15 @@ export async function answerWithAi(args: {
             reply: { type: SchemaType.STRING },
             interest: { type: SchemaType.STRING },
             slotKey: { type: SchemaType.STRING },
+            // Who the booking is for, when the patient named people (peopleRule in botPrompt).
+            people: {
+              type: SchemaType.ARRAY,
+              items: {
+                type: SchemaType.OBJECT,
+                properties: { name: { type: SchemaType.STRING }, slotKey: { type: SchemaType.STRING } },
+                required: ["name"],
+              },
+            },
             medicineId: { type: SchemaType.STRING },
             sendMedia: { type: SchemaType.STRING },
           },
@@ -538,7 +553,7 @@ export async function answerWithAi(args: {
 
     let raw = "";
     let modelMs = 0;
-    let parsed: { action?: string; reply?: string; interest?: string; notNow?: boolean; slotKey?: string; sendMedia?: string; medicineId?: string } = {};
+    let parsed: { action?: string; reply?: string; interest?: string; notNow?: boolean; slotKey?: string; sendMedia?: string; medicineId?: string; people?: unknown } = {};
     let strays: string[] = [];
     /*
      * A medicine may be named only if the dentist wrote it in this patient's file or the patient
@@ -566,6 +581,11 @@ export async function answerWithAi(args: {
       return qArabic > qLatin ? rLatin > rArabic : rArabic > rLatin;
     };
     let langRetries = 0;
+    // The patient's own words, for the names (party.ts): all of them, and the ones still unanswered.
+    const patientSaid = [...thread.filter((l) => l.author === "patient").map((l) => l.text), question];
+    const lastAnswered = thread.map((l) => l.author !== "patient").lastIndexOf(true);
+    const unansweredWords = [...new Set([...thread.slice(lastAnswered + 1).map((l) => l.text), question])].join("\n");
+    const notPatients = [patientName || "", clinicName, args.branchesText || "", ...priceLines.split("\n"), ...(args.slots || []).map((s) => s.key.split("|")[2] || "")].filter(Boolean);
     const ATTEMPTS = 3;
     const engines: Array<"claude" | "gemini"> = claudeCall ? ["claude", "gemini"] : ["gemini"];
     let engineUsed: "claude" | "gemini" = "gemini";
@@ -613,7 +633,16 @@ export async function answerWithAi(args: {
       namedDrugs = spoken ? strayDrugNames(String(parsed.reply || ""), drugsAllowed) : [];
       const badScript = spoken && wrongScript(String(parsed.reply || ""));
       ruleHits = spoken && args.ruleCheck ? ruleViolations(String(parsed.reply || ""), args.ruleCheck) : [];
-      if (!strays.length && !namedDrugs.length && !badScript && !ruleHits.length) break;
+      /*
+       * It books and names nobody, while the message holds something that looks like a name. The
+       * optional field is the one it forgets (the third visit of the Asnany family was booked on
+       * the first one's file this way), so it is asked once; "nobody" is a fair answer.
+       */
+      const unnamed =
+        attempt === 0 && sales && args.canBook !== false && ["book_slot", "open_booking"].includes(String(parsed.action)) && !readPeople(parsed.people, patientSaid).length
+          ? possibleNames(unansweredWords, notPatients)
+          : [];
+      if (!strays.length && !namedDrugs.length && !badScript && !ruleHits.length && !unnamed.length) break;
       if (badScript && !strays.length && !namedDrugs.length && !ruleHits.length && langRetries > 0) break;
       if (attempt === 0) {
         contents.push({ role: "model" as const, parts: [{ text: raw }] });
@@ -629,6 +658,9 @@ export async function answerWithAi(args: {
             : "",
           namedDrugs.length
             ? `ممنوع تسمّي دوا مش مكتوب في روشتة المريض ومش هو اللي ذكره: ${namedDrugs.join("، ")}. أعد نفس الرد من غير أي اسم دوا — قول "المسكّن اللي حضرتك متعوّد عليه" وخلاص.`
+            : "",
+          unnamed.length
+            ? `المريض كتب: ${unnamed.join("، ")}. لو دي أسماء ناس الحجز ليهم، أعد نفس الرد ومعاه people بالأسماء. لو مش أسماء مرضى، ابعت نفس الرد زي ما هو.`
             : "",
           ...ruleHits.map((v) =>
             v.rule === "never_say"
@@ -716,6 +748,13 @@ export async function answerWithAi(args: {
     // repeat — all three name exactly one slot, and anything else names none.
     const chosenSlot = offeredSlots.find((s) => s.id === slotKey || s.key === slotKey || slotKey.startsWith(s.key));
     const bookSlot = sales && parsed.action === "book_slot" && args.canBook !== false && chosenSlot ? chosenSlot.key : undefined;
+    // Who it is for. A time beside a name is one of the codes above, or nothing.
+    const people = sales && args.canBook !== false
+      ? readPeople(parsed.people, patientSaid, [], patientName ? [patientName] : []).map((p) => {
+          const own = p.slot ? offeredSlots.find((s) => s.id === p.slot || s.key === p.slot) : undefined;
+          return { name: p.name, ...(own ? { slot: own.key } : {}) };
+        })
+      : [];
     const openBooking = sales && args.canBook !== false && (parsed.action === "open_booking" || (parsed.action === "book_slot" && !bookSlot));
     // A medicine the clinic did not authorise is not a medicine. An unknown id falls through to
     // an ordinary answer, where the drug guard is still watching every word.
@@ -744,7 +783,7 @@ export async function answerWithAi(args: {
     }).catch(() => {});
 
     const interest = String(parsed.interest || "").trim().slice(0, 60) || undefined;
-    return { kind: "answer", text: text || AI_DEFAULT_ACK, openBooking, interest, notNow: parsed.notNow === true && !bookSlot && !openBooking, bookSlot, sendMedia, reschedule, appointmentChange, medicineId };
+    return { kind: "answer", text: text || AI_DEFAULT_ACK, openBooking, interest, notNow: parsed.notNow === true && !bookSlot && !openBooking, bookSlot, sendMedia, reschedule, appointmentChange, medicineId, ...(people.length ? { people } : {}) };
   } catch (e) {
     const reason = e instanceof Error ? e.message : "model_error";
     await adminClinicCollection(clinicId, "ai_debug")

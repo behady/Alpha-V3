@@ -58,6 +58,7 @@ function handoffLabel(reason: string, isAr: boolean): string {
     booking_request: { en: "Wants to book (no schedule set)", ar: "عايز يحجز (المواعيد مش متظبطة)" },
     booking_abandoned: { en: "Gave up mid-booking", ar: "سابها في نص الحجز" },
     too_many_open: { en: "Already has 3 open bookings", ar: "عنده ٣ حجوزات مفتوحة" },
+    group_too_big: { en: "Booking for more than 5 people", ar: "حجز لأكتر من ٥ أشخاص" },
     no_open_days: { en: "No open days to offer", ar: "مفيش أيام متاحة" },
     appointment_cancel: { en: "Wants to cancel", ar: "عايز يلغي الميعاد" },
     appointment_reschedule: { en: "Wants to move the appointment", ar: "عايز يغير الميعاد" },

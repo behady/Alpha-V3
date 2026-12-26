@@ -57,6 +57,7 @@ export const STANDARD_REPLY_TOOL: Anthropic.Tool = {
       reply: { type: "string" },
       interest: { type: "string" },
       slotKey: { type: "string" },
+      people: { type: "array", items: { type: "object", properties: { name: { type: "string" }, slotKey: { type: "string" } }, required: ["name"] } },
       medicineId: { type: "string" },
       sendMedia: { type: "string" },
     },

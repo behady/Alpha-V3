@@ -119,7 +119,7 @@ export const CLAUDE_DENTIST_NOTE =
  * desk, and wrote times into a book_for_other reply that the name question then buried.
  */
 export const CLAUDE_OTHER_NOTE =
-  "ملاحظة توضيح للحجز لحد تاني: طلب ميعادين (للمريض ولحد جاي معاه) حاجة بتعملها انت بنفسك، مش سبب لـ handoff_other — حتى لو المريض متضايق أو بيهزر أو اتقاله قبل كده إنه هيتحوّل. ميعاده هو الأول: book_slot لو اختار ميعاده، أو answer تسأله يختار واحد من المواعيد المعروضة. وبعد ما ميعاده يتسجّل: book_for_other للتاني. ومع book_for_other من غير slotId متكتبش مواعيد في ردك — النظام بيعرض الأيام بعد ما ياخد الاسم.";
+  "ملاحظة توضيح للحجز لحد تاني: طلب ميعادين (للمريض ولحد جاي معاه) حاجة بتعملها انت بنفسك، مش سبب لـ handoff_other — حتى لو المريض متضايق أو بيهزر أو اتقاله قبل كده إنه هيتحوّل. ميعاده هو الأول: book_slot لو اختار ميعاده، أو answer تسأله يختار واحد من المواعيد المعروضة. وبعد ما ميعاده يتسجّل: book_for_other للتاني. ومع book_for_other من غير slotId متكتبش مواعيد في ردك — النظام بيعرض الأيام بعد ما ياخد الاسم. الكلام ده لما الأسماء مش مكتوبة؛ لو المريض كتب الأسماء، كلهم مرة واحدة في people مع book_slot.";
 
 /**
  * A clinic in dentist mode, on every turn (not only a symptom turn). Asnany 2/12/2026: "does coffee

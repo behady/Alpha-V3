@@ -97,6 +97,8 @@ export interface BotPromptInput {
   bookingStep?: string;
   /** The appointment being moved (rendered), while a move is in progress. */
   movingAppointment?: string;
+  /** Who the booking being made is for, already rendered by `bookingForLine`. */
+  bookingFor?: string;
   /** The patient's own record, already rendered by `dossierLines` — money, treatments, prescriptions. */
   dossierText: string;
   /** What the assistant remembers about this patient from earlier conversations. */
@@ -309,6 +311,21 @@ const NO_BOOKING_LINE = "- الحجز مش متاح للرقم ده دلوقتي
 export const PHONE_HIDDEN_LINE =
   "- واتساب مش مظهرلنا رقم المريض ده، فمفيش حجز غير لما يبعت رقم موبايله. لو عايز يحجز أو ييجي (حتى لو عنده ألم): في نفس الرد اطلب منه يكتب رقم الموبايل عشان نحجزله. متقولش \"ثواني بدوّرلك\" أو \"بفتحلك الحجز\" ومتوعدش بمواعيد قبل ما يبعته، ومتختارش open_booking ولا book_slot ولا handoff_other عشان الحجز. أول ما يبعته النظام هيكمل الحجز معاه.";
 
+/**
+ * Who the visit is for, when names were given (lib/bot/party). One text for both brains, with the
+ * brain's own name for a chosen time. The code books, orders the times and asks for the yes.
+ */
+export const peopleRule = (slotField: string): string =>
+  `- حجز لأكتر من واحد، أو لحد غير اللي بيكتب: لو المريض كتب أسماء اللي جايين (كل اسم في سطر، أو "باسم"، أو اسم جنب الساعة) حطهم كلهم في people، كل واحد {name زي ما المريض كتبه، و${slotField} بس لو طلبله ميعاد لوحده}. اللي بيكتب لو جاي معاهم يتحط باسمه هو كمان. اختار book_slot بميعاد أول واحد: النظام بيرتب الباقي بعده على طول، ويعرض الأسماء بالمواعيد ويستنى موافقة المريض — فمتقولش اتحجز. لو أكتر من واحد وناقصك أسماء، اطلبها كل اسم في سطر. اسم الدكتور أو حد مش جاي ميتحطش.`;
+
+/** What the turn is told while a booking for named people is being made; "" when there is none. */
+export function bookingForLine(b: { party?: readonly string[]; group?: readonly string[]; slotField: string }): string {
+  if (b.group?.length) {
+    return `\nحجز لسه متسجلش: النظام عرض على المريض «${b.group.join("، ")}» ومستني موافقته. وافق ← book_slot بميعاد أول واحد ومعاه people بنفس الأسماء. غيّر اسم أو ميعاد ← book_slot ومعاه people بعد التعديل (${b.slotField} لكل واحد لو المواعيد اتغيرت). مش عايزهم خلاص ← answer (مش cancel، مفيش حاجة اتحجزت). بيسأل ← جاوبه وفكّره يأكد.`;
+  }
+  return b.party?.length ? `\nالحجز اللي بنجهزه باسم: ${b.party.join("، ")}. حط الأسماء دي في people لما تحجز.` : "";
+}
+
 function bookingRules(sales: boolean, canBook: boolean | undefined, phoneHidden: boolean | undefined): string[] {
   const closed = sales && canBook === false;
   return [
@@ -324,6 +341,7 @@ function bookingRules(sales: boolean, canBook: boolean | undefined, phoneHidden:
           "- لو اختار وقت غيرهم أو اليوم مش مناسبه ← اعرض ميعادين تانيين من القايمة تحت، ولو مفيش أو عايز يشوف كل المواعيد ← open_booking. \"عايز أحجز\" من غير تحديد ومفيش مواعيد مكتوبة ← open_booking.",
           "- الدكتور المعتاد: لو المريض بيتعالج عادةً عند دكتور معيّن (مكتوب في ملفه)، اعرض عليه مواعيده الأول واذكر اسمه. ولو قال وقت أو يوم معيّن، متعرضش عليه ميعاد بيتعارض معاه.",
           "- مريض جديد/غير معروف: open_booking و book_slot شغالين (النظام هيسأله اسمه).",
+          ...(sales ? [peopleRule("slotKey")] : []),
         ]),
     "- قفل الموضوع: لو قال إن المكان بعيد، أو مشغول أو هيفكر أو هيكلمنا بعدين، أو مش مهتم، أو \"لا شكراً\" وودّع ← action not_now بجملة لطيفة واحدة من غير مواعيد ولا إلحاح. لو لسه بيسأل أو رفض يوم معيّن بس، ده مش not_now.",
     "- في خانة interest اكتب اسم الخدمة اللي مهتم بيها لو واضحة (زي \"تبييض\" أو \"تقويم\")، وإلا سيبها فاضية.",
@@ -553,6 +571,7 @@ export function clinicAndPatientLayer(input: BotPromptInput): string[] {
       : "",
     input.flaggedForStaff ? "\nملاحظة: المحادثة دي متعلّم عليها إن حد من الاستقبال يتابعها، بس محدش رد لسه. كمّل مساعدة المريض عادي، ولو سأل عن حد قوله إن الاستقبال هيتواصل معاه أول ما يفتحوا." : "",
     input.movingAppointment?.trim() ? movingLine(input.movingAppointment.trim()) : "",
+    input.bookingFor?.trim() ? input.bookingFor : "",
     input.bookingStep ? `\nالمريض دلوقتي في خطوة حجز: ${input.bookingStep}. جاوب على كلامه، ولو لسه عايز يحجز ذكّره باختصار إنه يختار من القايمة اللي فوق أو اعرض عليه ميعاد من \"أقرب مواعيد متاحة\".` : "",
     input.photo
       ? [

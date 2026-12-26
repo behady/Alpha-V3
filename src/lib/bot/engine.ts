@@ -34,6 +34,8 @@ export type BotState =
   | "booking_day"
   /** A list of times for the chosen day was sent; waiting for a pick. */
   | "booking_time"
+  /** Several people's names and times were read out; waiting for a yes before anything is booked. */
+  | "booking_group"
   /** A human owns this conversation now. The bot stays quiet until it expires. */
   | "handed_off";
 
@@ -67,7 +69,13 @@ export type BotAction =
    * `forRelative` means the name is somebody else's — the sender is booking for a wife, a child,
    * a parent — and the record is theirs, not the sender's.
    */
-  | { type: "register"; name: string; forRelative?: boolean }
+  | { type: "register"; name: string; forRelative?: boolean; /** Two or more people named in the one answer. */ names?: string[] }
+  /** "تمام" to the names and times just read out: book them all. */
+  | { type: "group_yes" }
+  /** Neither a yes nor new names, with no model to ask: read the same offer out again. */
+  | { type: "group_again" }
+  /** Different names at the group offer, with no model to ask: offer again for these. */
+  | { type: "group_names"; names: string[] }
   /**
    * "تمام" / "اوك" / 👍. Mostly a reply to the clinic's own reminder, so the caller checks for an
    * appointment in the next two days and confirms it — that reply is a patient saying "I'll be
@@ -265,7 +273,7 @@ export { needsHuman, triageMessage } from "./clinicalTriage";
 import { needsHuman, triageMessage } from "./clinicalTriage";
 import { competitorReply, expensiveReply, offersExpiredReply, thinkingReply } from "./sales";
 import { asksForLocation, looksLikeQuestion, quickIntent, saysTooFar, type QuickIntent } from "./quickAnswers";
-import { nameFromReply } from "./nameGuard";
+import { agreesToGroup, namesFromReply } from "./party";
 import { matchScript } from "./scripts";
 import { mapLinesBesideAddress } from "./careNote";
 
@@ -853,10 +861,13 @@ export function decideBotReply(args: {
     const typed = text.replace(/\s+/g, " ").trim();
     /*
      * A sentence is not a name. A voice note answering this step — "ازي حضرتك أنا من بلبيس" —
-     * was registered as the patient's name and given an appointment; `nameFromReply` only
+     * was registered as the patient's name and given an appointment; `nameFromReply` (behind namesFromReply) only
      * returns something that looks like one, and drops the spoken "اسمي …" in front of it.
      */
-    const name = nameFromReply(typed);
+    // Two or more people in the one answer, each on a line: read before the lines are joined, or
+    // two brothers become one patient with a four-word name (Asnany, 24/12/2026).
+    const names = namesFromReply(text);
+    const name = names[0] ?? null;
     // In AI mode a greeting, a question, a booking word or any other sentence at the name step
     // is talk, not a name: "Hi" must not be registered as somebody called Hi.
     if (ctx.aiFirst && ctx.aiAvailable && (!name || quickIntent(typed) !== null || /[?؟]/.test(typed))) {
@@ -865,7 +876,29 @@ export function decideBotReply(args: {
     if (!name || numberChoice(typed) !== null) {
       return { reply: "معلش، ياريت الاسم بالحروف (مش أرقام) عشان نكمل الحجز 🙏", next: "booking_name", handoff: false, reason: "ask_name_again" };
     }
-    return { reply: "", action: { type: "register", name, forRelative: ctx.forRelative === true }, next: "booking_day", handoff: false, reason: "registered" };
+    return {
+      reply: "",
+      action: { type: "register", name, forRelative: ctx.forRelative === true, ...(names.length > 1 ? { names } : {}) },
+      next: "booking_day",
+      handoff: false,
+      reason: "registered",
+    };
+  }
+
+  /*
+   * The names and times of a group were read out and nothing is written yet. A plain yes books
+   * them; it is read here, before "تمام" can mean "I will come to the appointment I already have".
+   */
+  if (state === "booking_group" && !asksSomething) {
+    if (agreesToGroup(text)) return { reply: "", action: { type: "group_yes" }, next: "awaiting_choice", handoff: false, reason: "booking_book" };
+    // A name to change, another hour, "لأ": the model reads it with the offer in front of it.
+    if (ctx.aiFirst && ctx.aiAvailable) return { reply: "", action: { type: "ai", question: text }, next: state, handoff: false, reason: "ai" };
+    if (intent === "cancel") return { reply: HANDOFF_REPLY, next: "handed_off", handoff: true, reason: "booking_abandoned" };
+    if (/^\s*(?:0|٠|لا|لأ|no)\s*[.!]*\s*$/iu.test(text)) return { reply: "", action: { type: "list_days" }, next: "booking_day", handoff: false, reason: "booking_back" };
+    const names = intent ? [] : namesFromReply(text);
+    return names.length > 1
+      ? { reply: "", action: { type: "group_names", names }, next: "booking_group", handoff: false, reason: "group_offer" }
+      : { reply: "", action: { type: "group_again" }, next: "booking_group", handoff: false, reason: "group_offer" };
   }
 
   // Mid-booking means "answering a numbered list" — unless the message is a question, in which

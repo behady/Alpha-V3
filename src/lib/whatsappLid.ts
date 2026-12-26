@@ -48,10 +48,11 @@ export async function findPatientByLid(
   if (!lid) return null;
   const snap = await adminClinicCollection(clinicId, "patients")
     .where("whatsappLid", "==", lid)
-    .limit(1)
+    .limit(10)
     .get();
   if (snap.empty) return null;
-  const doc = snap.docs[0];
+  // Relatives booked from this chat used to carry its lid too; the file without `bookedBy` is the writer's.
+  const doc = snap.docs.find((d) => !d.data()?.bookedBy) ?? snap.docs[0];
   return { id: doc.id, data: (doc.data() || {}) as Record<string, unknown> };
 }
 
