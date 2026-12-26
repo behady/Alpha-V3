@@ -195,7 +195,8 @@ const asksForTime = (part: string): boolean =>
 /** "مراتي منى احمد" → "منى احمد"; "مراتي" alone → "". */
 function withoutRelation(part: string): string {
   const words = part.trim().split(/\s+/);
-  while (words.length && RELATION.has(foldName(words[0]))) words.shift();
+  // "لابني آدم" answers "for whom?" as naturally as "ابني آدم" does.
+  while (words.length && (RELATION.has(foldName(words[0])) || RELATION.has(foldName(words[0]).replace(/^و?ل/, "")))) words.shift();
   return words.join(" ");
 }
 
@@ -245,7 +246,13 @@ export function namesFromReply(text: string, several = true): string[] {
     .flatMap((p) => splitAnd(p.replace(LIST_MARK, "")))
     .map((p) => p.trim())
     .filter(Boolean);
-  if (written.length < 2) return whole ? [whole] : [];
+  if (written.length < 2) {
+    const bare = withoutRelation(raw.replace(/\s+/g, " "));
+    if (bare === raw.replace(/\s+/g, " ").trim()) return whole ? [whole] : [];
+    // "ابني" alone: no name yet.
+    const theirs = bare && !holdsNotPeople(bare) ? nameFromReply(bare) : null;
+    return theirs ? [theirs] : [];
+  }
   const parts = written.filter((p) => !isLabel(p));
   // The caller hears "no name", and the model reads the whole message with the time that is held.
   if (parts.some(asksForTime)) return [];
@@ -468,12 +475,22 @@ export function forSomeoneElse(text: string): boolean {
   return words.some((w) => w.startsWith("ل") && w.length > 3 && RELATION.has(w.slice(1))) || /(?<![\p{L}])(?:لحد تاني|لشخص تاني|for my (?:wife|husband|son|daughter|mother|mom|father|dad|brother|sister|friend|kids?|child|children|fiancee?)|for someone else)(?![\p{L}])/u.test(t);
 }
 
-const SELF_AND = /(?<![\p{L}])(?:انا|ليا|لي|me)\s+(?:و|and\s)/u;
-/** "ليا ولمراتي منى": the sender is one of them, though only the other was named. */
-export const selfToo = (text: string): boolean => {
+/** "ليا", "لنفسي", "انا": the answer to "who is it for?" that is not a name. */
+export const isSelfAnswer = (text: string): boolean =>
+  /^(?:(?:الحجز|الميعاد|ده|دي|هو|هي|لا|اه|ايوه) )*(?:ليا|لي|لنفسي|انا|باسمي|me|myself|for me|for myself)(?: (?:انا|بس|شخصيا|نفسي|يا فندم|لو سمحت|طبعا))*$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
+
+/**
+ * "ليا ولمراتي منى": the sender is one of them, though only the other was named. The و has to join a
+ * person on: "انا والدته", "انا ولي امره" say who is writing, not who is coming. `names` = the people
+ * the model read in this message.
+ */
+export const selfToo = (text: string, names: readonly string[] = []): boolean => {
   const t = foldName(text);
+  const firsts = new Set(names.map((n) => foldName(n).split(" ")[0]));
+  const person = (w: string) => RELATION.has(w) || TITLES.has(w) || isFirstName(w) || firsts.has(w) || w === "هو" || w === "هي";
+  const joined = [...t.matchAll(/(?<![\p{L}])(?:انا|ليا|لي|me)\s+(?:(و|and)\s|و(\p{L}+))/gu)].some((m) => Boolean(m[1]) || person(m[2]) || (m[2].startsWith("ل") && person(m[2].slice(1))));
   // "احجزلي ولابني آدم" as well: a relative joined on to "book for me".
-  return SELF_AND.test(t) || [...t.matchAll(/(?<![\p{L}])و?(?:احجزلي|احجزيلي|احجز لي)\s+و(?:ل)?(\p{L}+)/gu)].some((m) => RELATION.has(m[1]));
+  return joined || [...t.matchAll(/(?<![\p{L}])و?(?:احجزلي|احجزيلي|احجز لي)\s+و(?:ل)?(\p{L}+)/gu)].some((m) => RELATION.has(m[1]));
 };
 
 /** "ابني احمد": the name is given as a relative's, whatever the sender is called. */
@@ -515,6 +532,16 @@ function withoutDentists(folded: string, doctors: readonly string[] = []): strin
   return out.join(" ");
 }
 
+/** "الميعاد على يوم الاحد", "الغيه على طول": the preposition, which folded is spelled like the name علي. */
+const withoutOn = (folded: string): string =>
+  folded
+    .replace(/(?<![\p{L}])علي(?=\s*(?:[\d٠-٩]|(?:يوم|بكره|بكرا|النهارده|بعد|الساعه|ساعه|طول|فكره|الاسبوع|اسبوع|الشهر|شهر|اول|اخر|السبت|الاحد|الحد|الاتنين|الاثنين|التلات|الثلاثاء|الاربع|الاربعاء|الخميس|الجمعه|الصبح|العصر|المغرب|العشا|الضهر|بليل|واحده|اتنين|تلاته|اربعه|خمسه|سته|سبعه|تمانيه|تسعه|عشره)(?![\p{L}])))/gu, " ")
+    .replace(/((?<![\p{L}])و?ال(?:ميعاد|معاد|موعد|حجز|كشف))\s+(?:علي|هنا)(?![\p{L}])/gu, "$1");
+
+/** "نبيل بس", "بقولك نبيل لو سمحت", right under "تقصد ميعاد مين؟": the name, without what is said around it. */
+export const bareAnswer = (text: string): string =>
+  foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")).replace(/(?<![\p{L}])(?:لا|بس|فقط|بقولك|بقولكم|قلتلك|قولتلك|قلت|يا فندم|لو سمحت|لو سمحتي|من فضلك|طبعا)(?![\p{L}])/gu, " ").replace(/\s+/g, " ").trim();
+
 /** What may stand before the owner of a visit: "ميعاد نبيل", "الغي نبيل", "اقصد نبيل". */
 const OWNER_AFTER = /^(?:و?(?:ال|ل|لل)?(?:ميعاد|معاد|موعد|حجز|كشف|زياره)|و?الغ[يىه]\p{L}*|و?الغاء|و?كنسل\p{L}*|ا?غير|نغير|تغيير|اعدل|نعدل|عدل|تعديل|اجل|ناجل|تاجيل|انقل|بتاع|بتاعه|باسم|اسم|اقصد|قصدي|هو|هي|خلاص|معلش|لا|اه|ايوه|cancel|move|reschedule|change|for|of)$/u;
 /** Is the name at this word the one the message is about, or only mentioned ("مع منى", "نفس يوم منى")? */
@@ -541,7 +568,7 @@ export type FamilyMember = { id: string; name: string; sender: boolean };
  * and the patient is asked; null when it points at nobody.
  */
 export function whoseChange(text: string, family: readonly FamilyMember[], doctors: readonly string[] = []): FamilyMember[] | "unclear" | null {
-  const t = withoutDentists(foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").replace(/\s+/g, " ").trim(), doctors);
+  const t = withoutDentists(withoutOn(foldName(text)).replace(/[^\p{L}\p{M}\s]+/gu, " ").replace(/\s+/g, " ").trim(), doctors);
   const named = visitsNamed(t, family.map((f) => ({ ...f, patientName: f.name })));
   const first = named.length === 1 ? fileWords(named[0].name)[0] : "";
   // "منى احمد مش هتيجي" is a cancellation of hers; "انا مش جاي، نبيل بس" is not one of his.
@@ -554,7 +581,8 @@ export function whoseChange(text: string, family: readonly FamilyMember[], docto
   const mine = saysMine(text);
   if (!named.length) {
     if (/(?<![\p{L}])(?:كلهم|كلنا|الاتنين|المواعيد كلها|كل المواعيد|both|all of them)(?![\p{L}])/u.test(t)) return keeps ? "unclear" : [...family];
-    return mine ? family.filter((f) => f.sender) : null;
+    // The writer may have no file here yet (a parent whose children were booked): then nobody is meant.
+    return mine && family.some((f) => f.sender) ? family.filter((f) => f.sender) : null;
   }
   if (keeps || mine) return "unclear";
   // Named, but not as the owner of the visit: "اغير الميعاد عشان ابقى مع منى" is about the writer's.
@@ -580,7 +608,7 @@ function sameWord(said: string, onFile: string): boolean {
  * and of those the best match ("منى احمد" is not "منى كمال"). Empty when it names nobody.
  */
 export function visitsNamed<T extends { patientName: string }>(text: string, visits: readonly T[]): T[] {
-  const words = withoutDentists(foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").trim()).split(/\s+/).filter(Boolean);
+  const words = withoutDentists(withoutOn(foldName(text)).replace(/[^\p{L}\p{M}\s]+/gu, " ").trim()).split(/\s+/).filter(Boolean);
   const has = (w: string) => ["", "و", "ل", "ب", "ول"].some((c) => words.some((x) => x.startsWith(c) && sameWord(x.slice(c.length), w)));
   const score = (v: T) => {
     const [first, ...rest] = fileWords(v.patientName);

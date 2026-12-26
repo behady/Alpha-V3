@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  agreesToGroup, calledRelative, justOne, selfToo, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
+  agreesToGroup, bareAnswer, calledRelative, isSelfAnswer, justOne, selfToo, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
 } from "../src/lib/bot/party";
 import { nameFromReply } from "../src/lib/bot/nameGuard";
 
@@ -141,6 +141,26 @@ test("named because they are coming is not named to be cancelled", () => {
   for (const t of ["الغي ميعاد خليل", "خليل", "خليل كمال", "خليل مش هييجي", "خليل مش هييجي الغي ميعاده"]) {
     const r = whoseChange(t, two);
     assert.deepEqual(Array.isArray(r) ? r.map((f) => f.id) : r, ["2"], t);
+  }
+});
+
+test("على is not علي, and who is writing is not who is coming", () => {
+  const two = [{ id: "1", name: "منى احمد", sender: true }, { id: "2", name: "علي حسن", sender: false }];
+  for (const t of ["ممكن انقل الميعاد على يوم الاحد", "عايزة اغير الميعاد على الاحد", "عايزة انقل الحجز على الساعة 8", "اجل على الخميس", "معلش الغي الميعاد على طول"]) assert.ok(!Array.isArray(whoseChange(t, two)), t);
+  for (const t of ["الغي ميعاد علي", "علي", "علي حسن"]) {
+    const r = whoseChange(t, two);
+    assert.deepEqual(Array.isArray(r) ? r.map((f) => f.id) : r, ["2"], t);
+  }
+  // Nobody here is the writer: "my visit" names nobody.
+  assert.equal(whoseChange("الغي ميعادي", two.map((f) => ({ ...f, sender: false }))), null);
+  for (const t of ["علي بس", "بقولك علي", "لا علي بس لو سمحت"]) assert.ok(Array.isArray(whoseChange(bareAnswer(t), two)), t);
+  for (const t of ["عايزة احجز لابني آدم، انا والدته", "احجز لابني ادم انا والدة ادم", "انا ولي امره", "انا واثقة فيكم احجزوا لبنتي سلمى", "لا آدم بس انا والدته"]) assert.ok(!selfToo(t, ["آدم"]), t);
+  for (const t of ["انا وابني آدم", "ليا ولمراتي منى", "انا ومنى", "انا و منى", "انا ومراتي منى"]) assert.ok(selfToo(t, ["منى"]), t);
+  for (const t of ["ليا", "لنفسي", "انا", "ليا انا", "لي"]) assert.ok(isSelfAnswer(t), t);
+  for (const t of ["ليلى", "منى", "ليا احمد"]) assert.ok(!isSelfAnswer(t), t);
+  for (const several of [true, false]) {
+    assert.deepEqual(namesFromReply("لابني آدم محمود", several), ["آدم محمود"]);
+    assert.deepEqual(namesFromReply("ابني", several), []);
   }
 });
 

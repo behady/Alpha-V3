@@ -69,7 +69,7 @@ export type BotAction =
    * `forRelative` means the name is somebody else's — the sender is booking for a wife, a child,
    * a parent — and the record is theirs, not the sender's.
    */
-  | { type: "register"; name: string; forRelative?: boolean; /** Two or more people named in the one answer. */ names?: string[] }
+  | { type: "register"; name: string; forRelative?: boolean; /** "ليا": the writer, and no name. */ self?: boolean; /** Two or more people named in the one answer. */ names?: string[] }
   /** "تمام" to the names and times just read out: book them all. */
   | { type: "group_yes" }
   /** Neither a yes nor new names, with no model to ask: read the same offer out again. */
@@ -275,7 +275,7 @@ export { needsHuman, triageMessage } from "./clinicalTriage";
 import { needsHuman, triageMessage } from "./clinicalTriage";
 import { competitorReply, expensiveReply, offersExpiredReply, thinkingReply } from "./sales";
 import { asksForLocation, looksLikeQuestion, quickIntent, saysTooFar, type QuickIntent } from "./quickAnswers";
-import { agreesToGroup, justOne, namesFromReply, takesBack } from "./party";
+import { agreesToGroup, isSelfAnswer, justOne, namesFromReply, takesBack } from "./party";
 import { matchScript } from "./scripts";
 import { mapLinesBesideAddress } from "./careNote";
 
@@ -861,6 +861,10 @@ export function decideBotReply(args: {
      * stray tap at an old list, so the question is asked again rather than a patient called "3".
      */
     const typed = text.replace(/\s+/g, " ").trim();
+    // "الحجز لمين؟" — "ليا": not a patient called ليا.
+    if (ctx.forRelative === true && isSelfAnswer(typed)) {
+      return { reply: "", action: { type: "register", name: "", forRelative: true, self: true }, next: "booking_day", handoff: false, reason: "registered" };
+    }
     /*
      * A sentence is not a name. A voice note answering this step — "ازي حضرتك أنا من بلبيس" —
      * was registered as the patient's name and given an appointment; `nameFromReply` (behind namesFromReply) only
