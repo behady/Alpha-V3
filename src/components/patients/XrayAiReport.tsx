@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { onSnapshot, query, where } from "firebase/firestore";
 import { AlertTriangle, Loader2, Lock, MessageCircle, ScanLine, Sparkles, X, ChevronRight, GitCompareArrows } from "lucide-react";
 import { auth } from "@/lib/firebase";
+import { cairo } from "@/lib/fonts/arabic";
 import { getClinicCollection } from "@/lib/db-utils";
 import { useClinic } from "@/context/ClinicContext";
 import { useUI } from "@/context/UIContext";
@@ -453,6 +454,7 @@ function Shell({ title, ar, onClose, children, wide }: { title: string; ar: bool
   // Rendered through a portal: the dashboard's <main> is a stacking context, and a fixed dialog
   // drawn inline inside it sits under the black band with its head cut off (see the note on
   // <main> in the dashboard layout). document.body is the only ancestor that outranks nothing.
+  // Out there it does not inherit the dashboard's Arabic face, so it brings Cairo itself.
   const mounted = useMounted();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -463,7 +465,7 @@ function Shell({ title, ar, onClose, children, wide }: { title: string; ar: bool
   }, [onClose]);
   if (!mounted) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-slate-950/70 backdrop-blur-sm p-0 sm:p-6 animate-in fade-in duration-150" dir={ar ? "rtl" : "ltr"}>
+    <div className={`${cairo.variable} ${ar ? "arabic-ui" : ""} fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-slate-950/70 backdrop-blur-sm p-0 sm:p-6 animate-in fade-in duration-150`} dir={ar ? "rtl" : "ltr"}>
       <div className={`w-full ${wide ? "max-w-3xl" : "max-w-xl"} max-h-[92vh] overflow-hidden rounded-t-3xl sm:rounded-3xl bg-surface shadow-2xl flex flex-col`}>
         <div className="flex items-center justify-between gap-3 bg-ink-slab text-white px-5 py-4">
           <div className="flex items-center gap-2.5">

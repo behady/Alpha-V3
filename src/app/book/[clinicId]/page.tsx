@@ -14,6 +14,7 @@ import {
   MapPin,
   Stethoscope,
 } from "lucide-react";
+import { cairo } from "@/lib/fonts/arabic";
 
 /**
  * Public booking page — the only screen in this system a patient sees.
@@ -231,7 +232,7 @@ function MonthCalendar({ value, onChange, offDays, minKey, maxKey, disabled = fa
 
       <div className="grid grid-cols-7 gap-1 mb-1">
         {DAY_LABELS_AR.map((label) => (
-          <div key={label} className="text-center text-[11px] font-bold text-ink-muted py-1">
+          <div key={label} className="text-center text-[9px] min-[380px]:text-[10px] sm:text-[11px] font-bold text-ink-muted py-1">
             {label}
           </div>
         ))}
@@ -297,7 +298,7 @@ function BookingShell({ children }: { children: React.ReactNode }) {
   return (
     <div
       dir="rtl"
-      className="min-h-screen bg-[#07090D] bg-[url('/booking/wallpaper.png')] bg-cover bg-top bg-no-repeat font-sans"
+      className={`${cairo.variable} arabic-ui min-h-screen bg-[#07090D] bg-[url('/booking/wallpaper.png')] bg-cover bg-top bg-no-repeat`}
     >
       {children}
     </div>

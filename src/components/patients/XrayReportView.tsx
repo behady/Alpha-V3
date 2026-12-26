@@ -22,6 +22,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { auth, storage } from "@/lib/firebase";
+import { cairo } from "@/lib/fonts/arabic";
 import { useClinic } from "@/context/ClinicContext";
 import { useUI } from "@/context/UIContext";
 import { deleteRecord, RecycleBinError } from "@/lib/recycleBinApi";
@@ -1016,11 +1017,13 @@ async function annotatedPictures(saved: SavedXrayReport): Promise<string[]> {
 const h3 = (t: string) => `<h3 style="font-size:13px;font-weight:800;color:#334155;margin:18px 0 6px;border-bottom:2px solid #e2e8f0;padding-bottom:4px;">${esc(t)}</h3>`;
 
 function headerHtml(saved: SavedXrayReport, title: string, ar: boolean, clinicName: string | undefined, logoImg: string, when: Date) {
+  // Spaced letters are drawn one at a time in the PDF, which breaks Arabic letters apart.
+  const spacing = /[\u0600-\u06FF]/.test(clinicName || "") ? "" : "letter-spacing:.14em;";
   return `<div style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;color:#fff;padding:16px 20px;border-radius:14px;margin-bottom:22px;">
     <div style="display:flex;align-items:center;gap:14px;">
       ${logoImg ? `<div style="background:#fff;border-radius:8px;padding:6px;display:flex;align-items:center;">${logoImg}</div>` : ""}
       <div>
-        <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;opacity:.6;">${esc(clinicName || "")}</div>
+        <div style="font-size:11px;${spacing}text-transform:uppercase;opacity:.6;">${esc(clinicName || "")}</div>
         <div style="font-size:20px;font-weight:900;">${esc(title)}</div>
       </div>
     </div>
@@ -1066,7 +1069,7 @@ export async function downloadXrayReportPdf(saved: SavedXrayReport, language: La
     : `<div style="margin-top:18px;padding:10px 14px;border:2px dashed #f59e0b;border-radius:10px;background:#fffbeb;font-size:12px;font-weight:800;color:#92400e;">${ar ? "لم يُراجع بعد — في انتظار تأكيد الطبيب المعالج" : "Not yet reviewed — awaiting the treating dentist's confirmation"}</div>`;
 
   const html = `
-    <div id="xray-report-container" style="font-family:'Tajawal',system-ui,sans-serif;padding:32px;color:#0f172a;direction:${ar ? "rtl" : "ltr"};text-align:${align};">
+    <div id="xray-report-container" style="font-family:${cairo.family},system-ui,sans-serif;padding:32px;color:#0f172a;direction:${ar ? "rtl" : "ltr"};text-align:${align};">
       ${headerHtml(saved, ar ? "تقرير قراءة الأشعة" : "Radiographic Reading Report", ar, clinicName, logoImg, when)}
       <table style="width:100%;font-size:12px;border-collapse:collapse;margin-bottom:14px;">
         <tr><td style="padding:6px 0;color:#64748b;width:32%;">${ar ? "نوع الصورة" : "Image type"}</td><td style="padding:6px 0;font-weight:700;">${L("imageType", r.imageType)}</td></tr>
@@ -1138,7 +1141,7 @@ export async function buildPatientExplainerPdf(saved: SavedXrayReport, text: str
   const logoImg = logo ? clinicLogoImgHtml(logo, { maxHeight: 40, maxWidth: 96 }) : "";
   const signedBy = saved.review?.signedByName || saved.createdByName || "";
   const html = `
-    <div id="xray-explainer-container" style="font-family:'Tajawal',system-ui,sans-serif;padding:32px;color:#0f172a;direction:${ar ? "rtl" : "ltr"};text-align:${ar ? "right" : "left"};">
+    <div id="xray-explainer-container" style="font-family:${cairo.family},system-ui,sans-serif;padding:32px;color:#0f172a;direction:${ar ? "rtl" : "ltr"};text-align:${ar ? "right" : "left"};">
       ${headerHtml(saved, ar ? "شرح صورة الأشعة" : "Your x-ray, explained", ar, clinicName, logoImg, when)}
       ${pictures.length ? `<div style="display:grid;grid-template-columns:${pictures.length > 1 ? "1fr 1fr" : "1fr"};gap:10px;margin:0 0 18px;">${pictures.map((p) => `<img src="${p}" style="width:100%;height:auto;border-radius:10px;border:1px solid #cbd5e1;display:block;" />`).join("")}</div>` : ""}
       <p style="font-size:14px;line-height:1.9;margin:0;white-space:pre-line;">${esc(text)}</p>

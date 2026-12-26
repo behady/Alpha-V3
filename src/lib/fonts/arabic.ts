@@ -34,4 +34,10 @@ export const cairo = {
   className: `${faces} ${styles.face}`,
   /** Defines `--font-arabic` on the element without setting the face. */
   variable: `${faces} ${styles.variable}`,
+  /**
+   * The face as a font-family list, for HTML handed to html2pdf. That library draws the page inside
+   * the app's own document, so only a face the app itself loaded shows up: a Google font linked in
+   * the PDF's own HTML never does.
+   */
+  family: `${cairoArabic.style.fontFamily}, ${cairoLatin.style.fontFamily}`,
 };
