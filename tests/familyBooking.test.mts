@@ -110,7 +110,7 @@ for (const brain of ["standard", "pro"] as const) {
     assert.equal((await c.visits()).length, 0);
 
     // A yes in more words than "تمام" goes through the model and books what was read out.
-    const done = await c.say("ايوه كده كويس اوي احجزهم", [{ action: "book_slot", reply: "تمام", [field]: pro ? "s1" : `${tomorrow}|02:00 PM|`, people: [{ name: "أحمد علي" }, { name: "منى كمال" }] }]);
+    const done = await c.say("ايوه كده زي ما قلتلك احجزهم", [{ action: "book_slot", reply: "تمام", [field]: pro ? "s1" : `${tomorrow}|02:00 PM|`, people: [{ name: "أحمد علي" }, { name: "منى كمال" }] }]);
     assert.equal(done.reason, "booked", JSON.stringify(done));
     const visits = await c.visits();
     assert.deepEqual(visits.map((a) => [a.patientName, a.time]), [["أحمد علي", "02:00 PM"], ["منى كمال", "05:00 PM"]]);

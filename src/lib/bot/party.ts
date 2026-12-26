@@ -151,7 +151,7 @@ const MALE_FIRST = new Set(
   ].map(foldName)
 );
 /** Names that begin with the letter, and would read as "and" plus another name. */
-const STARTS_WITH_WAW = new Set(["وهبه", "وهبي", "وهدان", "وليد", "وائل", "وسام", "وسيم", "وفاء", "ولاء", "وعد", "ورده", "ورد", "وجدي", "وجيه", "وحيد", "وديع", "وصال", "وداد", "ونس", "ونيس", "وايل", "وئام", "وجدان", "وديد", "وديده", "وديعه", "وهيب", "وهيبه", "وحيده", "وجيهه", "وصفي", "وصفيه", "وضاح", "وفيق", "وفيقه", "وافي", "واصف", "وليم", "ويليام", "ويصا", "وسن", "وتين", "ورود", "وردة", "وسيله", "وسيمه", "وقاص", "وليده"].map(foldName));
+const STARTS_WITH_WAW = new Set(["وهبه", "وهبي", "وهدان", "وليد", "وائل", "وسام", "وسيم", "وفاء", "ولاء", "وعد", "ورده", "ورد", "وجدي", "وجيه", "وحيد", "وديع", "وصال", "وداد", "ونس", "ونيس", "وايل", "وئام", "وجدان", "وديد", "وديده", "وديعه", "وهيب", "وهيبه", "وحيده", "وجيهه", "وصفي", "وصفيه", "وضاح", "وفيق", "وفيقه", "وافي", "واصف", "وليم", "ويليام", "ويصا", "وسن", "وتين", "ورود", "وردة", "وسيله", "وسيمه", "وقاص", "وليده", "وليام", "وجنات", "وديان", "وسميه", "ويلسون", "واعي", "وداعه", "وضحى"].map(foldName));
 
 export function isFirstName(word: string): boolean {
   const w = foldName(word);
@@ -173,6 +173,7 @@ const RELATION = new Set(
 /** What is written beside a name without being one: the treatment, the place, the age. */
 const NOT_PEOPLE = new Set(
   [
+    "لوحدي", "اللي", "هكشف", "هحجز", "التليفون", "الموبايل", "الرقم",
     "عنواني", "العنوان", "رقمي", "تليفوني", "موبايلي", "نمرتي", "سني", "عمري",
     "تنظيف", "تنضيف", "تبييض", "تلميع", "حشو", "حشوه", "خلع", "تقويم", "زرع", "زراعه", "تركيب", "تركيبه", "تركيبات", "طربوش", "عصب", "جير", "اسنان", "سنان",
     "ضرس", "ضروس", "سنه", "فينير", "ابتسامه", "اشعه", "استشاره", "متابعه", "الم", "وجع", "مدينه", "شارع", "فرع", "عمره", "عمرها", "سنها", "محافظه",
@@ -421,10 +422,11 @@ export function backToBack(free: readonly number[], from: number, count: number,
 }
 
 const YES = new Set(
-  ["تمام", "ماشي", "اوك", "اوكي", "ايوه", "ايوا", "اه", "نعم", "اكيد", "موافق", "موافقه", "مناسب", "مناسبين", "حلو", "اكد", "اكدهم", "اكدي", "احجز", "احجزي", "احجزهم", "احجزيهم", "ثبت", "ثبتهم", "ok", "okay", "yes", "yep", "sure", "confirm", "tamam", "tmam", "mashy", "aywa"].map(foldName)
+  ["تمام", "ماشي", "اوك", "اوكي", "ايوه", "ايوا", "اه", "نعم", "اكيد", "موافق", "موافقه", "مناسب", "مناسبين", "حلو", "اكد", "اكدهم", "اكدي", "احجز", "احجزي", "احجزهم", "احجزيهم", "ثبت", "ثبتهم", "ok", "okay", "yes", "yep", "sure", "confirm", "tamam", "tmam", "mashy", "aywa",
+    "مظبوط", "مظبوطه", "بالظبط", "بالضبط", "مضبوط", "صح", "ياريت", "ريت", "كويس", "كويسه", "كويسين", "جميل", "ممتاز", "عظيم", "اشطا", "اشطه", "يلا", "موافقين", "اوكيه", "تمم", "احجزلنا", "احجزيلنا", "اكدلي", "اكديلي", "اكدلنا", "ااكد", "اتفقنا", "توكلنا", "الفل", "perfect", "great", "good", "correct"].map(foldName)
 );
 const YES_TOO = new Set(
-  ["كده", "جدا", "اوي", "شكرا", "يا", "فندم", "الاتنين", "كلهم", "خلاص", "الله", "على", "بركه", "الحجز", "المواعيد", "لو", "سمحت", "سمحتي", "please", "thanks", "thank", "you", "them", "it", "both", "all", "keda", "shokran"].map(foldName)
+  ["كده", "جدا", "اوي", "شكرا", "يا", "فندم", "الاتنين", "كلهم", "خلاص", "الله", "على", "بركه", "الحجز", "المواعيد", "لو", "سمحت", "سمحتي", "زي", "ان", "شاء", "باذن", "تسلم", "تسلمي", "تسلموا", "بالمواعيد", "كلنا", "please", "thanks", "thank", "you", "them", "it", "both", "all", "keda", "shokran"].map(foldName)
 );
 
 /**
@@ -454,6 +456,15 @@ export function leansYes(text: string): boolean {
   const t = foldName(text);
   if (/[?؟]/.test(t) || NO.test(t)) return false;
   return t.replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/).some((w) => YES.has(w));
+}
+
+/**
+ * The model took it for a yes and changed nothing in the offer, and the words do not say otherwise.
+ * Only with every name of the offer repeated by the model: a wait or a question is never a yes.
+ */
+export function agreesInOtherWords(text: string, allNamed: boolean): boolean {
+  const t = foldName(text);
+  return allNamed && !/[?؟]/.test(t) && !NO.test(t) && !/(?<![\p{L}])(?:استن|هشوف|نشوف|هسال|اسال|هرد|لسه|بعدين|ثواني|ثانيه|دقيق|لحظه|هفكر|هقول|ممكن|wait|later|maybe)/u.test(t);
 }
 
 /** "احجزلي انا", "ليا انا بس": the booking is for whoever is writing, whatever was said before. */
@@ -493,6 +504,8 @@ export function forSomeoneElse(text: string): boolean {
 
 /** "ليا", "لنفسي", "انا": the answer to "who is it for?" that is not a name. */
 export const isSelfAnswer = (text: string): boolean =>
+  justOne(text) ||
+  /^(?:لا |لا لا )?(?:(?:انا )?لوحدي|(?:انا )?(?:اللي )?(?:هكشف|هحجز|هاجي|جاي|جايه)(?: لوحدي| بس)?)$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " "))) ||
   /^(?:(?:الحجز|الميعاد|ده|دي|هو|هي|لا|اه|ايوه) )*(?:ليا|لي|لنفسي|انا|باسمي|me|myself|for me|for myself)(?: (?:انا|بس|شخصيا|نفسي|يا فندم|لو سمحت|طبعا))*$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
 
 /** The words after "انا و" begin with somebody: "مراتي منى", "لابن اختي يوسف", "منى". */
@@ -509,15 +522,16 @@ function startsWithPerson(words: readonly string[], firsts: ReadonlySet<string> 
 /**
  * "ونبيل عادل": نبيل, joined on. In an answer that lists people a word that opens with و is "and",
  * unless the name itself does (وليد, وائل): an unknown name is not a reason to open a file for
- * "ونبيل". Null when there is nothing to take off.
+ * "ونبيل". Asked for ONE name, the و is taken off only before somebody we know: "انا وهران سمير"
+ * is one person giving a name. Null when there is nothing to take off.
  */
-function withoutAnd(piece: string): string | null {
+function withoutAnd(piece: string, several: boolean): string | null {
   const m = /^و(\s*)(\S.+)$/u.exec(piece.trim());
   if (!m) return null;
   if (m[1]) return m[2];
   const word = foldName(piece).split(" ")[0];
   // Nor what they did or who they are: "وصلت", "والله", "والدة سلمى", "ولي امرها", "واخد ميعاد".
-  if (word.length < 4 && !startsWithPerson(foldName(m[2]).split(" "))) return null;
+  if ((word.length < 4 || !several) && !startsWithPerson(foldName(m[2]).split(" "))) return null;
   return STARTS_WITH_WAW.has(word) || /^و(?:صلت|الله|الد|لي$|اخد|اقف|اثق|حشت)/u.test(word) ? null : m[2];
 }
 
@@ -537,7 +551,7 @@ export function nameAnswer(text: string, several = true): { names: string[]; sel
       continue;
     }
     const opens = /^(?:[اأإآ]نا|ليا|لي|لنفسي)\s+(و.+)$/u.exec(s);
-    const joined = opens ? withoutAnd(opens[1]) : null;
+    const joined = opens ? withoutAnd(opens[1], several) : null;
     if (joined) {
       self = "with";
       s = joined;
@@ -548,7 +562,7 @@ export function nameAnswer(text: string, several = true): { names: string[]; sel
       s = closes[1];
     }
     // "ومها علي" on the next line: one more person, and the و is not hers.
-    const more = withoutAnd(s);
+    const more = withoutAnd(s, several);
     if (more && (kept.length || self || startsWithPerson(foldName(more).split(" ")))) {
       s = more;
       changed = true;
@@ -589,7 +603,35 @@ export const selfToo = (text: string, names: readonly string[] = []): boolean =>
 export function calledRelative(text: string, name: string): boolean {
   const words = foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/);
   const first = foldName(name).split(" ")[0];
-  return words.some((w, i) => w === first && i > 0 && (RELATION.has(words[i - 1]) || RELATION.has(words[i - 1].replace(/^[ولب]{1,2}/, ""))));
+  return words.some((w, i) => w === first && i > 0 && (isRelation(words[i - 1]) || RELATION.has(words[i - 1].replace(/^و?ب/, ""))));
+}
+
+/**
+ * Which of these files the message says the visit is FOR: "احجز لنبيل", "باسم نبيل", "ابني نبيل",
+ * "نبيل عايز يكشف". The name standing anywhere else is not enough: "كشف على سناني" is not علي, and
+ * "العنوان ايه" is not آية.
+ */
+export function bookedFor<T extends { patientName: string }>(text: string, files: readonly T[]): T[] {
+  const words = withoutDentists(foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").trim()).split(/\s+/).filter(Boolean);
+  const wants = /^(?:عايز|عايزه|عاوز|عاوزه|محتاج|محتاجه|هييجي|هيجي|هتيجي)$/u;
+  const meant = files.filter((f) => {
+    const first = foldName(f.patientName).split(" ")[0];
+    if (!first) return false;
+    return words.some((w, i) => {
+      if ((w === `ل${first}` || w === `ول${first}`) && (w !== "لايه" || /ل(?:آي|اية)/u.test(text))) return true;
+      if (w !== first && w !== `و${first}`) return false;
+      const before = words[i - 1] ?? "";
+      if (/^(?:باسم|ل|لل)$/u.test(before) || isRelation(before) || (/^(?:مدام|استاذ|استاذه)$/u.test(before) && first !== "ايه")) return true;
+      return first !== "ايه" && before !== "انا" && before !== "اسمي" && wants.test(words[i + 1] ?? "");
+    });
+  });
+  return meant.length > 1 ? visitsNamed(text, meant) : meant;
+}
+
+/** "لبنتي وابني", "لمراتي ولبنتي": two relatives, and neither name. */
+export function severalRelatives(text: string): boolean {
+  const words = foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/);
+  return forSomeoneElse(text) && words.some((w, i) => i > 0 && w.startsWith("و") && isRelation(w) && isRelation(words[i - 1]));
 }
 
 /** One more person besides the one already named: "وعايز احجز لابني كمان". */
@@ -628,7 +670,7 @@ function withoutDentists(folded: string, doctors: readonly string[] = []): strin
 const withoutOn = (folded: string): string =>
   folded
     .replace(/(?<![\p{L}])علي(?=\s*(?:[\d٠-٩]|(?:يوم|بكره|بكرا|النهارده|بعد|الساعه|ساعه|طول|فكره|الاسبوع|اسبوع|الشهر|شهر|اول|اخر|السبت|الاحد|الحد|الاتنين|الاثنين|التلات|الثلاثاء|الاربع|الاربعاء|الخميس|الجمعه|الصبح|العصر|المغرب|العشا|الضهر|بليل|واحده|اتنين|تلاته|اربعه|خمسه|سته|سبعه|تمانيه|تسعه|عشره)(?![\p{L}])))/gu, " ")
-    .replace(/((?<![\p{L}])و?ال(?:ميعاد|معاد|موعد|حجز|كشف))\s+(?:علي|هنا)(?![\p{L}])/gu, "$1");
+    .replace(/((?<![\p{L}])و?ال(?:ميعاد|معاد|موعد|حجز|كشف))\s+(?:علي|هنا|ايه)(?![\p{L}])/gu, "$1");
 
 /** "نبيل بس", "بقولك نبيل لو سمحت", right under "تقصد ميعاد مين؟": the name, without what is said around it. */
 export const bareAnswer = (text: string): string =>

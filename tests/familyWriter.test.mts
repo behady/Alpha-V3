@@ -271,6 +271,114 @@ cases.push(async () => {
   assert.ok(o.reason === "group_offer" && ["سامر", "نبيل", "كريم"].every((n) => o.text.includes(`👤 ${n} عادل`)), JSON.stringify(o));
 });
 
+// === the release check =================================================================================
+// "مظبوط" is a yes. The model repeating the offer unchanged is one too, whatever the words.
+for (const [i, yes] of ["مظبوط", "على بركة ربنا"].entries()) cases.push(async () => {
+  const c = await offered(`other-yes-${i}`);
+  await c.say(yes, i ? [book("02:00 PM", { people: [{ name: "سامر عادل" }, { name: "نبيل عادل" }] })] : []);
+  assert.equal((await c.visits()).length, 2);
+});
+// A new number books two children: the number is not a child's, and "me too" asks who is writing.
+for (const [i, [ask, names]] of ([["عايزة احجز لبنتي وابني بكره الساعة 3", "ليلى محمود\nسامر محمود"], ["عايز احجز لشخصين بكره الساعة 3", "ابني سامر محمود\nوبنتي ليلى محمود"]] as const).entries()) cases.push(async () => {
+  await clinic(`two-children-${i}`, { mode: "ai_first" });
+  const c = chat(`two-children-${i}`);
+  assert.equal((await c.say(ask, [book("03:00 PM")])).reason, "ask_relative_name");
+  assert.equal((await c.say(names)).reason, "group_offer");
+  assert.equal((await c.say("تمام")).reason, "booked");
+  assert.ok((await c.patients()).every((x) => x.bookedBy), "neither child is the one this number answers as");
+  assert.equal((await c.say("واحجزلي انا كمان بكره الساعة 6", [book("06:00 PM")])).reason, "ask_relative_name");
+  let r = await c.say("هدى سالم");
+  if (r.reason === "group_offer") r = await c.say("تمام");
+  assert.equal(r.reason, "booked", JSON.stringify(r));
+  assert.equal((await c.visits()).find((v) => v.time === "06:00 PM")?.patientName, "هدى سالم");
+});
+// "احجز لنبيل" with no file and a model that forgets to say so: asked, not written on the writer's.
+cases.push(async () => {
+  await clinic("no-file-yet", { mode: "ai_first", known: "سامر عادل" });
+  const c = chat("no-file-yet");
+  const again = book("05:00 PM");
+  assert.equal((await c.say("احجز لنبيل بكره الساعة 5", [again, again])).reason, "ask_relative_name");
+  assert.equal((await c.visits()).length, 0);
+  let r = await c.say("نبيل عادل");
+  if (r.reason === "group_offer") r = await c.say("تمام");
+  assert.equal(r.reason, "booked", JSON.stringify(r));
+  assert.deepEqual((await c.visits()).map((v) => [v.patientName, v.time]), [["نبيل عادل", "05:00 PM"]]);
+});
+// "كشف على سناني" with a child called علي on the number: the writer's own visit, at once.
+cases.push(async () => {
+  const ref = await clinic("on-my-teeth", { mode: "ai_first", known: "سامر عادل" });
+  await ref.collection("patients").doc("p2").set({ name: "علي سامر", phone: PHONE, phoneKeys: ["1000000001"], bookedBy: "p1" });
+  const c = chat("on-my-teeth");
+  assert.equal((await c.say("عايز احجز كشف على سناني بكره الساعة 5", [book("05:00 PM")])).reason, "booked");
+  assert.deepEqual((await c.visits()).map((v) => v.patientId), ["p1"]);
+});
+// "انا وجوزي هنيجي" ... "انا لوحدي": her own file, and nobody called لوحدي.
+cases.push(async () => {
+  await clinic("alone", { mode: "ai_first", known: "هدى سالم" });
+  const c = chat("alone");
+  let r = await c.say("انا وجوزي هنيجي بكره الساعة 5 عايزة احجز كشف", [book("05:00 PM")]);
+  if (r.reason !== "booked") r = await c.say("انا لوحدي");
+  if (r.reason === "group_offer") r = await c.say("تمام");
+  assert.equal(r.reason, "booked", JSON.stringify(r));
+  assert.deepEqual((await c.patients()).map((x) => x.name), ["هدى سالم"]);
+  assert.deepEqual((await c.visits()).map((v) => v.patientId), ["p1"]);
+});
+// A new patient whose own name begins with و: one person, one visit.
+cases.push(async () => {
+  await clinic("william", { mode: "ai_first" });
+  const c = chat("william");
+  await c.say("عايز احجز بكره الساعة 5", [book("05:00 PM")]);
+  assert.equal((await c.say("انا وهران سمير")).reason, "booked");
+  assert.deepEqual((await c.patients()).map((x) => x.name), ["وهران سمير"]);
+});
+/** منى writes; the desk opened ياسين's file on her number, and the chat has never booked him. */
+const deskFamily = async (id: string) => {
+  const ref = await clinic(id, { mode: "ai_first", known: "منى احمد" });
+  await ref.collection("patients").doc("p2").set({ name: "ياسين كريم", phone: PHONE, phoneKeys: ["1000000001"] });
+  const visit = (doc: string, patientId: string, patientName: string, time: string) =>
+    ref.collection("appointments").doc(doc).set({ patientId, patientName, date: later, time, status: "Confirmed", doctor: "", duration: 60 });
+  await visit("a1", "p1", "منى احمد", "03:00 PM");
+  await visit("a2", "p2", "ياسين كريم", "04:00 PM");
+  return chat(id);
+};
+cases.push(async () => {
+  const c = await deskFamily("desk-cancel");
+  const r = await c.say("عايزة الغي ميعاد ياسين", [cancel]);
+  assert.ok(r.text.includes("ياسين كريم"), r.text);
+  assert.deepEqual((await c.visits()).filter((v) => v.status === "Cancelled").map((v) => v.patientId), ["p2"]);
+});
+cases.push(async () => {
+  const c = await deskFamily("desk-move");
+  await c.say("عايزة اغير ميعاد ياسين", [{ action: "reschedule", reply: "تمام، يناسبه يوم إيه؟" }]);
+  const r = await c.say("بكره الساعة 6", [book("06:00 PM")]);
+  assert.equal(r.reason, "rescheduled", JSON.stringify(r));
+  assert.deepEqual((await c.visits()).map((v) => [v.patientId, v.date === tomorrow]).sort(), [["p1", false], ["p2", true]]);
+});
+// Nobody named: the writer's own visit, as it always was.
+cases.push(async () => {
+  const c = await deskFamily("desk-own");
+  await c.say("عايزة الغي الميعاد", [cancel]);
+  assert.deepEqual((await c.visits()).filter((v) => v.status === "Cancelled").map((v) => v.patientId), ["p1"]);
+});
+// نبيل's visit is cancelled, "shall I book another?", "yes, tomorrow at 6": read back for نبيل.
+cases.push(async () => {
+  const c = await family("again-for-him");
+  assert.equal((await c.say("الغي ميعاد نبيل", [cancel])).reason, "ai_cancelled");
+  const r = await c.say("اه بكره الساعة 6", [book("06:00 PM")]);
+  assert.ok(r.reason === "group_offer" && r.text.includes("👤 نبيل عادل"), JSON.stringify(r));
+  assert.equal((await c.say("تمام")).reason, "booked");
+  assert.equal((await c.visits()).find((v) => v.time === "06:00 PM")?.patientId, "p2");
+});
+// ...and "احجزلي انا" is the writer's.
+cases.push(async () => {
+  const c = await family("again-for-me");
+  await c.say("الغي ميعاد نبيل", [cancel]);
+  let r = await c.say("احجزلي انا بكره الساعة 6", [book("06:00 PM")]);
+  if (r.reason === "group_offer") r = await c.say("تمام");
+  assert.equal(r.reason, "booked", JSON.stringify(r));
+  assert.equal((await c.visits()).find((v) => v.time === "06:00 PM")?.patientId, "p1");
+});
+
 const only = process.argv[2];
 for (const [i, run] of cases.entries()) {
   if (only && Number(only) !== i + 1) continue;

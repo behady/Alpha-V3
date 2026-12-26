@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  agreesToGroup, bareAnswer, calledRelative, isSelfAnswer, justOne, nameAnswer, selfToo, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
+  agreesInOtherWords, agreesToGroup, bareAnswer, bookedFor, calledRelative, isSelfAnswer, justOne, nameAnswer, selfToo, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
 } from "../src/lib/bot/party";
 import { nameFromReply } from "../src/lib/bot/nameGuard";
 
@@ -184,7 +184,7 @@ test("a و before a name is \"and\", unless the name begins with it", () => {
     for (const t of ["1- انا\n2- منى احمد", "1- منى احمد\n2- انا"]) assert.deepEqual(nameAnswer(t, several), { self: "bare", names: ["منى احمد"] }, t);
     assert.deepEqual(nameAnswer("منى احمد\nوانا", several), { self: "with", names: ["منى احمد"] });
     // Known first names, unknown ones, and one that begins with a و of its own.
-    for (const n of ["ايهاب حسن", "وليد احمد", "وائل احمد", "تمارا عادل", "شاهندة علي", "هاله سمير"]) assert.deepEqual(nameAnswer(`انا و${n}`, several), { self: "with", names: [n] }, n);
+    for (const n of ["ايهاب حسن", "وليد احمد", "وائل احمد", "هاله سمير", ...(several ? ["تمارا عادل", "شاهندة علي"] : [])]) assert.deepEqual(nameAnswer(`انا و${n}`, several), { self: "with", names: [n] }, n);
     for (const t of ["سامر عادل\nونبيل عادل\nوكريم عادل", "سامر عادل، ونبيل عادل، وكريم عادل", "انا سامر عادل\nواخويا نبيل عادل\nوكريم عادل"]) assert.deepEqual(nameAnswer(t, several).names, ["سامر عادل", "نبيل عادل", "كريم عادل"], t);
     assert.deepEqual(nameAnswer("سامر عادل\nوليد عادل", several).names, ["سامر عادل", "وليد عادل"]);
     assert.deepEqual(nameAnswer("محمد السيد\nوعنواني طنطا", several).names, ["محمد السيد"]);
@@ -192,6 +192,23 @@ test("a و before a name is \"and\", unless the name begins with it", () => {
   }
   assert.deepEqual(possibleNames("عايز احجز لنبيل عادل بكره"), ["نبيل"]);
   for (const t of ["عايز احجز لبكره", "ممكن ميعاد لكشف", "الغي لو سمحت"]) assert.deepEqual(possibleNames(t), [], t);
+});
+
+test("everyday ways of agreeing, and of being the only one", () => {
+  for (const t of ["مظبوط", "مظبوط كده", "صح", "ياريت", "يا ريت", "كويس", "احجزلنا", "أكدلي", "اشطا", "يلا", "موافقين", "اوكيه", "تمام تسلم", "ايوه ان شاء الله"]) assert.ok(agreesToGroup(t), t);
+  for (const t of ["مش مظبوط", "صح كده؟", "كويس بس نبيل لا", "استنى", "ان شاء الله", "شكرا", "احجزلي"]) assert.ok(!agreesToGroup(t), t);
+  assert.ok(agreesInOtherWords("على بركة ربنا", true) && !agreesInOtherWords("على بركة ربنا", false));
+  for (const t of ["استنى هشوف نبيل", "هرد عليك", "لا", "ينفع؟"]) assert.ok(!agreesInOtherWords(t, true), t);
+  for (const t of ["لوحدي", "انا لوحدي", "شخص واحد", "انا اللي هكشف", "هكشف لوحدي", "انا بس"]) assert.deepEqual(nameAnswer(t), { self: "bare", names: [] }, t);
+  // One name asked for: an unknown word after "انا و" is the name itself.
+  for (const n of ["وليام سمير", "وجنات سعد", "وديان علي", "وهران سمير"]) assert.deepEqual(nameAnswer(`انا ${n}`, false), { names: [n] }, n);
+});
+
+test("who a visit is for, and words that only look like a name", () => {
+  const files = [{ patientName: "علي سامر" }, { patientName: "آية سامر" }, { patientName: "هنا سامر" }, { patientName: "نبيل عادل" }];
+  const names = (t: string) => bookedFor(t, files).map((f) => f.patientName);
+  for (const t of ["عايز احجز كشف على سناني بكره الساعة 5", "محتاج كشف على ضرس العقل", "عايز احجز بكره الساعة 5، العنوان ايه؟", "ايه رأيك نخليها بكره", "ينفع احجز هنا بكره", "نبيل كان عندكم امبارح وعايز احجز"]) assert.deepEqual(names(t), [], t);
+  for (const [t, n] of [["احجز لنبيل بكره", "نبيل عادل"], ["احجز لنبيل عادل", "نبيل عادل"], ["ميعاد باسم نبيل", "نبيل عادل"], ["نبيل عايز يحجز بكره", "نبيل عادل"], ["ابني علي عايز يكشف", "علي سامر"], ["احجز لآية بكره", "آية سامر"]]) assert.deepEqual(names(t), [n], t);
 });
 
 test("only one is coming after all", () => {
