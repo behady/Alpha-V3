@@ -212,13 +212,15 @@ const forWhom = (word: string): boolean => {
   const w = foldName(word);
   return /^ل\p{L}{3,}$/u.test(w) && !STARTS_WITH_LAM.has(w) && !isFirstName(w) && isFirstName(w.slice(1));
 };
+const NO_FATHER = new Set(["منى", "هدى", "سلمى", "ليلى", "مريم", "فاطمة", "سارة", "زينب", "نادية", "سعاد", "هبة", "مروة", "أميرة", "ياسمين", "شيماء", "أسماء", "دعاء", "هالة", "غادة", "سميرة", "عائشة", "خديجة", "آية", "إسراء", "ندى", "يمنى", "بسمة", "رانيا", "داليا", "دينا", "نجلاء", "سماح", "حبيبة"].map(foldName));
 function withoutRelation(part: string): string {
   const words = part.trim().split(/\s+/);
   if (words.length > 1 && bareForms(words[0]).some((w) => KIN_OF.has(w)) && RELATION.has(foldName(words[1]))) words.shift();
   // "لابني آدم" answers "for whom?" as naturally as "ابني آدم" does.
   while (words.length && isRelation(words[0])) words.shift();
-  // So do "لمنى" and "باسم منى كمال". باسم before a man's name may be his son: that one stands.
-  if (words.length > 1 && foldName(words[0]) === "باسم" && isFirstName(words[1]) && !MALE_FIRST.has(foldName(words[1]))) words.shift();
+  // So do "لمنى" and "باسم منى كمال". باسم is a man's name too, and what follows it is then his
+  // father's: only a name no father has says it means "under the name".
+  if (words.length > 1 && foldName(words[0]) === "باسم" && NO_FATHER.has(foldName(words[1]))) words.shift();
   if (words.length && forWhom(words[0])) words[0] = words[0].replace(/^ل/u, "");
   return words.join(" ");
 }

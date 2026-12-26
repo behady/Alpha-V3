@@ -204,6 +204,9 @@ test("everyday ways of agreeing, and of being the only one", () => {
   assert.deepEqual(nameAnswer("محمد الصغير").names, ["محمد الصغير"]);
   // "For whom?": the ل is not the name's, unless it is.
   for (const [t, n] of [["لمنى", "منى"], ["لنبيل عادل", "نبيل عادل"], ["لمراتي منى كمال", "منى كمال"], ["باسم منى كمال", "منى كمال"], ["باسم محمد حسن", "باسم محمد حسن"], ["لمى سامر", "لمى سامر"], ["ليلى سامر", "ليلى سامر"], ["لينا علي", "لينا علي"], ["لبنى سامر", "لبنى سامر"], ["لطفي حسن", "لطفي حسن"]]) assert.deepEqual(nameAnswer(t).names, [n], t);
+  // باسم is his own name, and a father's follows.
+  for (const f of ["وليد", "وائل", "وجدي", "وحيد", "وسيم", "وسام", "وهبة", "وديع", "عبدالحميد", "عبد الحميد", "نور الدين", "محمد", "سمير", "رضا", "علاء", "ضياء", "بهاء", "عطية", "حمزة", "أسامة", "طلعت", "رأفت", "عصمت", "جمعة", "خليفة", "نور", "إيمان", "إحسان", "وليد محمد"]) assert.deepEqual(nameAnswer(`باسم ${f}`).names, [`باسم ${f}`], f);
+  assert.deepEqual(readPeople([{ name: "باسم وليد" }], ["انا باسم وليد عايز احجز"]).map((x) => x.name), ["باسم وليد"]);
   assert.deepEqual(nameAnswer("نفس الشخص"), { names: [] });
   for (const t of ["لوحدي", "انا لوحدي", "شخص واحد", "انا اللي هكشف", "هكشف لوحدي", "انا بس"]) assert.deepEqual(nameAnswer(t), { self: "bare", names: [] }, t);
   // One name asked for: an unknown word after "انا و" is the name itself.
