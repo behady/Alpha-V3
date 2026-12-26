@@ -104,11 +104,6 @@ export default function DiscountEditor({
   // and resolving "AXA" against a list that only holds Private yet would move the case to Private
   // and save it that way. A retired payer stays as recorded and is shown as such.
   const editorPayer = useMemo(() => findPayer(payers, value.payerId) ?? payerForPriceList(payers, value.priceListId), [payers, value.payerId, value.priceListId]);
-  useEffect(() => {
-    if (activePayers.length === 0 || value.payerId) return;
-    onChange({ ...value, payerId: PRIVATE_PAYER_ID });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePayers, value.payerId]);
   /** The options: every active payer, plus the stored one when it has been retired since. */
   const payerOptions = useMemo(() => {
     const stored = value.payerId ? payers.find((p) => p.id === value.payerId) : null;
@@ -125,12 +120,18 @@ export default function DiscountEditor({
    * saved without naming its list, leaving the server to guess a default that need not match what
    * the screen was showing. Resolving it here means what is displayed, what is stored and what the
    * price is read from are the same list.
+   *
+   * The blank payer is pinned in the SAME step. As two effects, both ran on one render from the same
+   * `value`, so the list's write put the blank payer back and nothing pinned it again: picking a
+   * company's list then billed the company or the patient depending on what had loaded first.
    */
   useEffect(() => {
     const next = listToSettleOn({ activeLists, listsReady, current: value.priceListId, branchId });
-    if (next !== null) onChange({ ...value, priceListId: next });
+    const pinPayer = activePayers.length > 0 && !value.payerId;
+    if (next === null && !pinPayer) return;
+    onChange({ ...value, ...(next !== null ? { priceListId: next } : {}), ...(pinPayer ? { payerId: PRIVATE_PAYER_ID } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLists, listsReady, value.priceListId]);
+  }, [activeLists, listsReady, value.priceListId, activePayers, value.payerId]);
 
   /**
    * Prefill the list's blanket discount when the list changes.

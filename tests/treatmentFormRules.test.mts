@@ -68,4 +68,6 @@ eq(/if \(!dentistMode && discount\.askPayer\) return showToast/.test(drawer), tr
 eq(/servicesList\.find\(/.test(drawer), false, "no first-match lookup by name is left in the form");
 eq(/const listOfAnother = !editing &&/.test(editor), true, "handing a saved treatment to the patient does not move its list");
 
+eq((editor.match(/payerId: PRIVATE_PAYER_ID/g) || []).length === 1 && /\{ priceListId: next \}[^\n]*payerId: PRIVATE_PAYER_ID/.test(editor), true, "a blank payer and a blank list are filled in one write, so neither undoes the other");
+
 console.log(`treatmentFormRules: ${checks} checks passed`);
