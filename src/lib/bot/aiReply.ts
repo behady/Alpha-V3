@@ -585,6 +585,8 @@ export async function answerWithAi(args: {
     let good: { parsed: typeof parsed; raw: string } | null = null;
     // The patient's own words, for the names (party.ts): all of them, and the ones still unanswered.
     const patientSaid = [...thread.filter((l) => l.author === "patient").map((l) => l.text), question];
+    // The full names this chat already read out ("👤 نبيل عادل"), for a patient who only wrote "نبيل".
+    const namesShown = thread.filter((l) => l.author === "bot").flatMap((l) => [...l.text.matchAll(/👤 ([^\n—]+)/gu)].map((m) => m[1].trim()));
     const lastAnswered = thread.map((l) => l.author !== "patient").lastIndexOf(true);
     const unansweredWords = [...new Set([...thread.slice(lastAnswered + 1).map((l) => l.text), question])].join("\n");
     const notPatients = [patientName || "", clinicName, args.branchesText || "", ...priceLines.split("\n"), ...(args.slots || []).map((s) => s.key.split("|")[2] || "")].filter(Boolean);
@@ -772,7 +774,7 @@ export async function answerWithAi(args: {
     const chosenSlot = offeredSlots.find((s) => s.id === slotKey || s.key === slotKey || slotKey.startsWith(s.key));
     // Who it is for. A time beside a name is one of the codes above, or nothing.
     const people = sales && args.canBook !== false
-      ? readPeople(parsed.people, patientSaid, [], [patientName || "", ...(args.bookingFor?.party ?? [])].filter(Boolean)).map((p) => {
+      ? readPeople(parsed.people, patientSaid, [], [patientName || "", ...(args.bookingFor?.party ?? []), ...namesShown].filter(Boolean)).map((p) => {
           const own = p.slot ? offeredSlots.find((s) => s.id === p.slot || s.key === p.slot) : undefined;
           return { name: p.name, ...(own ? { slot: own.key } : {}) };
         })

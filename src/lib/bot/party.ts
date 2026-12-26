@@ -205,11 +205,21 @@ const KIN_OF = new Set(["بنت", "ابن", "بنات", "ولاد", "مرات", 
 /** "وابني", "لابني", "ولابني" as well as "ابني". */
 const bareForms = (word: string): string[] => [/^/, /^و/, /^و?ل(?=.{2})/].map((lead) => foldName(word).replace(lead, ""));
 const isRelation = (word: string): boolean => bareForms(word).some((w) => RELATION.has(w));
+/** Names that begin with ل themselves: "لمى" is not "for مى". */
+const STARTS_WITH_LAM = new Set(["لمي", "لميس", "لميا", "لمياء", "لمار", "لبني", "لبيب", "لوي", "ليلي", "لجين", "لطفي", "لطيف", "لطيفه", "لينا", "ليان", "لارا", "لامار"].map(foldName));
+/** "لنبيل": ل and a first name we know. */
+const forWhom = (word: string): boolean => {
+  const w = foldName(word);
+  return /^ل\p{L}{3,}$/u.test(w) && !STARTS_WITH_LAM.has(w) && !isFirstName(w) && isFirstName(w.slice(1));
+};
 function withoutRelation(part: string): string {
   const words = part.trim().split(/\s+/);
   if (words.length > 1 && bareForms(words[0]).some((w) => KIN_OF.has(w)) && RELATION.has(foldName(words[1]))) words.shift();
   // "لابني آدم" answers "for whom?" as naturally as "ابني آدم" does.
   while (words.length && isRelation(words[0])) words.shift();
+  // So do "لمنى" and "باسم منى كمال". باسم before a man's name may be his son: that one stands.
+  if (words.length > 1 && foldName(words[0]) === "باسم" && isFirstName(words[1]) && !MALE_FIRST.has(foldName(words[1]))) words.shift();
+  if (words.length && forWhom(words[0])) words[0] = words[0].replace(/^ل/u, "");
   return words.join(" ");
 }
 
@@ -497,7 +507,7 @@ export function forSomeoneElse(text: string): boolean {
 export const isSelfAnswer = (text: string): boolean =>
   justOne(text) ||
   /^(?:لا |لا لا )?(?:(?:انا )?لوحدي|(?:انا )?(?:اللي )?(?:هكشف|هحجز|هاجي|جاي|جايه)(?: لوحدي| بس)?)$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " "))) ||
-  /^(?:(?:الحجز|الميعاد|ده|دي|هو|هي|لا|اه|ايوه) )*(?:ليا|لي|لنفسي|انا|باسمي|بتاعي|لحضرتي|نفس الاسم|نفس الشخص|me|myself|for me|for myself)(?: (?:انا|بس|شخصيا|نفسي|المريض|المريضه|صاحب الرقم|صاحبه الرقم|يا \S+|لو سمحت|طبعا))*$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
+  /^(?:(?:الحجز|الميعاد|ده|دي|هو|هي|لا|اه|ايوه) )*(?:ليا|لي|لنفسي|انا|باسمي|بتاعي|لحضرتي|me|myself|for me|for myself)(?: (?:انا|بس|شخصيا|نفسي|المريض|المريضه|صاحب الرقم|صاحبه الرقم|يا \S+|لو سمحت|طبعا))*$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
 
 /** The words after "انا و" begin with somebody: "مراتي منى", "لابن اختي يوسف", "منى". */
 function startsWithPerson(words: readonly string[], firsts: ReadonlySet<string> = new Set()): boolean {
@@ -640,11 +650,13 @@ export function saysWhoFor(text: string, notThem: readonly string[]): boolean {
   });
 }
 
-const VISIT_OF = /^(?:و?(?:ال|ل)?(?:ميعاد|معاد|موعد|حجز|كشف)|بتاع)$/u;
+/** No ال: "الغي الميعاد ابني تعبان" is the writer's own visit, and the reason for it. */
+const VISIT_OF = /^(?:و?ل?(?:ميعاد|معاد|موعد|حجز|كشف)|بتاع)$/u;
 /** "الغي ميعاد ابني", "ابني تعبان، الغي ميعاده": a relative's visit, and no name. Never the writer's. */
 export function relativesVisit(text: string): boolean {
   const words = foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/);
-  const relation = (w: string) => RELATION.has(w) || KIN_OF.has(w);
+  // "عندي حجز واحد" counts visits.
+  const relation = (w: string) => RELATION.has(w) || (KIN_OF.has(w) && !/^واحده?$/u.test(w));
   if (words.some((w, i) => i > 0 && VISIT_OF.test(words[i - 1]) && relation(w))) return true;
   return words.some((w) => /^و?(?:ميعاد|معاد|موعد|حجز)(?:ه|ها|هم)$/u.test(w)) && words.some((w) => isRelation(w));
 }

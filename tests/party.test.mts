@@ -197,11 +197,14 @@ test("a و before a name is \"and\", unless the name begins with it", () => {
 test("everyday ways of agreeing, and of being the only one", () => {
   for (const t of ["مظبوط", "مظبوط كده", "صح", "ياريت", "يا ريت", "كويس", "احجزلنا", "أكدلي", "اشطا", "يلا", "موافقين", "اوكيه", "تمام تسلم", "ايوه ان شاء الله"]) assert.ok(agreesToGroup(t), t);
   for (const t of ["مش مظبوط", "صح كده؟", "كويس بس نبيل لا", "استنى", "ان شاء الله", "شكرا", "احجزلي"]) assert.ok(!agreesToGroup(t), t);
-  for (const t of ["ليا يا دكتور", "انا المريض", "انا صاحب الرقم", "نفس الاسم", "بتاعي"]) assert.deepEqual(nameAnswer(t), { self: "bare", names: [] }, t);
+  for (const t of ["ليا يا دكتور", "انا المريض", "انا صاحب الرقم", "بتاعي"]) assert.deepEqual(nameAnswer(t), { self: "bare", names: [] }, t);
   // Not yet a name, and how a relative's is given.
   for (const t of ["لحظة", "ثواني", "استنى", "هسأله", "لابني الصغير", "ابني الكبير"]) assert.deepEqual(nameAnswer(t).names, [], t);
   for (const t of ["اسمه ياسين كريم", "ابني اسمه ياسين كريم", "هو اسمه ياسين كريم"]) assert.deepEqual(nameAnswer(t).names, ["ياسين كريم"], t);
   assert.deepEqual(nameAnswer("محمد الصغير").names, ["محمد الصغير"]);
+  // "For whom?": the ل is not the name's, unless it is.
+  for (const [t, n] of [["لمنى", "منى"], ["لنبيل عادل", "نبيل عادل"], ["لمراتي منى كمال", "منى كمال"], ["باسم منى كمال", "منى كمال"], ["باسم محمد حسن", "باسم محمد حسن"], ["لمى سامر", "لمى سامر"], ["ليلى سامر", "ليلى سامر"], ["لينا علي", "لينا علي"], ["لبنى سامر", "لبنى سامر"], ["لطفي حسن", "لطفي حسن"]]) assert.deepEqual(nameAnswer(t).names, [n], t);
+  assert.deepEqual(nameAnswer("نفس الشخص"), { names: [] });
   for (const t of ["لوحدي", "انا لوحدي", "شخص واحد", "انا اللي هكشف", "هكشف لوحدي", "انا بس"]) assert.deepEqual(nameAnswer(t), { self: "bare", names: [] }, t);
   // One name asked for: an unknown word after "انا و" is the name itself.
   for (const n of ["وليام سمير", "وجنات سعد", "وديان علي", "وهران سمير"]) assert.deepEqual(nameAnswer(`انا ${n}`, false), { names: [n] }, n);
@@ -209,7 +212,7 @@ test("everyday ways of agreeing, and of being the only one", () => {
 
 test("a relative's visit, and loose words that name nobody", () => {
   for (const t of ["عايزة الغي ميعاد ابني", "اغير ميعاد بنتي", "ابني تعبان ومش هيقدر ييجي، الغي ميعاده", "الغي ميعاد بنت اختي"]) assert.ok(relativesVisit(t), t);
-  for (const t of ["الغي ميعادي", "الغي الميعاد عشان ابني تعبان", "الغي الميعاد", "مراتي قالتلي الغي الميعاد"]) assert.ok(!relativesVisit(t), t);
+  for (const t of ["الغي ميعادي", "عايز اأجل الميعاد بنتي عندها امتحان", "الغي الميعاد ابني تعبان", "عندي حجز واحد وعايز الغيه", "الغي الميعاد عشان ابني تعبان", "الغي الميعاد", "مراتي قالتلي الغي الميعاد"]) assert.ok(!relativesVisit(t), t);
   for (const t of ["احجز لنبيل بكره", "الحجز باسم نبيل"]) assert.ok(saysWhoFor(t, ["سامر عادل", "كريم فؤاد"]), t);
   for (const t of ["عايز احجز بكره الساعة 5\nمستني ردكم", "يا دكتور\nعايز احجز", "الساعة 5\nباذن الله", "تغيير السلك", "دكتور كريم", "احجز لكريم", "احجز لسامر"]) assert.ok(!saysWhoFor(t, ["سامر عادل", "كريم فؤاد"]), t);
   assert.ok(severalRelatives("احجز لولادي بكره") && severalRelatives("لبنتي وابني") && !severalRelatives("احجز لابني بكره"));

@@ -1041,7 +1041,8 @@ export async function respondToPatientMessage(args: {
     return soonLookup;
   };
   // With names waiting to be booked, "تمام" is about them, not about the sender's own visit tomorrow.
-  if (settings.aiFirst && patient && quickIntent(text) === "ack" && !conversation.pendingParty?.length) ctx.hasSoonAppointment = await soonAppointment();
+  // Nor is "ايوه" to "whose visit shall I cancel?" a promise to come to it.
+  if (settings.aiFirst && patient && quickIntent(text) === "ack" && !conversation.pendingParty?.length && !/^appointment_whose_/.test(String(conversation.lastReason || ""))) ctx.hasSoonAppointment = await soonAppointment();
   // A "your booking is confirmed" that names the patient's real appointment is a recap, not a claim.
   const recapsRealAppointment = async (said: string): Promise<boolean> => {
     if (!patient) return false;
@@ -1141,7 +1142,7 @@ export async function respondToPatientMessage(args: {
    */
   // The menu bot asked whose appointment it is; the model reads that answer itself in sales mode.
   const whoseAsked = settings.aiFirst || heldByStaff ? "" : /^appointment_whose_(cancel|reschedule)$/.exec(String(conversation.lastReason || ""))?.[1] ?? "";
-  const whoseAnswered = Boolean(whoseAsked && text.trim() && (await familyOf(clinicId, patient, familyIds(conversation)).then((f) => Array.isArray(whoseChange(text, f)) || Array.isArray(whoseChange(bareAnswer(text), f)))));
+  const whoseAnswered = Boolean(whoseAsked && text.trim() && (leansYes(text) || await familyOf(clinicId, patient, familyIds(conversation)).then((f) => Array.isArray(whoseChange(text, f)) || Array.isArray(whoseChange(bareAnswer(text), f)))));
   /*
    * "من غير منى، هي مش جاية" and, three seconds later, "تمام". The yes needs no model and would book
    * the old offer, منى included, while the correction is still being read. A yes with something
@@ -1806,11 +1807,21 @@ export async function respondToPatientMessage(args: {
       await learnRelativeNamed();
       const unnamed = relativesVisit(text) && !Array.isArray(whoseChange(text, await familyOf(clinicId, patient, familyIds(conversation))));
       if (unnamed) await learnEveryRelative();
-      const visits = (await familyVisits()).filter((a) => !unnamed || a.patientId !== patient?.id);
-      // "ميعاد ابني" and no relative has a visit: the desk's, never the writer's own instead.
-      if (unnamed && !visits.length) return "several";
+      const asked = /^appointment_whose_/.test(String(conversation.lastReason || ""));
+      const all = await familyVisits();
+      let visits = all.filter((a) => !unnamed || a.patientId !== patient?.id || writerNotOnFile());
+      if (unnamed && !visits.length) {
+        // One visit on the number, on the file it answers as: that file may be the child's own, opened
+        // by the desk. Read back by name, never taken for granted. More than one: the desk's.
+        if (all.length !== 1 || asked) return "several";
+        visits = all;
+      }
+      // The one child this chat booked is who "ابني" means.
+      const onlyFile = writerNotOnFile() && new Set([patient?.id, ...familyIds(conversation)]).size === 1;
+      if (unnamed && onlyFile && visits.length === 1) return visits[0];
       // Nobody but the sender was ever booked here: their next visit, as it always was.
-      if (!familyIds(conversation).length || !visits.length) return visits[0] ?? null;
+      if (!unnamed && !asked && (!familyIds(conversation).length || !visits.length)) return visits[0] ?? null;
+      if (!visits.length) return null;
       const family = await familyOf(clinicId, patient, familyIds(conversation));
       let gone = "";
       let said = false;
@@ -1832,9 +1843,11 @@ export async function respondToPatientMessage(args: {
         if (!theirs.length) gone = who.map((f) => f.name).join("، ");
         break;
       }
-      if (!said && visits.length === 1 && !unnamed) return visits[0];
-      // Asked already, and the answer names nobody here: a person sorts it out.
-      if (!said && /^appointment_whose_/.test(String(conversation.lastReason || ""))) return "several";
+      // Asked already, and the answer names nobody here ("ابني يوسف" when only منى has a visit): a
+      // person sorts it out. "ايوه" to the only visit read back is an answer.
+      if (!said && asked) return visits.length === 1 && leansYes(text) ? visits[0] : "several";
+      // The only visit, unless it is one relative's and the chat has been about another.
+      if (!said && visits.length === 1 && !unnamed && (visits[0].patientId === patient?.id || !patientLines.some(relativesVisit))) return visits[0];
       const lines = visits.map((a) => `👤 ${a.patientName} — ${appointmentLine(a, true).replace(/\n/g, " ")}`);
       replyText = [...(gone ? [`مفيش ميعاد جاي باسم ${gone}. المواعيد المسجلة 👇`] : ["تقصد ميعاد مين؟ 👇"]), "", ...lines, ...(gone ? ["", "تقصد ميعاد مين؟"] : [])].join("\n");
       structure = undefined;
@@ -2580,9 +2593,18 @@ ${urgentCallLine(ctx.clinicPhone)}`;
             .filter((f) => f.patientName && !mine.has(foldName(f.patientName).split(" ")[0]) && !dentists.has(foldName(f.patientName).split(" ")[0]));
           const meant = files.length ? bookedFor(saidNow, files) : [];
           // Right after a relative's visit was cancelled, "اه بكره الساعة 6" may be for either of them.
-          const lastBot = [...sittingLines].reverse().find((l) => l.author === "bot")?.text ?? "";
-          const eitherOfThem = lastBot.includes("ألغيت الميعاد ✅") && lastBot.includes("👤");
-          const unsure = !meant.length && (eitherOfThem || saysWhoFor(saidNow, [ctx.patientName, ...(profile?.doctors ?? []).map((d) => String(d))]));
+          const lastCancel = [...sittingLines].reverse().find((l) => l.author === "bot" && l.text.includes("ألغيت الميعاد ✅"))?.text ?? "";
+          const cancelledFor = /👤 ([^\n—]+)/u.exec(lastCancel)?.[1].trim() ?? "";
+          // "نفس الشخص", "احجزله": the one just cancelled.
+          if (!meant.length && cancelledFor && /(?<![\p{L}])(?:نفس الشخص|نفس الاسم|احجزي?له|احجزي?لها|له|لها|ليها)(?![\p{L}])/u.test(foldName(saidNow))) {
+            meant.push({ patientName: cancelledFor });
+            // The time they had chosen waited for this answer.
+            if (!ai.bookSlot && conversation.pendingNameOf === "unsure" && conversation.pendingDate && conversation.pendingTimes?.length === 1) {
+              ai.bookSlot = `${conversation.pendingDate}|${conversation.pendingTimes[0]}|${conversation.pendingDoctor ?? ""}`;
+              ai.openBooking = false;
+            }
+          }
+          const unsure = !meant.length && (Boolean(cancelledFor) || saysWhoFor(saidNow, [ctx.patientName, ...(profile?.doctors ?? []).map((d) => String(d))]));
           if (meant.length === 1) {
             namedNow = [{ name: meant[0].patientName }];
             confirmFirst = true;
