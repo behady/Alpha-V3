@@ -47,7 +47,7 @@ import type { ClinicLayer } from "@/lib/botPro/layer";
 import { cleanScripts } from "./scripts";
 import { arabicClock, arabicDayLabel, arabicTimeLabel } from "@/lib/arabicDateTime";
 import { normalizeReplyText } from "@/lib/patientMessaging";
-import { claimKey, claimOnce } from "./replyClaims";
+import { claimKey, releaseClaim, claimOnce } from "./replyClaims";
 import { locationPinLine, mapLinesBesideAddress, withPin } from "./careNote";
 import {
   conversationKey,
@@ -70,8 +70,9 @@ import { dossierWithoutDoctors, loadPatientDossier, type PatientDossier } from "
 import { branchFromText, branchesSaid } from "./branchChoice";
 import { appointmentLine, branchesTextOf, stripDoctorNames } from "./ownerRules";
 import {
-  backToBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, namesFromReply, samePerson, selfToo, speaksOfSeveral, uniqueNames, visitsNamed,
-  type GroupVisit, type PartyPerson,
+  asksChange, backToBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, namesFromReply, oneMore, samePerson, saysForMe, saysMine, selfToo,
+  speaksOfSeveral, uniqueNames, visitsNamed, whoseChange,
+  type FamilyMember, type GroupVisit, type PartyPerson,
 } from "./party";
 import { isBareAgreement, resolveSpokenPick, spokenSlots } from "./spokenPick";
 import { fixRelativeDayWords } from "./relativeDay";
@@ -396,6 +397,17 @@ function optionList(
       back,
     ],
   };
+}
+
+/** The sender and everyone booked from this chat, by name: to tell whose visit a message means. */
+async function familyOf(clinicId: string, patient: { id: string; data: Record<string, unknown> } | null, bookedIds: readonly string[] = []): Promise<FamilyMember[]> {
+  const others = await Promise.all(
+    [...new Set(bookedIds)].filter((id) => id && id !== patient?.id).map(async (id) => {
+      const snap = await adminClinicDoc(clinicId, "patients", id).get().catch(() => null);
+      return { id, name: String(snap?.data()?.name || ""), sender: false };
+    })
+  );
+  return [...(patient ? [{ id: patient.id, name: String(patient.data.name || ""), sender: true }] : []), ...others.filter((f) => f.name)];
 }
 
 type Visit = { id: string; date: string; time: string; doctor: string; status: string; branchId: string; patientId: string; patientName: string };
@@ -970,6 +982,7 @@ export async function respondToPatientMessage(args: {
   ctx.dayWord = parseDayWord(text, clinicNow().dateKey) || undefined;
   ctx.relative = mentionsRelative(text);
   ctx.forRelative = conversation.pendingForRelative === true;
+  ctx.severalNames = ctx.forRelative || speaksOfSeveral(text);
   ctx.serviceMatch = (await matchService(clinicId, text)) || undefined;
   /*
    * The ad they came from, on every turn: the model is told each time (it is a fact about the
@@ -1021,10 +1034,14 @@ export async function respondToPatientMessage(args: {
   // A "your booking is confirmed" that names the patient's real appointment is a recap, not a claim.
   const recapsRealAppointment = async (said: string): Promise<boolean> => {
     if (!patient) return false;
-    const next = await findNextAppointment(clinicId, patient.id).catch(() => null);
-    if (!next) return false;
-    const minutes = next.time ? parseApptTimeToMinutes(next.time) : null;
-    return namesAppointment(said, { dateKey: next.date, minutes: Number.isFinite(minutes as number) ? (minutes as number) : null });
+    // A relative booked from this chat has a real appointment too.
+    const ids = [...new Set([patient.id, ...(conversation.bookedPatientIds ?? [])])];
+    const visits = await Promise.all(ids.map((id) => findNextAppointment(clinicId, id).catch(() => null)));
+    return visits.some((next) => {
+      if (!next) return false;
+      const minutes = next.time ? parseApptTimeToMinutes(next.time) : null;
+      return namesAppointment(said, { dateKey: next.date, minutes: Number.isFinite(minutes as number) ? (minutes as number) : null });
+    });
   };
   ctx.clinicalMode = settings.clinicalDentist ? "dentist" : "handoff";
   /*
@@ -1111,6 +1128,9 @@ export async function respondToPatientMessage(args: {
    * that could not be transcribed, and for photos the describer could not read. In a thread a
    * person holds, neither: the photo is theirs to answer.
    */
+  // The menu bot asked whose appointment it is; the model reads that answer itself in sales mode.
+  const whoseAsked = settings.aiFirst || heldByStaff ? "" : /^appointment_whose_(cancel|reschedule)$/.exec(String(conversation.lastReason || ""))?.[1] ?? "";
+  const whoseAnswered = Boolean(whoseAsked && text.trim() && Array.isArray(whoseChange(text, await familyOf(clinicId, patient, conversation.bookedPatientIds))));
   const photoToModel = !heldByStaff && args.media === "image" && !text.trim() && Boolean(args.mediaNote) && settings.aiFirst && ctx.aiAvailable;
   const decision = photoToModel
     ? {
@@ -1137,7 +1157,10 @@ export async function respondToPatientMessage(args: {
             handoff: true,
             reason: `media_${args.media}`,
           }
-      : decideBotReply({ state: engineState, text, ctx });
+      : whoseAnswered
+        ? // The answer to "تقصد ميعاد مين؟" is the request it was asked about, now with a name.
+          decideBotReply({ state: "awaiting_choice", text: whoseAsked === "cancel" ? "الغي الميعاد" : "عايز اغير الميعاد", ctx })
+        : decideBotReply({ state: engineState, text, ctx });
 
   /*
    * The patient wrote to a person and the bot said nothing — so that person is told: a paused
@@ -1212,6 +1235,12 @@ export async function respondToPatientMessage(args: {
   let namedNow: PartyPerson[] = [];
   /** The question went back to the patient: which of the family's visits is this about? */
   let askedWhose = false;
+  /** Several visits to cancel or move at once: the desk does it, and the reply must say so. */
+  let deskHasIt = false;
+  /** The booking may be for somebody else than the one name held: read it back before writing. */
+  let confirmFirst = false;
+  /** This message, or the question it answers, says the visit is another person's. */
+  let forAnother = Boolean(ctx.relative || ctx.forRelative || forSomeoneElse(text));
   /** The patient's own lines this turn may read a name from, newest first. */
   let patientLines: string[] = [text];
   // The appointment being moved, if the patient is mid-reschedule. Rides on every list step.
@@ -1465,7 +1494,7 @@ export async function respondToPatientMessage(args: {
     /** Read the names and times out and wait for a yes. Nothing is written here. */
     const showGroup = (visits: GroupVisit[]) => {
       const first = partsOf(visits[0].key);
-      replyText = ["تمام، هحجز لحضراتكم كده 👇", "", ...groupLines(visits), "", `أأكد الحجز؟ لو فيه اسم أو ميعاد محتاج يتعدّل ${v.send === "ابعتي" ? "ابعتيهولي" : "ابعتهولي"} 🙏`].join("\n");
+      replyText = [visits.length > 1 ? "تمام، هحجز لحضراتكم كده 👇" : "تمام، هحجز كده 👇", "", ...groupLines(visits), "", `أأكد الحجز؟ لو فيه اسم أو ميعاد محتاج يتعدّل ${v.send === "ابعتي" ? "ابعتيهولي" : "ابعتهولي"} 🙏`].join("\n");
       structure = undefined;
       nextState = "booking_group";
       reason = "group_offer";
@@ -1514,8 +1543,25 @@ export async function respondToPatientMessage(args: {
       reason = byMinute.has(from) ? "booking_day_full" : "slot_taken";
     };
     /** Two quick "تمام" are one yes: the second turn finds the first one's claim and stops. */
-    const claimGroup = (visits: GroupVisit[]) =>
-      args.dryRun ? Promise.resolve(true) : claimOnce(clinicId, claimKey("in", conversation.phoneKey, `group ${visits.map((x) => `${x.name} ${x.key}`).join(" ")}`), 120_000, Date.now());
+    const bookAgreed = async (visits: GroupVisit[]): Promise<boolean> => {
+      if (!args.dryRun) {
+        // Already booked by the turn before this one, which is still typing its confirmation.
+        const fresh = await loadConversation(clinicId, chatId, now, { humanClaimMs: settings.humanClaimMs });
+        if (!fresh.pendingGroup?.length) return false;
+        const key = claimKey("in", conversation.phoneKey, `group ${visits.map((x) => `${x.name} ${x.key}`).join(" ")}`);
+        if (!(await claimOnce(clinicId, key, 120_000, Date.now()))) return false;
+        try {
+          await bookGroup(visits);
+        } catch (e) {
+          // Nobody was booked (bookGroup throws only then): the next "تمام" must be heard.
+          await releaseClaim(clinicId, key);
+          throw e;
+        }
+        return true;
+      }
+      await bookGroup(visits);
+      return true;
+    };
     /** Write them all, each on their own file, and confirm in one message. */
     const bookGroup = async (visits: GroupVisit[]) => {
       if (args.dryRun) {
@@ -1545,9 +1591,14 @@ export async function respondToPatientMessage(args: {
       const bookedIds: string[] = [];
       const taken: string[] = [];
       const blocked: string[] = [];
+      let failure: unknown = null;
+      // Which of them is the sender: the closest name, not merely the first that could be.
+      const senderRow =
+        rows.find((r) => foldName(r.name) === foldName(ctx.patientName || "")) ?? rows.find((r) => samePerson(r.name, ctx.patientName || "")) ?? rows.find((r) => isSender(r.name));
       for (const r of rows) {
+        try {
         const others = family.filter((f) => f.id !== patient?.id && !used.has(f.id));
-        const own = patient && !used.has(patient.id) && isSender(r.name) ? { id: patient.id, name: ctx.patientName || r.name } : null;
+        const own = sender && r === senderRow ? { id: sender.id, name: ctx.patientName || r.name } : null;
         let file = own ?? fileForName(r.name, others);
         if (!file) {
           file = { id: await createFile(r.name, patient), name: r.name };
@@ -1577,12 +1628,34 @@ export async function respondToPatientMessage(args: {
           bookedIds.push(file.id);
         } else if (booked.reason === "slot_taken") taken.push(r.name);
         else blocked.push(r.name);
+        } catch (e) {
+          // One person's write failing must not lose the others, nor go unsaid: the desk gets it.
+          console.error("[bot] a family booking failed:", e);
+          failure = e;
+          blocked.push(r.name);
+        }
       }
-      // Somebody other than the sender was booked: the chat remembers them, for "الغي ميعاد منى"
-      // and for the weekly report, which counted only the sender.
-      if (bookedIds.some((id) => id !== sender?.id)) {
+      if (failure && !done.length && !taken.length) throw failure;
+      /*
+       * Kept at once, before a word is sent. The confirmation takes seconds to type, and a message
+       * landing meanwhile ("لا استني، الغي") read the offer as still waiting: it was told nothing
+       * had been booked, and the offer came back to be agreed to a second time.
+       * bookedPatientIds: somebody other than the sender was booked, and the chat remembers them,
+       * for "الغي ميعاد منى" and for the weekly report, which counted only the sender.
+       */
+      if (done.length) {
         await adminClinicDoc(clinicId, "whatsapp_conversations", conversation.phoneKey)
-          .set({ bookedPatientIds: FieldValue.arrayUnion(...bookedIds) }, { merge: true })
+          .set(
+            {
+              state: "awaiting_choice",
+              pendingGroup: null,
+              pendingParty: taken.length ? taken : null,
+              pendingDate: null,
+              pendingTimes: null,
+              ...(bookedIds.some((id) => id !== sender?.id) ? { bookedPatientIds: FieldValue.arrayUnion(...bookedIds) } : {}),
+            },
+            { merge: true }
+          )
           .catch((e) => console.warn("[bot] family bookings not kept on the chat:", e));
       }
       const parts: string[] = [];
@@ -1641,19 +1714,46 @@ export async function respondToPatientMessage(args: {
      * Which visit is being cancelled or moved. With one on the chat it is that one; with several,
      * the one whose name the patient said. Nobody named: they are asked, never guessed at.
      */
-    const visitMeant = async (): Promise<Visit | null | "ask"> => {
+    const visitMeant = async (kind: "cancel" | "reschedule"): Promise<Visit | null | "ask" | "several"> => {
       const visits = await familyVisits();
-      if (visits.length < 2) return visits[0] ?? null;
-      for (const line of patientLines) {
-        const named = visitsNamed(line, visits);
-        if (named.length === 1) return named[0];
-        if (named.length > 1) break;
+      // Nobody but the sender was ever booked here: their next visit, as it always was.
+      if (!conversation.bookedPatientIds?.length || !visits.length) return visits[0] ?? null;
+      const family = await familyOf(clinicId, patient, conversation.bookedPatientIds);
+      let gone = "";
+      let said = false;
+      for (const [i, line] of patientLines.entries()) {
+        // An older line counts only when it was itself the request, or the bare answer to "مين؟".
+        if (i > 0 && !asksChange(line) && !(line.trim().split(/\s+/).length <= 3 && !/[?؟]/.test(line))) continue;
+        const who = whoseChange(line, family);
+        if (who === null) continue;
+        said = true;
+        if (who === "unclear") break;
+        const theirs = visits.filter((a) => who.some((f) => f.id === a.patientId));
+        if (theirs.length > 1) return "several";
+        if (who.length === 1 && theirs.length === 1) return theirs[0];
+        if (!theirs.length) gone = who.map((f) => f.name).join("، ");
+        break;
       }
-      replyText = ["تقصد ميعاد مين؟ 👇", "", ...visits.map((a) => `👤 ${a.patientName} — ${appointmentLine(a, true).replace(/\n/g, " ")}`)].join("\n");
+      if (!said && visits.length === 1) return visits[0];
+      const lines = visits.map((a) => `👤 ${a.patientName} — ${appointmentLine(a, true).replace(/\n/g, " ")}`);
+      replyText = [...(gone ? [`مفيش ميعاد جاي باسم ${gone}. المواعيد المسجلة 👇`] : ["تقصد ميعاد مين؟ 👇"]), "", ...lines, ...(gone ? ["", "تقصد ميعاد مين؟"] : [])].join("\n");
       structure = undefined;
-      reason = "appointment_whose";
+      handoff = false;
+      nextState = "awaiting_choice";
+      reason = `appointment_whose_${kind}`;
       askedWhose = true;
       return "ask";
+    };
+    /**
+     * The names waiting for a time, or read back and not agreed to yet, are what "الغي" and "غيّر
+     * الميعاد" are about: nothing of theirs is on the calendar, and the sender's own older visit
+     * must not be cancelled or moved in its place. Unless the message points at a real one.
+     */
+    const aboutWaiting = async (said: string): Promise<boolean> => {
+      if (!party.length || rescheduleId) return false;
+      if (saysMine(said)) return party.some(isSender);
+      const real = visitsNamed(said, await familyVisits());
+      return !real.length || real.some((a) => party.some((name) => samePerson(a.patientName, name)));
     };
 
     /*
@@ -1672,7 +1772,15 @@ export async function respondToPatientMessage(args: {
       }
       // For named people: one of them is booked on their own file, several are read back first.
       if (party.length && !rescheduleId) {
-        if (party.length === 1) await bookGroup([{ name: party[0], key: `${dateKey}|${time}|${doctorName}` }]);
+        /*
+         * One name is booked straight away only when nothing about it is a guess: the message is
+         * plainly for somebody else, or the name already has a file on this number. A new name
+         * from a known patient may be their own, spelled another way, and would open a second file.
+         */
+        const straight =
+          party.length === 1 && !conversation.pendingGroup?.length && !confirmFirst &&
+          (forAnother || !patient || Boolean(fileForName(party[0], (await patientsWithPhone(firestorePatientStore(clinicId), phone)).patients.filter((d) => d.id !== patient?.id).map((d) => ({ name: String(d.data.name || "") })))));
+        if (straight) await bookGroup([{ name: party[0], key: namedNow.find((x) => x.slot)?.slot ?? `${dateKey}|${time}|${doctorName}` }]);
         else await offerGroup(dateKey, time, doctorName);
         return;
       }
@@ -1713,6 +1821,8 @@ export async function respondToPatientMessage(args: {
           nextState = "awaiting_choice";
           reason = "rescheduled";
           rescheduleId = "";
+          // Whose visit it was is not who the next booking is for.
+          party = [];
           void push(
             clinicId,
             { title: "تعديل ميعاد من واتساب 🔁", body: `${movedName || ctx.patientName || phone} — ${dateKey} ${time}${doctorName ? ` — ${doctorName}` : ""}${branch ? ` — ${branch.name}` : ""}` },
@@ -1790,8 +1900,14 @@ export async function respondToPatientMessage(args: {
      * appointment: offer one. Reached from the typed intent and from the model's own decision.
      */
     const startReschedule = async () => {
-      const appt = await visitMeant();
+      const appt = await visitMeant("reschedule");
       if (appt === "ask") return;
+      if (appt === "several") {
+        await flagAppointmentChange("reschedule");
+        handoff = true;
+        nextState = "handed_off";
+        return;
+      }
       if (!appt) {
         replyText = "مالقيتش ليك ميعاد محجوز حالياً 🙏 تحب نحجزلك؟";
         structure = { body: replyText, buttons: menuButtons(Boolean(ctx.canOfferBooking)) };
@@ -1836,9 +1952,10 @@ export async function respondToPatientMessage(args: {
      */
     const flagAppointmentChange = async (kind: "cancel" | "reschedule" | "late") => {
       // Running late is everybody's news; a cancellation is one person's.
-      const meant = kind === "late" ? (await familyVisits())[0] ?? null : await visitMeant();
+      const meant = kind === "late" ? (await familyVisits())[0] ?? null : await visitMeant(kind);
       if (meant === "ask") return;
-      const appt = meant;
+      deskHasIt = meant === "several";
+      const appt = meant === "several" ? null : meant;
       const whoseName = appt && appt.patientId !== patient?.id ? appt.patientName : ctx.patientName;
 
       if (kind === "cancel" && appt && settings.canCancel) {
@@ -1889,7 +2006,7 @@ export async function respondToPatientMessage(args: {
         clinicId,
         {
           title: kind === "cancel" ? "طلب إلغاء ميعاد ❌" : kind === "reschedule" ? "طلب تعديل ميعاد 🔁" : "مريض هيتأخر ⏳",
-          body: `${whoseName || phone} — ${appt ? `${appt.date} ${appt.time}` : "من غير ميعاد محجوز"}`,
+          body: `${whoseName || phone} — ${appt ? `${appt.date} ${appt.time}` : deskHasIt ? `أكتر من ميعاد: ${text.slice(0, 80)}` : "من غير ميعاد محجوز"}`,
         },
         { event: "patientRequestedChange", channel: "alpha_bookings", data: { screen: "day" } }
       );
@@ -2069,6 +2186,39 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           },
         });
         if (settled === "superseded") return skip("superseded_waiting");
+        /*
+         * While this turn waited, the one before it may have registered the name it was sent
+         * ("محمد احمد" … "هو الكشف بكام؟") or booked the group it was told yes to. Read again, so
+         * the model is not told to ask for a name we have, nor shown an offer already booked.
+         */
+        if (conversation.state === "booking_name" && !patient && phone) {
+          const found = await findPatient(clinicId, phone);
+          if (found) {
+            patient = found;
+            if (typeof found.data.name === "string") ctx.patientName = found.data.name;
+            ctx.gender = guessGender(ctx.patientName);
+            ctx.canOfferBooking = Boolean(profile?.schedule.isConfigured);
+            ctx.canRegister = false;
+            conversation.state = "awaiting_choice";
+            conversation.pendingDate = undefined;
+            conversation.pendingTimes = undefined;
+            conversation.pendingParty = undefined;
+            nextState = "awaiting_choice";
+          }
+        }
+        if (conversation.pendingGroup?.length) {
+          const fresh = await loadConversation(clinicId, chatId, now, { humanClaimMs: settings.humanClaimMs });
+          if (!fresh.pendingGroup?.length) {
+            conversation.state = "awaiting_choice";
+            conversation.pendingGroup = undefined;
+            conversation.pendingDate = undefined;
+            conversation.pendingTimes = undefined;
+            conversation.pendingParty = fresh.pendingParty;
+            conversation.bookedPatientIds = fresh.bookedPatientIds;
+            party = fresh.pendingParty ?? [];
+            nextState = "awaiting_choice";
+          }
+        }
       }
       const salesContext = sales ? await loadSalesContext(clinicId, chatId, patient, ctx, settings.hideDoctorNames, conversation.bookedPatientIds) : null;
       heardIntroBefore = (salesContext?.thread || []).some(
@@ -2088,11 +2238,11 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         }
       }
       {
-        // Back to the last thing that was booked or cancelled: the name in the booking before it is
-        // not the one this "الغي الميعاد" means.
-        const lines = salesContext?.thread ?? [];
+        // This sitting, back to the last thing that was booked or cancelled: the name in the booking
+        // before it, or in last week's question, is not the one this "الغي الميعاد" means.
+        const lines = salesContext?.sitting ?? [];
         const from = lines.map((l) => l.author === "bot" && l.text.includes("✅")).lastIndexOf(true) + 1;
-        patientLines = [text, ...lines.slice(from).filter((l) => l.author === "patient").map((l) => l.text).reverse().slice(0, 4)];
+        patientLines = [text, ...lines.slice(from).filter((l) => l.author === "patient" && l.text !== text).map((l) => l.text).reverse().slice(0, 4)];
       }
       // A move in progress: both brains are told which appointment the pick will move.
       const movingAppt = conversation.pendingReschedule && patient ? (await familyVisits()).find((a) => a.id === conversation.pendingReschedule) ?? null : null;
@@ -2263,18 +2413,53 @@ ${urgentCallLine(ctx.clinicPhone)}`;
        * one and means two.
        */
       const sittingLines = (() => {
-        const lines = salesContext?.thread ?? [];
+        const lines = salesContext?.sitting ?? [];
         const from = lines.map((l) => l.author === "bot" && l.text.includes("✅ تم")).lastIndexOf(true) + 1;
         return lines.slice(from);
       })();
       const saidNow = [...new Set([...askedTogether, act.question])].join("\n");
+      let askNewcomer = false;
+      if (forSomeoneElse(saidNow) || conversation.lastReason === "ask_relative_name") forAnother = true;
       if (ai.kind === "answer") {
         namedNow = (ai.people ?? []).filter((p) => !profile?.doctors.some((d) => foldName(d) === foldName(p.name)));
-        party = mergeParty(party, namedNow.map((p) => p.name), saidNow);
+        const booking = Boolean(ai.bookSlot || ai.openBooking || ai.forOther);
+        if (rescheduleId && booking) {
+          // Mid-move, somebody else is named: their own visit is the one to move, or a new booking
+          // is asked for ("سيبه زي ما هو واحجز لمراتي"). Either way the held one stays where it is.
+          const movingName = movingAppt?.patientName || ctx.patientName || "";
+          const others = namedNow.filter((p) => !samePerson(movingName, p.name) && !fitsFile(movingName, p.name));
+          if (others.length) {
+            const theirs = /احجز/.test(foldName(saidNow)) ? [] : (await familyVisits()).filter((a) => others.some((p) => fitsFile(a.patientName, p.name)));
+            rescheduleId = theirs.length === 1 && others.length === 1 ? theirs[0].id : "";
+          }
+        }
+      }
+      // A name beside a move or a cancellation says whose visit it is, not who a booking is for.
+      if (ai.kind === "answer" && (rescheduleId || ai.reschedule || ai.appointmentChange)) namedNow = [];
+      else if (ai.kind === "answer") {
+        const held = [...party];
+        const holds = (name: string) => held.some((h) => samePerson(h, name));
+        const picks = Boolean(ai.bookSlot || ai.openBooking || ai.forOther);
+        // "نبيل الساعة 9 بدل 7 ونص": a new time for one of them, and the rest are still coming.
+        const onlyTimes = Boolean(conversation.pendingGroup?.length && namedNow.length && namedNow.every((p) => p.slot && holds(p.name)));
+        if (!onlyTimes) party = mergeParty(party, namedNow.map((p) => p.name), saidNow);
+        /*
+         * A name is held from before and this message does not say it. "وعايز احجز لابني كمان" is
+         * one more person, whose name is asked; "احجزلي بكره" may be the writer: read back first.
+         */
+        if (picks && held.length && namedNow.every((p) => holds(p.name)) && !visitsNamed(saidNow, held.map((patientName) => ({ patientName }))).length) {
+          if (forSomeoneElse(saidNow) && oneMore(saidNow)) {
+            askNewcomer = true;
+            ai.forOther = true;
+            ai.forOtherSlot = ai.forOtherSlot ?? ai.bookSlot;
+            ai.bookSlot = undefined;
+            ai.openBooking = false;
+          } else if (forSomeoneElse(saidNow) || saysForMe(saidNow)) confirmFirst = true;
+        }
         if (party.length === 1 && namedNow.length && patient && ctx.patientName && !isSender(party[0]) && selfToo(saidNow)) party = [ctx.patientName, ...party];
         if (party.length === 1 && isSender(party[0])) party = [];
         // The second person was named after all: their time is an ordinary pick.
-        if (ai.forOther && party.length) {
+        if (ai.forOther && party.length && !askNewcomer) {
           ai.forOther = false;
           if (ai.forOtherSlot) ai.bookSlot = ai.forOtherSlot;
           else ai.openBooking = true;
@@ -2499,10 +2684,14 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           pending = { ...pendingFrom(conversation), medicine: chosen.id };
           reason = "medicine_screen";
         }
-      } else if (ai.kind === "answer" && ai.appointmentChange === "cancel" && conversation.state === "booking_group") {
+      } else if (ai.kind === "answer" && ai.appointmentChange === "cancel" && (await aboutWaiting(saidNow))) {
         // "الغي" at names and times that were only read out: there is nothing on the calendar to
         // cancel, and the sender's own older visit must not go instead.
-        replyText = "تمام، مسجلتش حاجة 👍 وقت ما تحبوا تحجزوا ابعتولنا.";
+        const kept = await familyVisits();
+        replyText = [
+          "تمام، مسجلتش حاجة 👍 وقت ما تحبوا تحجزوا ابعتولنا.",
+          ...(kept.length ? ["", "المواعيد اللي متسجلة قبل كده زي ما هي 👇", ...kept.map((a) => `👤 ${a.patientName || ctx.patientName || ""} — ${appointmentLine(a, true).replace(/\n/g, " ")}`)] : []),
+        ].join("\n");
         aiExchange = { q: act.question, a: replyText };
         structure = undefined;
         nextState = "awaiting_choice";
@@ -2516,10 +2705,19 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         await flagAppointmentChange(ai.appointmentChange);
         // The model's own wording, unless the code just did something its sentence did not know
         // about — a performed cancellation says "done", and "I've told reception" would be wrong.
-        if (intro && !appointmentCancelled && !askedWhose) replyText = intro;
+        if (intro && !appointmentCancelled && !askedWhose && !deskHasIt) replyText = intro;
         handoff = !appointmentCancelled && !askedWhose;
         nextState = "awaiting_choice";
         if (!askedWhose) reason = appointmentCancelled ? "ai_cancelled" : `ai_${ai.appointmentChange}`;
+      } else if (ai.kind === "answer" && ai.reschedule && (await aboutWaiting(saidNow))) {
+        // "نغير الميعاد ليوم تاني" at the offer: the names stay, another time is asked for.
+        const intro = ai.text.trim();
+        aiExchange = { q: act.question, a: intro };
+        replyText = intro || "تمام 👍 يناسب حضرتك يوم إيه ووقت إيه؟";
+        structure = undefined;
+        nextState = "awaiting_choice";
+        pending = undefined;
+        reason = "group_change";
       } else if (ai.kind === "answer" && ai.reschedule && ctx.canOfferBooking) {
         /*
          * "عايز أعدل الميعاد" heard by the model, on either brain. The move is held on the
@@ -2530,8 +2728,12 @@ ${urgentCallLine(ctx.clinicPhone)}`;
          */
         const intro = ai.text.trim();
         aiExchange = { q: act.question, a: intro };
-        const appt = await visitMeant();
+        const appt = await visitMeant("reschedule");
         if (appt === "ask") {
+          nextState = "awaiting_choice";
+        } else if (appt === "several") {
+          await flagAppointmentChange("reschedule");
+          handoff = true;
           nextState = "awaiting_choice";
         } else if (!appt) {
           replyText = "مالقيتش ليك ميعاد محجوز حالياً 🙏 تحب نحجزلك؟";
@@ -2569,7 +2771,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         structure = undefined;
         nextState = "booking_name";
         reason = "ask_relative_name";
-      } else if (ai.kind === "answer" && ai.bookSlot && (ctx.canOfferBooking || ctx.canRegister) && !(ctx.canOfferBooking && !party.length && !rescheduleId && forSomeoneElse(act.question))) {
+      } else if (ai.kind === "answer" && ai.bookSlot && (ctx.canOfferBooking || ctx.canRegister) && !(ctx.canOfferBooking && !party.length && !rescheduleId && forSomeoneElse(saidNow))) {
         /*
          * The spoken close: "بكره 5" became a slot key the model was given, validated there.
          * A known patient is booked on the spot; a stranger gives a name first and the slot
@@ -2586,13 +2788,12 @@ ${urgentCallLine(ctx.clinicPhone)}`;
            * changed nothing in it. Anything it changed is read out again first.
            */
           const agreed =
-            groupHeld && party.length > 1 && !rescheduleId && leansYes(act.question) &&
+            groupHeld && party.length > 0 && !confirmFirst && !rescheduleId && leansYes(act.question) &&
             groupHeld[0].key.split("|").slice(0, 2).join("|") === `${slotDate}|${slotTime}` &&
             groupHeld.length === party.length && party.every((name) => groupHeld.some((x) => samePerson(x.name, name))) &&
             namedNow.every((p) => !p.slot || groupHeld.some((x) => samePerson(x.name, p.name) && x.key.split("|").slice(0, 2).join("|") === p.slot!.split("|").slice(0, 2).join("|")));
           if (agreed) {
-            if (!(await claimGroup(groupHeld))) return skip("group_duplicate");
-            await bookGroup(groupHeld);
+            if (!(await bookAgreed(groupHeld))) return skip("group_duplicate");
           } else await bookAt(slotDate, slotTime, slotDoctor);
           if (intro && (reason === "booked" || reason === "rescheduled")) replyText = `${intro}
 
@@ -2632,7 +2833,7 @@ ${askName}` : askName;
           pending = { date: slotDate, times: [slotTime], doctor: slotDoctor, treatment: ctx.serviceMatch || aiInterest || conversation.lastInterest };
           reason = "ai_ask_name_slot";
         }
-      } else if (ai.kind === "answer" && (((ai.openBooking || ai.bookSlot) && ctx.relative) || ai.forOther) && !party.length && ctx.canOfferBooking) {
+      } else if (ai.kind === "answer" && (((ai.openBooking || ai.bookSlot) && (ctx.relative || forSomeoneElse(saidNow))) || ai.forOther) && (!party.length || askNewcomer) && ctx.canOfferBooking) {
         /*
          * "عايز أحجز لمراتي" — the booking belongs to somebody else.
          *
@@ -2896,26 +3097,31 @@ ${askWho}` : askWho;
     } else if (act.type === "register") {
       /*
        * Names sent as separate messages ("سامر", then "نبيل" two seconds later) each start a turn,
-       * and two turns once raced for the same time. The turn waits for quiet, gives way to a newer
-       * name, and the last one reads them all.
+       * and two turns once raced for the same time. The turn waits a moment, gives way to a newer
+       * name, and the last one reads them all. Only a line that would itself be registered counts:
+       * "متشكر" and "هو الكشف بكام؟" are other turns' business, and neither stops nor delays this.
        */
       let names = act.names ?? [act.name];
       if (settings.aiFirst && !args.dryRun) {
         const since = args.receivedAt ?? now;
         const wordsOf = (l: Record<string, unknown>) => String(l.transcript || l.text || "");
+        const registers = (words: string) =>
+          Boolean(words.trim()) && !words.startsWith("[") &&
+          decideBotReply({ state: "booking_name", text: words, ctx: { ...ctx, welcome: false, welcomeBubbles: undefined, dayWord: undefined } }).action?.type === "register";
         const settled = await waitForQuiet({
           since,
           newer: async () =>
-            (await newerPatientLines(clinicId, chatId, since, { text, messageId: args.messageId })).map((l) => ({ at: Number(l.at) || 0, takesOver: namesFromReply(wordsOf(l)).length > 0 })),
+            (await newerPatientLines(clinicId, chatId, since, { text, messageId: args.messageId })).filter((l) => registers(wordsOf(l))).map((l) => ({ at: Number(l.at) || 0, takesOver: true })),
         });
         if (settled === "superseded") return skip("superseded_waiting");
         const unanswered: string[] = [];
         for (const l of await recentThreadLines(clinicId, chatId, since - 120_000, 12)) {
           if (l.author === "system") continue;
           if (l.author !== "patient") break;
-          unanswered.unshift(wordsOf(l));
+          if (registers(wordsOf(l))) unanswered.unshift(wordsOf(l));
         }
-        names = uniqueNames([...unanswered.flatMap(namesFromReply), ...names]);
+        const together = namesFromReply([...new Set(unanswered)].join("\n"), ctx.severalNames === true);
+        if (together.length) names = together;
       }
       if (names.length > 1 || (act.forRelative && patient)) {
         // Their files are opened when they are booked, each on their own (bookGroup).
@@ -2943,8 +3149,10 @@ ${askWho}` : askWho;
       const held = conversation.pendingGroup;
       if (!held?.length) listDays(conversation.pendingDoctor ?? "");
       else if (act.type === "group_yes") {
-        if (!(await claimGroup(held))) return skip("group_duplicate");
-        await bookGroup(held);
+        if (!(await bookAgreed(held))) return skip("group_duplicate");
+      } else if (!args.dryRun && !(await loadConversation(clinicId, chatId, now, { humanClaimMs: settings.humanClaimMs })).pendingGroup?.length) {
+        // "شكرا" right behind the "تمام" that is being booked: not a reason to read it all out again.
+        return skip("group_duplicate");
       } else if (act.type === "group_names") {
         party = uniqueNames(act.names);
         const first = partsOf(held[0].key);
@@ -3727,6 +3935,8 @@ async function loadSalesContext(
   playbook: string;
   media: Array<{ id: string; label: string; when: string; url: string; kind: "image" | "document" }>;
   gapMinutes: number;
+  /** The part of the thread since the last silence of 45 minutes: what belongs to this booking. */
+  sitting: AiThreadLine[];
   dossier?: PatientDossier;
 }> {
   const key = conversationKey(chatId);
@@ -3765,8 +3975,9 @@ async function loadSalesContext(
   // A photo is the patient's: its reading is written as a system line for staff, and as such the
   // model took it for something it had said itself. Now that a burst is answered by its last
   // message's turn (lib/bot/settle), that turn must see the photo the way a photo turn asks about it.
-  const thread: AiThreadLine[] = rows
-    .reverse()
+  rows.reverse();
+  const sittingFrom = rows.reduce((from, m, i) => (i > 0 && (Number(m.at) || 0) - (Number(rows[i - 1].at) || 0) >= 45 * 60_000 ? i : from), 0);
+  const asLines = (part: typeof rows): AiThreadLine[] => part
     .map((m): AiThreadLine => {
       const said = String(m.transcript || m.text || "");
       if (m.kind === "image_note") {
@@ -3776,6 +3987,7 @@ async function loadSalesContext(
       return { author: (m.author as AiThreadLine["author"]) || "bot", text: said };
     })
     .filter((l) => l.text.trim() && (!l.text.startsWith("[") || l.text.startsWith("[المريض بعت صورة]")));
+  const thread = asLines(rows);
   const knowledge = (knowledgeSnap?.docs ?? []).map((d) => {
     const k = d.data() || {};
     return { q: String(k.question || ""), a: String(k.answer || "") };
@@ -3799,6 +4011,7 @@ async function loadSalesContext(
     knowledge,
     media,
     gapMinutes,
+    sitting: asLines(rows.slice(sittingFrom)),
     dossier,
     playbook: String(pb.editedText || pb.text || ""),
     patient: {

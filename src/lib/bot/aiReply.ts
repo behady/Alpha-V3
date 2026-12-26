@@ -581,6 +581,8 @@ export async function answerWithAi(args: {
       return qArabic > qLatin ? rLatin > rArabic : rArabic > rLatin;
     };
     let langRetries = 0;
+    /** An answer with nothing wrong but a name to ask about: it stands if the asking fails. */
+    let good: { parsed: typeof parsed; raw: string } | null = null;
     // The patient's own words, for the names (party.ts): all of them, and the ones still unanswered.
     const patientSaid = [...thread.filter((l) => l.author === "patient").map((l) => l.text), question];
     const lastAnswered = thread.map((l) => l.author !== "patient").lastIndexOf(true);
@@ -600,17 +602,26 @@ export async function answerWithAi(args: {
     strays = [];
     namedDrugs = [];
     langRetries = 0;
+    good = null;
     meter = createUsageMeter(engine === "claude" && claudeName ? claudeName : MODEL);
     claudeUntil = Date.now() + CLAUDE_STANDARD_TIMEOUT_MS;
     try {
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
       const t0 = Date.now();
-      const result = await callEngine(engine);
+      const result = await callEngine(engine).catch((e) => {
+        if (!good) throw e;
+        return null;
+      });
       modelMs += Date.now() - t0;
+      if (!result) break;
       meter.add(result.usage);
       raw = result.raw;
       lastRaw = raw;
       const decoded = parseModelJson(raw);
+      if (!decoded && good) {
+        parsed = {};
+        break;
+      }
       if (!decoded) {
         // Cut off or malformed. Say so rather than re-asking the identical question into the void.
         parsed = {};
@@ -645,6 +656,7 @@ export async function answerWithAi(args: {
       if (!strays.length && !namedDrugs.length && !badScript && !ruleHits.length && !unnamed.length) break;
       if (badScript && !strays.length && !namedDrugs.length && !ruleHits.length && langRetries > 0) break;
       if (attempt === 0) {
+        if (unnamed.length && !strays.length && !namedDrugs.length && !badScript && !ruleHits.length) good = { parsed, raw };
         contents.push({ role: "model" as const, parts: [{ text: raw }] });
         if (badScript) langRetries += 1;
         const notes = [
@@ -669,6 +681,17 @@ export async function answerWithAi(args: {
           ),
         ].filter(Boolean);
         contents.push({ role: "user" as const, parts: [{ text: `(ملاحظة من النظام: ${notes.join(" ")})` }] });
+      }
+    }
+    // The second try failed, came back empty, or broke a rule the first one kept: the first stands.
+    {
+      const first = good as { parsed: typeof parsed; raw: string } | null;
+      if (first && (parsed === first.parsed || !parsed.action || strays.length || namedDrugs.length || ruleHits.length)) {
+        parsed = first.parsed;
+        raw = first.raw;
+        strays = [];
+        namedDrugs = [];
+        ruleHits = [];
       }
     }
     engineUsed = engine;

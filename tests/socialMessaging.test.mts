@@ -116,7 +116,7 @@ test("the bot answers on the chat they wrote in, never on their WhatsApp number"
   const r = src("src/lib/bot/respond.ts");
   assert.match(r, /const replyTo = socialChat \? chatId : phone \|\| chatId;/);
   // Never written onto the patient's WhatsApp identity.
-  assert.match(r, /\.\.\.\(isLidChat && !socialChat \? \{ whatsappLid: chatId,/);
+  assert.match(r, /\.\.\.\(isLidChat && !socialChat && !bookedBy \? \{ whatsappLid: chatId,/);
   assert.match(r, /if \(claimedPatient && !socialChat\) \{/);
   assert.match(r, /if \(!phone && isLidChat && !socialChat\) \{/);
 });

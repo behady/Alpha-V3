@@ -197,6 +197,8 @@ export interface BotContext {
   relative?: boolean;
   /** The name being collected is a relative's (stored on the conversation by the caller). */
   forRelative?: boolean;
+  /** Several names were asked for, or said to be coming: every line of the answer is a person. */
+  severalNames?: boolean;
   /** Whether real booking can be offered: schedule configured AND the sender is a known patient. */
   canOfferBooking?: boolean;
   /**
@@ -866,7 +868,7 @@ export function decideBotReply(args: {
      */
     // Two or more people in the one answer, each on a line: read before the lines are joined, or
     // two brothers become one patient with a four-word name (Asnany, 24/12/2026).
-    const names = namesFromReply(text);
+    const names = namesFromReply(text, ctx.severalNames === true);
     const name = names[0] ?? null;
     // In AI mode a greeting, a question, a booking word or any other sentence at the name step
     // is talk, not a name: "Hi" must not be registered as somebody called Hi.

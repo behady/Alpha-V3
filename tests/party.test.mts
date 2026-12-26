@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  agreesToGroup, backToBack, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
+  agreesToGroup, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
 } from "../src/lib/bot/party";
 import { nameFromReply } from "../src/lib/bot/nameGuard";
 
@@ -82,6 +82,46 @@ test("whose file", () => {
   assert.equal(fileForName("هدى فوزي", family)?.id, "2");
   assert.equal(fileForName("نبيل عادل", family), null);
   assert.equal(fileForName("محمد", [{ name: "محمد علي" }, { name: "محمد حسن" }]), null, "could be either");
+});
+
+test("one person's answer on two lines is one person", () => {
+  for (const [said, want] of [
+    ["محمد احمد\nطنطا", ["محمد احمد"]], ["محمد احمد\nمصر الجديدة", ["محمد احمد"]], ["محمد احمد\nمهندس", ["محمد احمد"]], ["محمد\nاحمد", ["محمد احمد"]],
+    ["محمد احمد، عايز اعرف الاسعار", []], ["حشو عصب", []], ["سامر عادل\nنبيل عادل", ["سامر عادل", "نبيل عادل"]], ["سامر فكري\nيوساب فكري", ["سامر فكري", "يوساب فكري"]],
+  ] as Array<[string, string[]]>) assert.deepEqual(namesFromReply(said, false), want, said);
+  assert.deepEqual(namesFromReply("سامر عادل وعبد الله عادل"), ["سامر عادل", "عبد الله عادل"]);
+});
+
+test("a name in two scripts, and brothers who differ by one vowel", () => {
+  for (const [a, b] of [["Samer Adel", "سامر عادل"], ["Mohamed Ali", "محمد علي"], ["Mona Kamal", "منى كمال"], ["Mostafa", "مصطفى"], ["Omar", "عمر"], ["Amr", "عمرو"], ["Hussein", "حسين"], ["مدام منى احمد", "منى احمد"], ["د/ محمد احمد", "محمد احمد"], ["ساره احمد", "سارا احمد"]])
+    assert.ok(fitsFile(a, b), `${a} = ${b}`);
+  for (const [a, b] of [["Mohamed Ali", "محمود علي"], ["Samer Adel", "سمير عادل"], ["Ahmed Hassan", "احمد حسين"], ["Mona Adel", "مينا عادل"], ["Karim Adel", "كرم عادل"], ["Sara Ahmed", "ياسر احمد"], ["Omar", "عمرو"]])
+    assert.ok(!fitsFile(a, b), `${a} is not ${b}`);
+});
+
+test("whose appointment a message means, or that it must be asked", () => {
+  const family = [{ id: "1", name: "سامر عادل", sender: true }, { id: "2", name: "نبيل عادل", sender: false }, { id: "3", name: "منى كمال", sender: false }];
+  const who = (t: string) => { const r = whoseChange(t, family); return Array.isArray(r) ? r.map((f) => f.id).join("") : r; };
+  for (const t of ["الغي ميعادي بس وخلي ميعاد نبيل زي ما هو", "انا مش هقدر اجي، نبيل بس اللي هييجي", "الغي الكل غير نبيل", "انا مش جاي نبيل جاي", "انا ونبيل مش جايين"]) assert.equal(who(t), "unclear", t);
+  for (const t of ["الغي ميعاد نبيل", "انا عايز الغي ميعاد نبيل", "غير ميعاد نبيل", "نبيل"]) assert.equal(who(t), "2", t);
+  assert.equal(who("منى كمال مش هتقدر تيجي"), "3");
+  assert.equal(who("الغي ميعادي"), "1");
+  assert.equal(who("الغي سامر ونبيل"), "12");
+  assert.equal(who("الغي الميعاد"), null);
+  assert.ok(asksChange("الغي ميعاد نبيل") && !asksChange("هو ميعاد نبيل الساعة كام؟"));
+  assert.ok(!forSomeoneElse("book me at 5 for my teeth") && forSomeoneElse("for my wife") && forSomeoneElse("احجز لصاحبي"));
+});
+
+test("a dentist's first name hides nobody, and عبد الله is one name after و or ل", () => {
+  assert.deepEqual(readPeople(["محمد سامي", "نبيل سامي"], ["عايز احجز مع دكتور محمد\nمحمد سامي\nنبيل سامي"]).length, 2);
+  assert.deepEqual(readPeople(["محمد سامي"], ["عند دكتور محمد سامي"]), []);
+  assert.equal(readPeople(["سامر عادل", "عبد الله عادل"], ["باسم سامر عادل وعبد الله عادل"]).length, 2);
+  assert.equal(readPeople(["عبد الرحمن محمد"], ["احجز لعبد الرحمن محمد"]).length, 1);
+});
+
+test("the one held is let go when the writer means themselves", () => {
+  for (const t of ["هي مش هتقدر تيجي، احجزلي بكره 5", "خلاص مراتي مش جايه، عايز ميعاد ليا", "انا اللي هكشف", "ليا"]) assert.deepEqual(mergeParty(["منى احمد"], [], t), [], t);
+  for (const t of ["تمام، يناسبني جدا", "احجزلي بكره، ان شاء الله", "عايز احجز\nضروري جدا"]) assert.deepEqual(possibleNames(t), [], t);
 });
 
 test("times one after the other", () => {

@@ -71,6 +71,11 @@ export const INBOUND_DELIVERY_WINDOW_MS = 24 * 60 * 60 * 1000;
  * True when this caller is the first to claim `key` inside `windowMs`; false when somebody else
  * already did. A stale claim (older than the window) is taken over.
  */
+/** Give a claim back: the thing it was taken for did not happen, so the next try must be heard. */
+export async function releaseClaim(clinicId: string, key: string): Promise<void> {
+  await adminClinicCollection(clinicId, COLLECTION).doc(key).delete().catch(() => {});
+}
+
 export async function claimOnce(clinicId: string, key: string, windowMs: number, now: number = Date.now()): Promise<boolean> {
   const ref = adminClinicCollection(clinicId, COLLECTION).doc(key);
   try {
