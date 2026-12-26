@@ -74,8 +74,8 @@ export type BotAction =
   | { type: "group_yes" }
   /** Neither a yes nor new names, with no model to ask: read the same offer out again. */
   | { type: "group_again" }
-  /** Different names at the group offer, with no model to ask: offer again for these. */
-  | { type: "group_names"; names: string[] }
+  /** Different names at the group offer, with no model to ask: offer again for these. `only` = nobody else; no names with it = the sender alone. */
+  | { type: "group_names"; names: string[]; only?: boolean }
   /**
    * "تمام" / "اوك" / 👍. Mostly a reply to the clinic's own reminder, so the caller checks for an
    * appointment in the next two days and confirms it — that reply is a patient saying "I'll be
@@ -275,7 +275,7 @@ export { needsHuman, triageMessage } from "./clinicalTriage";
 import { needsHuman, triageMessage } from "./clinicalTriage";
 import { competitorReply, expensiveReply, offersExpiredReply, thinkingReply } from "./sales";
 import { asksForLocation, looksLikeQuestion, quickIntent, saysTooFar, type QuickIntent } from "./quickAnswers";
-import { agreesToGroup, namesFromReply } from "./party";
+import { agreesToGroup, justOne, namesFromReply, takesBack } from "./party";
 import { matchScript } from "./scripts";
 import { mapLinesBesideAddress } from "./careNote";
 
@@ -897,9 +897,13 @@ export function decideBotReply(args: {
     if (ctx.aiFirst && ctx.aiAvailable) return { reply: "", action: { type: "ai", question: text }, next: state, handoff: false, reason: "ai" };
     if (intent === "cancel") return { reply: HANDOFF_REPLY, next: "handed_off", handoff: true, reason: "booking_abandoned" };
     if (/^\s*(?:0|٠|لا|لأ|no)\s*[.!]*\s*$/iu.test(text)) return { reply: "", action: { type: "list_days" }, next: "booking_day", handoff: false, reason: "booking_back" };
-    const names = intent ? [] : namesFromReply(text);
-    return names.length > 1
-      ? { reply: "", action: { type: "group_names", names }, next: "booking_group", handoff: false, reason: "group_offer" }
+    if (justOne(text)) return { reply: "", action: { type: "group_names", names: [], only: true }, next: "booking_group", handoff: false, reason: "group_offer" };
+    // "سارة محمد بس", "لا سارة محمد": the words around a corrected name.
+    const only = takesBack(text);
+    const bare = text.replace(/(?<![\p{L}])(?:لا|لأ|بس|فقط|خلاص|only|just|no)(?![\p{L}])/giu, " ").trim();
+    const names = intent ? [] : namesFromReply(bare);
+    return names.length
+      ? { reply: "", action: { type: "group_names", names, ...(only ? { only } : {}) }, next: "booking_group", handoff: false, reason: "group_offer" }
       : { reply: "", action: { type: "group_again" }, next: "booking_group", handoff: false, reason: "group_offer" };
   }
 

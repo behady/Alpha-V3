@@ -70,7 +70,7 @@ import { dossierWithoutDoctors, loadPatientDossier, type PatientDossier } from "
 import { branchFromText, branchesSaid } from "./branchChoice";
 import { appointmentLine, branchesTextOf, stripDoctorNames } from "./ownerRules";
 import {
-  asksChange, backToBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, namesFromReply, oneMore, samePerson, saysForMe, saysMine, selfToo,
+  agreesToGroup, asksChange, backToBack, isFirstName, takesBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, namesFromReply, oneMore, samePerson, saysForMe, saysMine, selfToo,
   speaksOfSeveral, uniqueNames, visitsNamed, whoseChange,
   type FamilyMember, type GroupVisit, type PartyPerson,
 } from "./party";
@@ -92,7 +92,7 @@ import { attributionFromClicks, clickFromReferral, mergeClicks, type AdClick } f
 import { ASK_PHONE_REPLY, clinicalReplyText, hiddenNumberReply,
   urgentCallLine, decideBotReply, numberChoice, parseTapId, type BotContext, type BotState } from "./engine";
 import { needsHuman } from "./clinicalTriage";
-import { asksPrice, isDecline, mentionsRelative, quickIntent } from "./quickAnswers";
+import { asksPrice, isDecline, looksLikeQuestion, mentionsRelative, quickIntent } from "./quickAnswers";
 import { markConversationDeclined } from "./conversation";
 import { parseDayWord } from "./dayWords";
 import { guessGender, voiceFor } from "@/lib/arabicNames";
@@ -1030,7 +1030,8 @@ export async function respondToPatientMessage(args: {
     })();
     return soonLookup;
   };
-  if (settings.aiFirst && patient && quickIntent(text) === "ack") ctx.hasSoonAppointment = await soonAppointment();
+  // With names waiting to be booked, "تمام" is about them, not about the sender's own visit tomorrow.
+  if (settings.aiFirst && patient && quickIntent(text) === "ack" && !conversation.pendingParty?.length) ctx.hasSoonAppointment = await soonAppointment();
   // A "your booking is confirmed" that names the patient's real appointment is a recap, not a claim.
   const recapsRealAppointment = async (said: string): Promise<boolean> => {
     if (!patient) return false;
@@ -1131,6 +1132,24 @@ export async function respondToPatientMessage(args: {
   // The menu bot asked whose appointment it is; the model reads that answer itself in sales mode.
   const whoseAsked = settings.aiFirst || heldByStaff ? "" : /^appointment_whose_(cancel|reschedule)$/.exec(String(conversation.lastReason || ""))?.[1] ?? "";
   const whoseAnswered = Boolean(whoseAsked && text.trim() && Array.isArray(whoseChange(text, await familyOf(clinicId, patient, conversation.bookedPatientIds))));
+  /*
+   * "من غير منى، هي مش جاية" and, three seconds later, "تمام". The yes needs no model and would book
+   * the old offer, منى included, while the correction is still being read. A yes with something
+   * unanswered in front of it goes to the model with both lines, and is read back again.
+   */
+  const unreadChange =
+    !args.dryRun && engineState === "booking_group" && agreesToGroup(text) &&
+    (await (async () => {
+      for (const l of await recentThreadLines(clinicId, chatId, (args.receivedAt ?? now) - 120_000, 12)) {
+        if (l.author === "system" || Number(l.at) > (args.receivedAt ?? now)) continue;
+        if (l.author !== "patient") return false;
+        const words = String(l.transcript || l.text || "").trim();
+        if (l.media === "audio" && !l.transcript) return true;
+        if (!words || words.startsWith("[") || words === text.trim() || agreesToGroup(words) || /^\S*(?:شكر|thank)\S*(?:\s+\S+)?$/iu.test(words)) continue;
+        return true;
+      }
+      return false;
+    })());
   const photoToModel = !heldByStaff && args.media === "image" && !text.trim() && Boolean(args.mediaNote) && settings.aiFirst && ctx.aiAvailable;
   const decision = photoToModel
     ? {
@@ -1160,7 +1179,9 @@ export async function respondToPatientMessage(args: {
       : whoseAnswered
         ? // The answer to "تقصد ميعاد مين؟" is the request it was asked about, now with a name.
           decideBotReply({ state: "awaiting_choice", text: whoseAsked === "cancel" ? "الغي الميعاد" : "عايز اغير الميعاد", ctx })
-        : decideBotReply({ state: engineState, text, ctx });
+        : unreadChange && !heldByStaff
+          ? { reply: "", action: ctx.aiFirst && ctx.aiAvailable ? { type: "ai" as const, question: text } : { type: "group_again" as const }, next: "booking_group" as const, handoff: false, reason: "ai" }
+          : decideBotReply({ state: engineState, text, ctx });
 
   /*
    * The patient wrote to a person and the bot said nothing — so that person is told: a paused
@@ -1238,11 +1259,15 @@ export async function respondToPatientMessage(args: {
   /** Several visits to cancel or move at once: the desk does it, and the reply must say so. */
   let deskHasIt = false;
   /** The booking may be for somebody else than the one name held: read it back before writing. */
-  let confirmFirst = false;
+  let confirmFirst = unreadChange;
+  /** Names said to be somebody else's that could pass for the sender's own (folded). */
+  const notSender = new Set((conversation.pendingGroup ?? []).filter((x) => x.other).map((x) => foldName(x.name)));
   /** This message, or the question it answers, says the visit is another person's. */
   let forAnother = Boolean(ctx.relative || ctx.forRelative || forSomeoneElse(text));
   /** The patient's own lines this turn may read a name from, newest first. */
   let patientLines: string[] = [text];
+  /** Of those, the ones written right under our "تقصد ميعاد مين؟". */
+  const whoseAnswers = new Set<string>();
   // The appointment being moved, if the patient is mid-reschedule. Rides on every list step.
   let rescheduleId = conversation.pendingReschedule || "";
   /** Has this patient already been introduced to the assistant by name in this thread? */
@@ -1470,6 +1495,13 @@ export async function respondToPatientMessage(args: {
      * 24/12/2026: a family of three was given one name, one file and the same address four times.
      */
     const isSender = (name: string) => Boolean(patient && ctx.patientName && (samePerson(ctx.patientName, name) || fitsFile(ctx.patientName, name)));
+    /** The name could be the sender's, but it was given as another person's: kept, and read back first. */
+    const anotherOfThatName = (name: string, saidSo: boolean): boolean => {
+      if (!saidSo || foldName(name) === foldName(ctx.patientName || "")) return false;
+      notSender.add(foldName(name));
+      confirmFirst = true;
+      return true;
+    };
     const partsOf = (key: string) => {
       const [date = "", time = "", doctor = ""] = key.split("|");
       return { date, time, doctor };
@@ -1492,7 +1524,8 @@ export async function respondToPatientMessage(args: {
       ];
     };
     /** Read the names and times out and wait for a yes. Nothing is written here. */
-    const showGroup = (visits: GroupVisit[]) => {
+    const showGroup = (rows: GroupVisit[]) => {
+      const visits = rows.map((x) => (notSender.has(foldName(x.name)) ? { ...x, other: true } : x));
       const first = partsOf(visits[0].key);
       replyText = [visits.length > 1 ? "تمام، هحجز لحضراتكم كده 👇" : "تمام، هحجز كده 👇", "", ...groupLines(visits), "", `أأكد الحجز؟ لو فيه اسم أو ميعاد محتاج يتعدّل ${v.send === "ابعتي" ? "ابعتيهولي" : "ابعتهولي"} 🙏`].join("\n");
       structure = undefined;
@@ -1593,8 +1626,9 @@ export async function respondToPatientMessage(args: {
       const blocked: string[] = [];
       let failure: unknown = null;
       // Which of them is the sender: the closest name, not merely the first that could be.
+      const mayBe = rows.filter((r) => !r.other);
       const senderRow =
-        rows.find((r) => foldName(r.name) === foldName(ctx.patientName || "")) ?? rows.find((r) => samePerson(r.name, ctx.patientName || "")) ?? rows.find((r) => isSender(r.name));
+        mayBe.find((r) => foldName(r.name) === foldName(ctx.patientName || "")) ?? mayBe.find((r) => samePerson(r.name, ctx.patientName || "")) ?? mayBe.find((r) => isSender(r.name));
       for (const r of rows) {
         try {
         const others = family.filter((f) => f.id !== patient?.id && !used.has(f.id));
@@ -1722,9 +1756,10 @@ export async function respondToPatientMessage(args: {
       let gone = "";
       let said = false;
       for (const [i, line] of patientLines.entries()) {
-        // An older line counts only when it was itself the request, or the bare answer to "مين؟".
-        if (i > 0 && !asksChange(line) && !(line.trim().split(/\s+/).length <= 3 && !/[?؟]/.test(line))) continue;
-        const who = whoseChange(line, family);
+        // An older line counts only when it was itself the request, or the answer to "مين؟". "منى
+        // هتيجي" said earlier is the opposite of a request to cancel hers.
+        if (i > 0 && !asksChange(line) && !whoseAnswers.has(line)) continue;
+        const who = whoseChange(line, family, (profile?.doctors ?? []).map((d) => String(d)));
         if (who === null) continue;
         said = true;
         if (who === "unclear") break;
@@ -1811,6 +1846,8 @@ export async function respondToPatientMessage(args: {
         if (moved.ok) {
           replyText = [
             "✅ تم تعديل ميعادك:",
+            // A relative's visit: said, so a wrong guess is seen while it can still be put right.
+            ...(movedName && !samePerson(movedName, ctx.patientName || "") ? [`👤 ${movedName}`] : []),
             `📅 ${arabicDayLabel(dateKey)}`,
             `⏰ ${arabicTimeLabel(time)}`,
             ...branchLine,
@@ -2242,6 +2279,9 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         // before it, or in last week's question, is not the one this "الغي الميعاد" means.
         const lines = salesContext?.sitting ?? [];
         const from = lines.map((l) => l.author === "bot" && l.text.includes("✅")).lastIndexOf(true) + 1;
+        lines.forEach((l, i) => {
+          if (l.author === "patient" && i > 0 && lines[i - 1].author === "bot" && lines[i - 1].text.includes("تقصد ميعاد مين")) whoseAnswers.add(l.text);
+        });
         patientLines = [text, ...lines.slice(from).filter((l) => l.author === "patient" && l.text !== text).map((l) => l.text).reverse().slice(0, 4)];
       }
       // A move in progress: both brains are told which appointment the pick will move.
@@ -2447,7 +2487,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
          * A name is held from before and this message does not say it. "وعايز احجز لابني كمان" is
          * one more person, whose name is asked; "احجزلي بكره" may be the writer: read back first.
          */
-        if (picks && held.length && namedNow.every((p) => holds(p.name)) && !visitsNamed(saidNow, held.map((patientName) => ({ patientName }))).length) {
+        if (picks && (ctx.canOfferBooking || ctx.canRegister) && held.length && namedNow.every((p) => holds(p.name)) && !visitsNamed(saidNow, held.map((patientName) => ({ patientName }))).length) {
           if (forSomeoneElse(saidNow) && oneMore(saidNow)) {
             askNewcomer = true;
             ai.forOther = true;
@@ -2457,13 +2497,15 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           } else if (forSomeoneElse(saidNow) || saysForMe(saidNow)) confirmFirst = true;
         }
         if (party.length === 1 && namedNow.length && patient && ctx.patientName && !isSender(party[0]) && selfToo(saidNow)) party = [ctx.patientName, ...party];
-        if (party.length === 1 && isSender(party[0])) party = [];
+        if (party.length === 1 && isSender(party[0]) && !anotherOfThatName(party[0], (forAnother && !selfToo(saidNow)) || held.some((h) => foldName(h) === foldName(party[0])))) party = [];
         // The second person was named after all: their time is an ordinary pick.
         if (ai.forOther && party.length && !askNewcomer) {
           ai.forOther = false;
           if (ai.forOtherSlot) ai.bookSlot = ai.forOtherSlot;
           else ai.openBooking = true;
         }
+        // One person has one time: the pick itself, which the checks below may still put right.
+        if (party.length < 2) namedNow = namedNow.map(({ name }) => ({ name }));
       }
       // What Pro offered is what "the first one" and the spoken clocks below resolve against.
       if (brainReply.slotsShown) slotOffer = brainReply.slotsShown;
@@ -2833,7 +2875,7 @@ ${askName}` : askName;
           pending = { date: slotDate, times: [slotTime], doctor: slotDoctor, treatment: ctx.serviceMatch || aiInterest || conversation.lastInterest };
           reason = "ai_ask_name_slot";
         }
-      } else if (ai.kind === "answer" && (((ai.openBooking || ai.bookSlot) && (ctx.relative || forSomeoneElse(saidNow))) || ai.forOther) && (!party.length || askNewcomer) && ctx.canOfferBooking) {
+      } else if (ai.kind === "answer" && (((ai.openBooking || ai.bookSlot) && (ctx.relative || forSomeoneElse(saidNow))) || ai.forOther) && (!party.length || askNewcomer) && (ctx.canOfferBooking || (askNewcomer && ctx.canRegister))) {
         /*
          * "عايز أحجز لمراتي" — the booking belongs to somebody else.
          *
@@ -2880,8 +2922,9 @@ ${askWho}` : askWho;
           replyText = intro;
           structure = undefined;
           reason = "ai_answer";
-          nextState = conversation.state.startsWith("booking_") ? conversation.state : "awaiting_choice";
-          pending = pendingFrom(conversation);
+          // Other times were just said: the group read out before them is no longer what "تمام" means.
+          nextState = conversation.state.startsWith("booking_") && !groupHeld ? conversation.state : "awaiting_choice";
+          pending = groupHeld ? undefined : pendingFrom(conversation);
         } else if (ctx.canOfferBooking || party.length) {
           if ((profile?.doctors.length ?? 0) >= 2) listDoctors();
           else listDays();
@@ -2934,8 +2977,22 @@ ${askWho}` : askWho;
         if (ai.interest && !ctx.serviceMatch) ctx.serviceMatch = (await matchService(clinicId, ai.interest)) || ai.interest;
         if (ai.interest) aiInterest = (await matchService(clinicId, ai.interest)) || ai.interest;
         reason = "ai_answer";
+        /*
+         * The offer to a family outlives this answer only when they simply asked something else
+         * ("هو الكشف بكام؟"). After "لا خلاص مش عايزين", "هنفكر", or a change the model only talked
+         * about, a polite "تمام شكرا" would have booked them all. The names stay; the offer is made again.
+         */
+        const offerStands =
+          Boolean(groupHeld) && !ai.notNow && !unreadChange && (looksLikeQuestion(saidNow) || /(?:العنوان|اللوكيشن|لوكيشن|location|address)/iu.test(saidNow)) &&
+          !takesBack(saidNow) && !asksChange(saidNow) && !/[\d٠-٩]|(?<![\p{L}])(?:يوم|تاني|الساعه|وقت)(?![\p{L}])/u.test(foldName(saidNow)) &&
+          !slotOffer.some((s) => {
+            const clock = s.label.match(/\d{1,2}:\d{2}/)?.[0];
+            return Boolean(clock && ai.text.includes(clock) && !groupHeld!.some((x) => x.key.split("|")[1] === s.key.split("|")[1]));
+          });
+        if (groupHeld && ai.notNow) party = [];
         // Mid-list talk answered: the list the patient was shown is still the list they can pick from.
-        if (conversation.state.startsWith("booking_")) {
+        if (groupHeld && !offerStands) nextState = "awaiting_choice";
+        else if (conversation.state.startsWith("booking_")) {
           nextState = conversation.state;
           pending = {
             branches: conversation.pendingBranches,
@@ -3123,10 +3180,10 @@ ${askWho}` : askWho;
         const together = namesFromReply([...new Set(unanswered)].join("\n"), ctx.severalNames === true);
         if (together.length) names = together;
       }
-      if (names.length > 1 || (act.forRelative && patient)) {
+      if (names.length > 1 || (act.forRelative && (patient || party.length))) {
         // Their files are opened when they are booked, each on their own (bookGroup).
         party = mergeParty(party, names, "");
-        if (party.length === 1 && isSender(party[0])) party = [];
+        if (party.length === 1 && isSender(party[0]) && !anotherOfThatName(party[0], Boolean(act.forRelative))) party = [];
       } else {
         /*
          * The moment a stranger becomes a patient. The same fields the public booking page writes,
@@ -3154,11 +3211,23 @@ ${askWho}` : askWho;
         // "شكرا" right behind the "تمام" that is being booked: not a reason to read it all out again.
         return skip("group_duplicate");
       } else if (act.type === "group_names") {
-        party = uniqueNames(act.names);
+        // One name: a spelling put right, or the only one coming. The rest of the list is kept
+        // unless they said so, and whatever comes out is read back before anything is written.
+        const only = act.names[0];
+        const twin = only ? held.filter((x) => foldName(x.name).split(" ")[0] === foldName(only).split(" ")[0]) : [];
+        if (act.names.length > 1) party = uniqueNames(act.names);
+        else if (!only) party = [held.find((x) => isSender(x.name))?.name ?? ctx.patientName ?? held[0].name];
+        else if (act.only || twin.some((x) => foldName(x.name) === foldName(only))) party = [only];
+        else if (twin.length === 1) party = held.map((x) => (x === twin[0] ? only : x.name));
+        else if (isFirstName(foldName(only).split(" ")[0])) party = [only];
+        else party = held.map((x) => x.name);
         const first = partsOf(held[0].key);
         await offerGroup(first.date, first.time, first.doctor);
       } else {
-        showGroup(held);
+        // The offer as it stands now: a change sent just before this may have been read out since.
+        const current = args.dryRun ? held : (await loadConversation(clinicId, chatId, now, { humanClaimMs: settings.humanClaimMs })).pendingGroup ?? held;
+        party = current.map((x) => x.name);
+        showGroup(current);
         replyText = `معلش، محتاج موافقتك بس عشان أسجل 🙏\n\n${replyText}`;
       }
     } else if (act.type === "list_days") {

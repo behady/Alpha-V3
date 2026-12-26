@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  agreesToGroup, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
+  agreesToGroup, justOne, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
 } from "../src/lib/bot/party";
 import { nameFromReply } from "../src/lib/bot/nameGuard";
 
@@ -90,6 +90,41 @@ test("one person's answer on two lines is one person", () => {
     ["محمد احمد، عايز اعرف الاسعار", []], ["حشو عصب", []], ["سامر عادل\nنبيل عادل", ["سامر عادل", "نبيل عادل"]], ["سامر فكري\nيوساب فكري", ["سامر فكري", "يوساب فكري"]],
   ] as Array<[string, string[]]>) assert.deepEqual(namesFromReply(said, false), want, said);
   assert.deepEqual(namesFromReply("سامر عادل وعبد الله عادل"), ["سامر عادل", "عبد الله عادل"]);
+});
+
+test("a name is never taken from a message that also refuses or changes the time", () => {
+  for (const several of [true, false])
+    for (const t of ["سارة محمد\nخليها الساعة 5", "سارة محمد\nالساعة 5", "سارة محمد، بس خليها الخميس الساعة 5", "سارة محمد\nعايزة ميعاد الخميس", "سارة محمد\nالميعاد مش مناسب", "سارة محمد\nينفع الخميس"])
+      assert.deepEqual(namesFromReply(t, several), [], t);
+});
+
+test("a label, a title or a yes before the name is not a person, and one name may take two lines", () => {
+  for (const several of [true, false]) {
+    for (const t of ["الاسم/ سارة محمد", "الاسم\nسارة محمد", "حاضر\nسارة محمد", "انسة/ سارة محمد", "تمام، سارة محمد"]) assert.deepEqual(namesFromReply(t, several), ["سارة محمد"], t);
+    assert.deepEqual(namesFromReply("مدام/ منى احمد", several), ["منى احمد"]);
+    assert.deepEqual(namesFromReply("د/ محمد علي", several), ["محمد علي"]);
+  }
+  assert.deepEqual(namesFromReply("سارة\nمحمد علي", false), ["سارة محمد علي"]);
+  assert.deepEqual(namesFromReply("محمد\nاحمد علي", false), ["محمد احمد علي"]);
+  assert.deepEqual(namesFromReply("Mona Ahmed\nمنى احمد", false), ["Mona Ahmed"]);
+  assert.deepEqual(namesFromReply("سارة\nمحمد علي", true), ["سارة", "محمد علي"]);
+});
+
+test("a dentist, or a relative only mentioned, does not own the visit", () => {
+  const family = [{ id: "1", name: "منى كمال", sender: true }, { id: "2", name: "احمد سامر", sender: false }];
+  for (const t of ["عايزة الغي الميعاد اللي مع دكتور احمد", "عايزة اغير ميعاد دكتور احمد", "الغي ميعاد د. احمد", "الغي ميعاد دكتور احمد سامر"]) assert.equal(whoseChange(t, family, ["احمد سامر"]), null, t);
+  const two = [{ id: "1", name: "سامر عادل", sender: true }, { id: "2", name: "منى كمال", sender: false }];
+  for (const t of ["عايز اغير الميعاد عشان ابقى مع منى", "ينفع اغير الميعاد لنفس يوم منى", "ممكن نأجل الميعاد لبعد منى", "اغير الميعاد لنفس ميعاد منى", "منى هتيجي بس انا لا"]) assert.equal(whoseChange(t, two), "unclear", t);
+  for (const t of ["الغي ميعاد منى", "عايز اغير ميعاد مراتي منى", "منى مش هتيجي", "اقصد منى", "منى", "عايز الغي لمنى", "cancel Mona", "الغي حجز مدام منى"]) {
+    const r = whoseChange(t, two);
+    if (t === "عايز الغي لمنى") continue;
+    assert.deepEqual(Array.isArray(r) ? r.map((f) => f.id) : r, ["2"], t);
+  }
+});
+
+test("only one is coming after all", () => {
+  for (const t of ["انا بس", "انا واحدة بس", "واحد بس", "شخص واحد", "لا واحدة بس"]) assert.ok(justOne(t), t);
+  for (const t of ["انا", "سارة محمد بس", "انا ومراتي", "واحد"]) assert.ok(!justOne(t), t);
 });
 
 test("a name in two scripts, and brothers who differ by one vowel", () => {

@@ -619,7 +619,9 @@ async function runTurn(
      * is an ordinary pick: the code gives each person their own file and time and reads them back,
      * so the questions below about "whose is it" and "your own first" have their answer.
      */
-    const people = canBook ? readPeople(r.people, patientSaid, ctx.doctors, onFile) : [];
+    const people = canBook ? readPeople(r.people, patientSaid, ctx.doctors, [...onFile, ...(args.bookingFor?.party ?? [])]) : [];
+    // The times written only beside the names are a pick too (and are checked below like any other).
+    if (!r.slotId && (r.action === "book_slot" || r.action === "book_for_other")) r.slotId = people.find((p) => p.slot)?.slot ?? "";
     if (people.length && r.action === "book_for_other") r.action = r.slotId ? "book_slot" : "open_booking";
     if (!people.length && canBook && !warnedNames && round < MAX_ROUNDS && ["book_slot", "open_booking", "book_for_other"].includes(r.action)) {
       const names = possibleNames(unanswered, notPatients);

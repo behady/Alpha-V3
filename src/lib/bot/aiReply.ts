@@ -770,14 +770,16 @@ export async function answerWithAi(args: {
     // The id it was given, the storage key if it echoed one, or the prefix of a key it began to
     // repeat — all three name exactly one slot, and anything else names none.
     const chosenSlot = offeredSlots.find((s) => s.id === slotKey || s.key === slotKey || slotKey.startsWith(s.key));
-    const bookSlot = sales && parsed.action === "book_slot" && args.canBook !== false && chosenSlot ? chosenSlot.key : undefined;
     // Who it is for. A time beside a name is one of the codes above, or nothing.
     const people = sales && args.canBook !== false
-      ? readPeople(parsed.people, patientSaid, [], patientName ? [patientName] : []).map((p) => {
+      ? readPeople(parsed.people, patientSaid, [], [patientName || "", ...(args.bookingFor?.party ?? [])].filter(Boolean)).map((p) => {
           const own = p.slot ? offeredSlots.find((s) => s.id === p.slot || s.key === p.slot) : undefined;
           return { name: p.name, ...(own ? { slot: own.key } : {}) };
         })
       : [];
+    // The times written only beside the names are a pick too, not "open the lists".
+    const pickedKey = chosenSlot?.key ?? people.find((p) => p.slot)?.slot;
+    const bookSlot = sales && parsed.action === "book_slot" && args.canBook !== false && pickedKey ? pickedKey : undefined;
     const openBooking = sales && args.canBook !== false && (parsed.action === "open_booking" || (parsed.action === "book_slot" && !bookSlot));
     // A medicine the clinic did not authorise is not a medicine. An unknown id falls through to
     // an ordinary answer, where the drug guard is still watching every word.

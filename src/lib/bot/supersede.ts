@@ -53,5 +53,7 @@ export async function lineTakesOver(
       hasSoonAppointment: ack ? await turn.soonAppointment() : turn.ctx.hasSoonAppointment,
     },
   });
-  return decision.action?.type === "ai";
+  // The yes to a group offer reads what was written before it (respond.ts unreadChange), so it
+  // answers for the older turn as well.
+  return decision.action?.type === "ai" || (decision.action?.type === "group_yes" && turn.ctx.aiFirst === true);
 }

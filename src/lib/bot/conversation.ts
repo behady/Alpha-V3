@@ -434,7 +434,7 @@ export async function loadConversation(
 /** The stored group offer, or nothing when any row of it is unreadable: half an offer is not agreed to. */
 function readGroup(raw: unknown): GroupVisit[] | undefined {
   if (!Array.isArray(raw) || !raw.length) return undefined;
-  const rows = raw.map((v) => ({ name: String(v?.name || "").trim(), key: String(v?.key || "") }));
+  const rows = raw.map((v) => ({ name: String(v?.name || "").trim(), key: String(v?.key || ""), ...(v?.other === true ? { other: true } : {}) }));
   return rows.every((v) => v.name && v.key.split("|").length >= 2) ? rows : undefined;
 }
 
