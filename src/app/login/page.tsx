@@ -1,9 +1,9 @@
 "use client";
 
 import { SIGNED_IN_MARK } from "@/lib/historySignal";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Lock, ArrowRight, Loader2, ShieldCheck, KeyRound, AlertCircle, CheckCircle2, Building2, User, Eye, EyeOff, Phone } from "lucide-react";
+import { Mail, Lock, ArrowRight, Loader2, KeyRound, AlertCircle, CheckCircle2, Building2, User, Eye, EyeOff, Phone, type LucideIcon } from "lucide-react";
 import {
   signInWithPopup,
   GoogleAuthProvider,
@@ -25,6 +25,8 @@ import { currentSignupKey, finishSignupAttempt, ownerPhoneFrom } from "@/lib/onb
 import { SETUP_ROUTE } from "@/lib/setupWizard";
 import { inviteLinkPath, isValidInviteCode, normalizeInviteCode } from "@/lib/inviteLinks";
 import LanguageToggle from "@/components/common/LanguageToggle";
+import DentalArch from "@/components/login/DentalArch";
+import { cairo } from "@/lib/fonts/arabic";
 import { isNativeApp } from "@/lib/native";
 
 // Where the login page hands the chosen workspace to ClinicContext. Mirrors the existing
@@ -121,6 +123,11 @@ export default function LoginPage() {
 
   // --- TRANSLATION DICTIONARY ---
   const txt = {
+    brand: language === 'ar' ? "ألفا دنتال" : "Alpha Dental",
+    panelLine: language === 'ar' ? "نظام واحد يشغّل عيادة الأسنان كلها" : "One system that runs the whole dental clinic",
+    panelFree: language === 'ar' ? "باقة مجانية من غير تاريخ نهاية، وبدون بطاقة بنكية." : "Free plan, no end date, no card needed.",
+    or: language === 'ar' ? "أو" : "or",
+    google: language === 'ar' ? "المتابعة باستخدام حساب جوجل" : "Continue with Google",
     welcome: language === 'ar' ? "مرحباً بك في ألفا" : "Welcome to Alpha",
     subWelcome: language === 'ar' ? "قم بتسجيل الدخول للوصول إلى نظام العيادة" : "Sign in to access your clinic system",
     signUpTitle: language === 'ar' ? "إنشاء حساب جديد" : "Create your account",
@@ -455,497 +462,324 @@ export default function LoginPage() {
     }
   };
 
-  const fieldClass = `w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all pl-12 pr-12`;
+  const heading = isChangeMode ? txt.changeTitle : isResetMode ? txt.resetTitle : isSignUpMode ? txt.signUpTitle : txt.welcome;
+  const subheading = isChangeMode ? txt.changeSub : isResetMode ? txt.resetSub : isSignUpMode ? txt.signUpSub : txt.subWelcome;
+  // Not in the phone app, and not for someone who came to join a clinic.
+  const showWebsiteLink = !nativeApp && !invite && (mode === "signin" || isSignUpMode);
+  const websiteHref = language === 'ar' ? "https://home.alphadental.app" : "https://home.alphadental.app/en";
+  const passwordLabels = { showLabel: txt.showPassword, hideLabel: txt.hidePassword };
 
   return (
-    <div className="min-h-screen bg-surface-subtle flex flex-col items-center justify-center p-4 font-sans selection:bg-primary-100 selection:text-primary-900" dir={isRTL ? 'rtl' : 'ltr'}>
-      <div className="max-w-md w-full bg-white rounded-[2.5rem] p-8 md:p-10 shadow-2xl shadow-slate-200/50 border border-slate-100 animate-in fade-in zoom-in-95 duration-500 relative">
-        {/* The language switch, before anything else on the page has to be read. */}
-        <LanguageToggle className={`absolute top-5 ${isRTL ? "left-5" : "right-5"}`} />
-
-        {/* LOGO & HEADER */}
-        <div className="flex flex-col items-center text-center mb-10">
-          <div className="w-16 h-16 bg-slate-900 text-white rounded-2xl flex items-center justify-center mb-6 shadow-lg shadow-slate-900/20">
-            <ShieldCheck size={32} />
+    /*
+     * Phone: the form on its own. Tablet: the same form in a wider card, its boxes in pairs.
+     * Laptop and up: the form on one side, the brand panel on the other.
+     */
+    <div
+      className={`${cairo.variable} min-h-dvh bg-surface-subtle font-sans text-ink selection:bg-accent-soft lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,38%)] lg:bg-surface`}
+      dir={isRTL ? 'rtl' : 'ltr'}
+    >
+      <main className="flex min-h-dvh flex-col items-center justify-center p-4 md:p-8 lg:px-12 lg:py-4">
+        <div
+          className={`w-full rounded-3xl border border-line bg-surface p-6 shadow-xl shadow-slate-200/50 md:p-10 lg:rounded-none lg:border-0 lg:p-0 lg:shadow-none ${
+            isSignUpMode ? "max-w-md md:max-w-2xl lg:max-w-[600px]" : "max-w-md lg:max-w-[420px]"
+          }`}
+        >
+          {/* One thin line: whose page this is, and the language switch. */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/icons/icon-192.png" alt="" width={36} height={36} className="h-9 w-9 rounded-lg" />
+              <span className="font-display text-base font-bold">{txt.brand}</span>
+            </div>
+            <LanguageToggle />
           </div>
-          <h1 className="text-3xl font-black text-slate-900 tracking-tight">
-            {isChangeMode ? txt.changeTitle : isResetMode ? txt.resetTitle : isSignUpMode ? txt.signUpTitle : txt.welcome}
-          </h1>
-          <p className="text-ink-muted font-medium mt-2">
-            {isChangeMode ? txt.changeSub : isResetMode ? txt.resetSub : isSignUpMode ? txt.signUpSub : txt.subWelcome}
-          </p>
-          {/* The way from the sign-in screen to the public site. People find this address on Google
-              before the website, so it sits at the top where a laptop shows it without scrolling.
-              Not in the phone app, and not for someone who came to join a clinic. */}
-          {!nativeApp && !invite && (mode === "signin" || isSignUpMode) && (
-            <a
-              href={language === 'ar' ? "https://home.alphadental.app" : "https://home.alphadental.app/en"}
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-line-strong bg-surface px-5 py-2 text-sm font-bold text-ink hover:bg-surface-subtle transition-colors"
-            >
-              {txt.aboutAlpha}
-              <ArrowRight size={16} className={`shrink-0 ${isRTL ? "rotate-180" : ""}`} />
-            </a>
+
+          <div className="mb-4 mt-4">
+            <h1 className="font-display text-2xl font-bold leading-snug text-ink">{heading}</h1>
+            <p className="mt-0.5 text-sm font-medium text-ink-muted">{subheading}</p>
+            {/* The way to the public site. People find this address on Google before the website, so
+                it sits at the top. On a laptop the side panel carries it instead. */}
+            {showWebsiteLink && (
+              <a
+                href={websiteHref}
+                className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-xs font-bold text-ink sm:text-sm transition-colors hover:bg-surface-subtle lg:hidden"
+              >
+                {txt.aboutAlpha}
+                <ArrowRight size={16} className="shrink-0 rtl:rotate-180" />
+              </a>
+            )}
+          </div>
+
+          {/* Came from an invite link: say where sign-in leads. */}
+          {invite && (
+            <div className="mb-4 flex items-start gap-3 rounded-xl border border-accent-soft bg-accent-tint p-3.5 text-sm font-bold text-ink">
+              <Building2 size={18} className="mt-0.5 shrink-0 text-accent" />
+              <p>
+                {invite.clinicName
+                  ? language === 'ar'
+                    ? `معزوم تنضم لفريق ${invite.clinicName}. سجّل دخول أو اعمل حساب وهتدخل على طول.`
+                    : `You're invited to join ${invite.clinicName}. Sign in or create an account and you're in.`
+                  : language === 'ar'
+                    ? "معزوم تنضم لعيادة. سجّل دخول أو اعمل حساب وهتدخل على طول."
+                    : "You've been invited to a clinic. Sign in or create an account and you're in."}
+              </p>
+            </div>
           )}
-        </div>
 
-        {/* Came from an invite link: say where sign-in leads. */}
-        {invite && (
-          <div className="mb-6 p-4 bg-accent-tint text-ink rounded-2xl text-sm font-bold flex items-start gap-3 border border-emerald-200">
-            <Building2 size={18} className="shrink-0 mt-0.5 text-accent" />
-            <p>
-              {invite.clinicName
-                ? language === 'ar'
-                  ? `معزوم تنضم لفريق ${invite.clinicName}. سجّل دخول أو اعمل حساب وهتدخل على طول.`
-                  : `You're invited to join ${invite.clinicName}. Sign in or create an account and you're in.`
-                : language === 'ar'
-                  ? "معزوم تنضم لعيادة. سجّل دخول أو اعمل حساب وهتدخل على طول."
-                  : "You've been invited to a clinic. Sign in or create an account and you're in."}
-            </p>
-          </div>
-        )}
-
-        {/* ALERTS */}
-        {errorMsg && (
-          <div className="mb-6 p-4 bg-red-50 text-red-600 rounded-2xl text-sm font-bold flex items-start gap-3 border border-red-100 animate-in fade-in slide-in-from-top-2">
-            <AlertCircle size={18} className="shrink-0 mt-0.5" />
-            <p>{errorMsg}</p>
-          </div>
-        )}
-        
-        {successMsg && (
-          <div className="mb-6 p-4 bg-green-50 text-green-700 rounded-2xl text-sm font-bold flex items-start gap-3 border border-green-100 animate-in fade-in slide-in-from-top-2">
-            <CheckCircle2 size={18} className="shrink-0 mt-0.5" />
-            <p>{successMsg}</p>
-          </div>
-        )}
-
-        {isChangeMode ? (
-          <form key="change" onSubmit={handleChangePassword} className="space-y-4 animate-in fade-in slide-in-from-right-4">
-            <div className="relative">
-              <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-              <input
-                type="text"
-                inputMode="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={txt.loginId}
-                autoComplete="username"
-                className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                required
-              />
+          {errorMsg && (
+            <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger-tint p-3.5 text-sm font-bold text-danger">
+              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              <p>{errorMsg}</p>
             </div>
-            <PasswordInput
-              value={password}
-              onChange={setPassword}
-              placeholder={txt.oldPassword}
-              autoComplete="current-password"
-              isRTL={isRTL}
-              className={fieldClass}
-              showLabel={txt.showPassword}
-              hideLabel={txt.hidePassword}
-            />
-            <div>
-              <PasswordInput
-                value={newPassword}
-                onChange={setNewPassword}
-                placeholder={txt.newPassword}
-                autoComplete="new-password"
-                minLength={6}
-                isRTL={isRTL}
-                className={fieldClass}
-                showLabel={txt.showPassword}
-                hideLabel={txt.hidePassword}
-              />
-              <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.passwordHint}</p>
+          )}
+
+          {successMsg && (
+            <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-ok/20 bg-ok-tint p-3.5 text-sm font-bold text-ok">
+              <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+              <p>{successMsg}</p>
             </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-accent text-ink-on-accent py-4 rounded-2xl font-black text-sm shadow-xl shadow-accent/20 hover:bg-accent-strong hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {loading ? <Loader2 size={20} className="animate-spin" /> : <KeyRound size={18} />}
-              {txt.changeBtn}
-            </button>
-          </form>
-        ) : isResetMode ? (
-          <form key="reset" onSubmit={handleResetPassword} className="space-y-4 animate-in fade-in slide-in-from-right-4">
-            <div>
-              <div className="relative">
-                <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-                <input
-                  type="text"
-                  inputMode="email"
-                  autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder={txt.loginId}
-                  className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                  required
-                />
+          )}
+
+          {isChangeMode ? (
+            <form key="change" onSubmit={handleChangePassword} className="space-y-3.5">
+              <Field icon={Mail} label={txt.loginId} type="text" inputMode="email" autoComplete="username" value={email} onChange={setEmail} required />
+              <PasswordField label={txt.oldPassword} autoComplete="current-password" value={password} onChange={setPassword} {...passwordLabels} />
+              <PasswordField label={txt.newPassword} hint={txt.passwordHint} autoComplete="new-password" minLength={6} value={newPassword} onChange={setNewPassword} {...passwordLabels} />
+              <button type="submit" disabled={loading} className={SUBMIT}>
+                {loading ? <Loader2 size={20} className="animate-spin" /> : <KeyRound size={18} />}
+                {txt.changeBtn}
+              </button>
+            </form>
+          ) : isResetMode ? (
+            <form key="reset" onSubmit={handleResetPassword} className="space-y-3.5">
+              <Field icon={Mail} label={txt.loginId} type="text" inputMode="email" autoComplete="username" value={email} onChange={setEmail} required />
+              <button type="submit" disabled={loading} className={SUBMIT}>
+                {loading ? <Loader2 size={20} className="animate-spin" /> : <KeyRound size={18} />}
+                {txt.resetBtn}
+              </button>
+            </form>
+          ) : isSignUpMode ? (
+            <form key="signup" onSubmit={handleSignUp}>
+              {/* Owner or staff. Decides whether a clinic is created with the account. */}
+              <Choice
+                label={txt.signUpTitle}
+                value={signupKind}
+                onChange={(kind) => { setSignupKind(kind); setErrorMsg(""); }}
+                options={[{ value: "owner", label: txt.kindOwner }, { value: "staff", label: txt.kindStaff }]}
+              />
+              {signupKind === "staff" && !invite && <p className="mt-2 text-xs font-medium text-ink-muted">{txt.kindStaffHint}</p>}
+
+              <div className="mt-3.5 grid gap-x-4 gap-y-3.5 md:grid-cols-2">
+                {signupKind === "owner" && (
+                  <>
+                    <Field icon={Building2} label={txt.clinicName} hint={txt.clinicNameHint} type="text" autoComplete="organization" value={clinicName} onChange={setClinicName} required />
+                    <Field icon={Phone} label={txt.ownerPhone} hint={txt.ownerPhoneHint} type="tel" inputMode="tel" ltr autoComplete="tel" value={ownerPhone} onChange={setOwnerPhone} required />
+                    <div>
+                      <p className="mb-1.5 text-sm font-bold text-ink-strong">{txt.treatsLabel}</p>
+                      <Choice
+                        label={txt.treatsLabel}
+                        value={ownerTreats ? "yes" : "no"}
+                        onChange={(v) => setOwnerTreats(v === "yes")}
+                        options={[{ value: "yes", label: txt.treatsYes }, { value: "no", label: txt.treatsNo }]}
+                      />
+                    </div>
+                  </>
+                )}
+                <Field icon={User} label={txt.name} type="text" autoComplete="name" value={name} onChange={setName} required />
+                <Field icon={Mail} label={txt.email} type="email" autoComplete="email" value={email} onChange={setEmail} required />
+                {/* With the eye, like sign-in: a new password typed blind is the one most often mistyped. */}
+                <PasswordField label={txt.password} hint={txt.passwordHint} autoComplete="new-password" minLength={6} value={password} onChange={setPassword} {...passwordLabels} />
               </div>
-            </div>
-            <button 
-              type="submit"
-              disabled={loading}
-              className="w-full bg-accent text-ink-on-accent py-4 rounded-2xl font-black text-sm shadow-xl shadow-accent/20 hover:bg-accent-strong hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-center gap-2"
-            >
-              {loading ? <Loader2 size={20} className="animate-spin" /> : <KeyRound size={18} />}
-              {txt.resetBtn}
-            </button>
-          </form>
-        ) : isSignUpMode ? (
-          <form key="signup" onSubmit={handleSignUp} className="space-y-4 animate-in fade-in slide-in-from-right-4">
-            {/* Owner or staff. Decides whether a clinic is created with the account. */}
-            <div className="grid grid-cols-2 gap-2 p-1 bg-surface-subtle rounded-2xl border-2 border-slate-100" role="radiogroup">
-              {(["owner", "staff"] as const).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  role="radio"
-                  aria-checked={signupKind === kind}
-                  onClick={() => setSignupKind(kind)}
-                  className={`py-3 px-3 rounded-xl text-sm font-black transition-colors ${
-                    signupKind === kind ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  {kind === "owner" ? txt.kindOwner : txt.kindStaff}
+
+              <div className={nativeApp ? "mt-5" : "mt-5 md:grid md:grid-cols-2 md:gap-4"}>
+                <button type="submit" disabled={loading} className={SUBMIT}>
+                  {loading ? (
+                    <>
+                      <Loader2 size={20} className="animate-spin" />
+                      {creatingClinic ? txt.creatingClinic : null}
+                    </>
+                  ) : (
+                    <>{txt.signUpBtn} <ArrowRight size={18} className="rtl:rotate-180" /></>
+                  )}
                 </button>
-              ))}
-            </div>
-            {signupKind === "staff" && !invite && (
-              <p className={`text-xs font-medium text-slate-400 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.kindStaffHint}</p>
-            )}
-
-            {signupKind === "owner" && (
-              <div>
-                <div className="relative">
-                  <Building2 size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-                  <input
-                    type="text"
-                    value={clinicName}
-                    onChange={(e) => setClinicName(e.target.value)}
-                    placeholder={txt.clinicName}
-                    autoComplete="organization"
-                    className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                    required
-                  />
-                </div>
-                <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.clinicNameHint}</p>
-                <div className="relative mt-4">
-                  <Phone size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    dir="ltr"
-                    value={ownerPhone}
-                    onChange={(e) => setOwnerPhone(e.target.value)}
-                    placeholder={txt.ownerPhone}
-                    autoComplete="tel"
-                    className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4 text-right' : 'pl-12 pr-4'}`}
-                    required
-                  />
-                </div>
-                <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.ownerPhoneHint}</p>
-                <p className={`text-sm font-bold text-slate-700 mt-4 mb-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>{txt.treatsLabel}</p>
-                <div className="grid grid-cols-2 gap-2 p-1 bg-surface-subtle rounded-2xl border-2 border-slate-100" role="radiogroup" aria-label={txt.treatsLabel}>
-                  {([true, false] as const).map((yes) => (
-                    <button
-                      key={String(yes)}
-                      type="button"
-                      role="radio"
-                      aria-checked={ownerTreats === yes}
-                      onClick={() => setOwnerTreats(yes)}
-                      className={`py-3 px-3 rounded-xl text-sm font-black transition-colors ${
-                        ownerTreats === yes ? "bg-slate-900 text-white shadow" : "text-slate-500 hover:text-slate-800"
-                      }`}
-                    >
-                      {yes ? txt.treatsYes : txt.treatsNo}
-                    </button>
-                  ))}
-                </div>
+                {!nativeApp && (
+                  <>
+                    <OrLine label={txt.or} className="md:hidden" />
+                    <GoogleButton label={txt.google} loading={loading} onClick={handleGoogleLogin} />
+                  </>
+                )}
               </div>
-            )}
-
-            <div className="relative">
-              <User size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={txt.name}
-                autoComplete="name"
-                className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                required
-              />
-            </div>
-            <div className="relative">
-              <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={txt.email}
-                autoComplete="email"
-                className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                required
-              />
-            </div>
-            <div>
-              {/* With the eye, like sign-in: a new password typed blind is the one most often mistyped. */}
-              <PasswordInput
-                value={password}
-                onChange={setPassword}
-                placeholder={txt.password}
-                autoComplete="new-password"
-                minLength={6}
-                isRTL={isRTL}
-                className={fieldClass}
-                showLabel={txt.showPassword}
-                hideLabel={txt.hidePassword}
-              />
-              <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>
-                {txt.passwordHint}
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-accent text-ink py-4 rounded-2xl font-black text-sm shadow-xl shadow-black/10 hover:bg-accent-strong hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-center gap-2 mt-2 disabled:opacity-60"
-            >
-              {loading ? (
-                <>
-                  <Loader2 size={20} className="animate-spin" />
-                  {creatingClinic ? txt.creatingClinic : null}
-                </>
-              ) : (
-                <>{txt.signUpBtn} {isRTL ? <ArrowRight size={18} className="rotate-180" /> : <ArrowRight size={18} />}</>
-              )}
-            </button>
-
-            {!nativeApp && (<>
-            <div className="relative flex py-5 items-center">
-              <div className="flex-grow border-t border-line"></div>
-              <span className="shrink-0 mx-4 text-slate-400 text-xs font-bold uppercase tracking-wider">{language === 'ar' ? 'أو' : 'OR'}</span>
-              <div className="flex-grow border-t border-line"></div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleGoogleLogin}
-              disabled={loading}
-              className="w-full bg-surface border-2 border-line text-slate-700 py-4 rounded-2xl font-black text-sm shadow-sm hover:bg-surface-subtle hover:border-line-strong active:scale-[0.98] transition-all flex items-center justify-center gap-3"
-            >
-              {loading ? (
-                <Loader2 size={20} className="animate-spin text-slate-400" />
-              ) : (
-                <>
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                  </svg>
-                  {language === 'ar' ? 'المتابعة باستخدام حساب جوجل' : 'Continue with Google'}
-                </>
-              )}
-            </button>
-            </>)}
-          </form>
-        ) : (
-          <form key="signin" onSubmit={handleEmailLogin} className="space-y-4 animate-in fade-in slide-in-from-left-4">
-            <div>
-              <div className="relative">
-                <Mail size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-                <input
-                  type="text"
-                  inputMode="email"
-                  autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder={txt.loginId}
-                  className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                  required
-                />
-              </div>
-            </div>
-            <PasswordInput
-              value={password}
-              onChange={setPassword}
-              placeholder={txt.password}
-              autoComplete="current-password"
-              isRTL={isRTL}
-              className={fieldClass}
-              showLabel={txt.showPassword}
-              hideLabel={txt.hidePassword}
-            />
-            
-            <div>
-              <div className="relative">
-                <Building2 size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
-                <input
-                  type="text"
-                  value={clinicId}
-                  onChange={(e) => setClinicId(e.target.value)}
-                  placeholder={txt.clinicId}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={`w-full py-4 bg-surface-subtle border-2 border-slate-100 rounded-2xl text-slate-800 font-semibold focus:border-line-strong focus:bg-surface outline-none transition-all ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'}`}
-                />
-              </div>
-              <p className={`text-xs font-medium text-slate-400 mt-2 ${isRTL ? 'pr-2' : 'pl-2'}`}>
-                {txt.clinicHint}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => switchMode("change")}
-                className="text-xs font-bold text-ink-muted hover:text-ink transition-colors"
-              >
-                {txt.changePass}
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode("reset")}
-                className="text-xs font-bold text-ink-muted hover:text-ink transition-colors"
-              >
-                {txt.forgotPass}
-              </button>
-            </div>
-
-            <button 
-              type="submit"
-              disabled={loading}
-              className="w-full bg-accent text-ink-on-accent py-4 rounded-2xl font-black text-sm shadow-xl shadow-accent/20 hover:bg-accent-strong hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-center gap-2 mt-2"
-            >
-              {loading ? <Loader2 size={20} className="animate-spin" /> : <>{txt.loginBtn} {isRTL ? <ArrowRight size={18} className="rotate-180" /> : <ArrowRight size={18} />}</>}
-            </button>
-            
-            {/* Not inside the iOS app: a WKWebView cannot open Firebase's sign-in popup, and the
-                Android app hides the button for the same reason. Email and password only there. */}
-            {!nativeApp && (<>
-            <div className="relative flex py-5 items-center">
-                <div className="flex-grow border-t border-line"></div>
-                <span className="shrink-0 mx-4 text-slate-400 text-xs font-bold uppercase tracking-wider">{language === 'ar' ? 'أو' : 'OR'}</span>
-                <div className="flex-grow border-t border-line"></div>
-            </div>
-
-            {/* GOOGLE LOGIN BUTTON */}
-            <button 
-              type="button"
-              onClick={handleGoogleLogin}
-              disabled={loading}
-              className="w-full bg-surface border-2 border-line text-slate-700 py-4 rounded-2xl font-black text-sm shadow-sm hover:bg-surface-subtle hover:border-line-strong active:scale-[0.98] transition-all flex items-center justify-center gap-3"
-            >
-              {loading ? (
-                <Loader2 size={20} className="animate-spin text-slate-400" />
-              ) : (
-                <>
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                    />
-                  </svg>
-                  {language === 'ar' ? 'المتابعة باستخدام حساب جوجل' : 'Continue with Google'}
-                </>
-              )}
-            </button>
-            </>)}
-          </form>
-        )}
-
-        {/* The way in and the way back. Without this a first-time owner has no signposted route
-            to an account at all — which was the whole problem. */}
-        <div className="mt-8 pt-6 border-t border-slate-100 text-center animate-in fade-in">
-          {mode === "signin" ? (
-            <p className="text-sm font-medium text-ink-muted">
-              {txt.newHere}{" "}
-              <button
-                type="button"
-                onClick={() => switchMode("signup")}
-                className="font-black text-accent hover:underline"
-              >
-                {txt.createOne}
-              </button>
-            </p>
-          ) : mode === "signup" ? (
-            <p className="text-sm font-medium text-ink-muted">
-              {txt.haveAccount}{" "}
-              <button
-                type="button"
-                onClick={() => switchMode("signin")}
-                className="font-black text-ink hover:underline"
-              >
-                {txt.loginBtn}
-              </button>
-            </p>
+            </form>
           ) : (
-            <button
-              onClick={() => switchMode("signin")}
-              className="text-sm font-bold text-ink-muted hover:text-ink transition-colors"
-            >
-              {txt.backToLogin}
-            </button>
-          )}
-        </div>
+            <form key="signin" onSubmit={handleEmailLogin} className="space-y-3">
+              <Field icon={Mail} label={txt.loginId} type="text" inputMode="email" autoComplete="username" value={email} onChange={setEmail} required />
+              <PasswordField label={txt.password} autoComplete="current-password" value={password} onChange={setPassword} {...passwordLabels} />
+              <Field icon={Building2} label={txt.clinicId} hint={txt.clinicHint} type="text" autoComplete="off" spellCheck={false} value={clinicId} onChange={setClinicId} />
 
-      </div>
+              <div className="flex items-center justify-between gap-3">
+                <button type="button" onClick={() => switchMode("change")} className={TEXT_LINK}>{txt.changePass}</button>
+                <button type="button" onClick={() => switchMode("reset")} className={TEXT_LINK}>{txt.forgotPass}</button>
+              </div>
+
+              <button type="submit" disabled={loading} className={SUBMIT}>
+                {loading ? <Loader2 size={20} className="animate-spin" /> : <>{txt.loginBtn} <ArrowRight size={18} className="rtl:rotate-180" /></>}
+              </button>
+
+              {/* Not inside the iOS app: a WKWebView cannot open Firebase's sign-in popup, and the
+                  Android app hides the button for the same reason. Email and password only there. */}
+              {!nativeApp && (
+                <div>
+                  <OrLine label={txt.or} className="!pt-0" />
+                  <GoogleButton label={txt.google} loading={loading} onClick={handleGoogleLogin} />
+                </div>
+              )}
+            </form>
+          )}
+
+          {/* The way in and the way back. Without this a first-time owner has no signposted route
+              to an account at all — which was the whole problem. */}
+          <div className="mt-3 text-center text-sm font-medium text-ink-muted">
+            {mode === "signin" ? (
+              <p>
+                {txt.newHere}{" "}
+                <button type="button" onClick={() => switchMode("signup")} className="py-1.5 font-bold text-accent underline-offset-4 hover:underline">
+                  {txt.createOne}
+                </button>
+              </p>
+            ) : mode === "signup" ? (
+              <p>
+                {txt.haveAccount}{" "}
+                <button type="button" onClick={() => switchMode("signin")} className="py-1.5 font-bold text-ink underline-offset-4 hover:underline">
+                  {txt.loginBtn}
+                </button>
+              </p>
+            ) : (
+              <button type="button" onClick={() => switchMode("signin")} className="py-1.5 font-bold transition-colors hover:text-ink">
+                {txt.backToLogin}
+              </button>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Laptop and up only. */}
+      <aside className="hidden p-4 lg:block">
+        <div className="sticky top-4 flex h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-3xl bg-accent text-ink-on-accent">
+          <div className="relative z-10 p-8 xl:p-10">
+            <p className="font-display max-w-[15ch] text-3xl font-bold leading-[1.35] xl:text-4xl xl:leading-[1.35]">{txt.panelLine}</p>
+            {showWebsiteLink && (
+              <>
+                {isSignUpMode && <p className="mt-3 text-base font-semibold">{txt.panelFree}</p>}
+                <a
+                  href={websiteHref}
+                  className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-ink-slab px-3.5 py-2 text-[13px] font-bold text-white xl:px-5 xl:text-sm transition-opacity hover:opacity-90"
+                >
+                  {txt.aboutAlpha}
+                  <ArrowRight size={16} className="shrink-0 rtl:rotate-180" />
+                </a>
+              </>
+            )}
+          </div>
+          {/* Runs off the bottom edge on purpose: the upper arch is always whole. */}
+          <div className="relative min-h-0 flex-1">
+            <DentalArch className="absolute inset-x-0 top-0 mx-auto w-[86%] max-w-[460px]" />
+          </div>
+        </div>
+      </aside>
     </div>
   );
 }
 
-/** A password box with an eye that shows or hides what was typed. */
-function PasswordInput({
+const SUBMIT =
+  "flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-bold text-ink-on-accent transition-colors hover:bg-accent-strong disabled:opacity-60";
+const TEXT_LINK = "py-1 text-sm font-semibold text-ink-muted transition-colors hover:text-ink";
+const INPUT =
+  "h-12 w-full rounded-xl border border-line-strong bg-surface ps-11 text-base font-medium text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink focus:ring-2 focus:ring-accent md:text-sm md:placeholder:text-transparent";
+
+/**
+ * One box. On a phone the name sits inside it, to save height; from a tablet up it sits above,
+ * where it stays readable while typing and keeps boxes standing side by side in line.
+ */
+function FieldShell({ icon: Icon, label, hint, id, children }: { icon: LucideIcon; label: string; hint?: string; id: string; children: ReactNode }) {
+  return (
+    <div>
+      <label htmlFor={id} className="sr-only md:not-sr-only md:mb-1.5 md:block md:text-sm md:font-bold md:text-ink-strong">{label}</label>
+      <div className="relative">
+        <Icon size={18} className="pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 text-ink-faint" />
+        {children}
+      </div>
+      {hint && <p id={`${id}-hint`} className="mt-1 text-xs font-medium text-ink-muted">{hint}</p>}
+    </div>
+  );
+}
+
+function Field({
+  icon,
+  label,
+  hint,
   value,
   onChange,
-  placeholder,
+  ltr = false,
+  ...input
+}: { icon: LucideIcon; label: string; hint?: string; value: string; onChange: (value: string) => void; ltr?: boolean } & Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  "value" | "onChange" | "className"
+>) {
+  const id = useId();
+  // A phone number reads left to right on an Arabic page too, but starts beside its icon.
+  const direction = ltr ? "rtl:[direction:ltr] rtl:text-right rtl:pe-11 rtl:ps-4" : "";
+  return (
+    <FieldShell icon={icon} label={label} hint={hint} id={id}>
+      <input
+        id={id}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        placeholder={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${INPUT} pe-4 ${direction}`}
+        {...input}
+      />
+    </FieldShell>
+  );
+}
+
+/** A password box with an eye that shows or hides what was typed. */
+function PasswordField({
+  label,
+  hint,
+  value,
+  onChange,
   autoComplete,
   minLength,
-  isRTL,
-  className,
   showLabel,
   hideLabel,
 }: {
+  label: string;
+  hint?: string;
   value: string;
   onChange: (value: string) => void;
-  placeholder: string;
   autoComplete: string;
   minLength?: number;
-  isRTL: boolean;
-  className: string;
   showLabel: string;
   hideLabel: string;
 }) {
   const [visible, setVisible] = useState(false);
+  const id = useId();
   return (
-    <div className="relative">
-      <Lock size={20} className={`absolute top-1/2 -translate-y-1/2 text-slate-400 ${isRTL ? 'right-4' : 'left-4'}`} />
+    <FieldShell icon={Lock} label={label} hint={hint} id={id}>
       <input
+        id={id}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         type={visible ? "text" : "password"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
+        placeholder={label}
         autoComplete={autoComplete}
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
         minLength={minLength}
-        className={className}
+        className={`${INPUT} pe-12`}
         required
       />
       <button
@@ -953,10 +787,67 @@ function PasswordInput({
         onClick={() => setVisible((v) => !v)}
         aria-label={visible ? hideLabel : showLabel}
         aria-pressed={visible}
-        className={`absolute top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 transition-colors ${isRTL ? 'left-3' : 'right-3'}`}
+        className="absolute end-1.5 top-1/2 -translate-y-1/2 p-2 text-ink-faint transition-colors hover:text-ink"
       >
-        {visible ? <EyeOff size={20} /> : <Eye size={20} />}
+        {visible ? <EyeOff size={18} /> : <Eye size={18} />}
       </button>
+    </FieldShell>
+  );
+}
+
+/** Two answers side by side, one always chosen. */
+function Choice<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (value: T) => void; options: { value: T; label: string }[] }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="grid h-12 grid-cols-2 gap-1 rounded-xl border border-line-strong bg-surface-subtle p-1">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={`rounded-lg px-1.5 text-[13px] font-bold leading-tight transition-colors ${
+            value === option.value ? "bg-ink-slab text-white" : "text-ink-muted hover:text-ink"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
     </div>
+  );
+}
+
+function OrLine({ label, className = "" }: { label: string; className?: string }) {
+  return (
+    <div className={`flex items-center py-2.5 ${className}`}>
+      <div className="flex-grow border-t border-line" />
+      <span className="mx-4 shrink-0 text-xs font-bold text-ink-muted">{label}</span>
+      <div className="flex-grow border-t border-line" />
+    </div>
+  );
+}
+
+function GoogleButton({ label, loading, onClick }: { label: string; loading: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-line-strong bg-surface px-4 text-sm font-bold text-ink-strong transition-colors hover:bg-surface-subtle disabled:opacity-60"
+    >
+      {loading ? (
+        <Loader2 size={20} className="animate-spin text-ink-faint" />
+      ) : (
+        <>
+          <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+          </svg>
+          {label}
+        </>
+      )}
+    </button>
   );
 }
