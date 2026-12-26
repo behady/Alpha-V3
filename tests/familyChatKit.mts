@@ -24,7 +24,7 @@ process.env.GEMINI_PRO_RULEBOOK_CACHE = "off";
 delete process.env.CLAUDE_STANDARD_CLINICS;
 delete process.env.CLAUDE_PRO_CLINICS;
 // Nothing here may hang CI.
-setTimeout(() => { console.error("family replay: timed out"); process.exit(1); }, 150_000).unref();
+setTimeout(() => { console.error("family replay: timed out"); process.exit(1); }, 170_000).unref();
 
 export type Said = { action: string; reply: string; [k: string]: unknown };
 export type Step = Said | ((prompt: string) => Said);

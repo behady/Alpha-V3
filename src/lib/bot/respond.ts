@@ -71,7 +71,7 @@ import { dossierWithoutDoctors, loadPatientDossier, type PatientDossier } from "
 import { branchFromText, branchesSaid } from "./branchChoice";
 import { appointmentLine, branchesTextOf, stripDoctorNames } from "./ownerRules";
 import {
-  agreesInOtherWords, agreesToGroup, asksChange, bookedFor, possibleNames, severalRelatives, backToBack, bareAnswer, calledRelative, isFirstName, takesBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, nameAnswer, onlyMe, oneMore, samePerson, saysForMe, saysMine, selfToo,
+  agreesToGroup, asksChange, bookedFor, relativesVisit, saysWhoFor, severalRelatives, backToBack, bareAnswer, calledRelative, isFirstName, takesBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, nameAnswer, onlyMe, oneMore, samePerson, saysForMe, saysMine, selfToo,
   speaksOfSeveral, uniqueNames, visitsNamed, whoseChange,
   type FamilyMember, type GroupVisit, type PartyPerson,
 } from "./party";
@@ -1274,9 +1274,7 @@ export async function respondToPatientMessage(args: {
   /** Several visits to cancel or move at once: the desk does it, and the reply must say so. */
   let deskHasIt = false;
   /** The booking may be for somebody else than the one name held: read it back before writing. */
-  // The name held is the relative whose visit was just cancelled: a new time may be anybody's.
-  const heldFromCancel = conversation.pendingNameOf === "cancelled";
-  let confirmFirst = unreadChange || heldFromCancel;
+  let confirmFirst = unreadChange;
   /** Names said to be somebody else's that could pass for the sender's own (folded). */
   const notSender = new Set((conversation.pendingGroup ?? []).filter((x) => x.other).map((x) => foldName(x.name)));
   /** This message, or the question it answers, says the visit is another person's. */
@@ -1783,6 +1781,14 @@ export async function respondToPatientMessage(args: {
      * it took the writer's own visit. A file on this number that the message names joins the family
      * of the chat; one that nobody names changes nothing.
      */
+    const learnEveryRelative = async (): Promise<void> => {
+      if (!patient || !phone) return;
+      const known = new Set([patient.id, ...familyIds(conversation)]);
+      const ids = (await patientsWithPhone(firestorePatientStore(clinicId), phone)).patients.filter((d) => !known.has(d.id) && d.data.name).map((d) => d.id).slice(0, 6);
+      if (!ids.length) return;
+      conversation.familyPatientIds = [...(conversation.familyPatientIds ?? []), ...ids];
+      if (!args.dryRun) await adminClinicDoc(clinicId, "whatsapp_conversations", conversation.phoneKey).set({ familyPatientIds: FieldValue.arrayUnion(...ids) }, { merge: true });
+    };
     const learnRelativeNamed = async (): Promise<void> => {
       if (!patient || !phone) return;
       const known = new Set([patient.id, ...familyIds(conversation)]);
@@ -1798,7 +1804,11 @@ export async function respondToPatientMessage(args: {
     };
     const visitMeant = async (kind: "cancel" | "reschedule"): Promise<Visit | null | "ask" | "several"> => {
       await learnRelativeNamed();
-      const visits = await familyVisits();
+      const unnamed = relativesVisit(text) && !Array.isArray(whoseChange(text, await familyOf(clinicId, patient, familyIds(conversation))));
+      if (unnamed) await learnEveryRelative();
+      const visits = (await familyVisits()).filter((a) => !unnamed || a.patientId !== patient?.id);
+      // "ميعاد ابني" and no relative has a visit: the desk's, never the writer's own instead.
+      if (unnamed && !visits.length) return "several";
       // Nobody but the sender was ever booked here: their next visit, as it always was.
       if (!familyIds(conversation).length || !visits.length) return visits[0] ?? null;
       const family = await familyOf(clinicId, patient, familyIds(conversation));
@@ -1822,7 +1832,9 @@ export async function respondToPatientMessage(args: {
         if (!theirs.length) gone = who.map((f) => f.name).join("، ");
         break;
       }
-      if (!said && visits.length === 1) return visits[0];
+      if (!said && visits.length === 1 && !unnamed) return visits[0];
+      // Asked already, and the answer names nobody here: a person sorts it out.
+      if (!said && /^appointment_whose_/.test(String(conversation.lastReason || ""))) return "several";
       const lines = visits.map((a) => `👤 ${a.patientName} — ${appointmentLine(a, true).replace(/\n/g, " ")}`);
       replyText = [...(gone ? [`مفيش ميعاد جاي باسم ${gone}. المواعيد المسجلة 👇`] : ["تقصد ميعاد مين؟ 👇"]), "", ...lines, ...(gone ? ["", "تقصد ميعاد مين؟"] : [])].join("\n");
       structure = undefined;
@@ -1876,7 +1888,8 @@ export async function respondToPatientMessage(args: {
          */
         const straight =
           party.length === 1 && !conversation.pendingGroup?.length && !confirmFirst &&
-          (forAnother || !patient || Boolean(fileForName(party[0], (await patientsWithPhone(firestorePatientStore(clinicId), phone)).patients.filter((d) => d.id !== patient?.id).map((d) => ({ name: String(d.data.name || "") })))));
+          // ...and the word looks like a name: "الحجز لمين؟" is answered with all sorts of things.
+          ((forAnother && isFirstName(foldName(party[0]).split(" ")[0])) || !patient || Boolean(fileForName(party[0], (await patientsWithPhone(firestorePatientStore(clinicId), phone)).patients.filter((d) => d.id !== patient?.id).map((d) => ({ name: String(d.data.name || "") })))));
         if (straight) await bookGroup([{ name: party[0], key: namedNow.find((x) => x.slot)?.slot ?? `${dateKey}|${time}|${doctorName}` }]);
         else await offerGroup(dateKey, time, doctorName);
         return;
@@ -2083,11 +2096,6 @@ export async function respondToPatientMessage(args: {
           changes: [{ field: "status", from: appt.status || null, to: "Cancelled" }],
         });
         appointmentCancelled = true;
-        // "اه بكره الساعة 6" next is most likely for the same person: held, and read back first.
-        if (appt.patientId !== patient?.id && appt.patientName) {
-          party = [String(appt.patientName)];
-          nameOf = "cancelled";
-        }
         replyText = [
           "تمام، ألغيت الميعاد ✅",
           "",
@@ -2571,16 +2579,21 @@ ${urgentCallLine(ctx.clinicPhone)}`;
             .map((d) => ({ patientName: String(d.data.name || "") }))
             .filter((f) => f.patientName && !mine.has(foldName(f.patientName).split(" ")[0]) && !dentists.has(foldName(f.patientName).split(" ")[0]));
           const meant = files.length ? bookedFor(saidNow, files) : [];
-          const strangers = meant.length ? [] : possibleNames(saidNow, [ctx.patientName, ...(profile?.doctors ?? []).map((d) => String(d))]);
+          // Right after a relative's visit was cancelled, "اه بكره الساعة 6" may be for either of them.
+          const lastBot = [...sittingLines].reverse().find((l) => l.author === "bot")?.text ?? "";
+          const eitherOfThem = lastBot.includes("ألغيت الميعاد ✅") && lastBot.includes("👤");
+          const unsure = !meant.length && (eitherOfThem || saysWhoFor(saidNow, [ctx.patientName, ...(profile?.doctors ?? []).map((d) => String(d))]));
           if (meant.length === 1) {
             namedNow = [{ name: meant[0].patientName }];
             confirmFirst = true;
-          } else if (strangers.length && ctx.canOfferBooking) {
+          } else if (unsure && ctx.canOfferBooking) {
             // "احجز لنبيل" and نبيل has no file: asked for by name, never written on the writer's.
             ai.forOther = true;
             ai.forOtherSlot = ai.forOtherSlot ?? ai.bookSlot;
             ai.bookSlot = undefined;
             ai.openBooking = false;
+            // The bot's own doubt: the writer's own name is a fair answer to it.
+            nameOf = "unsure";
           }
         }
         const held = [...party];
@@ -2955,7 +2968,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
            * changed nothing in it. Anything it changed is read out again first.
            */
           const agreed =
-            groupHeld && party.length > 0 && !confirmFirst && !rescheduleId && (leansYes(act.question) || agreesInOtherWords(act.question, namedNow.length === party.length)) &&
+            groupHeld && party.length > 0 && !confirmFirst && !rescheduleId && leansYes(act.question) &&
             groupHeld[0].key.split("|").slice(0, 2).join("|") === `${slotDate}|${slotTime}` &&
             groupHeld.length === party.length && party.every((name) => groupHeld.some((x) => samePerson(x.name, name))) &&
             namedNow.every((p) => !p.slot || groupHeld.some((x) => samePerson(x.name, p.name) && x.key.split("|").slice(0, 2).join("|") === p.slot!.split("|").slice(0, 2).join("|")));
@@ -3316,7 +3329,7 @@ ${askWho}` : askWho;
       const introduces = self === "bare" && names.length > 0 && unknownWriter && !askedSeveral;
       let waitsForWriter = false;
       // Several names were asked for: whatever was understood is read back before it is written.
-      if (askedSeveral) confirmFirst = true;
+      if (askedSeveral || conversation.pendingNameOf === "unsure") confirmFirst = true;
       if (self && !introduces) {
         // The writer, alone or beside the people named here.
         const others = names.filter((n) => !isSender(n) || writerNotOnFile() || (self === "with" && anotherOfThatName(n, true)));
@@ -3503,7 +3516,7 @@ ${askWho}` : askWho;
   if (reason === "ask_name" || reason === "ai_ask_name") pending = { treatment: ctx.serviceMatch || conversation.lastInterest };
   // A stranger's chosen slot rides the ask-name turn; the register step books it.
   if (reason === "ai_ask_name_slot" && !pending) pending = { treatment: ctx.serviceMatch || conversation.lastInterest };
-  if (partyWaits) pending = { ...(pending ?? {}), party, ...(!pending?.nameOf && nextState !== "booking_group" && (nameOf === "cancelled" || heldFromCancel) ? { nameOf: "cancelled" as const } : {}) };
+  if (partyWaits) pending = { ...(pending ?? {}), party };
 
   /*
    * The salesman's turn, after the receptionist's.

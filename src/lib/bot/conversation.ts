@@ -83,7 +83,7 @@ export function humanClaimMsFromSetting(minutes: unknown): number {
   return Math.min(24 * 60, Math.max(0, Math.round(n))) * 60 * 1000;
 }
 
-export type PendingNameOf = "writer" | "several" | "relatives" | "cancelled";
+export type PendingNameOf = "writer" | "several" | "relatives" | "unsure";
 
 export interface BotConversation {
   phoneKey: string;
@@ -155,8 +155,8 @@ export interface BotConversation {
   pendingForRelative?: boolean;
   /**
    * Whose name that question asked for, when not one relative's: the writer's own, everybody's, or
-   * everybody's when the writer is not one of them ("لبنتي وابني"). `cancelled`: nothing was asked;
-   * the held name is the relative whose visit was just cancelled.
+   * everybody's when the writer is not one of them ("لبنتي وابني"). `unsure`: the
+   * bot could not tell who a visit is for and asked; the writer may well answer with their own name.
    */
   pendingNameOf?: PendingNameOf;
   /**
@@ -421,7 +421,7 @@ export async function loadConversation(
     pendingTreatment: !expired && typeof d.pendingTreatment === "string" ? d.pendingTreatment : undefined,
     pendingDayWord: !expired && typeof d.pendingDayWord === "string" ? d.pendingDayWord : undefined,
     pendingForRelative: !expired && d.pendingForRelative === true,
-    pendingNameOf: !expired && ["writer", "several", "relatives", "cancelled"].includes(String(d.pendingNameOf)) ? (d.pendingNameOf as PendingNameOf) : undefined,
+    pendingNameOf: !expired && ["writer", "several", "relatives", "unsure"].includes(String(d.pendingNameOf)) ? (d.pendingNameOf as PendingNameOf) : undefined,
     pendingParty: !expired && Array.isArray(d.pendingParty) && d.pendingParty.length ? d.pendingParty.map(String) : undefined,
     pendingGroup: !expired ? readGroup(d.pendingGroup) : undefined,
     pendingReschedule: !expired && typeof d.pendingReschedule === "string" ? d.pendingReschedule : undefined,

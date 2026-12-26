@@ -27,7 +27,7 @@ function fold(word: string): string {
 }
 
 /** How a name is introduced out loud. Longest first, so "انا اسمي" is not left as "اسمي …". */
-const LEAD_INS = ["انا اسمي", "اسمي هو", "الاسم هو", "اسمي", "الاسم", "انا", "my name is", "i am", "i'm", "im", "name"];
+const LEAD_INS = ["انا اسمي", "اسمي هو", "الاسم هو", "هو اسمه", "هي اسمها", "اسمي", "اسمه", "اسمها", "الاسم", "انا", "my name is", "i am", "i'm", "im", "name"];
 
 /**
  * Words a sentence is made of and a name is not. Deliberately the unambiguous ones: "على" and
@@ -44,6 +44,9 @@ const NOT_NAME_WORDS = new Set(
     // "I already sent / wrote / told you": the answer to being asked for a name twice.
     "بعت", "بعته", "بعتها", "بعتلك", "بعتلكم", "بعتهولك", "باعته", "باعتاه", "ليك", "ليكي", "ليكم", "ليكو", "كتبت", "كتبته",
     "كتبتلك", "قلت", "قولت", "قلتلك", "قولتلك", "لسه", "خلاص", "فوق",
+    // "One moment", "I'll ask", "the patient himself": not yet a name.
+    "لحظه", "لحظة", "ثواني", "ثانيه", "ثانية", "دقيقه", "دقيقة", "استنى", "استني", "استنا", "هساله", "هسالها", "هبعته", "هبعتها", "هبعتهولك",
+    "هبعتلك", "هقولك", "هشوف", "مستني", "مستنيه", "ردكم", "يا", "نفس", "المريض", "المريضه", "المريضة", "الرقم",
     "hi", "hello", "hey", "ok", "okay", "yes", "no", "from", "the", "where", "how", "what", "when", "please", "thanks",
     "thank", "you", "want", "need", "book", "price",
   ].map(fold)
@@ -96,6 +99,8 @@ function strictName(text: string): string | null {
   if (words.length > MAX_WORDS) return null;
   // Letters only (any script), with the marks real names carry: "عبد-الله", "O'Neil", "د.".
   if (!words.every((w) => /^[\p{L}\p{M}'’.-]+$/u.test(w) && /\p{L}/u.test(w))) return null;
+  // "ابني الصغير": which son, not what he is called. A family name after a first name stands.
+  if (words.length === 1 && /^ال(?:صغير|كبير|وسطاني|اولاني|تاني)[ةه]?$/u.test(fold(words[0]))) return null;
   // "تمام.." is still "تمام": the dots a word may carry must not hide it from the list.
   if (words.some((w) => NOT_NAME_WORDS.has(fold(w).replace(/['’.-]/g, "")))) return null;
   return name;

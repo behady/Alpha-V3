@@ -458,15 +458,6 @@ export function leansYes(text: string): boolean {
   return t.replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/).some((w) => YES.has(w));
 }
 
-/**
- * The model took it for a yes and changed nothing in the offer, and the words do not say otherwise.
- * Only with every name of the offer repeated by the model: a wait or a question is never a yes.
- */
-export function agreesInOtherWords(text: string, allNamed: boolean): boolean {
-  const t = foldName(text);
-  return allNamed && !/[?؟]/.test(t) && !NO.test(t) && !/(?<![\p{L}])(?:استن|هشوف|نشوف|هسال|اسال|هرد|لسه|بعدين|ثواني|ثانيه|دقيق|لحظه|هفكر|هقول|ممكن|wait|later|maybe)/u.test(t);
-}
-
 /** "احجزلي انا", "ليا انا بس": the booking is for whoever is writing, whatever was said before. */
 export function onlyMe(text: string): boolean {
   const t = foldName(text);
@@ -506,7 +497,7 @@ export function forSomeoneElse(text: string): boolean {
 export const isSelfAnswer = (text: string): boolean =>
   justOne(text) ||
   /^(?:لا |لا لا )?(?:(?:انا )?لوحدي|(?:انا )?(?:اللي )?(?:هكشف|هحجز|هاجي|جاي|جايه)(?: لوحدي| بس)?)$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " "))) ||
-  /^(?:(?:الحجز|الميعاد|ده|دي|هو|هي|لا|اه|ايوه) )*(?:ليا|لي|لنفسي|انا|باسمي|me|myself|for me|for myself)(?: (?:انا|بس|شخصيا|نفسي|يا فندم|لو سمحت|طبعا))*$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
+  /^(?:(?:الحجز|الميعاد|ده|دي|هو|هي|لا|اه|ايوه) )*(?:ليا|لي|لنفسي|انا|باسمي|بتاعي|لحضرتي|نفس الاسم|نفس الشخص|me|myself|for me|for myself)(?: (?:انا|بس|شخصيا|نفسي|المريض|المريضه|صاحب الرقم|صاحبه الرقم|يا \S+|لو سمحت|طبعا))*$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
 
 /** The words after "انا و" begin with somebody: "مراتي منى", "لابن اختي يوسف", "منى". */
 function startsWithPerson(words: readonly string[], firsts: ReadonlySet<string> = new Set()): boolean {
@@ -631,7 +622,31 @@ export function bookedFor<T extends { patientName: string }>(text: string, files
 /** "لبنتي وابني", "لمراتي ولبنتي": two relatives, and neither name. */
 export function severalRelatives(text: string): boolean {
   const words = foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/);
+  if (words.some((w) => /^و?ل(?:ولاد|اولاد|عيال|بنات)ي$/u.test(w))) return true;
   return forSomeoneElse(text) && words.some((w, i) => i > 0 && w.startsWith("و") && isRelation(w) && isRelation(words[i - 1]));
+}
+
+/**
+ * "احجز لنبيل", "الحجز باسم نبيل": the message says who the visit is for. Only a first name we know
+ * after ل, or whatever follows باسم; two loose words on a line ("مستني ردكم") name nobody.
+ */
+export function saysWhoFor(text: string, notThem: readonly string[]): boolean {
+  const skip = new Set(notThem.flatMap((n) => foldName(n).split(" ")));
+  const words = withoutDentists(foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").trim()).split(/\s+/);
+  return words.some((w, i) => {
+    const m = /^و?ل(\p{L}{3,})$/u.exec(w);
+    if (m && w !== "لايه" && isFirstName(m[1]) && !skip.has(m[1])) return true;
+    return i > 0 && words[i - 1] === "باسم" && isFirstName(w) && !skip.has(w);
+  });
+}
+
+const VISIT_OF = /^(?:و?(?:ال|ل)?(?:ميعاد|معاد|موعد|حجز|كشف)|بتاع)$/u;
+/** "الغي ميعاد ابني", "ابني تعبان، الغي ميعاده": a relative's visit, and no name. Never the writer's. */
+export function relativesVisit(text: string): boolean {
+  const words = foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/);
+  const relation = (w: string) => RELATION.has(w) || KIN_OF.has(w);
+  if (words.some((w, i) => i > 0 && VISIT_OF.test(words[i - 1]) && relation(w))) return true;
+  return words.some((w) => /^و?(?:ميعاد|معاد|موعد|حجز)(?:ه|ها|هم)$/u.test(w)) && words.some((w) => isRelation(w));
 }
 
 /** One more person besides the one already named: "وعايز احجز لابني كمان". */
