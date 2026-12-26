@@ -416,7 +416,10 @@ export default function FinancePage() {
   const orthoOn = hasFeature(clinic, "orthoPlans") && orthoMoneyOk;
   const [orthoCases, setOrthoCases] = useState<OrthoCase[]>([]);
   const [orthoMoneyRows, setOrthoMoneyRows] = useState<Record<string, unknown>[]>([]);
-  /** Which of the two ortho reads have answered (or failed), for the Ortho tab's loading state. */
+  /**
+   * Which of the two ortho reads are whole. The payments count only once the server has confirmed
+   * them, and never after a failed read: without them every patient would be listed as late.
+   */
   const [orthoRead, setOrthoRead] = useState({ plans: false, money: false });
   useEffect(() => {
     setOrthoRead({ plans: false, money: false });
@@ -438,13 +441,14 @@ export default function FinancePage() {
     );
     const unsubMoney = onSnapshot(
       query(getClinicCollection("ledger"), where("category", "in", [ORTHO_PAYMENT_CATEGORY, ORTHO_REFUND_CATEGORY])),
+      { includeMetadataChanges: true },
       (snap) => {
         setOrthoMoneyRows(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setOrthoRead((r) => ({ ...r, money: true }));
+        if (!snap.metadata.fromCache) setOrthoRead((r) => (r.money ? r : { ...r, money: true }));
       },
       (error) => {
         console.error("Finance ortho payments snapshot failed", error);
-        setOrthoRead((r) => ({ ...r, money: true }));
+        setOrthoRead((r) => ({ ...r, money: false }));
       },
     );
     return () => {
@@ -1361,7 +1365,7 @@ export default function FinancePage() {
           {!otherTab && (<>
 
           {/* One line when any ortho instalment is late: the same total and patients as the Ortho tab's late list, which a tap opens. */}
-          {orthoOn && orthoSummary.lateTotal.amount > 0 && (
+          {orthoOn && orthoRead.plans && orthoRead.money && orthoSummary.lateTotal.amount > 0 && (
             <button
               type="button"
               onClick={() => chooseMoneyTab("ortho")}
