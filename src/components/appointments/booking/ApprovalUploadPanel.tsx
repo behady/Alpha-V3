@@ -172,7 +172,7 @@ export default function ApprovalUploadPanel({ patientId, patientName, language, 
           <div className="space-y-4 rounded-2xl border border-line-strong p-5">
             <div className="flex items-center justify-between gap-3">
               <p className="text-[15px] font-semibold text-ink">
-                {patientId
+                {ended ? "" : patientId
                   ? `${isAr ? "رفع موافقة لـ" : "Upload an approval for"} ${patientName}`
                   : isAr
                     ? "ارفع ورقة الموافقة — هنلاقي المريض من كود التأمين أو اسمه، أو نسجّله جديد"
