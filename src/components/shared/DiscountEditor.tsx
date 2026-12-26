@@ -25,6 +25,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { applyDiscount, effectiveDiscountPercent, type DiscountMode } from "@/lib/discountMath";
 import { discountReasonLabel, listsForBranch, priceListLabel, priceListLockHint, resolveActiveListId, type PriceList } from "@/lib/priceLists";
 import { PRIVATE_PAYER_ID, findPayer, payerForPriceList, type Payer } from "@/lib/payers";
+import { asksWhoPays, listToSettleOn } from "@/lib/treatmentFormRules";
 
 export type DiscountState = {
   /** Who pays: a payer id. "" until the editor resolves it to Private. */
@@ -34,6 +35,8 @@ export type DiscountState = {
   /** The percentage or the fixed amount, as typed. Empty string while the field is being cleared. */
   value: number | "";
   reason: string;
+  /** A company's list was just picked and nobody has said yet whether the company or the patient pays. */
+  askPayer?: boolean;
 };
 
 type Props = {
@@ -61,6 +64,10 @@ type Props = {
   disabled?: boolean;
   /** This person may not pick another price list (`finance.pricelist` is off for them). Choosing who pays still moves the list. */
   lockList?: boolean;
+  /** False until the clinic's own lists have loaded: a stored list is not judged before that. */
+  listsReady?: boolean;
+  /** Editing a saved treatment: handing it to the patient keeps the list and price it was saved with. */
+  editing?: boolean;
 };
 
 export default function DiscountEditor({
@@ -75,6 +82,8 @@ export default function DiscountEditor({
   currency,
   disabled = false,
   lockList = false,
+  listsReady = true,
+  editing = false,
 }: Props) {
   const { language } = useLanguage();
   const ar = language === "ar";
@@ -95,11 +104,6 @@ export default function DiscountEditor({
   // and resolving "AXA" against a list that only holds Private yet would move the case to Private
   // and save it that way. A retired payer stays as recorded and is shown as such.
   const editorPayer = useMemo(() => findPayer(payers, value.payerId) ?? payerForPriceList(payers, value.priceListId), [payers, value.payerId, value.priceListId]);
-  useEffect(() => {
-    if (activePayers.length === 0 || value.payerId) return;
-    onChange({ ...value, payerId: PRIVATE_PAYER_ID });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePayers, value.payerId]);
   /** The options: every active payer, plus the stored one when it has been retired since. */
   const payerOptions = useMemo(() => {
     const stored = value.payerId ? payers.find((p) => p.id === value.payerId) : null;
@@ -116,13 +120,18 @@ export default function DiscountEditor({
    * saved without naming its list, leaving the server to guess a default that need not match what
    * the screen was showing. Resolving it here means what is displayed, what is stored and what the
    * price is read from are the same list.
+   *
+   * The blank payer is pinned in the SAME step. As two effects, both ran on one render from the same
+   * `value`, so the list's write put the blank payer back and nothing pinned it again: picking a
+   * company's list then billed the company or the patient depending on what had loaded first.
    */
   useEffect(() => {
-    if (activeLists.length === 0) return;
-    if (activeLists.some((l) => l.id === value.priceListId)) return;
-    onChange({ ...value, priceListId: resolveActiveListId(activeLists, value.priceListId, null, branchId) });
+    const next = listToSettleOn({ activeLists, listsReady, current: value.priceListId, branchId });
+    const pinPayer = activePayers.length > 0 && !value.payerId;
+    if (next === null && !pinPayer) return;
+    onChange({ ...value, ...(next !== null ? { priceListId: next } : {}), ...(pinPayer ? { payerId: PRIVATE_PAYER_ID } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLists, value.priceListId]);
+  }, [activeLists, listsReady, value.priceListId, activePayers, value.payerId]);
 
   /**
    * Prefill the list's blanket discount when the list changes.
@@ -169,14 +178,22 @@ export default function DiscountEditor({
    * A payer with no list of its own (Private, always) must not inherit another payer's: switching
    * back to Private used to keep the insurer's list, so the case was recorded as private at the
    * insurer's tariff. It drops back to the default list here instead.
+   *
+   * Not on a saved treatment: there only the payer moves, so correcting who pays never re-prices
+   * work that was already charged.
    */
   const pickPayer = (payerId: string) => {
     const payer = findPayer(payers, payerId);
     const ownList = payer?.priceListId && activeLists.some((l) => l.id === payer.priceListId) ? payer.priceListId : null;
-    const listOfAnother = !ownList && payerForPriceList(payers, value.priceListId).id !== PRIVATE_PAYER_ID;
+    const listOfAnother = !editing && !ownList && payerForPriceList(payers, value.priceListId).id !== PRIVATE_PAYER_ID;
     const priceListId = ownList || (listOfAnother ? resolveActiveListId(activeLists, null, null, branchId) : value.priceListId);
-    onChange({ ...value, payerId, priceListId });
+    onChange({ ...value, payerId, priceListId, askPayer: false });
   };
+  const pickList = (priceListId: string) =>
+    onChange({ ...value, priceListId, askPayer: asksWhoPays(payers, priceListId, value.payerId) });
+  const listOwner = payerForPriceList(payers, value.priceListId);
+  /** The answer to "who pays?". Keeps the list either way: the patient may pay a company's prices in cash. */
+  const answerPayer = (payerId: string) => onChange({ ...value, payerId, askPayer: false });
 
   return (
     <div className="space-y-3">
@@ -212,12 +229,14 @@ export default function DiscountEditor({
             {txt.priceList}
             <span className="ms-1 normal-case tracking-normal text-slate-400">{ar ? "(بيملّي السعر بس)" : "(prefills the price only)"}</span>
           </label>
-          {activeLists.length > 1 ? (
+          {!selectedList && !listsReady ? (
+            <p className="rounded-xl border border-line bg-slate-50/50 px-3 py-2.5 text-sm font-bold text-ink-muted">…</p>
+          ) : activeLists.length > 1 ? (
             <select
               value={selectedList?.id ?? ""}
               disabled={disabled || lockList}
               title={lockList ? priceListLockHint(ar) : undefined}
-              onChange={(e) => set({ priceListId: e.target.value })}
+              onChange={(e) => pickList(e.target.value)}
               className="w-full rounded-xl border border-line bg-slate-50/50 px-3 py-2.5 text-sm font-bold text-slate-700 outline-none transition focus:border-primary-500 focus:bg-surface disabled:opacity-60"
             >
               {activeLists.map((list) => {
@@ -239,6 +258,27 @@ export default function DiscountEditor({
             </p>
           )}
           {lockList && activeLists.length > 1 && <p className="mt-1 text-[11px] font-semibold text-ink-muted">{priceListLockHint(ar)}</p>}
+          {value.askPayer && listOwner.id !== PRIVATE_PAYER_ID && (
+            <div role="alert" className="mt-2 rounded-xl border border-accent/40 bg-accent-tint p-3">
+              <p className="mb-2 text-sm font-black text-ink">{ar ? "مين هيدفع العلاج ده؟" : "Who pays for this treatment?"}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: listOwner.id, label: ar ? listOwner.nameAr || listOwner.name : listOwner.name },
+                  { id: PRIVATE_PAYER_ID, label: ar ? "المريض" : "The patient" },
+                ].map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => answerPayer(o.id)}
+                    className="flex h-11 items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-bold text-ink transition-colors hover:border-ink disabled:opacity-60"
+                  >
+                    <span className="truncate">{o.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {selectedList && selectedList.generalDiscountPercent > 0 && (
             <p className="mt-1 text-[11px] font-semibold text-primary-600">
               {txt.blanket(selectedList.generalDiscountPercent)}

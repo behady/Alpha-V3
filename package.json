@@ -302,6 +302,7 @@
     "test:daily-pay-route": "npx tsx tests/dailyPayRoute.test.mts",
     "test:attendance-sheet": "npx tsx tests/attendanceSheet.test.mts",
     "test:payers": "npx tsx tests/payers.test.mts",
+    "test:treatment-form": "npx tsx tests/treatmentFormRules.test.mts",
     "test:pricelist-import": "npx tsx tests/priceListImport.test.mts",
     "test:price-change": "npx tsx tests/priceChange.test.mts",
     "test:price-sheet-tabs": "npx tsx tests/priceSheetTabs.test.mts",

@@ -33,9 +33,10 @@ import { getClinicCollection, getClinicDoc } from "@/lib/db-utils";
 import type { LabCaseSeed } from "@/lib/labCases";
 import DiscountEditor, { EMPTY_DISCOUNT, discountPayload, type DiscountState } from "@/components/shared/DiscountEditor";
 import { isDiscountMode, resolveListPrice, type DiscountMode } from "@/lib/discountMath";
-import { listsForBranch, priceListLabel, resolveActiveListId } from "@/lib/priceLists";
+import { listsForBranch, priceListLabel } from "@/lib/priceLists";
 import { PRIVATE_PAYER_ID, payerForPriceList } from "@/lib/payers";
-import { serviceDisplayName, serviceMatchesName } from "@/lib/serviceName";
+import { serviceDisplayName } from "@/lib/serviceName";
+import { listToSettleOn, priceAfterListChange, serviceOnList } from "@/lib/treatmentFormRules";
 import { usePricingPolicy } from "@/lib/usePricingPolicy";
 import { teethLabel, toothLabel } from "@/lib/toothNumbering";
 import { useToothNumbering } from "@/lib/useToothNumbering";
@@ -373,6 +374,10 @@ function localToday(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** The name and the unit price a saved treatment opens with. */
+const savedProcedureName = (n: Note) => n.serviceName || n.procedure || n.title || "";
+const savedUnitCost = (n: Note) => (n.unitCost != null ? String(n.unitCost) : n.cost != null ? String(n.cost) : "");
+
 export default function ServiceEditorDrawer({
   isOpen, onClose, patientId, patientName, patientDefaultPriceListId, branchId = null, appointmentId, initialNote, servicesList, doctors, onSaved, inline = false, layerClass = "z-[100]",
   hideTeethSelector = false, selectedTeethOverride, onSelectedTeethChange, compact = false,
@@ -447,7 +452,7 @@ export default function ServiceEditorDrawer({
   const [addToLedger, setAddToLedger] = useState(true);
   // Price list + discount for this line. The server recomputes and enforces both; this is the
   // preview and the input.
-  const { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList } = usePricingPolicy();
+  const { priceLists, payers, discountSettings, maxDiscountPercent, canChangeList, listsReady } = usePricingPolicy();
   /**
    * A dentist's NEW treatment: no discount, always billed. The list and the price are the
    * dentist's own choice now (owner, 2026-10-12) — the list prefills, the box is the price. An
@@ -482,14 +487,28 @@ export default function ServiceEditorDrawer({
    * it. Declared ahead of the seeding effect so the seed can mark its list as already priced.
    */
   const pricedListRef = useRef(discount.priceListId);
+  /** The catalogue row a name means on a list: a company's own row before the clinic's same-named one. */
+  const findOnList = (name: string, listId: string | null) =>
+    serviceOnList(servicesList, name, serviceMenuById(priceLists, payers, listId, servicesList), (initialNote as { serviceId?: string } | null)?.serviceId);
   useEffect(() => {
     const prev = pricedListRef.current;
     const next = discount.priceListId;
     pricedListRef.current = next;
     if (!next || prev === next) return;
     if (!listsForBranch(priceLists, branchId).some((l) => l.active && l.id === prev)) return;
-    const svc = servicesList.find((s) => serviceMatchesName(s, procedure));
-    if (svc) setCost(String(resolveListPrice(svc, next)));
+    const filled = priceAfterListChange({
+      listId: next,
+      procedure,
+      service: findOnList(procedure, next),
+      saved: initialNote
+        ? {
+            priceListId: (initialNote as { priceListId?: string }).priceListId || "",
+            procedure: savedProcedureName(initialNote),
+            unitCost: savedUnitCost(initialNote),
+          }
+        : null,
+    });
+    if (filled !== null) setCost(filled);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discount.priceListId]);
 
@@ -527,11 +546,11 @@ export default function ServiceEditorDrawer({
       setDate(initialNote.date || localToday());
       setTooth(initialNote.tooth || "");
       setSelectedTeeth(parseTeethString(initialNote.tooth || ""));
-      setProcedure(initialNote.serviceName || initialNote.procedure || initialNote.title || "");
+      setProcedure(savedProcedureName(initialNote));
       setProcedureStatus(initialNote.status || 'Planned');
       setIsChangingService(false);
       setMultiProceduresText((initialNote.procedures || []).slice(1).join("\n"));
-      setCost(initialNote.unitCost != null ? String(initialNote.unitCost) : (initialNote.cost != null ? String(initialNote.cost) : ""));
+      setCost(savedUnitCost(initialNote));
       setNoteText(initialNote.note || "");
       
       if (initialNote.doctorId) {
@@ -590,11 +609,11 @@ export default function ServiceEditorDrawer({
    * effects run in order, so this has to come second or the reset wins and the picker stays blank.
    */
   useEffect(() => {
-    if (!dentistMode || activeLists.length === 0) return;
-    if (activeLists.some((l) => l.id === discount.priceListId)) return;
-    setDiscount((d) => ({ ...d, priceListId: resolveActiveListId(activeLists, d.priceListId, patientDefaultPriceListId || null, branchId) }));
+    if (!dentistMode) return;
+    const next = listToSettleOn({ activeLists, listsReady, current: discount.priceListId, fallback: patientDefaultPriceListId, branchId });
+    if (next !== null) setDiscount((d) => ({ ...d, priceListId: next }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dentistMode, activeLists, discount.priceListId]);
+  }, [dentistMode, activeLists, listsReady, discount.priceListId]);
 
   /**
    * Pick the doctor once the staff list has actually arrived. Split out of the seeding effect so a
@@ -685,6 +704,7 @@ export default function ServiceEditorDrawer({
     if (!procedure && !multiProceduresText) return showToast(txt.selectError, "error");
     if (Number(cost) < 0) return showToast(language === 'ar' ? "لا يمكن إضافة تكلفة بالسالب" : "Cannot add negative cost", "error"); // Fix Scenario 2: Negative typo protection
     if (needsTypedPrice) return showToast(txt.needsPrice, "error");
+    if (!dentistMode && discount.askPayer) return showToast(isAr ? "اختار الأول مين هيدفع: الشركة ولا المريض" : "First choose who pays: the company or the patient", "error");
 
     // A NEW charge is money, so under "All branches" it is told where it belongs first. Editing an
     // existing treatment keeps the branch it already has. (`branchId` above is the price-list
@@ -819,7 +839,7 @@ export default function ServiceEditorDrawer({
     new Set([procedure.trim(), ...multiProceduresText.split("\n").map((s) => s.trim())].filter(Boolean))
   );
   const previewMatched = previewProcedures
-    .map((name) => servicesList.find((s) => serviceMatchesName(s, name)))
+    .map((name) => findOnList(name, discount.priceListId || null))
     .filter((s): s is Service => Boolean(s));
   const previewMode = pricingModeOverride ?? servicePricingMode(previewMatched);
   // The same figure the server charges: a blank box is the catalogue on the chosen list, anything
@@ -1153,6 +1173,8 @@ export default function ServiceEditorDrawer({
       value={discount}
       onChange={setDiscount}
       lockList={!canChangeList}
+      listsReady={listsReady}
+      editing={!!initialNote}
       disabled={isSaving}
     />
   );
