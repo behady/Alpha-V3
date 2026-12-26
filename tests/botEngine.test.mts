@@ -105,7 +105,7 @@ assert.deepEqual(pickTime.action, { type: "book", index: 3 }, "a digit in the ti
   assert.deepEqual(decideBotReply({ state: "booking_time", text: "*٢* — 4:00 م", ctx: tctx }).action, { type: "book", index: 2 }, "the list's own shape, Arabic digit");
   assert.deepEqual(decideBotReply({ state: "booking_time", text: "3) 5:00", ctx: tctx }).action, { type: "book", index: 3 });
   assert.equal(decideBotReply({ state: "booking_time", text: "2- 5:00", ctx: tctx }).reason, "ai", "number and time disagree: the model asks");
-  assert.equal(decideBotReply({ state: "booking_time", text: "4:00", ctx: tctx }).reason, "ai", "a bare time is a time, not option 4");
+  assert.deepEqual(decideBotReply({ state: "booking_time", text: "4:00", ctx: tctx }).action, { type: "book", index: 2 }, "a bare time is that time on the list (option 2), not option 4");
   assert.equal(decideBotReply({ state: "booking_time", text: "4.30", ctx: tctx }).reason, "ai", "4.30 is a time too");
   assert.deepEqual(decideBotReply({ state: "booking_day", text: "2- الأحد 20/12", ctx: { ...tctx, optionTimes: undefined } }).action?.type, "list_times");
   console.log("✓ a typed-back list line is a pick");

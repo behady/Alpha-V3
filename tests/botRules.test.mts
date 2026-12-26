@@ -80,7 +80,7 @@ test("cairoTodayKey uses Cairo time, not UTC", () => {
   assert.equal(cairoTodayKey(new Date("2026-12-20T21:30:00Z")), "2026-12-20");
 });
 
-test("activeOffersText joins offers and leaves out a missing price", () => {
+test("activeOffersText joins offers with their end day and leaves out a missing price", () => {
   const two = rulesWith([offer, { id: "o2", text: "كشف مجاني", endsOn: "2026-12-31" } as typeof offer]);
-  assert.equal(activeOffersText(two, "2026-12-19"), "تبييض بالليزر — 1000 جنيه\nكشف مجاني");
+  assert.equal(activeOffersText(two, "2026-12-19"), "تبييض بالليزر — 1000 جنيه (العرض ساري لحد 20 ديسمبر)\nكشف مجاني (العرض ساري لحد 31 ديسمبر)");
 });

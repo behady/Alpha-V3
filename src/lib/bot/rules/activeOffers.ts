@@ -20,9 +20,25 @@ export function endedOffers(rules: BotRules, todayKey: string): BotOffer[] {
   return rules.offers.filter((o) => o.endsOn < todayKey);
 }
 
-/** One line per active offer, as the "offers" fact the prompts already read. */
+const MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+/** "31 ديسمبر" — day and month only: a year would read as a price to the checks that hunt figures. */
+export function offerEndLabel(endsOn: string): string {
+  const [, month, day] = endsOn.split("-").map(Number);
+  return month >= 1 && month <= 12 && day ? `${day} ${MONTHS_AR[month - 1]}` : "";
+}
+
+/**
+ * One line per active offer, as the "offers" fact the prompts already read — with the day it
+ * ends. Asnany, 19-24/12/2026: "العرض ساري لحد امتى؟" was asked in four chats and each got
+ * "هتأكد من الإدارة", because the end date sat on the offer and never reached the model.
+ */
 export function activeOffersText(rules: BotRules, todayKey: string): string {
   return activeOffers(rules, todayKey)
-    .map((o) => (o.price ? `${o.text} — ${o.price}` : o.text))
+    .map((o) => {
+      const line = o.price ? `${o.text} — ${o.price}` : o.text;
+      const until = offerEndLabel(o.endsOn);
+      return until ? `${line} (العرض ساري لحد ${until})` : line;
+    })
     .join("\n");
 }

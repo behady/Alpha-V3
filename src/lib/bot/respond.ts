@@ -38,6 +38,7 @@ import { effectiveBotSettings } from "./rules/effective";
 import { loadDraftRules, loadRules } from "./rules/store";
 import { cairoTodayKey, endedOffers } from "./rules/activeOffers";
 import { welcomeBubbles, type WelcomeOffer } from "./rules/welcome";
+import { BOOKING_TO_DESK_REPLY, namesAppointment, saysBookingDone } from "./falseBooked";
 import { loadSlang } from "./slang/store";
 import { glossaryLines } from "./slang/glossary";
 import { missAudience } from "./learn/notPatient";
@@ -968,7 +969,7 @@ export async function respondToPatientMessage(args: {
     if (adService && offersActive) ctx.adOfferLine = offerForService(offersActive, adService) || undefined;
     if (adService && !ctx.serviceMatch && (args.ad || ctx.welcome)) ctx.serviceMatch = adService;
     // The ad's own offer's welcome, on the ad's first message; no matching offer → the model answers.
-    const campaignWelcome = welcomeBubbles(settings.welcomeOffers, { isAdFirstMessage: Boolean(args.ad), adText: adSubjectText(ctx.ad), adService });
+    const campaignWelcome = welcomeBubbles(settings.welcomeOffers, { isAdFirstMessage: Boolean(args.ad), adText: adSubjectText(ctx.ad), adService, messageText: text });
     if (campaignWelcome) ctx.welcomeBubbles = campaignWelcome;
   }
   /*
@@ -1001,6 +1002,14 @@ export async function respondToPatientMessage(args: {
     return soonLookup;
   };
   if (settings.aiFirst && patient && quickIntent(text) === "ack") ctx.hasSoonAppointment = await soonAppointment();
+  // A "your booking is confirmed" that names the patient's real appointment is a recap, not a claim.
+  const recapsRealAppointment = async (said: string): Promise<boolean> => {
+    if (!patient) return false;
+    const next = await findNextAppointment(clinicId, patient.id).catch(() => null);
+    if (!next) return false;
+    const minutes = next.time ? parseApptTimeToMinutes(next.time) : null;
+    return namesAppointment(said, { dateKey: next.date, minutes: Number.isFinite(minutes as number) ? (minutes as number) : null });
+  };
   ctx.clinicalMode = settings.clinicalDentist ? "dentist" : "handoff";
   /*
    * Which branch, before any time is offered (lib/bot/branchChoice; owner 22/12/2026). A clinic
@@ -2298,6 +2307,22 @@ ${askWho}` : askWho;
         aiExchange = { q: act.question, a: intro };
         replyText = intro && !claimsBooked(intro) ? hiddenNumberReply(intro) : ASK_PHONE_REPLY;
         reason = "ask_phone";
+      } else if (ai.kind === "answer" && saysBookingDone(ai.text) && !(await recapsRealAppointment(ai.text))) {
+        /*
+         * "حجزت لحضرتك" on a turn that booked nothing (lib/bot/falseBooked). This branch is the
+         * plain answer: every path that writes an appointment is above it. The desk gets the chat
+         * with the model's sentence on record, and the patient reads a line that is true.
+         */
+        if (!args.dryRun) {
+          void adminClinicCollection(clinicId, "ai_debug")
+            .add({ kind: "false_booked", brain: brainReply.brainUsed, said: ai.text.slice(0, 600), question: act.question.slice(0, 300), createdAt: FieldValue.serverTimestamp() })
+            .catch(() => {});
+        }
+        aiExchange = { q: act.question, a: BOOKING_TO_DESK_REPLY };
+        replyText = BOOKING_TO_DESK_REPLY;
+        nextState = "handed_off";
+        handoff = true;
+        reason = "ai_booked_unconfirmed";
       } else if (ai.kind === "answer") {
         replyText = ai.text;
         // A person does not send three buttons under every sentence. In salesperson mode with

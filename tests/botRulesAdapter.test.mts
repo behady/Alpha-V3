@@ -69,7 +69,7 @@ test("live: old coaching and brief text are gone, the rules take their place", (
 
 test("live: only running offers reach the facts, and the old end date is dropped", () => {
   const out = effectiveBotSettings({ facts, brief, coaching, rules, live: true, todayKey: "2026-12-19" });
-  assert.equal(out.facts.offers, "تبييض بالليزر — 1000 جنيه");
+  assert.equal(out.facts.offers, "تبييض بالليزر — 1000 جنيه (العرض ساري لحد 31 ديسمبر)");
   assert.equal("offersUntil" in out.facts, false);
   assert.equal(out.facts.payment, "كاش وفيزا");
   assert.deepEqual(out.welcomeOffers, [{ text: "تبييض بالليزر", price: "1000 جنيه", welcome: ["أهلا بحضرتك", "العنوان"] }]);

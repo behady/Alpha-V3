@@ -416,6 +416,57 @@ export function listLineChoice(text: string, times?: string[]): number | null {
   return pick;
 }
 
+const HOUR_WORDS: Record<string, number> = {
+  واحده: 1, اتنين: 2, اثنين: 2, تلاته: 3, ثلاثه: 3, اربعه: 4, خمسه: 5, سته: 6, سبعه: 7,
+  تمانيه: 8, ثمانيه: 8, تسعه: 9, عشره: 10, حداشر: 11, اتناشر: 12,
+};
+/** Words around an hour that say nothing about which one: "الساعة خمسة ان شاء الله تمام". */
+const HOUR_FILLER = new Set(
+  "الساعه ساعه ان انشاء انشاءالله شاء شاءالله الله باذن بامر تمام ممكن يبقي خليها خليه ياريت اوك ok م مساء مساءا بالليل العصر المغرب الضهر pm".split(" ")
+);
+
+/**
+ * An hour said in words at the times list: "خمسة ان شاءالله", "الساعة 5", "7 م".
+ *
+ * Asnany, 21/12/2026: shown "3:00 م / 5:00 م / 9:00 م", a patient answered "خمسة ان شاءالله".
+ * Not a digit, not a list line, so it went to the model — which wrote "حجزت لحضرتك الساعة 5:00"
+ * and booked nothing. The hour is read here instead, and only when it can mean one thing: exactly
+ * one listed time has that hour, and the same number is not also a different option on the list
+ * ("خمسة" with six options up is the fifth line or five o'clock — the model asks which).
+ * Returns the option number, or null.
+ */
+export function spokenHourChoice(text: string, times?: string[]): number | null {
+  if (!times?.length) return null;
+  const words = String(text || "")
+    .replace(/[ً-ْـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .toLowerCase()
+    .replace(/[^a-z0-9:ء-ي]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+  if (!words.length || words.length > 6) return null;
+  const marked = words.some((w) => w === "الساعه" || w === "م" || w === "pm" || w === "مساء" || w === "بالليل" || w === "العصر");
+  const rest = words.filter((w) => !HOUR_FILLER.has(w));
+  if (rest.length !== 1) return null;
+  const clock = rest[0].match(/^(\d{1,2})(?::(\d{2}))?$/);
+  const hour = clock ? Number(clock[1]) : HOUR_WORDS[rest[0]];
+  if (!hour || hour > 12) return null;
+  const minutes = clock?.[2] ?? "00";
+  const hits = times
+    .map((t, i) => ({ m: String(t).match(/^(\d{1,2}):(\d{2})/), i }))
+    .filter(({ m }) => m && Number(m[1]) % 12 === hour % 12 && m[2] === minutes);
+  if (hits.length !== 1) return null;
+  const pick = hits[0].i + 1;
+  // The same number is another line of the list, and nothing says "o'clock": two readings.
+  if (!marked && !clock?.[2] && hour <= times.length && hour !== pick) return null;
+  return pick;
+}
+
 /** The single word "1", "١", "1." and so on. Patients answer a numbered menu in every shape. */
 function menuChoice(text: string): "1" | "2" | "3" | null {
   const n = normalizeReplyText(text)
@@ -898,7 +949,10 @@ export function decideBotReply(args: {
     if (namesABranch && ctx.branchNamed) {
       return { reply: "", action: { type: "pick_branch", branchId: ctx.branchNamed }, next: "booking_day", handoff: false, reason: "booking_branch_picked" };
     }
-    const n = numberChoice(text) ?? listLineChoice(text, state === "booking_time" ? ctx.optionTimes : undefined);
+    const n =
+      numberChoice(text) ??
+      listLineChoice(text, state === "booking_time" ? ctx.optionTimes : undefined) ??
+      (state === "booking_time" ? spokenHourChoice(text, ctx.optionTimes) : null);
     if (n === 0) {
       if (state === "booking_time") {
         return { reply: "", action: { type: "list_days" }, next: "booking_day", handoff: false, reason: "booking_back" };
