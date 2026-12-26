@@ -15,6 +15,7 @@ import { adminClinicDoc } from "@/lib/adminClinicDb";
 import { writeHistory } from "@/lib/server/history";
 import { reportServerError } from "@/lib/server/reportError";
 import { cephSectionAfter, orthoCaseFromDoc } from "@/lib/orthoClinical/caseDoc";
+import { checkCephTracing } from "@/lib/orthoClinical/cephCheck";
 import { withCephSection } from "@/lib/orthoClinical/compose";
 import { requireOrthoClinical } from "@/lib/orthoClinical/serverGate";
 import { downloadCaseImage } from "@/lib/orthoClinical/serverMedia";
@@ -44,13 +45,16 @@ const FILM_GONE = () => refuse(400, "no_film", "The film's file could not be fou
 const FILM_CHANGED = () => refuse(409, "film_changed", "The film was changed while it was being traced. Trace the new one. / الأشعة اتغيّرت وإحنا بنعمل الـ tracing. اعمل tracing للأشعة الجديدة.");
 
 /**
- * The three ways tracing can fail. Each sentence ends the same way on purpose: whatever went wrong,
+ * The ways the tracing server itself can fail. Each sentence ends the same way on purpose: whatever went wrong,
  * the dentist is never stuck, because the points can always be placed by hand.
  */
 const TRACER_OFF = () => refuse(503, "tracer_off", "AI tracing is not available yet. Place the points by hand for now. / الـ tracing بالـ AI مش متاح دلوقتي. حط النقط بإيدك مؤقتاً.");
 const TRACER_DOWN = () => refuse(503, "tracer_down", "AI tracing did not answer. Try again in a minute, or place the points by hand for now. / الـ tracing بالـ AI مردّش. جرّب تاني بعد دقيقة، أو حط النقط بإيدك مؤقتاً.");
 // Not a 503: the tracing server is fine, it is this file it cannot read.
 const BAD_FILM = () => refuse(422, "bad_film", "This film could not be read for tracing. Add it again as a JPG or PNG, or place the points by hand. / الأشعة دي مش مقروءة للـ tracing. ضيفها تاني JPG أو PNG، أو حط النقط بإيدك.");
+// The model answers 29 points for any picture at all. This one is not a lateral ceph (or is one
+// shown on its side, cut, or with a wide margin around it), so its points are not saved.
+const NOT_A_CEPH = () => refuse(422, "not_ceph", "This does not look like a side skull x-ray (lateral ceph). Choose the ceph film, upright and cropped to its edges, or place the points by hand. / الصورة دي مش باينة إنها أشعة ceph جانبية. اختار أشعة الـ ceph وتكون معدولة ومقصوصة على حدودها، أو حط النقط بإيدك.");
 
 /** A document id from a request, or "" when it could not be one (a slash would name another document). */
 function idFrom(v: unknown): string {
@@ -134,6 +138,15 @@ export async function POST(request: Request) {
     }
 
     const traced = await traceOrRefuse(bytes);
+
+    // Refused before anything is written: points placed on a picture that is not a ceph would turn
+    // into angles that look like an analysis. Whatever the case held before stays as it was.
+    const check = checkCephTracing(traced.landmarks, traced.confidence);
+    if (!check.ok) {
+      // Not an error of ours, so not reported as one; the numbers are logged to tune the rule later.
+      console.warn(`ortho ceph tracing refused, not a ceph (${check.why}): unsure ${check.unsure}/${check.scored}, shape ${check.shape ?? "n/a"}, model ${traced.model || "unknown"}`);
+      throw NOT_A_CEPH();
+    }
 
     const nowMs = Date.now();
     // The working copy starts as the same points the model answered, as its own objects, so the

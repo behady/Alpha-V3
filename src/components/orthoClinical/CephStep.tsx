@@ -21,6 +21,7 @@ import { useUI } from "@/context/UIContext";
 import PhoneSheet from "@/components/shared/PhoneSheet";
 import { OrthoClinicalError, getOrthoCase, orthoErrorText, setOrthoCephImage, traceOrthoCeph } from "@/lib/orthoClinical/client";
 import { CEPH_LANDMARKS, landmarkInfo } from "@/lib/orthoClinical/cephLandmarks";
+import { CEPH_UNSURE_BELOW } from "@/lib/orthoClinical/cephCheck";
 import { analyzeCeph } from "@/lib/orthoClinical/cephMath";
 import {
   CEPH_LANDMARK_IDS, type CephImage, type CephLandmarkId, type CephLandmarks, type CephPoint, type OrthoCasePatch,
@@ -32,8 +33,6 @@ import ImageSourceSheet from "./ImageSourceSheet";
 import { cephNoticeAccepted, rememberCephNotice } from "./cephNotice";
 import type { OrthoStepProps } from "./stepProps";
 
-/** Below this score the model was guessing: the dentist is pointed at those points first. */
-const UNSURE_BELOW = 0.5;
 /** How long after the last change the points are sent. Long enough to cover a run of small nudges. */
 const SAVE_AFTER_MS = 700;
 /** The server refuses a scale outside this range; checking here gives the dentist a plain reason. */
@@ -70,14 +69,29 @@ type Undo = { id: CephLandmarkId; at: CephPoint; wasMoved: boolean };
 type FilmBusy = "film" | "remove" | null;
 
 /**
- * Tracings still running, by case, each resolving to the "tracing is not available" sentence when
- * that is how it ended (else null).
+ * Why a tracing did not happen, as the dentist is told it. `wrongFilm`: the AI answered, and the
+ * picture is not a lateral ceph, so trying the same film again is pointless and the way forward is
+ * another film (or the points by hand).
+ */
+type TraceFail = { text: string; wrongFilm: boolean };
+
+/**
+ * Tracings still running, by case, each resolving to why it did not happen (a TraceFail) when that
+ * is how it ended (else null).
  *
  * Kept outside the component on purpose: the page unmounts this step when the dentist opens another
  * one, and a tracing takes up to most of a minute. When he comes back, the step has to know one is
  * still on its way, or it would offer "Trace with AI" again over a film that is about to get points.
  */
-const tracesInFlight = new Map<string, Promise<string | null>>();
+const tracesInFlight = new Map<string, Promise<TraceFail | null>>();
+
+/**
+ * How the last tracing of a film failed, by case and film. Outside the component for the same
+ * reason: a refusal that lands while the dentist is on another step has no screen to appear on, and
+ * he must still find it when he comes back, not a fresh "Trace with AI" and a second wait for the
+ * same answer. Another film is another key, so it never inherits the notice.
+ */
+const traceFails = new Map<string, TraceFail>();
 
 /** Five decimals is a fortieth of a pixel on the largest film we store: nothing is lost, the save stays small. */
 const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
@@ -303,7 +317,8 @@ function CephReview({
   // True from the start when a tracing begun before the dentist left this step is still running:
   // the film stays locked under the same "placing the points" cover until it answers.
   const [tracing, setTracing] = useState(() => tracesInFlight.has(caseId));
-  const [traceDown, setTraceDown] = useState<string | null>(null);
+  const filmKey = `${caseId}|${image.path || image.url}`;
+  const [traceDown, setTraceDown] = useState<TraceFail | null>(() => traceFails.get(filmKey) ?? null);
   const [notice, setNotice] = useState(false);
   // Unsure points the dentist looked at and found right. Kept for this visit only: the case stores
   // corrections, not glances.
@@ -397,7 +412,7 @@ function CephReview({
   const unsure = CEPH_LANDMARK_IDS.filter((id) => {
     const confidence = ceph.aiConfidence?.[id];
     return !!draft.landmarks[id] && !draft.moved.includes(id) && !checked.includes(id)
-      && typeof confidence === "number" && confidence < UNSURE_BELOW;
+      && typeof confidence === "number" && confidence < CEPH_UNSURE_BELOW;
   });
 
   const stateOf = (id: CephLandmarkId): PointState =>
@@ -512,6 +527,7 @@ function CephReview({
     const firstMissing = CEPH_LANDMARK_IDS.find((id) => !now[id]);
     const start = firstMissing ?? selected ?? CEPH_LANDMARK_IDS[0];
     setScale(null);
+    traceFails.delete(filmKey);
     setTraceDown(null);
     setSelected(null);
     setGuide({ id: start, redoAll: !firstMissing });
@@ -543,6 +559,7 @@ function CephReview({
   const runTrace = () => {
     setNotice(false);
     if (tracesInFlight.has(caseId)) return;
+    traceFails.delete(filmKey);
     setTraceDown(null);
     setGuide(null);
     setScale(null);
@@ -550,10 +567,10 @@ function CephReview({
     setTracing(true);
     // Everything the tracing needs is done here, away from this component's own state: the dentist
     // may open another step while it runs, and its answer must reach the page all the same.
-    const job = (async (): Promise<string | null> => {
+    const job = (async (): Promise<TraceFail | null> => {
       let traced: OrthoClinicalCase | null = null;
       let fresh: OrthoClinicalCase | null = null;
-      let down: string | null = null;
+      let down: TraceFail | null = null;
       try {
         // Corrections still on their way must land first, or they would arrive after the new
         // tracing and overwrite it with the old points.
@@ -562,9 +579,16 @@ function CephReview({
         const reason = error instanceof OrthoClinicalError ? error.reason : "";
         const status = error instanceof OrthoClinicalError ? error.status : 0;
         if (reason === "tracer_off" || reason === "tracer_down") {
-          down = error instanceof Error && error.message
-            ? orthoErrorText(error, ar)
-            : (ar ? "الـ Tracing بالذكاء الاصطناعي مش متاح دلوقتي." : "AI tracing is not available right now.");
+          down = {
+            text: error instanceof Error && error.message
+              ? orthoErrorText(error, ar)
+              : (ar ? "الـ Tracing بالذكاء الاصطناعي مش متاح دلوقتي." : "AI tracing is not available right now."),
+            wrongFilm: false,
+          };
+        } else if (reason === "not_ceph") {
+          // Said in the notice that stays on screen, not in a toast that is gone in seconds: the
+          // dentist has to act on it (another film, or the points by hand).
+          down = { text: orthoErrorText(error, ar), wrongFilm: true };
         } else {
           showToast(orthoErrorText(error, ar), "error");
           // Refused because the case moved on somewhere else (finished, or given another film, on
@@ -581,6 +605,7 @@ function CephReview({
       // Forgotten before the page is told: the review that is rebuilt for the new points must not
       // open believing a tracing is still running.
       tracesInFlight.delete(caseId);
+      if (down) traceFails.set(filmKey, down);
       if (traced) {
         showToast(ar ? "النقط اتحطت. راجع كل نقطة." : "The points are placed. Check every one.", "success");
         onServerCase(traced);
@@ -733,9 +758,17 @@ function CephReview({
             <div role="status" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface-subtle p-4 max-lg:order-first sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 <AlertTriangle size={20} className="mt-0.5 shrink-0 text-warn" />
-                <p className="min-w-0 flex-1 text-[15px] font-bold leading-snug text-ink-strong">{traceDown}</p>
+                <p className="min-w-0 flex-1 text-[15px] font-bold leading-snug text-ink-strong">{traceDown.text}</p>
               </div>
-              {editable && !guide && (
+              {/* A picture that is not a ceph: the one thing to do is choose the right film. */}
+              {traceDown.wrongFilm && canEdit && !guide && !scale && (
+                // With points on the film the main action is still "Next"; this one would remove them.
+                <button type="button" onClick={() => void askChangeFilm()} disabled={locked} className={`${placed > 0 ? SECONDARY : PRIMARY} shrink-0`}>
+                  <ImagePlus size={18} />
+                  {ar ? "غيّر الأشعة" : "Change the film"}
+                </button>
+              )}
+              {!traceDown.wrongFilm && editable && !guide && (
                 <button type="button" onClick={startGuide} className={`${PRIMARY} shrink-0`}>
                   <Hand size={18} />
                   {ar ? "حط النقط بإيدك" : "Place the points by hand"}
@@ -900,18 +933,31 @@ function CephReview({
             <section className={`${CARD} text-center max-lg:order-first sm:text-start`}>
               {canEdit ? (
                 <>
-                  <h3 className="text-[17px] font-black text-ink">{ar ? "الأشعة جاهزة" : "The film is ready"}</h3>
-                  <p className="mt-1.5 text-[15px] leading-snug text-ink-body">
-                    {ar ? "خلّي الذكاء الاصطناعي يحط النقط، وبعدها راجعها." : "Let AI place the points, then check them."}
-                  </p>
+                  {traceDown?.wrongFilm ? (
+                    // "The film is ready, let AI place the points" would contradict the notice above.
+                    <p className="text-[15px] leading-snug text-ink-body">
+                      {ar ? "لو دي فعلاً أشعة الـ ceph، حط النقط بإيدك." : "If this really is the ceph film, place the points by hand."}
+                    </p>
+                  ) : (
+                    <>
+                      <h3 className="text-[17px] font-black text-ink">{ar ? "الأشعة جاهزة" : "The film is ready"}</h3>
+                      <p className="mt-1.5 text-[15px] leading-snug text-ink-body">
+                        {ar ? "خلّي الذكاء الاصطناعي يحط النقط، وبعدها راجعها." : "Let AI place the points, then check them."}
+                      </p>
+                    </>
+                  )}
                   {/* After a failed tracing the notice above carries "by hand" as the way forward, so
                       here the AI steps back to a second try: one main action on screen, never two. */}
                   <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
-                    <button type="button" onClick={() => void askTrace()} disabled={locked} className={traceDown ? SECONDARY : PRIMARY}>
-                      <Sparkles size={18} />
-                      {traceDown ? (ar ? "جرّب الذكاء الاصطناعي تاني" : "Try the AI again") : (ar ? "Tracing بالذكاء الاصطناعي" : "Trace with AI")}
-                    </button>
-                    {!traceDown && (
+                    {/* The same film would get the same refusal, so after "not a ceph" there is no
+                        second try: the notice offers another film, and by hand stays here. */}
+                    {!traceDown?.wrongFilm && (
+                      <button type="button" onClick={() => void askTrace()} disabled={locked} className={traceDown ? SECONDARY : PRIMARY}>
+                        <Sparkles size={18} />
+                        {traceDown ? (ar ? "جرّب الذكاء الاصطناعي تاني" : "Try the AI again") : (ar ? "Tracing بالذكاء الاصطناعي" : "Trace with AI")}
+                      </button>
+                    )}
+                    {(!traceDown || traceDown.wrongFilm) && (
                       <button type="button" onClick={startGuide} disabled={locked} className={SECONDARY}>
                         <Hand size={18} />
                         {ar ? "حط النقط بإيدك" : "Place the points by hand"}

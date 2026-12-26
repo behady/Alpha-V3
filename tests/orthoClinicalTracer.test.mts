@@ -384,7 +384,7 @@ setEnv(savedUrl ?? null, savedKey ?? null);
   assert.match(route, /export const maxDuration = 60;/);
   assert.match(route, /requireOrthoClinical\(request, [^)]*, "write"\)/);
   assert.match(route, /body\.noticeAccepted !== true/);
-  for (const reason of ["no_film", "notice", "case_done", "tracer_off", "tracer_down", "bad_film", "not_found", "film_changed"]) {
+  for (const reason of ["no_film", "notice", "case_done", "tracer_off", "tracer_down", "bad_film", "not_ceph", "not_found", "film_changed"]) {
     assert.ok(route.includes(`"${reason}"`), `the route must be able to answer ${reason}`);
   }
   for (const field of [

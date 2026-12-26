@@ -161,8 +161,9 @@ export async function setOrthoCaseStatus(clinicId: string, caseId: string, statu
 /**
  * Asks our own model to place the points on the case's film. `noticeAccepted` must be true: the
  * dentist has read that the tracing is made by AI and needs their review.
- * Fails with reason "tracer_off" or "tracer_down" when the model server cannot answer; the page then
- * offers placing the points by hand.
+ * Fails with reason "tracer_off" or "tracer_down" when the model server cannot answer, and with
+ * "not_ceph" when it answered but the picture is not a lateral ceph; the page then offers another
+ * film or placing the points by hand.
  */
 export async function traceOrthoCeph(clinicId: string, caseId: string, noticeAccepted: boolean): Promise<OrthoClinicalCase> {
   const r = await call<{ case: OrthoClinicalCase }>(`${CASES}/trace`, clinicId, { caseId, noticeAccepted });
