@@ -1,5 +1,5 @@
 /**
- * The bench the family chats run on (familyBooking, familyChange): the real bot code against the
+ * The bench the family chats run on (familyBooking, familyChange, familyWriter): the real bot code against the
  * Firestore emulator, LIVE turns, with the WhatsApp send and the model stubbed. Import it first:
  * it sets the environment before any of src is read. Every name is invented.
  */

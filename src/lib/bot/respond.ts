@@ -70,7 +70,7 @@ import { dossierWithoutDoctors, loadPatientDossier, type PatientDossier } from "
 import { branchFromText, branchesSaid } from "./branchChoice";
 import { appointmentLine, branchesTextOf, stripDoctorNames } from "./ownerRules";
 import {
-  agreesToGroup, asksChange, backToBack, bareAnswer, calledRelative, isFirstName, takesBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, namesFromReply, onlyMe, oneMore, samePerson, saysForMe, saysMine, selfToo,
+  agreesToGroup, asksChange, backToBack, bareAnswer, calledRelative, isFirstName, takesBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, nameAnswer, onlyMe, oneMore, samePerson, saysForMe, saysMine, selfToo,
   speaksOfSeveral, uniqueNames, visitsNamed, whoseChange,
   type FamilyMember, type GroupVisit, type PartyPerson,
 } from "./party";
@@ -3215,8 +3215,6 @@ ${askWho}` : askWho;
       // that day's times rather than a list of days that starts with it.
       else if (conversation.pendingDayWord && conversation.pendingDayWord >= clinicNow().dateKey) await listTimes(conversation.pendingDayWord, picked);
       else listDays(picked);
-    } else if (act.type === "register" && act.self && (!patient || writerNotOnFile())) {
-      askWriter();
     } else if (act.type === "register") {
       /*
        * Names sent as separate messages ("سامر", then "نبيل" two seconds later) each start a turn,
@@ -3224,8 +3222,9 @@ ${askWho}` : askWho;
        * name, and the last one reads them all. Only a line that would itself be registered counts:
        * "متشكر" and "هو الكشف بكام؟" are other turns' business, and neither stops nor delays this.
        */
-      let names = act.names ?? [act.name];
-      if (settings.aiFirst && !args.dryRun && !act.self) {
+      let names = act.names ?? (act.name ? [act.name] : []);
+      let self = act.self;
+      if (settings.aiFirst && !args.dryRun) {
         const since = args.receivedAt ?? now;
         const wordsOf = (l: Record<string, unknown>) => String(l.transcript || l.text || "");
         const registers = (words: string) =>
@@ -3243,15 +3242,28 @@ ${askWho}` : askWho;
           if (l.author !== "patient") break;
           if (registers(wordsOf(l))) unanswered.unshift(wordsOf(l));
         }
-        const together = namesFromReply([...new Set(unanswered)].join("\n"), ctx.severalNames === true);
-        if (together.length) names = together;
+        // "منى احمد", then "انا": both are read here, whichever came last.
+        const together = nameAnswer([...new Set(unanswered)].join("\n"), ctx.severalNames === true);
+        if (together.names.length || together.self) ({ names, self } = together);
       }
       const whoSays = conversation.pendingNameOf === "writer" || (writerNotOnFile() && /^\s*(?:انا|اسمي|my name|i am|i'm)(?![\p{L}])/iu.test(foldName(text)));
-      if (act.self) {
-        // "ليا", from a patient we know: their own visit, or their place among those already named.
-        senderNamed = true;
-        if (party.length && ctx.patientName) party = mergeParty([ctx.patientName], party, "");
-      } else if (whoSays && (!patient || writerNotOnFile())) {
+      const unknownWriter = !patient || writerNotOnFile();
+      // "انا" and a name, where one person was asked for and the writer has no file: the name is theirs.
+      const introduces = self === "bare" && names.length > 0 && unknownWriter && conversation.pendingNameOf !== "several";
+      let waitsForWriter = false;
+      if (self && !introduces) {
+        // The writer, alone or beside the people named here.
+        const others = names.filter((n) => !isSender(n) || writerNotOnFile() || (self === "with" && anotherOfThatName(n, true)));
+        party = mergeParty(party, others, "");
+        if (unknownWriter) {
+          // Theirs is the one name still missing. The rest are not the person whose phone this is.
+          for (const h of party) notSender.add(foldName(h));
+          waitsForWriter = true;
+        } else {
+          senderNamed = true;
+          if (party.length && ctx.patientName) party = [ctx.patientName, ...party.filter((h) => foldName(h) !== foldName(ctx.patientName ?? ""))];
+        }
+      } else if (unknownWriter && (whoSays || introduces)) {
         // The writer at last: their file is opened now, as any new patient's is, and is the one this
         // number answers as from here on.
         const others = names.slice(1);
@@ -3284,7 +3296,8 @@ ${askWho}` : askWho;
         ctx.patientName = names[0];
       }
       // The salesperson already agreed a time before asking the name: book it, no lists.
-      if (conversation.pendingDate && conversation.pendingTimes?.length === 1) {
+      if (waitsForWriter) askWriter();
+      else if (conversation.pendingDate && conversation.pendingTimes?.length === 1) {
         await bookAt(conversation.pendingDate, conversation.pendingTimes[0], conversation.pendingDoctor ?? "");
         if (!["booked", "group_offer", "booking_day_full", "slot_taken", "too_many_open", "group_too_big", "ask_relative_name"].includes(reason)) reason = "registered";
       } else {

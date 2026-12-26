@@ -161,6 +161,7 @@ export function isFirstName(word: string): boolean {
 const RELATION = new Set(
   [
     "مراتي", "زوجتي", "المدام", "جوزي", "زوجي", "ابني", "بنتي", "ولدي", "اخويا", "اخي", "اختي", "امي", "ماما", "والدتي", "ابويا", "بابا", "والدي",
+    "حماتي", "حمايا", "زميلي", "زميلتي", "حفيدي", "حفيدتي", "طفلي", "طفلتي", "جارتي", "قريبي", "قريبتي", "بناتي",
     "صاحبي", "صاحبتي", "صديقي", "صديقتي", "خطيبتي", "خطيبي", "خالتي", "خالي", "عمتي", "عمي", "ولادي", "اولادي", "عيالي",
   ].map(foldName)
 );
@@ -193,10 +194,16 @@ const asksForTime = (part: string): boolean =>
   /(?<![\p{L}])و?(?:الساعه|ساعه|يوم|السبت|الاحد|الحد|الاتنين|الاثنين|التلات|الثلاثاء|الاربع|الاربعاء|الخميس|الجمعه|بكره|بكرا|النهارده|انهارده|الصبح|العصر|المغرب|العشا|الضهر|بليل|مساء|صباحا|الميعاد|ميعاد|موعد|الموعد|مواعيد|مناسب|مناسبه|يناسبني|خلي|خليه|خليها|خليهم|خلينا|خليني|خليك|خليكي|خلوه|خلوها|خلوهم|عايز|عايزه|عاوز|عاوزه|محتاج|محتاجه|غير|بدل|مش|بس|ينفع|ممكن|tomorrow|today|instead|change|not|but)(?![\p{L}])/u.test(foldName(part.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
 
 /** "مراتي منى احمد" → "منى احمد"; "مراتي" alone → "". */
+/** "بنت اختي", "ابن عمي", "واحد صاحبي": a relation in two words. */
+const KIN_OF = new Set(["بنت", "ابن", "بنات", "ولاد", "مرات", "جوز", "واحد", "واحده"]);
+/** "وابني", "لابني", "ولابني" as well as "ابني". */
+const bareForms = (word: string): string[] => [/^/, /^و/, /^و?ل(?=.{2})/].map((lead) => foldName(word).replace(lead, ""));
+const isRelation = (word: string): boolean => bareForms(word).some((w) => RELATION.has(w));
 function withoutRelation(part: string): string {
   const words = part.trim().split(/\s+/);
+  if (words.length > 1 && bareForms(words[0]).some((w) => KIN_OF.has(w)) && RELATION.has(foldName(words[1]))) words.shift();
   // "لابني آدم" answers "for whom?" as naturally as "ابني آدم" does.
-  while (words.length && (RELATION.has(foldName(words[0])) || RELATION.has(foldName(words[0]).replace(/^و?ل/, "")))) words.shift();
+  while (words.length && isRelation(words[0])) words.shift();
   return words.join(" ");
 }
 
@@ -479,16 +486,70 @@ export function forSomeoneElse(text: string): boolean {
 export const isSelfAnswer = (text: string): boolean =>
   /^(?:(?:الحجز|الميعاد|ده|دي|هو|هي|لا|اه|ايوه) )*(?:ليا|لي|لنفسي|انا|باسمي|me|myself|for me|for myself)(?: (?:انا|بس|شخصيا|نفسي|يا فندم|لو سمحت|طبعا))*$/u.test(foldName(text.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
 
+/** The words after "انا و" begin with somebody: "مراتي منى", "لابن اختي يوسف", "منى". */
+function startsWithPerson(words: readonly string[], firsts: ReadonlySet<string> = new Set()): boolean {
+  const known = (w: string) => RELATION.has(w) || TITLES.has(w) || isFirstName(w) || firsts.has(w) || w === "هو" || w === "هي";
+  return [words[0] ?? "", (words[0] ?? "").replace(/^ل(?=.{2})/, "")].some((w) => known(w) || (KIN_OF.has(w) && RELATION.has(words[1] ?? "")));
+}
+
+/**
+ * The answer to "send me the names". "انا ومنى احمد", "منى احمد وانا": the writer is one of them
+ * (`with`), and the و is not part of anybody's name. "انا" on a line of its own beside a name is
+ * `bare`: the writer too, or how they open their own name.
+ */
+export function nameAnswer(text: string, several = true): { names: string[]; self?: "with" | "bare" } {
+  let self: "with" | "bare" | undefined;
+  const kept: string[] = [];
+  for (const piece of String(text || "").split(/[\n،,]+/)) {
+    let s = piece.trim();
+    if (!s) continue;
+    if (isSelfAnswer(s)) {
+      self ??= "bare";
+      continue;
+    }
+    const opens = /^(?:[اأإآ]نا|ليا|لي|لنفسي)\s+و(\s*)(.+)$/u.exec(s);
+    if (opens) {
+      const words = foldName(opens[2]).split(" ");
+      // "انا وليد حسن", "انا وسام": the و is the name's own.
+      const own = !opens[1] && (STARTS_WITH_WAW.has(`و${words[0]}`) || isFirstName(`و${words[0]}`));
+      if (!own && (opens[1] || startsWithPerson(words))) {
+        self = "with";
+        s = opens[2].trim();
+      }
+    }
+    const closes = /^(.+?)\s+و\s*[اأإآ]نا$/u.exec(s);
+    if (closes) {
+      self = "with";
+      s = closes[1];
+    }
+    // "ومها علي" on the next line: one more person, and the و is not hers.
+    const more = kept.length ? /^و(\S.*)$/u.exec(s) : null;
+    kept.push(more && !STARTS_WITH_WAW.has(foldName(s).split(" ")[0]) && startsWithPerson(foldName(more[1]).split(" ")) ? more[1] : s);
+  }
+  if (!self) return { names: namesFromReply(text, several) };
+  return { self, names: kept.length ? namesFromReply(kept.join("\n"), several || self === "with") : [] };
+}
+
 /**
  * "ليا ولمراتي منى": the sender is one of them, though only the other was named. The و has to join a
  * person on: "انا والدته", "انا ولي امره" say who is writing, not who is coming. `names` = the people
- * the model read in this message.
+ * the model read in this message: one of them close behind the و is joined on whatever they are called
+ * ("انا وسكرتيرتي هدى").
  */
 export const selfToo = (text: string, names: readonly string[] = []): boolean => {
   const t = foldName(text);
   const firsts = new Set(names.map((n) => foldName(n).split(" ")[0]));
-  const person = (w: string) => RELATION.has(w) || TITLES.has(w) || isFirstName(w) || firsts.has(w) || w === "هو" || w === "هي";
-  const joined = [...t.matchAll(/(?<![\p{L}])(?:انا|ليا|لي|me)\s+(?:(و|and)\s|و(\p{L}+))/gu)].some((m) => Boolean(m[1]) || person(m[2]) || (m[2].startsWith("ل") && person(m[2].slice(1))));
+  const joined = [...t.matchAll(/(?<![\p{L}])(?:انا|ليا|لي|me)\s+(?:(و|and)\s|و(\p{L}+(?:\s+\p{L}+){0,3}))/gu)].some((m) => {
+    if (m[1]) return true;
+    const words = m[2].split(/\s+/);
+    // "انا وسام", "انا وليد": the و is the name's own.
+    if (firsts.has(`و${words[0]}`) || STARTS_WITH_WAW.has(`و${words[0]}`)) return false;
+    if (startsWithPerson(words, firsts)) return true;
+    // Who is writing, or what they did: "والدة سلمى", "ولي امر سلمى", "واخد ميعاد", "وصلت مع سلمى".
+    if (/^(?:الد|لي$|اثق|اخد|اقف|صلت|الله|حش)/u.test(words[0])) return false;
+    const near = words.findIndex((w, i) => i > 0 && firsts.has(w));
+    return near > 0 && !words.slice(0, near).some((w) => /^(?:و?احجز|عايز|عاوز|محتاج|مع$|عن$|في$|من$|ان$|انا$)/u.test(w));
+  });
   // "احجزلي ولابني آدم" as well: a relative joined on to "book for me".
   return joined || [...t.matchAll(/(?<![\p{L}])و?(?:احجزلي|احجزيلي|احجز لي)\s+و(?:ل)?(\p{L}+)/gu)].some((m) => RELATION.has(m[1]));
 };

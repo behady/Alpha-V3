@@ -69,7 +69,7 @@ export type BotAction =
    * `forRelative` means the name is somebody else's — the sender is booking for a wife, a child,
    * a parent — and the record is theirs, not the sender's.
    */
-  | { type: "register"; name: string; forRelative?: boolean; /** "ليا": the writer, and no name. */ self?: boolean; /** Two or more people named in the one answer. */ names?: string[] }
+  | { type: "register"; name: string; forRelative?: boolean; /** The writer is one of them, or the only one: "ليا", "انا ومنى احمد" (party.nameAnswer). */ self?: "with" | "bare"; /** Two or more people named in the one answer. */ names?: string[] }
   /** "تمام" to the names and times just read out: book them all. */
   | { type: "group_yes" }
   /** Neither a yes nor new names, with no model to ask: read the same offer out again. */
@@ -275,7 +275,7 @@ export { needsHuman, triageMessage } from "./clinicalTriage";
 import { needsHuman, triageMessage } from "./clinicalTriage";
 import { competitorReply, expensiveReply, offersExpiredReply, thinkingReply } from "./sales";
 import { asksForLocation, looksLikeQuestion, quickIntent, saysTooFar, type QuickIntent } from "./quickAnswers";
-import { agreesToGroup, isSelfAnswer, justOne, namesFromReply, takesBack } from "./party";
+import { agreesToGroup, justOne, nameAnswer, takesBack } from "./party";
 import { matchScript } from "./scripts";
 import { mapLinesBesideAddress } from "./careNote";
 
@@ -862,8 +862,9 @@ export function decideBotReply(args: {
      */
     const typed = text.replace(/\s+/g, " ").trim();
     // "الحجز لمين؟" — "ليا": not a patient called ليا.
-    if (ctx.forRelative === true && isSelfAnswer(typed)) {
-      return { reply: "", action: { type: "register", name: "", forRelative: true, self: true }, next: "booking_day", handoff: false, reason: "registered" };
+    const answer = nameAnswer(text, ctx.severalNames === true);
+    if (ctx.forRelative === true && answer.self === "bare" && !answer.names.length) {
+      return { reply: "", action: { type: "register", name: "", forRelative: true, self: "bare" }, next: "booking_day", handoff: false, reason: "registered" };
     }
     /*
      * A sentence is not a name. A voice note answering this step — "ازي حضرتك أنا من بلبيس" —
@@ -872,7 +873,8 @@ export function decideBotReply(args: {
      */
     // Two or more people in the one answer, each on a line: read before the lines are joined, or
     // two brothers become one patient with a four-word name (Asnany, 24/12/2026).
-    const names = namesFromReply(text, ctx.severalNames === true);
+    const names = answer.names;
+    const self = answer.self === "with" || ctx.forRelative === true ? answer.self : undefined;
     const name = names[0] ?? null;
     // In AI mode a greeting, a question, a booking word or any other sentence at the name step
     // is talk, not a name: "Hi" must not be registered as somebody called Hi.
@@ -884,7 +886,7 @@ export function decideBotReply(args: {
     }
     return {
       reply: "",
-      action: { type: "register", name, forRelative: ctx.forRelative === true, ...(names.length > 1 ? { names } : {}) },
+      action: { type: "register", name, forRelative: ctx.forRelative === true, ...(names.length > 1 ? { names } : {}), ...(self ? { self } : {}) },
       next: "booking_day",
       handoff: false,
       reason: "registered",
@@ -905,7 +907,9 @@ export function decideBotReply(args: {
     // "سارة محمد بس", "لا سارة محمد": the words around a corrected name.
     const only = takesBack(text);
     const bare = text.replace(/(?<![\p{L}])(?:لا|لأ|بس|فقط|خلاص|only|just|no)(?![\p{L}])/giu, " ").trim();
-    const names = intent ? [] : namesFromReply(bare);
+    const said = nameAnswer(bare);
+    // "انا ومنى بس" to a menu: read back again, rather than somebody called "ومنى".
+    const names = intent || said.self ? [] : said.names;
     return names.length
       ? { reply: "", action: { type: "group_names", names, ...(only ? { only } : {}) }, next: "booking_group", handoff: false, reason: "group_offer" }
       : { reply: "", action: { type: "group_again" }, next: "booking_group", handoff: false, reason: "group_offer" };

@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  agreesToGroup, bareAnswer, calledRelative, isSelfAnswer, justOne, selfToo, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
+  agreesToGroup, bareAnswer, calledRelative, isSelfAnswer, justOne, nameAnswer, selfToo, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
 } from "../src/lib/bot/party";
 import { nameFromReply } from "../src/lib/bot/nameGuard";
 
@@ -162,6 +162,21 @@ test("على is not علي, and who is writing is not who is coming", () => {
     assert.deepEqual(namesFromReply("لابني آدم محمود", several), ["آدم محمود"]);
     assert.deepEqual(namesFromReply("ابني", several), []);
   }
+});
+
+test("the writer beside the names they send", () => {
+  for (const several of [true, false]) {
+    for (const [t, want] of [
+      ["انا ومنى احمد", ["منى احمد"]], ["أنا ومراتي منى احمد", ["منى احمد"]], ["منى احمد وانا", ["منى احمد"]], ["انا وحماتي سعاد", ["سعاد"]],
+      ["انا و سلمى احمد", ["سلمى احمد"]], ["ليا ولابن اختي يوسف كمال", ["يوسف كمال"]], ["انا ومراتي", []],
+    ] as const) assert.deepEqual(nameAnswer(t, several), { self: "with", names: [...want] }, t);
+    for (const t of ["انا\nمنى احمد", "منى احمد\nانا"]) assert.deepEqual(nameAnswer(t, several), { self: "bare", names: ["منى احمد"] }, t);
+    // The و that belongs to the name, and an ordinary introduction.
+    for (const [t, want] of [["انا وليد حسن", "وليد حسن"], ["انا وسام حسن", "وسام حسن"], ["انا وفاء احمد", "وفاء احمد"], ["انا محمود حسن", "محمود حسن"], ["سلمى احمد", "سلمى احمد"]]) assert.deepEqual(nameAnswer(t, several), { names: [want] }, t);
+  }
+  assert.deepEqual(nameAnswer("انا ومراتي منى احمد\nوابني آدم سامر\nوسلمى سامر").names, ["منى احمد", "آدم سامر", "سلمى سامر"]);
+  for (const [t, n] of [["احجز انا وحماتي سعاد بكره الساعة 5", "سعاد"], ["احجزلي انا وزميلي كريم", "كريم"], ["عايز احجز ليا ولابن اختي يوسف", "يوسف"], ["انا وبنت خالتي منى", "منى"], ["انا وسكرتيرتي هدى", "هدى"], ["انا وواحد صاحبي كريم", "كريم"]]) assert.ok(selfToo(t, [n]), t);
+  for (const [t, n] of [["انا وليد حسن عايز احجز", "وليد حسن"], ["انا وسام عايز احجز", "وسام"], ["انا والدة سلمى وعايزة احجزلها", "سلمى"], ["انا ولي امر سلمى", "سلمى"], ["انا واخد ميعاد لابني آدم", "آدم"], ["انا والله عايز احجز لابني آدم", "آدم"]]) assert.ok(!selfToo(t, [n]), t);
 });
 
 test("only one is coming after all", () => {
