@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { NOT_LOADED, readConfirmed, takeSnapshot, type ConfirmedRows } from "../src/lib/ortho/confirmedRows.ts";
+import { NOT_LOADED, readConfirmed, takeSnapshot, type ConfirmedRows } from "../src/lib/ortho/confirmedRows";
 
 const start: ConfirmedRows<number> = NOT_LOADED;
 
