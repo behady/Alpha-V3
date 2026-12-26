@@ -52,6 +52,9 @@ import { sourceFields, applySourceHint, type ReferralAd } from "@/lib/marketing/
 import { fetchSourceHint } from "@/lib/marketing/fetchSourceHint";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
+import { useClinic } from "@/context/ClinicContext";
+import { hasFeature } from "@/lib/subscriptions";
+import OrthoCaseCard from "@/components/ortho/OrthoCaseCard";
 import Protect from "@/components/Protect";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { clinicDayBoundsMinutes, scheduleForBranch, type ClinicScheduleConfig } from "@/lib/clinicSchedule";
@@ -342,6 +345,7 @@ export default function BookingModal({
   const numbering = useToothNumbering();
   const { showToast, confirm } = useUI();
   const { user } = useAuth();
+  const { clinic } = useClinic();
   const router = useRouter();
 
   /**
@@ -1493,7 +1497,7 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     return treatmentsByTooth(chartNotes, (id) => categoryById.get(id) || undefined, (name) => suggestCategory(name));
   }, [chartNotes, servicesList]);
   /** "history" is the phone's tab for the patient timeline, which sits in a side column on a desktop. */
-  type WideTab = "appointment" | "service" | "payment" | "insurance" | "history";
+  type WideTab = "appointment" | "service" | "payment" | "insurance" | "ortho" | "history";
   const [wideTab, setWideTab] = useState<WideTab>("appointment");
   /** The Insurance tab's "add another insurance" / "upload for this company": opens the upload panel on that insurer. */
   const [uploadRequest, setUploadRequest] = useState<{ n: number; payerId?: string }>({ n: 0 });
@@ -1501,6 +1505,13 @@ If it is someone else (a child on a parent's phone), go on with a new file.`,
     if (isOpen) setWideTab(initialTab ?? "appointment");
   }, [isOpen, initialTab]);
   const headerPatientId = selectedPatient && !isNewPatient ? String(selectedPatient.id) : "";
+  /**
+   * The Ortho tab (the patient's instalment case, to take a payment without opening the file): the
+   * clinic's ortho add-on is on and a saved patient is picked. No money-permission gate, the same as
+   * the Payment tab: this pop-up does not change with "See patient money" (tests/dentistMoneySwitch).
+   * Otherwise the card is never mounted, so no ortho data is read.
+   */
+  const orthoTabOn = hasFeature(clinic, "orthoPlans") && !!headerPatientId;
   // Quick Pay: the moment a patient is picked, the money is what the desk came for.
   useEffect(() => {
     if (quickPay && isOpen) setWideTab(headerPatientId ? "payment" : "appointment");
@@ -2365,10 +2376,12 @@ servicesList.length > 0 && (
           { id: "payment", label: isAr ? "الدفع" : "Payment" },
           { id: "insurance", label: isAr ? "التأمين" : "Insurance", count: lineOptions.length || undefined },
         ];
+    if (orthoTabOn) tabs.push({ id: "ortho", label: isAr ? "التقويم" : "Ortho" });
     // The phone has no room for the timeline column, so the timeline is a tab of its own.
     if (isPhone) tabs.push({ id: "history", label: isAr ? "الزيارات" : "History" });
     // "history" exists only on a phone; a screen widened past 1024px while on it falls back to the visit.
-    const tab: WideTab = !isPhone && wideTab === "history" ? "appointment" : wideTab;
+    // The Ortho tab goes when its patient does (a new patient typed in).
+    const tab: WideTab = (!isPhone && wideTab === "history") || (wideTab === "ortho" && !orthoTabOn) ? "appointment" : wideTab;
     const whenLabel =
       date && startMin !== null
         ? `${formatDayLabel(date, isAr)} · ${formatTimeLabel(time, isAr)} – ${formatTimeLabel(minutesToTimeKey(startMin + Number(duration)), isAr)}`
@@ -2396,7 +2409,8 @@ servicesList.length > 0 && (
         : isAr
           ? "حجز زيارة جديدة"
           : "Booking a new visit";
-    const panelHead = (title: string, withStatus: boolean) => (
+    // `subtitle` replaces the visit line for a panel that is not about this one visit (Ortho).
+    const panelHead = (title: string, withStatus: boolean, subtitle: string = visitTitle) => (
       <div
         className={
           isPhone
@@ -2406,7 +2420,7 @@ servicesList.length > 0 && (
       >
         <div>
           <h3 className={`font-figure ${isPhone ? "text-xl" : "text-2xl"} font-semibold leading-tight text-ink`}>{title}</h3>
-          <p className="mt-1 text-sm text-ink-body">{visitTitle}</p>
+          <p className="mt-1 text-sm text-ink-body">{subtitle}</p>
         </div>
         {withStatus && (
           <div className={`flex flex-wrap items-center ${isPhone ? "gap-x-4 gap-y-2.5" : "gap-x-6 gap-y-3"}`}>
@@ -2931,6 +2945,14 @@ servicesList.length > 0 && (
                 ) : (
                   needsVisitFirst
                 )}
+              </>
+            )}
+
+            {tab === "ortho" && orthoTabOn && (
+              <>
+                {panelHead(isAr ? "التقويم" : "Ortho", false, isAr ? "الأقساط والمدفوعات" : "Instalments and payments")}
+                {/* The patient file's own card: case, instalments, take a payment, each with its own permission check. */}
+                <OrthoCaseCard key={headerPatientId} patientId={headerPatientId} />
               </>
             )}
 
