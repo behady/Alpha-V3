@@ -39,6 +39,7 @@ export function InsuranceEndedScreen() {
     <LockedScreen
       name={{ en: info.labelEn, ar: info.labelAr }}
       desc={{ en: info.descEn, ar: info.descAr }}
+      film="metlife"
       ended={FREE_REFUSALS["plan-insurance-used"]}
     />
   );
