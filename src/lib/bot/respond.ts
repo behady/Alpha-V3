@@ -70,7 +70,7 @@ import { dossierWithoutDoctors, loadPatientDossier, type PatientDossier } from "
 import { branchFromText, branchesSaid } from "./branchChoice";
 import { appointmentLine, branchesTextOf, stripDoctorNames } from "./ownerRules";
 import {
-  agreesToGroup, asksChange, backToBack, isFirstName, takesBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, namesFromReply, oneMore, samePerson, saysForMe, saysMine, selfToo,
+  agreesToGroup, asksChange, backToBack, calledRelative, isFirstName, takesBack, fileForName, fitsFile, foldName, forSomeoneElse, leansYes, MAX_PARTY, mergeParty, namesFromReply, onlyMe, oneMore, samePerson, saysForMe, saysMine, selfToo,
   speaksOfSeveral, uniqueNames, visitsNamed, whoseChange,
   type FamilyMember, type GroupVisit, type PartyPerson,
 } from "./party";
@@ -333,6 +333,7 @@ type PendingOptions = {
   doctor?: string;
   treatment?: string;
   forRelative?: boolean;
+  nameOf?: "writer" | "several";
   dayWord?: string;
   reschedule?: string;
   /** A medicine chosen but not yet allowed out, waiting on the safety questions. */
@@ -361,6 +362,7 @@ function pendingFrom(c: BotConversation) {
     doctor: c.pendingDoctor,
     treatment: c.pendingTreatment,
     forRelative: c.pendingForRelative,
+    nameOf: c.pendingNameOf,
     dayWord: c.pendingDayWord,
     reschedule: c.pendingReschedule,
     party: c.pendingParty,
@@ -398,6 +400,9 @@ function optionList(
     ],
   };
 }
+
+/** In `bookedBy`, where the id of the person whose phone it is would be: they have no file yet. */
+const WRITER_NOT_ON_FILE = "writer_not_on_file";
 
 /** The sender and everyone booked from this chat, by name: to tell whose visit a message means. */
 async function familyOf(clinicId: string, patient: { id: string; data: Record<string, unknown> } | null, bookedIds: readonly string[] = []): Promise<FamilyMember[]> {
@@ -1139,7 +1144,8 @@ export async function respondToPatientMessage(args: {
    */
   const unreadChange =
     !args.dryRun && engineState === "booking_group" && agreesToGroup(text) &&
-    (await (async () => {
+    // "الرسالة مأخدتش عندي، ابعت تاني": whatever came before that was never read either.
+    (conversation.lastReason === "ai_unavailable" || await (async () => {
       for (const l of await recentThreadLines(clinicId, chatId, (args.receivedAt ?? now) - 120_000, 12)) {
         if (l.author === "system" || Number(l.at) > (args.receivedAt ?? now)) continue;
         if (l.author !== "patient") return false;
@@ -1250,6 +1256,10 @@ export async function respondToPatientMessage(args: {
   let pending: PendingOptions | undefined;
   /** The time already chosen for a second person; it waits on the conversation until their name arrives. */
   let otherPersonSlot: string | undefined;
+  /** Whose name is being asked for this turn (conversation.pendingNameOf). */
+  let nameOf: "writer" | "several" | undefined;
+  /** The person this number answers as was named for this booking, so it is surely theirs. */
+  let senderNamed = false;
   /** The people this booking is for (lib/bot/party); empty = the sender, as it always was. */
   let party: string[] = conversation.pendingParty ?? [];
   /** The same people as the model named them this turn, with a time of their own where one was asked. */
@@ -1456,6 +1466,13 @@ export async function respondToPatientMessage(args: {
      * Open a patient file for a name given in this chat: the same fields the public booking page
      * writes. `bookedBy` is the person whose phone it is, for everyone but them.
      */
+    /*
+     * A parent on a new number books for a child first: the only file on the number is the child's,
+     * and the parent's own visit a minute later was written on it. That file says so (bookedBy with
+     * this mark instead of an id), and until the writer has a file of their own the bot asks who a
+     * booking is for. The file without the mark becomes the one this number answers as.
+     */
+    const writerNotOnFile = () => patient?.data.bookedBy === WRITER_NOT_ON_FILE;
     const createFile = async (name: string, bookedBy: { id: string } | null): Promise<string> => {
       // The ad clicks this chat came through go onto the new record from its first second, so the
       // booking a moment later can be credited to its click (lib/metaConversions). The legacy
@@ -1476,12 +1493,12 @@ export async function respondToPatientMessage(args: {
             // is not puzzled by two records on one number, and the sender's own record stays the
             // one this number resolves to next time.
             ...(bookedBy
-              ? { notes: `Created via WhatsApp assistant — booked by ${ctx.patientName || phone}`, bookedBy: bookedBy.id }
+              ? { notes: `Created via WhatsApp assistant — booked by ${bookedBy.id === WRITER_NOT_ON_FILE ? phone : ctx.patientName || phone}`, bookedBy: bookedBy.id }
               : { notes: "Created via WhatsApp assistant" }),
             // Behind a lid the number was typed by the patient; binding the lid to the record
             // makes their next message resolve to it without the number again. Theirs only: a
             // relative's file with the same lid would answer as the sender.
-            ...(isLidChat && !socialChat && !bookedBy ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),
+            ...(isLidChat && !socialChat && (!bookedBy || bookedBy.id === WRITER_NOT_ON_FILE) ? { whatsappLid: chatId, whatsappLidLearnedAt: FieldValue.serverTimestamp(), whatsappLidSource: "self_claimed" } : {}),
             ...(registerAttribution ? { adAttribution: registerAttribution } : {}),
             source: "whatsapp_bot",
             ...sourceForBotPatient(conversation),
@@ -1625,6 +1642,7 @@ export async function respondToPatientMessage(args: {
       const taken: string[] = [];
       const blocked: string[] = [];
       let failure: unknown = null;
+      let firstRelative: typeof patient = null;
       // Which of them is the sender: the closest name, not merely the first that could be.
       const mayBe = rows.filter((r) => !r.other);
       const senderRow =
@@ -1635,12 +1653,14 @@ export async function respondToPatientMessage(args: {
         const own = sender && r === senderRow ? { id: sender.id, name: ctx.patientName || r.name } : null;
         let file = own ?? fileForName(r.name, others);
         if (!file) {
-          file = { id: await createFile(r.name, patient), name: r.name };
+          const relative = r.other === true || notSender.has(foldName(r.name));
+          const own = !patient ? !relative : writerNotOnFile() && conversation.pendingNameOf === "writer";
+          file = { id: await createFile(r.name, own ? null : patient && !writerNotOnFile() ? patient : { id: WRITER_NOT_ON_FILE }), name: r.name };
           // A stranger's first name is the person this number answers as from now on.
-          if (!patient) {
+          if (own) {
             patient = { id: file.id, data: { name: r.name, phone } };
             ctx.patientName = r.name;
-          }
+          } else firstRelative ??= { id: file.id, data: { name: r.name, phone, bookedBy: WRITER_NOT_ON_FILE } };
         }
         used.add(file.id);
         const booked = await createPatientBooking({
@@ -1670,6 +1690,7 @@ export async function respondToPatientMessage(args: {
         }
       }
       if (failure && !done.length && !taken.length) throw failure;
+      patient ??= firstRelative;
       /*
        * Kept at once, before a word is sent. The confirmation takes seconds to type, and a message
        * landing meanwhile ("لا استني، الغي") read the offer as still waiting: it was told nothing
@@ -1820,6 +1841,18 @@ export async function respondToPatientMessage(args: {
         return;
       }
       if (!patient) return;
+      if (writerNotOnFile() && !senderNamed && !rescheduleId) {
+        const mine = saysForMe(text) || /(?<![\p{L}])و?انا(?![\p{L}])/u.test(foldName(text));
+        otherPersonSlot = `${dateKey}|${time}|${doctorName}`;
+        nameOf = mine ? "writer" : undefined;
+        replyText = mine
+          ? `تمام 👍 ${v.send === "ابعتي" ? "ابعتيلي" : "ابعتلي"} اسم حضرتك الكامل عشان أسجل الحجز باسمك 🙏`
+          : "الحجز لمين بالظبط؟ ياريت تبعتلي الاسم الكامل بتاعه 🙏";
+        structure = undefined;
+        nextState = "booking_name";
+        reason = "ask_relative_name";
+        return;
+      }
       const branch = chosenBranch();
       const branchLine = branch ? [`📍 ${branch.name}${branch.address?.trim() ? ` — ${branch.address.trim()}` : ""}`] : [];
       // The clinic's one address and map are not directions to another branch.
@@ -2497,7 +2530,21 @@ ${urgentCallLine(ctx.clinicPhone)}`;
           } else if (forSomeoneElse(saidNow) || saysForMe(saidNow)) confirmFirst = true;
         }
         if (party.length === 1 && namedNow.length && patient && ctx.patientName && !isSender(party[0]) && selfToo(saidNow)) party = [ctx.patientName, ...party];
-        if (party.length === 1 && isSender(party[0]) && !anotherOfThatName(party[0], (forAnother && !selfToo(saidNow)) || held.some((h) => foldName(h) === foldName(party[0])))) party = [];
+        // A stranger's child is not the person whose phone this is.
+        const theirs = (forSomeoneElse(saidNow) || namedNow.some((x) => calledRelative(saidNow, x.name))) && !onlyMe(saidNow);
+        if (!patient && (theirs || selfToo(saidNow))) for (const x of namedNow) notSender.add(foldName(party.find((name) => samePerson(name, x.name)) ?? x.name));
+        /*
+         * Another person who shares the sender's first name: said so now, or already held as one.
+         * "ابني كشف عندكم وعايز احجز لنفسي" only mentions a relative, and a sender left alone on a
+         * list of names ("لا من غير نبيل") is still the sender.
+         */
+        const anothers =
+          (theirs && !selfToo(saidNow)) || notSender.has(foldName(party[0] ?? "")) ||
+          (!conversation.pendingGroup?.length && held.length === 1 && foldName(held[0]) === foldName(party[0] ?? ""));
+        if (party.length === 1 && isSender(party[0]) && !anotherOfThatName(party[0], anothers)) {
+          senderNamed = true;
+          party = [];
+        }
         // The second person was named after all: their time is an ordinary pick.
         if (ai.forOther && party.length && !askNewcomer) {
           ai.forOther = false;
@@ -2797,7 +2844,8 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         ai.kind === "answer" && (ai.bookSlot || ai.openBooking) && (ctx.canOfferBooking || ctx.canRegister) && !rescheduleId &&
         party.length < 2 && !ctx.phoneHidden &&
         // Said in this booking, whichever message: "لشخصين" … "الساعة 7".
-        speaksOfSeveral(sittingLines.filter((l) => l.author === "patient").map((l) => l.text).concat(act.question).join("\n")) &&
+        // Or an unknown number books for "انا ومنى": منى is named, and the writer is not.
+        ((!patient && party.length === 1 && selfToo(saidNow)) || speaksOfSeveral(sittingLines.filter((l) => l.author === "patient").map((l) => l.text).concat(act.question).join("\n"))) &&
         !sittingLines.some((l) => l.author === "bot" && l.text.includes(EACH_NAME))
       ) {
         /*
@@ -2808,6 +2856,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
         aiExchange = { q: act.question, a: intro };
         if (ai.interest && !ctx.serviceMatch) ctx.serviceMatch = (await matchService(clinicId, ai.interest)) || undefined;
         otherPersonSlot = ai.bookSlot;
+        nameOf = "several";
         const askNames = `${v.send === "ابعتي" ? "ابعتيلي" : "ابعتلي"} أسماء اللي هيحجزوا، ${EACH_NAME} 🙏`;
         replyText = intro && !claimsBooked(intro) && !ai.bookSlot ? `${intro}\n\n${askNames}` : `تمام 👍 ${askNames}`;
         structure = undefined;
@@ -2842,7 +2891,7 @@ ${urgentCallLine(ctx.clinicPhone)}`;
 ${replyText}`;
           // "rescheduled" is a success too — labelling it a failure made the quiet-nudge chase a
           // patient who had just moved their appointment.
-          if (!["booked", "rescheduled", "slot_taken", "reschedule_gone", "group_offer", "booking_day_full", "group_too_big", "too_many_open"].includes(reason)) reason = "ai_slot_failed";
+          if (!["booked", "rescheduled", "slot_taken", "reschedule_gone", "group_offer", "booking_day_full", "group_too_big", "too_many_open", "ask_relative_name"].includes(reason)) reason = "ai_slot_failed";
         } else if (conversation.lastReason === "ai_ask_name_slot" || conversation.lastReason === "ai_ask_name_again") {
           /*
            * The name was asked for in the last message and the answer was not understood as one.
@@ -3003,6 +3052,7 @@ ${askWho}` : askWho;
             doctor: conversation.pendingDoctor,
             treatment: conversation.pendingTreatment,
             forRelative: conversation.pendingForRelative,
+            nameOf: conversation.pendingNameOf,
             dayWord: conversation.pendingDayWord,
             reschedule: conversation.pendingReschedule,
             group: conversation.pendingGroup,
@@ -3183,7 +3233,12 @@ ${askWho}` : askWho;
       if (names.length > 1 || (act.forRelative && (patient || party.length))) {
         // Their files are opened when they are booked, each on their own (bookGroup).
         party = mergeParty(party, names, "");
-        if (party.length === 1 && isSender(party[0]) && !anotherOfThatName(party[0], Boolean(act.forRelative))) party = [];
+        // Named before the writer gave their own name ("انا ومنى"): منى is the relative.
+        if (!patient && conversation.pendingNameOf === "several") for (const h of conversation.pendingParty ?? []) notSender.add(foldName(party.find((name) => samePerson(name, h)) ?? h));
+        if (party.length === 1 && isSender(party[0]) && !anotherOfThatName(party[0], Boolean(act.forRelative) && !conversation.pendingNameOf)) {
+          senderNamed = true;
+          party = [];
+        }
       } else {
         /*
          * The moment a stranger becomes a patient. The same fields the public booking page writes,
@@ -3196,7 +3251,7 @@ ${askWho}` : askWho;
       // The salesperson already agreed a time before asking the name: book it, no lists.
       if (conversation.pendingDate && conversation.pendingTimes?.length === 1) {
         await bookAt(conversation.pendingDate, conversation.pendingTimes[0], conversation.pendingDoctor ?? "");
-        if (!["booked", "group_offer", "booking_day_full", "slot_taken", "too_many_open", "group_too_big"].includes(reason)) reason = "registered";
+        if (!["booked", "group_offer", "booking_day_full", "slot_taken", "too_many_open", "group_too_big", "ask_relative_name"].includes(reason)) reason = "registered";
       } else {
         if ((profile?.doctors.length ?? 0) >= 2) listDoctors();
         else listDays();
@@ -3327,7 +3382,7 @@ ${askWho}` : askWho;
   if (reason === "ask_relative_name") {
     // A time already chosen for them rides along, as a stranger's own does: the register step books it.
     const [date, time, doctor = ""] = (otherPersonSlot || "").split("|");
-    pending = { forRelative: true, treatment: ctx.serviceMatch, ...(date && time ? { date, times: [time], doctor } : {}) };
+    pending = { forRelative: true, ...(nameOf ? { nameOf } : {}), treatment: ctx.serviceMatch, ...(date && time ? { date, times: [time], doctor } : {}) };
   }
   if (reason === "ask_name" || reason === "ai_ask_name") pending = { treatment: ctx.serviceMatch || conversation.lastInterest };
   // A stranger's chosen slot rides the ask-name turn; the register step books it.

@@ -151,6 +151,8 @@ export interface BotConversation {
    * ask for is theirs, not the sender's. Without this "عايز احجز لمراتي" booked the husband.
    */
   pendingForRelative?: boolean;
+  /** Whose name that question asked for, when not one relative's: the writer's own, or everybody's. */
+  pendingNameOf?: "writer" | "several";
   /**
    * The people this sitting's booking is for, when names were given (lib/bot/party): one name that
    * is not the sender, or several. Carried until they are booked, so "الساعة 8" said two messages
@@ -410,6 +412,7 @@ export async function loadConversation(
     pendingTreatment: !expired && typeof d.pendingTreatment === "string" ? d.pendingTreatment : undefined,
     pendingDayWord: !expired && typeof d.pendingDayWord === "string" ? d.pendingDayWord : undefined,
     pendingForRelative: !expired && d.pendingForRelative === true,
+    pendingNameOf: !expired && (d.pendingNameOf === "writer" || d.pendingNameOf === "several") ? d.pendingNameOf : undefined,
     pendingParty: !expired && Array.isArray(d.pendingParty) && d.pendingParty.length ? d.pendingParty.map(String) : undefined,
     pendingGroup: !expired ? readGroup(d.pendingGroup) : undefined,
     pendingReschedule: !expired && typeof d.pendingReschedule === "string" ? d.pendingReschedule : undefined,
@@ -482,7 +485,7 @@ export async function saveConversation(
     patientId?: string;
     patientName?: string;
     /** Booking options offered this turn. Absent = clear them — stale lists must not linger. */
-    pending?: { branches?: string[]; days?: string[]; times?: string[]; slots?: string[]; date?: string; doctors?: string[]; doctor?: string; treatment?: string; forRelative?: boolean; dayWord?: string; reschedule?: string; medicine?: string; party?: string[]; group?: GroupVisit[] };
+    pending?: { branches?: string[]; days?: string[]; times?: string[]; slots?: string[]; date?: string; doctors?: string[]; doctor?: string; treatment?: string; forRelative?: boolean; nameOf?: "writer" | "several"; dayWord?: string; reschedule?: string; medicine?: string; party?: string[]; group?: GroupVisit[] };
     /** The patient has answered the medicine safety questions and nothing in them was a flag. */
     medicineScreened?: boolean;
     /**
@@ -524,6 +527,7 @@ export async function saveConversation(
     pendingTreatment: next.pending?.treatment ?? null,
     pendingDayWord: next.pending?.dayWord ?? null,
     pendingForRelative: next.pending?.forRelative === true,
+    pendingNameOf: next.pending?.nameOf ?? null,
     pendingParty: next.pending?.party?.length ? next.pending.party : null,
     pendingGroup: next.pending?.group?.length ? next.pending.group : null,
     pendingReschedule: next.pending?.reschedule ?? null,

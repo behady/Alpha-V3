@@ -106,8 +106,11 @@ function sameAcross(latin: string, arabicWord: string): boolean {
  */
 export function fitsFile(a: string, b: string): boolean {
   const arabic = (s: string) => /[\u0600-\u06FF]/.test(s);
-  const x = fileWords(a);
-  const y = fileWords(b);
+  // "محمد السيد" and "محمد سيد", "ابو زيد" and "ابوزيد": one family name, typed two ways.
+  const family = (words: string[]) =>
+    words.join(" ").replace(/(^|\s)ابو\s+(?=\S)/g, "$1ابو").split(" ").map((w, i) => (i > 0 && w.length >= 5 ? w.replace(/^ال/, "") : w));
+  const x = family(fileWords(a));
+  const y = family(fileWords(b));
   const same = (p: string, q: string) => (arabic(p) === arabic(q) ? p === q : arabic(p) ? sameAcross(q, p) : sameAcross(p, q));
   if (!x.length || !y.length || !same(x[0], y[0])) return false;
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
@@ -187,7 +190,7 @@ const isLabel = (part: string): boolean => {
  * not be taken and the rest dropped: the visit would be written at the hour they just refused.
  */
 const asksForTime = (part: string): boolean =>
-  /(?<![\p{L}])و?(?:الساعه|ساعه|يوم|السبت|الاحد|الحد|الاتنين|الاثنين|التلات|الثلاثاء|الاربع|الاربعاء|الخميس|الجمعه|بكره|بكرا|النهارده|انهارده|الصبح|العصر|المغرب|العشا|الضهر|بليل|مساء|صباحا|الميعاد|ميعاد|موعد|الموعد|مواعيد|مناسب|مناسبه|يناسبني|خلي\p{L}*|عايز|عايزه|عاوز|عاوزه|محتاج|محتاجه|غير|بدل|مش|بس|ينفع|ممكن|tomorrow|today|instead|change|not|but)(?![\p{L}])/u.test(foldName(part.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
+  /(?<![\p{L}])و?(?:الساعه|ساعه|يوم|السبت|الاحد|الحد|الاتنين|الاثنين|التلات|الثلاثاء|الاربع|الاربعاء|الخميس|الجمعه|بكره|بكرا|النهارده|انهارده|الصبح|العصر|المغرب|العشا|الضهر|بليل|مساء|صباحا|الميعاد|ميعاد|موعد|الموعد|مواعيد|مناسب|مناسبه|يناسبني|خلي|خليه|خليها|خليهم|خلينا|خليني|خليك|خليكي|خلوه|خلوها|خلوهم|عايز|عايزه|عاوز|عاوزه|محتاج|محتاجه|غير|بدل|مش|بس|ينفع|ممكن|tomorrow|today|instead|change|not|but)(?![\p{L}])/u.test(foldName(part.replace(/[^\p{L}\p{M}\s]+/gu, " ")));
 
 /** "مراتي منى احمد" → "منى احمد"; "مراتي" alone → "". */
 function withoutRelation(part: string): string {
@@ -253,7 +256,11 @@ export function namesFromReply(text: string, several = true): string[] {
   if (!several) {
     // "سارة" then "محمد علي": one name over two lines, unless a full name came first.
     const opening = nameFromReply(parts[0]);
-    const joined = opening && !/\s/.test(opening) && !holdsNotPeople(parts[0]) && !holdsNotPeople(parts[1]) && nameFromReply(parts[1]) ? nameFromReply(`${opening} ${parts[1]}`) : null;
+    const second = nameFromReply(parts[1]);
+    const joined = opening && second && !/\s/.test(opening) && !holdsNotPeople(parts[0]) && !holdsNotPeople(parts[1])
+      ? // "سارة" and then "سارة محمد": the second is the whole of it.
+        foldName(second).split(" ")[0] === foldName(opening) ? second : nameFromReply(`${opening} ${second}`)
+      : null;
     if (joined) parts.splice(0, 2, joined);
     if (parts.length < 2) return joined ? [joined] : [];
   }
@@ -463,7 +470,18 @@ export function forSomeoneElse(text: string): boolean {
 
 const SELF_AND = /(?<![\p{L}])(?:انا|ليا|لي|me)\s+(?:و|and\s)/u;
 /** "ليا ولمراتي منى": the sender is one of them, though only the other was named. */
-export const selfToo = (text: string): boolean => SELF_AND.test(foldName(text));
+export const selfToo = (text: string): boolean => {
+  const t = foldName(text);
+  // "احجزلي ولابني آدم" as well: a relative joined on to "book for me".
+  return SELF_AND.test(t) || [...t.matchAll(/(?<![\p{L}])و?(?:احجزلي|احجزيلي|احجز لي)\s+و(?:ل)?(\p{L}+)/gu)].some((m) => RELATION.has(m[1]));
+};
+
+/** "ابني احمد": the name is given as a relative's, whatever the sender is called. */
+export function calledRelative(text: string, name: string): boolean {
+  const words = foldName(text).replace(/[^\p{L}\p{M}\s]+/gu, " ").split(/\s+/);
+  const first = foldName(name).split(" ")[0];
+  return words.some((w, i) => w === first && i > 0 && (RELATION.has(words[i - 1]) || RELATION.has(words[i - 1].replace(/^[ولب]{1,2}/, ""))));
+}
 
 /** One more person besides the one already named: "وعايز احجز لابني كمان". */
 export const oneMore = (text: string): boolean => /(?<![\p{L}])(?:و?كمان|و?برضو|و?برضه|also|too|as well|another)(?![\p{L}])/u.test(foldName(text));
@@ -503,7 +521,13 @@ const OWNER_AFTER = /^(?:و?(?:ال|ل|لل)?(?:ميعاد|معاد|موعد|ح�
 function ownsIt(words: readonly string[], at: number): boolean {
   let i = at - 1;
   while (i >= 0 && (TITLES.has(words[i]) || RELATION.has(words[i]))) i -= 1;
-  if (i < 0) return true;
+  // Opening the message, the name owns the visit only when nothing else is said of them than that
+  // they are not coming, or to cancel: "منى هتيجي، الغي التاني" is the other person's.
+  if (i < 0) {
+    const after = words.slice(at + 1);
+    const next = after.findIndex((w) => /^(?:مش|و?الغ[يىه]\p{L}*|و?كنسل\p{L}*|عايز|عايزه|عاوز|عاوزه|مش)$/u.test(w));
+    return (next === -1 ? after.length : next) <= 2;
+  }
   if (!OWNER_AFTER.test(words[i])) return false;
   // "لنفس ميعاد منى", "بعد ميعاد منى": hers is the measure, not the one to move.
   return i === 0 || !/^(?:ل|ب|و)?(?:نفس|زي|بعد|قبل|جنب|مع|عشان|علشان|same|with|after|before)$/u.test(words[i - 1]);
@@ -525,7 +549,7 @@ export function whoseChange(text: string, family: readonly FamilyMember[], docto
     .replace(/(?<![\p{L}])انا (?:عايز|عايزه|عاوز|عاوزه|محتاج|محتاجه|حابب|حابه|كنت)(?![\p{L}])/gu, " ")
     .replace(new RegExp(`(${first || "(?!)"}(?: \\S+){0,2}) مش (?:هتقدر|هيقدر|هتعرف|هيعرف|هتيجي|هييجي|هيجي|جايه|جاي|قادره|قادر)(?![\\p{L}])`, "u"), "$1");
   const keeps =
-    /(?<![\p{L}])(?:و?خلي\p{L}*|و?سيب\p{L}*|زي ما|و?مش|ماعدا|ما عدا|الا|بس|و?انا|لكن|keep|except|only|not|but)(?![\p{L}])/u.test(rest) ||
+    /(?<![\p{L}])(?:و?(?:خلي|خليه|خليها|خليهم|خلينا|خليني|خليك|خليكي|خلوه|خلوها|خلوهم)|و?سيب\p{L}*|زي ما|و?(?:هتيجي|هييجي|هيجي|هنيجي|جايه|جاي|جايين|هتحضر|هيحضر)|في ميعاد(?:ها|ه|هم)|و?التاني|و?التانيه|و?الباقي|coming|other|و?مش|ماعدا|ما عدا|الا|بس|و?انا|لكن|keep|except|only|not|but)(?![\p{L}])/u.test(rest) ||
     /(?<![\p{L}])(?:الغ[يىه]\p{L}*|الغاء|كنسل\p{L}*)(?![\p{L}]).*(?<![\p{L}])غير(?![\p{L}])/u.test(rest);
   const mine = saysMine(text);
   if (!named.length) {

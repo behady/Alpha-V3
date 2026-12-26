@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  agreesToGroup, justOne, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
+  agreesToGroup, calledRelative, justOne, selfToo, asksChange, backToBack, forSomeoneElse, whoseChange, fileForName, fitsFile, leansYes, mergeParty, namesFromReply, onlyMe, possibleNames, readPeople, sameGroup, samePerson, speaksOfSeveral,
 } from "../src/lib/bot/party";
 import { nameFromReply } from "../src/lib/bot/nameGuard";
 
@@ -118,6 +118,28 @@ test("a dentist, or a relative only mentioned, does not own the visit", () => {
   for (const t of ["الغي ميعاد منى", "عايز اغير ميعاد مراتي منى", "منى مش هتيجي", "اقصد منى", "منى", "عايز الغي لمنى", "cancel Mona", "الغي حجز مدام منى"]) {
     const r = whoseChange(t, two);
     if (t === "عايز الغي لمنى") continue;
+    assert.deepEqual(Array.isArray(r) ? r.map((f) => f.id) : r, ["2"], t);
+  }
+});
+
+test("names that look like other words, and names typed two ways", () => {
+  for (const several of [true, false]) {
+    assert.deepEqual(namesFromReply("محمد خليل\n01012345678", several), ["محمد خليل"]);
+    assert.deepEqual(namesFromReply("احمد خليفة\n٠١٠١٢٣٤٥٦٧٨", several), ["احمد خليفة"]);
+    assert.deepEqual(namesFromReply("محمد خليل، شكرا", several), ["محمد خليل"]);
+  }
+  assert.deepEqual(namesFromReply("سارة\nسارة محمد", false), ["سارة محمد"]);
+  for (const [a, b] of [["محمد السيد", "محمد سيد"], ["احمد الشافعي", "احمد شافعي"], ["محمد ابو زيد", "محمد ابوزيد"]]) assert.ok(fitsFile(a, b), a);
+  assert.ok(!fitsFile("محمد السيد", "محمد سعيد"));
+  assert.ok(selfToo("احجزلي ولابني آدم بكره") && !selfToo("احجزلي وقولي الساعة كام"));
+  assert.ok(calledRelative("ابني احمد عايز يكشف", "احمد سامر") && !calledRelative("انا احمد محمد، ابني كشف عندكم", "احمد محمد"));
+});
+
+test("named because they are coming is not named to be cancelled", () => {
+  const two = [{ id: "1", name: "سامر عادل", sender: true }, { id: "2", name: "خليل كمال", sender: false }];
+  for (const t of ["خليل هييجي، الغي التاني", "خليل جاي، الغي الميعاد التاني", "خليل هييجي عادي والتاني الغيه", "خليل زي ما هو والغي الميعاد"]) assert.equal(whoseChange(t, two), "unclear", t);
+  for (const t of ["الغي ميعاد خليل", "خليل", "خليل كمال", "خليل مش هييجي", "خليل مش هييجي الغي ميعاده"]) {
+    const r = whoseChange(t, two);
     assert.deepEqual(Array.isArray(r) ? r.map((f) => f.id) : r, ["2"], t);
   }
 });
