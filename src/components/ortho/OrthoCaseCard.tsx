@@ -23,6 +23,7 @@ import { listHoldsPermission } from "@/config/permissionsCatalog";
 import { localYmd } from "@/lib/clinicDate";
 import { isDentistStaff } from "@/lib/staffRoles";
 import { orthoCaseFromDoc } from "@/lib/ortho/caseDoc";
+import { NOT_LOADED, readConfirmed, takeSnapshot, type ConfirmedRows } from "@/lib/ortho/confirmedRows";
 import { orthoPaymentOrder } from "@/lib/ortho/schedule";
 import { hasOrthoPaySet } from "@/lib/ortho/share";
 import { groupOrthoPayments, orthoPaymentFromLedger, ORTHO_REFUND_CATEGORY, safeOrthoState } from "@/lib/ortho/workRows";
@@ -34,10 +35,13 @@ import { loadReceiptSettings } from "@/lib/receiptSettingsClient";
 import OrthoStartForm, { NoOrthoPayNote, type OrthoDoctor } from "./OrthoStartForm";
 import OrthoStopDialog, { stopEndingTitle } from "./OrthoStopDialog";
 import { ChangePlanPanel, EditPaymentPanel, LabBillPanel, MoveDoctorPanel, TakePaymentPanel, methodLabel } from "./OrthoActionPanels";
+import { usePatientOrthoRows } from "./usePatientOrthoRows";
 import { InstalmentTable, NBSP, ORTHO_SURFACE, errorText, fmtDay, fmtMoney } from "./orthoUi";
 
 type CaseRow = OrthoCase & { finishedAt?: string; createdMs: number };
 type Open = "start" | "pay" | "lab" | "plan" | "move" | "stop" | null;
+
+const NO_ROWS: Record<string, unknown>[] = [];
 
 const createdMs = (v: unknown): number =>
   v && typeof v === "object" && "toMillis" in v && typeof (v as { toMillis: unknown }).toMillis === "function" ? (v as { toMillis: () => number }).toMillis() : 0;
@@ -54,52 +58,45 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
   const canManage = !isReadOnly && (isAdmin || listHoldsPermission(user?.permissions, "ortho.manage"));
   const canEdit = !isReadOnly && (isAdmin || listHoldsPermission(user?.permissions, "finance.edit"));
 
-  const [cases, setCases] = useState<CaseRow[] | null>(null);
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [caseState, setCaseState] = useState<ConfirmedRows<CaseRow>>(NOT_LOADED);
+  const { rows: cases, failed: casesFailed } = readConfirmed(caseState, patientId);
+  const { rows: loadedRows, failed: rowsFailed } = usePatientOrthoRows(patientId);
+  const rows = loadedRows ?? NO_ROWS;
   const [staff, setStaff] = useState<Record<string, Record<string, unknown>>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [justPaid, setJustPaid] = useState<{ id: string; date: string; amount: number } | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
   /** The payment being corrected (R27), by ledger id. */
   const [editingId, setEditingId] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubCases = onSnapshot(
       query(getClinicCollection("ortho_plans"), where("patientId", "==", patientId)),
+      // An unconfirmed empty list would offer "Start" to a patient who already has a case.
+      { includeMetadataChanges: true },
       (snap) => {
-        setLoadFailed(false);
-        setCases(snap.docs.map((d) => {
+        const list = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
           return {
             ...orthoCaseFromDoc(d.id, data),
             ...(typeof data.finishedAt === "string" ? { finishedAt: data.finishedAt } : {}),
             createdMs: createdMs(data.createdAt),
           };
-        }));
+        });
+        setCaseState((prev) => takeSnapshot(prev, patientId, list, snap.metadata.fromCache));
       },
       (error) => {
         // Not "no case": a Start button here could open a second case for a patient who has one.
         console.error("Ortho cases snapshot failed", error);
-        setLoadFailed(true);
-        setCases([]);
+        setCaseState({ key: patientId, rows: null, failed: true });
       },
-    );
-    // The patient's whole ledger, filtered here: one equality query needs no extra index.
-    const unsubRows = onSnapshot(
-      query(getClinicCollection("ledger"), where("patientId", "==", patientId)),
-      (snap) => setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => typeof (r as Record<string, unknown>).orthoCaseId === "string")),
-      (error) => console.error("Ortho payments snapshot failed", error),
     );
     getDocs(getClinicCollection("staff"))
       .then((snap) => setStaff(Object.fromEntries(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]))))
       .catch(() => setStaff({}));
-    return () => {
-      unsubCases();
-      unsubRows();
-    };
+    return unsubCases;
   }, [patientId]);
 
   const doctors: OrthoDoctor[] = useMemo(
@@ -193,17 +190,18 @@ export default function OrthoCaseCard({ patientId }: { patientId: string }) {
     }
   };
 
-  if (cases === null) {
-    return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-ink-muted" size={28} /></div>;
-  }
-
-  if (loadFailed) {
+  if (casesFailed || rowsFailed) {
     return (
       <div className="flex items-start gap-3 rounded-2xl border border-danger/20 bg-danger-tint px-5 py-5 text-[15px] font-bold text-danger">
         <AlertTriangle size={20} className="mt-0.5 shrink-0" />
         <span>{ar ? "حالات التقويم مش راضية تفتح. حدّث الصفحة، ولو فضلت كده كلّم الدعم." : "The ortho cases could not be loaded. Refresh the page; if it keeps happening, contact support."}</span>
       </div>
     );
+  }
+
+  // Both lists, or nothing: a case without its payments reads "paid 0".
+  if (cases === null || loadedRows === null) {
+    return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-ink-muted" size={28} /></div>;
   }
 
   const startButton = !activeCase && canAdd && open !== "start" && (

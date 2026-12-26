@@ -335,6 +335,7 @@
     "test:finance-filters": "npx tsx tests/financeFilters.test.mts",
     "test:daily-sheet": "npx tsx tests/dailySheet.test.mts",
     "test:ortho-schedule": "npx tsx tests/orthoSchedule.test.mts",
+    "test:ortho-loading": "npx tsx tests/orthoConfirmedRows.test.mts",
     "test:ortho-share": "npx tsx tests/orthoShare.test.mts",
     "test:ortho-debts": "npx tsx tests/orthoDebtReaders.test.mts",
     "test:ortho-work": "npx tsx tests/orthoWork.test.mts",

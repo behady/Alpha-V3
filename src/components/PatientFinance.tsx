@@ -66,6 +66,7 @@ import { mainOrthoSummary, patientOrthoSummaries, type PatientOrthoSummary } fro
 import { orthoStatementBlock } from "@/lib/ortho/receiptLines";
 import OrthoMoneyCard from "@/components/ortho/OrthoMoneyCard";
 import { usePatientOrthoCases } from "@/components/ortho/usePatientOrthoCases";
+import { usePatientOrthoRows } from "@/components/ortho/usePatientOrthoRows";
 import CreditSuggestionsCard from "@/components/finance/CreditSuggestionsCard";
 import StatementFilterBar from "@/components/finance/StatementFilterBar";
 import { preTickedPayments, receiptList } from "@/lib/receiptPick";
@@ -283,7 +284,6 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   
   const [transactions, setTransactions] = useState<LedgerItem[]>([]);
   /** The patient's ortho rows as stored, for the ortho card only (never the account's figures). */
-  const [orthoRows, setOrthoRows] = useState<Record<string, unknown>[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]); // NEW: Store doctors for commissions
   const [servicesList, setServicesList] = useState<EditorService[]>([]);
   const [addingTreatment, setAddingTreatment] = useState(false);
@@ -472,7 +472,6 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
       // Ortho rows belong to the ortho case (its own card), never to this account: an ortho payment
       // here would read as money paid in advance and cancel the patient's debts on normal treatments.
       const all = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as LedgerItem));
-      setOrthoRows(all.filter((r) => typeof (r as unknown as Record<string, unknown>).orthoCaseId === "string") as unknown as Record<string, unknown>[]);
       const data = withoutOrthoRows(all);
       data.sort((a, b) => {
           const dA = a.date || "";
@@ -574,9 +573,11 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
   // Read only with the clinic's ortho add-on on; the statement filter never applies to it.
   const orthoOn = showOrtho && hasFeature(clinic, "orthoPlans");
   const orthoCases = usePatientOrthoCases(patientId, orthoOn);
+  // Null until every payment is in: a case summed before that would read "paid 0".
+  const { rows: orthoRows } = usePatientOrthoRows(patientId, orthoOn);
   const orthoToday = localYmd();
   const orthoSummaries = useMemo(
-    () => (orthoOn && orthoCases.length ? patientOrthoSummaries(orthoCases, orthoRows, orthoToday) : []),
+    () => (orthoOn && orthoCases.length && orthoRows ? patientOrthoSummaries(orthoCases, orthoRows, orthoToday) : []),
     [orthoOn, orthoCases, orthoRows, orthoToday],
   );
   /** The case the statement and the WhatsApp statement carry: the main one, else the newest. */
@@ -1180,7 +1181,7 @@ export default function PatientFinance({ patientId, readOnly = false, showOrtho 
       
       {/* 💻 SCREEN UI */}
       <div className="print:hidden space-y-6">
-        {orthoOn && orthoSummaries.length > 0 && (
+        {orthoOn && orthoRows && orthoSummaries.length > 0 && (
           <OrthoMoneyCard
             patientId={patientId}
             today={orthoToday}
